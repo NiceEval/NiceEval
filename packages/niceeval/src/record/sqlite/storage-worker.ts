@@ -43,7 +43,7 @@ import {
   type StorageWorkerResponse,
   type StorageWorkerResult,
 } from "./worker-protocol.ts";
-import { withImmediateTransaction } from "./transaction.ts";
+import { withRecordTransaction } from "./transaction.ts";
 import {
   claimTeardownObligation,
   getTeardownObligation,
@@ -437,10 +437,17 @@ if (!isMainThread && parentPort !== null) {
       case "validate":
         validateExactSchema(requireConnection());
         return verifyAllSealedRuns(requireConnection());
-      case "registry":
-        return withImmediateTransaction(requireConnection(), request.deadlineEpochMs, request.command._tag, () =>
-          executeRegistry(requireConnection(), request.command),
+      case "registry": {
+        const database = requireConnection();
+        const command = request.command;
+        return withRecordTransaction(
+          database,
+          request.deadlineEpochMs,
+          command._tag,
+          isRegistryMutation(command) ? "write" : "read",
+          () => executeRegistry(database, command),
         );
+      }
       case "case-coordination":
         return executeCaseCommand(requireConnection(), request.command);
       case "invocation":
