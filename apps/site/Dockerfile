@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM node:24-trixie-slim AS build
 WORKDIR /workspace
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -21,5 +22,11 @@ COPY --from=build --chown=node:node /workspace/apps/site/public ./apps/site/publ
 
 USER node
 RUN cd apps/site && node --input-type=module -e 'const { nodeProfilingIntegration } = await import("@sentry/profiling-node"); nodeProfilingIntegration();'
+RUN --network=none --mount=type=bind,from=build,source=/workspace/apps/site/scripts/check-container.mjs,target=/tmp/check-container.mjs \
+    set -eu; \
+    node apps/site/server.js & \
+    server_pid=$!; \
+    trap 'kill "$server_pid"' EXIT; \
+    node /tmp/check-container.mjs
 EXPOSE 3000
 CMD ["node", "apps/site/server.js"]
