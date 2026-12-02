@@ -1,10 +1,12 @@
 import { notFound } from "next/navigation";
 import BlogArticleClient from "../../../../components/site-blog-article-client";
 import { getAllBlogPosts, getBlogPostBySlug } from "../../../../lib/blog";
-import { absoluteUrl, getDictionary, hasLocale, locales, withLocale } from "../../../../lib/content";
+import { absoluteUrl, getBlogDictionary, hasLocale, locales, withLocale } from "../../../../lib/content";
 import { JsonLd } from "../../../../lib/json-ld";
 
 type BlogPostParams = Promise<{ lang: string; slug: string }>;
+
+export const dynamicParams = false;
 
 export function generateStaticParams() {
   return locales.flatMap((lang) => getAllBlogPosts().map((post) => ({ lang, slug: post.slug })));
@@ -69,7 +71,11 @@ export default async function BlogPostPage({ params }: { params: BlogPostParams 
           publisher: { "@type": "Organization", name: "NiceEval" },
         }}
       />
-      <BlogArticleClient t={getDictionary(lang)} locale={lang} slug={slug} blogPosts={getAllBlogPosts()} />
+      <BlogArticleClient
+        t={getBlogDictionary(lang)}
+        locale={lang}
+        post={{ slug, cover: post.cover, content: postCopy }}
+      />
     </>
   );
 }

@@ -6,8 +6,8 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Highlight, themes } from "prism-react-renderer";
 import { initAnalytics, track } from "../src/analytics";
-import type { BlogPost } from "../lib/blog";
-import { withLocale, type Dictionary, type Locale } from "../lib/content";
+import type { BlogPostCopy, LocalizedBlogPost } from "../lib/blog";
+import { withLocale, type BlogDictionary, type Locale } from "../lib/content";
 import { Header } from "./site-header";
 import { PostMeta } from "./site-blog-post-meta";
 
@@ -24,20 +24,14 @@ const codeTheme = {
   plain: { ...themes.vsDark.plain, backgroundColor: "transparent" },
 };
 
-function getBlogPost(blogPosts: BlogPost[], slug: string) {
-  return blogPosts.find((post) => post.slug === slug);
-}
-
 export default function BlogArticleClient({
   t,
   locale,
-  slug,
-  blogPosts,
+  post,
 }: {
-  t: Dictionary;
+  t: BlogDictionary;
   locale: Locale;
-  slug: string;
-  blogPosts: BlogPost[];
+  post: LocalizedBlogPost<BlogPostCopy>;
 }) {
   useEffect(() => {
     initAnalytics();
@@ -46,29 +40,26 @@ export default function BlogArticleClient({
     }
   }, []);
 
-  const post = getBlogPost(blogPosts, slug);
-
   return (
     <>
-      <Header locale={locale} t={t} route={{ name: "post", slug }} />
+      <Header locale={locale} t={t} route={{ name: "post", slug: post.slug }} />
       <main>
-        {post ? (
-          <ArticleBody t={t} locale={locale} post={post} />
-        ) : (
-          <section className="blog-page shell">
-            <BlogBackLink t={t} locale={locale} />
-            <div className="blog-hero">
-              <h1>{t.blogPage.notFound}</h1>
-            </div>
-          </section>
-        )}
+        <ArticleBody t={t} locale={locale} post={post} />
       </main>
     </>
   );
 }
 
-function ArticleBody({ t, locale, post }: { t: Dictionary; locale: Locale; post: BlogPost }) {
-  const postCopy = post[locale];
+function ArticleBody({
+  t,
+  locale,
+  post,
+}: {
+  t: BlogDictionary;
+  locale: Locale;
+  post: LocalizedBlogPost<BlogPostCopy>;
+}) {
+  const postCopy = post.content;
 
   return (
     <article className="article-page shell">
@@ -82,7 +73,14 @@ function ArticleBody({ t, locale, post }: { t: Dictionary; locale: Locale; post:
         </div>
         {post.cover ? (
           <div className="article-mark">
-            <Image src={post.cover} alt={postCopy.title} fill sizes="(max-width: 900px) 100vw, 40vw" priority />
+            <Image
+              src={post.cover}
+              alt=""
+              fill
+              sizes="(max-width: 680px) calc(100vw - 30px), (max-width: 980px) calc(100vw - 50px), (max-width: 1228px) 28vw, 332px"
+              loading="eager"
+              fetchPriority="high"
+            />
           </div>
         ) : (
           <div className="article-mark" aria-hidden="true">
@@ -93,12 +91,12 @@ function ArticleBody({ t, locale, post }: { t: Dictionary; locale: Locale; post:
           </div>
         )}
       </header>
-      <MdxBody source={postCopy.body} />
+      <MdxBody source={postCopy.body} labels={t.blogPage} />
     </article>
   );
 }
 
-function BlogBackLink({ t, locale }: { t: Dictionary; locale: Locale }) {
+function BlogBackLink({ t, locale }: { t: BlogDictionary; locale: Locale }) {
   return (
     <Link className="back-link" href={withLocale(locale, "blog")} onClick={() => track("Back To Blog")}>
       <ArrowLeft size={15} />
@@ -107,7 +105,9 @@ function BlogBackLink({ t, locale }: { t: Dictionary; locale: Locale }) {
   );
 }
 
-function MdxBody({ source }: { source: string }) {
+type DiagramLabels = Pick<BlogDictionary["blogPage"], "diagramSource" | "diagramFailed">;
+
+function MdxBody({ source, labels }: { source: string; labels: DiagramLabels }) {
   const blocks = parseMarkdownBlocks(source);
 
   return (
@@ -155,7 +155,7 @@ function MdxBody({ source }: { source: string }) {
         }
         if (block.type === "code") {
           if (block.lang === "mermaid") {
-            return <Mermaid key={index} chart={block.text} />;
+            return <Mermaid key={`${index}:${block.text}`} chart={block.text} labels={labels} />;
           }
           return <CodeBlock key={index} code={block.text} lang={block.lang} />;
         }
@@ -200,13 +200,15 @@ function prismLanguage(lang: string): string | undefined {
 
 let mermaidIdCounter = 0;
 
-function Mermaid({ chart }: { chart: string }) {
+function Mermaid({ chart, labels }: { chart: string; labels: DiagramLabels }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [id] = useState(() => `mermaid-${mermaidIdCounter++}`);
+  const [state, setState] = useState<"pending" | "ready" | "error">("pending");
 
   useEffect(() => {
     let cancelled = false;
-    import("mermaid").then(async ({ default: mermaid }) => {
+    const renderDiagram = async () => {
+      const { default: mermaid } = await import("mermaid");
       // 图跟站点同一套令牌(basalt):近黑面、发丝线、灰阶文字,节点不带自己的颜色。
       mermaid.initialize({
         startOnLoad: false,
@@ -224,14 +226,35 @@ function Mermaid({ chart }: { chart: string }) {
         fontFamily: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", sans-serif',
       });
       const { svg } = await mermaid.render(id, chart);
-      if (!cancelled && containerRef.current) containerRef.current.innerHTML = svg;
+      if (!cancelled && containerRef.current) {
+        containerRef.current.innerHTML = svg;
+        setState("ready");
+      }
+    };
+    renderDiagram().catch(() => {
+      if (!cancelled) setState("error");
     });
     return () => {
       cancelled = true;
     };
   }, [chart, id]);
 
-  return <div className="article-mermaid" ref={containerRef} />;
+  return (
+    <>
+      <div className="article-mermaid" ref={containerRef} hidden={state !== "ready"} />
+      {state === "ready" ? null : (
+        <>
+          <span role="status">{state === "error" ? labels.diagramFailed : null}</span>
+          <details>
+            <summary>{labels.diagramSource}</summary>
+            <pre>
+              <code>{chart}</code>
+            </pre>
+          </details>
+        </>
+      )}
+    </>
+  );
 }
 
 const TABLE_ROW = /^\|(.+)\|$/;

@@ -59,8 +59,10 @@ export const copy = {
       },
     },
     heroTitle: "Evals built for agents.",
+    audienceLabel: "Audience",
     copyCommand: "Copy command",
     copied: "copied",
+    copyFailed: "Couldn't copy. Select the command and copy it manually.",
     github: "GitHub",
     visualLabel: "NiceEval terminal demo: run an experiment, then compare two models",
     visualLabelAgents: "Terminal demo: Claude Code installs NiceEval, runs the evals, and fixes the failure",
@@ -82,6 +84,8 @@ export const copy = {
     loopCaption:
       "The NiceEval CLI treats coding agents as users too. Build evals, run them, read the failures, and improve your agent. Every step works over bash, and every failure comes with a locator the agent can follow.",
     loopTerminalLabel: "terminal",
+    loopPause: "Pause playback",
+    loopPlay: "Resume playback",
     // 环上四段弧线箭头:[标题, 对应的 CLI 命令]。标题一个词,命令用缩略形态,
     // 两者都必须极短——写在弧带内部,长了会撑出弧带。重跑不单列:环回到 eval 就是重跑。
     loopSteps: [
@@ -99,7 +103,8 @@ export const copy = {
       read: "Read article",
       back: "Back to blog",
       minutes: "min read",
-      notFound: "Article not found",
+      diagramSource: "Diagram source",
+      diagramFailed: "Couldn't render the diagram. Its source is available below.",
       empty: "No articles yet — the first posts are in progress.",
     },
   },
@@ -124,8 +129,10 @@ export const copy = {
       },
     },
     heroTitle: "更适合 Agent 的评估。",
+    audienceLabel: "受众",
     copyCommand: "复制命令",
     copied: "已复制",
+    copyFailed: "复制失败，请选中命令后手动复制。",
     github: "GitHub",
     visualLabel: "NiceEval 终端演示：跑一次实验，再对照两个模型",
     visualLabelAgents: "终端演示：Claude Code 装上 NiceEval、跑完评估、修掉失败项",
@@ -147,6 +154,8 @@ export const copy = {
     loopCaption:
       "NiceEval 的 CLI 把 coding agent 也当成用户。构建评估、运行评估、读失败、改进 Agent，每一步都能在 bash 里完成，每个失败都带着 agent 能继续追查的 locator。",
     loopTerminalLabel: "终端",
+    loopPause: "暂停演示",
+    loopPlay: "继续演示",
     loopSteps: [
       ["评估", "exp local"],
       ["诊断", "show @…"],
@@ -162,14 +171,22 @@ export const copy = {
       read: "阅读文章",
       back: "返回博客",
       minutes: "分钟阅读",
-      notFound: "没有找到这篇文章",
+      diagramSource: "图表源码",
+      diagramFailed: "图表未能显示，可查看下方源码。",
       empty: "还没有发布文章，第一批内容正在准备中。",
     },
   },
 } as const;
 
 export type Dictionary = (typeof copy)[Locale];
+export type HeaderDictionary = Pick<Dictionary, "navStart" | "blog" | "docs" | "github" | "languageLabel">;
+export type BlogDictionary = HeaderDictionary & Pick<Dictionary, "blogPage">;
 
 export function getDictionary(locale: Locale) {
   return copy[hasLocale(locale) ? locale : defaultLocale];
+}
+
+export function getBlogDictionary(locale: Locale): BlogDictionary {
+  const { navStart, blog, docs, github, languageLabel, blogPage } = getDictionary(locale);
+  return { navStart, blog, docs, github, languageLabel, blogPage };
 }

@@ -5,6 +5,7 @@ import { Terminal } from "lucide-react";
 import { track } from "../src/analytics";
 import { loopFrames } from "../src/agent-loop";
 import type { Dictionary, Locale } from "../lib/content";
+import { moveTabFocus } from "./site-tab-keyboard";
 
 // 环的几何:viewBox 400×400,四段带箭头的环形扇区绕圆心顺时针一圈,步骤标题
 // 写在扇区中段。每段是一条闭合路径:外弧 → 箭头外肩 → 箭尖 → 箭头内肩 → 内弧,
@@ -78,6 +79,8 @@ export default function AgentLoop({ t, locale }: { t: Dictionary; locale: Locale
   const [activeStep, setActiveStep] = useState(0);
   const [resetKey, setResetKey] = useState(0);
   const [hovering, setHovering] = useState(false);
+  const [tablistFocused, setTablistFocused] = useState(false);
+  const [playing, setPlaying] = useState(true);
   const [inView, setInView] = useState(false);
   const sectionRef = useRef<HTMLElement | null>(null);
 
@@ -90,12 +93,20 @@ export default function AgentLoop({ t, locale }: { t: Dictionary; locale: Locale
   }, []);
 
   useEffect(() => {
-    if (hovering || !inView) return undefined;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePlayback = () => setPlaying(!reducedMotion.matches);
+    updatePlayback();
+    reducedMotion.addEventListener("change", updatePlayback);
+    return () => reducedMotion.removeEventListener("change", updatePlayback);
+  }, []);
+
+  useEffect(() => {
+    if (!playing || hovering || tablistFocused || !inView) return undefined;
     const timer = window.setInterval(() => {
       setActiveStep((prev) => (prev + 1) % loopFrames.length);
     }, 6500);
     return () => window.clearInterval(timer);
-  }, [hovering, inView, resetKey]);
+  }, [hovering, inView, playing, resetKey, tablistFocused]);
 
   const activate = (index: number) => {
     setResetKey((key) => key + 1);
@@ -120,15 +131,29 @@ export default function AgentLoop({ t, locale }: { t: Dictionary; locale: Locale
         <p className="setup-caption">{t.loopCaption}</p>
         {/* 四段带箭头的扇区排成顺时针的环,标题写在扇区里,整段扇区就是切换按钮。
             环本身就是这段叙事——fix 的箭头指回 run,当前步骤的扇区点绿。 */}
-        <div className="loop-ring" role="tablist" aria-label={t.loopEyebrow}>
+        <button type="button" className="loop-playback button ghost" onClick={() => setPlaying((value) => !value)}>
+          {playing ? t.loopPause : t.loopPlay}
+        </button>
+        <div
+          className="loop-ring"
+          role="tablist"
+          aria-label={t.loopEyebrow}
+          onFocus={() => setTablistFocused(true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setTablistFocused(false);
+          }}
+        >
           <svg className="loop-ring-svg" viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}>
             {t.loopSteps.map(([label, cmd], index) => {
               const mid = ringPoint(index * 90, R_MID);
               return (
                 <g
                   key={label}
+                  id={`loop-tab-${index}`}
                   role="tab"
-                  tabIndex={0}
+                  aria-label={`${label} ${cmd}`}
+                  tabIndex={index === activeStep ? 0 : -1}
+                  aria-controls="loop-panel"
                   aria-selected={index === activeStep}
                   className={index === activeStep ? "loop-arc-group active" : "loop-arc-group"}
                   onClick={() => activate(index)}
@@ -136,6 +161,9 @@ export default function AgentLoop({ t, locale }: { t: Dictionary; locale: Locale
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
                       activate(index);
+                    } else {
+                      const target = moveTabFocus(event, index);
+                      if (target !== undefined) activate(target);
                     }
                   }}
                 >
@@ -164,7 +192,7 @@ export default function AgentLoop({ t, locale }: { t: Dictionary; locale: Locale
           </svg>
         </div>
       </div>
-      <div className="terminal" role="tabpanel">
+      <div className="terminal" id="loop-panel" role="tabpanel" aria-labelledby={`loop-tab-${activeStep}`} tabIndex={0}>
         <div className="terminal-head">
           <Terminal size={13} />
           <span>{t.loopTerminalLabel}</span>

@@ -2,7 +2,7 @@
 
 import { siteOperation } from "../lib/sentry-operation";
 import Link from "next/link";
-import { githubUrl, otherLocale, withLocale, type Dictionary, type Locale } from "../lib/content";
+import { githubUrl, otherLocale, withLocale, type HeaderDictionary, type Locale } from "../lib/content";
 import { track } from "../src/analytics";
 import { LogoMark } from "./logo";
 
@@ -21,7 +21,7 @@ export function routeHref(locale: Locale, route: Route) {
   return withLocale(locale);
 }
 
-export function Header({ locale, t, route }: { locale: Locale; t: Dictionary; route: Route }) {
+export function Header({ locale, t, route }: { locale: Locale; t: HeaderDictionary; route: Route }) {
   const nextLocale = otherLocale(locale);
   const startHref = route.name === "home" ? "#setup" : `${withLocale(locale)}#setup`;
 
@@ -44,7 +44,7 @@ export function Header({ locale, t, route }: { locale: Locale; t: Dictionary; ro
           <span>NiceEval</span>
         </Link>
       )}
-      <nav className="nav" aria-label="Primary">
+      <nav className="nav" aria-label={locale === "zh" ? "主导航" : "Primary"}>
         <Link href={startHref} onClick={() => track("Click Nav Start")}>
           {t.navStart}
         </Link>
@@ -76,11 +76,12 @@ export function Header({ locale, t, route }: { locale: Locale; t: Dictionary; ro
           className="lang-toggle"
           aria-label={t.languageLabel}
           href={routeHref(nextLocale, route)}
+          hrefLang={nextLocale}
           onClick={() => {
             track("Switch Language", { from: locale, to: nextLocale });
           }}
         >
-          {nextLocale === "zh" ? "中文" : "EN"}
+          <span lang={nextLocale}>{nextLocale === "zh" ? "中文" : "EN"}</span>
         </a>
       </nav>
     </header>

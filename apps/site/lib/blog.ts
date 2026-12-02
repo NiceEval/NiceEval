@@ -4,12 +4,15 @@ import path from "node:path";
 const coverExtensions = ["png", "jpg", "jpeg", "webp"] as const;
 const requiredFrontmatter = ["title", "description", "date", "category", "readMinutes"] as const;
 
-export type BlogPostCopy = {
+export type BlogPostSummary = {
   title: string;
   description: string;
   date: string;
   category: string;
   readMinutes: string;
+};
+
+export type BlogPostCopy = BlogPostSummary & {
   status: string;
   body: string;
 };
@@ -19,6 +22,10 @@ export type BlogPost = {
   cover: string | null;
   en: BlogPostCopy;
   zh: BlogPostCopy;
+};
+
+export type LocalizedBlogPost<Content extends BlogPostSummary = BlogPostSummary> = Pick<BlogPost, "slug" | "cover"> & {
+  content: Content;
 };
 
 function parseMdxDocument(source: string): BlogPostCopy {

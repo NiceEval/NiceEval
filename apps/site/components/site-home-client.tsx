@@ -21,7 +21,8 @@ const AgentTerminalDemo = dynamic(() => import("./site-home-agent-terminal"), {
   loading: () => <div className="term" />,
 });
 
-type AudienceMode = "humans" | "agents";
+const audienceModes = ["humans", "agents"] as const;
+type AudienceMode = (typeof audienceModes)[number];
 
 export default function HomeClient({ t, locale }: { t: Dictionary; locale: Locale }) {
   useEffect(() => {
@@ -46,37 +47,43 @@ export default function HomeClient({ t, locale }: { t: Dictionary; locale: Local
 
 function Hero({ t, locale }: { t: Dictionary; locale: Locale }) {
   const [mode, setMode] = useState<AudienceMode>("humans");
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "pending" | "success" | "error">("idle");
   const active = t.modes[mode];
   const agentMode = t.modes.agents;
   const humanMode = t.modes.humans;
   const copyCommand = async () => {
+    if (copyState === "pending") return;
+    setCopyState("pending");
     try {
-      await siteOperation("site.install_guide.copy", () => navigator.clipboard?.writeText(agentMode.command));
+      await siteOperation("site.install_guide.copy", () => {
+        if (!navigator.clipboard) throw new Error("Clipboard unavailable");
+        return navigator.clipboard.writeText(agentMode.command);
+      });
     } catch {
-      // Some browsers block clipboard access outside secure contexts.
+      setCopyState("error");
+      return;
     }
     track("Copy Init Command", { locale });
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1200);
+    setCopyState("success");
   };
 
   return (
     <section id="top" className="hero shell">
       <div className="hero-copy">
         <h1>{t.heroTitle}</h1>
-        <div className="mode-switch" aria-label="Audience">
-          {(Object.entries(t.modes) as Array<[AudienceMode, (typeof t.modes)[AudienceMode]]>).map(([key, item]) => (
+        <div className="mode-switch" role="group" aria-label={t.audienceLabel}>
+          {audienceModes.map((key) => (
             <button
               key={key}
               type="button"
+              aria-pressed={key === mode}
               className={key === mode ? "active" : ""}
               onClick={() => {
                 track("Switch Audience Mode", { mode: key, locale });
                 setMode(key);
               }}
             >
-              {item.label}
+              {t.modes[key].label}
             </button>
           ))}
         </div>
@@ -94,13 +101,23 @@ function Hero({ t, locale }: { t: Dictionary; locale: Locale }) {
             {humanMode.cta}
           </a>
         ) : (
-          <div className="copy-row">
-            <code>{agentMode.command}</code>
-            <button type="button" aria-label={t.copyCommand} onClick={copyCommand}>
-              <Clipboard size={16} />
-            </button>
-            <span className={copied ? "copy-status visible" : "copy-status"}>{t.copied}</span>
-          </div>
+          <>
+            <div className="copy-row">
+              <code>{agentMode.command}</code>
+              <button
+                type="button"
+                aria-label={t.copyCommand}
+                aria-disabled={copyState === "pending"}
+                onClick={copyCommand}
+              >
+                <Clipboard size={16} />
+              </button>
+            </div>
+            <div className="copy-status" data-state={copyState} role="status">
+              {copyState === "success" ? t.copied : null}
+              {copyState === "error" ? t.copyFailed : null}
+            </div>
+          </>
         )}
         <p className="lede">{active.caption}</p>
         <div className="actions">

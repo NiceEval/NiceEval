@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import BlogIndexClient from "../../../components/site-blog-index-client";
 import { getAllBlogPosts } from "../../../lib/blog";
-import { absoluteUrl, getDictionary, hasLocale, locales, withLocale } from "../../../lib/content";
+import { absoluteUrl, getBlogDictionary, getDictionary, hasLocale, locales, withLocale } from "../../../lib/content";
 import { JsonLd } from "../../../lib/json-ld";
 
 type LangParams = Promise<{ lang: string }>;
@@ -42,8 +42,11 @@ export async function generateMetadata({ params }: { params: LangParams }) {
 export default async function BlogIndexPage({ params }: { params: LangParams }) {
   const { lang } = await params;
   if (!hasLocale(lang)) notFound();
-  const t = getDictionary(lang);
-  const blogPosts = getAllBlogPosts();
+  const t = getBlogDictionary(lang);
+  const blogPosts = getAllBlogPosts().map((post) => {
+    const { title, description, date, category, readMinutes } = post[lang];
+    return { slug: post.slug, cover: post.cover, content: { title, description, date, category, readMinutes } };
+  });
 
   return (
     <>
@@ -56,9 +59,9 @@ export default async function BlogIndexPage({ params }: { params: LangParams }) 
           url: absoluteUrl(withLocale(lang, "blog")),
           blogPost: blogPosts.map((post) => ({
             "@type": "BlogPosting",
-            headline: post[lang].title,
-            description: post[lang].description,
-            datePublished: post[lang].date,
+            headline: post.content.title,
+            description: post.content.description,
+            datePublished: post.content.date,
             image: post.cover ? absoluteUrl(post.cover) : undefined,
             url: absoluteUrl(withLocale(lang, `blog/${post.slug}`)),
           })),

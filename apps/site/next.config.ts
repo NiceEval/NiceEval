@@ -55,6 +55,9 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV || "",
   },
   reactStrictMode: true,
+  images: {
+    imageSizes: [32, 48, 64, 96, 128, 256, 384, 480],
+  },
   async headers() {
     const posts = getAllBlogPosts();
     const htmlRoutes = locales.flatMap((locale) => [

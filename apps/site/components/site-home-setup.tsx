@@ -6,6 +6,7 @@ import { CheckCircle2, ChevronRight, MessageCircle } from "lucide-react";
 import { track } from "../src/analytics";
 import { evalExamples, type EvalExample, type EvalExampleTrace } from "../src/eval-examples";
 import type { Dictionary, Locale } from "../lib/content";
+import { moveTabFocus } from "./site-tab-keyboard";
 
 const codeTheme = {
   ...themes.vsDark,
@@ -31,14 +32,21 @@ export default function Setup({ t, locale }: { t: Dictionary; locale: Locale }) 
         <h2>{t.setupTitle}</h2>
         <p className="setup-caption">{t.setupCaption}</p>
         <div className="deck-switch" role="tablist" aria-label={t.setupEyebrow}>
-          {evalExamples.map((example) => (
+          {evalExamples.map((example, index) => (
             <button
               key={example.id}
+              id={`eval-tab-${example.id}`}
               type="button"
               role="tab"
               aria-selected={example.id === activeId}
+              aria-controls="eval-panel"
+              tabIndex={example.id === activeId ? 0 : -1}
               className={example.id === activeId ? "active" : undefined}
               onClick={() => activate(example.id)}
+              onKeyDown={(event) => {
+                const target = moveTabFocus(event, index);
+                if (target !== undefined) activate(evalExamples[target].id);
+              }}
             >
               <span className="deck-tag">{example[locale].tag}</span>
               <span>{example[locale].label}</span>
@@ -46,7 +54,7 @@ export default function Setup({ t, locale }: { t: Dictionary; locale: Locale }) 
           ))}
         </div>
       </div>
-      <div className="eval-deck" role="tabpanel">
+      <div className="eval-deck" id="eval-panel" role="tabpanel" aria-labelledby={`eval-tab-${activeId}`} tabIndex={0}>
         <EvalCard key={activeExample.id} t={t} example={activeExample} locale={locale} />
       </div>
     </section>

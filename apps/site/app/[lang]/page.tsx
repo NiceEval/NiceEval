@@ -27,6 +27,7 @@ export async function generateMetadata({ params }: { params: LangParams }) {
       url: path,
       siteName: "NiceEval",
       locale: lang === "zh" ? "zh_CN" : "en_US",
+      images: [{ url: "/social-card.png", width: 1200, height: 630, alt: "NiceEval" }],
     },
   };
 }

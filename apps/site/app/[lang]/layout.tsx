@@ -8,6 +8,8 @@ import { getDictionary, hasLocale, locales, siteOrigin } from "../../lib/content
 
 type LangParams = Promise<{ lang: string }>;
 
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return locales.map((lang) => ({ lang }));
 }

@@ -15,7 +15,7 @@
   --line-strong: #343434;
   --text: #ededed;
   --muted: #a1a1aa;
-  --soft: #74747b;
+  --soft: #808088;
   --good: #3ddc97;
   --bad: #ff6b6b;
   --warn: #e8b84a;
@@ -80,6 +80,11 @@ button {
   cursor: pointer;
 }
 
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
 code,
 pre {
   font-family: var(--font-mono);
@@ -88,6 +93,10 @@ pre {
 .shell {
   width: min(1180px, calc(100% - 48px));
   margin: 0 auto;
+}
+
+.recovery-page {
+  padding-block: 6rem;
 }
 
 .topbar {
@@ -209,7 +218,6 @@ h1 {
 }
 
 .copy-row {
-  position: relative;
   width: fit-content;
   max-width: 100%;
   align-items: flex-start;
@@ -244,18 +252,16 @@ h1 {
 }
 
 .copy-status {
-  position: absolute;
-  right: 14px;
-  bottom: -24px;
   color: var(--good);
   font-size: 12px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms ease;
 }
 
-.copy-status.visible {
-  opacity: 1;
+.copy-status:not(:empty) {
+  margin-top: 6px;
+}
+
+.copy-status[data-state="error"] {
+  color: var(--bad);
 }
 
 .lede {
@@ -972,12 +978,16 @@ h1 {
   top: 110px;
 }
 
+.loop-playback {
+  margin-top: 20px;
+}
+
 /* 左对齐(不用 auto 居中):环跟上方标题、说明同一条左缘,不然整块看起来偏右。 */
 .loop-ring {
   position: relative;
   width: min(100%, 400px);
   aspect-ratio: 1;
-  margin: 36px 0 0;
+  margin: 12px 0 0;
 }
 
 .loop-ring-svg {
@@ -1215,7 +1225,7 @@ h1 {
   font-weight: 600;
 }
 
-.blog-card h2 {
+.blog-card h3 {
   margin: 14px 0 0;
   max-width: 720px;
   font-size: clamp(32px, 3.6vw, 46px);
@@ -1628,7 +1638,7 @@ h1 {
     padding: 18px;
   }
 
-  .blog-card h2 {
+  .blog-card h3 {
     font-size: 32px;
   }
 

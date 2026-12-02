@@ -5,8 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { initAnalytics, track } from "../src/analytics";
-import type { BlogPost } from "../lib/blog";
-import { withLocale, type Dictionary, type Locale } from "../lib/content";
+import type { LocalizedBlogPost } from "../lib/blog";
+import { withLocale, type BlogDictionary, type Locale } from "../lib/content";
 import { Header } from "./site-header";
 import { PostMeta } from "./site-blog-post-meta";
 
@@ -15,9 +15,9 @@ export default function BlogIndexClient({
   locale,
   blogPosts,
 }: {
-  t: Dictionary;
+  t: BlogDictionary;
   locale: Locale;
-  blogPosts: BlogPost[];
+  blogPosts: LocalizedBlogPost[];
 }) {
   useEffect(() => {
     initAnalytics();
@@ -47,10 +47,11 @@ export default function BlogIndexClient({
                     <div className="blog-card-art">
                       <Image
                         src={post.cover}
-                        alt={post[locale].title}
+                        alt=""
                         fill
-                        sizes="(max-width: 900px) 100vw, 40vw"
-                        priority={index === 0}
+                        sizes="(max-width: 680px) calc(100vw - 68px), (max-width: 980px) calc(95vw - 52px), (max-width: 1228px) 34vw, 410px"
+                        loading={index === 0 ? "eager" : undefined}
+                        fetchPriority={index === 0 ? "high" : undefined}
                       />
                     </div>
                   ) : (
@@ -61,16 +62,17 @@ export default function BlogIndexClient({
                     </div>
                   )}
                   <div className="blog-card-copy">
-                    <span className="post-kicker">{post[locale].category}</span>
-                    <h2>{post[locale].title}</h2>
-                    <p>{post[locale].description}</p>
-                    <PostMeta postCopy={post[locale]} t={t} />
+                    <span className="post-kicker">{post.content.category}</span>
+                    <h3 id={`title-${post.slug}`}>{post.content.title}</h3>
+                    <p>{post.content.description}</p>
+                    <PostMeta postCopy={post.content} t={t} />
                     <Link
                       className="button primary"
                       href={withLocale(locale, `blog/${post.slug}`)}
+                      aria-labelledby={`read-${post.slug} title-${post.slug}`}
                       onClick={() => track("Open Blog Post", { slug: post.slug, locale })}
                     >
-                      {t.blogPage.read}
+                      <span id={`read-${post.slug}`}>{t.blogPage.read}</span>
                       <ChevronRight size={15} />
                     </Link>
                   </div>

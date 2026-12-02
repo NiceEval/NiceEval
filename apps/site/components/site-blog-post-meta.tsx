@@ -1,8 +1,8 @@
 import { CalendarDays, Clock3 } from "lucide-react";
-import type { BlogPostCopy } from "../lib/blog";
-import type { Dictionary } from "../lib/content";
+import type { BlogPostSummary } from "../lib/blog";
+import type { BlogDictionary } from "../lib/content";
 
-export function PostMeta({ postCopy, t }: { postCopy: BlogPostCopy; t: Dictionary }) {
+export function PostMeta({ postCopy, t }: { postCopy: BlogPostSummary; t: BlogDictionary }) {
   return (
     <div className="post-meta">
       <span>
