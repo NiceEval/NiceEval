@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import type { NextConfig } from "next";
 import vercelConfig from "../../vercel.json";
+import { getAllBlogPosts } from "./lib/blog.ts";
+import { locales, withLocale } from "./lib/content.ts";
 import { writeProfileManifests } from "./scripts/sentry-profile-assets.ts";
 
 if (process.env.VERCEL_ENV === "production" && !process.env.SENTRY_AUTH_TOKEN) {
@@ -54,7 +56,20 @@ const nextConfig: NextConfig = {
   },
   reactStrictMode: true,
   async headers() {
-    return [{ source: "/:path*", headers: [{ key: "Document-Policy", value: "js-profiling" }] }];
+    const posts = getAllBlogPosts();
+    const htmlRoutes = locales.flatMap((locale) => [
+      withLocale(locale),
+      withLocale(locale, "blog"),
+      ...posts.map(({ slug }) => withLocale(locale, `blog/${slug}`)),
+    ]);
+    return [
+      { source: "/:path*", headers: [{ key: "Document-Policy", value: "js-profiling" }] },
+      ...htmlRoutes.map((source) => ({
+        source,
+        missing: [{ type: "header" as const, key: "rsc" }],
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
+      })),
+    ];
   },
   // dev server 监听 0.0.0.0 时，浏览器实际使用回环或网卡 IP；只放行本机
   // 拥有的地址，避免 Next 把 hydration / HMR chunk 当成跨站请求拦成 403。
