@@ -19,7 +19,7 @@
     "mermaid": "^12.3.0",
     "mixpanel-browser": "^2.85.0",
     "motion": "^14.11.0",
-    "next": "16.4.6",
+    "next": "16.5.0",
     "niceeval": "workspace:*",
     "prism-react-renderer": "^2.4.1",
     "react": "^19.3.1",

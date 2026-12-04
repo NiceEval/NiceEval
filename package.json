@@ -43,7 +43,7 @@
     "execa": "10.2.1",
     "fast-check": "^4.10.3",
     "husky": "^9.1.7",
-    "next": "16.4.6",
+    "next": "16.5.0",
     "niceeval": "workspace:*",
     "nx": "24.0.5",
     "oxlint": "1.94.0",
