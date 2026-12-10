@@ -58,34 +58,112 @@ jobs:
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
-  release:
-    needs: [e2e-suite, property-suite]
+  build:
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/main' &&
       ((github.event_name == 'push' && vars.APP_RELEASE_TS_CLIENT_ID != '' &&
         vars.APP_RELEASE_TS_AUDIENCE != '' && vars.APP_RELEASE_DEPLOYER_URL != '') ||
-       (github.event_name == 'workflow_dispatch' && (!inputs.deploy ||
-        (needs.e2e-suite.result == 'success' && needs.property-suite.result == 'success'))))
+       (github.event_name == 'workflow_dispatch' && inputs.deploy))
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 35
     permissions:
       contents: read
       actions: read
       packages: write
       id-token: write
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      build_result: ${{ steps.build.outputs.build-result }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: CorrectRoadH/app-release-action@cd93be25b555447000877d481a14fc01989bb2a9
+      - id: plan
+        uses: CorrectRoadH/app-release-action@7dd0a914550b9ffac72ed1916db562dfadd15f6e
         with:
-          deploy: ${{ toJSON(github.event_name != 'workflow_dispatch' || inputs.deploy) }}
+          stage: plan
           app: niceeval-site
           platform: linux/arm64
           network: tailscale
           tailscale-client-id: ${{ vars.APP_RELEASE_TS_CLIENT_ID }}
           tailscale-audience: ${{ vars.APP_RELEASE_TS_AUDIENCE }}
           deployer-url: ${{ vars.APP_RELEASE_DEPLOYER_URL }}
+          components: |
+            - name: app
+              dockerfile: apps/site/Dockerfile
+              build-args: |
+                GIT_SHA=${{ github.sha }}
+      - id: build
+        uses: CorrectRoadH/app-release-action@7dd0a914550b9ffac72ed1916db562dfadd15f6e
+        with:
+          stage: build
+          app: niceeval-site
+          platform: linux/arm64
+          plan: ${{ steps.plan.outputs.plan }}
+          build-component: app
+          components: |
+            - name: app
+              dockerfile: apps/site/Dockerfile
+              build-args: |
+                GIT_SHA=${{ github.sha }}
+
+  release:
+    needs: [e2e-suite, property-suite, build]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.build.result == 'success' &&
+      (github.event_name == 'push' ||
+       (needs.e2e-suite.result == 'success' && needs.property-suite.result == 'success'))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Format build results
+        id: results
+        env:
+          BUILD_RESULT: ${{ needs.build.outputs.build_result }}
+        run: |
+          set -euo pipefail
+          results=$(jq -cn --argjson result "$BUILD_RESULT" '[$result]')
+          printf 'results=%s\n' "$results" >> "$GITHUB_OUTPUT"
+      - uses: CorrectRoadH/app-release-action@7dd0a914550b9ffac72ed1916db562dfadd15f6e
+        with:
+          stage: finalize
+          app: niceeval-site
+          platform: linux/arm64
+          network: tailscale
+          tailscale-client-id: ${{ vars.APP_RELEASE_TS_CLIENT_ID }}
+          tailscale-audience: ${{ vars.APP_RELEASE_TS_AUDIENCE }}
+          deployer-url: ${{ vars.APP_RELEASE_DEPLOYER_URL }}
+          plan: ${{ needs.build.outputs.plan }}
+          build-results: ${{ steps.results.outputs.results }}
+          components: |
+            - name: app
+              dockerfile: apps/site/Dockerfile
+              build-args: |
+                GIT_SHA=${{ github.sha }}
+
+  build-only:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.deploy
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: CorrectRoadH/app-release-action@7dd0a914550b9ffac72ed1916db562dfadd15f6e
+        with:
+          deploy: "false"
+          app: niceeval-site
+          platform: linux/arm64
           components: |
             - name: app
               dockerfile: apps/site/Dockerfile
