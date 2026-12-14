@@ -198,11 +198,10 @@ export default function AgentLoop({ t, locale }: { t: Dictionary; locale: Locale
           <span>{t.loopTerminalLabel}</span>
           <code>{frame.lines[0].text.slice(2)}</code>
         </div>
-        <pre className="terminal-body">
+        <pre className="terminal-body" translate="no">
           {frame.lines.map((row, index) => (
             <span key={index} className={`term-line term-${row.kind}`}>
-              {row.text}
-              {"\n"}
+              {`${row.text}\n`}
             </span>
           ))}
         </pre>

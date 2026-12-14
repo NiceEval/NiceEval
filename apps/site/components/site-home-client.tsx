@@ -114,8 +114,7 @@ function Hero({ t, locale }: { t: Dictionary; locale: Locale }) {
               </button>
             </div>
             <div className="copy-status" data-state={copyState} role="status">
-              {copyState === "success" ? t.copied : null}
-              {copyState === "error" ? t.copyFailed : null}
+              {copyState === "success" ? t.copied : copyState === "error" ? t.copyFailed : ""}
             </div>
           </>
         )}

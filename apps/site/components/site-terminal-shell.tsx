@@ -48,9 +48,10 @@ export function Typed({
   now: number;
 }) {
   const animated = useContext(AnimatedContext);
-  if (!animated) return <>{text}</>;
-  const chars = Math.max(0, Math.floor((now - start) / msPerChar));
-  return <>{text.slice(0, chars)}</>;
+  // Keep a stable element when replay clears the command. A translator may
+  // already have replaced the original text node between the prompt and cursor.
+  const chars = animated ? Math.max(0, Math.floor((now - start) / msPerChar)) : text.length;
+  return <span>{text.slice(0, chars)}</span>;
 }
 
 export function Cursor() {
@@ -199,7 +200,7 @@ export function TerminalWindow({
           </div>
           {/* 转录还没顶到屏幕高度时不画上边缘的渐隐:那时没有被裁掉的 scrollback,压暗第一行只是噪声。 */}
           <div className={shift < 0 ? "term-screen scrolled" : "term-screen"} ref={screenRef}>
-            <div className="term-flow" ref={flowRef} style={{ transform: `translateY(${shift}px)` }}>
+            <div className="term-flow" translate="no" ref={flowRef} style={{ transform: `translateY(${shift}px)` }}>
               {children}
             </div>
           </div>
