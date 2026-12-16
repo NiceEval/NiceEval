@@ -24,7 +24,7 @@ import type {
 import { defineEvalForContext } from "./define.ts";
 import type { EvalDefinition, EvalInput, ScoreEvalInput } from "./runner/types.ts";
 import type { EvaluationKind } from "./shared/evaluation.ts";
-import type { AssertFirstCoreTestContext, JudgeFunction, JudgePresetMethods } from "./context/assert-first.ts";
+import type { AssertFirstCoreTestContext, GradeFunction, JudgeFunction, JudgePresetMethods } from "./context/assert-first.ts";
 import type { DiagnosticInput, ProgressUpdate } from "./shared/types.ts";
 import type { AdapterIdentity } from "./record/model/run-context.ts";
 export type { AdapterIdentity } from "./record/model/run-context.ts";
@@ -80,6 +80,7 @@ const RESERVED_ADAPTER_CONTEXT_KEYS = [
   "check",
   "require",
   "judge",
+  "grade",
   "agentJudge",
   "closeQA",
   "usage",
@@ -252,6 +253,7 @@ type EvalContextBase<Kind extends EvaluationKind, Flags, Context> = JudgePresetM
   readonly require: import("./assertions/api.ts").AssertionRequire<Context>;
   readonly agentJudge: import("./assertions/api.ts").AgentJudgeFunction<Kind>;
   readonly judge: JudgeFunction<Kind>;
+  readonly grade: GradeFunction<Kind>;
 };
 
 /** Agent-neutral author context shared by every Adapter Eval. */

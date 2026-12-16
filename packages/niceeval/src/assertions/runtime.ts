@@ -216,7 +216,7 @@ export function createScopedAssertionRequire<C>(
 const assertionHandleRegistry = new WeakSet<object>();
 
 /** @internal Shared author-boundary guard for check() and Judge dispatch. */
-export function assertAssertionSubject(value: unknown, operation: "check" | "judge"): void {
+export function assertAssertionSubject(value: unknown, operation: "check" | "judge" | "grade"): void {
   if (typeof value === "object" && value !== null && assertionHandleRegistry.has(value)) {
     throw new TypeError(`${operation}() cannot use an AssertionHandle as a subject`);
   }

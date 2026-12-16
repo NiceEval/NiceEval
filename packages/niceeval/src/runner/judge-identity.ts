@@ -13,7 +13,7 @@ const hashIdentityPayload = (value: unknown) =>
 /** Source closure selection includes aliases and wrappers conservatively. */
 export function selectsOrdinaryJudge(source: readonly (readonly [string, string])[]): boolean {
   return source.some(([, content]) =>
-    /\b(?:defineJudge|binaryJudge|factuality|faithfulness|instructionFollowing|pairwisePreference|defineScoreMatch|closeQA)\b|\.\s*judge\s*\(/u.test(
+    /\b(?:defineJudge|binaryJudge|factuality|faithfulness|instructionFollowing|pairwisePreference|defineScoreMatch|closeQA)\b|\.\s*(?:judge|grade)\s*\(/u.test(
       content,
     ),
   );

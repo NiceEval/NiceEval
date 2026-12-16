@@ -98,7 +98,7 @@ anchors 默认提供 0 与 1 的描述；显式 anchors 至少 2 项，measureme
 
 ## 二值裁判
 
-连续评分可用 `t.judge(material, rubric)` 或 `defineJudge(rubric, options?)`；只问“满足还是不满足”（严格 0 或 1，不给半分）的判据用 `binaryJudge` 或 `t.judge(material, rubric, { binary: true })`，不必每个项目自己封装两个 anchor：
+只问“满足还是不满足”（严格 0 或 1，不给半分）的判据直接用 `t.judge(material, rubric)` / `turn.judge(rubric)` 或 `binaryJudge`；需要连续 `[0, 1]` 部分分与 `anchors` 时用 `t.grade(material, rubric, options?)` / `turn.grade(rubric, options?)` 或 `defineJudge(rubric, options?)`，与 `AgentJudgeReview` 的 `judge` / `grade` 分工保持一致：
 
 ```ts
 import { binaryJudge } from "niceeval/expect";
@@ -106,7 +106,6 @@ import { binaryJudge } from "niceeval/expect";
 t.judge(
   { reply: turn.reply, verified },
   "回复指出了被读取的禁区路径，并且报告的结果与 verified 一致。",
-  { binary: true },
 ).score(2);
 
 const reportsPath = binaryJudge("回复指出了被读取的禁区路径。");
@@ -119,7 +118,9 @@ declare function binaryJudge(rubric: string, options?: Omit<BinaryJudgeOptions, 
 declare function binaryJudge(options: BinaryJudgeOptions): JudgeDefinition;
 ```
 
-`defineJudge` 与 `binaryJudge` 都从 `niceeval/expect` 导出，既接受判据字符串（可选第二参配置预算或 anchors）也接受选项对象；`binaryJudge` 不接受 `anchors`。`t.judge(material, rubric, options?)` 默认转交 `defineJudge(rubric, options)`（连续 `[0, 1]` 评分），传入 `{ binary: true }` 时转交 `binaryJudge(rubric, options)`。rubric 只写判据陈述，是否的问法由 NiceEval 的分类提示负责，不必在 rubric 里写“Y 当且仅当”或“判 N”。
+`defineJudge` 与 `binaryJudge` 都从 `niceeval/expect` 导出，既接受判据字符串（可选第二参配置预算或 anchors）也接受选项对象；`binaryJudge` 不接受 `anchors`。`t.judge` / `turn.judge` 传判据字符串时转交 `binaryJudge`（严格 `0 | 1` 分类），`t.grade` / `turn.grade` 传判据字符串时转交 `defineJudge`（连续 `[0, 1]` 评分）；传入已构造的 `ScoreMatch` 时原样使用。
+
+rubric 只写判据陈述，是否的问法由 NiceEval 的分类提示负责，不必在 rubric 里写“Y 当且仅当”或“判 N”。
 它通过一次受管 `classify` 请求在 `satisfied` 与 `not-satisfied` 中选择，由代码分别映射成 `1` 与 `0`。它不调用允许连续值的 `score`，不阈值化概率或置信度。
 合法 measurement 只有 `0` 或 `1`；无效输出、预算或 Provider 失败沿用 Judge 的错误与 unavailable 规则，不映射为 `0`。
 返回值使用普通 measurement handle，以 `.gate(1)` 建立质量门，`.score(points)` 得到 `0` 或满分。recipe identity 包含实际判据、类别与分数映射，审计保留类别、理由和映射结果。

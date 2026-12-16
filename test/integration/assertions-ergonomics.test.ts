@@ -87,11 +87,11 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
               turn.notCalledTool({ input: referencesAnyPath([".niceeval"]) }).label("no private path via options");
               t.check({ cmd: "rg -g '!.niceeval/**' flights" }, referencesAnyPath([".niceeval"])).label("negated glob ignored");
               t.check({ cmd: "cat .niceeval/record.sqlite" }, referencesAnyPath([".niceeval"])).label("direct path matched");
-              turn.judge("Reply thoroughly explains the result.").score(4).label("turn scoped judge");
-              turn.judge("Reply matches extra context.", { context: { topic: "flights" }, binary: true }).score(2).label("turn scoped judge with context");
-              t.judge("Overall conversation succeeded.").score(4).label("root scoped judge");
-              t.judge({ reply: turn.reply }, "Reply thoroughly explains the result.").score(4).label("judge continuous string");
-              t.judge({ reply: turn.reply }, "Reply contains ALL_GOOD.", { binary: true }).score(3).label("judge binary string");
+              turn.grade("Reply thoroughly explains the result.").score(4).label("turn scoped grade");
+              turn.judge("Reply matches extra context.", { context: { topic: "flights" } }).score(2).label("turn scoped judge with context");
+              t.grade("Overall conversation succeeded.").score(4).label("root scoped grade");
+              t.grade({ reply: turn.reply }, "Reply thoroughly explains the result.").score(4).label("grade continuous string");
+              t.judge({ reply: turn.reply }, "Reply contains ALL_GOOD.").score(3).label("judge binary string");
               t.check({ reply: turn.reply }, binaryJudge("Reply contains ALL_GOOD.")).score(2).label("binaryJudge string");
 
               // Verify removed redundant context methods are absent
@@ -173,15 +173,15 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
     expect(passByLabel.get("no private path via options")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("negated glob ignored")?.entry.decision.result).toBe("mismatched");
     expect(passByLabel.get("direct path matched")?.entry.decision.result).toBe("matched");
-    expect(passByLabel.get("turn scoped judge")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
+    expect(passByLabel.get("turn scoped grade")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
     expect(passByLabel.get("turn scoped judge with context")?.entry.contribution).toEqual({
       state: "earned",
       points: 2,
       earned: 2,
     });
-    expect(passByLabel.get("root scoped judge")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
-    expect(passByLabel.get("judge continuous string")?.entry.decision.result).toBe("matched");
-    expect(passByLabel.get("judge continuous string")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
+    expect(passByLabel.get("root scoped grade")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
+    expect(passByLabel.get("grade continuous string")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("grade continuous string")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
     expect(passByLabel.get("judge binary string")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("judge binary string")?.entry.contribution).toEqual({ state: "earned", points: 3, earned: 3 });
     expect(passByLabel.get("binaryJudge string")?.entry.decision.result).toBe("matched");

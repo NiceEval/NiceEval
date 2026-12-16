@@ -15,7 +15,7 @@ t.judge({ request, summary: turn.reply }, summaryQuality)
   .label("摘要质量");
 ```
 
-root `t`、Session 与 Turn 都提供同形态的 `check(subject, match)`、`require(subject, match)` 和 `judge(...)`。`check` 接受普通 Match，也接受 `JudgeDefinition`；`judge` 是面向受管裁判的薄包装，既可显式传材料 `judge(material, rubric | definition)`，也可在 Agent 的 `turn`、`session` 或根 `t` 上直接单参 `judge(rubric | definition, { context? })` 评估当前 scope 的对话材料（可附带 `context` 补充业务事实）。判据字符串默认转交 `defineJudge`（连续 `[0, 1]` 评分），传入 `{ binary: true }` 时转交 `binaryJudge`（严格 `0 | 1` 分类），随后进入同一个 `check` dispatcher。`require` 是带质量门与中止屏障的薄包装：同步登记并 `.gate()`，支持 `.label()`，被 `await` 时触发一次 `.orStop()` 并返回收窄后的值或测量值。每次调用只登记一个 entry，并且只求值一次。
+root `t`、Session 与 Turn 都提供同形态的 `check(subject, match)`、`require(subject, match)`、`judge(...)` 和 `grade(...)`。`check` 接受普通 Match，也接受 `JudgeDefinition`；`judge` 与 `grade` 是面向受管裁判的薄包装，既可显式传材料 `judge(material, rubric | definition)` / `grade(material, rubric | definition)`，也可在 Agent 的 `turn`、`session` 或根 `t` 上直接单参评估当前 scope 的对话材料（可附带 `context` 补充业务事实）。传判据字符串时，`judge` 转交 `binaryJudge`（严格 `0 | 1` 分类），`grade` 转交 `defineJudge`（连续 `[0, 1]` 评分，支持 `anchors`），与 `AgentJudgeReview` 的 `judge` / `grade` 一致，随后进入同一个 `check` dispatcher。`require` 是带质量门与中止屏障的薄包装：同步登记并 `.gate()`，支持 `.label()`，被 `await` 时触发一次 `.orStop()` 并返回收窄后的值或测量值。每次调用只登记一个 entry，并且只求值一次。
 
 `check` 与 `require` 支持两种入参形态：外部返回值与显式材料使用双参（measurement `require` 追加下限参数）；内部状态使用单参 `contextualMatch`，自动从当前绑定的只读上下文中提取材料求值，作者无需手动保存并搬运内部变量。`judge` 不接收已有 handle 或已完成的 Assertion，handle 不能作为 subject。自定义 Adapter 的上下文顶层保留 `judge` 与 `require` 名称；类型检查与运行时检查都拒绝应用成员占用它们。
 

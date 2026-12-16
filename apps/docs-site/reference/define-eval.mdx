@@ -325,6 +325,16 @@ Register a conversational Sandbox review; chat messages and scoring questions ex
 judge: ScopedJudgeFunction<Kind>;
 ```
 
+Binary pass/fail LLM judge (0 or 1); accepts a rubric string or ScoreMatch.
+
+#### `grade`
+
+```ts
+grade: ScopedGradeFunction<Kind>;
+```
+
+Continuous [0, 1] LLM grader supporting partial credit and anchors.
+
 #### `toolCalls`
 
 ```ts
@@ -693,6 +703,16 @@ Register a conversational Sandbox review; chat messages and scoring questions ex
 ```ts
 judge: ScopedJudgeFunction<Kind>;
 ```
+
+Binary pass/fail LLM judge (0 or 1) scoped to this Turn.
+
+#### `grade`
+
+```ts
+grade: ScopedGradeFunction<Kind>;
+```
+
+Continuous [0, 1] LLM grader scoped to this Turn, supporting partial credit and anchors.
 
 #### `succeeded`
 

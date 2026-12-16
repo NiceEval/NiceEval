@@ -224,6 +224,7 @@ export type AssertFirstCoreTestContext<Kind extends RuntimeKind = RuntimeKind> =
   require: import("../assertions/api.ts").AssertionRequire;
   agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
   judge: JudgeFunction<Kind>;
+  grade: GradeFunction<Kind>;
 } & (Kind extends "score" ? { readonly score: ScoreFunction } : {});
 
 /** The Runner-facing dependencies retain the current SessionManager boundary. */
@@ -423,6 +424,7 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn">>;
   agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
   judge: ScopedJudgeFunction<Kind>;
+  grade: ScopedGradeFunction<Kind>;
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
@@ -463,6 +465,7 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"session">>;
   agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
   judge: ScopedJudgeFunction<Kind>;
+  grade: ScopedGradeFunction<Kind>;
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
@@ -481,21 +484,39 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
 }
 
-export type JudgeRubricOptions =
-  | (Omit<JudgeOptions, "rubric"> & { readonly binary?: false | undefined })
-  | (Omit<BinaryJudgeOptions, "rubric"> & { readonly binary: true });
+export type JudgeRubricOptions = Omit<BinaryJudgeOptions, "rubric">;
+export type GradeRubricOptions = Omit<JudgeOptions, "rubric">;
 
 export type ScopedJudgeRubricOptions = JudgeRubricOptions & {
   readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
 };
 
+export type ScopedGradeRubricOptions = GradeRubricOptions & {
+  readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
+};
+
+/** 二元判定（满足 1 / 不满足 0）；传入已构造的 ScoreMatch 时原样使用。 */
 export interface JudgeFunction<Kind extends RuntimeKind> {
   (value: AssertionSubject<unknown>, rubric: string, options?: JudgeRubricOptions): MeasurementAssertionHandle<Kind>;
   <Value>(value: AssertionSubject<Value>, definition: ScoreMatch<NoInfer<Value>>): MeasurementAssertionHandle<Kind>;
 }
 
+/** 连续打分（0 ~ 1，支持部分分与 anchors）；传入已构造的 ScoreMatch 时原样使用。 */
+export interface GradeFunction<Kind extends RuntimeKind> {
+  (value: AssertionSubject<unknown>, rubric: string, options?: GradeRubricOptions): MeasurementAssertionHandle<Kind>;
+  <Value>(value: AssertionSubject<Value>, definition: ScoreMatch<NoInfer<Value>>): MeasurementAssertionHandle<Kind>;
+}
+
 export interface ScopedJudgeFunction<Kind extends RuntimeKind> extends JudgeFunction<Kind> {
   (rubric: string, options?: ScopedJudgeRubricOptions): MeasurementAssertionHandle<Kind>;
+  (
+    definition: ScoreMatch<unknown>,
+    options?: { readonly context?: import("../judge/image.ts").JudgeMaterial | undefined },
+  ): MeasurementAssertionHandle<Kind>;
+}
+
+export interface ScopedGradeFunction<Kind extends RuntimeKind> extends GradeFunction<Kind> {
+  (rubric: string, options?: ScopedGradeRubricOptions): MeasurementAssertionHandle<Kind>;
   (
     definition: ScoreMatch<unknown>,
     options?: { readonly context?: import("../judge/image.ts").JudgeMaterial | undefined },
@@ -541,6 +562,7 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"attempt">>;
   agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
   judge: ScopedJudgeFunction<Kind>;
+  grade: ScopedGradeFunction<Kind>;
   readonly toolCalls: ManagedToolCalls<"attempt">;
   readonly sandbox: AssertFirstSandbox<Kind>;
   readonly observability: import("../o11y/types.ts").ObservabilitySummary;
@@ -1820,40 +1842,41 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
   // receiver through this check, independently of JavaScript's call-site `this`.
   const check = runtime.t.check;
   const require = createScopedAssertionRequire(check);
-  const judge = ((subject: unknown, definitionOrRubric: unknown, options?: unknown, ...extra: readonly unknown[]) => {
-    if (extra.length > 0) throw new TypeError("judge() accepts (subject, rubric, options?) or (subject, definition)");
-    runtime.assertAuthoringOpen();
-    assertAssertionSubject(subject, "judge");
-    if (typeof definitionOrRubric === "string") {
-      let definition: ScoreMatch<unknown>;
-      if (options === undefined) {
-        definition = defineJudge(definitionOrRubric);
-      } else if (typeof options === "object" && options !== null && !Array.isArray(options)) {
-        const record = options as globalThis.Record<string, unknown>;
-        const { binary, ...rest } = record;
-        if (binary !== undefined && typeof binary !== "boolean") {
-          throw new TypeError("judge() options.binary must be a boolean");
+  const makeRubricEvaluator = (
+    label: "judge" | "grade",
+    buildDefinition: (rubric: string, options: unknown) => ScoreMatch<unknown>,
+  ) =>
+    (subject: unknown, definitionOrRubric: unknown, options?: unknown, ...extra: readonly unknown[]) => {
+      if (extra.length > 0) {
+        throw new TypeError(`${label}() accepts (subject, rubric, options?) or (subject, definition)`);
+      }
+      runtime.assertAuthoringOpen();
+      assertAssertionSubject(subject, label);
+      if (typeof definitionOrRubric === "string") {
+        if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options))) {
+          throw new TypeError(`${label}() options must be a plain object`);
         }
-        const remaining = Object.keys(rest).length === 0 ? undefined : rest;
-        definition = binary
-          ? binaryJudge(definitionOrRubric, remaining as Omit<BinaryJudgeOptions, "rubric"> | undefined)
-          : defineJudge(definitionOrRubric, remaining as Omit<JudgeOptions, "rubric"> | undefined);
-      } else {
-        throw new TypeError("judge() options must be a plain object");
+        const definition = buildDefinition(definitionOrRubric, options);
+        return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
+          subject,
+          definition,
+        );
+      }
+      if (options !== undefined) throw new TypeError(`${label}(subject, definition) accepts exactly two arguments`);
+      if (managedScoreMatchOf(definitionOrRubric) === undefined) {
+        throw new TypeError(`${label}() definition must be a rubric string or managed ScoreMatch`);
       }
       return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
         subject,
-        definition,
+        definitionOrRubric,
       );
-    }
-    if (options !== undefined) throw new TypeError("judge(subject, definition) accepts exactly two arguments");
-    if (managedScoreMatchOf(definitionOrRubric) === undefined)
-      throw new TypeError("judge() definition must be a rubric string or managed ScoreMatch");
-    return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
-      subject,
-      definitionOrRubric,
-    );
-  }) as JudgeFunction<RuntimeKind>;
+    };
+  const judge = makeRubricEvaluator("judge", (rubric, options) =>
+    binaryJudge(rubric, options as Omit<BinaryJudgeOptions, "rubric"> | undefined),
+  ) as JudgeFunction<RuntimeKind>;
+  const grade = makeRubricEvaluator("grade", (rubric, options) =>
+    defineJudge(rubric, options as Omit<JudgeOptions, "rubric"> | undefined),
+  ) as GradeFunction<RuntimeKind>;
   const state: AssertFirstCoreContextState = {
     assertions: runtime,
     notes: new AttemptNotesCollector(),
@@ -1939,6 +1962,7 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
     check,
     require,
     judge,
+    grade,
     agentJudge: runtime.t.agentJudge,
     ...presets,
   };
@@ -2048,11 +2072,16 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const runtime = core.state.assertions;
   const check = core.context.check;
   const judge = core.context.judge;
-  const createScopedJudge = <Kind extends RuntimeKind>(readDefaultMaterial: () => unknown): ScopedJudgeFunction<Kind> =>
-    ((...args: readonly unknown[]) => {
+  const grade = core.context.grade;
+  const createScopedEvaluator = <Kind extends RuntimeKind>(
+    label: "judge" | "grade",
+    baseFn: JudgeFunction<RuntimeKind> | GradeFunction<RuntimeKind>,
+    readDefaultMaterial: () => unknown,
+  ) =>
+    (...args: readonly unknown[]) => {
       if (args.length < 1 || args.length > 3) {
         throw new TypeError(
-          "judge() accepts (rubric | definition, options?) or (subject, rubric | definition, options?)",
+          `${label}() accepts (rubric | definition, options?) or (subject, rubric | definition, options?)`,
         );
       }
       const [first, second] = args;
@@ -2060,7 +2089,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         args.length === 3 ||
         (args.length === 2 && (typeof second === "string" || managedScoreMatchOf(second) !== undefined));
       if (isExplicit) {
-        return (judge as (...a: readonly unknown[]) => MeasurementAssertionHandle<Kind>)(...args);
+        return (baseFn as (...a: readonly unknown[]) => MeasurementAssertionHandle<Kind>)(...args);
       }
       const buildMaterial = (extraContext: unknown) =>
         extraContext === undefined
@@ -2068,14 +2097,14 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
           : { conversation: readDefaultMaterial(), context: extraContext };
       if (typeof first === "string") {
         if (second === undefined) {
-          return (judge as (s: unknown, r: string) => MeasurementAssertionHandle<Kind>)(readDefaultMaterial(), first);
+          return (baseFn as (s: unknown, r: string) => MeasurementAssertionHandle<Kind>)(readDefaultMaterial(), first);
         }
         if (typeof second !== "object" || second === null || Array.isArray(second)) {
-          throw new TypeError("judge(rubric, options) options must be a plain object");
+          throw new TypeError(`${label}(rubric, options) options must be a plain object`);
         }
         const { context: extraContext, ...rest } = second as globalThis.Record<string, unknown>;
         const restOptions = Object.keys(rest).length === 0 ? undefined : rest;
-        return (judge as (s: unknown, r: string, o?: unknown) => MeasurementAssertionHandle<Kind>)(
+        return (baseFn as (s: unknown, r: string, o?: unknown) => MeasurementAssertionHandle<Kind>)(
           buildMaterial(extraContext),
           first,
           restOptions,
@@ -2085,23 +2114,27 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         let extraContext: unknown;
         if (second !== undefined) {
           if (typeof second !== "object" || second === null || Array.isArray(second)) {
-            throw new TypeError("judge(definition, options) options must be a plain object");
+            throw new TypeError(`${label}(definition, options) options must be a plain object`);
           }
           const keys = Reflect.ownKeys(second);
           for (const key of keys) {
             if (key !== "context") {
-              throw new TypeError(`judge(definition, options) does not accept unknown option ${String(key)}`);
+              throw new TypeError(`${label}(definition, options) does not accept unknown option ${String(key)}`);
             }
           }
           extraContext = (second as { readonly context?: unknown }).context;
         }
-        return (judge as (s: unknown, def: unknown) => MeasurementAssertionHandle<Kind>)(
+        return (baseFn as (s: unknown, def: unknown) => MeasurementAssertionHandle<Kind>)(
           buildMaterial(extraContext),
           first,
         );
       }
-      throw new TypeError("judge() requires a rubric string, ScoreMatch, or (subject, rubric | definition)");
-    }) as ScopedJudgeFunction<Kind>;
+      throw new TypeError(`${label}() requires a rubric string, ScoreMatch, or (subject, rubric | definition)`);
+    };
+  const createScopedJudge = <Kind extends RuntimeKind>(readDefaultMaterial: () => unknown): ScopedJudgeFunction<Kind> =>
+    createScopedEvaluator<Kind>("judge", judge, readDefaultMaterial) as ScopedJudgeFunction<Kind>;
+  const createScopedGrade = <Kind extends RuntimeKind>(readDefaultMaterial: () => unknown): ScopedGradeFunction<Kind> =>
+    createScopedEvaluator<Kind>("grade", grade, readDefaultMaterial) as ScopedGradeFunction<Kind>;
   const simulatedUserCleanups: Array<() => Promise<void>> = [];
   let simulatedUsersClosed = false;
   const closeSimulatedUsers = async () => {
@@ -2615,6 +2648,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     });
     let handle!: AssertFirstTurnHandle<Kind>;
     const turnJudge = createScopedJudge<Kind>(() => handle);
+    const turnGrade = createScopedGrade<Kind>(() => handle);
     handle = bindConversationMaterial(
       Object.freeze({
         input: snapshot.input,
@@ -2639,6 +2673,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         check: scopedCheck,
         require: createScopedAssertionRequire(scopedCheck),
         judge: turnJudge,
+        grade: turnGrade,
         agentJudge: core.context.agentJudge as import("../assertions/api.ts").AgentJudgeFunction<Kind>,
         ...agentJudgePresetMethods<Kind, "turn">(scopedCheck, frame),
         succeeded: () =>
@@ -2792,6 +2827,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const { maxTokens, maxCost } = usageBudgetMethods(runtime as AssertionsRuntime<Kind>, readSessionUsage);
     let sessionHandle!: AssertFirstSessionHandle<Kind>;
     const sessionJudge = createScopedJudge<Kind>(() => sessionHandle);
+    const sessionGrade = createScopedGrade<Kind>(() => sessionHandle);
     sessionHandle = bindConversationMaterial(
       Object.freeze({
         user: (definition: UserDefinition | string, options?: UserOptions) =>
@@ -2938,6 +2974,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         check: scopedCheck,
         require: createScopedAssertionRequire(scopedCheck),
         judge: sessionJudge,
+        grade: sessionGrade,
         agentJudge: core.context.agentJudge as import("../assertions/api.ts").AgentJudgeFunction<Kind>,
         ...agentJudgePresetMethods<Kind, "session">(scopedCheck, frame),
         succeeded: () =>
@@ -3135,6 +3172,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       rootFrame,
     ),
     judge: createScopedJudge<RuntimeKind>(() => primary),
+    grade: createScopedGrade<RuntimeKind>(() => primary),
     get elapsedMs() {
       return core.context.elapsedMs;
     },
