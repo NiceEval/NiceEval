@@ -9,12 +9,6 @@ an internal mechanism such as its registry, protocol, or storage model. Keep one
 dominant outcome and aim for 72 characters or fewer. Write the PR title and
 description in the language of the user's latest request.
 
-Use `pnpm pr:body --help` to create a compact Git-private managed draft. Set
-Problem fields, product cases, and exact test sources through
-`pnpm pr:body edit --help`; do not edit the managed Markdown file directly.
-The editor orders populated template sections, removes empty headings, expands
-test directives, enforces this template, and checks GitHub drift.
-
 Keep only product-surface sections that contain a real change. Delete empty
 directions and sections instead of writing "None". Under each included
 direction, present every change as a named user case with concrete, fenced
@@ -79,8 +73,8 @@ when terminology is unchanged.
 
 <!--
 Delete this section when merging the PR must not close an issue. Add one
-`Fixes #<issue>` line per issue only through `pnpm pr:body edit closing-issue`;
-GitHub will close each referenced issue when the PR merges into the default branch.
+`Fixes #<issue>` line per issue; GitHub will close each referenced issue
+when the PR merges into the default branch.
 -->
 
 Fixes #<issue>

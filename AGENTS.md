@@ -14,7 +14,7 @@
 - 公开、脱敏且需 maintainer 跟进的 Observation：先读 [`.agents/skills/issue/SKILL.md`](.agents/skills/issue/SKILL.md)，再按 [Issue 工程契约](docs/engineering/issues/README.md) 准备或处理 GitHub Issue
 - 本地 Issue 的关系、关闭与外部来源导入：运行 `concord --skill feedback`
 - 开发问题、根因、裁决与 know-how：先读 [`.agents/skills/memory/SKILL.md`](.agents/skills/memory/SKILL.md)，再用 `concord --skill memory` 进入正式命令
-- PR、文档、示例、下游安装与仓库初始化：分别从 [Pull Request](.agents/skills/pull-request/SKILL.md)、[Docs Terminology](.agents/skills/docs-terminology/SKILL.md)、[Docs Work](.agents/skills/docs-work/SKILL.md)、[Docs Reference](.agents/skills/docs-reference/SKILL.md)、[Docs Diff Code](.agents/skills/docs-diff-code/SKILL.md)、[Docs Development](.agents/skills/docs-development/SKILL.md)、[Examples Sync](.agents/skills/examples-sync/SKILL.md)、[Downstream Link](.agents/skills/downstream-link/SKILL.md) 与 [Repository Setup](.agents/skills/repository-setup/SKILL.md) 继续；下游链接入口为 `pnpm dev:link`，完整参数只看对应 pnpm 入口的 `--help`
+- 文档、示例与仓库初始化：分别从 [Docs Terminology](.agents/skills/docs-terminology/SKILL.md)、[Docs Reference](.agents/skills/docs-reference/SKILL.md)、[Docs Diff Code](.agents/skills/docs-diff-code/SKILL.md)、[Docs Development](.agents/skills/docs-development/SKILL.md)、[Examples Sync](.agents/skills/examples-sync/SKILL.md) 与 [Repository Setup](.agents/skills/repository-setup/SKILL.md) 继续；完整参数只看对应 pnpm 入口的 `--help`
 - 文档用词审查：先读 `.agents/skills/docs-terminology/SKILL.md`，用 `concord concepts` 与 `concord writing` 维护裁决并运行 `pnpm lint`；不手工搜索并维护另一份命中清单
 - 设计到源码的定位：[`docs/source-map.md`](docs/source-map.md)
 - 历史踩坑与设计裁决：用 `concord memory search <query>` 检索，按 ID 用 `concord memory show <id>` 回读。用 `nmem m add --space-id default -l concord-niceeval --stdin` 写入脱敏后的经验。仓内 `memory/` 仅保留历史引用。
@@ -46,8 +46,8 @@
 
 ## 下游验证
 
-按 [Downstream Link skill](.agents/skills/downstream-link/SKILL.md) 选择真实下游，确认实际路径、局部规则和消费的 NiceEval 来源；不要假定当前 checkout 的相邻目录存在。多仓库父目录没有统一安装、测试或格式化入口。
-使用最小、能证明契约的实验切片，保留既有结果；读取运行结果只走下游安装版本公开的 Show、结构化输出或 View 入口。具体项目职责、安装候选和跨仓库验收规则由该 skill 拥有。
+验证真实下游前先确认实际路径、局部规则和消费的 NiceEval 来源；不要假定当前 checkout 的相邻目录存在。多仓库父目录没有统一安装、测试或格式化入口。
+使用最小、能证明契约的实验切片，保留既有结果；读取运行结果只走下游安装版本公开的 Show、结构化输出或 View 入口。下游消费新版本优先通过发 canary 包，或在必要时用当前 checkout 构建后验证。
 
 跨设备下游由消费者发起拉取，并显式选择 `main` 或一个 Herdr worktree；不得因为命令从 main checkout 启动就默认消费 main，也不得把 worktree 名解释成分支名后另行 checkout。候选使用当前 checkout 的 `pnpm -C packages/niceeval pack --out <absolute-tgz>` 生成，交接收据必须绑定实际 checkout 路径、branch、HEAD 与 tarball SHA-256。临时传输不构成 npm 发布。
 
@@ -61,7 +61,7 @@ Issue 协作状态与 Memory 工程状态保持独立，关系、分诊和关闭
 
 - 在当前 checkout 协作，不自行创建或切换分支，也不创建额外 worktree。
 - PR 标题与正文使用用户当前提问的语言；用户切换语言时跟随最新一条提问。commit message 仍使用英语。PR 标题描述用户可见的最终能力或行为，不拿 registry、protocol、storage model 等内部机制代替 feature 名。
-- PR 的内容以 [PR template](.github/PULL_REQUEST_TEMPLATE.md) 为准，操作按 [Pull Request skill](.agents/skills/pull-request/SKILL.md) 的受管编辑器执行。已有 PR 优先复用；不手写或导入草稿 Markdown。
+- PR 的内容参考 [PR template](.github/PULL_REQUEST_TEMPLATE.md)。
 - 每个 agent 只修改自己任务范围内的文件；遇到并行改动时继续协作，不通过切分支、换 worktree 或回退他人改动来隔离工作。
 - 未知改动属于用户或其它 agent。不要覆盖、顺手格式化或提交它们；提交前检查 `git status`、未暂存 diff 与暂存 diff。
 - 不使用 `git reset --hard`、`git clean`、`git checkout -- <path>`、`git restore` 丢弃工作，除非用户明确要求。

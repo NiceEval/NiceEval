@@ -16,7 +16,6 @@
 - [Benchmark](benchmark/README.md)：安装基准、采样与比较。
 - [源码格式与静态检查](code-style/README.md)：Biome 格式、未使用项检查与首次接入方式。
 - [文档追溯](docs-traceability/README.md)：文档、实现、Issue 与 Memory 的关系。
-- [并行文档工作](docs-work/README.md)：文档切片、收据与 finalizer。
 - [示例 tier 同步](example-tier-sync/README.md)：相邻示例层的同步与冲突处理。
 - [Feedback 与 Memory](feedback-memory/README.md)：问题观察、性质回归与 Memory。
 - [GitHub Issue 与 Memory](issues/README.md)：公开 Observation 的分诊、授权和远程生命周期。

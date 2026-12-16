@@ -2,7 +2,7 @@
 
 中立治理命令直接由全局 `concord` 提供。NiceEval 的 Feature、Test、Memory 与 Issue 直接使用全局 `concord` 命令，工作流按 `concord --skill <topic>`。
 
-`@niceeval/repo-tools` 拥有 Preview、Examples、下游链接、Repository setup、PR，以及文档 generators/site/reference/diff-code/work 等 NiceEval 产品流程。NiceEval CLI 只组合这些自有流程，不转发 Concord 自身的领域命令。
+`@niceeval/repo-tools` 拥有 Preview、Examples、Repository setup，以及文档 generators/site/reference/diff-code 等 NiceEval 产品流程。NiceEval CLI 只组合这些自有流程，不转发 Concord 自身的领域命令。
 
 NiceEval 自有文档生成与站点流程从 `pnpm run repo docs` 进入。治理命令直接调用全局 `concord`，不安装或导入 Concord 库，也不保留领域转发包装。
 
@@ -41,7 +41,6 @@ Docs contribution 只把显式领域挂到 `pnpm run repo docs` 下，也不解�
 | Trace | `concord recover --help` | 显式恢复中断的文档写入 |
 | Design | `concord new --help` | `concord new design <name>` 创建取舍页；裁决按 `concord --skill document` |
 | Concepts / Writing | `concord concepts --help`、`concord writing --help` | 维护目录术语与写作政策；`concord docs check --json` 检查正文 |
-| Work | `pnpm run repo docs work --help` | 准备、核对和收尾互斥的文档工作项 |
 | Reference | `pnpm run repo docs reference --help` | 核对或重生成公开 API reference 区块 |
 | Diff code | `pnpm run repo docs diff-code --help` | 核对或重生成接入示例前后对照页 |
 | Site | `pnpm run repo docs site dev --help` | `dev`、`prepare`、`validate` 与 `links` 的 Mint owner 操作；其余 verbs 从父级 `--help` 发现 |
@@ -53,9 +52,7 @@ Site 的四个操作共用 Node 24 选择逻辑。当前进程为 Node 24 时直
 候选必须通过实际版本检查，选中目录只加入 Mint 子进程的 `PATH`，不修改用户 shell 或安装全局工具。
 找不到 Node 24 时命令失败，并提示安装或设置显式目录。
 
-Issue、Memory、PR、Examples、下游开发链接、Preview 与 Repository setup 保持各自的非 Docs 入口。准确入口是 `concord issue`、`concord feedback`、`concord memory`、`pnpm pr:body`、`pnpm examples:sync`、`pnpm dev:link`、`pnpm preview:build`、`pnpm preview:accept` 与 `pnpm repo:setup`。`pnpm link` 是 pnpm 自带的反向链接命令，不能作为仓库脚本；构建并链接当前 candidate 使用 `pnpm dev:link <directory>`。
-
-PR 正文入口 `pnpm pr:body` 拥有受模板约束的 Git-private 编辑状态；子命令、字段语义与发布边界见 [Pull Request skill](../../../.agents/skills/pull-request/SKILL.md) 与 `pnpm pr:body --help`。
+Issue、Memory、Examples、Preview 与 Repository setup 保持各自的非 Docs 入口。准确入口是 `concord issue`、`concord feedback`、`concord memory`、`pnpm examples:sync`、`pnpm preview:build`、`pnpm preview:accept` 与 `pnpm repo:setup`。
 
 `concord new use-case <name> --feature <feature>` 在显式指定的既有 Feature 下创建一个叶子 Use Case。
 

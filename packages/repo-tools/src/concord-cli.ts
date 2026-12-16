@@ -1,6 +1,3 @@
-import { mkdtemp, realpath, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Data, Effect, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
@@ -202,56 +199,4 @@ export const requestConcordCli = Effect.fn("requestConcordCli")(function* (root:
     try: () => parseConcordCliJson(new TextDecoder("utf-8", { fatal: true }).decode(output)),
     catch: (error) => new ConcordCliResponseInvalid({ op: args.join(" "), message: String(error) }),
   });
-});
-
-// Decode the public fields consumed here; additive CLI fields are intentionally projected away.
-const PublicCaseSchema = Schema.Struct({
-  id: Schema.String.check(Schema.isPattern(/^neref_[0-9a-f]{32}$/u)),
-  file: Schema.String.check(Schema.isPattern(/^(?!\/)(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\\\0\r\n]+$/u)),
-  line: Schema.Int.check(Schema.isGreaterThan(0)),
-  name: Schema.NonEmptyString,
-  contract: Schema.NonEmptyString,
-  contractKind: Schema.Literals(["feature", "use-case"]),
-  issues: Schema.Array(Schema.NonEmptyString),
-  status: Schema.Literals(["active", "retired"]),
-  framework: Schema.Literals(["node:test", "vitest", "@playwright/test", "marker"]),
-  skipped: Schema.Boolean,
-});
-const TestListSchema = Schema.Struct({ operation: Schema.Literal("test-list"), cases: Schema.Array(PublicCaseSchema) });
-export const readConcordTestList = Effect.fn("readConcordTestList")(function* (root: string) {
-  const value = yield* requestConcordCli(root, ["test", "list"]);
-  return (yield* Schema.decodeUnknownEffect(TestListSchema, { onExcessProperty: "ignore" })(value).pipe(
-    Effect.mapError((error) => new ConcordCliResponseInvalid({ op: "test list", message: String(error) })),
-  )).cases;
-});
-
-/** Historical queries must run against a real isolated checkout, including its config and contracts. */
-export const readConcordTestListAtRevision = Effect.fn("readConcordTestListAtRevision")(function* (
-  root: string,
-  revision: string,
-) {
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const temporary = yield* Effect.acquireRelease(
-        Effect.tryPromise({
-          try: async () => mkdtemp(join(await realpath(tmpdir()), "niceeval-pr-history-")),
-          catch: (error) => new ConcordCliFailed({ op: "history", message: String(error) }),
-        }),
-        (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-      );
-      const checkout = join(temporary, "checkout");
-      yield* runProcess(root, "git", [
-        "-c",
-        "core.hooksPath=/dev/null",
-        "clone",
-        "--shared",
-        "--no-checkout",
-        "--",
-        root,
-        checkout,
-      ]);
-      yield* runProcess(checkout, "git", ["-c", "core.hooksPath=/dev/null", "checkout", "--detach", revision]);
-      return yield* readConcordTestList(checkout);
-    }),
-  );
 });
