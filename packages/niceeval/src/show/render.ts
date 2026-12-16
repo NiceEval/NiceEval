@@ -3383,7 +3383,12 @@ export function renderComparison(comparison: Comparison, attempts: ComparisonAtt
     >();
     for (const pair of comparison.pairs) {
       const list = byEval.get(pair.left.evalId) ?? [];
-      list.push({ left: pair.left, right: pair.right, a: attempts.get(pair.left.locator)!, b: attempts.get(pair.right.locator)! });
+      list.push({
+        left: pair.left,
+        right: pair.right,
+        a: attempts.get(pair.left.locator)!,
+        b: attempts.get(pair.right.locator)!,
+      });
       byEval.set(pair.left.evalId, list);
     }
     const triageRows = [...byEval.entries()]
