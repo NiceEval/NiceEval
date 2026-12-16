@@ -1,3 +1,4 @@
+import { SDK_VERSION } from "@sentry/nextjs";
 // A profile is untrusted runtime data, including its apparent sourceURL.
 export type ProfileManifest = { release: string; files: Record<string, string[]> };
 type RecordValue = Record<string, unknown>;
@@ -122,7 +123,7 @@ export function cleanProfileChunk(raw: unknown, environment: string, release: st
     chunk_id: raw.chunk_id,
     release,
     environment,
-    client_sdk: { name: "sentry.javascript.nextjs", version: "11.12.0" },
+    client_sdk: { name: "sentry.javascript.nextjs", version: SDK_VERSION },
     debug_meta: { images },
     profile: { samples, stacks, frames, thread_metadata: threads },
   };

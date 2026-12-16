@@ -1,0 +1,14 @@
+diff --git a/build/cjs/core/cli.js b/build/cjs/core/cli.js
+--- a/build/cjs/core/cli.js
++++ b/build/cjs/core/cli.js
+@@ -95 +95,2 @@
+-				directory: target.directory,
++				noRewrite: true,
++				directory: target.directory,
+diff --git a/build/esm/core/cli.js b/build/esm/core/cli.js
+--- a/build/esm/core/cli.js
++++ b/build/esm/core/cli.js
+@@ -95 +95,2 @@
+-				directory: target.directory,
++				noRewrite: true,
++				directory: target.directory,

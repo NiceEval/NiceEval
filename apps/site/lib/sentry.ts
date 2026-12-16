@@ -1,4 +1,4 @@
-import { getActiveSpan, getRootSpan, spanToJSON, type BrowserOptions, type ErrorEvent } from "@sentry/nextjs";
+import { SDK_VERSION, getActiveSpan, getRootSpan, spanToJSON, type BrowserOptions, type ErrorEvent } from "@sentry/nextjs";
 import { cleanProfileChunk, telemetryId, type ProfileManifest } from "./sentry-profile";
 import { siteOperations, siteRouteOperations } from "./sentry-operations";
 import { cleanLog, cleanMetric, cleanSession, cleanClientReport } from "./sentry-quality";
@@ -222,7 +222,7 @@ export function sentryOptions(dsn: string, environment?: string, release?: strin
         "sentry.environment": safeEnvironment,
         "sentry.segment.name": name,
         "sentry.sdk.name": "sentry.javascript.nextjs",
-        "sentry.sdk.version": "11.12.0",
+        "sentry.sdk.version": SDK_VERSION,
       };
       const sdkOrigin = span.attributes["sentry.origin"];
       if (["success", "error", "cancelled"].includes(String(span.attributes.outcome)))
@@ -390,7 +390,7 @@ export function sanitizeEnvelope(
   return [
     {
       sent_at: new Date().toISOString(),
-      sdk: { name: "sentry.javascript.nextjs", version: "11.12.0" },
+      sdk: { name: "sentry.javascript.nextjs", version: SDK_VERSION },
       ...(telemetryId(headers.event_id) ? { event_id: headers.event_id } : {}),
       ...(telemetryId(traceId) && publicKey
         ? {

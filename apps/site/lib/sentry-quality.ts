@@ -1,3 +1,4 @@
+import { SDK_VERSION } from "@sentry/nextjs";
 import { telemetryId } from "./sentry-profile";
 import { siteOperations } from "./sentry-operations";
 type Fields = Record<string, any>;
@@ -18,7 +19,7 @@ export function qualityAttributes(raw: unknown, environment: string, release: st
     "sentry.release": release,
     "sentry.environment": environment,
     "sentry.sdk.name": "sentry.javascript.nextjs",
-    "sentry.sdk.version": "11.12.0",
+    "sentry.sdk.version": SDK_VERSION,
   };
   if (typeof value.operation === "string" && siteOperations.has(value.operation)) clean.operation = value.operation;
   if (typeof value.outcome === "string" && outcomes.has(value.outcome)) clean.outcome = value.outcome;
@@ -130,7 +131,7 @@ export function cleanSession(raw: unknown, environment: string, release: string)
   };
 }
 
-// Exact @sentry/core 11.12.0 EventDropReason/DataCategory unions.
+// Exact @sentry/core EventDropReason/DataCategory unions.
 const reasons = new Set([
   "before_send",
   "callback_error",
