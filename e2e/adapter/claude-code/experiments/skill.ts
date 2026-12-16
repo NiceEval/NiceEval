@@ -1,11 +1,16 @@
 import { defineExperiment } from "niceeval";
 import { claudeCodeAgent } from "niceeval/adapter";
-import { claudeCodeLiveModel, claudeCodeProviderEnv } from "../provider.ts";
+import {
+  claudeCodeEmulateApiKey,
+  claudeCodeEmulateBaseUrl,
+  claudeCodeEmulateModel,
+  claudeCodeProviderEnv,
+} from "../provider.ts";
 import { sandbox } from "../sandbox.ts";
 
 const agent = claudeCodeAgent({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-  baseUrl: process.env.ANTHROPIC_BASE_URL,
+  apiKey: claudeCodeEmulateApiKey,
+  baseUrl: claudeCodeEmulateBaseUrl,
   env: claudeCodeProviderEnv,
   skills: [
     { kind: "local", path: "fixtures/skills/e2e-marker" },
@@ -19,7 +24,7 @@ const agent = claudeCodeAgent({
 export default defineExperiment({
   description: "skill:三个互斥本地 Skill 的正选、反选与零加载契约",
   adapter: agent,
-  model: claudeCodeLiveModel,
+  model: claudeCodeEmulateModel,
   sandbox,
   attempts: 1,
   evals: ["skill-used", "skill-checklist", "skill-unused"],

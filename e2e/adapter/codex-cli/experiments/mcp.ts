@@ -1,32 +1,19 @@
 import { defineExperiment } from "niceeval";
 import { codexAgent } from "niceeval/adapter";
-import { sandbox } from "../sandbox.ts";
-
-const MCP_FIXTURE_ROOT = "/tmp/niceeval-e2e-mcp-fixture";
-const MCP_FIXTURE_ENTRY = `${MCP_FIXTURE_ROOT}/node_modules/@modelcontextprotocol/server-everything/dist/index.js`;
+import { DEEPWIKI_MCP_URL, EMULATE_API_KEY, EMULATE_BASE_URL, STDIO_MCP_ENTRY, sandbox } from "../sandbox.ts";
 
 const agent = codexAgent({
-  apiKey: process.env.OPENAI_API_KEY,
-  baseUrl: process.env.OPENAI_BASE_URL,
+  apiKey: EMULATE_API_KEY,
+  baseUrl: EMULATE_BASE_URL,
   configFile: "configs/shell-enabled.toml",
   mcpServers: [
-    { name: "e2e", command: "node", args: [MCP_FIXTURE_ENTRY] },
-    { name: "deepwiki", url: "https://mcp.deepwiki.com/mcp" },
-  ],
-  before: [
-    async (sb) => {
-      // Install before Codex starts the MCP process. A cold npx here used Codex's
-      // shorter MCP startup window for registry resolution and obscured install
-      // failures as tool-call mismatches.
-      await sb.runShellOrThrow(
-        `npm install --prefix ${MCP_FIXTURE_ROOT} --no-save --no-package-lock @modelcontextprotocol/server-everything@2026.7.4`,
-      );
-    },
+    { name: "e2e", command: "node", args: [STDIO_MCP_ENTRY] },
+    { name: "deepwiki", url: DEEPWIKI_MCP_URL },
   ],
 });
 
 export default defineExperiment({
-  description: "codex-cli MCP 闭环:stdio 与远程 HTTP 两种传输形态,外加未挂载 server 的反例",
+  description: "codex-cli MCP 闭环:stdio 与 Streamable HTTP 两种传输形态",
   adapter: agent,
   model: "gpt-6-luna",
   sandbox,

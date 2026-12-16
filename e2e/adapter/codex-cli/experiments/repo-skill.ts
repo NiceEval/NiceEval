@@ -1,16 +1,16 @@
 import { defineExperiment } from "niceeval";
 import { codexAgent } from "niceeval/adapter";
-import { sandbox } from "../sandbox.ts";
+import { EMULATE_API_KEY, EMULATE_BASE_URL, SKILLS_REPO_REF, SKILLS_REPO_URL, sandbox } from "../sandbox.ts";
 
 const agent = codexAgent({
-  apiKey: process.env.OPENAI_API_KEY,
-  baseUrl: process.env.OPENAI_BASE_URL,
+  apiKey: EMULATE_API_KEY,
+  baseUrl: EMULATE_BASE_URL,
   configFile: "configs/shell-enabled.toml",
   skills: [
     {
       kind: "repo",
-      source: "CorrectRoadH/skills",
-      ref: "74c5f3cad7e7f2d6d1c35aea79ad2a1a1b5ac54e",
+      source: SKILLS_REPO_URL,
+      ref: SKILLS_REPO_REF,
       skills: ["calibre"],
     },
     { kind: "local", path: "skills/niceeval-decoy", name: "niceeval-decoy" },
@@ -18,7 +18,7 @@ const agent = codexAgent({
 });
 
 export default defineExperiment({
-  description: "codex-cli Repo Skill:从钉定 Git commit 安装 calibre 并按发现指引读取",
+  description: "codex-cli Repo Skill:从钉定本地裸 Git 仓库 commit 安装 calibre 并按发现指引读取",
   adapter: agent,
   model: "gpt-6-luna",
   sandbox,

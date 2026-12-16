@@ -1,11 +1,11 @@
 //
-// 单文件 Journey：真实 OpenCode CLI + Docker Sandbox + live provider，
+// 单文件 Journey：真实 OpenCode CLI + Docker Compose Sandbox + emulate@0.15.0 离线闭环，
 // 再从公开 CLI 读回 Eval、attempt 与 execution。
 // 只从 @niceeval/testkit 根导入；不读 .niceeval 私有布局、不 import 候选源码/类型。
 
-import { assertExpEvalOutcomes, command, type ExpEvalOutcomeExpectation, type ProcessReceipt } from "@niceeval/testkit";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
+import { assertExpEvalOutcomes, command, type ExpEvalOutcomeExpectation, type ProcessReceipt } from "@niceeval/testkit";
 import { expect, it } from "vitest";
 
 const BASELINE_OUTCOMES = [
@@ -22,19 +22,12 @@ const GO_EVAL = "provider/go-routing";
 
 const TOOL_PAYLOAD = "niceeval-opencode-tool-input-907";
 
-const REQUIRED_LIVE_SECRETS = ["BUB_API_KEY", "BUB_API_BASE", "OPENCODE_API_KEY"] as const;
-
 const niceeval = command([join(process.cwd(), "node_modules", ".bin", "niceeval")]);
 
-function requireLiveSecrets(): void {
-  const missing = REQUIRED_LIVE_SECRETS.filter((name) => !process.env[name]);
-  if (missing.length > 0) {
-    throw new Error(
-      `[configuration] live opencode E2E requires ${missing.join(", ")}; ` +
-        "the live test is not skipped when secrets are absent",
-    );
-  }
-}
+type AttemptTraceDocument = ReturnType<ProcessReceipt["attemptTrace"]>;
+type AttemptTraceCommandSummary = AttemptTraceDocument["trace"]["commands"]["items"][number];
+type AttemptTraceCommandOutcome = AttemptTraceCommandSummary["outcome"];
+type AttemptTraceCommandDetailDocument = ReturnType<ProcessReceipt["attemptTraceDetail"]>;
 
 async function requireDocker(): Promise<void> {
   const docker = await command(["docker"]).run(["info"]);
@@ -47,7 +40,7 @@ async function requireDocker(): Promise<void> {
 }
 
 /** `attempt.trace` 依次保留工具调用及其完成结果。 */
-function expectToolInputReadback(trace: ReturnType<ProcessReceipt["attemptTrace"]>["trace"], marker: string): void {
+function expectToolInputReadback(trace: AttemptTraceDocument["trace"], marker: string): void {
   const serialized = JSON.stringify(trace);
   expect(serialized).toMatch(/"tool":"(?:apply_patch|file_write|write)"/);
   expect(serialized).toMatch(/"tool":"(?:bash|shell|command_execution)"/);
@@ -58,7 +51,7 @@ function expectToolInputReadback(trace: ReturnType<ProcessReceipt["attemptTrace"
   ).toBeGreaterThanOrEqual(2);
 }
 
-function expectCommandOutcome(outcome: InspectionTraceCommandOutcome): void {
+function expectCommandOutcome(outcome: AttemptTraceCommandOutcome): void {
   expect(["exited", "terminated", "not-started"]).toContain(outcome.kind);
   switch (outcome.kind) {
     case "exited":
@@ -73,14 +66,14 @@ function expectCommandOutcome(outcome: InspectionTraceCommandOutcome): void {
   }
 }
 
-function expectCommandSummary(document: InspectionAttemptTraceDocument): InspectionTraceCommandSummary {
+function expectCommandSummary(document: AttemptTraceDocument): AttemptTraceCommandSummary {
   const commands = document.trace.commands;
   expect(["complete", "partial"]).toContain(commands.state);
   expect(commands.items).not.toHaveLength(0);
   expect(commands.hasMore).toEqual(expect.any(Boolean));
   expect(commands.omittedCommandCount).toBeGreaterThanOrEqual(0);
-  for (const command of commands.items) {
-    expect(command.commandId).toMatch(/\S/u);
+  for (const cmd of commands.items) {
+    expect(cmd.commandId).toMatch(/\S/u);
     expect([
       "attempt.before",
       "sandbox.prepare",
@@ -88,16 +81,13 @@ function expectCommandSummary(document: InspectionAttemptTraceDocument): Inspect
       "eval.run",
       "sandbox.command",
       "attempt.after",
-    ]).toContain(command.phase);
-    expectCommandOutcome(command.outcome);
+    ]).toContain(cmd.phase);
+    expectCommandOutcome(cmd.outcome);
   }
   return commands.items[0]!;
 }
 
-function expectCommandDetail(
-  document: InspectionAttemptTraceCommandDetailDocument,
-  summary: InspectionTraceCommandSummary,
-): void {
+function expectCommandDetail(document: AttemptTraceCommandDetailDocument, summary: AttemptTraceCommandSummary): void {
   const detail = document.detail;
   expect(detail).toMatchObject({
     kind: "command",
@@ -134,19 +124,30 @@ function expectCommandDetail(
     expect(stream.truncation.omittedSafeUtf8Bytes).toBeGreaterThanOrEqual(0);
   }
 }
+
+async function expectCommandTraceReadback(locator: string, document: AttemptTraceDocument): Promise<void> {
+  const cmd = expectCommandSummary(document);
+  const detailQuery = await niceeval.run(["show", locator, cmd.commandId, "--json"]);
+  expect(detailQuery.exitCode, detailQuery.diagnostic()).toBe(0);
+  const detailDocument = detailQuery.attemptTraceDetail();
+  expect(detailDocument).toMatchObject({
+    operation: "attempt.trace.detail",
+  });
+  expectCommandDetail(detailDocument, cmd);
+}
+
 // @feature docs/feature/adapters/README.md
 
 it(
-  "真实 OpenCode CLI adapter 在 Docker sandbox 中的运行结果经过公开 CLI 读回",
+  "真实 OpenCode CLI adapter 在 Docker Compose sandbox 中经 emulate@0.15.0 完成离线闭环并由公开 CLI 读回",
   async () => {
-    requireLiveSecrets();
     await requireDocker();
 
     rmSync(".niceeval", { recursive: true, force: true });
 
-    // invoke：先跑 compat 基线协议矩阵。完整 argv 走安装后的 candidate binary；
-    // 真实 OpenCode CLI、Docker sandbox 与 live provider 由 experiments/ci.ts + evals/ 驱动。
-    const run = await niceeval.run(["exp", "ci", "--rerun", "all", "--json"], { timeoutMs: 36 * 60_000 });
+    // invoke：先跑离线 compat 基线协议矩阵。完整 argv 走安装后的 candidate binary；
+    // 真实 OpenCode CLI、Docker Compose sandbox 与 emulate@0.15.0 sidecar 由 experiments/ci.ts + evals/ 驱动。
+    const run = await niceeval.run(["exp", "ci", "--rerun", "all", "--json"], { timeoutMs: 5 * 60_000 });
     expect(run.exitCode, run.diagnostic()).toBe(0);
     // receipt 只承载 Invocation 级完成事实（docs/feature/experiments/cli/README.md「结束反馈与
     // receipt」）：completion、createdRunIds 与 publicationCutoff（每个 Experiment 一个 Run）。成败由下面带身份的
@@ -163,9 +164,10 @@ it(
     }
 
     // outcome：trace 是适配器收到的公开投影，保留原始未归一化名
-    //（opencode 的 write / bash），canonical 名 file_write / shell 也可能出现；
+    //（opencode 的 apply_patch / write / bash），canonical 名 file_write / shell 也可能出现；
     // 工具身份与入参必须穿过归一化、持久化与 CLI 展示。
-    const queried = await niceeval.run(["show", locators["coding-task/write-and-verify"]!, "execution", "--json"]);
+    const codingLocator = locators["coding-task/write-and-verify"]!;
+    const queried = await niceeval.run(["show", codingLocator, "execution", "--json"]);
     expect(queried.exitCode, queried.diagnostic()).toBe(0);
     const document = queried.attemptTrace();
     expect(document).toMatchObject({ operation: "attempt.trace" });
@@ -176,6 +178,8 @@ it(
     ).toBe(true);
     // 两笔工具调用都以 marker 为输入；这同时证明参数没有在归一、落盘或 readback 时丢失。
     expectToolInputReadback(document.trace, TOOL_PAYLOAD);
+    // 离线路径同样验收 bounded command projection 与单条 command detail 读回。
+    await expectCommandTraceReadback(codingLocator, document);
 
     // usage Eval 的两个 t.send() 都形成独立 request observation，且输入、输出 token 均为正数。
     // Conversation 会按 adapter session 聚合，不能把一次 send 等同于一个展示层 Turn 卡片。
@@ -206,7 +210,7 @@ it(
 
     // Skill 配置独立成线：安装、原生 skill 工具选择与 decoy 反选由专用 Eval 证明。
     const skillRun = await niceeval.run(["exp", "skill", SKILL_EVAL, "--rerun", "all", "--json"], {
-      timeoutMs: 10 * 60_000,
+      timeoutMs: 3 * 60_000,
     });
     expect(skillRun.exitCode, skillRun.diagnostic()).toBe(0);
     const skillInv = skillRun.expReceipt();
@@ -227,45 +231,39 @@ it(
       () => skillRun.diagnostic(),
     );
 
-    // Go 配置独立成线：专用 Eval 用显式 OPENCODE_API_KEY、无自定义 base URL 完成
-    // 真实 provider 调用，再从官方 session export 核对 provider 与 API model。
-    const goRun = await niceeval.run(["exp", "go", GO_EVAL, "--rerun", "all", "--json"], { timeoutMs: 12 * 60_000 });
-    expect(goRun.exitCode, goRun.diagnostic()).toBe(0);
-    const goInv = goRun.expReceipt();
-    expect(goInv.completion, goRun.diagnostic()).toBe("completed");
-    expect(goInv.createdRunIds, goRun.diagnostic()).toHaveLength(1);
-    const goEvents = assertExpEvalOutcomes(
-      goRun.expEvalEvents(),
-      [
-        // Go routing：真实请求须落到 deepseek-v4.1-flash 并从官方 export 读回；期望 passed/1。
-        {
-          experimentId: "go",
-          evalId: GO_EVAL,
-          verdict: "passed",
-          attempts: 1,
-          passed: 1,
-        },
-      ],
-      () => goRun.diagnostic(),
-    );
+    // Go 配置依赖真实 OpenCode Go 云端路由与 OPENCODE_API_KEY：离线默认跳过，
+    // 显式提供 OPENCODE_API_KEY 时运行并从官方 session export 核对 provider 与 API model。
+    if (process.env.OPENCODE_API_KEY) {
+      const goRun = await niceeval.run(["exp", "go", GO_EVAL, "--rerun", "all", "--json"], {
+        timeoutMs: 5 * 60_000,
+      });
+      expect(goRun.exitCode, goRun.diagnostic()).toBe(0);
+      const goInv = goRun.expReceipt();
+      expect(goInv.completion, goRun.diagnostic()).toBe("completed");
+      expect(goInv.createdRunIds, goRun.diagnostic()).toHaveLength(1);
+      const goEvents = assertExpEvalOutcomes(
+        goRun.expEvalEvents(),
+        [
+          // Go routing：真实请求须落到 deepseek-v4.1-flash 并从官方 export 读回；期望 passed/1。
+          {
+            experimentId: "go",
+            evalId: GO_EVAL,
+            verdict: "passed",
+            attempts: 1,
+            passed: 1,
+          },
+        ],
+        () => goRun.diagnostic(),
+      );
 
-    const goEvent = goEvents.find((event) => event.evalId === GO_EVAL);
-    const goLocator = goEvent!.locator;
-    const goQuery = await niceeval.run(["show", goLocator, "execution", "--json"]);
-    expect(goQuery.exitCode, goQuery.diagnostic()).toBe(0);
-    const goDocument = goQuery.attemptTrace();
-    expect(goDocument).toMatchObject({ operation: "attempt.trace" });
-    // Go Eval 自己判定 export 中的 provider/model 与回复 marker。公开 trace 只承诺
-    // bounded command projection，因此这里验收稳定 shape，不要求后段 export 命令
-    // 穿过 MAX_COMMANDS 截止线。
-    const command = expectCommandSummary(goDocument);
-    const goDetailQuery = await niceeval.run(["show", goLocator, command.commandId, "--json"]);
-    expect(goDetailQuery.exitCode, goDetailQuery.diagnostic()).toBe(0);
-    const goDetailDocument = goDetailQuery.attemptTraceDetail();
-    expect(goDetailDocument).toMatchObject({
-      operation: "attempt.trace.detail",
-    });
-    expectCommandDetail(goDetailDocument, command);
+      const goEvent = goEvents.find((event) => event.evalId === GO_EVAL);
+      const goLocator = goEvent!.locator;
+      const goQuery = await niceeval.run(["show", goLocator, "execution", "--json"]);
+      expect(goQuery.exitCode, goQuery.diagnostic()).toBe(0);
+      const goDocument = goQuery.attemptTrace();
+      expect(goDocument).toMatchObject({ operation: "attempt.trace" });
+      await expectCommandTraceReadback(goLocator, goDocument);
+    }
   },
-  52 * 60_000,
+  10 * 60_000,
 );

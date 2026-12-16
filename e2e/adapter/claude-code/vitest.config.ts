@@ -3,9 +3,9 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
-    // 单文件垂直 Journey：真实 Claude Code + Docker sandbox + live provider，
-    // 覆盖 8 个 experiment / 12 条 Eval（含远程 Skill、远程 Plugin 与 sandboxReuse）。
-    testTimeout: 52 * 60_000,
+    // 真实 Claude Code + Docker Compose sandbox + emulate@0.15.0 离线 sidecar，
+    // 覆盖 10 个 experiment / 13 条离线 Eval（含本地 git bare repo Skill/Plugin 与 sandboxReuse）及 TTY live-progress。
+    testTimeout: 12 * 60_000,
     hookTimeout: 120_000,
   },
 });

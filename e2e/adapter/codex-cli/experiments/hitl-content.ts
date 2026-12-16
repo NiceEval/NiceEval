@@ -1,12 +1,12 @@
 import { defineExperiment } from "niceeval";
 import { codexAgent } from "niceeval/adapter";
-import { sandbox } from "../sandbox.ts";
+import { EMULATE_API_KEY, EMULATE_BASE_URL, sandbox } from "../sandbox.ts";
 
 export default defineExperiment({
   description: "hitl-content:Codex 只输出普通内容时，HITL Eval 必须判为 failed",
   adapter: codexAgent({
-    apiKey: process.env.OPENAI_API_KEY,
-    baseUrl: process.env.OPENAI_BASE_URL,
+    apiKey: EMULATE_API_KEY,
+    baseUrl: EMULATE_BASE_URL,
     configFile: "configs/shell-enabled.toml",
   }),
   model: "gpt-6-luna",

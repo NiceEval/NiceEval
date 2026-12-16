@@ -1,14 +1,18 @@
 import { defineExperiment } from "niceeval";
 import { claudeCodeAgent } from "niceeval/adapter";
-import { claudeCodeLiveModel, claudeCodeProviderEnv } from "../provider.ts";
+import {
+  claudeCodeEmulateApiKey,
+  claudeCodeEmulateBaseUrl,
+  claudeCodeEmulateModel,
+  claudeCodeProviderEnv,
+} from "../provider.ts";
 import { sandbox } from "../sandbox.ts";
 
 const agent = claudeCodeAgent({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-  baseUrl: process.env.ANTHROPIC_BASE_URL,
+  apiKey: claudeCodeEmulateApiKey,
+  baseUrl: claudeCodeEmulateBaseUrl,
   env: {
     ...claudeCodeProviderEnv,
-    // Surface provider failures before this short control reaches its deadline.
     API_TIMEOUT_MS: "60000",
     CLAUDE_CODE_MAX_RETRIES: "0",
   },
@@ -19,7 +23,7 @@ const agent = claudeCodeAgent({
 export default defineExperiment({
   description: "locked-down:挂了 settingsFile 拒绝 WebSearch/WebFetch 的 claude-code agent",
   adapter: agent,
-  model: claudeCodeLiveModel,
+  model: claudeCodeEmulateModel,
   flags: { expectedWebSearch: false },
   sandbox,
   attempts: 1,

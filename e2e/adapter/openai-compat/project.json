@@ -29,6 +29,7 @@
             "adapter"
           ],
           "lanes": [
+            "pr",
             "main",
             "nightly",
             "release"
@@ -45,12 +46,9 @@
           "harness": {
             "testkit": true
           },
-          "secrets": [
-            "OPENAI_API_KEY",
-            "OPENAI_BASE_URL"
-          ],
+          "secrets": [],
           "requires": {
-            "externalNetwork": true,
+            "externalNetwork": false,
             "runtimes": [
               "node>=24"
             ]

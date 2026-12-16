@@ -1,15 +1,33 @@
-import { dockerSandbox, NICEEVAL_CLAUDE_CODE_DOCKER_IMAGE } from "niceeval/sandbox";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dockerComposeSandbox, dockerSandbox, NICEEVAL_CLAUDE_CODE_DOCKER_IMAGE } from "niceeval/sandbox";
 
-// 所有 Claude Code Experiment 显式共享这一层，使镜像真正参与 link pairing。官方镜像
-// 预装 CLI；30 分钟 TTL 让 plugin-reuse 的两波 attempt 能复用同一组 Sandbox。
-export const sandbox = dockerSandbox({
+export const emulatePackageDir = realpathSync(fileURLToPath(new URL("./node_modules/emulate", import.meta.url)));
+
+// 所有离线 Claude Code Experiment 显式共享这一层，使镜像参与 link pairing 并通过 Compose
+// 共享网络连接同组 emulate@0.15.0 sidecar。
+export const sandbox = dockerComposeSandbox({
+  file: new URL("./compose.yaml", import.meta.url),
+  workspaceService: "workspace",
+  user: "node",
+  lifetimeMs: 30 * 60_000,
+  env: {
+    CLAUDE_CODE_IMAGE: NICEEVAL_CLAUDE_CODE_DOCKER_IMAGE,
+    EMULATE_PACKAGE_DIR: emulatePackageDir,
+  },
+});
+
+// 供需要 sandboxReuse: true（依赖 docker provider 的 ensureLifetime）的 plugin-reuse 以及
+// NICEEVAL_LIVE_E2E=1 门控的真实 Anthropic WebSearch 正例使用。
+export const reusableDockerSandbox = dockerSandbox({
   source: { type: "image", image: NICEEVAL_CLAUDE_CODE_DOCKER_IMAGE },
   user: "node",
   lifetimeMs: 30 * 60_000,
   resources: {
     cpus: 2,
-    // Claude Code 的并行 plugin/skill 场景实测会击穿 3 GiB；4 GiB 是无 OOM 的最小验收档。
     memoryBytes: 4 * 1024 ** 3,
     pidsLimit: 512,
   },
 });
+
+export const liveSandbox = reusableDockerSandbox;

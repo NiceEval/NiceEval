@@ -1,15 +1,16 @@
 import { defineEval } from "niceeval";
 import { equals, includes, satisfies } from "niceeval/expect";
 
-const MARKETPLACE = "claude-plugins-official";
+const DEFAULT_MARKETPLACE = "niceeval-remote-e2e";
 const PLUGIN = "frontend-design";
 const LIVE_MARKER = "CLAUDE-REMOTE-PLUGIN-E2E-731";
 
 export default defineEval({
-  description: "远程 Plugin:官方 marketplace 安装文件存在，Plugin 自带 Skill 可加载并完成真实请求",
+  description: "远程 Plugin:Git marketplace 安装文件存在，Plugin 自带 Skill 可加载并完成真实请求",
   async test(t) {
-    await t.group("Claude Plugin cache 包含远程 marketplace 安装的 Skill", async () => {
-      const cache = `~/.claude/plugins/cache/${MARKETPLACE}/${PLUGIN}`;
+    const marketplace = typeof t.flags.marketplace === "string" ? t.flags.marketplace : DEFAULT_MARKETPLACE;
+    await t.group("Claude Plugin cache 包含 Git marketplace 安装的 Skill", async () => {
+      const cache = `~/.claude/plugins/cache/${marketplace}/${PLUGIN}`;
       const installed = await t.sandbox.runShell(
         `find ${cache} -path '*/skills/frontend-design/SKILL.md' -type f | head -1`,
       );

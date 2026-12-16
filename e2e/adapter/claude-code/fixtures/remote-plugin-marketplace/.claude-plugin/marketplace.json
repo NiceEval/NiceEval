@@ -1,0 +1,5 @@
+{
+  "name": "niceeval-remote-e2e",
+  "owner": { "name": "NiceEval" },
+  "plugins": [{ "name": "frontend-design", "source": "./plugins/frontend-design" }]
+}

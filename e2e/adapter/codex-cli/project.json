@@ -30,6 +30,7 @@
             "sandbox"
           ],
           "lanes": [
+            "pr",
             "main",
             "nightly",
             "release"
@@ -43,17 +44,14 @@
             "vitest",
             "run"
           ],
-          "timeoutMinutes": 5,
+          "timeoutMinutes": 15,
           "harness": {
             "testkit": true
           },
-          "secrets": [
-            "OPENAI_API_KEY",
-            "OPENAI_BASE_URL"
-          ],
+          "secrets": [],
           "requires": {
             "docker": true,
-            "externalNetwork": true,
+            "externalNetwork": false,
             "runtimes": [
               "node>=24"
             ]

@@ -1,0 +1,39 @@
+services:
+  emulator:
+    image: ${NICEEVAL_OPENCODE_DOCKER_IMAGE}
+    command: ["node", "/opt/sidecar.mjs"]
+    volumes:
+      - ${EMULATE_PACKAGE_DIR}:/opt/emulate:ro
+      - ./emulate-sidecar.mjs:/opt/sidecar.mjs:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4014/v1/models').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 500ms
+      timeout: 2s
+      retries: 20
+      start_period: 200ms
+  workspace:
+    image: ${NICEEVAL_OPENCODE_DOCKER_IMAGE}
+    user: "0:0"
+    command: ["sh", "-c", "mkdir -p /workspace && chown 1000:1000 /workspace && exec sleep 600"]
+    working_dir: /workspace
+    healthcheck:
+      test: ["CMD", "sh", "-c", '[ "$(stat -c %u /workspace)" = 1000 ]']
+      interval: 100ms
+      timeout: 2s
+      retries: 20
+      start_period: 50ms
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 3G
+          pids: 512
+    depends_on:
+      emulator:
+        condition: service_healthy

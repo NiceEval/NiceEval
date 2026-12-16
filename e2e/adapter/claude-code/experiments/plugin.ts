@@ -1,11 +1,16 @@
 import { defineExperiment } from "niceeval";
 import { claudeCodeAgent } from "niceeval/adapter";
-import { claudeCodeLiveModel, claudeCodeProviderEnv } from "../provider.ts";
+import {
+  claudeCodeEmulateApiKey,
+  claudeCodeEmulateBaseUrl,
+  claudeCodeEmulateModel,
+  claudeCodeProviderEnv,
+} from "../provider.ts";
 import { pluginMarketplacePath, pluginSandbox } from "../plugin-sandbox.ts";
 
 const agent = claudeCodeAgent({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-  baseUrl: process.env.ANTHROPIC_BASE_URL,
+  apiKey: claudeCodeEmulateApiKey,
+  baseUrl: claudeCodeEmulateBaseUrl,
   env: claudeCodeProviderEnv,
   plugins: [
     {
@@ -22,7 +27,7 @@ const agent = claudeCodeAgent({
 export default defineExperiment({
   description: "plugin:从本地 marketplace 安装 Plugin，并调用其 stdio MCP server",
   adapter: agent,
-  model: claudeCodeLiveModel,
+  model: claudeCodeEmulateModel,
   sandbox: pluginSandbox,
   attempts: 1,
   evals: (e) => e.id === "plugin-mcp",

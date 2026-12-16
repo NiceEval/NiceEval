@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "emulate": "0.15.0",
     "typescript": "5.7.2",
     "vitest": "^5.1.1"
   }

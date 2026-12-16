@@ -1,20 +1,17 @@
-// Plugin + hook 信任闭环。Codex 的 `codex plugin marketplace add owner/repo` 在容器内部靠
-// 系统 `git clone` 实现;项目级 sandbox(niceeval.config.ts)已经是烘焙了 git 的官方
-// niceeval/codex 镜像,这里不需要再单独装 git。
+// Plugin + hook 信任闭环。通过沙箱内本地 marketplace 目录离线安装插件并验证 SessionStart hook 生效。
 import { defineExperiment } from "niceeval";
 import { codexAgent } from "niceeval/adapter";
-import { sandbox } from "../sandbox.ts";
+import { EMULATE_API_KEY, EMULATE_BASE_URL, MARKETPLACE_DIR, sandbox } from "../sandbox.ts";
 
 const agent = codexAgent({
-  apiKey: process.env.OPENAI_API_KEY,
-  baseUrl: process.env.OPENAI_BASE_URL,
+  apiKey: EMULATE_API_KEY,
+  baseUrl: EMULATE_BASE_URL,
   configFile: "configs/shell-enabled.toml",
   plugins: [
     {
       marketplace: {
         name: "niceeval-e2e-plugins",
-        source: "CorrectRoadH/niceeval-e2e-codex-hook-fixture",
-        ref: "343b07bc8b204cd7f524d2dd4367f83409c98c29",
+        source: MARKETPLACE_DIR,
       },
       name: "hook-demo",
     },
