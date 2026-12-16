@@ -297,6 +297,9 @@ jobs:
     concurrency:
       group: stable-init-promotion
       cancel-in-progress: false
+    outputs:
+      promoted: ${{ steps.promote.outputs.promoted }}
+      promoted_commit: ${{ steps.promote.outputs.promoted_commit }}
     steps:
       - name: Checkout promotion tooling and stable state
         uses: actions/checkout@v7
@@ -330,7 +333,8 @@ jobs:
         with:
           name: niceeval-release-candidate
           path: ${{ runner.temp }}/niceeval-release-candidate
-      - name: Check exact published integrity and promote tag content
+      - name: Check exact published integrity and push promoted INIT to main
+        id: promote
         env:
           TAG: ${{ needs.prepare-release.outputs.tag }}
         run: |
@@ -340,4 +344,56 @@ jobs:
           test "$expected" = "$actual"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          node .github/scripts/promote-init.ts --promote "$TAG"
+          node .github/scripts/promote-init.ts --push "$TAG"
+
+  # GITHUB_TOKEN 推到 main 不会级联触发 release-site.yml 的 push 事件；
+  # 这里显式经 workflow_call 发布刚推送的 commit，且不重跑刚刚通过的 e2e/property。
+  deploy-site:
+    name: Deploy promoted site
+    needs: [prepare-release, promote-init]
+    if: ${{ needs.promote-init.outputs.promoted == 'true' }}
+    uses: ./.github/workflows/release-site.yml
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      id-token: write
+    with:
+      ref: ${{ needs.promote-init.outputs.promoted_commit }}
+
+  verify-init:
+    name: Verify promoted stable installation guide
+    needs: [prepare-release, promote-init, deploy-site]
+    if: ${{ !cancelled() && needs.promote-init.outputs.promoted == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: stable-init-promotion
+      cancel-in-progress: false
+    steps:
+      - name: Checkout promotion tooling and stable state
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify live INIT.md or roll back on deployment failure
+        env:
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+          PROMOTED_COMMIT: ${{ needs.promote-init.outputs.promoted_commit }}
+          DEPLOY_RESULT: ${{ needs.deploy-site.result }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if [ "$DEPLOY_RESULT" != "success" ]; then
+            node .github/scripts/promote-init.ts --rollback "$TAG" "$PROMOTED_COMMIT"
+          else
+            node .github/scripts/promote-init.ts --verify "$TAG" "$PROMOTED_COMMIT"
+          fi

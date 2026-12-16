@@ -21,6 +21,12 @@ on:
         description: Deploy the published image
         type: boolean
         default: true
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit SHA on main to build and deploy (used after automated INIT promotion)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -60,10 +66,14 @@ jobs:
 
   build:
     if: >-
-      github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && vars.APP_RELEASE_TS_CLIENT_ID != '' &&
-        vars.APP_RELEASE_TS_AUDIENCE != '' && vars.APP_RELEASE_DEPLOYER_URL != '') ||
-       (github.event_name == 'workflow_dispatch' && inputs.deploy))
+      (github.event_name == 'workflow_call' &&
+        vars.APP_RELEASE_TS_CLIENT_ID != '' &&
+        vars.APP_RELEASE_TS_AUDIENCE != '' &&
+        vars.APP_RELEASE_DEPLOYER_URL != '') ||
+      (github.ref == 'refs/heads/main' &&
+        ((github.event_name == 'push' && vars.APP_RELEASE_TS_CLIENT_ID != '' &&
+          vars.APP_RELEASE_TS_AUDIENCE != '' && vars.APP_RELEASE_DEPLOYER_URL != '') ||
+         (github.event_name == 'workflow_dispatch' && inputs.deploy)))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 35
     permissions:
@@ -77,6 +87,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - id: plan
         uses: CorrectRoadH/app-release-action@7dd0a914550b9ffac72ed1916db562dfadd15f6e
@@ -92,7 +103,7 @@ jobs:
             - name: app
               dockerfile: apps/site/Dockerfile
               build-args: |
-                GIT_SHA=${{ github.sha }}
+                GIT_SHA=${{ inputs.ref || github.sha }}
       - id: build
         uses: CorrectRoadH/app-release-action@7dd0a914550b9ffac72ed1916db562dfadd15f6e
         with:
@@ -105,15 +116,17 @@ jobs:
             - name: app
               dockerfile: apps/site/Dockerfile
               build-args: |
-                GIT_SHA=${{ github.sha }}
+                GIT_SHA=${{ inputs.ref || github.sha }}
 
   release:
     needs: [e2e-suite, property-suite, build]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/main' &&
+      !cancelled() &&
       needs.build.result == 'success' &&
-      (github.event_name == 'push' ||
-       (needs.e2e-suite.result == 'success' && needs.property-suite.result == 'success'))
+      (github.event_name == 'workflow_call' ||
+       (github.ref == 'refs/heads/main' &&
+        (github.event_name == 'push' ||
+         (needs.e2e-suite.result == 'success' && needs.property-suite.result == 'success'))))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     permissions:
@@ -145,7 +158,7 @@ jobs:
             - name: app
               dockerfile: apps/site/Dockerfile
               build-args: |
-                GIT_SHA=${{ github.sha }}
+                GIT_SHA=${{ inputs.ref || github.sha }}
 
   build-only:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.deploy
