@@ -47,6 +47,10 @@ export function getSitemapUrls(posts: BlogPost[]) {
   const latestPostDate = posts[0]?.en.date;
   const entries = [
     ...localizedEntries("", { changeFrequency: "weekly", priority: "1.0" }),
+    ...localizedEntries("niceeval-eval", {
+      changeFrequency: "weekly",
+      priority: "0.9",
+    }),
     ...localizedEntries("blog", {
       lastModified: latestPostDate,
       changeFrequency: "weekly",

@@ -35,6 +35,8 @@ let staticAsset;
 for (const path of [
   "/",
   "/zh",
+  "/niceeval-eval",
+  "/zh/niceeval-eval",
   "/blog",
   "/zh/blog",
   "/blog/introducing-memorybench",

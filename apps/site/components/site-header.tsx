@@ -12,10 +12,11 @@ const headerDocsUrl: Record<Locale, string> = {
   zh: "https://niceeval.com/docs/zh/introduction",
 };
 
-export type Route = { name: "home" } | { name: "blog" } | { name: "post"; slug: string };
+export type Route = { name: "home" } | { name: "benchmark" } | { name: "blog" } | { name: "post"; slug: string };
 
 // route 里的相对路径,用来拼当前页在另一种语言下的对应 URL。
 export function routeHref(locale: Locale, route: Route) {
+  if (route.name === "benchmark") return withLocale(locale, "niceeval-eval");
   if (route.name === "blog") return withLocale(locale, "blog");
   if (route.name === "post") return withLocale(locale, `blog/${route.slug}`);
   return withLocale(locale);
@@ -48,6 +49,16 @@ export function Header({ locale, t, route }: { locale: Locale; t: HeaderDictiona
         <Link href={startHref} onClick={() => track("Click Nav Start")}>
           {t.navStart}
         </Link>
+        {route.name === "benchmark" ? (
+          <span aria-current="page">{t.benchmark}</span>
+        ) : (
+          <Link
+            href={withLocale(locale, "niceeval-eval")}
+            onClick={() => track("Click Benchmark Link", { location: "header", locale })}
+          >
+            {t.benchmark}
+          </Link>
+        )}
         {route.name === "blog" ? (
           <span aria-current="page">{t.blog}</span>
         ) : (

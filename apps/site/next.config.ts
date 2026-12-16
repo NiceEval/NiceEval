@@ -62,6 +62,7 @@ const nextConfig: NextConfig = {
     const posts = getAllBlogPosts();
     const htmlRoutes = locales.flatMap((locale) => [
       withLocale(locale),
+      withLocale(locale, "niceeval-eval"),
       withLocale(locale, "blog"),
       ...posts.map(({ slug }) => withLocale(locale, `blog/${slug}`)),
     ]);
