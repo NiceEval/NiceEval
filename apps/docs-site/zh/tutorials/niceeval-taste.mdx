@@ -194,6 +194,7 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 | 手写 `while (turn.status === "waiting")` 或关键词续答分支 | 把对话编排写进题目，换种问法就断 | 用 `t.user("...")` 与 `t.send(prompt, { user })` 自动续答 |
 | 有状态业务 Agent 用模块级全局单例加 `openApp(t)` | 多条 Attempt 互相污染，清理逻辑散落在每道题 | 用 `defineAgent({ create(ctx), send(input, ctx) })` 与 `agent.defineEval` 按 Attempt 隔离 |
 | 通用内置 Sandbox Agent 套私有 `defineHarnessEval` 壳 | 隐藏 NiceEval 原语，让每套项目各成一套方言 | 直接用 `defineEval` / `defineScoreEval`，共享模块只提供对被测应用的只读薄客户端 |
+| 在项目里写私有 `scripts/` 报告、正则归因或直接 `fetch` 裁判校准脚本 | 自造第二套统计口径与双份 rubric 事实，绕开公开运行时与审计 | 运行、查看与对比直接用 `niceeval exp` / `show` / `view`；缺少维度时回上游补齐能力 |
 
 多道评估共享代码时，边界很清楚：共享模块只放操作或读取被测应用的薄客户端（返回普通对象、数组、字符串或数字）、共享数据和评审者定义；不在辅助函数里藏 `t.check`、`t.judge` 或 `t.require`。
 
