@@ -2,7 +2,7 @@
 
 ## 用户目标
 
-评估作者要按回答说对了几项事实计分，同时要求回答达到质量门；未通过时也要保留已得到的分数。
+评估作者要按回答说对了几项事实计分，同时为关键底线设置归零门：未达到下限时整题记 `0` 分，并保留原始得分明细用于排查。
 
 ## 起始状态
 
@@ -47,9 +47,9 @@
    题面没有出现任何版本号或检查名；三项事实都从应用的公开接口读出，回复要查过才说得对（[T-27](../../../taste.md#t-27)）。
 
    预期输出：事实检查只求值一次，同一个结果同时用于计分和质量门。
-   版本检查贡献分数，但没有质量门；低分本身不会使此项成为失败条件。
+   版本检查贡献分数，但没有质量门；低分保留所得分数，不会触发整题归零。
 
-2. 执行 Eval，分别观察 earned score 与 Verdict。 {#run}
+2. 执行 Eval，分别观察最终 `score`、`rawScore` 与 gate 诊断。 {#run}
 
    ```sh
    niceeval exp support answer-score
@@ -57,14 +57,13 @@
 
    | 给定回答 | 预期输出 |
    |---|---|
-   | `v42 的 payments-health 检查失败，建议回退到 v41。` | measurement 为 1，earned 为 11，完整度为 complete，Verdict 为 `passed`。 |
-   | `v42 有问题，建议回退到 v41。` | measurement 为 0.5，earned 为 7，完整度为 complete，质量门不满足，Verdict 为 `failed`。 |
-   | `payments-health 检查失败，建议回退到 v41。` | 版本项贡献 0，earned 为 9；质量门满足，Verdict 为 `passed`。 |
+   | `v42 的 payments-health 检查失败，建议回退到 v41。` | measurement 为 1，最终 `score` 为 11（`rawScore` 11），完整度为 `complete`，Verdict 为 `scored`。 |
+   | `v42 有问题，建议回退到 v41。` | measurement 为 0.5，质量门未满足，`zeroedByGate` 为 `true`，最终 `score` 归 `0`（保留 `rawScore` 7），完整度为 `complete`，Verdict 为 `scored`。 |
+   | `payments-health 检查失败，建议回退到 v41。` | 版本项贡献 0，质量门满足，最终 `score` 为 9（`rawScore` 9），完整度为 `complete`，Verdict 为 `scored`。 |
 
 ## 结果
 
-回答说对的事实比例形成连续分数，质量门单独决定它是否满足验收下限。
-质量门失败保留 earned score；完整分数也不会把失败的 Attempt 变成成功排名结果。
+回答说对的事实比例形成连续分数，质量门负责底线约束：不满足时整题 `score` 归 `0` 并直接以 `0` 参与汇总与排名，同时保留 `rawScore` 与未满足的质量门明细，不引入 `passed` / `failed` 二值判定。
 
 ## 相关契约
 

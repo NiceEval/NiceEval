@@ -537,10 +537,10 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
 
   `--all` 展开全部 Attempt。展开后的明细先以 `Eval <id>` 缩进分组，不在每个 Attempt 行重复 Eval ID；
   同一 Eval 的多个 Attempt 各占一行。Pass、Score 或历史 mixed Eval 都显示 `Attempt`、`Verdict` 与 `Duration`；
-  Score Eval 另外显示 `Score`。`passed + complete` 的分数旁标注 `scored`，Attempt 标题同样使用该人读标签；`failed + complete` 必须保留失败与 earned score。
-  标签遵守 [Verdict 的评分展示契约](../verdict/architecture.md#score-eval-的-assertion-score-facts)，canonical `Verdict` 栏仍保留四态。
+  Score Eval 另外显示 `Score`，Verdict 为 `scored`、`errored` 或 `skipped`（不显示 `passed` 或 `failed`）；触发显式 gate 归零时在 `0` 分旁标注 `zeroed by gate` 与 `raw`。
+  标签遵守 [Verdict 的评分展示契约](../verdict/architecture.md#score-eval-的-assertion-score-facts)。
 
-  Verdict 为 `passed`、`failed`、`errored` 或 `skipped`。Duration 按大小使用 `ms`、`s`、`min` 或 `h`，
+  Pass Eval 的 Verdict 为 `passed`、`failed`、`errored` 或 `skipped`；Score Eval 的 Verdict 为 `scored`、`errored` 或 `skipped`。Duration 按大小使用 `ms`、`s`、`min` 或 `h`，
   最多保留两位小数。
 
   membership action 与 origin/reference relation
@@ -867,8 +867,8 @@ human renderer 将 pass rate 显示为百分比。`available` 是健康 metric �
 Score 在纯 pass 制投影中是不适用的指标，
 human renderer 不输出 `Score unsupported` 占位：Totals 及某张表的全部成员均为 pass 制时，分别省略 Score 行或整列。
 
-反过来，纯 score 制 totals 显示 `Verdicts` 与 `Score`，不显示 `Pass rate`；纯 score 制
-Experiment 表省略 `Pass rate` 列。只有 `passed + complete` 进入成功排名；`failed + complete` 显示失败并保留 earned score，execution error 仍显示为 `errored`。
+反过来，纯 score 制 totals 显示 `Scored`（含 `zeroed by gate` 附注）、`Errored`、`Skipped` 与 `Score`，不显示 `Pass rate`、`passed` 或 `failed`；纯 score 制
+Experiment 表省略 `Pass rate` 列。全部 `scored + complete` 项按最终 `score` 进入均值与排名（触发显式 gate 归零的项以 `0` 计入并保留 `raw` 诊断），execution error 仍显示为 `errored`。
 
 包含历史 mixed cell 的投影并排保留 pass rate 与 score。machine result 始终保留原始 typed Verdict 与 metric，不因人读展示而改写。
 machine result 始终保留 typed `unsupported`。Experiment summary 按路径首段分组，

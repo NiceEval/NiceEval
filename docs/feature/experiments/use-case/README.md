@@ -140,8 +140,8 @@
 
 ## 对比怎么计分
 
-通过制 eval(`defineEval`)读 Verdict 的通过率；计分制 eval(`defineScoreEval`)同时读取 Verdict 与 sealed Assertions score facts 的 earned score。
-两种 Eval 都保留四态 Verdict；Score Eval 另显示 complete、partial 或 unavailable。`failed + complete` 保留 earned score，但不是成功结果且不进入成功排名。
+通过制 eval(`defineEval`)折叠四态 Verdict（`passed` / `failed` / `errored` / `skipped`）并读通过率；计分制 eval(`defineScoreEval`)折叠三态 Verdict（`scored` / `errored` / `skipped`）并读唯一最终 `score`，不产出 `passed` 或 `failed`。
+Score Eval 另显示 `complete`、`partial` 或 `unavailable`；显式 gate 不满足时最终 `score` 归 `0` 并直接参与汇总，同时保留 `rawScore` 与 gate 诊断。
 两种题型拆成两个 Experiment；一次实际选择混型会在启动前失败。
 「死在哪层」「部分完成」「质量差」各有下钻读法,契约见[计分粒度](../../assertions/library/score-points.md)。
 

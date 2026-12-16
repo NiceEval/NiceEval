@@ -106,7 +106,7 @@ Agent 的 `t.closeQA(question)`、`turn.closeQA(question)` 和 `session.closeQA(
 
 `usedNoTools()` 是零参数领域断言，不接受额外 Match。它要求工具集合计数为 exact zero；未知集合不能证明没有发生。
 
-Score Eval 使用 `handle.score(points)` 或 `t.score(points)` 写明贡献。后者仍形成一个 Assertions entry，criterion 为内建 direct-score，而不是不透明的分数旁路。Score 的 Boolean `.gate()` 与 measurement `.gate(minimum)` 形成显式质量门；gate 失败保留 earned score 并得到 `failed` Verdict。Score 不提供 generic optional contribution；它保留受约束的 `.orStop()` 控制流 barrier 与 `t.skip(reason)`。
+Score Eval 使用 `handle.score(points)` 或 `t.score(points)` 写明贡献。后者仍形成一个 Assertions entry，criterion 为内建 direct-score，而不是不透明的分数旁路。Score Eval 折叠为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`；Boolean `.gate()` 与 measurement `.gate(minimum)` 形成显式归零门，条件不满足时最终得分归 `0` 并保留原始累加值与 gate 诊断。Score 不提供 generic optional contribution；它保留受约束的 `.orStop()` 控制流 barrier 与 `t.skip(reason)`。
 
 完整字段、封口、边界与读侧形成规则见 [Architecture](architecture/README.md)。
 

@@ -52,10 +52,7 @@ source 使 Score 的读侧结果成为 partial 或 unavailable，而非伪造零
 
 ## 终态
 
-`test` 正常返回后，Runner 自动封口。Verdict 由 Core `outcome`、sealed Assertions 与显式 skip 在读侧
-折叠。低分本身不会形成 `failed`；显式 `.gate(minimum)` 不满足时得到 `failed`，并保留 contribution。
-所有 contribution 可算且 gate 满足时是 `passed + complete`。没有计分项时 earned score 为 `0`。execution
-error 或 unavailable score source 形成 `errored + partial/unavailable`。显式 skip 为 `skipped`，不参加排名。
+`test` 正常返回后，Runner 自动封口。Verdict 由 Core `outcome`、sealed Assertions 与显式 skip 在读侧折叠。Score Eval 采用纯计分制，终态只有 `scored`、`errored` 或 `skipped`（不产出 `passed` 或 `failed`）。所有 contribution 与 gate 均可计算时为 `scored + complete`；低分保留所得分数，显式 `.gate()`／`.gate(minimum)` 不满足时最终 `score` 归 `0`（`zeroedByGate: true`）并保留 `rawScore` 与 gate 诊断。没有计分项时 `score` 为 `0`。execution error 或 unavailable score/gate source 形成 `errored`（绝不伪造 `0` 分）。显式 skip 为 `skipped`，不参加排名。
 
 ## 相关阅读
 

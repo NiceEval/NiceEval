@@ -2,20 +2,30 @@
 
 Verdict 是 read-side 对一个 Attempt 的 Core `outcome`、sealed Assertions 和显式 skip 的确定性折叠。它只在读取这些源事实时产生，不单独保存。
 
-## 四态折叠
+## 终态折叠
 
-Pass Eval 与 Score Eval 的每个 Attempt 都按同一优先级折叠：
+Pass Eval 折叠为四态 Verdict，Score Eval 折叠为三态 Verdict：
+
+### Pass Eval（四态）
 
 | 优先级 | 条件 | Verdict |
 |---|---|---|
 | 1 | execution error、实际取消，或 required Assertion unavailable / errored | `errored` |
-| 2 | 任一 gate 的 sealed condition 不满足；Pass Boolean 默认 gate，Score 只认显式 gate | `failed` |
+| 2 | 任一 gate 的 sealed condition 不满足；Pass Boolean 默认 gate，measurement 需显式 `.gate(minimum)` | `failed` |
 | 3 | 显式 `t.skip(reason)`，且没有更高优先级条件 | `skipped` |
 | 4 | 其余情形 | `passed` |
 
-Verdict 不从最后一个 Turn、当前源码或 score 值猜测。`errored` 表示无法完成 execution 或必要材料；`failed` 表示已经取得不满足 gate 的事实。页面必须保留相应 Assertion 或 diagnostic，不能只显示四态词。
+### Score Eval（三态）
 
-作者只能在 Assertion handle 上显式建立 gate。Boolean 使用 `.gate()`，measurement 使用 `.gate(minimum)`；没有全局 strict 或读取时提升。gate 不改变 sealed evaluation、points 或 score state，也不自动停止作者控制流。
+| 优先级 | 条件 | Verdict |
+|---|---|---|
+| 1 | execution error、实际取消，或 required Assertion（含 score source 与 gate source）unavailable / errored | `errored` |
+| 2 | 显式 `t.skip(reason)`，且没有更高优先级条件 | `skipped` |
+| 3 | 其余情形（所有声明的 contribution 与 gate 均可计算） | `scored` |
+
+Verdict 不从最后一个 Turn、当前源码或 score 值猜测。`errored` 表示无法完成 execution 或必要材料；Pass Eval 的 `failed` 表示已经取得不满足 gate 的事实；Score Eval 的 `scored` 表示已完成评分并得到唯一有效分数。页面必须保留相应 Assertion 或 diagnostic，不能只显示状态词。
+
+作者只能在 Assertion handle 上显式建立 gate。Boolean 使用 `.gate()`，measurement 使用 `.gate(minimum)`；没有全局 strict 或读取时提升。gate 不改变各 entry 自身的 sealed evaluation 或 contribution，也不自动停止作者控制流。Pass Eval 中 gate 不满足折叠为 `failed`；Score Eval 中 gate 不满足使整题最终得分归 `0`，Attempt 仍折叠为 `scored`。
 
 ## Core 终态的读取
 
@@ -25,35 +35,39 @@ Core `cancelled` 携带 `terminal.kind: "explicit-skip"` 时，读侧使用已�
 
 ## Score Eval 的 Assertion score facts
 
-Score Eval 把 earned score 与 `complete`、`partial` 或 `unavailable` 保存在 sealed Assertion facts 中。完整度只说明数值是否可计算，不取代 Verdict：
+Score Eval 从 sealed Assertions 读侧形成最终 `score`、原始累加值 `rawScore`、`zeroedByGate` 标记，以及 `complete`、`partial` 或 `unavailable` 完整度。完整度只说明数值是否可计算，不取代 Verdict：
 
 | 情形 | Verdict | Assertion score facts |
 |---|---|---|
-| 所有 points contribution 可算，gate failed | `failed` | `complete`，保留 earned score。 |
-| execution error 在部分贡献封口后发生 | `errored` | `partial`，保留可审计下界。 |
-| required score source 不可用且没有可审计 earned 数值 | `errored` | `unavailable`，不伪造零分。 |
-| 显式 skip | `skipped`，除非更高优先级条件 | 已封口贡献照实保存，并标明 complete、partial 或 unavailable。 |
+| 所有 contribution 与 gate 可算，所有显式 gate 满足 | `scored` | `complete`；`score = rawScore`，`zeroedByGate = false`（包括合法零分）。 |
+| 所有 contribution 与 gate 可算，任一显式 gate 不满足 | `scored` | `complete`；`score = 0`，`zeroedByGate = true`，保留 `rawScore` 与触发归零的 gate 诊断。 |
+| execution error，或 required gate source unavailable / errored，但所有 contribution 仍可算 | `errored` | `complete`；保留 `rawScore` 供审计，不产生有效 `score`。 |
+| execution error，或 required score source unavailable / errored，导致 contribution 不能全部计算 | `errored` | `partial` 或 `unavailable`；保留已知下界或缺失原因，绝不伪造零分。 |
+| 显式 skip，且没有更高优先级条件 | `skipped` | 已封口 contribution 照实保存，标明 `complete`、`partial` 或 `unavailable`，不参与排名。 |
 
-人读展示将 `passed + complete` 的 Score Eval 标为 `scored` 或“评分完成”。这是有效评分，不表示目标已经达成，也不隐含通过阈值；完整零分同样适用。`partial`、`unavailable`、failed gate、execution error 与 skip 均不能使用该标签。
-CLI 与 View 从已有 Verdict 和 score facts 选择标签，canonical 四态 Verdict、Assertion DSL 与机器结果保持原义。
+人读展示将 `scored` 标为 `scored` 或“评分完成”；触发 gate 归零时同时标注 `zeroed by gate` 与原始累加值 `raw`。`scored` 表示有效评分已完成，不隐含通过阈值，完整零分与 gate 归零的 `0` 分同样适用。`partial`、`unavailable`、`errored` 与 `skipped` 均不能使用该标签。
 
-`points` 只是 Assertion 的分值／计算单位。`evaluationKind` 是当前 Eval 定义的输入。Verdict 不按分数折叠，score 也不从 Verdict 派生。
+`points` 只是 Assertion 的分值／计算单位。`evaluationKind` 是当前 Eval 定义的输入。Score Eval 只有一个参与汇总、均值与排名的有效分数 `score`，不拆分第二套排名分数；`rawScore` 仅作审计与排查参考。
 
-`failed + complete` 是合法且必须保留的组合：显式 gate 已失败，但 earned score 可完整计算。JSON、CLI、JUnit、人读 show、View 与 compatibility projection 都必须沿同一 Verdict 呈现失败；它不能触发 success early exit 或进入成功排名。stop-only condition 不是 gate，reader 不得把它提升为 failed。
+Score Eval 的显式 gate 失败时，`score` 固定为正式 `0` 并直接计入总分与均值，同时保留 `rawScore` 和具体触发归零的 Assertion 诊断。stop-only condition 不是 gate，触发 `.orStop()` 仅停止后续步骤，不归零分数，也不在 Pass Eval 中提升为 `failed`。
 
-兼容 Score 投影按 canonical Verdict 优先：`errored`、`failed`、`skipped` 均先于 complete score。失败结果使用 `status: "failed"`，保留 `earnedScore`，并令 `creditedScore: null`；只有 `passed + complete` 才能成为 `status: "scored"` 并取得 credited score。
+兼容 `ScoreResult` 按 canonical Verdict 投影：
 
-历史 Record 只按 sealed gate disposition 与 requirement 折叠。新的作者默认策略不参与旧事实解释，也不触发迁移或 payload 改写。
+- `scored`：`{ status: "scored", score: number, rawScore: number, zeroedByGate: boolean }`；
+- `errored`：`{ status: "errored", completeness: "complete" | "partial" | "unavailable", rawScore?: number }`；
+- `skipped`：`{ status: "skipped", completeness: "complete" | "partial" | "unavailable", rawScore?: number }`。
+
+历史 Record 只按已封口的 gate disposition 与 requirement 折叠。历史 Score Record 中已封口的 gate failure 同样在读侧折叠为 `scored`、`score = 0` 与 `zeroedByGate = true`，不触发迁移或改写原 Record。
 
 ## 唯一 owner 与读时失败
 
 Core Attempt 是 execution outcome 的唯一 owner，固定 `niceeval.assertions` family（persistence revision `3`）是 assertion result 与 score facts 的唯一 owner。Diagnostics 属于固定 Observability；其它固定 families 仍各自拥有 file changes、sources 与 artifacts。它们共同构成读取 Verdict 所需的固定 owner。
 
-折叠前必须能读取 Core Attempt 和 sealed Assertions。任一非 available 的 Assertions 读取状态都不是领域 Verdict，也不能被替换成 `passed`；planner 必须形成 gap。`errored`、`cancelled` 与 `interrupted` Attempt 也必须按其真实 Core outcome 折叠，不能由 assertions 洗成 `passed`。
+折叠前必须能读取 Core Attempt 和 sealed Assertions。任一非 available 的 Assertions 读取状态都不是领域 Verdict，也不能被替换成 `passed` 或 `scored`；planner 必须形成 gap。`errored`、`cancelled` 与 `interrupted` Attempt 也必须按其真实 Core outcome 折叠，不能由 assertions 洗成 `passed` 或 `scored`。
 
 ## Planner 与 Reports
 
-reuse planning 从 frozen `RecordWriteSession.view` 读取 Core Attempt、Assertions 和 Observability。它以同一折叠得到 `passed` 或 `failed` 后，才可继续比较 Core combined execution identity 与真实 Observability duration；缺失、partial、unsupported 或 invalid timing 一律不能采用。
+reuse planning 从 frozen `RecordWriteSession.view` 读取 Core Attempt、Assertions 和 Observability。它以同一折叠得到 Pass Eval 的 `passed` / `failed` 或 Score Eval 的完整 `scored` 后，才可继续比较 Core combined execution identity 与真实 Observability duration；缺失、partial、unsupported 或 invalid timing 一律不能采用。
 
 Reports 通过声明的读模型显示由相同源事实折叠的 Verdict、相关 Assertion、Score 与 diagnostic，并将已取得的值写成闭合的 `niceeval.report-document/v1`。它经公开读取面取得事实，而不是猜测 execution outcome。
 

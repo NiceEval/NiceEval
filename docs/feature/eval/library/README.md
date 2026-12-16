@@ -170,7 +170,7 @@ const repliesTo = (postId: string) => satisfies<Reply>(
 
 Pass Eval 的 Boolean condition 默认参与 Verdict；连续 measurement 用 handle `.gate(minimum)` 建立显式质量门。
 
-Score Eval 使用 `.score(points)` 或 `t.score(points)` 显式贡献分数，也可对 Boolean 调用 `.gate()`、对 measurement 调用 `.gate(minimum)`。gate 失败保留 earned score。
+Score Eval 使用 `.score(points)` 或 `t.score(points)` 显式贡献分数，终态为 `scored`、`errored` 或 `skipped`（不产出 `passed` 或 `failed`）。也可对 Boolean 调用 `.gate()`、对 measurement 调用 `.gate(minimum)` 建立显式归零门；gate 不满足时最终 `score` 归 `0`，并保留 `rawScore` 与诊断。
 
 两者通过 `t.require(...)` 或显式 Boolean `.orStop()`／measurement `.orStop(minimum)` 控制后续评估，并共用 [Assertions](../../assertions/README.md) 的材料、求值和封口。Judge 可由 `t.judge(value, rubric | match)` 或统一的 `t.check(value, match)` 登记，现成裁判（如 `factuality()`）同样作为 Match 传入。它们都只创建一个 `MeasurementAssertionHandle<Kind>`；Judge 费用不代表完整应用费用。
 

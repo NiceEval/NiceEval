@@ -69,7 +69,7 @@ t.judge({ question, answer: turn.reply }, answerQuality)
   .label("可执行性");
 ```
 
-`defineScoreEval` 创建同时拥有 Verdict 与 earned score 的 Score Eval。Boolean 和 measurement 默认 record-only optional；`.score(points)` 让 entry 贡献数值，`.gate(...)` 让 condition 参与同一四态 Verdict。measurement 可以同时 gate 和 score，并且 evaluator 只运行一次。低分本身不失败，显式 gate 失败才得到 `failed`，同时保留 continuous contribution。`t.score(points)` 直接登记带 direct-score criterion 的 Assertion entry。
+`defineScoreEval` 创建纯计分制 Score Eval，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。Boolean 和 measurement 默认 record-only optional；`.score(points)` 让 entry 贡献数值，`.gate(...)` 建立显式归零门。measurement 可以同时 gate 和 score，并且 evaluator 只运行一次。低分保留所得分数，显式 gate 不满足时最终得分归 `0`（仍为 `scored`），并保留原始累加值与 gate 诊断。`t.score(points)` 直接登记带 direct-score criterion 的 Assertion entry。
 
 ```ts
 turn.calledTool("search").gate().score(2).label("必须检索");
@@ -80,7 +80,7 @@ t.judge({ task, answer: turn.reply }, answerQuality)
 t.score(1).label("人工加分");
 ```
 
-Score 没有 generic `.optional()`。post-run Sandbox Assertion 在 Score Eval 中可以 gate，但运行时和类型面都不提供 `.orStop()`；direct-score handle 同样没有 gate 或 stop。完整度只说明 contribution 是否可计算，不能把 `failed + complete` 改写成成功状态。完整规则见 [Score Eval](score-points.md)。
+Score 没有 generic `.optional()`。post-run Sandbox Assertion 在 Score Eval 中可以 gate，但运行时和类型面都不提供 `.orStop()`；direct-score handle 同样没有 gate 或 stop。完整度只说明 contribution 是否可计算，`errored` 或 `partial` 绝不伪造零分。完整规则见 [Score Eval](score-points.md)。
 
 ## 组
 

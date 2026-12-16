@@ -22,10 +22,8 @@
 `defineEval` 使用 Pass Eval。Boolean mismatch 的 gate 在 Assertion 封口后参与 Core `outcome`、sealed
 Assertions 与显式 skip 的 Verdict 读侧折叠；其它 Assertion 继续结算。measurement 在登记后的 handle 上用 `.gate(n)` 形成唯一 condition 并进入 failed。
 
-`defineScoreEval` 使用 Score Eval。每条 Assertion 在 `niceeval.assertions` family 的 persistence revision `3` envelope 内封口 evaluation。
-`.score(points)` 和 `t.score(points)` 才将 points 与 earned contribution 加入同一份 sealed facts。Score 从
-这些 facts 与 rubric 在读侧形成 complete、partial 或 unavailable。正常没有 contribution 时，earned score
-仍为 `0`；低分本身不会成为 `failed`，但显式 gate 不满足时仍得到 `failed` 并保留 earned score。
+`defineScoreEval` 使用 Score Eval，采用纯计分制，终态为 `scored`、`errored` 或 `skipped`（不产出 `passed` 或 `failed`）。每条 Assertion 在 `niceeval.assertions` family 的 persistence revision `3` envelope 内封口 evaluation。
+`.score(points)` 和 `t.score(points)` 将 points 与 contribution 加入同一份 sealed facts；正常没有 contribution 时最终 `score` 为 `0`。低分保留所得分数；显式 gate 不满足时整题 `score` 归 `0`（仍为 `scored`），并保留 `rawScore` 与 gate 诊断。
 
 | 用例 | 推荐形态 |
 |---|---|

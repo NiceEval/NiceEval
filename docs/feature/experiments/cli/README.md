@@ -302,19 +302,17 @@ Pass 与 Score 的终态摘要都显示尚未启动的 Attempt 数量；fail-fas
 1. 有 execution error：`ERRORED`；
 2. 有未被满足的结果缺口：`INCOMPLETE`；
 3. 纯 Pass：有未通过时 `FAILED`，否则 `PASSED`；
-4. 纯 Score：任一显式 gate 失败时 `FAILED`；其余 `passed + complete` 结果为 `SCORED`。
+4. 纯 Score：全部正常完成评分时 `SCORED`（含正常 `0` 分与触发显式 gate 归零的 `0` 分）。
 
 Pass 与 Score 混型在 Invocation planning 前拒绝，不进入结束标题折叠。
 
 预算耗尽和无法解释的 `not-dispatched` 是结果缺口；已满足契约的 early exit 不是缺口。受控中断
 显示 `INTERRUPTED`，中断提示只说明正在输出部分结果，不声称已经终止或删除未创建的 Sandbox 容器。
 Record 发布失败显示 `FAILED TO PUBLISH`，两者不冒充正常结果摘要。标题不替代退出码：
-Pass 未通过、Score gate 失败、execution error、结果缺口、中断和发布失败均保持非零退出；`passed + complete`
-的 Score 结果即使 earned 为 `0`，仍是成功的 `SCORED`。`failed + complete` 保留 earned score，但不能触发成功标题。
+Pass 未通过、execution error、结果缺口、中断和发布失败均保持非零退出；纯 Score 全部完成评分（`SCORED`，包括合法 `0` 分与显式 gate 归零的 `0` 分）以退出码 `0` 结束。
 
 `RESULTS` 以 run configuration 为一个有界 row/block，按 plan 稳定排序。Pass Eval 显示通过读数；Score Eval
-按 Eval 分 cell 或续行，显示 `passed + complete` Attempts 的 earned mean 与 `ranked / published`。`failed + complete`
-保留审计数值但不进入成功均值；partial 只显示已知下界，unavailable 不制造数字。
+按 Eval 分 cell 或续行，显示全部 `scored + complete` Attempts 的最终 `score` 算术平均与 `scored / published`（触发 gate 归零的项以 `0` 计入均值，并在明细标注 `zeroed by gate` 与 `raw`）；partial 只显示已知下界，unavailable 不制造数字。
 最多显示五个 Experiment，每个最多五个 Eval；相同的未排名读数与部分得分下界按 `×N` 聚合，最多显示五种。
 其余以 `+N more` 指向末尾 `NEXT` 的完整结果入口。
 

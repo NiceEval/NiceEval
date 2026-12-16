@@ -143,7 +143,7 @@ Attempt 内的一条对话线;`t.newSession()` 创建独立 Agent Session
 
 ## Verdict {#verdict}
 
-由 Assertions 与 Attempt outcome 折叠出的四态值：`passed` / `failed` / `errored` / `skipped`；不另建持久 family，也不是 Attempt lifecycle state
+由 Assertions 与 Attempt outcome 折叠出的终态值：Pass Eval 为 `passed` / `failed` / `errored` / `skipped`，Score Eval 为 `scored` / `errored` / `skipped`；不另建持久 family，也不是 Attempt lifecycle state
 
 契约：[Severity 与 Verdict](./feature/verdict/architecture.md)
 
@@ -151,7 +151,7 @@ Attempt 内的一条对话线;`t.newSession()` 创建独立 Agent Session
 
 ## 质量门 {#quality-gate}
 
-显式 condition 不满足时使 Attempt 为 `failed`；没有全局 strict 或读时提升
+显式 condition 不满足时，在 Pass Eval 中使 Attempt 为 `failed`，在 Score Eval 中将最终得分归 `0`；没有全局 strict 或读时提升
 
 契约：[Verdict](./feature/verdict/architecture.md)
 
@@ -191,7 +191,7 @@ Adapter 按 events、actions、messages、usage、status、data 六类声明采�
 
 ## Score Eval {#score-eval}
 
-同时拥有 Attempt Verdict 与显式 score contribution；不声明隐式总分
+以累计数值评分并折叠为 `scored` / `errored` / `skipped` 的评测类型；不产出 `passed` / `failed`，也不声明隐式总分
 
 契约：[Score Eval](./feature/assertions/library/score-points.md)
 

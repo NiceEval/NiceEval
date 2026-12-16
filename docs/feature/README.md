@@ -69,4 +69,4 @@ Roadmap 与 Design 候选也使用这套正文文件；Feature 与 Roadmap 的�
 - [Sandbox](sandbox/README.md)：隔离的执行资源。
 - [State](state/README.md)：跨 Attempt 保留的 Sandbox 状态，按 cohort 隔离，并在 Run 中写明每条 Attempt 的状态起点。
 - [跨 Feature 用户目标](../guides/README.md)：从完整用户路径导航到所属 Feature 的最小 Use Case。
-- [Verdict](verdict/README.md)：显式 gate 与四态折叠。
+- [Verdict](verdict/README.md)：显式 gate、Pass 四态与 Score 三态折叠。

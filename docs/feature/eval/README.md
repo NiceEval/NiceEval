@@ -155,7 +155,7 @@ Score 是同一份 sealed Assertions 的 `points`、earned contribution 与 rubr
 contribution 仍保留，结果为 partial 或 unavailable，而不是伪造 `0`。没有 contribution 的正常 Attempt
 得到 `earned: 0`。
 
-Verdict 同样在读侧折叠 Core `outcome`、sealed Assertions 与显式 skip。Score 的低分或未配置 gate 的 Boolean mismatch 不会得到 `failed`；显式 gate 不满足时为 `failed`，并保留 earned score。正常封口为 `passed`，execution error 为 `errored`，显式 skip 为 `skipped`。
+Verdict 同样在读侧折叠 Core `outcome`、sealed Assertions 与显式 skip。Score Eval 采用纯计分制，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。低分或未配置 gate 的 Boolean mismatch 保留所得分数；显式 gate 不满足时最终 `score` 归 `0`（仍为 `scored`），并保留 `rawScore` 与触发归零的 gate 诊断。execution error 为 `errored`，显式 skip 为 `skipped`。
 measurement handle 可用 `.orStop(minimum)` 建立 stop-only condition，或在 `.gate(minimum)` 后无参复用；`t.skip(reason)` 的 Attempt 不参加排名。Score 不声明 max、
 百分比或隐式每项 `+1`。
 
