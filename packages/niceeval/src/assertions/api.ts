@@ -804,20 +804,20 @@ export interface AssertionGroupContext {
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
 }
 
-/** Session-level options for `t.agentJudge(reviewer, material, options?)`. */
-export interface AgentJudgeSessionOptions {
-  /** Additional session-level instructions appended to the reviewer's system prompt without an extra chat turn. */
+/** Session-level options for `t.judgeAgent(reviewer, material, options?)`. */
+export interface JudgeAgentSessionOptions {
+  /** Additional session-level instructions appended to the judge agent's system prompt without an extra chat turn. */
   readonly instructions?: string | undefined;
 }
 
-export type AgentJudgeFunction<Kind extends AssertionEvaluationKind> = (
-  reviewer: import("./agent-judge-definition.ts").AgentJudge,
+export type JudgeAgentFunction<Kind extends AssertionEvaluationKind> = (
+  reviewer: import("./agent-judge-definition.ts").JudgeAgent,
   material: import("../judge/image.ts").JudgeMaterial,
-  options?: AgentJudgeSessionOptions,
-) => import("./agent-judge-definition.ts").AgentJudgeReview<Kind>;
+  options?: JudgeAgentSessionOptions,
+) => import("./agent-judge-definition.ts").JudgeAgentReview<Kind>;
 
 export interface PassAssertionsContext extends AssertionGroupContext {
-  readonly agentJudge: AgentJudgeFunction<"pass">;
+  readonly judgeAgent: JudgeAgentFunction<"pass">;
   readonly evaluationKind: "pass";
   readonly check: AssertionCheck<"pass">;
 }
@@ -829,7 +829,7 @@ export interface ScoreFunction {
 }
 
 export interface ScoreAssertionsContext extends AssertionGroupContext {
-  readonly agentJudge: AgentJudgeFunction<"score">;
+  readonly judgeAgent: JudgeAgentFunction<"score">;
   readonly evaluationKind: "score";
   readonly check: AssertionCheck<"score">;
   readonly score: ScoreFunction;

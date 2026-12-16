@@ -6,21 +6,21 @@ import { Predicate } from "effect";
 import type { JudgeAnchor } from "./judge.ts";
 import { judgeMaterialBudget, judgeRubricAndAnchors } from "./judge-definition.ts";
 
-/** Configures one reviewer for conversational scoring in the Attempt's exclusive Sandbox. */
-export interface AgentJudgeDefinition {
+/** Configures one judge agent for conversational scoring in the Attempt's exclusive Sandbox. */
+export interface JudgeAgentDefinition {
   readonly concurrent?: boolean | undefined;
   readonly instructions?: string | undefined;
   readonly maxTurns?: number | undefined;
   readonly timeoutMs?: number | undefined;
   readonly maxMaterialBytes?: number | undefined;
 }
-declare const agentJudgeBrand: unique symbol;
-/** Immutable reviewer created by defineAgentJudge. Open a conversation with t.agentJudge. */
-export interface AgentJudge {
-  readonly [agentJudgeBrand]: true;
+declare const judgeAgentBrand: unique symbol;
+/** Immutable judge agent created by defineJudgeAgent. Open a review session with t.judgeAgent. */
+export interface JudgeAgent {
+  readonly [judgeAgentBrand]: true;
 }
 /** Queues conversational messages and independently scored questions in author order. */
-export interface AgentJudgeReview<Kind extends import("./api.ts").AssertionEvaluationKind = "pass" | "score"> {
+export interface JudgeAgentReview<Kind extends import("./api.ts").AssertionEvaluationKind = "pass" | "score"> {
   judge(criterion: string): import("./api.ts").MeasurementAssertionHandle<Kind>;
   grade(
     prompt: string,
@@ -36,10 +36,10 @@ export interface NormalizedAgentJudge {
   readonly maxMaterialBytes: number | undefined;
 }
 const definitions = new WeakMap<object, NormalizedAgentJudge>();
-/** @internal Validates the opaque reviewer without reading consumer properties. */
+/** @internal Validates the opaque judge agent without reading consumer properties. */
 export function agentJudgeDefinitionOf(value: unknown): NormalizedAgentJudge {
   const definition = Predicate.isObject(value) ? definitions.get(value) : undefined;
-  if (definition === undefined) throw new TypeError("agentJudge() requires a reviewer created by defineAgentJudge()");
+  if (definition === undefined) throw new TypeError("judgeAgent() requires a reviewer created by defineJudgeAgent()");
   return definition;
 }
 
@@ -64,9 +64,9 @@ function positive(value: unknown, fallback: number, label: string): number {
   return value;
 }
 
-/** Defines an immutable reviewer; questions and score policies are registered at the call site. */
-export function defineAgentJudge(definition: AgentJudgeDefinition): AgentJudge {
-  const input = dataObject(definition, "defineAgentJudge() options", [
+/** Defines an immutable judge agent; questions and score policies are registered at the call site. */
+export function defineJudgeAgent(definition: JudgeAgentDefinition): JudgeAgent {
+  const input = dataObject(definition, "defineJudgeAgent() options", [
     "instructions",
     "concurrent",
     "maxTurns",
@@ -75,26 +75,26 @@ export function defineAgentJudge(definition: AgentJudgeDefinition): AgentJudge {
   ]);
   judgeMaterialBudget(input.maxMaterialBytes);
   if (input.concurrent !== undefined && typeof input.concurrent !== "boolean")
-    throw new TypeError("Agent Judge concurrent must be a boolean");
+    throw new TypeError("Judge Agent concurrent must be a boolean");
   if (
     input.instructions !== undefined &&
     (typeof input.instructions !== "string" ||
       input.instructions.trim() === "" ||
       new TextEncoder().encode(input.instructions).byteLength > 8192)
   ) {
-    throw new TypeError("Agent Judge instructions must be non-empty and at most 8192 UTF-8 bytes");
+    throw new TypeError("Judge Agent instructions must be non-empty and at most 8192 UTF-8 bytes");
   }
   const normalized: NormalizedAgentJudge = {
     concurrent: input.concurrent === true,
     instructions: (input.instructions as string | undefined) ?? "",
-    maxTurns: positive(input.maxTurns, 40, "Agent Judge maxTurns"),
-    timeoutMs: positive(input.timeoutMs, 600_000, "Agent Judge timeoutMs"),
+    maxTurns: positive(input.maxTurns, 40, "Judge Agent maxTurns"),
+    timeoutMs: positive(input.timeoutMs, 600_000, "Judge Agent timeoutMs"),
     maxMaterialBytes:
       input.maxMaterialBytes === undefined
         ? undefined
-        : positive(input.maxMaterialBytes, 1, "Agent Judge maxMaterialBytes"),
+        : positive(input.maxMaterialBytes, 1, "Judge Agent maxMaterialBytes"),
   };
-  const reviewer = Object.freeze({}) as AgentJudge;
+  const reviewer = Object.freeze({}) as JudgeAgent;
   definitions.set(reviewer, normalized);
   return reviewer;
 }

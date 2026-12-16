@@ -55,7 +55,7 @@ export type {
   AgentWorkspaceDiffWindowChange,
 } from "./assertions/workspace-diff.ts";
 export type {
-  AgentJudgeSessionOptions,
+  JudgeAgentSessionOptions,
   AssertionCheck,
   AssertionRequire,
   RequireAssertionHandle,

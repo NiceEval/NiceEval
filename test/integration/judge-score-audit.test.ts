@@ -587,14 +587,14 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
       evals: {
         "audit.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineAgentJudge, defineJudge, equals } from "niceeval/expect";
-          const reviewer = defineAgentJudge({ maxTurns: 8, timeoutMs: 20_000 });
+          import { defineJudgeAgent, defineJudge, equals } from "niceeval/expect";
+          const reviewer = defineJudgeAgent({ maxTurns: 8, timeoutMs: 20_000 });
           export default defineScoreEval({
             async test(t) {
               const turn = await t.send("Write evidence.");
               t.judge("application evidence", defineJudge({ rubric: "Ordinary check" })).score(1).label("Ordinary review");
               const mat: Record<string, string> = { marker: "ORIGINAL_MATERIAL" };
-              const first = t.agentJudge(reviewer, mat);
+              const first = t.judgeAgent(reviewer, mat);
               mat.marker = "MUTATED_MATERIAL";
               first.chat("Inspect the application before grading.");
               first.judge("First question").score(2).label("First review");
@@ -605,7 +605,7 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
                 ],
               }).score(3).label("Second review");
               first.chat("TRAILING_CHAT_MUST_NOT_SEND");
-              const second = turn.agentJudge(reviewer, { marker: "SECOND_SESSION" });
+              const second = turn.judgeAgent(reviewer, { marker: "SECOND_SESSION" });
               second.judge("Check the preceding review's file").score(1).label("Following session");
               // Ordinary assertion registered last still executes before Agent Judge
               t.sandbox.unchangedWithin(["review.txt"]).label("Before review");
@@ -614,11 +614,11 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
         `,
         "barrier.eval.ts": `
           import { defineEval } from "niceeval";
-          import { defineAgentJudge, equals } from "niceeval/expect";
+          import { defineJudgeAgent, equals } from "niceeval/expect";
           export default defineEval({
             async test(t) {
               await t.send("Write evidence.");
-              const first = t.agentJudge(defineAgentJudge({ maxTurns: 8 }), { marker: "B" });
+              const first = t.judgeAgent(defineJudgeAgent({ maxTurns: 8 }), { marker: "B" });
               first.judge("First question").label("First review");
               await t.check(false, equals(true)).orStop();
               first.judge("Skipped after stop").label("Skipped after stop");

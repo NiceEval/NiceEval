@@ -196,7 +196,7 @@ function fingerprintPreparedPair(
       catch: (cause) => fingerprintFileError("hash", evalDef.sourcePath, cause),
     });
     // Capability-specific runtime identities follow the participating source.
-    const selectsAgentJudge = normalized.some(([, content]) => /\bagentJudge\s*\(/u.test(content));
+    const selectsAgentJudge = normalized.some(([, content]) => /\b(?:defineJudgeAgent|judgeAgent)\s*\(/u.test(content));
     if (
       selectsAgentJudge &&
       pair.plan._tag === "Sandbox" &&

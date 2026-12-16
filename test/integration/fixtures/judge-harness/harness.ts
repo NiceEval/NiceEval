@@ -13,7 +13,7 @@ import { runHost } from "niceeval/run/host";
 import { runCliInProcess } from "../../../../packages/niceeval/src/cli/in-process.ts";
 
 export {
-  defineAgentJudge,
+  defineJudgeAgent,
   defineJudge,
   binaryJudge,
   factuality,

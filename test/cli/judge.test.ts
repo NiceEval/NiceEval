@@ -116,7 +116,7 @@ describe("Judge CLI presentation and credential loading", () => {
       evals: {
         "cli-judge.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineAgentJudge, defineJudge } from "niceeval/expect";
+          import { defineJudgeAgent, defineJudge } from "niceeval/expect";
           import { judgeImage } from "niceeval/judge";
           const png = new Uint8Array(${JSON.stringify([...png])});
           export default defineScoreEval({
@@ -124,7 +124,7 @@ describe("Judge CLI presentation and credential loading", () => {
               await t.send("run");
               t.judge({ text: "hello" }, defineJudge({ rubric: "Ordinary" })).score(1).label("Ordinary CLI");
               t.judge({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineJudge({ rubric: "Image" })).score(1).label("Image CLI");
-              t.agentJudge(defineAgentJudge({ timeoutMs: 10_000 }), { fact: "cli" }).judge("Inspect").score(1).label("Agent CLI");
+              t.judgeAgent(defineJudgeAgent({ timeoutMs: 10_000 }), { fact: "cli" }).judge("Inspect").score(1).label("Agent CLI");
             },
           });
         `,
@@ -199,9 +199,9 @@ describe("Judge CLI presentation and credential loading", () => {
       evals: {
         "e.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineAgentJudge } from "niceeval/expect";
+          import { defineJudgeAgent } from "niceeval/expect";
           export default defineScoreEval({
-            async test(t) { await t.send("hi"); t.agentJudge(defineAgentJudge({}), {}).judge("No reuse"); },
+            async test(t) { await t.send("hi"); t.judgeAgent(defineJudgeAgent({}), {}).judge("No reuse"); },
           });
         `,
       },

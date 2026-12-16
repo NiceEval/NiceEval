@@ -45,7 +45,7 @@ function fixtureSource(secret: string, commandSecret: string) {
   return `
     import { strict as assert } from "node:assert";
     import { defineScoreEval, defineUser } from "niceeval";
-    import { defineAgentJudge, binaryJudge } from "niceeval/expect";
+    import { defineJudgeAgent, binaryJudge } from "niceeval/expect";
     import { judgeImage } from "niceeval/judge";
     const secret = ${JSON.stringify(secret)};
     const commandSecret = ${JSON.stringify(commandSecret)};
@@ -72,7 +72,7 @@ function fixtureSource(secret: string, commandSecret: string) {
       answer.closeQA("Judge history " + secret).score(1).label("history");
       t.judge({ reply: answer.reply, image: judgeImage({ mediaType: "image/png", body: new Uint8Array(${JSON.stringify([...validPngBytes()])}) }) },
         binaryJudge({ rubric: "Judge image " + secret })).score(1).label("image");
-      t.agentJudge(defineAgentJudge({ instructions: "Inspect connection " + secret }),
+      t.judgeAgent(defineJudgeAgent({ instructions: "Inspect connection " + secret }),
         { reply: answer.reply }).judge("Review " + secret).score(1);
     } });
   `;

@@ -275,7 +275,7 @@ NiceEval 为每类准备都给了位置：起点进 Provider 模板或快照，R
 
 要看的东西散在 Sandbox 里时，替 Judge 收集材料的脚本决定了它能看见什么：漏收一个目录，评审就只能判“无法核实”；材料超过上限，就要先压缩。判据的一半因此藏进了脚本（[T-33](#t-33)）。
 
-- 好的样子：能直接读到的事实用确定性检查；回复这类现成材料交给 `judge` 或 `grade`；需要探索的开放式判据用 `t.agentJudge(reviewer, material, { instructions })` 开一次 [Agent Judge](feature/judge/library.md#agent-judge--在-sandbox-里自己取证再评分) 会话，开场交代随 `instructions` 进入系统提示词，评审自己读文件、跑命令，同一会话里逐题打分。
+- 好的样子：能直接读到的事实用确定性检查；回复这类现成材料交给 `judge` 或 `grade`；需要探索的开放式判据用 `t.judgeAgent(reviewer, material, { instructions })` 开一次 [Agent Judge](feature/judge/library.md#agent-judge--在-sandbox-里自己取证再评分) 会话，开场交代随 `instructions` 进入系统提示词，评审自己读文件、跑命令，同一会话里逐题打分。
 - 坏的样子：顺着 import 遍历源码拼一份 512 KiB 的材料再交给 Judge；每条判据各开一个评审，把同一个仓库重读二十遍；先调一轮 `review.chat(...)` 交代背景浪费一次额外调用；把 verdict、退出码这类事实也交给评审判断。
 
 ## T-39 判据写成陈述，提问交给模拟用户，不在题目里手写对话分支 {#t-39}

@@ -58,11 +58,11 @@ describe("Agent Judge sealed audit credential redaction", () => {
       evals: {
         "aj.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineAgentJudge } from "niceeval/expect";
+          import { defineJudgeAgent } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("go");
-              t.agentJudge(defineAgentJudge({ timeoutMs: 10_000 }), { fact: "supplied" }).judge("Inspect").score(1);
+              t.judgeAgent(defineJudgeAgent({ timeoutMs: 10_000 }), { fact: "supplied" }).judge("Inspect").score(1);
             },
           });
         `,

@@ -489,7 +489,7 @@ describe("Judge precheck isolation and concurrency scheduling", () => {
             evals: {
               "sessions.eval.ts": `
                 import { defineScoreEval } from "niceeval";
-                import { defineAgentJudge, defineJudge } from "niceeval/expect";
+                import { defineJudgeAgent, defineJudge } from "niceeval/expect";
                 export default defineScoreEval({
                   async test(t) {
                     await t.send("go");
@@ -497,8 +497,8 @@ describe("Judge precheck isolation and concurrency scheduling", () => {
                       t.judge(\`ordinary-\${i}\`, defineJudge({ rubric: \`ordinary-\${i}\` })).score(1).label(\`ordinary-\${i}\`);
                     }
                     for (const name of ["alpha", "beta", "boundary", "gamma", "delta"]) {
-                      const review = t.agentJudge(
-                        defineAgentJudge({
+                      const review = t.judgeAgent(
+                        defineJudgeAgent({
                           concurrent: name !== "boundary",
                           timeoutMs: ${mode === "timeout" ? 'name === "alpha" ? 200 : 10000' : 10000},
                         }),

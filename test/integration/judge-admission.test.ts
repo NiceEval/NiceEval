@@ -8,7 +8,7 @@ import {
   VercelProvider,
   binaryJudge,
   createJudgeProject,
-  defineAgentJudge,
+  defineJudgeAgent,
   defineJudge,
   factuality,
   faithfulness,
@@ -129,10 +129,10 @@ describe("Judge admission and validation", () => {
       expect(() => faithfulness({ maxMaterialBytes: "bad" as never })).toThrow();
       expect(() => instructionFollowing({ maxCalls: "bad" as never })).toThrow();
       expect(() => pairwisePreference({ maxMaterialBytes: "bad" as never })).toThrow();
-      expect(() => defineAgentJudge({ instructions: "   " })).toThrow();
-      expect(() => defineAgentJudge({ maxTurns: 0 })).toThrow();
-      expect(() => defineAgentJudge({ timeoutMs: -5 })).toThrow();
-      expect(() => defineAgentJudge({ extra: 1 } as never)).toThrow();
+      expect(() => defineJudgeAgent({ instructions: "   " })).toThrow();
+      expect(() => defineJudgeAgent({ maxTurns: 0 })).toThrow();
+      expect(() => defineJudgeAgent({ timeoutMs: -5 })).toThrow();
+      expect(() => defineJudgeAgent({ extra: 1 } as never)).toThrow();
 
       // Image validation
       expect(() => judgeImage({ body: new Uint8Array(0), mediaType: "image/png" })).toThrow();
@@ -324,7 +324,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
           `,
           "typesafe-rejections.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineAgentJudge, defineJudge, faithfulness } from "niceeval/expect";
+            import { defineJudgeAgent, defineJudge, faithfulness } from "niceeval/expect";
             import { judgeImage } from "niceeval/judge";
             const png = new Uint8Array(${JSON.stringify([...validPngBytes()])});
             const elevenAnchors = Array.from({ length: 11 }, (_, i) => ({
@@ -337,13 +337,13 @@ describe("Judge runtime admission and zero-network rejections", () => {
                 t.judge({ input: "q", output: "a", context: "c" }, faithfulness()).score(1).label("TypeSafe extract");
                 t.judge("text", defineJudge({ rubric: "11 anchors", anchors: elevenAnchors })).score(1).label("TypeSafe 11 anchors");
                 t.judge({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineJudge({ rubric: "img" })).score(1).label("TypeSafe image");
-                t.agentJudge(defineAgentJudge({}), {}).judge("Agent Judge on TypeSafe").score(1).label("TypeSafe agent");
+                t.judgeAgent(defineJudgeAgent({}), {}).judge("Agent Judge on TypeSafe").score(1).label("TypeSafe agent");
               },
             });
           `,
           "chat-capabilities-and-budget.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineAgentJudge, defineJudge } from "niceeval/expect";
+            import { defineJudgeAgent, defineJudge } from "niceeval/expect";
             import { judgeImage } from "niceeval/judge";
             const png = new Uint8Array(${JSON.stringify([...validPngBytes()])});
             export default defineScoreEval({
@@ -351,9 +351,9 @@ describe("Judge runtime admission and zero-network rejections", () => {
                 await t.send("run");
                 t.judge({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineJudge({ rubric: "img" })).score(1).label("Images disabled");
                 t.judge({ huge: "x".repeat(500) }, defineJudge({ rubric: "budget", maxMaterialBytes: 16 })).score(1).label("Ordinary budget");
-                t.agentJudge(defineAgentJudge({ maxMaterialBytes: 16 }), { huge: "x".repeat(500) }).judge("Agent budget").score(1).label("Agent budget");
-                t.agentJudge(defineAgentJudge({}), { evidence: "Large opening. ".repeat(4000) }).judge("Context budget").score(1).label("Agent context budget");
-                const chatOnly = t.agentJudge(defineAgentJudge({}), { ok: true });
+                t.judgeAgent(defineJudgeAgent({ maxMaterialBytes: 16 }), { huge: "x".repeat(500) }).judge("Agent budget").score(1).label("Agent budget");
+                t.judgeAgent(defineJudgeAgent({}), { evidence: "Large opening. ".repeat(4000) }).judge("Context budget").score(1).label("Agent context budget");
+                const chatOnly = t.judgeAgent(defineJudgeAgent({}), { ok: true });
                 chatOnly.chat("CHAT_ONLY_MUST_NOT_SEND");
               },
             });
@@ -434,28 +434,28 @@ describe("Judge runtime admission and zero-network rejections", () => {
         evals: {
           "direct.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineAgentJudge } from "niceeval/expect";
+            import { defineJudgeAgent } from "niceeval/expect";
             export default defineScoreEval({
-              test(t) { t.agentJudge(defineAgentJudge({}), {}).judge("Needs sandbox"); },
+              test(t) { t.judgeAgent(defineJudgeAgent({}), {}).judge("Needs sandbox"); },
             });
           `,
           "stop.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineAgentJudge } from "niceeval/expect";
+            import { defineJudgeAgent } from "niceeval/expect";
             export default defineScoreEval({
               async test(t) {
                 await t.send("hi");
-                t.agentJudge(defineAgentJudge({}), {}).judge("No stop").gate(0.5).score(4).orStop();
+                t.judgeAgent(defineJudgeAgent({}), {}).judge("No stop").gate(0.5).score(4).orStop();
               },
             });
           `,
           "mixed-stop.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineAgentJudge } from "niceeval/expect";
+            import { defineJudgeAgent } from "niceeval/expect";
             export default defineScoreEval({
               async test(t) {
                 await t.send("hi");
-                const review = t.agentJudge(defineAgentJudge({}), {});
+                const review = t.judgeAgent(defineJudgeAgent({}), {});
                 review.judge("Valid question Q1").score(2).label("Q1");
                 try {
                   review.judge("Caught stop Q2").score(3).gate(0.5).label("Q2").orStop();

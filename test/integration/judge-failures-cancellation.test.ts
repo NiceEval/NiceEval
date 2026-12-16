@@ -422,15 +422,15 @@ describe("Agent Judge failure modes, compaction, and pi SDK cleanup", () => {
           evals: {
             "aj.eval.ts": `
               import { defineScoreEval } from "niceeval";
-              import { defineAgentJudge } from "niceeval/expect";
-              const reviewer = defineAgentJudge({
+              import { defineJudgeAgent } from "niceeval/expect";
+              const reviewer = defineJudgeAgent({
                 maxTurns: ${mode === "turns" ? 1 : 4},
                 timeoutMs: ${mode === "timeout" ? 150 : 10_000},
               });
               export default defineScoreEval({
                 async test(t) {
                   await t.send("Write evidence.");
-                  const review = t.agentJudge(reviewer, { mode: ${JSON.stringify(mode)} });
+                  const review = t.judgeAgent(reviewer, { mode: ${JSON.stringify(mode)} });
                   review.chat(${JSON.stringify(mode.startsWith("compact-") ? "Earlier evidence. ".repeat(5000) : "Inspect.")});
                   review.judge("First question").score(2).label("First review");
                   review.grade("Second question", {
@@ -573,11 +573,11 @@ describe("Agent Judge pi SDK failure layers and session cleanup", () => {
       evals: {
         "fault.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineAgentJudge } from "niceeval/expect";
+          import { defineJudgeAgent } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("go");
-              t.agentJudge(defineAgentJudge({ timeoutMs: 5000 }), { fact: "supplied" }).judge("Inspect").gate(1);
+              t.judgeAgent(defineJudgeAgent({ timeoutMs: 5000 }), { fact: "supplied" }).judge("Inspect").gate(1);
             },
           });
         `,

@@ -169,13 +169,13 @@ export default defineScoreEval({
 
 有些判据要看的东西不在回复里，而是散在运行环境里：Agent 改了哪些文件、写的代码怎么组织、命令能不能跑通。
 不要先写脚本把这些内容收集起来、压缩到材料上限再交给 Judge，脚本漏收什么，Judge 就看不见什么。
-被测对象有 Sandbox 时，用 `defineAgentJudge` 定义一个评审者，`t.agentJudge(reviewer, material, { instructions })` 开一次评审会话，再用 `review.judge(prompt)`（二元）或 `review.grade(prompt)`（连续分）逐题打分。把本次题目的审阅目标与核对范围写进会话级 `instructions`，随系统提示词生效，不需要先调用一轮 `review.chat(...)` 交代背景。评审会自己读文件、跑命令，同一会话里后面的题能接着用前面看过的内容。能直接读到的事实仍然用确定性检查；回复这类已经在手上的材料，仍然交给普通 `judge` 或 `grade`，它更便宜、更稳定。
+被测对象有 Sandbox 时，用 `defineJudgeAgent` 定义一个评审 Agent，`t.judgeAgent(reviewer, material, { instructions })` 开一次评审会话，再用 `review.judge(prompt)`（二元）或 `review.grade(prompt)`（连续分）逐题打分。把本次题目的审阅目标与核对范围写进会话级 `instructions`，随系统提示词生效，不需要先调用一轮 `review.chat(...)` 交代背景。评审会自己读文件、跑命令，同一会话里后面的题能接着用前面看过的内容。能直接读到的事实仍然用确定性检查；回复这类已经在手上的材料，仍然交给普通 `judge` 或 `grade`，它更便宜、更稳定。
 
 一个会话里的题逐题处理，题多时判分会很慢，会话还可能撞上 `timeoutMs`（默认 600 秒）。互不依赖的几组题，拆成几个评审者并都写 `concurrent: true`：登记顺序上相邻的 `concurrent` 会话会一起执行。它们共用同一个 Sandbox，彼此看不到对方的结论，也不保证看到对方写入的文件；只有确实不依赖彼此现场的题才这样拆。拆开后每个会话都有自己的开场和取证，花费会多一些。
 
 ```ts
-const reviewDesign = defineAgentJudge({ instructions: "评审 Experiment 与 Adapter 的设计。", concurrent: true });
-const reviewEvals = defineAgentJudge({ instructions: "评审 Eval 的输入与断言。", concurrent: true });
+const reviewDesign = defineJudgeAgent({ instructions: "评审 Experiment 与 Adapter 的设计。", concurrent: true });
+const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与断言。", concurrent: true });
 ```
 
 ### 判据平铺、定义展开、原语优先

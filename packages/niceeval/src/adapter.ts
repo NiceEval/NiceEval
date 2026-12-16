@@ -81,7 +81,7 @@ const RESERVED_ADAPTER_CONTEXT_KEYS = [
   "require",
   "judge",
   "grade",
-  "agentJudge",
+  "judgeAgent",
   "closeQA",
   "usage",
   "elapsedMs",
@@ -251,7 +251,7 @@ type EvalContextBase<Kind extends EvaluationKind, Flags, Context> = JudgePresetM
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   readonly check: AssertionCheck<Kind, Context>;
   readonly require: import("./assertions/api.ts").AssertionRequire<Context>;
-  readonly agentJudge: import("./assertions/api.ts").AgentJudgeFunction<Kind>;
+  readonly judgeAgent: import("./assertions/api.ts").JudgeAgentFunction<Kind>;
   readonly judge: JudgeFunction<Kind>;
   readonly grade: GradeFunction<Kind>;
 };

@@ -63,11 +63,11 @@ describe("Agent Judge redacted audit preserves associations and diagnostics", ()
         sandbox: HOST_SANDBOX_SOURCE,
         evals: { "audit.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineAgentJudge } from "niceeval/expect";
+          import { defineJudgeAgent } from "niceeval/expect";
           export default defineScoreEval({ async test(t) {
             await t.send("go");
-            const review = t.agentJudge(
-              defineAgentJudge({ timeoutMs: 5000 }),
+            const review = t.judgeAgent(
+              defineJudgeAgent({ timeoutMs: 5000 }),
               { fact: "supplied" },
               { instructions: "Focus on audit evidence." },
             );

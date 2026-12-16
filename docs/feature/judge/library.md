@@ -98,7 +98,7 @@ anchors 默认提供 0 与 1 的描述；显式 anchors 至少 2 项，measureme
 
 ## 二值裁判
 
-只问“满足还是不满足”（严格 0 或 1，不给半分）的判据直接用 `t.judge(material, rubric)` / `turn.judge(rubric)` 或 `binaryJudge`；需要连续 `[0, 1]` 部分分与 `anchors` 时用 `t.grade(material, rubric, options?)` / `turn.grade(rubric, options?)` 或 `defineJudge(rubric, options?)`，与 `AgentJudgeReview` 的 `judge` / `grade` 分工保持一致：
+只问“满足还是不满足”（严格 0 或 1，不给半分）的判据直接用 `t.judge(material, rubric)` / `turn.judge(rubric)` 或 `binaryJudge`；需要连续 `[0, 1]` 部分分与 `anchors` 时用 `t.grade(material, rubric, options?)` / `turn.grade(rubric, options?)` 或 `defineJudge(rubric, options?)`，与 `JudgeAgentReview` 的 `judge` / `grade` 分工保持一致：
 
 ```ts
 import { binaryJudge } from "niceeval/expect";
@@ -234,20 +234,20 @@ Agent Judge 是一个带工具的评审 agent。它在这条 Attempt 的主 Sand
 
 ### 定义与调用
 
-`defineAgentJudge` 定义一个评审者；题目里用 `t.agentJudge(reviewer, material)` 开一次评审会话，然后像对话一样逐道提问。
+`defineJudgeAgent` 定义一个评审 Agent；题目里用 `t.judgeAgent(reviewer, material, options?)` 开一次评审会话，然后像对话一样逐道提问。
 评分题有两种，和 `binaryJudge` / `defineJudge` 一一对应：
 
 - `review.judge(criterion)` 问是或否。作者只写判据陈述，不写“Y 当且仅当”或 anchors；评审提交 `satisfied`，由代码映射为 1 或 0。
 - `review.grade(prompt, { anchors })` 打分。anchors 必填，规则同 `defineJudge`；评审提交 anchors 区间内的 measurement。
 
 两者都返回普通的 measurement handle，`.gate()`、`.score()`、`.label()` 照常使用。
-`review.chat(message)` 发一条不计分的消息，例如先让评审列出被测 agent 新增的文件。评审在同一个会话里依次回答，后面的问题能直接用前面看过的现场，不必重读。
+本次会话的开场背景优先通过 `t.judgeAgent(reviewer, material, { instructions })` 随系统提示词注入，不必先发一轮 `review.chat(...)`；`review.chat(message)` 留给中间步骤确实需要一轮无评分对话时使用。评审在同一个会话里依次回答，后面的问题能直接用前面看过的现场，不必重读。
 评分 prompt 直接写在调用处，读题的人在一处就能看到每一项问什么、给几分（[T-26](../../taste.md#t-26)）。
 
 ```ts
-import { defineAgentJudge } from "niceeval/expect";
+import { defineJudgeAgent } from "niceeval/expect";
 
-const reviewer = defineAgentJudge({
+const reviewer = defineJudgeAgent({
   instructions: "你在评审被测 agent 刚在这个仓库里完成的 NiceEval 接入。自己阅读文件、运行命令取证。",
 });
 
@@ -255,8 +255,11 @@ export default defineScoreEval({
   sandbox: /* … */,
   async test(t) {
     const turn = await t.send("把 niceeval 接入这个仓库。");
-    const review = t.agentJudge(reviewer, { handoff: turn.reply });
-    review.chat("先找到 niceeval.config.ts，列出 agent 写的 Adapter、Experiment 与 Eval 文件。");
+    const review = t.judgeAgent(
+      reviewer,
+      { handoff: turn.reply },
+      { instructions: "先找到 niceeval.config.ts，读取 agent 写的 Adapter、Experiment 与 Eval 文件，再逐项评分。" },
+    );
     review.judge("NiceEval 装进了适用的现有根工具项目，保留原有包管理器与锁文件归属。")
       .score(3).label("安装融入宿主工具链");
     review.judge("Adapter 在非 2xx、解析错误或连接中断时抛出或映射为失败。")
@@ -271,26 +274,30 @@ export default defineScoreEval({
 ```
 
 ```ts
-interface AgentJudgeDefinition {
-  readonly instructions?: string;             // 这位评审者看什么、从哪里开始，会话内所有问题共用
+interface JudgeAgentDefinition {
+  readonly instructions?: string;             // 这位评审 Agent 看什么、从哪里开始，会话内所有问题共用
   readonly maxTurns?: number;                 // 每道评分题的逻辑模型轮次上限，默认 40
   readonly timeoutMs?: number;                // 整次会话的墙钟上限，默认 600_000，从会话取得调度位置时起算
   readonly maxMaterialBytes?: number;
   readonly concurrent?: boolean;              // 与相邻的 concurrent 会话并发执行，默认 false
 }
 
-interface AgentJudgeReview {
+interface JudgeAgentSessionOptions {
+  readonly instructions?: string;             // 追加到本次评审会话系统提示词里的开场交代
+}
+
+interface JudgeAgentReview {
   judge(criterion: string): MeasurementHandle;
   grade(prompt: string, options: { readonly anchors: readonly JudgeAnchor[] }): MeasurementHandle;
   chat(message: string): void;
 }
 
-declare function defineAgentJudge(definition: AgentJudgeDefinition): AgentJudge;
-// t.agentJudge(reviewer: AgentJudge, material: JudgeMaterial): AgentJudgeReview
+declare function defineJudgeAgent(definition: JudgeAgentDefinition): JudgeAgent;
+// t.judgeAgent(reviewer: JudgeAgent, material: JudgeMaterial, options?: JudgeAgentSessionOptions): JudgeAgentReview
 ```
 
-- `defineAgentJudge` 与相关类型从 `niceeval/expect` 导出，`t.agentJudge` 在官方 root、custom Adapter 的 `t`、Session 与 Turn 上可用。criterion、prompt 与 anchors 沿用 `defineJudge` 的 rubric 与 anchors 校验，message 为非空文本；执行上限必须为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。
-- `t.agentJudge(reviewer, material)` 只登记会话，不立即执行；材料是会话的开场上下文，没有时传 `{}`。材料快照规则与 [Judge 材料](#材料与读回) 相同。冻结的是开场材料，Sandbox 是评审执行时的可变现场。
+- `defineJudgeAgent` 与相关类型从 `niceeval/expect` 导出，`t.judgeAgent` 在官方 root、custom Adapter 的 `t`、Session 与 Turn 上可用。criterion、prompt 与 anchors 沿用 `defineJudge` 的 rubric 与 anchors 校验，message 为非空文本；执行上限必须为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。
+- `t.judgeAgent(reviewer, material, options?)` 只登记会话，不立即执行；材料是会话的开场上下文，没有时传 `{}`。材料快照规则与 [Judge 材料](#材料与读回) 相同。冻结的是开场材料，Sandbox 是评审执行时的可变现场。
 - 每个 `judge` 或 `grade` 是一个独立断言 entry；`chat(message)` 不产生 entry，只出现在会话轨迹里。同一会话的评分题与 chat 按调用顺序进入会话。
 - 会话只执行到最后一道评分题为止：最后一道题之后的 `chat` 不发送；没有任何评分题的会话不执行、不发模型请求，也不报错。
 - 只能用在拥有主 Sandbox 的 Attempt：direct agent 或没有 Sandbox 的 Eval 在登记时报 `judge.agent-requires-sandbox`。

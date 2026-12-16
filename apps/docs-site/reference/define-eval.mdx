@@ -311,13 +311,13 @@ require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"atte
 
 Registers a gated assertion and stops the continuation when awaited and unmet.
 
-#### `agentJudge`
+#### `judgeAgent`
 
 ```ts
-agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
+judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
 ```
 
-Register a conversational Sandbox review; chat messages and scoring questions execute after ordinary assertions.
+Register a conversational Sandbox judge agent review; chat messages and scoring questions execute after ordinary assertions.
 
 #### `judge`
 
@@ -690,13 +690,13 @@ require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn
 
 Registers a gated assertion in this Turn scope and stops the continuation when awaited and unmet.
 
-#### `agentJudge`
+#### `judgeAgent`
 
 ```ts
-agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
+judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
 ```
 
-Register a conversational Sandbox review; chat messages and scoring questions execute after ordinary assertions.
+Register a conversational Sandbox judge agent review; chat messages and scoring questions execute after ordinary assertions.
 
 #### `judge`
 

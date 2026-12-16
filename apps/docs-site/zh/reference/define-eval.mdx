@@ -309,10 +309,10 @@ check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"at
 require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"attempt">>;
 ```
 
-#### `agentJudge`
+#### `judgeAgent`
 
 ```ts
-agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
+judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
 ```
 
 #### `judge`
@@ -694,10 +694,10 @@ check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"tu
 require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn">>;
 ```
 
-#### `agentJudge`
+#### `judgeAgent`
 
 ```ts
-agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
+judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
 ```
 
 #### `judge`

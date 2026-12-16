@@ -85,7 +85,7 @@ import {
 } from "./match.ts";
 import { mapEvidenceText, type RedactEvidenceText } from "../sandbox/redaction.ts";
 import { prepareManagedScoreMatch } from "./score-match-gateway.ts";
-import { agentJudgeDefinitionOf, type AgentJudge, type AgentJudgeReview } from "./agent-judge-definition.ts";
+import { agentJudgeDefinitionOf, type JudgeAgent, type JudgeAgentReview } from "./agent-judge-definition.ts";
 import { AgentJudgeSession } from "./agent-judge-gateway.ts";
 import { assertionRuntimeLimits } from "./limits.ts";
 import { numericBooleanRegistration } from "./numeric.ts";
@@ -1069,7 +1069,7 @@ class AssertionsRuntimeImplementation {
     const base = {
       evaluationKind,
       check,
-      agentJudge: this.openAgentJudge.bind(this),
+      judgeAgent: this.openAgentJudge.bind(this),
       group: this.withGroup.bind(this),
     };
     runtimeByCheck.set(base.check, this);
@@ -1085,29 +1085,29 @@ class AssertionsRuntimeImplementation {
   }
 
   private openAgentJudge(
-    reviewer: AgentJudge,
+    reviewer: JudgeAgent,
     material: import("../judge/image.ts").JudgeMaterial,
-    options?: import("./api.ts").AgentJudgeSessionOptions,
-  ): AgentJudgeReview<AssertionEvaluationKind> {
+    options?: import("./api.ts").JudgeAgentSessionOptions,
+  ): JudgeAgentReview<AssertionEvaluationKind> {
     this.assertCanRegister();
     const baseDefinition = agentJudgeDefinitionOf(reviewer);
     let definition = baseDefinition;
     if (options !== undefined) {
       if (typeof options !== "object" || options === null || Array.isArray(options)) {
-        throw new TypeError("agentJudge() options must be a plain object");
+        throw new TypeError("judgeAgent() options must be a plain object");
       }
       const proto = Object.getPrototypeOf(options);
       if (proto !== Object.prototype && proto !== null) {
-        throw new TypeError("agentJudge() options must be a plain object");
+        throw new TypeError("judgeAgent() options must be a plain object");
       }
       for (const key of Reflect.ownKeys(options)) {
         if (key !== "instructions") {
-          throw new TypeError(`agentJudge() options has unknown property ${String(key)}`);
+          throw new TypeError(`judgeAgent() options has unknown property ${String(key)}`);
         }
       }
       if (options.instructions !== undefined) {
         if (typeof options.instructions !== "string" || options.instructions.trim() === "") {
-          throw new TypeError("agentJudge() options.instructions must be a non-empty string");
+          throw new TypeError("judgeAgent() options.instructions must be a non-empty string");
         }
         const extra = options.instructions.trim();
         definition = {
@@ -1159,7 +1159,7 @@ class AssertionsRuntimeImplementation {
       judge: (prompt: string) => registerReviewEntry("judge", prompt),
       grade: (prompt: string, options: { readonly anchors: readonly import("./judge.ts").JudgeAnchor[] }) =>
         registerReviewEntry("grade", prompt, options),
-    }) as unknown as AgentJudgeReview<AssertionEvaluationKind>;
+    }) as unknown as JudgeAgentReview<AssertionEvaluationKind>;
   }
 
   private recordSourceOccurrence(

@@ -76,11 +76,11 @@ describe("Judge real-process SIGINT cancellation", () => {
         evals: {
           "cancel.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineAgentJudge } from "niceeval/expect";
+            import { defineJudgeAgent } from "niceeval/expect";
             export default defineScoreEval({
               async test(t) {
                 await t.send("go");
-                t.agentJudge(defineAgentJudge({ timeoutMs: 20_000 }), { mode: ${JSON.stringify(mode)} }).judge("Cancel").score(1);
+                t.judgeAgent(defineJudgeAgent({ timeoutMs: 20_000 }), { mode: ${JSON.stringify(mode)} }).judge("Cancel").score(1);
               },
             });
           `,
