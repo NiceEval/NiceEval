@@ -211,8 +211,8 @@ export interface Turn {
  * 启动期配置(`defineConfig({ telemetry: { port } } )`)固定的,不从这里传。
  */
 export interface Telemetry {
-  /** 接收端点(完整路径,形如 http://127.0.0.1:PORT/v1/traces)。 */
-  readonly endpoint: string;
+  /** Local OTLP receiver endpoint (for example `http://127.0.0.1:PORT/v1/traces`); omitted when using an external pull TraceSource. */
+  readonly endpoint?: string | undefined;
   /**
    * env-based 导出的 env(= AgentTracing.env(endpoint) 的结果),ready-to-spread。
    * adapter 的 send 直接 `{ ...ctx.telemetry?.env }` 注入,不必手搓 OTEL_* 拼装。

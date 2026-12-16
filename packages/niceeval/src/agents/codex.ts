@@ -541,7 +541,8 @@ export function codexAgent(config?: CodexConfig): Agent {
         tracing: {
           protocol: "http/json",
           async configure(sb, ctx) {
-            const endpoint = ctx.telemetry!.endpoint;
+            const endpoint = ctx.telemetry?.endpoint;
+            if (!endpoint) return;
             const otel =
               `\n[otel]\n` +
               `environment = "niceeval"\n` +

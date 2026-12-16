@@ -44,6 +44,7 @@ import type {
 import { normalizeJudgeSelection } from "./runner/judge-config.ts";
 import { assertStableAgentIdentity } from "./agents/provisioner.ts";
 import { isJudgeProvider } from "./judge/provider.ts";
+import { isTraceSource } from "./o11y/telemetry/source.ts";
 import { MigrationRequiredError, captureMigrationSource } from "./error-assistance/index.ts";
 
 import {
@@ -681,11 +682,42 @@ function assertSandboxLayer(value: unknown, factory: string): void {
   }
 }
 
+function normalizeTelemetryConfig(value: unknown): Config["telemetry"] {
+  if (value === undefined) return undefined;
+  if (isTraceSource(value)) return value;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError(
+      "defineConfig() telemetry must be a { host?, port? } receiver config or a TraceSource created by niceeval/telemetry",
+    );
+  }
+  const keys = Object.keys(value);
+  for (const key of keys) {
+    if (key !== "host" && key !== "port") {
+      throw new TypeError(
+        `defineConfig() telemetry has unknown option ${JSON.stringify(key)}; use { host?, port? } or a TraceSource created by niceeval/telemetry`,
+      );
+    }
+  }
+  const host = Reflect.get(value, "host");
+  if (host !== undefined && (typeof host !== "string" || host.trim().length === 0)) {
+    throw new TypeError("defineConfig() telemetry.host must be a non-empty string");
+  }
+  const port = Reflect.get(value, "port");
+  if (port !== undefined && (typeof port !== "number" || !Number.isInteger(port) || port <= 0 || port > 65535)) {
+    throw new TypeError("defineConfig() telemetry.port must be an integer between 1 and 65535");
+  }
+  return Object.freeze({
+    ...(host === undefined ? {} : { host }),
+    ...(port === undefined ? {} : { port }),
+  });
+}
+
 /** 项目级配置。 */
 export function defineConfig(config: Config): Config {
   rejectRemovedField(config, "judgeRuntime", "Use judgeProvider.");
   rejectRemovedField(config, "workspace", "Use the project directory as the working directory.");
   const sandboxCache = normalizeSandboxCache(config.sandboxCache, "defineConfig");
+  const telemetry = normalizeTelemetryConfig(config.telemetry);
   const judgeProvider =
     config.judgeProvider === undefined
       ? undefined
@@ -696,6 +728,7 @@ export function defineConfig(config: Config): Config {
   return Object.freeze({
     ...config,
     ...(sandboxCache === undefined ? {} : { sandboxCache }),
+    ...(telemetry === undefined ? {} : { telemetry }),
     ...(judgeProvider === undefined ? {} : { judgeProvider }),
   });
 }

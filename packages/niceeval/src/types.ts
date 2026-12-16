@@ -15,6 +15,12 @@
 
 export * from "./shared/types.ts";
 export * from "./o11y/types.ts";
+export type {
+  TraceSource,
+  TraceSourceDefinition,
+  TraceSourceFetchInput,
+  TraceSourceFetchResult,
+} from "./o11y/telemetry/source.ts";
 export * from "./sandbox/types.ts";
 export * from "./agents/types.ts";
 export * from "./assertions/types.ts";

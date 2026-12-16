@@ -26,6 +26,7 @@ import type {
   Verdict,
 } from "../shared/types.ts";
 import type { ObservabilitySummary, StreamEvent, TraceSpan, Truncation, Usage } from "../o11y/types.ts";
+import type { TraceSource } from "../o11y/telemetry/source.ts";
 import type { Agent, AgentInstallationManifest } from "../agents/types.ts";
 import type { Adapter, AdapterRuntimeEvalDefinition } from "../adapter.ts";
 import type { StateBinding } from "../state/definition.ts";
@@ -1227,16 +1228,15 @@ export interface Config {
    */
   pauseOnFailure?: boolean | undefined;
   /**
-   * OTLP 接收配置,niceeval 项目内唯一入口(不读 NICEEVAL_OTLP_* 环境变量)。
-   * `port` 钉住接收端口(固定端口模式:长驻服务把 OTEL_EXPORTER_OTLP_ENDPOINT 一次性指到
-   * http://localhost:<port>/v1/traces,跑多少次评估用例都不用改)。省略 = 每次运行动态分配
-   * 临时端口(经 ctx.telemetry 交给 adapter)。代价:固定端口下同机同时只能跑一个 niceeval 进程,
-   * 且该端口被别的进程占用时会报错——换一个空闲端口写回这里即可。
-   * `host` 是报给 adapter 的接收端 hostname(而非监听地址,监听地址恒为 0.0.0.0):默认
-   * "127.0.0.1"。只有作者已经提供受控 tunnel / 可达路由时才在这里覆盖；Docker Sandbox
-   * 默认把 receiver 放在 Sandbox 内，不依赖隐式宿主 gateway。
+   * OTLP telemetry configuration (the single project-level entry point; NiceEval does not read
+   * `NICEEVAL_OTLP_*` environment variables).
+   * - Local push receiver: `{ host?, port? }` — binds a local OTLP HTTP receiver (`port` pins the
+   *   port for long-running services; `host` overrides the hostname passed to adapters).
+   * - External pull source: a `TraceSource` from `niceeval/telemetry` (such as
+   *   `LangfuseTraceSource(...)`) — injects per-turn W3C `traceparent` headers without opening a
+   *   local OTLP listener and pulls spans after each attempt completes.
    */
-  telemetry?: { host?: string | undefined; port?: number | undefined } | undefined;
+  telemetry?: TelemetryConfig | undefined;
   /**
    * 内置价格表(`o11y/prices.json`)之上的用户覆盖 / 补充,按 model 查(见 Observability
    * · 用量与成本)。key 支持精确 model 名或 `provider/*` 通配(自托管/网关折扣按 provider 批量覆盖);
@@ -1246,6 +1246,15 @@ export interface Config {
    */
   pricing?: globalThis.Record<string, PriceOverride> | undefined;
 }
+
+/** Local OTLP push receiver configuration for `defineConfig({ telemetry })`. */
+export interface TelemetryReceiverConfig {
+  readonly host?: string | undefined;
+  readonly port?: number | undefined;
+}
+
+/** Project telemetry configuration: either a local OTLP push receiver or an external pull TraceSource. */
+export type TelemetryConfig = TelemetryReceiverConfig | TraceSource;
 
 /** 每百万 token 的配置价格；Runner 预算保持既有 USD 语义，Inspection 不读取该预算结果。 */
 export interface PriceOverride {

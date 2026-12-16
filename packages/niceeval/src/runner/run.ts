@@ -20,6 +20,7 @@ import { cacheKey, planProjectTarget } from "./fingerprint.ts";
 import { SandboxStateFailure, type DurableGroupState, type StateFeedback } from "../state/execution.ts";
 import type { AttemptState, StateExecution } from "../state/protocol.ts";
 import { OtelReceiverPool } from "../o11y/otlp/turn-otel.ts";
+import { isTraceSource } from "../o11y/telemetry/source.ts";
 import {
   errorFromThrown,
   // attemptOrigin re-exported via timing for Run diagnostics
@@ -764,8 +765,12 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
       // The shared receiver belongs to this invocation Scope. Closing through its
       // finalizer covers ordinary completion, Record write failure, and interrupt
       // uniformly; attempts receive the same immutable pool snapshot.
+      const receiverPort =
+        opts.config.telemetry !== undefined && !isTraceSource(opts.config.telemetry)
+          ? opts.config.telemetry.port
+          : undefined;
       const otelPool = yield* Effect.acquireRelease(
-        Effect.sync(() => opts.otelPool ?? new OtelReceiverPool(opts.config.telemetry?.port)),
+        Effect.sync(() => opts.otelPool ?? new OtelReceiverPool(receiverPort)),
         (pool) => pool.closeEffect().pipe(Effect.ignore),
       );
 

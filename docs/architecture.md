@@ -64,6 +64,7 @@ src/
 | `agents/` | 各 Agent 与 Adapter | 连接被测对象与协议的全部特殊性 |
 | `sandbox/` | 各 Sandbox provider | 隔离与运行位置的全部特殊性 |
 | `o11y/otlp/mappers/` | 发出 OTLP 的具体 Agent | 每家 telemetry 的属性名与语义不同；mapper 只把它们归一成标准事件流，不做行为决策 |
+| `o11y/telemetry/` | 外部 TraceSource 提供者（如 Langfuse） | 外部遥测平台的拉取协议与观测字段不同；source 只把它们归一成标准 TraceSpan，不侵入核心调度 |
 | `docker/` | Docker | Docker 专属 profile、image cache 与 BuildKit 命令树，见下文 [CLI feature composition](#cli-feature-composition) |
 
 收容区之间也不交叉引用名字：`o11y/otlp/mappers/` 不读 Sandbox 名字，`docker/` 不读 Agent 名字。

@@ -45,6 +45,11 @@
       "types": "./dist/agents/ai-sdk-otel.d.ts",
       "default": "./dist/agents/ai-sdk-otel.js"
     },
+    "./telemetry": {
+      "niceeval-source": "./src/o11y/telemetry/index.ts",
+      "types": "./dist/o11y/telemetry/index.d.ts",
+      "default": "./dist/o11y/telemetry/index.js"
+    },
     "./plugin": {
       "niceeval-source": "./src/plugin/index.ts",
       "types": "./dist/plugin/index.d.ts",

@@ -252,6 +252,7 @@ export interface AssertFirstContextDeps extends AttemptSensitiveValuesDeps {
   readonly log: (message: string) => void;
   readonly telemetry?: import("../types.ts").Telemetry | undefined;
   readonly otel?: import("../o11y/otlp/turn-otel.ts").AgentOtelChannel | undefined;
+  readonly pullTelemetry?: boolean | undefined;
   readonly feedback?: import("../types.ts").ScopedFeedback | undefined;
   readonly onSendActive?: ((active: boolean) => void) | undefined;
   readonly ledgerHooks?: import("./session.ts").SessionDeps["ledgerHooks"] | undefined;
@@ -2050,6 +2051,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     log: deps.log,
     telemetry: deps.telemetry,
     otel: deps.otel,
+    pullTelemetry: deps.pullTelemetry,
     feedback: deps.feedback,
     onSendActive: deps.onSendActive,
     timingNow: deps.timingNow,

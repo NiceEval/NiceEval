@@ -2,6 +2,7 @@ import { Effect, Exit, Option } from "effect";
 import type { ExecutionTraceLimitation } from "../../adapter-execution-trace.ts";
 import type { DiagnosticInput, ToolCall, TraceSpan } from "../../types.ts";
 import type { TimingRecorder } from "../../runner/timing.ts";
+import { traceSourceRuntimeOf, type TraceSource } from "../telemetry/source.ts";
 import type { TraceReceiver } from "./receiver.ts";
 import { enrichTraceWithIO } from "./select.ts";
 
@@ -22,6 +23,15 @@ export const collectAttemptTelemetry = Effect.fnUntraced(function* (input: {
     readonly disconnectedRequestsAtStart: number;
     readonly turnSettleExpired: boolean;
   };
+  readonly pull?: {
+    readonly source: TraceSource;
+    readonly requests: readonly {
+      readonly traceId: string;
+      readonly parentSpanId: string;
+      readonly window: { readonly startMs: number; readonly endMs: number };
+    }[];
+    readonly onTraceCollected?: (traceId: string, spans: readonly TraceSpan[]) => void;
+  };
   readonly initialSpans?: readonly TraceSpan[];
   readonly map: (spans: TraceSpan[]) => TraceSpan[];
   readonly toolCalls: readonly ToolCall[];
@@ -35,6 +45,8 @@ export const collectAttemptTelemetry = Effect.fnUntraced(function* (input: {
   let settled = true;
   let disconnectedRequests = 0;
   let lateSpanCount = 0;
+  const pullWarnings: string[] = [];
+  const pullFailures: string[] = [];
   const read = () => {
     const shared = input.shared?.read();
     lateSpanCount = shared?.lateSpanCount ?? 0;
@@ -71,6 +83,56 @@ export const collectAttemptTelemetry = Effect.fnUntraced(function* (input: {
       );
     });
   const work = Effect.gen(function* () {
+    if (input.pull !== undefined) {
+      const pull = input.pull;
+      const runtime = traceSourceRuntimeOf(pull.source);
+      const uniqueRequests = [...new Map(pull.requests.map((req) => [req.traceId, req])).values()];
+      if (uniqueRequests.length > 0) {
+        const seenSpanIds = new Set<string>();
+        yield* activity(
+          "telemetry.read",
+          Effect.forEach(
+            uniqueRequests,
+            (req) =>
+              runtime
+                .fetchTrace({
+                  traceId: req.traceId,
+                  parentSpanId: req.parentSpanId,
+                  window: req.window,
+                })
+                .pipe(
+                  Effect.match({
+                    onSuccess: (fetched) => {
+                      const valid = fetched.spans.filter(
+                        (span) => typeof span.traceId === "string" && typeof span.spanId === "string",
+                      );
+                      if (valid.length > 0) {
+                        pull.onTraceCollected?.(req.traceId, valid);
+                        for (const span of valid) {
+                          const key = `${span.traceId}:${span.spanId}`;
+                          if (!seenSpanIds.has(key)) {
+                            seenSpanIds.add(key);
+                            spans.push(span);
+                          }
+                        }
+                      }
+                      if (fetched.warnings && fetched.warnings.length > 0) {
+                        for (const warning of fetched.warnings) pullWarnings.push(warning);
+                      }
+                    },
+                    onFailure: (error) => {
+                      const detail = error instanceof Error ? error.message : String(error);
+                      pullFailures.push(`${req.traceId}: ${detail}`);
+                    },
+                  }),
+                ),
+            { concurrency: 4 },
+          ),
+        );
+      }
+      yield* activity("telemetry.decode", Effect.void, () => spans.length);
+      return;
+    }
     yield* activity(
       "telemetry.settle",
       Effect.gen(function* () {
@@ -138,6 +200,34 @@ export const collectAttemptTelemetry = Effect.fnUntraced(function* (input: {
       message: "An OTLP settle window expired before exports reached quiet, or spans arrived after turn collection.",
       data: { attemptSettled: settled, turnSettleExpired: input.shared?.turnSettleExpired ?? false, lateSpanCount },
     });
+  }
+  if (input.pull !== undefined) {
+    const sourceName = input.pull.source.name;
+    const uniqueWarnings = [...new Set(pullWarnings)];
+    for (const warning of uniqueWarnings) {
+      const limitation = {
+        code: "telemetry-pull-incomplete",
+        message: warning,
+      };
+      limitations.push(limitation);
+      input.diagnostic({
+        ...limitation,
+        level: "warning",
+        data: { source: sourceName, incomplete: ["trace"] },
+      });
+    }
+    if (pullFailures.length > 0) {
+      const limitation = {
+        code: "telemetry-pull-failed",
+        message: `TraceSource "${sourceName}" failed while pulling ${pullFailures.length} trace(s): ${pullFailures[0]}`,
+      };
+      limitations.push(limitation);
+      input.diagnostic({
+        ...limitation,
+        level: "warning",
+        data: { source: sourceName, failedCount: pullFailures.length, incomplete: ["trace"] },
+      });
+    }
   }
   // Author mappers are synchronous closures. Run exactly once over the decoded
   // prefix after the cancellable collection budget, while recording their cost.

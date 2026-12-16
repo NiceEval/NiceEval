@@ -67,7 +67,20 @@ interface PhysicalSendResult {
         readonly traceId: string;
         readonly attribution: "traceparent" | "window" | "none";
         readonly window: TurnSpans["window"];
+      }
+    | {
+        readonly state: "deferred-pull";
+        readonly traceId: string;
+        readonly parentSpanId: string;
+        readonly window: TurnSpans["window"];
       };
+}
+
+/** Recorded per-turn W3C traceparent request waiting for post-attempt external pull. */
+export interface PulledOtelTurnRequest {
+  readonly traceId: string;
+  readonly parentSpanId: string;
+  readonly window: TurnSpans["window"];
 }
 
 interface ObservedTurnState {
@@ -279,6 +292,8 @@ export interface SessionDeps {
   telemetry?: Telemetry | undefined;
   /** 非沙箱 tracing agent 的共享 OTLP 通道(runner 从 run 级池取,经它做逐轮 span 归属)。 */
   otel?: AgentOtelChannel | undefined;
+  /** True when external pull telemetry (`TraceSource`) is active: inject per-turn traceparent without local OTLP receiver. */
+  pullTelemetry?: boolean | undefined;
   /**
    * turn 级重试退避期间释放/收回的全局并发槽位(见 docs/feature/error-classification/
    * architecture.md「退避与槽位」)。省略时退避不释放槽位(测试 / 无并发闸场景)。
@@ -328,6 +343,22 @@ export class SessionManager {
     activity: TimingActivity | undefined;
     hasSpans: boolean;
   }> = [];
+  private readonly otelPullRecords: Array<{
+    readonly traceId: string;
+    readonly parentSpanId: string;
+    readonly window: TurnSpans["window"];
+    readonly activity: TimingActivity | undefined;
+    hasSpans: boolean;
+  }> = [];
+
+  /** Recorded per-turn trace contexts to fetch from an external TraceSource during telemetry.collect. */
+  get otelPullRequests(): readonly PulledOtelTurnRequest[] {
+    return this.otelPullRecords.map(({ traceId, parentSpanId, window }) => ({
+      traceId,
+      parentSpanId,
+      window,
+    }));
+  }
 
   /** 已完成轮次的离散宿主时间窗口；共享 receiver sweep 只用这些窗口补迟到 span。 */
   get otelTurnWindows(): readonly TurnSpans["window"][] {
@@ -573,9 +604,11 @@ export class SessionManager {
         }));
       const sendOnce: Effect.Effect<PhysicalSendResult, unknown> = this.deps.otel
         ? this.sendWithOtelEffect(this.deps.otel, { text, files, responses }, ctx, observeUsage)
-        : this.sendAgentEffect({ text, files, responses }, ctx, observeUsage).pipe(
-            Effect.map((turn): PhysicalSendResult => ({ turn, otel: { state: "disabled" } })),
-          );
+        : this.deps.pullTelemetry
+          ? this.sendWithPullTelemetryEffect({ text, files, responses }, ctx, observeUsage)
+          : this.sendAgentEffect({ text, files, responses }, ctx, observeUsage).pipe(
+              Effect.map((turn): PhysicalSendResult => ({ turn, otel: { state: "disabled" } })),
+            );
       const retryDeps: SendRetryDeps = {
         classifier: this.deps.agent.classifySendFailure,
         onRetryAttempt: ({ sendAttempt, startedAt, durationMs, failure, classification }) => {
@@ -654,6 +687,15 @@ export class SessionManager {
                     window: otel.window,
                     activity: timingActivity,
                     hasSpans: traceAttribution !== "none",
+                  });
+                } else if (otel.state === "deferred-pull") {
+                  this.otelTraceIds.add(otel.traceId);
+                  this.otelPullRecords.push({
+                    traceId: otel.traceId,
+                    parentSpanId: otel.parentSpanId,
+                    window: otel.window,
+                    activity: timingActivity,
+                    hasSpans: false,
                   });
                 }
                 return;
@@ -883,6 +925,53 @@ export class SessionManager {
           };
         }),
       );
+  }
+
+  /**
+   * External pull telemetry mode: inject a fresh W3C `traceparent` header per turn without
+   * opening a local OTLP receiver or serializing turns. Spans are pulled in `telemetry.collect`.
+   */
+  private sendWithPullTelemetryEffect(
+    input: { text: string; files: readonly InputFile[] | undefined; responses: readonly InputResponse[] | undefined },
+    ctx: AgentSendContext,
+    observeUsage: ObserveSendUsage,
+  ): Effect.Effect<PhysicalSendResult, ReturnType<typeof normalizeSendFailure>> {
+    return Effect.suspend(() => {
+      const traceId = randomBytes(16).toString("hex");
+      const parentSpanId = randomBytes(8).toString("hex");
+      const headers = { traceparent: `00-${traceId}-${parentSpanId}-01` };
+      const turnCtx: AgentSendContext = {
+        ...ctx,
+        telemetry: { ...ctx.telemetry, headers },
+      };
+      const startMs = Date.now();
+      return this.sendAgentEffect(input, turnCtx, observeUsage).pipe(
+        Effect.map(
+          (turn): PhysicalSendResult => ({
+            turn,
+            otel: {
+              state: "deferred-pull",
+              traceId,
+              parentSpanId,
+              window: { startMs, endMs: Date.now() },
+            },
+          }),
+        ),
+      );
+    });
+  }
+
+  /** Attributes pulled spans back onto the matching turn timing activity after telemetry.collect. */
+  attributePulledOtel(traceId: string, spanCount: number): void {
+    if (spanCount <= 0) return;
+    for (const record of this.otelPullRecords) {
+      if (record.traceId !== traceId || record.hasSpans) continue;
+      record.hasSpans = true;
+      if (record.activity !== undefined) {
+        record.activity.traceId = traceId;
+        record.activity.traceAttribution = "traceparent";
+      }
+    }
   }
 
   /** telemetry.collect 收到 BatchSpanProcessor 迟到导出后，回写尚无 span 的 turn。 */

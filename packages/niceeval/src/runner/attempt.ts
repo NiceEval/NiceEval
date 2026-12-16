@@ -1,6 +1,7 @@
 import { modelRolesToWire } from "../model-roles.ts";
 import { registerCommandAssertionSnapshot } from "../assertions/command-evidence.ts";
 import { collectAttemptTelemetry } from "../o11y/otlp/collection.ts";
+import { isTraceSource, type TraceSource } from "../o11y/telemetry/source.ts";
 import type { ExecutionTraceLimitation } from "../adapter-execution-trace.ts";
 import { randomUUID } from "node:crypto";
 import { beforeCacheFailureDetail, snapshotRestoreDiagnostic } from "../sandbox/remote-snapshot/failure.ts";
@@ -1477,14 +1478,24 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
               let receiver: TraceReceiver | undefined;
               let telemetry: Telemetry | undefined;
               let otelChannel: AgentOtelChannel | undefined;
-              // 共享池仅限:config 配了 telemetry(固定端口,无侵入接入的长驻服务)或显式 tracing.scope === "run"。
+              const configuredTraceSource = isTraceSource(config.telemetry) ? config.telemetry : undefined;
+              const configuredReceiver =
+                config.telemetry !== undefined && !isTraceSource(config.telemetry) ? config.telemetry : undefined;
+              let pullTraceSource: TraceSource | undefined;
+              // 共享池仅限:config 配了本地 receiver(固定端口,无侵入接入的长驻服务)或显式 tracing.scope === "run"。
+              // 外部 pull source(TraceSource)不开本地接收端口,每轮注入 traceparent 后于 telemetry.collect 拉取。
               // 只声明 tracing 的进程内 adapter(如 aiSdkAgent)保持 per-attempt receiver,attempt 全并发。
-              const wantsSharedOtel = config.telemetry !== undefined || agent.tracing?.scope === "run";
-              if (agent.kind !== "sandbox" && wantsSharedOtel) {
+              const wantsSharedOtel = configuredReceiver !== undefined || agent.tracing?.scope === "run";
+              if (agent.kind !== "sandbox" && configuredTraceSource !== undefined) {
+                enterPhase("telemetry.configure");
+                pullTraceSource = configuredTraceSource;
+                telemetry = {};
+                log(`OTLP external pull source -> ${configuredTraceSource.name}`);
+              } else if (agent.kind !== "sandbox" && wantsSharedOtel) {
                 enterPhase("telemetry.configure");
                 try {
                   otelChannel = yield* opts.otelPool.channel(agent.name);
-                  const endpoint = otelChannel.receiver.endpoint(config.telemetry?.host ?? "127.0.0.1");
+                  const endpoint = otelChannel.receiver.endpoint(configuredReceiver?.host ?? "127.0.0.1");
                   const env = agent.tracing?.env?.(endpoint);
                   telemetry = env ? { endpoint, env } : { endpoint };
                   log(`OTLP shared receiver (run-scoped) -> ${endpoint}`);
@@ -1502,7 +1513,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
               } else if (agent.tracing !== undefined) {
                 enterPhase("telemetry.configure");
                 try {
-                  const forcedHost = config.telemetry?.host;
+                  const forcedHost = configuredReceiver?.host;
                   if (forcedHost) {
                     // 显式覆盖:走本地接收器,把指定 host 交给 agent
                     receiver = yield* createTraceReceiver();
@@ -1791,6 +1802,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                       receiver: receiver,
                       telemetry: telemetry,
                       otel: otelChannel,
+                      traceSource: pullTraceSource,
                       signal: AbortSignal.any([signal, interruptSignal]),
                       log,
                       enterPhase,
@@ -2781,6 +2793,8 @@ interface AttemptResources {
   telemetry: Telemetry | undefined;
   /** 非沙箱 tracing agent 的共享 OTLP 通道(run 级池持有,不随 attempt 关)。 */
   otel: AgentOtelChannel | undefined;
+  /** External pull trace source when `config.telemetry` is a TraceSource for a non-sandbox agent. */
+  traceSource: TraceSource | undefined;
   signal: AbortSignal;
   /** Background commands keep their provider settlement available even as the author executor closes. */
   backgroundCommands: AttemptBackgroundCommands;
@@ -3101,6 +3115,7 @@ async function runAttemptBody(
     receiver,
     telemetry,
     otel,
+    traceSource,
     signal,
     log,
     enterPhase,
@@ -4007,7 +4022,7 @@ async function runAttemptBody(
 
     // OTLP 导出配置(file-based,如 codex 的 config.toml [otel] 块):与 setup 分开,
     // 在主配置写完后追加。仅当 tracing 开 + 有 endpoint 时调一次(env-based 的不实现 configure)。
-    if (telemetry && agent.kind === "sandbox" && agent.tracing?.configure) {
+    if (telemetry?.endpoint && agent.kind === "sandbox" && agent.tracing?.configure) {
       enterPhase("telemetry.configure");
       log(`agent tracing (write OTEL export config)...`);
       try {
@@ -4083,6 +4098,7 @@ async function runAttemptBody(
       log,
       telemetry,
       otel,
+      pullTelemetry: traceSource !== undefined,
       feedback,
       concurrencySlot,
       sourceRegistry,
@@ -4385,7 +4401,7 @@ async function runAttemptBody(
     // codex 的 OTLP 把内部 Rust tracing 全导出来(handle_responses / append_items … 上万条);
     // 先经每个 Agent 的 mapper 归一到 canonical GenAI semconv，再保存所有收集到的 span。
     let trace: TraceSpan[] | undefined;
-    if (receiver || otel) {
+    if (receiver || otel || traceSource) {
       enterPhase("telemetry.collect");
       try {
         const { manager } = state;
@@ -4412,11 +4428,22 @@ async function runAttemptBody(
                   return { spans: [...spansById.values()], lateSpanCount: spansById.size - earlierSpanCount };
                 },
               };
+        const pull =
+          traceSource === undefined
+            ? undefined
+            : {
+                source: traceSource,
+                requests: manager.otelPullRequests,
+                onTraceCollected: (traceId: string, collectedSpans: readonly TraceSpan[]) => {
+                  manager.attributePulledOtel(traceId, collectedSpans.length);
+                },
+              };
         const collected = await assertFirst.requestEffect(
           Effect.raceFirst(
             collectAttemptTelemetry({
               ...(receiver === undefined ? {} : { receiver: receiver }),
               ...(shared === undefined ? {} : { shared: shared }),
+              ...(pull === undefined ? {} : { pull: pull }),
               initialSpans: state.manager.otelSpans,
               map: agent.spanMapper ?? mapGenericSpans,
               toolCalls: facts.toolCalls,

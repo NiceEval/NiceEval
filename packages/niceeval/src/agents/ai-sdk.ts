@@ -549,7 +549,9 @@ export function aiSdkAgent<M = JsonValue, Integration extends object = object>(
           // tracing 管线由调用方显式传入(niceeval/adapter/otel 的 aiSdkOtel()),工厂只管
           // 每轮把 per-attempt 端点交给它、轮末 flush。
           const otel =
-            ctx.telemetry && options.tracing ? options.tracing.telemetryForEndpoint(ctx.telemetry.endpoint) : undefined;
+            ctx.telemetry?.endpoint && options.tracing
+              ? options.tracing.telemetryForEndpoint(ctx.telemetry.endpoint)
+              : undefined;
 
           let result: AiSdkResultLike;
           try {
