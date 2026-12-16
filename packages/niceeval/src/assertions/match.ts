@@ -1035,7 +1035,10 @@ export function and<
   T,
   R extends T,
   D extends MatchDomain,
-  const Rest extends readonly [BooleanMatch<NoInfer<T>, T, NoInfer<D>>, ...BooleanMatch<NoInfer<T>, T, NoInfer<D>>[]],
+  const Rest extends readonly [
+    Match<NoInfer<T>, NoInfer<D>> & { readonly kind: "boolean" },
+    ...(Match<NoInfer<T>, NoInfer<D>> & { readonly kind: "boolean" })[],
+  ],
 >(first: BooleanMatch<T, R, D>, ...rest: Rest): BooleanMatchForDomain<T, T & R & RefinementIntersection<Rest>, D>;
 /** Requires every Boolean Match to hold for the same candidate. All operands must belong to the same domain. */
 export function and(
@@ -1060,7 +1063,10 @@ export function or<
   T,
   R extends T,
   D extends MatchDomain,
-  const Rest extends readonly [BooleanMatch<NoInfer<T>, T, NoInfer<D>>, ...BooleanMatch<NoInfer<T>, T, NoInfer<D>>[]],
+  const Rest extends readonly [
+    Match<NoInfer<T>, NoInfer<D>> & { readonly kind: "boolean" },
+    ...(Match<NoInfer<T>, NoInfer<D>> & { readonly kind: "boolean" })[],
+  ],
 >(first: BooleanMatch<T, R, D>, ...rest: Rest): BooleanMatchForDomain<T, T & (R | RefinementOf<Rest[number]>), D>;
 /** Accepts a candidate when any Boolean Match holds. All operands must belong to the same domain, and unknown evidence is not a definite mismatch. */
 export function or(
@@ -1223,30 +1229,6 @@ export function includes(text: string, options?: TextMatchOptions): BooleanMatch
   });
 }
 
-/** Checks that text does not contain a substring. Comment stripping is opt-in, and an empty expected string is rejected. */
-export function excludes(text: string, options?: TextMatchOptions): BooleanMatch<string, string> {
-  assertNonEmptyString(text, "excludes() text");
-  const normalizedOptions = normalizeTextOptions(options, "excludes() options");
-  const name = `excludes(${quoted(text)})`;
-  return createBooleanMatch("value", name, (value) => {
-    const candidate = textCandidate(value, normalizedOptions);
-    if (candidate === undefined) {
-      return mismatched(
-        createMatchDiagnostic("text-candidate-type", `${name} only accepts string candidates`, [], "string"),
-      );
-    }
-    if (!candidate.includes(text)) {
-      return matched(
-        value,
-        createMatchDiagnostic("text-excludes-match", `${name} did not find the literal text`, [], quoted(text)),
-      );
-    }
-    return mismatched(
-      createMatchDiagnostic("text-excludes-mismatch", `${name} found excluded literal text`, [], quoted(text)),
-    );
-  });
-}
-
 /** Checks text against a regular expression. Each evaluation starts with a fresh cursor and leaves the supplied expression unchanged. */
 export function pattern(expression: RegExp, options?: TextMatchOptions): BooleanMatch<string, string> {
   if (!(expression instanceof RegExp)) throw new TypeError("pattern() expression must be a RegExp");
@@ -1270,79 +1252,6 @@ export function pattern(expression: RegExp, options?: TextMatchOptions): Boolean
   });
 }
 
-/** 归一化 Levenshtein similarity；它是连续分数，不携带默认阈值或 verdict 策略。 */
-export function similarity(expected: string): ScoreMatch<string> {
-  if (typeof expected !== "string") throw new TypeError("similarity() expected must be a string");
-  const name = `similarity(${quoted(expected)})`;
-  return createScoreMatch(name, (value) => {
-    if (typeof value !== "string") throw new TypeError(`${name} only accepts string candidates`);
-    const maxLength = Math.max(value.length, expected.length);
-    if (maxLength === 0) return 1;
-    return 1 - levenshtein(value, expected) / maxLength;
-  });
-}
-
-function levenshtein(a: string, b: string): number {
-  if (a.length === 0) return b.length;
-  if (b.length === 0) return a.length;
-
-  let previous = Array.from({ length: b.length + 1 }, (_unused, index) => index);
-  let current = new Array<number>(b.length + 1);
-  for (let row = 1; row <= a.length; row += 1) {
-    current[0] = row;
-    for (let column = 1; column <= b.length; column += 1) {
-      const substitution = a.charCodeAt(row - 1) === b.charCodeAt(column - 1) ? 0 : 1;
-      current[column] = Math.min(previous[column]! + 1, current[column - 1]! + 1, previous[column - 1]! + substitution);
-    }
-    [previous, current] = [current, previous];
-  }
-  return previous[b.length]!;
-}
-
-/** 至少含 min 个去重 http(s) URL 的纯文本 matcher。 */
-export function includesUrl(min = 1): BooleanMatch<string, string> {
-  const name = `includesUrl(min=${min})`;
-  return createBooleanMatch("value", name, (value) => {
-    if (typeof value !== "string") {
-      return mismatched(
-        createMatchDiagnostic("text-candidate-type", `${name} only accepts string candidates`, [], "string"),
-      );
-    }
-    const urls = new Set(value.match(/https?:\/\/[^\s<>()"'\x60]+/g) ?? []);
-    if (urls.size >= min) {
-      return matched(
-        value,
-        createMatchDiagnostic("url-count-match", `${name} found enough distinct URLs`, [], `>= ${min}`),
-      );
-    }
-    return mismatched(
-      createMatchDiagnostic("url-count-mismatch", `${name} did not find enough distinct URLs`, [], `>= ${min}`),
-    );
-  });
-}
-
-/** 至少含 min 个 Markdown heading 的纯文本 matcher。 */
-export function hasSections(min = 2): BooleanMatch<string, string> {
-  const name = `hasSections(min=${min})`;
-  return createBooleanMatch("value", name, (value) => {
-    if (typeof value !== "string") {
-      return mismatched(
-        createMatchDiagnostic("text-candidate-type", `${name} only accepts string candidates`, [], "string"),
-      );
-    }
-    const count = (value.match(/^#{1,6}\s+\S/gm) ?? []).length;
-    if (count >= min) {
-      return matched(
-        value,
-        createMatchDiagnostic("heading-count-match", `${name} found enough headings`, [], `>= ${min}`),
-      );
-    }
-    return mismatched(
-      createMatchDiagnostic("heading-count-mismatch", `${name} did not find enough headings`, [], `>= ${min}`),
-    );
-  });
-}
-
 function optionalLabel(label: string | undefined, factory: string): string {
   if (label !== undefined && typeof label !== "string") throw new TypeError(`${factory}() label must be a string`);
   return label === undefined || label.length === 0 ? `${factory}()` : `${factory}(${label})`;
@@ -1361,26 +1270,6 @@ export function isDefined<T = unknown>(label?: string): BooleanMatch<T, Exclude<
       );
     }
     return mismatched(createMatchDiagnostic("defined-mismatch", `${name} did not match`, [], "defined"));
-  });
-}
-
-/** value === true 的 refinement matcher。 */
-export function isTrue<T = unknown>(label?: string): BooleanMatch<T, T & true> {
-  const name = optionalLabel(label, "isTrue");
-  return createBooleanMatch("value", name, (value) => {
-    if (value === true)
-      return matched(value as T & true, createMatchDiagnostic("true-match", `${name} matched`, [], "true"));
-    return mismatched(createMatchDiagnostic("true-mismatch", `${name} did not match`, [], "true"));
-  });
-}
-
-/** value === false 的 refinement matcher。 */
-export function isFalse<T = unknown>(label?: string): BooleanMatch<T, T & false> {
-  const name = optionalLabel(label, "isFalse");
-  return createBooleanMatch("value", name, (value) => {
-    if (value === false)
-      return matched(value as T & false, createMatchDiagnostic("false-match", `${name} matched`, [], "false"));
-    return mismatched(createMatchDiagnostic("false-mismatch", `${name} did not match`, [], "false"));
   });
 }
 
@@ -1533,69 +1422,47 @@ export async function validateSchema(value: unknown, schema: unknown): Promise<b
   }
 }
 
-/** Wraps a named synchronous or asynchronous Boolean predicate as a value Match. The callback must return a Boolean and remain deterministic and free of side effects. */
+/** Wraps a named synchronous or asynchronous Boolean predicate as a value Match. Return `{ state: "unavailable", reason }` when evidence is unknown rather than returning false. */
 export function satisfies<T, R extends T>(label: string, predicate: (value: T) => value is R): BooleanMatch<T, R>;
-/** Wraps a named synchronous or asynchronous Boolean predicate as a value Match. The callback must return a Boolean and remain deterministic and free of side effects. */
-export function satisfies<T>(label: string, predicate: (value: T) => boolean | Promise<boolean>): BooleanMatch<T, T>;
-/** Wraps a named synchronous or asynchronous Boolean predicate as a value Match. The callback must return a Boolean and remain deterministic and free of side effects. */
+/** Wraps a named synchronous or asynchronous Boolean predicate as a value Match. Return `{ state: "unavailable", reason }` when evidence is unknown rather than returning false. */
+export function satisfies<T>(
+  label: string,
+  predicate: (
+    value: T,
+  ) =>
+    | boolean
+    | { readonly state: "unavailable"; readonly reason: string }
+    | Promise<boolean | { readonly state: "unavailable"; readonly reason: string }>,
+): BooleanMatch<T, T>;
+// @concord-code
+// @concord-implements docs/feature/assertions/library/value-assertions.md
+
+/** Wraps a named synchronous or asynchronous Boolean predicate as a value Match. Return `{ state: "unavailable", reason }` when evidence is unknown rather than returning false. */
 export function satisfies<T, R extends T = T>(
   label: string,
-  predicate: (value: T) => boolean | Promise<boolean>,
+  predicate: (
+    value: T,
+  ) =>
+    | boolean
+    | { readonly state: "unavailable"; readonly reason: string }
+    | Promise<boolean | { readonly state: "unavailable"; readonly reason: string }>,
 ): BooleanMatch<T, R> | BooleanMatch<T, T> {
   assertNonEmptyString(label, "satisfies() label");
   if (typeof predicate !== "function") throw new TypeError("satisfies() predicate must be a function");
   return createBooleanMatch<T, R, "value">("value", `satisfies(${label})`, async (candidate) => {
     const value = await predicate(candidate);
-    if (typeof value !== "boolean") throw new TypeError(`matcher satisfies(${label}) returned a non-boolean result`);
-    if (value) return matched(candidate as R, diagnostic("value-match", `satisfies(${label}) matched`));
-    return mismatched(diagnostic("value-mismatch", `satisfies(${label}) did not match`));
-  });
-}
-
-/** Defines a reusable Boolean value comparison with optional refinement. Report unknown evidence explicitly as unavailable rather than returning false. */
-export function defineValueMatch<T, R extends T>(spec: {
-  readonly name: string;
-  readonly evaluate: (value: T) => value is R;
-}): BooleanMatch<T, R>;
-/** Defines a reusable Boolean value comparison with optional refinement. Report unknown evidence explicitly as unavailable rather than returning false. */
-export function defineValueMatch<T>(spec: {
-  readonly name: string;
-  readonly evaluate: (
-    value: T,
-  ) =>
-    | boolean
-    | { readonly state: "unavailable"; readonly reason: string }
-    | Promise<boolean | { readonly state: "unavailable"; readonly reason: string }>;
-}): BooleanMatch<T, T>;
-// @concord-code
-// @concord-implements docs/feature/assertions/library/value-assertions.md
-
-/** Defines a reusable Boolean value comparison with optional refinement. Report unknown evidence explicitly as unavailable rather than returning false. */
-export function defineValueMatch<T, R extends T = T>(spec: {
-  readonly name: string;
-  readonly evaluate: (
-    value: T,
-  ) =>
-    | boolean
-    | { readonly state: "unavailable"; readonly reason: string }
-    | Promise<boolean | { readonly state: "unavailable"; readonly reason: string }>;
-}): BooleanMatch<T, R> | BooleanMatch<T, T> {
-  if (!isRecord(spec)) throw new TypeError("defineValueMatch() spec must be an object");
-  assertNonEmptyString(spec.name, "defineValueMatch() spec.name");
-  if (typeof spec.evaluate !== "function") throw new TypeError("defineValueMatch() spec.evaluate must be a function");
-  return createBooleanMatch<T, R, "value">("value", spec.name, async (candidate) => {
-    const value = await spec.evaluate(candidate);
     if (
       typeof value === "object" &&
       value !== null &&
       value.state === "unavailable" &&
       typeof value.reason === "string" &&
       value.reason.trim() !== ""
-    )
+    ) {
       return unavailable(value.reason, diagnostic("value-unavailable", value.reason));
-    if (typeof value !== "boolean") throw new TypeError(`matcher ${spec.name} returned a non-boolean result`);
-    if (value) return matched(candidate as R, diagnostic("value-match", `${spec.name} matched`));
-    return mismatched(diagnostic("value-mismatch", `${spec.name} did not match`));
+    }
+    if (typeof value !== "boolean") throw new TypeError(`matcher satisfies(${label}) returned a non-boolean result`);
+    if (value) return matched(candidate as R, diagnostic("value-match", `satisfies(${label}) matched`));
+    return mismatched(diagnostic("value-mismatch", `satisfies(${label}) did not match`));
   });
 }
 
@@ -3086,5 +2953,90 @@ export function countWhere<T, Subject extends CollectionValue<T>>(
     const result = await compositionEvaluate(count, total);
     children.push(resultChild(result, collection.values.length, "count"));
     return compositionResult(subject, name, children, result);
+  });
+}
+
+/** Checks that a complete collection contains at least one item; incomplete collections stay unavailable. */
+export function nonEmpty<T = unknown, Subject extends CollectionValue<T> = CollectionValue<T>>(): BooleanMatch<
+  Subject,
+  Subject
+> {
+  const name = "nonEmpty()";
+  return createBooleanMatch("value", name, (subject: Subject) => {
+    const collection = compositionCollection(subject, name);
+    if (collection.state === "unavailable") return collection;
+    if (collection.values.length > 0) {
+      return matched(subject, createMatchDiagnostic("collection-non-empty-match", `${name} matched`, [], ">= 1 items"));
+    }
+    return mismatched(
+      createMatchDiagnostic(
+        "collection-non-empty-mismatch",
+        `${name} received an empty collection`,
+        [],
+        ">= 1 items",
+        "0 items",
+      ),
+    );
+  });
+}
+
+/** Requires every item in a complete collection to match; a definite mismatch fails even if another item is unknown. */
+export function every<T, Subject extends CollectionValue<T>>(
+  item: BooleanMatch<T, NoInfer<T>>,
+): BooleanMatch<Subject, Subject> {
+  assertBooleanMatch(item, "every() item", "value");
+  const name = `every(${item.name})`;
+  return createBooleanMatch("value", name, async (subject: Subject) => {
+    const collection = compositionCollection(subject, name);
+    if (collection.state === "unavailable") return collection;
+    const children: MatchDiagnosticChild[] = [];
+    let failure: BooleanMatchEvaluation<unknown> | undefined;
+    let unknown: BooleanMatchEvaluation<unknown> | undefined;
+    for (let index = 0; index < collection.values.length; index += 1) {
+      const value = collection.values[index];
+      const result =
+        !Object.hasOwn(collection.values, index) || compositionUnknown(value)
+          ? compositionMissing(name)
+          : await evaluateBooleanMatch(item, value);
+      if (result.state === "mismatched") failure ??= result;
+      if (result.state === "unavailable") unknown ??= result;
+      children.push(compositionItemChild(result, index, collection.items?.[index]?.id, item.name));
+    }
+    if (failure !== undefined) return compositionResult(subject, name, children, failure);
+    if (unknown !== undefined) return compositionResult(subject, name, children, unknown);
+    return compositionResult(subject, name, children, matched(subject));
+  });
+}
+
+/** Requires at least one item in a complete collection to match; a definite match succeeds even if another item is unknown. */
+export function some<T, Subject extends CollectionValue<T>>(
+  item: BooleanMatch<T, NoInfer<T>>,
+): BooleanMatch<Subject, Subject> {
+  assertBooleanMatch(item, "some() item", "value");
+  const name = `some(${item.name})`;
+  return createBooleanMatch("value", name, async (subject: Subject) => {
+    const collection = compositionCollection(subject, name);
+    if (collection.state === "unavailable") return collection;
+    const children: MatchDiagnosticChild[] = [];
+    let witness: BooleanMatchEvaluation<unknown> | undefined;
+    let unknown: BooleanMatchEvaluation<unknown> | undefined;
+    for (let index = 0; index < collection.values.length; index += 1) {
+      const value = collection.values[index];
+      const result =
+        !Object.hasOwn(collection.values, index) || compositionUnknown(value)
+          ? compositionMissing(name)
+          : await evaluateBooleanMatch(item, value);
+      if (result.state === "matched") witness ??= result;
+      if (result.state === "unavailable") unknown ??= result;
+      children.push(compositionItemChild(result, index, collection.items?.[index]?.id, item.name));
+    }
+    if (witness !== undefined) return compositionResult(subject, name, children, matched(subject));
+    if (unknown !== undefined) return compositionResult(subject, name, children, unknown);
+    return compositionResult(
+      subject,
+      name,
+      children,
+      mismatched(createMatchDiagnostic("collection-some-mismatch", `${name} had no matching item`, [])),
+    );
   });
 }

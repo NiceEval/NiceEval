@@ -296,6 +296,12 @@ group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awa
 check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"attempt">>;
 ```
 
+#### `require`
+
+```ts
+require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"attempt">>;
+```
+
 #### `agentJudge`
 
 ```ts
@@ -305,7 +311,7 @@ agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
 #### `judge`
 
 ```ts
-judge: JudgeFunction<Kind>;
+judge: ScopedJudgeFunction<Kind>;
 ```
 
 #### `toolCalls`
@@ -354,12 +360,6 @@ eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): Boolean
 
 ```ts
 usedNoTools(): BooleanAssertionHandle<Kind, void>;
-```
-
-#### `maxToolCalls`
-
-```ts
-maxToolCalls(max: number): BooleanAssertionHandle<Kind, void>;
 ```
 
 #### `noFailedActions`
@@ -679,6 +679,12 @@ readonly usage: EvalUsage;
 check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"turn">>;
 ```
 
+#### `require`
+
+```ts
+require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn">>;
+```
+
 #### `agentJudge`
 
 ```ts
@@ -688,7 +694,7 @@ agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
 #### `judge`
 
 ```ts
-judge: JudgeFunction<Kind>;
+judge: ScopedJudgeFunction<Kind>;
 ```
 
 #### `succeeded`
@@ -707,12 +713,6 @@ toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAsse
 
 ```ts
 usedNoTools(): BooleanAssertionHandle<Kind, void>;
-```
-
-#### `maxToolCalls`
-
-```ts
-maxToolCalls(max: number): BooleanAssertionHandle<Kind, void>;
 ```
 
 #### `noFailedActions`

@@ -115,7 +115,10 @@ export default defineEval({
   judge: "another-model",
   async test(t) {
     const answer = await t.send("What is the capital of France?");
-    t.factuality({ input: "What is the capital of France?", output: answer.message, expected: "Paris" }).gate(1);
+    t.check(
+      { input: "What is the capital of France?", output: answer.message, expected: "Paris" },
+      factuality(),
+    ).gate(1);
   },
 });
 ```

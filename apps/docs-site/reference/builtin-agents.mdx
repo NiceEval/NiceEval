@@ -11,7 +11,7 @@ This page covers `claude-code`, `codex`, `bub`, Antigravity CLI (`agy`), and Amp
 | Capability | Assertion / API that corresponds to it |
 |---|---|
 | Send and receive messages (base contract) | `t.send()` (can be called multiple times), `t.reply`, `t.check(turn.data, equals(...))` / `matches(...)`, and status-based `t.succeeded()` |
-| Event-stream completeness | Scoped assertions including `calledTool` / `usedNoTools` / `maxToolCalls` / `noFailedActions` / `event`; `toolOrder` / `eventOrder` accept matchers only on a Turn or Session. For messages, use `t.check(turn.reply, includes(...))` or `t.check(turn.reply, pattern(...))`. **A negative assertion such as `notCalledTool` is trustworthy only with a complete event stream.** |
+| Event-stream completeness | Scoped assertions including `calledTool` / `usedNoTools` / `noFailedActions` / `event`; `toolOrder` / `eventOrder` accept matchers only on a Turn or Session. For messages, use `t.check(turn.reply, includes(...))` or `t.check(turn.reply, pattern(...))`. **A negative assertion such as `notCalledTool` is trustworthy only with a complete event stream.** |
 | Session continuation | Cross-turn memory assertions and session isolation with `t.newSession()` |
 | HITL | `t.check(turn.status, equals("waiting"))`, `t.requireInputRequest()`, `t.respond()` / `t.respondAll()` |
 | `tracing` | Trace decoding and the call waterfall in `niceeval view` |

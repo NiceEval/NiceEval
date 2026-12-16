@@ -27,7 +27,7 @@ src/
 ├─ types.ts                 # 核心类型的汇聚出口(各域类型的家在各自目录)
 │
 ├─ context/                 # 公共评估能力与应用上下文的组合
-├─ expect/                  # 值断言库(includes / equals / matches / similarity …)
+├─ expect/                  # 值断言库(includes / equals / matches / every …)
 ├─ assertions/              # 通用 Match 求值、Assertion collector 与证据完整性
 ├─ judge/                   # 受管裁判模型配置、调用、响应解析与审计
 ├─ verdict/                 # Assertion 结果到 Attempt 四态的折叠

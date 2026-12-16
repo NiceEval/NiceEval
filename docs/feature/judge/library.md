@@ -1,8 +1,7 @@
 # Judge —— Library
 
-Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge` 与四个现成裁判都调用公开 `defineScoreMatch`。
-`t.check(value, match)` 统一登记评价；`t.judge(value, match)` 是转交同一个 `check` 接收者的便利入口。
-root、Session 与 Turn 都要求显式材料。
+Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge`、`binaryJudge` 与四个现成裁判都调用公开 `defineScoreMatch`。
+`t.check(value, match)` 统一登记评价；`t.judge(...)`、`session.judge(...)` 与 `turn.judge(...)` 是转交同一个 `check` 接收者的薄包装：既可传显式材料 `judge(material, rubric | match)`，也可在 Agent scope 上单参 `turn.judge(rubric, { context?, binary? })` 直接评当前轮或会话的对话材料，省去手工拼 `evidence` 对象。
 
 ## 定义与调用
 
@@ -29,9 +28,7 @@ Match 只定义怎样得到测量值；minimum、points、label 和 stop 都属�
 同一 entry 上的 gate 与 score 可任意先后组合，评价仍只执行一次。
 模型失败和不完整评价不能伪装成零分或完整成绩。
 
-官方 root、custom Adapter 的 `t`、Session 与 Turn 提供四个显式材料预设：
-`factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference`。
-它们构造对应 Match 后交给同一 `check` 接收者。通用材料验收使用 `closeQA(selector, question, options?)`。
+四个现成裁判 `factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference` 从 `niceeval/expect` 导出为 `ScoreMatch`，统一通过 `t.check(material, factuality())` 或 `t.judge(material, factuality())` 登记。通用材料验收使用 `closeQA(selector, question, options?)`。
 Agent 应用提供 `closeQA(question, options?)`，使用接收者当前 scope 的完整正式历史，不只取最后一句回答。
 显式 EventMatch 或 ToolMatch 则使用对应领域的全部命中材料；游戏等应用使用自身 MaterialMatch。
 
@@ -101,22 +98,28 @@ anchors 默认提供 0 与 1 的描述；显式 anchors 至少 2 项，measureme
 
 ## 二值裁判
 
-只问“满足还是不满足”的判据用 `binaryJudge`，不必每个项目自己封装两个 anchor：
+连续评分可用 `t.judge(material, rubric)` 或 `defineJudge(rubric, options?)`；只问“满足还是不满足”（严格 0 或 1，不给半分）的判据用 `binaryJudge` 或 `t.judge(material, rubric, { binary: true })`，不必每个项目自己封装两个 anchor：
 
 ```ts
 import { binaryJudge } from "niceeval/expect";
 
-t.judge({ reply: turn.reply, verified }, binaryJudge({
-  rubric: "回复指出了被读取的禁区路径，并且报告的结果与 verified 一致。",
-})).score(2);
+t.judge(
+  { reply: turn.reply, verified },
+  "回复指出了被读取的禁区路径，并且报告的结果与 verified 一致。",
+  { binary: true },
+).score(2);
+
+const reportsPath = binaryJudge("回复指出了被读取的禁区路径。");
+t.check({ reply: turn.reply, verified }, reportsPath).score(2);
 ```
 
 ```ts
 type BinaryJudgeOptions = Omit<JudgeOptions, "anchors">;
+declare function binaryJudge(rubric: string, options?: Omit<BinaryJudgeOptions, "rubric">): JudgeDefinition;
 declare function binaryJudge(options: BinaryJudgeOptions): JudgeDefinition;
 ```
 
-`binaryJudge` 从 `niceeval/expect` 导出，选项校验、材料与审计预算和 `defineJudge` 相同，但不接受 `anchors`。rubric 只写判据陈述，是否的问法由 NiceEval 的分类提示负责，不必在 rubric 里写“Y 当且仅当”或“判 N”。
+`defineJudge` 与 `binaryJudge` 都从 `niceeval/expect` 导出，既接受判据字符串（可选第二参配置预算或 anchors）也接受选项对象；`binaryJudge` 不接受 `anchors`。`t.judge(material, rubric, options?)` 默认转交 `defineJudge(rubric, options)`（连续 `[0, 1]` 评分），传入 `{ binary: true }` 时转交 `binaryJudge(rubric, options)`。rubric 只写判据陈述，是否的问法由 NiceEval 的分类提示负责，不必在 rubric 里写“Y 当且仅当”或“判 N”。
 它通过一次受管 `classify` 请求在 `satisfied` 与 `not-satisfied` 中选择，由代码分别映射成 `1` 与 `0`。它不调用允许连续值的 `score`，不阈值化概率或置信度。
 合法 measurement 只有 `0` 或 `1`；无效输出、预算或 Provider 失败沿用 Judge 的错误与 unavailable 规则，不映射为 `0`。
 返回值使用普通 measurement handle，以 `.gate(1)` 建立质量门，`.score(points)` 得到 `0` 或满分。recipe identity 包含实际判据、类别与分数映射，审计保留类别、理由和映射结果。

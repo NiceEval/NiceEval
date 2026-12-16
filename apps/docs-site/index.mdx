@@ -21,11 +21,11 @@ Everything runs on your own machine and in your CI. No account required.
 Inside `defineScoreEval`'s `test(t)`, score a precomputed ratio from 0 to 1 directly, without a custom fraction matcher:
 
 ```ts
-import { atMost, isTrue, measured, quantile } from "niceeval/expect";
+import { atMost, equals, measured, quantile } from "niceeval/expect";
 
 t.score(completionRate, { weight: 20 });
 t.score(measured(optionalRate, { unavailable: "no-samples" }), { weight: 10 });
-t.check(ready, isTrue()).gate();
+t.check(ready, equals(true)).gate();
 t.check(measured(latencyMs, { unavailable: "no-actions" }), atMost(1200)).gate();
 t.check(quantile(intervalsMs, 0.9), atMost(3000)).gate();
 ```

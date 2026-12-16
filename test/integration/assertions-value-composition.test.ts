@@ -38,7 +38,7 @@ const EVAL_FILES = {
   "evals/ordered.eval.ts": `
     import { readFile } from "node:fs/promises";
     import { resolve } from "node:path";
-    import { and, countWhere, defineValueMatch, equals, filterWhere, inOrder, mapEach, mapValue, not, or, satisfies } from "niceeval/expect";
+    import { and, countWhere, equals, every, filterWhere, inOrder, mapEach, mapValue, nonEmpty, not, or, satisfies, some } from "niceeval/expect";
     import { plainAdapter } from "../adapters/eval-only.ts";
 
     export default plainAdapter.defineEval({
@@ -59,9 +59,9 @@ const EVAL_FILES = {
 
         // Incomplete MaterialCollection never invokes inner predicates, projections, or aggregates
         const shortCircuitCalls = [];
-        const spyItem = defineValueMatch({ name: "item", evaluate: () => { shortCircuitCalls.push("item"); return true; } });
-        const spyAgg = defineValueMatch({ name: "agg", evaluate: () => { shortCircuitCalls.push("agg"); return true; } });
-        const spyCount = defineValueMatch({ name: "count", evaluate: () => { shortCircuitCalls.push("count"); return true; } });
+        const spyItem = satisfies("item", () => { shortCircuitCalls.push("item"); return true; });
+        const spyAgg = satisfies("agg", () => { shortCircuitCalls.push("agg"); return true; });
+        const spyCount = satisfies("count", () => { shortCircuitCalls.push("count"); return true; });
         const spyProj = mapEach((v) => { shortCircuitCalls.push("proj"); return v; }, spyAgg);
         for (const state of ["partial", "unavailable"]) {
           const subject = state === "partial"
@@ -93,11 +93,8 @@ const EVAL_FILES = {
 
         // Unknown selector prevents filterWhere from presenting a complete subset
         let filterAggCalls = 0;
-        const uncertainSel = defineValueMatch({
-          name: "selector",
-          evaluate: (v) => (v === 2 ? { state: "unavailable", reason: "unknown-selector" } : v === 1),
-        });
-        const filterAgg = defineValueMatch({ name: "agg", evaluate: () => { filterAggCalls += 1; return true; } });
+        const uncertainSel = satisfies("selector", (v) => (v === 2 ? { state: "unavailable", reason: "unknown-selector" } : v === 1));
+        const filterAgg = satisfies("agg", () => { filterAggCalls += 1; return true; });
         t.check(
           { state: "complete", items: [{ id: "a", value: 1 }, { id: "b", value: 2 }, { id: "c", value: 3 }] },
           filterWhere(uncertainSel, filterAgg),
@@ -114,10 +111,7 @@ const EVAL_FILES = {
           completeColl,
           filterWhere(
             satisfies("odd", (v) => v.n % 2 === 1),
-            defineValueMatch({
-              name: "subset",
-              evaluate: (v) => v.state === "complete" && v.items.length === 2 && v.items[0].value === first && v.items[1].value === last,
-            }),
+            satisfies("subset", (v) => v.state === "complete" && v.items.length === 2 && v.items[0].value === first && v.items[1].value === last),
           ),
         ).label("filter-identity");
         t.check(
@@ -130,7 +124,7 @@ const EVAL_FILES = {
 
         // Non-finite / null / undefined projections never call permissive inner matches
         let innerCalls = 0;
-        const innerPermissive = defineValueMatch({ name: "perm", evaluate: () => { innerCalls += 1; return true; } });
+        const innerPermissive = satisfies("perm", () => { innerCalls += 1; return true; });
         for (const [i, bad] of [undefined, null, NaN, Infinity, -Infinity].entries()) {
           t.check(1, mapValue("proj", () => bad, innerPermissive)).label("bad-mapvalue-" + i);
           t.check([1], mapEach(() => bad, innerPermissive)).label("bad-mapeach-" + i);
@@ -154,10 +148,7 @@ const EVAL_FILES = {
         t.check([{ type: "heard", listener: "a", adopted: false }, moved], evtOrder).label("conj-miss");
         t.check([{ type: "heard", listener: "b", adopted: false }, moved], evtOrder).label("conj-match");
 
-        const uncertainStep = defineValueMatch({
-          name: "uncertain-one",
-          evaluate: (v) => (v === 0 ? { state: "unavailable", reason: "uncertain-step" } : v === 1),
-        });
+        const uncertainStep = satisfies("uncertain-one", (v) => (v === 0 ? { state: "unavailable", reason: "uncertain-step" } : v === 1));
         const compOrder = inOrder([uncertainStep, equals(2)]);
         t.check([0, 2], compOrder).label("witness-unavailable");
         t.check([0, 3], compOrder).label("witness-mismatched");
@@ -174,14 +165,11 @@ const EVAL_FILES = {
         const evaluated = new Set();
         let duplicateEvaluations = 0;
         const memoSteps = [1, 2, 3].map((step) =>
-          defineValueMatch({
-            name: "step-" + step,
-            evaluate: (v) => {
-              const key = v + "/" + step;
-              if (evaluated.has(key)) duplicateEvaluations += 1;
-              evaluated.add(key);
-              return v === step;
-            },
+          satisfies("step-" + step, (v) => {
+            const key = v + "/" + step;
+            if (evaluated.has(key)) duplicateEvaluations += 1;
+            evaluated.add(key);
+            return v === step;
           }),
         );
         t.check([1, 4, 2, 5, 3], inOrder(memoSteps)).label("memo-match");
@@ -191,20 +179,37 @@ const EVAL_FILES = {
         const sixtyFour = Array.from({ length: 64 }, () => equals(1));
         t.check(new Array(64).fill(1), inOrder(sixtyFour)).label("bound-64-match");
         t.check(new Array(63).fill(1), inOrder(sixtyFour)).label("bound-63-miss");
+
+        // nonEmpty, every, some (three-valued semantics + composition)
+        t.check([1, 2], nonEmpty()).label("nonempty-match");
+        t.check([], nonEmpty()).label("nonempty-empty");
+        t.check({ state: "partial", reason: "incomplete", items: [{ id: "a", value: 1 }] }, nonEmpty()).label("nonempty-partial");
+        t.check(["passed", "passed"], and(nonEmpty(), every(equals("passed")))).label("every-all-passed");
+        t.check([], and(nonEmpty(), every(equals("passed")))).label("every-nonempty-empty");
+        t.check([], every(equals("passed"))).label("every-vacuous-empty");
+        t.check(["passed", "failed"], every(equals("passed"))).label("every-mismatch");
+        t.check(["passed", undefined, "failed"], every(equals("passed"))).label("every-definite-mismatch-over-unknown");
+        t.check(["passed", undefined], every(equals("passed"))).label("every-unknown");
+        t.check({ state: "partial", reason: "incomplete", items: [{ id: "a", value: "passed" }] }, every(equals("passed"))).label("every-partial");
+        t.check(["failed", "passed"], some(equals("passed"))).label("some-match");
+        t.check([], some(equals("passed"))).label("some-empty");
+        t.check(["failed", undefined, "passed"], some(equals("passed"))).label("some-definite-witness-over-unknown");
+        t.check(["failed", undefined], some(equals("passed"))).label("some-unknown");
+        t.check({ state: "partial", reason: "incomplete", items: [{ id: "a", value: "passed" }] }, some(equals("passed"))).label("some-partial");
       },
     });
   `,
   "evals/errors.eval.ts": `
     import { readFile } from "node:fs/promises";
     import { resolve } from "node:path";
-    import { countWhere, defineValueMatch, equals, filterWhere, inOrder, mapEach, mapValue } from "niceeval/expect";
+    import { countWhere, equals, filterWhere, inOrder, mapEach, mapValue, satisfies } from "niceeval/expect";
     import { plainAdapter } from "../adapters/eval-only.ts";
 
     export default plainAdapter.defineEval({
       async test(t) {
         const { mode } = JSON.parse(await readFile(resolve(import.meta.dirname, "..", "error-mode.json"), "utf8"));
         const defect = new Error("projection defect");
-        const broken = defineValueMatch({ name: "broken", evaluate: () => { throw defect; } });
+        const broken = satisfies("broken", () => { throw defect; });
         if (mode === "mapValue-throw") t.check(1, mapValue("throw", () => { throw defect; }, equals(0)));
         else if (mode === "mapEach-throw") t.check([1], mapEach(() => { throw defect; }, equals([])));
         else if (mode === "countWhere-throw") t.check([1], countWhere(broken, equals(0)));
@@ -390,6 +395,22 @@ describe("Value matcher composition and construction contracts", () => {
     expect(byLabel.get("memo-no-duplicates")?.entry.decision.result).toBe("matched");
     expect(byLabel.get("bound-64-match")?.entry.decision.result).toBe("matched");
     expect(byLabel.get("bound-63-miss")?.entry.decision.result).toBe("mismatched");
+
+    expect(byLabel.get("nonempty-match")?.entry.decision.result).toBe("matched");
+    expect(byLabel.get("nonempty-empty")?.entry.decision.result).toBe("mismatched");
+    expect(byLabel.get("nonempty-partial")?.entry.decision.result).toBe("unavailable");
+    expect(byLabel.get("every-all-passed")?.entry.decision.result).toBe("matched");
+    expect(byLabel.get("every-nonempty-empty")?.entry.decision.result).toBe("mismatched");
+    expect(byLabel.get("every-vacuous-empty")?.entry.decision.result).toBe("matched");
+    expect(byLabel.get("every-mismatch")?.entry.decision.result).toBe("mismatched");
+    expect(byLabel.get("every-definite-mismatch-over-unknown")?.entry.decision.result).toBe("mismatched");
+    expect(byLabel.get("every-unknown")?.entry.decision.result).toBe("unavailable");
+    expect(byLabel.get("every-partial")?.entry.decision.result).toBe("unavailable");
+    expect(byLabel.get("some-match")?.entry.decision.result).toBe("matched");
+    expect(byLabel.get("some-empty")?.entry.decision.result).toBe("mismatched");
+    expect(byLabel.get("some-definite-witness-over-unknown")?.entry.decision.result).toBe("matched");
+    expect(byLabel.get("some-unknown")?.entry.decision.result).toBe("unavailable");
+    expect(byLabel.get("some-partial")?.entry.decision.result).toBe("unavailable");
 
     await withOperational(project.cwd, (facts) => {
       const filterMeta = byLabel.get("filter-unknown-selector")!;

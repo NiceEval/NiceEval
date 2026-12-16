@@ -241,13 +241,13 @@ After normalization, the events you emit determine the assertion families Eval a
 | Events you emit | Assertions unlocked |
 |---|---|
 | `message` | `t.reply`, `t.check(turn.reply, includes(...))` / `pattern(...)`, Judge conversation material |
-| Tool `operation.started` / `operation.finished`, paired by `operationId` | `turn.calledTool()` / `turn.toolOrder()` / `turn.maxToolCalls()` / `turn.noFailedActions()`… |
+| Tool `operation.started` / `operation.finished`, paired by `operationId` | `turn.calledTool()` / `turn.toolOrder()` / `turn.noFailedActions()` / `t.check(turn.toolCalls, atMost(n))`… |
 | `input.requested`, with status `"waiting"` | `t.check(turn.status, equals("waiting"))`, `t.requireInputRequest()`, `t.respond()` (step five) |
 | `thinking` / `compaction` / `error` | Reports and diagnostics; you can also pass raw `events` to an ordinary `check(events, match)` |
 
 A Chat Completions response **does not guarantee a complete process record**. An application can finish its tool loop server-side and return only a final answer. Therefore, `turnFromChatCompletion` returns no completeness proof. Positive assertions such as `calledTool` work, while negative assertions such as `notCalledTool` report incomplete evidence. The Responses protocol requires the `output` array to record the complete process, so `turnFromResponses` carries a completeness proof and negative assertions are trustworthy. The difference in trustworthiness comes from the interface contract.
 
-**This step supports** `turn.calledTool()`, `turn.toolOrder()`, `turn.maxToolCalls()`, and `turn.noFailedActions()`. For ordering across Turns, use `session` instead of `turn`. After the run, inspect tools with `pnpm exec niceeval show @<locator> execution`. If a tool is missing, check the response's tool fields and your mapping.
+**This step supports** `turn.calledTool()`, `turn.toolOrder()`, `turn.noFailedActions()`, and `t.check(turn.toolCalls, atMost(n))`. For ordering across Turns, use `session` instead of `turn`. After the run, inspect tools with `pnpm exec niceeval show @<locator> execution`. If a tool is missing, check the response's tool fields and your mapping.
 
 ## Step 5: HITL
 

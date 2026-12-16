@@ -1,5 +1,5 @@
 import { defineEval } from "niceeval";
-import { includes, excludes } from "niceeval/expect";
+import { includes, not } from "niceeval/expect";
 
 // 这条 eval 专门验证 ctx.session 续接的两半承诺:同一条会话线里第二轮记得住第一轮说的名字
 // (server.ts 内存 Map<sessionId, AgentMessage[]> 续接成功);t.newSession() 开出的新会话线
@@ -18,6 +18,6 @@ export default defineEval({
     await fresh.send("我叫什么名字?");
     // 新 session 没有历史,不应该知道"小明"这个事实——用 fresh.* 只看这条新 session 自己的事件,
     // 不是 t.*(t.* 是 run 级聚合,会同时看到主 session 的事件)。
-    t.check(fresh.reply, excludes("小明"));
+    t.check(fresh.reply, not(includes("小明")));
   },
 });

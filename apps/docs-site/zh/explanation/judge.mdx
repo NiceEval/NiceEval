@@ -116,7 +116,10 @@ export default defineEval({
   judge: "another-model",
   async test(t) {
     const answer = await t.send("法国首都是哪里？");
-    t.factuality({ input: "法国首都是哪里？", output: answer.message, expected: "巴黎" }).gate(1);
+    t.check(
+      { input: "法国首都是哪里？", output: answer.message, expected: "巴黎" },
+      factuality(),
+    ).gate(1);
   },
 });
 ```

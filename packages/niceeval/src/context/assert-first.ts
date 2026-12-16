@@ -17,7 +17,12 @@ import {
   type ContextualMatch,
 } from "../assertions/context-match.ts";
 import { projectAgentEvalUsage, type EvalUsage } from "../o11y/eval-usage.ts";
-import { registerMaterialQA, bindAssertionContext, createScopedAssertionCheck } from "../assertions/runtime.ts";
+import {
+  registerMaterialQA,
+  bindAssertionContext,
+  createScopedAssertionCheck,
+  createScopedAssertionRequire,
+} from "../assertions/runtime.ts";
 import type { ExperimentFlags } from "../shared/types.ts";
 /**
  * The active Eval context. Assertion authoring deliberately enters through
@@ -83,7 +88,7 @@ import {
   isManagedCollectionMatch,
   isManagedEventMatch,
   isManagedToolMatch,
-  defineValueMatch,
+  satisfies,
   managedScoreMatchOf,
   makeAssertionMessageEvent,
   makeAssertionToolEvent,
@@ -96,19 +101,11 @@ import {
   type ManagedToolCalls,
   type ScoreMatch,
   type ToolMatch,
+  type ToolMatchOptions,
   type ToolOccurrenceMatch,
 } from "../assertions/match.ts";
-import {
-  factuality,
-  faithfulness,
-  instructionFollowing,
-  pairwisePreference,
-  type FactualityMaterial,
-  type FaithfulnessMaterial,
-  type InstructionFollowingMaterial,
-  type JudgePresetOptions,
-  type PairwisePreferenceMaterial,
-} from "../assertions/judge-presets.ts";
+import { binaryJudge, defineJudge, type BinaryJudgeOptions, type JudgeOptions } from "../assertions/judge.ts";
+import type { JudgePresetOptions } from "../assertions/judge-presets.ts";
 import {
   buildO11ySummary,
   deriveRunFacts,
@@ -218,6 +215,7 @@ export type AssertFirstCoreTestContext<Kind extends RuntimeKind = RuntimeKind> =
   skip(reason: string): never;
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   check: import("../assertions/api.ts").AssertionCheck<Kind>;
+  require: import("../assertions/api.ts").AssertionRequire;
   agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
   judge: JudgeFunction<Kind>;
 } & (Kind extends "score" ? { readonly score: ScoreFunction } : {});
@@ -269,16 +267,6 @@ type RuntimeKind = "pass" | "score";
 type AssertFirstRespondAnswer = { readonly request: InputRequest } & AnswerValue;
 
 export interface JudgePresetMethods<Kind extends RuntimeKind, Context = unknown> {
-  factuality(material: FactualityMaterial, options?: JudgePresetOptions): MeasurementAssertionHandle<Kind>;
-  faithfulness(material: FaithfulnessMaterial, options?: JudgePresetOptions): MeasurementAssertionHandle<Kind>;
-  instructionFollowing(
-    material: InstructionFollowingMaterial,
-    options?: JudgePresetOptions,
-  ): MeasurementAssertionHandle<Kind>;
-  pairwisePreference(
-    material: PairwisePreferenceMaterial,
-    options?: JudgePresetOptions,
-  ): MeasurementAssertionHandle<Kind>;
   closeQA<T>(
     selector: MaterialMatch<Context, T>,
     question: string,
@@ -315,10 +303,7 @@ function agentJudgePresetMethods<Kind extends RuntimeKind, S extends AssertionSc
       frame.cut === undefined
         ? { state: "unavailable", reason: "agent-history-receiver-closed" }
         : frame.read(frame.cut),
-    match: defineValueMatch({
-      name: "all-history-items",
-      evaluate: (_value: Readonly<Record<string, unknown>>) => true,
-    }),
+    match: satisfies("all-history-items", (_value: Readonly<Record<string, unknown>>) => true),
   });
   const closeQA = (first: unknown, second?: unknown, third?: JudgePresetOptions, ...extra: readonly unknown[]) => {
     if (extra.length > 0)
@@ -359,34 +344,7 @@ function agentJudgePresetMethods<Kind extends RuntimeKind, S extends AssertionSc
 function judgePresetMethods<Kind extends RuntimeKind, C = unknown>(
   check: import("../assertions/api.ts").AssertionCheck<Kind, C>,
 ): JudgePresetMethods<Kind, C> {
-  const apply = <Material>(
-    factory: (options?: JudgePresetOptions) => ScoreMatch<Material>,
-    material: Material,
-    options: JudgePresetOptions | undefined,
-    extra: readonly unknown[],
-    name: string,
-  ): MeasurementAssertionHandle<Kind> => {
-    if (extra.length > 0) throw new TypeError(`${name}() accepts material and optional options`);
-    return (check as (value: Material, match: ScoreMatch<Material>) => MeasurementAssertionHandle<Kind>)(
-      material,
-      factory(options),
-    );
-  };
   return {
-    factuality: (material: FactualityMaterial, options?: JudgePresetOptions, ...extra: readonly unknown[]) =>
-      apply(factuality, material, options, extra, "factuality"),
-    faithfulness: (material: FaithfulnessMaterial, options?: JudgePresetOptions, ...extra: readonly unknown[]) =>
-      apply(faithfulness, material, options, extra, "faithfulness"),
-    instructionFollowing: (
-      material: InstructionFollowingMaterial,
-      options?: JudgePresetOptions,
-      ...extra: readonly unknown[]
-    ) => apply(instructionFollowing, material, options, extra, "instructionFollowing"),
-    pairwisePreference: (
-      material: PairwisePreferenceMaterial,
-      options?: JudgePresetOptions,
-      ...extra: readonly unknown[]
-    ) => apply(pairwisePreference, material, options, extra, "pairwisePreference"),
     closeQA: <T>(
       selector: MaterialMatch<C, T>,
       question: string,
@@ -455,16 +413,16 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
   readonly data: JsonValue | undefined;
   readonly usage: EvalUsage;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"turn">>;
+  require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn">>;
   agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
-  judge: JudgeFunction<Kind>;
+  judge: ScopedJudgeFunction<Kind>;
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
-  calledTool(name: string): BooleanAssertionHandle<Kind, void>;
+  calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   notCalledTool(match: ToolMatch): BooleanAssertionHandle<Kind, void>;
-  notCalledTool(name: string): BooleanAssertionHandle<Kind, void>;
+  notCalledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAssertionHandle<Kind, void>;
   usedNoTools(): BooleanAssertionHandle<Kind, void>;
-  maxToolCalls(max: number): BooleanAssertionHandle<Kind, void>;
   noFailedActions(): BooleanAssertionHandle<Kind, void>;
   event(match: EventMatch | EventOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   notEvent(match: EventMatch): BooleanAssertionHandle<Kind, void>;
@@ -491,16 +449,16 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   readonly toolCalls: ManagedToolCalls<"session">;
   readonly eventOccurrences: ManagedEventOccurrences<"session">;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"session">>;
+  require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"session">>;
   agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
-  judge: JudgeFunction<Kind>;
+  judge: ScopedJudgeFunction<Kind>;
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
-  calledTool(name: string): BooleanAssertionHandle<Kind, void>;
+  calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   notCalledTool(match: ToolMatch): BooleanAssertionHandle<Kind, void>;
-  notCalledTool(name: string): BooleanAssertionHandle<Kind, void>;
+  notCalledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAssertionHandle<Kind, void>;
   usedNoTools(): BooleanAssertionHandle<Kind, void>;
-  maxToolCalls(max: number): BooleanAssertionHandle<Kind, void>;
   noFailedActions(): BooleanAssertionHandle<Kind, void>;
   event(match: EventMatch | EventOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   notEvent(match: EventMatch): BooleanAssertionHandle<Kind, void>;
@@ -510,10 +468,26 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
 }
 
-type JudgeFunction<Kind extends RuntimeKind> = <Value>(
-  value: AssertionSubject<Value>,
-  definition: ScoreMatch<NoInfer<Value>>,
-) => MeasurementAssertionHandle<Kind>;
+export type JudgeRubricOptions =
+  | (Omit<JudgeOptions, "rubric"> & { readonly binary?: false | undefined })
+  | (Omit<BinaryJudgeOptions, "rubric"> & { readonly binary: true });
+
+export type ScopedJudgeRubricOptions = JudgeRubricOptions & {
+  readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
+};
+
+export interface JudgeFunction<Kind extends RuntimeKind> {
+  (value: AssertionSubject<unknown>, rubric: string, options?: JudgeRubricOptions): MeasurementAssertionHandle<Kind>;
+  <Value>(value: AssertionSubject<Value>, definition: ScoreMatch<NoInfer<Value>>): MeasurementAssertionHandle<Kind>;
+}
+
+export interface ScopedJudgeFunction<Kind extends RuntimeKind> extends JudgeFunction<Kind> {
+  (rubric: string, options?: ScopedJudgeRubricOptions): MeasurementAssertionHandle<Kind>;
+  (
+    definition: ScoreMatch<unknown>,
+    options?: { readonly context?: import("../judge/image.ts").JudgeMaterial | undefined },
+  ): MeasurementAssertionHandle<Kind>;
+}
 
 export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetMethods<
   Kind,
@@ -549,21 +523,21 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
   skip(reason: string): never;
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"attempt">>;
+  require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"attempt">>;
   agentJudge: import("../assertions/api.ts").AgentJudgeFunction<Kind>;
-  judge: JudgeFunction<Kind>;
+  judge: ScopedJudgeFunction<Kind>;
   readonly toolCalls: ManagedToolCalls<"attempt">;
   readonly sandbox: AssertFirstSandbox<Kind>;
   readonly observability: import("../o11y/types.ts").ObservabilitySummary;
   readonly usage: EvalUsage;
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
-  calledTool(name: string): BooleanAssertionHandle<Kind, void>;
+  calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   notCalledTool(match: ToolMatch): BooleanAssertionHandle<Kind, void>;
-  notCalledTool(name: string): BooleanAssertionHandle<Kind, void>;
+  notCalledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAssertionHandle<Kind, void>;
   eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): BooleanAssertionHandle<Kind, void>;
   usedNoTools(): BooleanAssertionHandle<Kind, void>;
-  maxToolCalls(max: number): BooleanAssertionHandle<Kind, void>;
   noFailedActions(): BooleanAssertionHandle<Kind, void>;
   event(match: EventMatch | EventOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   notEvent(match: EventMatch): BooleanAssertionHandle<Kind, void>;
@@ -786,8 +760,13 @@ function projectToolScope(input: {
   };
 }
 
-function resolveToolTarget(target: ToolMatch | string, label: "calledTool" | "notCalledTool"): ToolMatch {
-  if (typeof target === "string") return toolMatch(target);
+function resolveToolTarget(
+  target: ToolMatch | string,
+  options: ToolMatchOptions | undefined,
+  label: "calledTool" | "notCalledTool",
+): ToolMatch {
+  if (typeof target === "string") return options === undefined ? toolMatch(target) : toolMatch(target, options);
+  if (options !== undefined) throw new TypeError(`${label}(match) accepts only one argument`);
   return assertManagedToolMatch(target, `${label}() match`);
 }
 
@@ -821,9 +800,18 @@ function calledToolHandle<Kind extends RuntimeKind>(input: {
   readonly runtime: AssertionsRuntime<Kind>;
   readonly subject: ManagedToolCalls;
   readonly target: ToolMatch | ToolOccurrenceMatch | string;
+  readonly options?: ToolMatchOptions | undefined;
 }): BooleanAssertionHandle<Kind, void> {
-  if (typeof input.target === "string")
-    return registerCollectionCheck(input.runtime, input.subject, toolMatch(input.target));
+  if (typeof input.target === "string") {
+    return registerCollectionCheck(
+      input.runtime,
+      input.subject,
+      input.options === undefined ? toolMatch(input.target) : toolMatch(input.target, input.options),
+    );
+  }
+  if (input.options !== undefined) {
+    throw new TypeError("calledTool(match) accepts only one argument");
+  }
   if (!isManagedCollectionMatch(input.target)) {
     return registerCollectionCheck(
       input.runtime,
@@ -848,11 +836,12 @@ function notCalledToolHandle<Kind extends RuntimeKind>(input: {
   readonly runtime: AssertionsRuntime<Kind>;
   readonly subject: ManagedToolCalls;
   readonly target: ToolMatch | string;
+  readonly options?: ToolMatchOptions | undefined;
 }): BooleanAssertionHandle<Kind, void> {
   return registerCollectionCheck(
     input.runtime,
     input.subject,
-    resolveToolTarget(input.target, "notCalledTool").exactly(0),
+    resolveToolTarget(input.target, input.options, "notCalledTool").exactly(0),
   );
 }
 
@@ -902,26 +891,11 @@ function assertNonNegativeFinite(value: unknown, label: string): asserts value i
   }
 }
 
-function assertNonNegativeSafeInteger(value: unknown, label: string): asserts value is number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    throw new TypeError(`${label} must be a non-negative safe integer`);
-  }
-}
-
 function usedNoToolsHandle<Kind extends RuntimeKind>(input: {
   readonly runtime: AssertionsRuntime<Kind>;
   readonly subject: ManagedToolCalls;
 }): BooleanAssertionHandle<Kind, void> {
   return registerCollectionCheck(input.runtime, input.subject, toolMatch({}).exactly(0));
-}
-
-function maxToolCallsHandle<Kind extends RuntimeKind>(input: {
-  readonly runtime: AssertionsRuntime<Kind>;
-  readonly subject: ManagedToolCalls;
-  readonly max: number;
-}): BooleanAssertionHandle<Kind, void> {
-  assertNonNegativeSafeInteger(input.max, "maxToolCalls() max");
-  return registerCollectionCheck(input.runtime, input.subject, atMost(input.max));
 }
 
 function noFailedActionsHandle<Kind extends RuntimeKind>(input: {
@@ -1814,15 +1788,39 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
   // Preserve the function identity: contextual Matches resolve their bound
   // receiver through this check, independently of JavaScript's call-site `this`.
   const check = runtime.t.check;
-  const judge = ((subject: unknown, definition: unknown, ...extra: readonly unknown[]) => {
-    if (extra.length > 0) throw new TypeError("judge() accepts exactly (subject, definition)");
+  const require = createScopedAssertionRequire(check);
+  const judge = ((subject: unknown, definitionOrRubric: unknown, options?: unknown, ...extra: readonly unknown[]) => {
+    if (extra.length > 0) throw new TypeError("judge() accepts (subject, rubric, options?) or (subject, definition)");
     runtime.assertAuthoringOpen();
     assertAssertionSubject(subject, "judge");
-    if (managedScoreMatchOf(definition) === undefined)
-      throw new TypeError("judge() definition must be a managed ScoreMatch");
+    if (typeof definitionOrRubric === "string") {
+      let definition: ScoreMatch<unknown>;
+      if (options === undefined) {
+        definition = defineJudge(definitionOrRubric);
+      } else if (typeof options === "object" && options !== null && !Array.isArray(options)) {
+        const record = options as globalThis.Record<string, unknown>;
+        const { binary, ...rest } = record;
+        if (binary !== undefined && typeof binary !== "boolean") {
+          throw new TypeError("judge() options.binary must be a boolean");
+        }
+        const remaining = Object.keys(rest).length === 0 ? undefined : rest;
+        definition = binary
+          ? binaryJudge(definitionOrRubric, remaining as Omit<BinaryJudgeOptions, "rubric"> | undefined)
+          : defineJudge(definitionOrRubric, remaining as Omit<JudgeOptions, "rubric"> | undefined);
+      } else {
+        throw new TypeError("judge() options must be a plain object");
+      }
+      return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
+        subject,
+        definition,
+      );
+    }
+    if (options !== undefined) throw new TypeError("judge(subject, definition) accepts exactly two arguments");
+    if (managedScoreMatchOf(definitionOrRubric) === undefined)
+      throw new TypeError("judge() definition must be a rubric string or managed ScoreMatch");
     return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
       subject,
-      definition,
+      definitionOrRubric,
     );
   }) as JudgeFunction<RuntimeKind>;
   const state: AssertFirstCoreContextState = {
@@ -1908,6 +1906,7 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
     },
     group: runtime.t.group,
     check,
+    require,
     judge,
     agentJudge: runtime.t.agentJudge,
     ...presets,
@@ -2017,6 +2016,60 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const runtime = core.state.assertions;
   const check = core.context.check;
   const judge = core.context.judge;
+  const createScopedJudge = <Kind extends RuntimeKind>(readDefaultMaterial: () => unknown): ScopedJudgeFunction<Kind> =>
+    ((...args: readonly unknown[]) => {
+      if (args.length < 1 || args.length > 3) {
+        throw new TypeError(
+          "judge() accepts (rubric | definition, options?) or (subject, rubric | definition, options?)",
+        );
+      }
+      const [first, second] = args;
+      const isExplicit =
+        args.length === 3 ||
+        (args.length === 2 && (typeof second === "string" || managedScoreMatchOf(second) !== undefined));
+      if (isExplicit) {
+        return (judge as (...a: readonly unknown[]) => MeasurementAssertionHandle<Kind>)(...args);
+      }
+      const buildMaterial = (extraContext: unknown) =>
+        extraContext === undefined
+          ? readDefaultMaterial()
+          : { conversation: readDefaultMaterial(), context: extraContext };
+      if (typeof first === "string") {
+        if (second === undefined) {
+          return (judge as (s: unknown, r: string) => MeasurementAssertionHandle<Kind>)(readDefaultMaterial(), first);
+        }
+        if (typeof second !== "object" || second === null || Array.isArray(second)) {
+          throw new TypeError("judge(rubric, options) options must be a plain object");
+        }
+        const { context: extraContext, ...rest } = second as globalThis.Record<string, unknown>;
+        const restOptions = Object.keys(rest).length === 0 ? undefined : rest;
+        return (judge as (s: unknown, r: string, o?: unknown) => MeasurementAssertionHandle<Kind>)(
+          buildMaterial(extraContext),
+          first,
+          restOptions,
+        );
+      }
+      if (managedScoreMatchOf(first) !== undefined) {
+        let extraContext: unknown;
+        if (second !== undefined) {
+          if (typeof second !== "object" || second === null || Array.isArray(second)) {
+            throw new TypeError("judge(definition, options) options must be a plain object");
+          }
+          const keys = Reflect.ownKeys(second);
+          for (const key of keys) {
+            if (key !== "context") {
+              throw new TypeError(`judge(definition, options) does not accept unknown option ${String(key)}`);
+            }
+          }
+          extraContext = (second as { readonly context?: unknown }).context;
+        }
+        return (judge as (s: unknown, def: unknown) => MeasurementAssertionHandle<Kind>)(
+          buildMaterial(extraContext),
+          first,
+        );
+      }
+      throw new TypeError("judge() requires a rubric string, ScoreMatch, or (subject, rubric | definition)");
+    }) as ScopedJudgeFunction<Kind>;
   const simulatedUserCleanups: Array<() => Promise<void>> = [];
   let simulatedUsersClosed = false;
   const closeSimulatedUsers = async () => {
@@ -2441,20 +2494,26 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       input,
       output: lastAssistantText(events) ?? "",
     };
-    const calledTool = (target: ToolMatch | ToolOccurrenceMatch | string, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) throw new TypeError("calledTool() accepts exactly one match or name");
+    const calledTool = (
+      target: ToolMatch | ToolOccurrenceMatch | string,
+      options?: ToolMatchOptions,
+      ...extra: readonly unknown[]
+    ) => {
+      if (extra.length > 0) throw new TypeError("calledTool() accepts (match) or (name, options?)");
       return calledToolHandle({
         runtime: runtime as AssertionsRuntime<Kind>,
         subject: snapshot.toolCalls,
         target,
+        options,
       });
     };
-    const notCalledTool = (target: ToolMatch | string, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) throw new TypeError("notCalledTool() accepts exactly one match or name");
+    const notCalledTool = (target: ToolMatch | string, options?: ToolMatchOptions, ...extra: readonly unknown[]) => {
+      if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match) or (name, options?)");
       return notCalledToolHandle({
         runtime: runtime as AssertionsRuntime<Kind>,
         subject: snapshot.toolCalls,
         target,
+        options,
       });
     };
     const toolOrder = (matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]], ...extra: readonly unknown[]) => {
@@ -2468,10 +2527,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const usedNoTools = (...extra: readonly unknown[]) => {
       if (extra.length > 0) throw new TypeError("usedNoTools() accepts no arguments");
       return usedNoToolsHandle({ runtime: runtime as AssertionsRuntime<Kind>, subject: snapshot.toolCalls });
-    };
-    const maxToolCalls = (max: number, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) throw new TypeError("maxToolCalls() accepts exactly one maximum");
-      return maxToolCallsHandle({ runtime: runtime as AssertionsRuntime<Kind>, subject: snapshot.toolCalls, max });
     };
     const noFailedActions = (...extra: readonly unknown[]) => {
       if (extra.length > 0) throw new TypeError("noFailedActions() accepts no arguments");
@@ -2522,7 +2577,9 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       inDiff: windowSandbox.inDiff,
       notInDiff: windowSandbox.notInDiff,
     });
-    const handle = bindConversationMaterial(
+    let handle!: AssertFirstTurnHandle<Kind>;
+    const turnJudge = createScopedJudge<Kind>(() => handle);
+    handle = bindConversationMaterial(
       Object.freeze({
         input: snapshot.input,
         sandbox: turnSandbox,
@@ -2544,7 +2601,8 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
           return core.context.elapsedMs;
         },
         check: scopedCheck,
-        judge: judge as JudgeFunction<Kind>,
+        require: createScopedAssertionRequire(scopedCheck),
+        judge: turnJudge,
         agentJudge: core.context.agentJudge as import("../assertions/api.ts").AgentJudgeFunction<Kind>,
         ...agentJudgePresetMethods<Kind, "turn">(scopedCheck, frame),
         succeeded: () =>
@@ -2559,7 +2617,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         notCalledTool,
         toolOrder,
         usedNoTools,
-        maxToolCalls,
         noFailedActions,
         event,
         notEvent,
@@ -2665,14 +2722,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         subject: sessionCalls(),
       });
     };
-    const maxToolCalls = (max: number, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) throw new TypeError("maxToolCalls() accepts exactly one maximum");
-      return maxToolCallsHandle({
-        runtime: runtime as AssertionsRuntime<Kind>,
-        subject: sessionCalls(),
-        max,
-      });
-    };
     const noFailedActions = (...extra: readonly unknown[]) => {
       if (extra.length > 0) throw new TypeError("noFailedActions() accepts no arguments");
       const coverage = sessionCoverage(scope);
@@ -2705,7 +2754,9 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       return registerCollectionCheck(runtime as AssertionsRuntime<Kind>, sessionEventOccurrences(), inOrder(matches));
     };
     const { maxTokens, maxCost } = usageBudgetMethods(runtime as AssertionsRuntime<Kind>, readSessionUsage);
-    return bindConversationMaterial(
+    let sessionHandle!: AssertFirstSessionHandle<Kind>;
+    const sessionJudge = createScopedJudge<Kind>(() => sessionHandle);
+    sessionHandle = bindConversationMaterial(
       Object.freeze({
         simulatedUser: (definition: SimulatedUserDefinition) =>
           bindSimulatedUser<Kind>(
@@ -2828,7 +2879,8 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
           return core.context.elapsedMs;
         },
         check: scopedCheck,
-        judge: judge as JudgeFunction<Kind>,
+        require: createScopedAssertionRequire(scopedCheck),
+        judge: sessionJudge,
         agentJudge: core.context.agentJudge as import("../assertions/api.ts").AgentJudgeFunction<Kind>,
         ...agentJudgePresetMethods<Kind, "session">(scopedCheck, frame),
         succeeded: () =>
@@ -2839,25 +2891,30 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
             coverage: sessionCoverage(scope),
             snapshot: sessionSnapshot(scope),
           }),
-        calledTool: (target: ToolMatch | ToolOccurrenceMatch | string, ...extra: readonly unknown[]) => {
-          if (extra.length > 0) throw new TypeError("calledTool() accepts exactly one match or name");
+        calledTool: (
+          target: ToolMatch | ToolOccurrenceMatch | string,
+          options?: ToolMatchOptions,
+          ...extra: readonly unknown[]
+        ) => {
+          if (extra.length > 0) throw new TypeError("calledTool() accepts (match) or (name, options?)");
           return calledToolHandle({
             runtime: runtime as AssertionsRuntime<Kind>,
             subject: sessionCalls(),
             target,
+            options,
           });
         },
-        notCalledTool: (target: ToolMatch | string, ...extra: readonly unknown[]) => {
-          if (extra.length > 0) throw new TypeError("notCalledTool() accepts exactly one match or name");
+        notCalledTool: (target: ToolMatch | string, options?: ToolMatchOptions, ...extra: readonly unknown[]) => {
+          if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match) or (name, options?)");
           return notCalledToolHandle({
             runtime: runtime as AssertionsRuntime<Kind>,
             subject: sessionCalls(),
             target,
+            options,
           });
         },
         toolOrder,
         usedNoTools,
-        maxToolCalls,
         noFailedActions,
         event,
         notEvent,
@@ -2867,6 +2924,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       }),
       () => projectConversation(scope.turns.map(conversationTurn)),
     );
+    return sessionHandle;
   };
 
   const primaryScope: SessionScopeState = {
@@ -2890,10 +2948,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const rootUsedNoTools = (...extra: readonly unknown[]) => {
     if (extra.length > 0) throw new TypeError("usedNoTools() accepts no arguments");
     return usedNoToolsHandle({ runtime, subject: attemptCalls() });
-  };
-  const rootMaxToolCalls = (max: number, ...extra: readonly unknown[]) => {
-    if (extra.length > 0) throw new TypeError("maxToolCalls() accepts exactly one maximum");
-    return maxToolCallsHandle({ runtime, subject: attemptCalls(), max });
   };
   const rootNoFailedActions = (...extra: readonly unknown[]) => {
     if (extra.length > 0) throw new TypeError("noFailedActions() accepts no arguments");
@@ -3019,6 +3073,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       check as import("../assertions/api.ts").AssertionCheck<RuntimeKind, AgentMatchContext<"attempt">>,
       rootFrame,
     ),
+    judge: createScopedJudge<RuntimeKind>(() => primary),
     get elapsedMs() {
       return core.context.elapsedMs;
     },
@@ -3079,20 +3134,26 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         coverage: attemptCoverage(),
         snapshot: attemptSnapshot(),
       }),
-    calledTool: (target: ToolMatch | ToolOccurrenceMatch | string, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) throw new TypeError("calledTool() accepts exactly one match or name");
+    calledTool: (
+      target: ToolMatch | ToolOccurrenceMatch | string,
+      options?: ToolMatchOptions,
+      ...extra: readonly unknown[]
+    ) => {
+      if (extra.length > 0) throw new TypeError("calledTool() accepts (match) or (name, options?)");
       return calledToolHandle({
         runtime,
         subject: attemptCalls(),
         target,
+        options,
       });
     },
-    notCalledTool: (target: ToolMatch | string, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) throw new TypeError("notCalledTool() accepts exactly one match or name");
+    notCalledTool: (target: ToolMatch | string, options?: ToolMatchOptions, ...extra: readonly unknown[]) => {
+      if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match) or (name, options?)");
       return notCalledToolHandle({
         runtime,
         subject: attemptCalls(),
         target,
+        options,
       });
     },
     toolOrder: (matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]], ...extra: readonly unknown[]) =>
@@ -3100,7 +3161,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     eventOrder: (matches: readonly [EventMatch, EventMatch, ...EventMatch[]], ...extra: readonly unknown[]) =>
       rootOrder("event", matches, extra),
     usedNoTools: rootUsedNoTools,
-    maxToolCalls: rootMaxToolCalls,
     noFailedActions: rootNoFailedActions,
     event: rootEvent,
     notEvent: rootNotEvent,

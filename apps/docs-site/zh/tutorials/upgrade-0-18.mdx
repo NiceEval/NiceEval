@@ -44,7 +44,7 @@ import { defineScoreMatch } from "niceeval/expect";
 ## 替换项目数值工具
 
 ```ts
-import { atMost, isTrue, measured, quantile } from "niceeval/expect";
+import { atMost, equals, measured, quantile } from "niceeval/expect";
 
 // value 为 null 时保留原因，不会把缺失转换成 0。
 t.check(measured(durationMs, { unavailable: "record-incomplete" }), atMost(3000)).gate();
@@ -55,7 +55,7 @@ t.check(quantile(intervalsMs, 0.9, { method: "nearest-rank" }), atMost(3000)).ga
 
 // fraction 直接作为评分材料；无样本继续显示不可判定。
 t.score(measured(successRate, { unavailable: "no-samples" }), { weight: 1 });
-t.check(completed, isTrue()).gate();
+t.check(completed, equals(true)).gate();
 ```
 
 `quantile` 返回值的 `statistics` 包含 `sampleCount`、`probability` 与 `method`。

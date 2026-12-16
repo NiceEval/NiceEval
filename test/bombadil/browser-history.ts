@@ -10,7 +10,7 @@ export async function traverseViewHistory(navigation: Navigation, direction: "ba
   const result = navigation[direction]();
   // Navigation API rejects both `committed` and `finished` when a concurrent
   // history replacement invalidates the target entry key.
-  result.committed.catch(() => {});
+  result.committed?.catch(() => {});
   try {
     await result.finished;
   } catch (error) {

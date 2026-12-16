@@ -1,5 +1,5 @@
 import { defineEval } from "niceeval";
-import { includes, excludes } from "niceeval/expect";
+import { includes, not } from "niceeval/expect";
 
 // 这条 eval 专门验证会话续接的两半承诺:同一条会话线里第二轮记得住第一轮说的名字
 // (SDK 的 resume 续接同一个 claude-code 会话历史成功);t.newSession() 造出的新会话线
@@ -15,6 +15,6 @@ export default defineEval({
 
     const fresh = t.newSession();
     await fresh.send("我叫什么名字?");
-    t.check(fresh.reply, excludes("小明"));
+    t.check(fresh.reply, not(includes("小明")));
   },
 });

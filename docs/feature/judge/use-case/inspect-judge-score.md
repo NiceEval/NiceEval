@@ -5,6 +5,7 @@
 
 ```ts
 import { defineAdapter } from "niceeval";
+import { factuality } from "niceeval/expect";
 
 const app = defineAdapter({
   name: "answer-service",
@@ -14,18 +15,21 @@ export default app.defineScoreEval({
   judge: "judge-model",
   async test(t) {
     const output = t.answer();
-    t.factuality({
-      input: "中国的首都是哪里？",
-      output,
-      expected: "中国的首都是北京。",
-    }).gate(0.8).score(10);
+    t.check(
+      {
+        input: "中国的首都是哪里？",
+        output,
+        expected: "中国的首都是北京。",
+      },
+      factuality(),
+    ).gate(0.8).score(10);
   },
 });
 ```
 
 Factuality 先判定回答与参考答案的关系，再由代码把类别映射为分数。
 分数不是模型对自身判分结果的置信度。
-`t.factuality(material)` 等价于 `t.check(material, factuality())`，使用同一 Match 和执行路径。
+`factuality()` 是 `niceeval/expect` 导出的标准 `ScoreMatch`，可通过 `t.check(material, factuality())` 或 `t.judge(material, factuality())` 登记。
 
 作者从公开 Assertion detail 读取输入、评价配置、受管模型步骤及最终测量值。
 低于质量门的有效测量得到 failed Verdict，同时保留 earned score。

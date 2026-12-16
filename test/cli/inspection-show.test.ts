@@ -148,7 +148,7 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
           `
           import { defineAdapter } from "niceeval";
           import { completeEvidenceCoverage, defineAgent, defineSandboxAgent } from "niceeval/adapter";
-          import { defineMaterialMatch, defineValueMatch, equals } from "niceeval/expect";
+          import { defineMaterialMatch, equals, satisfies } from "niceeval/expect";
           import { shell } from "niceeval/sandbox";
           export const plainAdapter = defineAdapter({
             name: "show-fixture",
@@ -229,7 +229,7 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
               };
             },
           });
-          const answer = defineValueMatch<string>({ name: "answer-present", evaluate: (text) => text.length > 0 });
+          const answer = satisfies<string>("answer-present", (text) => text.length > 0);
           type HistoryCtx = { history(): readonly { id: string; value: string }[] };
           export const historyMatch = defineMaterialMatch<HistoryCtx, string>({
             name: "answer-history", read: (ctx) => ({ state: "complete", items: ctx.history() }), match: answer,

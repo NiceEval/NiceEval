@@ -49,7 +49,7 @@ turn.calledTool(
 | 创建普通运行时值 | `createX` | `createAgentSession`、`createTurnHandle` |
 | 声明并校验定义 | `defineX` | `defineEval`、`defineExperiment` |
 | 返回逻辑视图或派生值 | 结果名或准确的计算动词 | `estimateCost` |
-| 判断条件 | `isX` / `hasX` / `canX` | `isDefined`、`hasSections` |
+| 判断条件 | `isX` / `hasX` / `canX` | `isDefined`、`nonEmpty` |
 | 转换表示 | `toX` / `fromX` / `targetFromSource` | 词根写明目标与输入表示 |
 | 收窄不可变集合 | `filterX` / `onlyX` / `dropX` | `filterAttempts`、`dropExperiments` |
 | 类型、组件与值对象 | 名词 | `Record`、`AttemptEvidence` |

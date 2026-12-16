@@ -8,17 +8,26 @@
 1. 将每一轮保存为局部变量，并立即对该 Turn 登记断言：
 
    ```typescript
-   import { includes, toolMatch, defineMaterialMatch, eventMatch, type AgentMatchContext } from "niceeval/expect";
+   import {
+     includes,
+     instructionFollowing,
+     defineMaterialMatch,
+     eventMatch,
+     type AgentMatchContext,
+   } from "niceeval/expect";
 
    const request = "帮我拟一封跟进邮件。";
    const draft = await t.send(request);
    draft.succeeded().label("草稿发送成功");
    t.check(draft.reply, includes("此致")).label("邮件落款");
 
-   draft.instructionFollowing({
-     instructions: ["使用专业语气", "保留邮件落款"],
-     output: draft.reply,
-   }).gate(0.8).label("草稿语气");
+   draft.check(
+     {
+       instructions: ["使用专业语气", "保留邮件落款"],
+       output: draft.reply,
+     },
+     instructionFollowing(),
+   ).gate(0.8).label("草稿语气");
    ```
 
 2. Judge 材料由作者选择。逐轮判断可以各登记一次；需要评价多轮关系时，传入带语义字段的会话片段：

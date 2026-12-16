@@ -26,7 +26,7 @@ conversation、usage 与 source navigation 都只在读侧投影。第三方既�
 
 内建 criterion 是包定义的封闭判别联合，例如值比较、scope 状态、事件 occurrence、Judge measurement 和 Sandbox result。第三方 criterion 只能以自己的 `name`、版本化 `schemaId` 与 exact JSON `data` 表示；它不能冒充内建成员，也不能借此写入另一种 durable family。
 
-可解释的 number 比较统一使用 `numeric-comparison`。显式值、`maxTokens`／`maxCost`，以及 collection numeric Match／`maxToolCalls` 的 cardinality，都由 `check` 提供被检查事实，由 Match 提供比较。领域包装不建立第二套 evaluator，也不公开事实 selector。
+可解释的 number 比较统一使用 `numeric-comparison`。显式值、`maxTokens`／`maxCost`，以及 collection numeric Match 的 cardinality，都由 `check` 提供被检查事实，由 Match 提供比较。领域包装不建立第二套 evaluator，也不公开事实 selector。
 
 `materials.source` 与 `materials.evidence` 只保存安全、有界的 sealed Content。producer 通过 Session 的 `content.bytes()` 建立逻辑 handle；payload 不携带 inline/blob、digest path 或“最新状态”引用。coverage 与 limitations 必须随材料保存，不能由 reader 事后猜测。
 

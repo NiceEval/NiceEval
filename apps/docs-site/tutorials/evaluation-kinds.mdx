@@ -37,10 +37,10 @@ A Boolean `matched` goes into the Verdict; `mismatched` makes the final Verdict 
 
 ## Continuous quality thresholds
 
-Matches such as `similarity(...)` produce a measurement in `[0, 1]`. It computes character-level Levenshtein edit similarity and does not judge meaning. A pass/fail eval sets a quality gate on the handle with `.gate(minimum)`:
+Matches such as `defineScoreMatch(...)` and `defineJudge(...)` produce a measurement in `[0, 1]`. A pass/fail eval sets a quality gate on the handle with `.gate(minimum)`:
 
 ```ts
-t.check(turn.reply, similarity(expected))
+t.judge(turn.reply, "The reply accurately explains the expected points.")
   .gate(0.8)
   .label("Answer is close to the expected content");
 ```

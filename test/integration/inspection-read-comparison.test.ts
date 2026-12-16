@@ -788,7 +788,7 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
           join(cwd, "adapters", "usage.ts"),
           `
           import { defineAdapter, type AdapterUsageInput } from "niceeval";
-          import { defineMaterialMatch, defineValueMatch } from "niceeval/expect";
+          import { defineMaterialMatch, satisfies } from "niceeval/expect";
           export const rolesAdapter = defineAdapter({
             name: "model-roles",
             behaviorRevision: "1",
@@ -872,7 +872,7 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
               };
             },
           });
-          const answer = defineValueMatch<string>({ name: "answer-present", evaluate: (text) => text.length > 0 });
+          const answer = satisfies<string>("answer-present", (text) => text.length > 0);
           type HistoryCtx = { history(): readonly { id: string; value: string }[] };
           export const historyMatch = defineMaterialMatch<HistoryCtx, string>({
             name: "answer-history", read: (ctx) => ({ state: "complete", items: ctx.history() }), match: answer,
@@ -1534,8 +1534,8 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
         ),
         writeFile(
           join(root, "evals", "score", "partial.eval.ts"),
-          `import { defineScoreEval } from "niceeval"; import { defineValueMatch } from "niceeval/expect";
-           const unavailable = defineValueMatch<null>({ name: "missing-ev", evaluate: () => ({ state: "unavailable", reason: "completion-boundary-missing" }) });
+          `import { defineScoreEval } from "niceeval"; import { satisfies } from "niceeval/expect";
+           const unavailable = satisfies<null>("missing-ev", () => ({ state: "unavailable", reason: "completion-boundary-missing" }));
            export default defineScoreEval({ test(t) { t.score(2); t.check(null, unavailable).score(50); } });`,
         ),
         writeFile(

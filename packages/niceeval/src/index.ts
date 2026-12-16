@@ -50,6 +50,8 @@ export type {
 } from "./assertions/workspace-diff.ts";
 export type {
   AssertionCheck,
+  AssertionRequire,
+  RequireAssertionHandle,
   ScoreFunction,
   PolymorphicBooleanAssertionHandle,
   PolymorphicMeasurementAssertionHandle,

@@ -1,0 +1,188 @@
+import { rm } from "node:fs/promises";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  binaryJudge,
+  chatToolResponse,
+  createJudgeProject,
+  defineJudge,
+  narrowInspectionSuccess,
+  planAndRunExperiment,
+  readAssertionsList,
+  showJsonDocuments,
+  startHttpServer,
+} from "./fixtures/judge-harness/harness.ts";
+
+describe("Assertion ergonomics: require, judge string shorthand, calledTool options, and removed redundant methods", () => {
+  let server: Awaited<ReturnType<typeof startHttpServer>>;
+  let projectDir: string;
+  let runId: string;
+
+  beforeAll(async () => {
+    server = await startHttpServer((_req, body, res) => {
+      const payload = JSON.parse(body);
+      const toolName = payload.tool_choice?.function?.name as string;
+      const sys = JSON.parse(payload.messages[2].content as string) as {
+        operation: "score" | "classify";
+      };
+      const args =
+        sys.operation === "score"
+          ? { measurement: 0.75, rationale: "Continuous score 0.75." }
+          : { choice: "satisfied", rationale: "Binary satisfied." };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(chatToolResponse(toolName, args, payload.model));
+    });
+
+    process.env.NICEEVAL_ERGONOMICS_KEY = "test-key";
+    projectDir = await createJudgeProject("niceeval-ergonomics-", {
+      config: `
+        import { defineConfig } from "niceeval";
+        import { OpenAIProvider } from "niceeval/judge";
+        export default defineConfig({
+          judgeProvider: OpenAIProvider({
+            model: "mock-judge",
+            baseUrl: ${JSON.stringify(`${server.baseUrl}/v1`)},
+            apiKeyEnv: "NICEEVAL_ERGONOMICS_KEY",
+          }),
+        });
+      `,
+      agent: `
+        import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+        export const toolAgent = defineAgent({
+          name: "ergonomics-agent",
+          evidenceCoverage: completeEvidenceCoverage,
+          async send(input) {
+            return {
+              status: "completed",
+              events: [
+                {
+                  type: "operation.started",
+                  operationId: "op-1",
+                  operation: { kind: "tool", name: "search", input: { q: input.text } },
+                },
+                {
+                  type: "operation.finished",
+                  operationId: "op-1",
+                  kind: "tool",
+                  output: { hits: 2 },
+                  status: "completed",
+                },
+                { type: "message", role: "assistant", text: "ALL_GOOD: " + input.text },
+              ],
+            };
+          },
+        });
+      `,
+      evals: {
+        "require-pass.eval.ts": `
+          import { defineScoreEval } from "niceeval";
+          import { and, binaryJudge, equals, every, jsonMatch, nonEmpty } from "niceeval/expect";
+          export default defineScoreEval({
+            async test(t) {
+              const turn = await t.send("flights");
+              const reply = await t.require(turn.reply, equals("ALL_GOOD: flights")).label("exact reply");
+              t.check([reply], and(nonEmpty(), every(equals("ALL_GOOD: flights")))).score(2).label("all good");
+              turn.calledTool("search", { input: jsonMatch({ q: "flights" }), status: "completed" }).score(2).label("search called");
+              turn.notCalledTool("charge_card", { status: "completed" }).gate().score(1).label("no charge");
+              turn.judge("Reply thoroughly explains the result.").score(4).label("turn scoped judge");
+              turn.judge("Reply matches extra context.", { context: { topic: "flights" }, binary: true }).score(2).label("turn scoped judge with context");
+              t.judge("Overall conversation succeeded.").score(4).label("root scoped judge");
+              t.judge({ reply: turn.reply }, "Reply thoroughly explains the result.").score(4).label("judge continuous string");
+              t.judge({ reply: turn.reply }, "Reply contains ALL_GOOD.", { binary: true }).score(3).label("judge binary string");
+              t.check({ reply: turn.reply }, binaryJudge("Reply contains ALL_GOOD.")).score(2).label("binaryJudge string");
+
+              // Verify removed redundant context methods are absent
+              const removedKeys = ["maxToolCalls", "factuality", "faithfulness", "instructionFollowing", "pairwisePreference"];
+              const absent = removedKeys.every((k) => !(k in t) && !(k in turn));
+              t.check(absent, equals(true)).gate().label("removed methods absent");
+            },
+          });
+        `,
+        "require-stop.eval.ts": `
+          import { defineScoreEval } from "niceeval";
+          import { equals } from "niceeval/expect";
+          export default defineScoreEval({
+            async test(t) {
+              await t.require("actual", equals("expected")).label("must match");
+              t.check(true, equals(true)).score(5).label("should not run after stop");
+            },
+          });
+        `,
+      },
+      experiments: {
+        "ergonomics.ts": `
+          import { defineExperiment } from "niceeval";
+          import { OpenAIProvider } from "niceeval/judge";
+          import { toolAgent } from "../agent.ts";
+          export default defineExperiment({
+            adapter: toolAgent,
+            evals: ["require-pass", "require-stop"],
+            judge: OpenAIProvider({
+              model: "mock-judge",
+              baseUrl: ${JSON.stringify(`${server.baseUrl}/v1`)},
+              apiKeyEnv: "NICEEVAL_ERGONOMICS_KEY",
+            }),
+          });
+        `,
+      },
+    });
+    const { status, run } = await planAndRunExperiment(projectDir, "ergonomics");
+    if (status !== "ready" || !run) throw new Error(`Expected ready run, got ${status}`);
+    runId = run.runId;
+  }, 30_000);
+
+  afterAll(async () => {
+    delete process.env.NICEEVAL_ERGONOMICS_KEY;
+    await server?.close();
+    if (projectDir) await rm(projectDir, { recursive: true, force: true });
+  });
+
+  // @feature docs/feature/assertions/README.md#registration-and-stop
+  test("require gates and stops on failure, judge accepts rubric strings, and calledTool accepts options", async () => {
+    expect(() => defineJudge("continuous rubric")).not.toThrow();
+    expect(() => binaryJudge("valid rubric")).not.toThrow();
+    expect(() => binaryJudge("valid rubric", { maxCalls: 1 })).not.toThrow();
+
+    const [runDoc] = await showJsonDocuments(projectDir, [`run:${runId}`]);
+    const narrowed = narrowInspectionSuccess(runDoc!, "run.get");
+    if (!narrowed.success) throw new Error(narrowed.reason);
+    const planned = narrowed.value.run.plannedAttempts;
+    const passPlanned = planned.find((a) => a.evalId === "require-pass");
+    const stopPlanned = planned.find((a) => a.evalId === "require-stop");
+    if (passPlanned?.publication.state !== "published" || stopPlanned?.publication.state !== "published") {
+      throw new Error(`Expected published attempts, got ${JSON.stringify(planned)}`);
+    }
+    const [passDoc] = await showJsonDocuments(projectDir, [passPlanned.publication.attemptLocator]);
+    const [stopDoc] = await showJsonDocuments(projectDir, [stopPlanned.publication.attemptLocator]);
+    const passOverview = narrowInspectionSuccess(passDoc!, "attempt.get");
+    const stopOverview = narrowInspectionSuccess(stopDoc!, "attempt.get");
+    if (!passOverview.success || !stopOverview.success) throw new Error("Expected attempt.get overview");
+    expect(passOverview.value.attempt.verdict, JSON.stringify(passOverview.value.attempt)).toBe("passed");
+    expect(stopOverview.value.attempt.verdict).toBe("failed");
+
+    const passEntries = await readAssertionsList(projectDir, passPlanned.publication.attemptLocator);
+    const passByLabel = new Map(passEntries.map((e) => [e.display.label, e] as const));
+    expect(passByLabel.get("exact reply")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("all good")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("search called")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("no charge")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("turn scoped judge")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
+    expect(passByLabel.get("turn scoped judge with context")?.entry.contribution).toEqual({
+      state: "earned",
+      points: 2,
+      earned: 2,
+    });
+    expect(passByLabel.get("root scoped judge")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
+    expect(passByLabel.get("judge continuous string")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("judge continuous string")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
+    expect(passByLabel.get("judge binary string")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("judge binary string")?.entry.contribution).toEqual({ state: "earned", points: 3, earned: 3 });
+    expect(passByLabel.get("binaryJudge string")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("binaryJudge string")?.entry.contribution).toEqual({ state: "earned", points: 2, earned: 2 });
+    expect(passByLabel.get("removed methods absent")?.entry.decision.result).toBe("matched");
+
+    const stopEntries = await readAssertionsList(projectDir, stopPlanned.publication.attemptLocator);
+    const stopLabels = stopEntries.map((e) => e.display.label);
+    expect(stopLabels).toContain("must match");
+    expect(stopLabels).not.toContain("should not run after stop");
+  });
+});

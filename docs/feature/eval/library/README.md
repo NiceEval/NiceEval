@@ -172,7 +172,7 @@ Pass Eval 的 Boolean condition 默认参与 Verdict；连续 measurement 用 ha
 
 Score Eval 使用 `.score(points)` 或 `t.score(points)` 显式贡献分数，也可对 Boolean 调用 `.gate()`、对 measurement 调用 `.gate(minimum)`。gate 失败保留 earned score。
 
-两者通过 Boolean `.orStop()` 或 measurement `.orStop(minimum)` 控制后续评估，并共用 [Assertions](../../assertions/README.md) 的材料、求值和封口。Judge 可由 `t.judge(value, match)`、统一的 `t.check(value, match)`，或 `t.factuality(...)` 等现成直接入口登记。它们都只创建一个 `MeasurementAssertionHandle<Kind>`；Judge 费用不代表完整应用费用。
+两者通过 `t.require(...)` 或显式 Boolean `.orStop()`／measurement `.orStop(minimum)` 控制后续评估，并共用 [Assertions](../../assertions/README.md) 的材料、求值和封口。Judge 可由 `t.judge(value, rubric | match)` 或统一的 `t.check(value, match)` 登记，现成裁判（如 `factuality()`）同样作为 Match 传入。它们都只创建一个 `MeasurementAssertionHandle<Kind>`；Judge 费用不代表完整应用费用。
 
 完整模拟社交平台示例见 [`examples/zh/llm-x`](../../../../examples/zh/llm-x/README.md)。
 

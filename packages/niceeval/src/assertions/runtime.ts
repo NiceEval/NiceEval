@@ -43,6 +43,8 @@ import {
   type AssertionStopError,
   type AssertionStopExecutor,
   type AssertionsContext,
+  type MeasurementAssertionHandle,
+  type PassMeasurementAssertionHandle,
   type AssertionsRuntime,
   type BooleanAssertionHandle,
   type BooleanAssertionEvaluation,
@@ -152,6 +154,64 @@ export function createScopedAssertionCheck<Kind extends import("./api.ts").Asser
   contextByCheck.set(scoped, scopedReceiver);
   runtime.trackContextReceiver(scopedReceiver);
   return scoped as unknown as import("./api.ts").AssertionCheck<Kind, C>;
+}
+/** @internal Gated stop-on-failure wrapper over a bound `check` function. */
+export function createScopedAssertionRequire<C>(
+  check: import("./api.ts").AssertionCheck<AssertionEvaluationKind, C>,
+): import("./api.ts").AssertionRequire<C> {
+  const requireFn = (...args: readonly unknown[]): import("./api.ts").RequireAssertionHandle<unknown> => {
+    if (args.length < 1 || args.length > 3) {
+      throw new TypeError("require() accepts (contextualMatch, minimum?) or (value, match, minimum?)");
+    }
+    const first = args[0];
+    const isContextual =
+      isContextualMatch(first) || (typeof first === "object" && first !== null && compiledMaterialQA.has(first));
+    let handle:
+      | BooleanAssertionHandle<AssertionEvaluationKind, unknown>
+      | MeasurementAssertionHandle<AssertionEvaluationKind>;
+    let minimum: unknown;
+    if (isContextual) {
+      if (args.length > 2) throw new TypeError("require(contextualMatch, minimum?) accepts at most two arguments");
+      minimum = args.length === 2 ? args[1] : undefined;
+      handle = (check as unknown as (match: unknown) => typeof handle)(first);
+    } else {
+      if (args.length < 2) {
+        throw new TypeError("require() accepts (contextualMatch, minimum?) or (value, match, minimum?)");
+      }
+      minimum = args.length === 3 ? args[2] : undefined;
+      handle = (check as unknown as (value: unknown, match: unknown) => typeof handle)(first, args[1]);
+    }
+    let stopPromise: () => Promise<unknown>;
+    if (handle.kind === "measurement") {
+      if (minimum === undefined) {
+        throw new TypeError("require() with a measurement Match requires a minimum threshold");
+      }
+      const gated = (handle as PassMeasurementAssertionHandle<false>).gate(minimum as number);
+      stopPromise = () => gated.orStop();
+    } else {
+      if (minimum !== undefined) {
+        throw new TypeError("require() with a Boolean Match does not accept a minimum threshold");
+      }
+      const gated = (handle as PassBooleanAssertionHandle<unknown, false>).gate();
+      stopPromise = () => gated.orStop();
+    }
+    const wrapper: import("./api.ts").RequireAssertionHandle<unknown> = {
+      label(value: string) {
+        handle.label(value);
+        return wrapper;
+      },
+      group(title: string) {
+        handle.group(title);
+        return wrapper;
+      },
+      then(onFulfilled, onRejected) {
+        return stopPromise().then(onFulfilled, onRejected);
+      },
+    };
+    assertionHandleRegistry.add(wrapper);
+    return wrapper;
+  };
+  return requireFn as unknown as import("./api.ts").AssertionRequire<C>;
 }
 const assertionHandleRegistry = new WeakSet<object>();
 
@@ -1175,6 +1235,10 @@ class AssertionsRuntimeImplementation {
   check<Value, Refined extends Value>(
     value: Value,
     match: BooleanMatch<NoInfer<Value>, Refined, "value">,
+  ): BooleanHandle;
+  check<Value>(
+    value: Value,
+    match: import("./match.ts").Match<NoInfer<Value>, "value"> & { readonly kind: "boolean" },
   ): BooleanHandle;
   check<Value extends readonly unknown[]>(value: Value, match: NumericComparisonMatch): BooleanHandle;
   check(value: ManagedToolCalls, match: ToolMatch): BooleanHandle;

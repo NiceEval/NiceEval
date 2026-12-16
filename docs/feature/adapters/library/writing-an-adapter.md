@@ -38,7 +38,7 @@ export const orders = defineAdapter({
 从同一个 Adapter 值调用 `defineEval`。`t` 同时拥有 Adapter 返回的原生方法和 NiceEval 的断言 API，TypeScript 会从 `create` 的返回对象推导这些方法的参数与结果。
 
 ```ts
-import { defineValueMatch } from "niceeval/expect";
+import { satisfies } from "niceeval/expect";
 import { orders } from "../orders.ts";
 
 type Order = {
@@ -48,10 +48,10 @@ type Order = {
   readonly quantity: number;
 };
 
-const isConfirmed = defineValueMatch<Order>({
-  name: "订单已确认",
-  evaluate: (order) => order.status === "confirmed" && order.quantity > 0,
-});
+const isConfirmed = satisfies<Order>(
+  "订单已确认",
+  (order) => order.status === "confirmed" && order.quantity > 0,
+);
 
 export default orders.defineEval({
   description: "创建的订单可以确认",
@@ -62,7 +62,7 @@ export default orders.defineEval({
 });
 ```
 
-`defineValueMatch` 只描述怎样比较一个值。`t.check` 才登记 Assertion；`.gate()` 明确把这个 Boolean 条件作为质量门。通过制 eval 的 Boolean 条件默认也参与 Verdict，显式 gate 让评估意图在代码中可见。
+`satisfies` 只描述怎样比较一个值。`t.check` 才登记 Assertion；`.gate()` 明确把这个 Boolean 条件作为质量门。通过制 eval 的 Boolean 条件默认也参与 Verdict，显式 gate 让评估意图在代码中可见。
 
 Adapter 的 `defineEval` 只接受同一 Adapter 的实现。要让一组实现共用 eval，使用 `defineAdapterContract` 建立共同的原生方法形状，再从该契约调用 `defineEval`。
 

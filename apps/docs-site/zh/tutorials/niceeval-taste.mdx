@@ -24,9 +24,9 @@ NiceEval 只有一种检查：`t.check(事实, Match)`。事实是被检查的�
 | 简写 | 等价于 |
 | --- | --- |
 | `turn.calledTool(m)` | `turn.check(turn.toolCalls, m)` |
-| `turn.maxToolCalls(n)` | 检查本轮工具调用的确切次数，用 `atMost(n)` 比较 |
+| `t.require(v, m)` | `t.check(v, m).gate().orStop()` |
 | `t.maxTokens(n)`、`t.maxCost(usd)` | 检查 Adapter 上报的用量，用 `atMost(...)` 比较 |
-| `t.judge(material, judge)` | `t.check(material, judge)` |
+| `t.judge(material, rubric \| judge)` | 构造 Judge Match 并交给 `check`；在 `turn` / `session` / `t` 上单参直接评当前对话 |
 | `closeQA(问题)` | 把问题和当前范围的材料编成评分 Match，再交给 `check` |
 
 所以学会一套规则就够了：先选事实，再选 Match，最后在 handle 上决定它是门槛、计分还是停止条件。简写只是让常见的事实不用自己去取。
@@ -52,13 +52,13 @@ NiceEval 只有一种检查：`t.check(事实, Match)`。事实是被检查的�
 ```ts
 // 不推荐：判据藏在计算里，记录不完整时会算错
 const ok = items.filter((item) => item.status === "done").length >= 3;
-t.check(ok, isTrue());
+t.check(ok, equals(true));
 
 // 推荐：判据写在 Match 上，集合不完整时保留不可判定
 t.check(items, countWhere(matches(DoneItem), atLeast(3))).label("至少完成三项");
 ```
 
-`satisfies` 和 `defineValueMatch` 留到组合器确实表达不了的时候再用。它们只比较一个值，诊断里只剩你写的名字。
+`satisfies` 留到组合器确实表达不了的时候再用。它只比较一个值，诊断里只剩你写的名字。
 
 Match 本身不带门槛、分值和控制流。同一个 Match 在通过制里可以是门槛，在计分制里可以是 5 分，这些都写在 handle 上，不写进 Match。
 

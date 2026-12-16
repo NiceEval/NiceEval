@@ -53,8 +53,26 @@ export {
 } from "./judge-transport.ts";
 
 /** Defines one immutable scoring standard and returns the managed Match itself. */
-export function defineJudge(options: JudgeOptions): JudgeDefinition {
-  const input = exactDataObject(options, "defineJudge() options", [
+export function defineJudge(rubric: string, options?: Omit<JudgeOptions, "rubric">): JudgeDefinition;
+export function defineJudge(options: JudgeOptions): JudgeDefinition;
+export function defineJudge(
+  rubricOrOptions: string | JudgeOptions,
+  maybeOptions?: Omit<JudgeOptions, "rubric">,
+  ...extra: readonly unknown[]
+): JudgeDefinition {
+  if (extra.length > 0) throw new TypeError("defineJudge() accepts (rubric, options?) or (options)");
+  let normalizedInput: unknown;
+  if (typeof rubricOrOptions === "string") {
+    const extraOptions =
+      maybeOptions === undefined
+        ? {}
+        : exactDataObject(maybeOptions, "defineJudge() options", ["anchors", "maxMaterialBytes", "maxCalls"]);
+    normalizedInput = { ...extraOptions, rubric: rubricOrOptions };
+  } else {
+    if (maybeOptions !== undefined) throw new TypeError("defineJudge(options) accepts one argument");
+    normalizedInput = rubricOrOptions;
+  }
+  const input = exactDataObject(normalizedInput, "defineJudge() options", [
     "rubric",
     "anchors",
     "maxMaterialBytes",
@@ -77,8 +95,26 @@ export function defineJudge(options: JudgeOptions): JudgeDefinition {
   return definition;
 }
 /** Classify explicit material as satisfied (1) or not-satisfied (0); use .gate(1) for a required criterion. */
-export function binaryJudge(options: BinaryJudgeOptions): JudgeDefinition {
-  const input = exactDataObject(options, "binaryJudge() options", ["rubric", "maxMaterialBytes", "maxCalls"]);
+export function binaryJudge(rubric: string, options?: Omit<BinaryJudgeOptions, "rubric">): JudgeDefinition;
+export function binaryJudge(options: BinaryJudgeOptions): JudgeDefinition;
+export function binaryJudge(
+  rubricOrOptions: string | BinaryJudgeOptions,
+  maybeOptions?: Omit<BinaryJudgeOptions, "rubric">,
+  ...extra: readonly unknown[]
+): JudgeDefinition {
+  if (extra.length > 0) throw new TypeError("binaryJudge() accepts (rubric, options?) or (options)");
+  let normalizedInput: unknown;
+  if (typeof rubricOrOptions === "string") {
+    const extraOptions =
+      maybeOptions === undefined
+        ? {}
+        : exactDataObject(maybeOptions, "binaryJudge() options", ["maxMaterialBytes", "maxCalls"]);
+    normalizedInput = { ...extraOptions, rubric: rubricOrOptions };
+  } else {
+    if (maybeOptions !== undefined) throw new TypeError("binaryJudge(options) accepts one argument");
+    normalizedInput = rubricOrOptions;
+  }
+  const input = exactDataObject(normalizedInput, "binaryJudge() options", ["rubric", "maxMaterialBytes", "maxCalls"]);
   const rubric = requiredJudgeText(input.rubric, "Judge rubric");
   const maxMaterialBytes = judgeMaterialBudget(input.maxMaterialBytes);
   const choices = ["satisfied", "not-satisfied"] as const;

@@ -15,9 +15,9 @@ t.judge({ request, summary: turn.reply }, summaryQuality)
   .label("摘要质量");
 ```
 
-root `t`、Session 与 Turn 都提供同形态的 `check(subject, match)` 和 `judge(material, definition)`。`check` 接受普通 Match，也接受 `JudgeDefinition`；`judge` 是只接受 `JudgeDefinition` 的薄包装。两者进入同一个 dispatcher，每次调用只登记一个 entry，并且只求值一次。`judge` 不隐式选择 `Turn.message`、transcript 或其它材料。
+root `t`、Session 与 Turn 都提供同形态的 `check(subject, match)`、`require(subject, match)` 和 `judge(...)`。`check` 接受普通 Match，也接受 `JudgeDefinition`；`judge` 是面向受管裁判的薄包装，既可显式传材料 `judge(material, rubric | definition)`，也可在 Agent 的 `turn`、`session` 或根 `t` 上直接单参 `judge(rubric | definition, { context? })` 评估当前 scope 的对话材料（可附带 `context` 补充业务事实）。判据字符串默认转交 `defineJudge`（连续 `[0, 1]` 评分），传入 `{ binary: true }` 时转交 `binaryJudge`（严格 `0 | 1` 分类），随后进入同一个 `check` dispatcher。`require` 是带质量门与中止屏障的薄包装：同步登记并 `.gate()`，支持 `.label()`，被 `await` 时触发一次 `.orStop()` 并返回收窄后的值或测量值。每次调用只登记一个 entry，并且只求值一次。
 
-`check` 支持两种入参形态：外部返回值与显式材料使用双参 `check(subject, match)`；内部状态使用单参 `check(contextualMatch)`，自动从当前绑定的只读上下文中提取材料求值，作者无需手动保存并搬运内部变量。`judge(material, definition)` 严格接收两个参数。两者不接收 options、已有 handle 或已完成的 Assertion。handle 不能作为 subject。自定义 Adapter 的上下文顶层保留 `judge` 名称；类型检查与运行时检查都拒绝应用成员占用它。
+`check` 与 `require` 支持两种入参形态：外部返回值与显式材料使用双参（measurement `require` 追加下限参数）；内部状态使用单参 `contextualMatch`，自动从当前绑定的只读上下文中提取材料求值，作者无需手动保存并搬运内部变量。`judge` 不接收已有 handle 或已完成的 Assertion，handle 不能作为 subject。自定义 Adapter 的上下文顶层保留 `judge` 与 `require` 名称；类型检查与运行时检查都拒绝应用成员占用它们。
 
 `toolCalls` 与 `eventOccurrences` 是合法 managed subject；原始 `events` 是合法普通 Value subject。`t.check(turn.toolCalls, m)` 与 `turn.check(turn.toolCalls, m)` 等价。cut 由 subject 携带，不由调用 `check` 的 ctx 重新裁切。完整规则见 [Scoped assertions](scoped-assertions.md)。
 
@@ -28,15 +28,15 @@ const turn = await t.send("总结需求。");
 
 turn.succeeded().label("Turn 完成");
 turn.calledTool(toolMatch("search").atLeast(2)).label("至少搜索两次");
-turn.maxToolCalls(2).label("工具次数上限");
+t.check(turn.toolCalls, atMost(2)).label("工具次数上限");
 t.judge({ request: "总结需求", summary: turn.reply }, summaryQuality)
   .gate(0.8)
   .label("摘要质量");
 ```
 
-工具领域包装是 `check(toolCalls, Match)` 的语法糖，与显式 `check` 共用 evaluator、criterion、sealed result 与读取协议。event 包装对 `eventOccurrences` 做同一件事。`defineJudge` 与现成裁判调用公开 `defineScoreMatch`，返回真实 `ScoreMatch`；`judge(material, definition)` 只替作者约束第二参数，随后调用相同的 `check`。高级自定义连续 Match 通过受管 context 执行模型 I/O，复用调用预算、失败处理和审计材料。
+工具领域包装是 `check(toolCalls, Match)` 的语法糖，与显式 `check` 共用 evaluator、criterion、sealed result 与读取协议。event 包装对 `eventOccurrences` 做同一件事。`defineJudge` 与现成裁判调用公开 `defineScoreMatch`，返回真实 `ScoreMatch`；`judge(material, rubric | definition)` 将字符串编译为 `binaryJudge`，随后调用相同的 `check`。高级自定义连续 Match 通过受管 context 执行模型 I/O，复用调用预算、失败处理和审计材料。
 
-`calledTool`、`notCalledTool`、`usedNoTools`、`maxToolCalls`、`toolOrder` 与 `toolCalls` 只在 [Scoped assertions](scoped-assertions.md) 定义。本页不复制另一份字段表。
+`calledTool`、`notCalledTool`、`usedNoTools`、`toolOrder` 与 `toolCalls` 只在 [Scoped assertions](scoped-assertions.md) 定义。本页不复制另一份字段表。
 
 `maxTokens` 与 `maxCost` 也是领域包装。它们把 scope-owned usage fact 交给 `atMost(limit)`，与显式数值比较共用 evaluator、criterion 和登记语义；完整口径与 partial 规则同样只在 [Scoped assertions](scoped-assertions.md#usage-上限包装) 定义。
 
@@ -112,10 +112,10 @@ nearest-rank 采用 max(1,ceil(n*p)) 的一基秩。p 必须是 [0,1] 有限数�
 算法元数据随返回材料进入既有 Assertion source snapshot，不引入新的 criterion 或持久化版本，也不保存完整样本数组。
 
 ```ts
-import { atMost, isTrue, measured, quantile } from "niceeval/expect";
+import { atMost, equals, measured, quantile } from "niceeval/expect";
 t.check(measured(latencyMs, { unavailable: "no-actions" }), atMost(1200)).gate();
 t.check(quantile(intervalsMs, 0.9), atMost(3000)).gate();
-t.check(ready, isTrue()).gate();
+t.check(ready, equals(true)).gate();
 t.score(measured(ratio, { unavailable: "no-samples" }), { weight: 20 });
 ```
 

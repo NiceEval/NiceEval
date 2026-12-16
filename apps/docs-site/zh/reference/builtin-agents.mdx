@@ -11,7 +11,7 @@ description: "查看 claude-code、codex、bub、Antigravity CLI 与 Amp CLI 适
 | 能力 | 对应的断言 / API |
 |---|---|
 | 收发消息（基础契约） | `t.send()`（可多次调用）、`t.reply`、`t.check(turn.data, equals(...))` / `matches(...)`、按状态判断的 `t.succeeded()` |
-| 事件流完整性 | `calledTool` / `usedNoTools` / `maxToolCalls` / `noFailedActions` / `event` 等作用域断言；`toolOrder` / `eventOrder` 只在 Turn 或 Session 上接收 matcher。消息用 `t.check(turn.reply, includes(...))` 或 `t.check(turn.reply, pattern(...))`。**负断言（`notCalledTool` 等）有完整事件流才可信** |
+| 事件流完整性 | `calledTool` / `usedNoTools` / `noFailedActions` / `event` 等作用域断言；`toolOrder` / `eventOrder` 只在 Turn 或 Session 上接收 matcher。消息用 `t.check(turn.reply, includes(...))` 或 `t.check(turn.reply, pattern(...))`。**负断言（`notCalledTool` 等）有完整事件流才可信** |
 | 会话续接 | 跨轮记忆断言、`t.newSession()` 会话隔离 |
 | HITL（人工介入） | `t.check(turn.status, equals("waiting"))`、`t.requireInputRequest()`、`t.respond()` / `t.respondAll()` |
 | `tracing` | trace decoding、`niceeval view` 的调用瀑布图 |

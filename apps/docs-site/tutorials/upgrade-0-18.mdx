@@ -44,7 +44,7 @@ The text matcher's `stripComments` option remains available and is unaffected by
 ## Replace project numeric helpers
 
 ```ts
-import { atMost, isTrue, measured, quantile } from "niceeval/expect";
+import { atMost, equals, measured, quantile } from "niceeval/expect";
 
 // Preserve the reason when the value is null, without converting missing data to 0.
 t.check(measured(durationMs, { unavailable: "record-incomplete" }), atMost(3000)).gate();
@@ -55,7 +55,7 @@ t.check(quantile(intervalsMs, 0.9, { method: "nearest-rank" }), atMost(3000)).ga
 
 // Use the fraction directly as scoring material; no samples still means unavailable.
 t.score(measured(successRate, { unavailable: "no-samples" }), { weight: 1 });
-t.check(completed, isTrue()).gate();
+t.check(completed, equals(true)).gate();
 ```
 
 The `statistics` in the value returned by `quantile` contains `sampleCount`, `probability`, and `method`.

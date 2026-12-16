@@ -67,11 +67,19 @@ declare function filterWhere<T, R extends T, S extends CollectionValue<T>>(
 declare function countWhere<T, S extends CollectionValue<T>>(
   item: BooleanMatch<T, NoInfer<T>>, count: Match<number, "value"> & { readonly kind: "boolean" },
 ): BooleanMatch<S, S>;
+declare function nonEmpty<T = unknown, S extends CollectionValue<T> = CollectionValue<T>>(): BooleanMatch<S, S>;
+declare function every<T, S extends CollectionValue<T>>(
+  item: BooleanMatch<T, NoInfer<T>>,
+): BooleanMatch<S, S>;
+declare function some<T, S extends CollectionValue<T>>(
+  item: BooleanMatch<T, NoInfer<T>>,
+): BooleanMatch<S, S>;
 ```
 
 普通数组表示完整集合。`MaterialCollection` 明确区分 complete、partial 和 unavailable；投影保持选中项的身份与顺序。
-计数、筛选与批量投影先检查集合完整性。partial 或 unavailable 不执行子 Match，也不把已知小计当成 exact count。
-complete empty 的计数是零。数组空洞、缺失值、null、NaN 和 Infinity 是未知项，不补零，也不作为普通不匹配跳过。
+计数、筛选、全称／存在量词与批量投影先检查集合完整性。partial 或 unavailable 不执行子 Match，也不把已知小计当成 exact count。
+complete empty 的计数是零，`nonEmpty()` 不匹配，`every()` 匹配，`some()` 不匹配。数组空洞、缺失值、null、NaN 和 Infinity 是未知项，不补零，也不作为普通不匹配跳过。
+`every` 遇到任一确定不匹配即返回不匹配，其余含未知项时返回 unavailable；`some` 遇到任一确定匹配即返回匹配，其余含未知项时返回 unavailable。
 
 `filterWhere` 将同一项交给 selector，全部确定命中项按原顺序交给 aggregate。
 任一项不可判定时，全组不可判定，不把未知项筛掉后声称完整。
@@ -131,13 +139,11 @@ t.systemOne(and(参赛者, or(未决胜, 存活者), modelMatch(...), decisionMa
 
 ## refinement
 
-Boolean Match 可以 refinement 原 subject。需要中止当前 continuation 时，在同一 handle 上 await
-`.orStop()`：
+Boolean Match 可以 refinement 原 subject。需要门禁并中止当前 continuation 时，可用 `await t.require(subject, match)`（同步登记并 `.gate()`，支持 `.label()`，等待时触发 `.orStop()`），或在同一 handle 上显式 await `.orStop()`：
 
 ```ts
-const config = await t.check(rawConfig, matches(ConfigSchema))
-  .label("配置有效")
-  .orStop();
+const config = await t.require(rawConfig, matches(ConfigSchema))
+  .label("配置有效");
 
 config.name.toUpperCase();
 ```

@@ -8,16 +8,16 @@
 
 ```ts
 calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
-calledTool(name: string): BooleanAssertionHandle<Kind, void>;
+calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
 notCalledTool(match: ToolMatch): BooleanAssertionHandle<Kind, void>;
-notCalledTool(name: string): BooleanAssertionHandle<Kind, void>;
+notCalledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
 usedNoTools(): BooleanAssertionHandle<Kind, void>;
 toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAssertionHandle<Kind, void>;
 eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): BooleanAssertionHandle<Kind, void>;
 ```
 
-根 `t`、Session 与 Turn 使用相同签名。`calledTool` 与 `notCalledTool` 只接一个 Match 或工具名；`usedNoTools()` 完全零参数，也不接额外 Match。
-`name` 是 `toolMatch(name)` 的薄糖，只按原始工具名选择 occurrence。`input`、`output` 与 `status` 都属于 `ToolMatch`。
+根 `t`、Session 与 Turn 使用相同签名。`calledTool` 与 `notCalledTool` 接受一个 Match，或工具名加可选 `ToolMatchOptions`；`usedNoTools()` 完全零参数，也不接额外 Match。
+`name`（及可选 `options`）是 `toolMatch(name, options)` 的薄糖，与显式 `toolMatch` 共用同一 Match 和求值规则。`input`、`output` 与 `status` 都属于 `ToolMatch`。
 
 普通 ToolMatch 表达至少一次匹配。次数通过 `ToolMatch.exactly(n)`、`.atLeast(n)` 或 `.greaterThan(n)` 构造 ToolOccurrenceMatch。
 所有 `n` 都必须是安全整数；`calledTool` 的 `.exactly(n)` 与 `.atLeast(n)` 要求 `n > 0`，`.greaterThan(n)` 允许 `n >= 0`。

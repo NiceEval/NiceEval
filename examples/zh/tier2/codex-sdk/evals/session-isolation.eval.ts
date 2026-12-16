@@ -1,5 +1,5 @@
 import { defineEval } from "niceeval";
-import { includes, excludes, pattern } from "niceeval/expect";
+import { includes, not, pattern } from "niceeval/expect";
 
 // 这条 eval 专门验证会话续接的两半承诺:同一 thread 里第二轮记得住第一轮说的事
 // (codex.resumeThread 续接成功);t.newSession() 造出的新 thread 不共享历史。
@@ -19,6 +19,6 @@ export default defineEval({
 
     const fresh = t.newSession();
     await fresh.send("我最喜欢的颜色是什么?");
-    t.check(fresh.reply, excludes("蓝"));
+    t.check(fresh.reply, not(includes("蓝")));
   },
 });

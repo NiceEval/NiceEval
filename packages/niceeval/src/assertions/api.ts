@@ -703,6 +703,58 @@ type CheckedMeasurementHandle<Kind extends AssertionCheckKind> = Kind extends As
   ? MeasurementAssertionHandle<Kind>
   : PolymorphicMeasurementAssertionHandle;
 
+/**
+ * A gated assertion handle that stops the current continuation when awaited and
+ * unmet. Calling `require(...)` registers and gates the entry synchronously;
+ * awaiting it runs `orStop()` once and resolves to the refined value or
+ * measurement.
+ */
+export interface RequireAssertionHandle<out Refined> extends PromiseLike<Refined> {
+  label(value: string): this;
+  group(title: string): this;
+}
+
+/** Gated stop-on-failure wrapper over the same Match check engine. */
+export interface AssertionRequire<Context = unknown> {
+  <T>(match: import("./context-match.ts").MaterialMatch<Context, T>): RequireAssertionHandle<void>;
+  <T>(match: import("./context-match.ts").ContextBooleanMatch<Context, T>): RequireAssertionHandle<void>;
+  <T>(
+    match: import("./context-match.ts").ContextScoreMatch<Context, T>,
+    minimum: number,
+  ): RequireAssertionHandle<number>;
+  (value: import("./match.ts").NumericMaterial, match: NumericComparisonMatch): RequireAssertionHandle<number>;
+  <Value, Refined extends Value>(
+    value: AssertionSubject<Value>,
+    match: BooleanMatch<NoInfer<Value>, Refined, "value">,
+  ): RequireAssertionHandle<Refined>;
+  <Value>(
+    value: AssertionSubject<Value>,
+    match: import("./match.ts").Match<NoInfer<Value>, "value"> & { readonly kind: "boolean" },
+  ): RequireAssertionHandle<Value>;
+  <Value extends readonly unknown[]>(
+    value: NumericAssertionSubject<Value>,
+    match: NumericComparisonMatch,
+  ): RequireAssertionHandle<Value>;
+  <S extends "turn" | "session" | "attempt">(
+    value: AssertionSubject<ManagedToolCalls<S>>,
+    match: ToolMatch,
+  ): RequireAssertionHandle<ManagedToolCalls<S>>;
+  <S extends "turn" | "session" | "attempt">(
+    value: AssertionSubject<ManagedEventOccurrences<S>>,
+    match: EventMatch,
+  ): RequireAssertionHandle<ManagedEventOccurrences<S>>;
+  <Value>(value: AssertionSubject<Value>, match: CollectionMatch<NoInfer<Value>>): RequireAssertionHandle<Value>;
+  <Value>(
+    value: AssertionSubject<Value>,
+    match: ScoreMatch<NoInfer<Value>>,
+    minimum: number,
+  ): RequireAssertionHandle<number>;
+  <U extends import("./quantity.ts").Unit>(
+    value: import("./match.ts").NumericMaterial<U>,
+    match: NumericComparisonMatch<NoInfer<U>>,
+  ): RequireAssertionHandle<number>;
+}
+
 /** Single owner for the public check overload set, including Adapter-polymorphic factories. */
 export interface AssertionCheck<Kind extends AssertionCheckKind, Context = unknown> {
   <T>(match: import("./context-match.ts").MaterialMatch<Context, T>): CheckedBooleanHandle<Kind, void>;
@@ -719,6 +771,10 @@ export interface AssertionCheck<Kind extends AssertionCheckKind, Context = unkno
     value: AssertionSubject<Value>,
     match: BooleanMatch<NoInfer<Value>, Refined, "value">,
   ): CheckedBooleanHandle<Kind, Refined>;
+  <Value>(
+    value: AssertionSubject<Value>,
+    match: import("./match.ts").Match<NoInfer<Value>, "value"> & { readonly kind: "boolean" },
+  ): CheckedBooleanHandle<Kind, Value>;
   <Value extends readonly unknown[]>(
     value: NumericAssertionSubject<Value>,
     match: NumericComparisonMatch,

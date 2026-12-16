@@ -12,7 +12,7 @@ import { readAssertionsList, readFullAssertionEntry } from "./fixtures/judge-har
 const ADAPTER_AND_EVAL = {
   "adapters/capture.ts": `
     import { defineAdapter } from "niceeval";
-    import { defineContextMatch, defineValueMatch } from "niceeval/expect";
+    import { defineContextMatch, satisfies } from "niceeval/expect";
 
     export const captureAdapter = defineAdapter({
       name: "material-capture",
@@ -26,12 +26,9 @@ const ADAPTER_AND_EVAL = {
             const match = defineContextMatch({
               name: "fact",
               read: () => ({ state: "available", value }),
-              match: defineValueMatch({
-                name: "known",
-                evaluate: (captured) => {
-                  onEvaluate?.(captured);
-                  return true;
-                },
+              match: satisfies("known", (captured) => {
+                onEvaluate?.(captured);
+                return true;
               }),
               capture: { maxBytes },
             });

@@ -35,12 +35,12 @@ async function project() {
   await Promise.all([
     ...Object.entries(caseSources).map(([id, body]) =>
       writeFile(join(cwd, "evals", `${id}.eval.ts`), `
-        import { defineValueMatch, equals } from "niceeval/expect";
+        import { equals, satisfies } from "niceeval/expect";
         import adapter from "../adapter.ts";
         const secret = ${JSON.stringify(secret)};
-        const broken = defineValueMatch({ name: "broken-fixture", evaluate() {
+        const broken = satisfies("broken-fixture", () => {
           throw new RangeError("Evaluator rejected " + secret + " " + "错".repeat(200) + "\\nDo not retain this line");
-        } });
+        });
         export default adapter.defineEval({ test(t) { t.sensitiveValues(secret); ${body} } });`),
     ),
     writeFile(join(cwd, "experiments", "terminal.ts"), `

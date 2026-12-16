@@ -7,15 +7,15 @@ description: "niceeval/expect 的纯 Match factory：组合文字、结构、条
 `niceeval/expect` 只提供纯 Match factory。Match 比较一个候选值，不记录结果，也不决定判定或分数。`t.check(value, match)` 在调用时读取 `value` 并直接登记 Assertion；返回的 handle 只配置同一条 entry。
 
 ```ts
-import { and, excludes, includes, pattern } from "niceeval/expect";
+import { and, includes, not, pattern } from "niceeval/expect";
 ```
 
 ## 使用方式
 
 ```ts
 t.check(t.reply, includes("confirmed"));
-t.check(t.reply, and(pattern(/order #\d+/i), excludes("cancelled")));
-const config = await t.check(rawConfig, pattern(/runtime/)).orStop();
+t.check(t.reply, and(pattern(/order #\d+/i), not(includes("cancelled"))));
+const config = await t.require(rawConfig, pattern(/runtime/)).label("配置含 runtime");
 ```
 
 | 入口 | 作用 |
@@ -91,14 +91,6 @@ export function includes(text: string, options?: TextMatchOptions): BooleanMatch
 
 Checks that text contains a substring. Comment stripping is opt-in, and an empty expected string is rejected.
 
-#### `excludes`
-
-```ts
-export function excludes(text: string, options?: TextMatchOptions): BooleanMatch<string, string> { ... }
-```
-
-Checks that text does not contain a substring. Comment stripping is opt-in, and an empty expected string is rejected.
-
 #### `pattern`
 
 ```ts
@@ -107,51 +99,11 @@ export function pattern(expression: RegExp, options?: TextMatchOptions): Boolean
 
 Checks text against a regular expression. Each evaluation starts with a fresh cursor and leaves the supplied expression unchanged.
 
-#### `similarity`
-
-```ts
-export function similarity(expected: string): ScoreMatch<string> { ... }
-```
-
-归一化 Levenshtein similarity；它是连续分数，不携带默认阈值或 verdict 策略。
-
-#### `includesUrl`
-
-```ts
-export function includesUrl(min = 1): BooleanMatch<string, string> { ... }
-```
-
-至少含 min 个去重 http(s) URL 的纯文本 matcher。
-
-#### `hasSections`
-
-```ts
-export function hasSections(min = 2): BooleanMatch<string, string> { ... }
-```
-
-至少含 min 个 Markdown heading 的纯文本 matcher。
-
 #### `isDefined`
 
 ```ts
 export function isDefined<T = unknown>(label?: string): BooleanMatch<T, Exclude<T, null | undefined>> { ... }
 ```
-
-#### `isTrue`
-
-```ts
-export function isTrue<T = unknown>(label?: string): BooleanMatch<T, T & true> { ... }
-```
-
-value === true 的 refinement matcher。
-
-#### `isFalse`
-
-```ts
-export function isFalse<T = unknown>(label?: string): BooleanMatch<T, T & false> { ... }
-```
-
-value === false 的 refinement matcher。
 
 #### `commandSucceeded`
 
@@ -184,27 +136,16 @@ Validates a value using Standard Schema v1. Refinement preserves the original ca
 ```ts
 export function satisfies<T, R extends T = T>(
   label: string,
-  predicate: (value: T) => boolean | Promise<boolean>,
-): BooleanMatch<T, R> | BooleanMatch<T, T> { ... }
-```
-
-Wraps a named synchronous or asynchronous Boolean predicate as a value Match. The callback must return a Boolean and remain deterministic and free of side effects.
-
-#### `defineValueMatch`
-
-```ts
-export function defineValueMatch<T, R extends T = T>(spec: {
-  readonly name: string;
-  readonly evaluate: (
+  predicate: (
     value: T,
   ) =>
     | boolean
     | { readonly state: "unavailable"; readonly reason: string }
-    | Promise<boolean | { readonly state: "unavailable"; readonly reason: string }>;
-}): BooleanMatch<T, R> | BooleanMatch<T, T> { ... }
+    | Promise<boolean | { readonly state: "unavailable"; readonly reason: string }>,
+): BooleanMatch<T, R> | BooleanMatch<T, T> { ... }
 ```
 
-Defines a reusable Boolean value comparison with optional refinement. Report unknown evidence explicitly as unavailable rather than returning false.
+Wraps a named synchronous or asynchronous Boolean predicate as a value Match. Return `{ state: "unavailable", reason }` when evidence is unknown rather than returning false.
 
 #### `defineScoreMatch`
 
@@ -277,6 +218,37 @@ export function countWhere<T, Subject extends CollectionValue<T>>(
 
 Compare an exact match count only after every item in a complete collection is known.
 
+#### `nonEmpty`
+
+```ts
+export function nonEmpty<T = unknown, Subject extends CollectionValue<T> = CollectionValue<T>>(): BooleanMatch<
+  Subject,
+  Subject
+> { ... }
+```
+
+Checks that a complete collection contains at least one item; incomplete collections stay unavailable.
+
+#### `every`
+
+```ts
+export function every<T, Subject extends CollectionValue<T>>(
+  item: BooleanMatch<T, NoInfer<T>>,
+): BooleanMatch<Subject, Subject> { ... }
+```
+
+Requires every item in a complete collection to match; a definite mismatch fails even if another item is unknown.
+
+#### `some`
+
+```ts
+export function some<T, Subject extends CollectionValue<T>>(
+  item: BooleanMatch<T, NoInfer<T>>,
+): BooleanMatch<Subject, Subject> { ... }
+```
+
+Requires at least one item in a complete collection to match; a definite match succeeds even if another item is unknown.
+
 #### `defineMaterialMatch`
 
 ```ts
@@ -344,13 +316,13 @@ t.check(t.reply, pattern(/order #\d+/i));
 t.check(turn.data, equals({ intent: "refund" }));
 t.check(turn.data, matches(OrderSchema));
 t.check(turn.data, satisfies("返回数组", Array.isArray));
-t.check(t.reply, similarity("The answer explains the refund window")).gate(0.8);
+t.check(verdicts, and(nonEmpty(), every(equals("passed"))));
 ```
 
 ## 组合与三态
 
 ```ts
-t.check(t.reply, and(includes("required"), excludes("forbidden")));
+t.check(t.reply, and(includes("required"), not(includes("forbidden"))));
 t.check(t.reply, or(includes("approved"), includes("accepted")));
 ```
 
@@ -425,19 +397,14 @@ t.check([3, 4], or(
 ## 自定义 matcher
 
 ```ts
-import { defineValueMatch } from "niceeval/expect";
+import { satisfies } from "niceeval/expect";
 
 const validEmail = () =>
-  defineValueMatch<string>({
-    name: "valid email",
-    evaluate(value) {
-      return value.includes("@");
-    },
-  });
+  satisfies<string>("valid email", (value) => value.includes("@"));
 
 t.check(t.reply, validEmail());
 ```
 
-布尔自定义 Match 用 `defineValueMatch`，连续分数用 `defineScoreMatch`。两者只实现单候选比较；读取文件、扫描事件、决定 coverage 或修改判定仍由 Assertion 登记入口与 Runner 负责。
+布尔自定义 Match 用 `satisfies`（支持返回 `{ state: "unavailable", reason }`），连续分数用 `defineScoreMatch`。两者只实现单候选比较；读取文件、扫描事件、决定 coverage 或修改判定仍由 Assertion 登记入口与 Runner 负责。
 
 根 `t.toolOrder(matches)` 与 `t.eventOrder(matches)` 在调用处冻结所有已启动会话的前缀，各会话独立检查顺序，不跨会话拼接步骤。任一会话匹配即满足；全部不匹配时不满足；否则材料不足。没有已启动会话时不满足。主会话可以跨多轮匹配，诊断保留见证会话与逐步结果。

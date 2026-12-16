@@ -15,18 +15,16 @@ import {
 } from "./adapter-flags.ts";
 import type {
   AssertionCheck,
-  AssertionSubject,
   AssertionsRuntime,
   BooleanAssertionHandle,
   MeasurementAssertionHandle,
   PolymorphicBooleanAssertionHandle,
   PolymorphicMeasurementAssertionHandle,
 } from "./assertions/api.ts";
-import type { ScoreMatch } from "./assertions/match.ts";
 import { defineEvalForContext } from "./define.ts";
 import type { EvalDefinition, EvalInput, ScoreEvalInput } from "./runner/types.ts";
 import type { EvaluationKind } from "./shared/evaluation.ts";
-import type { AssertFirstCoreTestContext, JudgePresetMethods } from "./context/assert-first.ts";
+import type { AssertFirstCoreTestContext, JudgeFunction, JudgePresetMethods } from "./context/assert-first.ts";
 import type { DiagnosticInput, ProgressUpdate } from "./shared/types.ts";
 import type { AdapterIdentity } from "./record/model/run-context.ts";
 export type { AdapterIdentity } from "./record/model/run-context.ts";
@@ -80,12 +78,9 @@ type AdapterAssertionsFor<
 const RESERVED_ADAPTER_CONTEXT_KEYS = [
   "evaluationKind",
   "check",
+  "require",
   "judge",
   "agentJudge",
-  "factuality",
-  "faithfulness",
-  "instructionFollowing",
-  "pairwisePreference",
   "closeQA",
   "usage",
   "elapsedMs",
@@ -254,11 +249,9 @@ type EvalContextBase<Kind extends EvaluationKind, Flags, Context> = JudgePresetM
   skip(reason: string): never;
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   readonly check: AssertionCheck<Kind, Context>;
+  readonly require: import("./assertions/api.ts").AssertionRequire<Context>;
   readonly agentJudge: import("./assertions/api.ts").AgentJudgeFunction<Kind>;
-  readonly judge: <Value>(
-    value: AssertionSubject<Value>,
-    definition: ScoreMatch<NoInfer<Value>>,
-  ) => MeasurementAssertionHandle<Kind>;
+  readonly judge: JudgeFunction<Kind>;
 };
 
 /** Agent-neutral author context shared by every Adapter Eval. */

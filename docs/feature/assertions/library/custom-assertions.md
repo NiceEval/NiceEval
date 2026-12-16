@@ -7,11 +7,9 @@
 一个 Match descriptor 必须可复用、不可变且无副作用。普通自定义 Match 的 evaluator 还必须确定性且无副作用；它可以返回 Boolean result，或 finite `[0,1]` measurement。它不能保存 subject identity、callsite、groupPath、`label`、score、gate 或 stop condition，也不能自行从 ctx 取值。受管 collection combinator 的求值结果是 `matched`、`mismatched` 或 `unavailable`，并按需带 typed artifact；它们不是不带状态的 boolean。
 
 ```ts
-const hasRequiredFields = defineValueMatch({
-  name: "has-required-fields",
-  evaluate: (value: unknown) =>
-    isRecord(value) && typeof value.id === "string" && typeof value.title === "string",
-});
+const hasRequiredFields = satisfies("has-required-fields", (value: unknown) =>
+  isRecord(value) && typeof value.id === "string" && typeof value.title === "string",
+);
 
 t.check(payload, hasRequiredFields).label("返回必填字段");
 ```
@@ -136,7 +134,7 @@ assertions({ check }) {
 MaterialCollection 是 `{ state: "complete", items: [{ id, value }] }`，
 或 `{ state: "partial", items, reason }`，或 `{ state: "unavailable", reason }`。
 ID 非空且集合内唯一，长度不设上限。value 保存应用原文与回执；失败或未采用的条目默认保留。
-`and` 约束同一项。普通 `defineValueMatch` 可以返回 Boolean 或 `{ state: "unavailable", reason }`。
+`and` 约束同一项。`satisfies` 可以返回 Boolean 或 `{ state: "unavailable", reason }`。
 
 `check(materialMatch)` 默认至少命中一项，返回 Boolean handle。确定见证可通过；完整零命中失败；其余 unknown 不补零。
 `closeQA(materialMatch, question, options?)` 返回 measurement handle，将全部命中项按原顺序交给一次 Judge。

@@ -43,21 +43,15 @@ TypeScript 会从返回对象推导出每个方法的参数和结果，不需要
 
 ## 调用应用动作并自定义检查
 
-接下来在评估用例里调用这些操作，再检查结果。`test(t)` 里既有应用的操作，也有 NiceEval 的检查方法。应用返回的 Post、Reply 等对象，可以直接交给 `defineValueMatch` 定义的自定义 Match。
+接下来在评估用例里调用这些操作，再检查结果。`test(t)` 里既有应用的操作，也有 NiceEval 的检查方法。应用返回的 Post、Reply 等对象，可以直接交给 `satisfies` 定义的自定义 Match。
 
 ```ts evals/publish.eval.ts
-import { defineValueMatch } from "niceeval/expect";
+import { satisfies } from "niceeval/expect";
 import { social } from "../application.ts";
 
-const hasText = defineValueMatch<{ text: string }>({
-  name: "推文包含文字",
-  evaluate: (post) => post.text.trim().length > 0,
-});
+const hasText = satisfies<{ text: string }>("推文包含文字", (post) => post.text.trim().length > 0);
 const hasReplyTo = (postId: string) =>
-  defineValueMatch<{ replyToId: string | null }>({
-    name: "回复关联目标推文",
-    evaluate: (reply) => reply.replyToId === postId,
-  });
+  satisfies<{ replyToId: string | null }>("回复关联目标推文", (reply) => reply.replyToId === postId);
 
 export default social.defineEval({
   async test(t) {
@@ -69,7 +63,7 @@ export default social.defineEval({
 });
 ```
 
-操作的参数和返回值由你的应用决定。`defineValueMatch` 只描述一个值怎样算匹配。`t.check` 登记一条断言，`.gate()` 表示这条不通过，整个评估用例就不通过。字符串、数值和 Schema 匹配器也都能直接用。
+操作的参数和返回值由你的应用决定。`satisfies` 只描述一个值怎样算匹配。`t.check` 登记一条断言，`.gate()` 表示这条不通过，整个评估用例就不通过。字符串、数值和 Schema 匹配器也都能直接用。
 
 需要累计分数时，改用 `social.defineScoreEval`，再在检查上调用 `.score(points)`。语气、人物一致性、内容质量这类开放式标准可以交给 [Judge](/zh/explanation/judge)。
 
@@ -79,13 +73,10 @@ export default social.defineEval({
 
 ```ts application.ts
 import { defineAdapter } from "niceeval";
-import { defineValueMatch } from "niceeval/expect";
+import { satisfies } from "niceeval/expect";
 import { createSocialApp } from "./src/social-app.ts";
 
-const hasText = defineValueMatch<{ text: string }>({
-  name: "推文包含文字",
-  evaluate: (post) => post.text.trim().length > 0,
-});
+const hasText = satisfies<{ text: string }>("推文包含文字", (post) => post.text.trim().length > 0);
 
 export const social = defineAdapter({
   name: "social-app",

@@ -241,13 +241,13 @@ type StreamEvent =
 | 你返回的事件 | 能写的断言 |
 |---|---|
 | `message` | `t.reply`、`t.check(turn.reply, includes(...))` / `pattern(...)`、Judge 的对话材料 |
-| tool `operation.started` / `operation.finished`（靠 `operationId` 配对） | `turn.calledTool()` / `turn.toolOrder()` / `turn.maxToolCalls()` / `turn.noFailedActions()`… |
+| tool `operation.started` / `operation.finished`（靠 `operationId` 配对） | `turn.calledTool()` / `turn.toolOrder()` / `turn.noFailedActions()` / `t.check(turn.toolCalls, atMost(n))`… |
 | `input.requested`（配合 status `"waiting"`） | `t.check(turn.status, equals("waiting"))`、`t.requireInputRequest()`、`t.respond()`（第五步） |
 | `thinking` / `compaction` / `error` | 报告与诊断；也可把原始 `events` 交给普通 `check(events, match)` |
 
 Chat Completions 响应**不保证列出全过程**。应用可能在服务端跑完工具循环，只返回最终答案。所以 `turnFromChatCompletion` 不声明事件完整：`calledTool` 这类“调用过”的断言可用，`notCalledTool` 这类“没调用过”的断言会提示证据不完整。Responses 协议要求 `output` 数组列出全过程，`turnFromResponses` 声明事件完整，“没调用过”的断言可信。这个差别来自两种接口本身的约定。
 
-**这一步支持**：`turn.calledTool()`、`turn.toolOrder()`、`turn.maxToolCalls()`、`turn.noFailedActions()` 等工具断言。需要跨 Turn 排序时，把调用对象从 `turn` 换成 `session`。跑完用 `pnpm exec niceeval show @<locator> execution` 看这个 Attempt 的工具调用。工具没出现时，先查接口返回里有没有工具字段、映射有没有漏掉它。
+**这一步支持**：`turn.calledTool()`、`turn.toolOrder()`、`turn.noFailedActions()` 与 `t.check(turn.toolCalls, atMost(n))` 等工具断言。需要跨 Turn 排序时，把调用对象从 `turn` 换成 `session`。跑完用 `pnpm exec niceeval show @<locator> execution` 看这个 Attempt 的工具调用。工具没出现时，先查接口返回里有没有工具字段、映射有没有漏掉它。
 
 ## 第五步：HITL
 

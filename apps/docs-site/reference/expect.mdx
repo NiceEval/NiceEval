@@ -7,15 +7,15 @@ description: "Pure Match factories from niceeval/expect: compose text, structure
 `niceeval/expect` provides only pure Match factories. A Match compares one candidate value; it does not record a result or decide a Verdict or score. `t.check(value, match)` reads `value` when called and registers an Assertion directly; the returned handle only configures that same entry.
 
 ```ts
-import { and, excludes, includes, pattern } from "niceeval/expect";
+import { and, includes, not, pattern } from "niceeval/expect";
 ```
 
 ## How to use it
 
 ```ts
 t.check(t.reply, includes("confirmed"));
-t.check(t.reply, and(pattern(/order #\d+/i), excludes("cancelled")));
-const config = await t.check(rawConfig, pattern(/runtime/)).orStop();
+t.check(t.reply, and(pattern(/order #\d+/i), not(includes("cancelled"))));
+const config = await t.require(rawConfig, pattern(/runtime/)).label("config mentions runtime");
 ```
 
 | Entry point | Purpose |
@@ -91,14 +91,6 @@ export function includes(text: string, options?: TextMatchOptions): BooleanMatch
 
 Checks that text contains a substring. Comment stripping is opt-in, and an empty expected string is rejected.
 
-#### `excludes`
-
-```ts
-export function excludes(text: string, options?: TextMatchOptions): BooleanMatch<string, string> { ... }
-```
-
-Checks that text does not contain a substring. Comment stripping is opt-in, and an empty expected string is rejected.
-
 #### `pattern`
 
 ```ts
@@ -107,51 +99,11 @@ export function pattern(expression: RegExp, options?: TextMatchOptions): Boolean
 
 Checks text against a regular expression. Each evaluation starts with a fresh cursor and leaves the supplied expression unchanged.
 
-#### `similarity`
-
-```ts
-export function similarity(expected: string): ScoreMatch<string> { ... }
-```
-
-Normalized Levenshtein similarity; it is a continuous score and carries no default threshold or Verdict policy.
-
-#### `includesUrl`
-
-```ts
-export function includesUrl(min = 1): BooleanMatch<string, string> { ... }
-```
-
-A plain-text matcher that requires at least min distinct http(s) URLs.
-
-#### `hasSections`
-
-```ts
-export function hasSections(min = 2): BooleanMatch<string, string> { ... }
-```
-
-A plain-text matcher that requires at least min Markdown headings.
-
 #### `isDefined`
 
 ```ts
 export function isDefined<T = unknown>(label?: string): BooleanMatch<T, Exclude<T, null | undefined>> { ... }
 ```
-
-#### `isTrue`
-
-```ts
-export function isTrue<T = unknown>(label?: string): BooleanMatch<T, T & true> { ... }
-```
-
-A refinement matcher for value === true.
-
-#### `isFalse`
-
-```ts
-export function isFalse<T = unknown>(label?: string): BooleanMatch<T, T & false> { ... }
-```
-
-A refinement matcher for value === false.
 
 #### `commandSucceeded`
 
@@ -184,27 +136,16 @@ Validates a value using Standard Schema v1. Refinement preserves the original ca
 ```ts
 export function satisfies<T, R extends T = T>(
   label: string,
-  predicate: (value: T) => boolean | Promise<boolean>,
-): BooleanMatch<T, R> | BooleanMatch<T, T> { ... }
-```
-
-Wraps a named synchronous or asynchronous Boolean predicate as a value Match. The callback must return a Boolean and remain deterministic and free of side effects.
-
-#### `defineValueMatch`
-
-```ts
-export function defineValueMatch<T, R extends T = T>(spec: {
-  readonly name: string;
-  readonly evaluate: (
+  predicate: (
     value: T,
   ) =>
     | boolean
     | { readonly state: "unavailable"; readonly reason: string }
-    | Promise<boolean | { readonly state: "unavailable"; readonly reason: string }>;
-}): BooleanMatch<T, R> | BooleanMatch<T, T> { ... }
+    | Promise<boolean | { readonly state: "unavailable"; readonly reason: string }>,
+): BooleanMatch<T, R> | BooleanMatch<T, T> { ... }
 ```
 
-Defines a reusable Boolean value comparison with optional refinement. Report unknown evidence explicitly as unavailable rather than returning false.
+Wraps a named synchronous or asynchronous Boolean predicate as a value Match. Return `{ state: "unavailable", reason }` when evidence is unknown rather than returning false.
 
 #### `defineScoreMatch`
 
@@ -277,6 +218,37 @@ export function countWhere<T, Subject extends CollectionValue<T>>(
 
 Compare an exact match count only after every item in a complete collection is known.
 
+#### `nonEmpty`
+
+```ts
+export function nonEmpty<T = unknown, Subject extends CollectionValue<T> = CollectionValue<T>>(): BooleanMatch<
+  Subject,
+  Subject
+> { ... }
+```
+
+Checks that a complete collection contains at least one item; incomplete collections stay unavailable.
+
+#### `every`
+
+```ts
+export function every<T, Subject extends CollectionValue<T>>(
+  item: BooleanMatch<T, NoInfer<T>>,
+): BooleanMatch<Subject, Subject> { ... }
+```
+
+Requires every item in a complete collection to match; a definite mismatch fails even if another item is unknown.
+
+#### `some`
+
+```ts
+export function some<T, Subject extends CollectionValue<T>>(
+  item: BooleanMatch<T, NoInfer<T>>,
+): BooleanMatch<Subject, Subject> { ... }
+```
+
+Requires at least one item in a complete collection to match; a definite match succeeds even if another item is unknown.
+
 #### `defineMaterialMatch`
 
 ```ts
@@ -337,13 +309,13 @@ t.check(t.reply, pattern(/order #\d+/i));
 t.check(turn.data, equals({ intent: "refund" }));
 t.check(turn.data, matches(OrderSchema));
 t.check(turn.data, satisfies("returns an array", Array.isArray));
-t.check(t.reply, similarity("The answer explains the refund window")).gate(0.8);
+t.check(verdicts, and(nonEmpty(), every(equals("passed"))));
 ```
 
 ## Composition and three states
 
 ```ts
-t.check(t.reply, and(includes("required"), excludes("forbidden")));
+t.check(t.reply, and(includes("required"), not(includes("forbidden"))));
 t.check(t.reply, or(includes("approved"), includes("accepted")));
 ```
 
@@ -418,17 +390,12 @@ Diagnostics keep the original positions, material IDs, and step judgments. Order
 ## Custom matchers
 
 ```ts
-import { defineValueMatch } from "niceeval/expect";
+import { satisfies } from "niceeval/expect";
 
 const validEmail = () =>
-  defineValueMatch<string>({
-    name: "valid email",
-    evaluate(value) {
-      return value.includes("@");
-    },
-  });
+  satisfies<string>("valid email", (value) => value.includes("@"));
 
 t.check(t.reply, validEmail());
 ```
 
-Use `defineValueMatch` for a custom Boolean Match and `defineScoreMatch` for a continuous score. Both implement only a single-candidate comparison; reading files, scanning events, deciding coverage, and changing a Verdict remain the responsibility of Assertion registration entry points and the Runner.
+Use `satisfies` for a custom Boolean Match (which may also return `{ state: "unavailable", reason }`) and `defineScoreMatch` for a continuous score. Both implement only a single-candidate comparison; reading files, scanning events, deciding coverage, and changing a Verdict remain the responsibility of Assertion registration entry points and the Runner.

@@ -43,21 +43,15 @@ TypeScript infers each method's parameters and results from the returned object,
 
 ## Call application actions and write custom checks
 
-Next, call these operations in the eval and check the results. `test(t)` has both the application's operations and NiceEval's check methods. Objects the application returns, such as a Post or Reply, can be passed directly to a custom Match defined with `defineValueMatch`.
+Next, call these operations in the eval and check the results. `test(t)` has both the application's operations and NiceEval's check methods. Objects the application returns, such as a Post or Reply, can be passed directly to a custom Match defined with `satisfies`.
 
 ```ts evals/publish.eval.ts
-import { defineValueMatch } from "niceeval/expect";
+import { satisfies } from "niceeval/expect";
 import { social } from "../application.ts";
 
-const hasText = defineValueMatch<{ text: string }>({
-  name: "Post has text",
-  evaluate: (post) => post.text.trim().length > 0,
-});
+const hasText = satisfies<{ text: string }>("Post has text", (post) => post.text.trim().length > 0);
 const hasReplyTo = (postId: string) =>
-  defineValueMatch<{ replyToId: string | null }>({
-    name: "Reply links to the target post",
-    evaluate: (reply) => reply.replyToId === postId,
-  });
+  satisfies<{ replyToId: string | null }>("Reply links to the target post", (reply) => reply.replyToId === postId);
 
 export default social.defineEval({
   async test(t) {
@@ -69,7 +63,7 @@ export default social.defineEval({
 });
 ```
 
-The parameters and return values of operations are decided by your application. `defineValueMatch` only describes what makes a value match. `t.check` registers an assertion, and `.gate()` means that if it fails, the whole eval fails. String, number, and Schema matchers work directly too.
+The parameters and return values of operations are decided by your application. `satisfies` only describes what makes a value match. `t.check` registers an assertion, and `.gate()` means that if it fails, the whole eval fails. String, number, and Schema matchers work directly too.
 
 When you need to accumulate a score, switch to `social.defineScoreEval` and call `.score(points)` on the checks. Open-ended standards such as tone, character consistency, and content quality can be handed to the [Judge](/explanation/judge).
 
@@ -79,13 +73,10 @@ When several evals need the same kind of check, write it as an assertion method 
 
 ```ts application.ts
 import { defineAdapter } from "niceeval";
-import { defineValueMatch } from "niceeval/expect";
+import { satisfies } from "niceeval/expect";
 import { createSocialApp } from "./src/social-app.ts";
 
-const hasText = defineValueMatch<{ text: string }>({
-  name: "Post has text",
-  evaluate: (post) => post.text.trim().length > 0,
-});
+const hasText = satisfies<{ text: string }>("Post has text", (post) => post.text.trim().length > 0);
 
 export const social = defineAdapter({
   name: "social-app",
