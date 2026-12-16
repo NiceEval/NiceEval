@@ -1100,7 +1100,9 @@ class AssertionsRuntimeImplementation {
 
   /** @internal Registers a scoped handle (Turn/Session) that supplies automatic opening context to JudgeAgent. */
   bindScopedJudgeAgentTarget(target: object, readScopeMaterial: () => Record<string, unknown>): void {
-    registerJudgeAgentTarget(target, (reviewer, options) => this.openAgentJudge(reviewer, options, readScopeMaterial()));
+    registerJudgeAgentTarget(target, (reviewer, options) =>
+      this.openAgentJudge(reviewer, options, readScopeMaterial()),
+    );
   }
 
   private openAgentJudge(

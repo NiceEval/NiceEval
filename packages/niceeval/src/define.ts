@@ -236,7 +236,9 @@ export function defineAgent<App extends object>(
 export function defineAgent(def: DirectAgentDef): DirectAgent;
 export function defineAgent(
   def: Omit<DirectAgentDef, "create" | "send" | "after"> & {
-    readonly create?: ((ctx: import("./agents/types.ts").DirectAgentCreateContext) => object | Promise<object>) | undefined;
+    readonly create?:
+      | ((ctx: import("./agents/types.ts").DirectAgentCreateContext) => object | Promise<object>)
+      | undefined;
     readonly send: (input: TurnInput, ctx: never) => Promise<Turn>;
     readonly after?: ((ctx: never) => void | Promise<void>) | undefined;
   },

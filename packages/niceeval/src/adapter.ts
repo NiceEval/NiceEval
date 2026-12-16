@@ -25,7 +25,12 @@ import type {
 import { defineEvalForContext } from "./define.ts";
 import type { EvalDefinition, EvalInput, ScoreEvalInput } from "./runner/types.ts";
 import type { EvaluationKind } from "./shared/evaluation.ts";
-import type { AssertFirstCoreTestContext, GradeFunction, JudgeFunction, JudgePresetMethods } from "./context/assert-first.ts";
+import type {
+  AssertFirstCoreTestContext,
+  GradeFunction,
+  JudgeFunction,
+  JudgePresetMethods,
+} from "./context/assert-first.ts";
 import type { DiagnosticInput, ProgressUpdate } from "./shared/types.ts";
 import type { AdapterIdentity } from "./record/model/run-context.ts";
 export type { AdapterIdentity } from "./record/model/run-context.ts";

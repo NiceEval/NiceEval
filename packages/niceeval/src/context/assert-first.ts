@@ -1842,10 +1842,8 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
   // receiver through this check, independently of JavaScript's call-site `this`.
   const check = runtime.t.check;
   const require = createScopedAssertionRequire(check);
-  const makeRubricEvaluator = (
-    label: "judge" | "grade",
-    buildDefinition: (rubric: string, options: unknown) => ScoreMatch<unknown>,
-  ) =>
+  const makeRubricEvaluator =
+    (label: "judge" | "grade", buildDefinition: (rubric: string, options: unknown) => ScoreMatch<unknown>) =>
     (subject: unknown, definitionOrRubric: unknown, options?: unknown, ...extra: readonly unknown[]) => {
       if (extra.length > 0) {
         throw new TypeError(`${label}() accepts (subject, rubric, options?) or (subject, definition)`);
@@ -2073,11 +2071,12 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const check = core.context.check;
   const judge = core.context.judge;
   const grade = core.context.grade;
-  const createScopedEvaluator = <Kind extends RuntimeKind>(
-    label: "judge" | "grade",
-    baseFn: JudgeFunction<RuntimeKind> | GradeFunction<RuntimeKind>,
-    readDefaultMaterial: () => unknown,
-  ) =>
+  const createScopedEvaluator =
+    <Kind extends RuntimeKind>(
+      label: "judge" | "grade",
+      baseFn: JudgeFunction<RuntimeKind> | GradeFunction<RuntimeKind>,
+      readDefaultMaterial: () => unknown,
+    ) =>
     (...args: readonly unknown[]) => {
       if (args.length < 1 || args.length > 3) {
         throw new TypeError(

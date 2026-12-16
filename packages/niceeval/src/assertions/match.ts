@@ -2997,7 +2997,13 @@ export function hasLength<T = unknown, Subject extends CollectionValue<T> = Coll
       if (actual === expected) {
         return matched(
           subject,
-          createMatchDiagnostic("collection-length-match", `${name} matched`, [], `${expected} items`, `${actual} items`),
+          createMatchDiagnostic(
+            "collection-length-match",
+            `${name} matched`,
+            [],
+            `${expected} items`,
+            `${actual} items`,
+          ),
         );
       }
       return mismatched(
