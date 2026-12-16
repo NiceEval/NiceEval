@@ -16,9 +16,11 @@ const DEFAULT_POLL_INTERVAL_MS = 500;
 const MAX_POLL_TIMEOUT_MS = 30_000;
 const MAX_POLL_INTERVAL_MS = 5_000;
 const MAX_URL_BYTES = 8 * 1024;
+const MAX_OBSERVATION_PAGES = 20;
+const V2_OBSERVATION_FIELDS = "core,basic,time,model,usage,metadata";
 const utf8 = new TextEncoder();
 
-/** Options for pulling OpenTelemetry traces from Langfuse Public API (`GET /api/public/traces/:traceId`). */
+/** Options for pulling OpenTelemetry traces from Langfuse Public API (v4 `/api/public/v2/observations` with v2/v3 `/api/public/traces/:traceId` fallback). */
 export interface LangfuseTraceSourceOptions {
   /**
    * Langfuse base URL (for example `"https://cloud.langfuse.com"` or a self-hosted instance).
@@ -62,6 +64,7 @@ const LangfuseObservationSchema = Schema.Struct({
   startTime: Schema.optional(NullableString),
   endTime: Schema.optional(NullableString),
   model: Schema.optional(NullableString),
+  providedModelName: Schema.optional(NullableString),
   level: Schema.optional(NullableString),
   statusMessage: Schema.optional(NullableString),
   usageDetails: Schema.optional(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
@@ -74,6 +77,17 @@ const LangfuseTracePayloadSchema = Schema.Struct({
   name: Schema.optional(NullableString),
   timestamp: Schema.optional(NullableString),
   observations: Schema.optional(Schema.NullOr(Schema.Array(LangfuseObservationSchema))),
+});
+
+const LangfuseV2ObservationsPayloadSchema = Schema.Struct({
+  data: Schema.Array(LangfuseObservationSchema),
+  meta: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        cursor: Schema.optional(NullableString),
+      }),
+    ),
+  ),
 });
 
 type LangfuseObservation = Schema.Schema.Type<typeof LangfuseObservationSchema>;
@@ -183,6 +197,7 @@ function toJsonScalar(value: unknown): JsonValue | undefined {
 
 function isRedactedAttributeKey(key: string): boolean {
   const lower = key.toLowerCase();
+  if (lower.startsWith("gen_ai.usage.")) return false;
   return (
     lower.includes("prompt") ||
     lower.includes("completion") ||
@@ -197,31 +212,48 @@ function isRedactedAttributeKey(key: string): boolean {
   );
 }
 
+function collectSafeAttribute(result: Record<string, JsonValue>, key: string, rawValue: unknown): void {
+  if (isRedactedAttributeKey(key)) return;
+  if (
+    key === "call_id" ||
+    key === "tool_name" ||
+    key.startsWith("gen_ai.") ||
+    key.startsWith("ai.toolCall.") ||
+    key.startsWith("ai.model.") ||
+    key.startsWith("ai.operationId") ||
+    key.startsWith("ai.telemetry.functionId")
+  ) {
+    const scalar = toJsonScalar(rawValue);
+    if (scalar !== undefined) result[key] = scalar;
+  }
+}
+
 function extractSafeMetadataAttributes(metadata: unknown): Record<string, JsonValue> {
   const result: Record<string, JsonValue> = {};
   if (!Predicate.isObject(metadata) || Array.isArray(metadata)) return result;
-  const rawAttrs = Reflect.get(metadata, "attributes");
-  if (!Predicate.isObject(rawAttrs) || Array.isArray(rawAttrs)) return result;
 
-  for (const [key, rawValue] of Object.entries(rawAttrs)) {
-    if (isRedactedAttributeKey(key)) continue;
-    if (
-      key === "call_id" ||
-      key === "tool_name" ||
-      key.startsWith("gen_ai.") ||
-      key.startsWith("ai.toolCall.") ||
-      key.startsWith("ai.model.") ||
-      key.startsWith("ai.operationId") ||
-      key.startsWith("ai.telemetry.functionId")
-    ) {
-      const scalar = toJsonScalar(rawValue);
-      if (scalar !== undefined) result[key] = scalar;
+  // Langfuse v4 v2/observations flattens OTel attributes as `"attributes.<key>"` on metadata.
+  for (const [key, rawValue] of Object.entries(metadata)) {
+    if (key.startsWith("attributes.")) {
+      collectSafeAttribute(result, key.slice("attributes.".length), rawValue);
     }
   }
+
+  // Langfuse v2/v3 stores OTel attributes nested under `metadata.attributes`.
+  const rawAttrs = Reflect.get(metadata, "attributes");
+  if (Predicate.isObject(rawAttrs) && !Array.isArray(rawAttrs)) {
+    for (const [key, rawValue] of Object.entries(rawAttrs)) {
+      collectSafeAttribute(result, key, rawValue);
+    }
+  }
+
   return result;
 }
 
-function extractUsageAttributes(obs: LangfuseObservation): Record<string, JsonValue> {
+function extractUsageAttributes(
+  obs: LangfuseObservation,
+  metaAttrs: Readonly<Record<string, JsonValue>>,
+): Record<string, JsonValue> {
   const attrs: Record<string, JsonValue> = {};
   const details = obs.usageDetails ?? undefined;
   const legacy = obs.usage ?? undefined;
@@ -232,6 +264,7 @@ function extractUsageAttributes(obs: LangfuseObservation): Record<string, JsonVa
     details?.prompt_tokens,
     legacy?.input,
     legacy?.promptTokens,
+    metaAttrs["gen_ai.usage.input_tokens"],
   );
   const output = firstPositive(
     details?.output,
@@ -239,26 +272,36 @@ function extractUsageAttributes(obs: LangfuseObservation): Record<string, JsonVa
     details?.completion_tokens,
     legacy?.output,
     legacy?.completionTokens,
+    metaAttrs["gen_ai.usage.output_tokens"],
   );
   const cacheRead = firstPositive(
     details?.input_cache_read,
+    details?.input_cached_tokens,
     details?.cache_read_input_tokens,
     details?.cached_tokens,
     details?.prompt_tokens_details_cached_tokens,
+    metaAttrs["gen_ai.usage.cache_read_input_tokens"],
+    metaAttrs["gen_ai.usage.cache_read.input_tokens"],
   );
-  const cacheCreation = firstPositive(details?.input_cache_creation, details?.cache_creation_input_tokens);
+  const cacheCreation = firstPositive(
+    details?.input_cache_creation,
+    details?.cache_creation_input_tokens,
+    metaAttrs["gen_ai.usage.cache_creation_input_tokens"],
+    metaAttrs["gen_ai.usage.cache_creation.input_tokens"],
+  );
   const reasoning = firstPositive(
     details?.output_reasoning,
     details?.reasoning_tokens,
     details?.completion_tokens_details_reasoning_tokens,
+    metaAttrs["gen_ai.usage.reasoning_tokens"],
   );
   const total = firstPositive(details?.total, legacy?.total);
 
   let inputTokens = rawInput;
   if (rawInput !== undefined && cacheRead !== undefined && rawInput >= cacheRead) {
     // Disambiguate inclusive vs disjoint input counts using total when available.
-    // Langfuse v3 OTel ingestion splits `input` and `input_cache_read` disjointly
-    // (`total == input + input_cache_read + output`), whereas some legacy writers
+    // Langfuse v3/v4 OTel ingestion splits `input` and cached input disjointly
+    // (`total == input + cacheRead + output`), whereas some legacy writers
     // report inclusive `input` (`total == input + output`).
     const looksInclusive =
       total !== undefined &&
@@ -281,7 +324,7 @@ function extractUsageAttributes(obs: LangfuseObservation): Record<string, JsonVa
   return attrs;
 }
 
-/** @internal Pure mapper converting a Langfuse trace API response into canonical NiceEval TraceSpan[]. */
+/** @internal Pure mapper converting Langfuse observations into canonical NiceEval TraceSpan[]. */
 export function mapLangfuseTraceToSpans(
   payload: LangfuseTracePayload,
   fallbackTraceId: string,
@@ -293,9 +336,10 @@ export function mapLangfuseTraceToSpans(
   for (const obs of observations) {
     const startMs = parseIsoMs(obs.startTime) ?? fallbackStartMs;
     const endMs = Math.max(startMs, parseIsoMs(obs.endTime) ?? startMs);
+    const metaAttrs = extractSafeMetadataAttributes(obs.metadata);
     const attributes: Record<string, JsonValue> = {
-      ...extractSafeMetadataAttributes(obs.metadata),
-      ...extractUsageAttributes(obs),
+      ...metaAttrs,
+      ...extractUsageAttributes(obs, metaAttrs),
     };
 
     const obsType = typeof obs.type === "string" && obs.type.length > 0 ? obs.type.toUpperCase() : undefined;
@@ -319,9 +363,15 @@ export function mapLangfuseTraceToSpans(
       attributes.tool_name = attributes["gen_ai.tool.name"];
     }
 
-    if (typeof obs.model === "string" && obs.model.length > 0) {
-      if (attributes["gen_ai.response.model"] === undefined) attributes["gen_ai.response.model"] = obs.model;
-      if (attributes["gen_ai.request.model"] === undefined) attributes["gen_ai.request.model"] = obs.model;
+    const modelName =
+      typeof obs.model === "string" && obs.model.length > 0
+        ? obs.model
+        : typeof obs.providedModelName === "string" && obs.providedModelName.length > 0
+          ? obs.providedModelName
+          : undefined;
+    if (modelName !== undefined) {
+      if (attributes["gen_ai.response.model"] === undefined) attributes["gen_ai.response.model"] = modelName;
+      if (attributes["gen_ai.request.model"] === undefined) attributes["gen_ai.request.model"] = modelName;
     }
 
     if (attributes[GENAI_OP] === undefined) {
@@ -366,13 +416,20 @@ function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+type PollOutcome =
+  | { readonly kind: "ok"; readonly observations: readonly LangfuseObservation[] }
+  | { readonly kind: "retry"; readonly detail: string }
+  | { readonly kind: "unsupported" }
+  | { readonly kind: "terminal"; readonly warning: string };
+
 /**
  * Creates a Langfuse external trace pull source for `defineConfig({ telemetry })`.
  *
  * NiceEval injects a fresh W3C `traceparent` header on every turn via `ctx.telemetry.headers`,
- * then fetches the corresponding trace from Langfuse (`GET /api/public/traces/:traceId`) during
- * `telemetry.collect` without opening a local OTLP receiver port. Prompt/completion bodies are
- * stripped; only span hierarchy, timing, model, usage, and tool correlation attributes are kept.
+ * then fetches the corresponding observations from Langfuse during `telemetry.collect` without
+ * opening a local OTLP receiver port. Uses Langfuse v4 `/api/public/v2/observations` (requesting
+ * `core,basic,time,model,usage,metadata` so prompt/completion `io` is omitted server-side), and
+ * falls back automatically to `/api/public/traces/:traceId` on Langfuse v2/v3 deployments.
  */
 export function LangfuseTraceSource(options: LangfuseTraceSourceOptions = {}): TraceSource {
   if (!Predicate.isObject(options) || Array.isArray(options)) {
@@ -417,6 +474,8 @@ export function LangfuseTraceSource(options: LangfuseTraceSourceOptions = {}): T
     "LangfuseTraceSource() pollIntervalMs",
   );
 
+  let preferLegacyTracesApi = false;
+
   const resolveCredentials = (): { publicKey: string; secretKey: string } | { missing: readonly string[] } => {
     const publicKey = publicKeyInline ?? process.env[publicKeyEnv!]?.trim();
     const secretKey = secretKeyInline ?? process.env[secretKeyEnv!]?.trim();
@@ -425,6 +484,116 @@ export function LangfuseTraceSource(options: LangfuseTraceSourceOptions = {}): T
     if (!secretKey) missing.push(secretKeyEnv ?? "secretKey");
     if (missing.length > 0) return { missing };
     return { publicKey: publicKey!, secretKey: secretKey! };
+  };
+
+  const pollV2Observations = async (
+    traceId: string,
+    requestHeaders: Record<string, string>,
+    signal: AbortSignal,
+  ): Promise<PollOutcome> => {
+    const observations: LangfuseObservation[] = [];
+    let cursor: string | undefined;
+
+    for (let page = 0; page < MAX_OBSERVATION_PAGES; page++) {
+      const params = new URLSearchParams({
+        traceId,
+        fields: V2_OBSERVATION_FIELDS,
+        limit: "100",
+      });
+      if (cursor !== undefined) params.set("cursor", cursor);
+      const response = await fetch(`${baseUrl}/api/public/v2/observations?${params.toString()}`, {
+        method: "GET",
+        headers: requestHeaders,
+        signal,
+      });
+
+      if (response.status === 401 || response.status === 403) {
+        await response.body?.cancel();
+        return {
+          kind: "terminal",
+          warning: `Langfuse trace pull rejected with HTTP ${response.status} for ${baseUrl}.`,
+        };
+      }
+      if (response.status === 404) {
+        await response.body?.cancel();
+        return { kind: "unsupported" };
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        if (response.status >= 500 || response.status === 429) {
+          return { kind: "retry", detail: `HTTP ${response.status}` };
+        }
+        return {
+          kind: "terminal",
+          warning: `Langfuse trace pull failed with HTTP ${response.status} for trace ${traceId}.`,
+        };
+      }
+
+      const json: unknown = await response.json();
+      const decoded = Schema.decodeUnknownResult(LangfuseV2ObservationsPayloadSchema)(json);
+      if (Result.isFailure(decoded)) {
+        return {
+          kind: "terminal",
+          warning: `Langfuse returned an unexpected observations payload for trace ${traceId}.`,
+        };
+      }
+      observations.push(...decoded.success.data);
+      const nextCursor = decoded.success.meta?.cursor;
+      if (typeof nextCursor !== "string" || nextCursor.length === 0 || decoded.success.data.length === 0) {
+        break;
+      }
+      cursor = nextCursor;
+    }
+
+    if (observations.length === 0) {
+      return { kind: "retry", detail: "trace has 0 observations" };
+    }
+    return { kind: "ok", observations };
+  };
+
+  const pollLegacyTrace = async (
+    traceId: string,
+    requestHeaders: Record<string, string>,
+    signal: AbortSignal,
+  ): Promise<PollOutcome> => {
+    const response = await fetch(`${baseUrl}/api/public/traces/${encodeURIComponent(traceId)}`, {
+      method: "GET",
+      headers: requestHeaders,
+      signal,
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      await response.body?.cancel();
+      return {
+        kind: "terminal",
+        warning: `Langfuse trace pull rejected with HTTP ${response.status} for ${baseUrl}.`,
+      };
+    }
+    if (response.status === 404 || response.status >= 500 || response.status === 429) {
+      await response.body?.cancel();
+      return { kind: "retry", detail: `HTTP ${response.status}` };
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      return {
+        kind: "terminal",
+        warning: `Langfuse trace pull failed with HTTP ${response.status} for trace ${traceId}.`,
+      };
+    }
+
+    const json: unknown = await response.json();
+    const decoded = Schema.decodeUnknownResult(LangfuseTracePayloadSchema)(json);
+    if (Result.isFailure(decoded)) {
+      return {
+        kind: "terminal",
+        warning: `Langfuse returned an unexpected trace payload for trace ${traceId}.`,
+      };
+    }
+    const observations = decoded.success.observations ?? [];
+    if (observations.length === 0) {
+      return { kind: "retry", detail: "trace exists with 0 observations" };
+    }
+    return { kind: "ok", observations };
   };
 
   const fetchTrace = async (input: TraceSourceFetchInput): Promise<TraceSourceFetchResult> => {
@@ -436,10 +605,12 @@ export function LangfuseTraceSource(options: LangfuseTraceSourceOptions = {}): T
       };
     }
 
-    const authHeader = `Basic ${Buffer.from(`${creds.publicKey}:${creds.secretKey}`).toString("base64")}`;
-    const url = `${baseUrl}/api/public/traces/${encodeURIComponent(input.traceId)}`;
+    const requestHeaders: Record<string, string> = {
+      ...extraHeaders,
+      accept: "application/json",
+      authorization: `Basic ${Buffer.from(`${creds.publicKey}:${creds.secretKey}`).toString("base64")}`,
+    };
     const deadline = Date.now() + pollTimeoutMs;
-    let lastStatus: number | undefined;
     let lastError: string | undefined;
 
     for (;;) {
@@ -451,48 +622,25 @@ export function LangfuseTraceSource(options: LangfuseTraceSourceOptions = {}): T
       }
 
       try {
-        const response = await fetch(url, {
-          method: "GET",
-          headers: {
-            ...extraHeaders,
-            accept: "application/json",
-            authorization: authHeader,
-          },
-          signal: input.signal,
-        });
-        lastStatus = response.status;
+        let outcome = preferLegacyTracesApi
+          ? await pollLegacyTrace(input.traceId, requestHeaders, input.signal)
+          : await pollV2Observations(input.traceId, requestHeaders, input.signal);
 
-        if (response.status === 401 || response.status === 403) {
-          await response.body?.cancel();
-          return {
-            spans: [],
-            warnings: [`Langfuse trace pull rejected with HTTP ${response.status} for ${baseUrl}.`],
-          };
+        if (outcome.kind === "unsupported") {
+          preferLegacyTracesApi = true;
+          outcome = await pollLegacyTrace(input.traceId, requestHeaders, input.signal);
         }
 
-        if (response.ok) {
-          const json: unknown = await response.json();
-          const decoded = Schema.decodeUnknownResult(LangfuseTracePayloadSchema)(json);
-          if (Result.isFailure(decoded)) {
-            return {
-              spans: [],
-              warnings: [`Langfuse returned an unexpected trace payload for trace ${input.traceId}.`],
-            };
-          }
-          const spans = mapLangfuseTraceToSpans(decoded.success, input.traceId, input.window.startMs);
-          if (spans.length > 0) {
-            return { spans };
-          }
-          lastError = "trace exists with 0 observations";
-        } else {
-          await response.body?.cancel();
-          if (response.status !== 404 && response.status < 500 && response.status !== 429) {
-            return {
-              spans: [],
-              warnings: [`Langfuse trace pull failed with HTTP ${response.status} for trace ${input.traceId}.`],
-            };
-          }
-          lastError = `HTTP ${response.status}`;
+        if (outcome.kind === "ok") {
+          return {
+            spans: mapLangfuseTraceToSpans({ observations: outcome.observations }, input.traceId, input.window.startMs),
+          };
+        }
+        if (outcome.kind === "terminal") {
+          return { spans: [], warnings: [outcome.warning] };
+        }
+        if (outcome.kind === "retry") {
+          lastError = outcome.detail;
         }
       } catch (error) {
         if (input.signal.aborted) {
@@ -506,11 +654,10 @@ export function LangfuseTraceSource(options: LangfuseTraceSourceOptions = {}): T
 
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
-        const detail = lastError ?? (lastStatus !== undefined ? `HTTP ${lastStatus}` : "no response");
         return {
           spans: [],
           warnings: [
-            `Langfuse trace ${input.traceId} returned no observations within ${pollTimeoutMs} ms (${detail}).`,
+            `Langfuse trace ${input.traceId} returned no observations within ${pollTimeoutMs} ms (${lastError ?? "no response"}).`,
           ],
         };
       }

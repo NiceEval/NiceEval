@@ -115,28 +115,109 @@ function makeProject() {
 }
 
 describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () => {
-  let server: ReturnType<typeof createServer>;
-  let baseUrl = "";
-  const pollCounts = new Map<string, number>();
-  const authHeaders: string[] = [];
+  let v4Server: ReturnType<typeof createServer>;
+  let legacyServer: ReturnType<typeof createServer>;
+  let v4BaseUrl = "";
+  let legacyBaseUrl = "";
+  const v4PollCounts = new Map<string, number>();
+  const v4FieldsSeen: string[] = [];
+  const v4AuthHeaders: string[] = [];
+  const legacyPollCounts = new Map<string, number>();
 
-  let langfuseResult: ObservedAttempt;
+  let langfuseV4Result: ObservedAttempt;
+  let langfuseLegacyResult: ObservedAttempt;
   let missingCredsResult: ObservedAttempt;
   let failingSourceResult: ObservedAttempt;
   let customSourceResult: ObservedAttempt;
 
   beforeAll(async () => {
-    server = createServer((req: IncomingMessage, res: ServerResponse) => {
-      authHeaders.push(req.headers.authorization ?? "");
+    // Mock Langfuse v4 events_only server: /api/public/v2/observations with cursor pagination; /api/public/traces returns 404.
+    v4Server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      v4AuthHeaders.push(req.headers.authorization ?? "");
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      if (url.pathname !== "/api/public/v2/observations") {
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ message: "events_only mode" }));
+        return;
+      }
+      const traceId = url.searchParams.get("traceId") ?? "";
+      const cursor = url.searchParams.get("cursor");
+      v4FieldsSeen.push(url.searchParams.get("fields") ?? "");
+
+      if (!cursor) {
+        const seen = (v4PollCounts.get(traceId) ?? 0) + 1;
+        v4PollCounts.set(traceId, seen);
+        if (seen === 1) {
+          res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [], meta: {} }));
+          return;
+        }
+        const now = Date.now();
+        res.writeHead(200, { "content-type": "application/json" }).end(
+          JSON.stringify({
+            data: [
+              {
+                id: `gen-${traceId.slice(0, 8)}`,
+                traceId,
+                type: "GENERATION",
+                name: "chat gpt-6.3-astra",
+                startTime: new Date(now - 400).toISOString(),
+                endTime: new Date(now - 100).toISOString(),
+                model: "gpt-6.3-astra",
+                level: "DEFAULT",
+                usageDetails: {
+                  input: 120,
+                  input_cached_tokens: 80,
+                  output: 45,
+                  total: 245,
+                },
+                metadata: {
+                  "attributes.gen_ai.operation.name": "chat",
+                  "attributes.gen_ai.response.model": "gpt-6.3-astra",
+                  "attributes.ai.prompt.messages": "SHOULD_BE_REDACTED",
+                },
+              },
+            ],
+            meta: { cursor: "page-2" },
+          }),
+        );
+        return;
+      }
+
+      const now = Date.now();
+      res.writeHead(200, { "content-type": "application/json" }).end(
+        JSON.stringify({
+          data: [
+            {
+              id: `tool-${traceId.slice(0, 8)}`,
+              traceId,
+              parentObservationId: `gen-${traceId.slice(0, 8)}`,
+              type: "TOOL",
+              name: "search_book",
+              startTime: new Date(now - 300).toISOString(),
+              endTime: new Date(now - 200).toISOString(),
+              level: "DEFAULT",
+              metadata: {
+                "attributes.gen_ai.tool.call.id": `call-${traceId.slice(0, 8)}`,
+                "attributes.gen_ai.tool.name": "search_book",
+                "attributes.ai.toolCall.args": "SHOULD_BE_REDACTED",
+              },
+            },
+          ],
+          meta: { cursor: null },
+        }),
+      );
+    });
+
+    // Mock legacy Langfuse v2/v3 server: /api/public/v2/observations returns 404, /api/public/traces/:traceId returns observations.
+    legacyServer = createServer((req: IncomingMessage, res: ServerResponse) => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       const match = /^\/api\/public\/traces\/([^/]+)$/.exec(url.pathname);
       if (!match) {
-        res.writeHead(404).end();
+        res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ message: "not found" }));
         return;
       }
       const traceId = decodeURIComponent(match[1]!);
-      const seen = (pollCounts.get(traceId) ?? 0) + 1;
-      pollCounts.set(traceId, seen);
+      const seen = (legacyPollCounts.get(traceId) ?? 0) + 1;
+      legacyPollCounts.set(traceId, seen);
       if (seen === 1) {
         res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ message: "not found" }));
         return;
@@ -145,7 +226,6 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
       res.writeHead(200, { "content-type": "application/json" }).end(
         JSON.stringify({
           id: traceId,
-          name: "reader.chat",
           observations: [
             {
               id: `gen-${traceId.slice(0, 8)}`,
@@ -158,18 +238,8 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
               level: "DEFAULT",
               input: { secretPrompt: "DO_NOT_LEAK_PROMPT_BODY" },
               output: { secretReply: "DO_NOT_LEAK_OUTPUT_BODY" },
-              usageDetails: {
-                input: 120,
-                input_cache_read: 80,
-                output: 45,
-                total: 245,
-              },
-              metadata: {
-                attributes: {
-                  "ai.prompt.messages": "SHOULD_BE_REDACTED",
-                  "ai.model.provider": "openai",
-                },
-              },
+              usageDetails: { input: 120, input_cache_read: 80, output: 45, total: 245 },
+              metadata: { attributes: { "ai.prompt.messages": "SHOULD_BE_REDACTED" } },
             },
             {
               id: `tool-${traceId.slice(0, 8)}`,
@@ -186,7 +256,6 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
                 attributes: {
                   "ai.toolCall.id": `call-${traceId.slice(0, 8)}`,
                   "ai.toolCall.name": "search_book",
-                  "ai.toolCall.args": "SHOULD_BE_REDACTED",
                 },
               },
             },
@@ -194,9 +263,13 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
         }),
       );
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-    const address = server.address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${address.port}`;
+
+    await Promise.all([
+      new Promise<void>((resolve) => v4Server.listen(0, "127.0.0.1", () => resolve())),
+      new Promise<void>((resolve) => legacyServer.listen(0, "127.0.0.1", () => resolve())),
+    ]);
+    v4BaseUrl = `http://127.0.0.1:${(v4Server.address() as AddressInfo).port}`;
+    legacyBaseUrl = `http://127.0.0.1:${(legacyServer.address() as AddressInfo).port}`;
 
     const runScenario = async (config: Config): Promise<ObservedAttempt> => {
       const project = await makeProject();
@@ -207,15 +280,22 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
       }
     };
 
-    const langfuseSource = LangfuseTraceSource({
-      baseUrl,
+    const langfuseV4Source = LangfuseTraceSource({
+      baseUrl: v4BaseUrl,
+      publicKey: "pk-lf-v4",
+      secretKey: "sk-lf-v4",
+      pollIntervalMs: 20,
+      pollTimeoutMs: 2_000,
+    });
+    const langfuseLegacySource = LangfuseTraceSource({
+      baseUrl: legacyBaseUrl,
       publicKey: "pk-lf-test",
       secretKey: "sk-lf-test",
       pollIntervalMs: 20,
       pollTimeoutMs: 2_000,
     });
     const missingCredsSource = LangfuseTraceSource({
-      baseUrl,
+      baseUrl: v4BaseUrl,
       publicKeyEnv: "NICEEVAL_TEST_MISSING_LF_PK",
       secretKeyEnv: "NICEEVAL_TEST_MISSING_LF_SK",
     });
@@ -241,24 +321,29 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
       },
     });
 
-    [langfuseResult, missingCredsResult, failingSourceResult, customSourceResult] = await Promise.all([
-      runScenario(defineConfig({ maxConcurrency: 1, telemetry: langfuseSource })),
-      runScenario(defineConfig({ maxConcurrency: 1, telemetry: missingCredsSource })),
-      runScenario(defineConfig({ maxConcurrency: 1, telemetry: throwingSource })),
-      runScenario(defineConfig({ maxConcurrency: 1, telemetry: customSource })),
-    ]);
+    [langfuseV4Result, langfuseLegacyResult, missingCredsResult, failingSourceResult, customSourceResult] =
+      await Promise.all([
+        runScenario(defineConfig({ maxConcurrency: 1, telemetry: langfuseV4Source })),
+        runScenario(defineConfig({ maxConcurrency: 1, telemetry: langfuseLegacySource })),
+        runScenario(defineConfig({ maxConcurrency: 1, telemetry: missingCredsSource })),
+        runScenario(defineConfig({ maxConcurrency: 1, telemetry: throwingSource })),
+        runScenario(defineConfig({ maxConcurrency: 1, telemetry: customSource })),
+      ]);
   }, 30_000);
 
   afterAll(async () => {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await Promise.all([
+      new Promise<void>((resolve) => v4Server.close(() => resolve())),
+      new Promise<void>((resolve) => legacyServer.close(() => resolve())),
+    ]);
   });
 
-  test("LangfuseTraceSource injects traceparent without local port, polls retries, strips bodies, and correlates tools", () => {
-    expect(langfuseResult.attempt.verdict).toBe("passed");
-    expect(langfuseResult.observed).toHaveLength(2);
+  test("LangfuseTraceSource works natively with Langfuse v4 v2/observations, cursor pagination, and server-side IO omission", () => {
+    expect(langfuseV4Result.attempt.verdict).toBe("passed");
+    expect(langfuseV4Result.observed).toHaveLength(2);
 
     const traceIds: string[] = [];
-    for (const entry of langfuseResult.observed) {
+    for (const entry of langfuseV4Result.observed) {
       expect(entry.endpoint).toBeUndefined();
       const match = TRACEPARENT_PATTERN.exec(entry.traceparent);
       expect(match).not.toBeNull();
@@ -266,33 +351,44 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
     }
     expect(new Set(traceIds).size).toBe(2);
 
-    const expectedAuth = `Basic ${Buffer.from("pk-lf-test:sk-lf-test").toString("base64")}`;
-    expect(authHeaders.length).toBeGreaterThanOrEqual(4);
-    expect(authHeaders.every((header) => header === expectedAuth)).toBe(true);
+    const expectedAuth = `Basic ${Buffer.from("pk-lf-v4:sk-lf-v4").toString("base64")}`;
+    expect(v4AuthHeaders.every((header) => header === expectedAuth)).toBe(true);
+    expect(v4FieldsSeen.every((fields) => fields === "core,basic,time,model,usage,metadata")).toBe(true);
     for (const traceId of traceIds) {
-      expect(pollCounts.get(traceId)).toBe(2);
+      expect(v4PollCounts.get(traceId)).toBe(2);
     }
 
-    const otlpTrace = langfuseResult.trace.execution.traces.find((item) => item.schema.id === "niceeval.otlp");
+    const otlpTrace = langfuseV4Result.trace.execution.traces.find((item) => item.schema.id === "niceeval.otlp");
     expect(otlpTrace?.collection).toEqual({ state: "complete", limitations: [] });
-    expect(langfuseResult.trace.execution.events).toHaveLength(4);
+    expect(langfuseV4Result.trace.execution.events).toHaveLength(4);
 
     const serialized = JSON.stringify({
-      events: langfuseResult.trace.execution.events,
-      details: langfuseResult.eventDetails,
+      events: langfuseV4Result.trace.execution.events,
+      details: langfuseV4Result.eventDetails,
+    });
+    expect(serialized).not.toContain("SHOULD_BE_REDACTED");
+
+    const names = langfuseV4Result.trace.execution.events.map((event) => event.summary).sort();
+    expect(names).toEqual(["chat gpt-6.3-astra", "chat gpt-6.3-astra", "search_book", "search_book"]);
+  });
+
+  test("LangfuseTraceSource falls back to legacy /api/public/traces/:traceId and strips prompt/output bodies", () => {
+    expect(langfuseLegacyResult.attempt.verdict).toBe("passed");
+    expect(langfuseLegacyResult.trace.execution.events).toHaveLength(4);
+
+    const serialized = JSON.stringify({
+      events: langfuseLegacyResult.trace.execution.events,
+      details: langfuseLegacyResult.eventDetails,
     });
     expect(serialized).not.toContain("DO_NOT_LEAK_PROMPT_BODY");
     expect(serialized).not.toContain("DO_NOT_LEAK_OUTPUT_BODY");
     expect(serialized).not.toContain("DO_NOT_LEAK_TOOL_INPUT");
     expect(serialized).not.toContain("SHOULD_BE_REDACTED");
 
-    const names = langfuseResult.trace.execution.events.map((event) => event.summary).sort();
-    expect(names).toEqual(["ai.streamText.doStream", "ai.streamText.doStream", "ai.toolCall", "ai.toolCall"]);
-
-    const modelEvents = langfuseResult.eventDetails.filter(
+    const modelEvents = langfuseLegacyResult.eventDetails.filter(
       (detail) => detail.kind === "execution-event" && detail.event.summary === "ai.streamText.doStream",
     );
-    const toolEvents = langfuseResult.eventDetails.filter(
+    const toolEvents = langfuseLegacyResult.eventDetails.filter(
       (detail) => detail.kind === "execution-event" && detail.event.summary === "ai.toolCall",
     );
     expect(modelEvents).toHaveLength(2);
@@ -303,10 +399,14 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
 
   test("missing credentials or failing TraceSource emits warning diagnostic without failing Attempt verdict", () => {
     expect(missingCredsResult.attempt.verdict).toBe("passed");
-    expect(missingCredsResult.trace.diagnostics.items.filter((item) => item.code === "telemetry-pull-incomplete")).toHaveLength(1);
+    expect(
+      missingCredsResult.trace.diagnostics.items.filter((item) => item.code === "telemetry-pull-incomplete"),
+    ).toHaveLength(1);
 
     expect(failingSourceResult.attempt.verdict).toBe("passed");
-    expect(failingSourceResult.trace.diagnostics.items.some((item) => item.code === "telemetry-pull-failed")).toBe(true);
+    expect(failingSourceResult.trace.diagnostics.items.some((item) => item.code === "telemetry-pull-failed")).toBe(
+      true,
+    );
   });
 
   test("custom defineTraceSource and config validation work as expected", () => {
@@ -323,23 +423,31 @@ describe("external OTel pull telemetry (TraceSource & LangfuseTraceSource)", () 
     expect(() => LangfuseTraceSource({ publicKey: "pk", publicKeyEnv: "LANGFUSE_PUBLIC_KEY" })).toThrow(TypeError);
   });
 
-  test("mapLangfuseTraceToSpans disambiguates inclusive vs disjoint cached token counts", () => {
-    const disjoint = mapLangfuseTraceToSpans(
+  test("mapLangfuseTraceToSpans handles Langfuse v4 flattened metadata and inclusive vs disjoint usage", () => {
+    const v4 = mapLangfuseTraceToSpans(
       {
         observations: [
           {
-            id: "obs-1",
+            id: "obs-v4",
             type: "GENERATION",
-            name: "gen",
-            usageDetails: { input: 100, input_cache_read: 60, output: 40, total: 200 },
+            name: "chat gpt-6.3-astra",
+            model: "gpt-6.3-astra",
+            usageDetails: { input: 100, input_cached_tokens: 60, output: 40, total: 200 },
+            metadata: {
+              "attributes.gen_ai.operation.name": "chat",
+              "attributes.gen_ai.response.model": "gpt-6.3-astra",
+              "attributes.ai.prompt.messages": "SECRET",
+            },
           },
         ],
       },
-      "trace-1",
+      "trace-v4",
       1000,
     );
-    expect(disjoint[0]!.attributes?.["gen_ai.usage.input_tokens"]).toBe(100);
-    expect(disjoint[0]!.attributes?.["gen_ai.usage.cache_read_input_tokens"]).toBe(60);
+    expect(v4[0]!.attributes?.["gen_ai.usage.input_tokens"]).toBe(100);
+    expect(v4[0]!.attributes?.["gen_ai.usage.cache_read_input_tokens"]).toBe(60);
+    expect(v4[0]!.attributes?.["gen_ai.operation.name"]).toBe("chat");
+    expect(JSON.stringify(v4)).not.toContain("SECRET");
 
     const inclusive = mapLangfuseTraceToSpans(
       {
