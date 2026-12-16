@@ -1,4 +1,11 @@
-import { SDK_VERSION, getActiveSpan, getRootSpan, spanToJSON, type BrowserOptions, type ErrorEvent } from "@sentry/nextjs";
+import {
+  SDK_VERSION,
+  getActiveSpan,
+  getRootSpan,
+  spanToJSON,
+  type BrowserOptions,
+  type ErrorEvent,
+} from "@sentry/nextjs";
 import { cleanProfileChunk, telemetryId, type ProfileManifest } from "./sentry-profile";
 import { siteOperations, siteRouteOperations } from "./sentry-operations";
 import { cleanLog, cleanMetric, cleanSession, cleanClientReport } from "./sentry-quality";
