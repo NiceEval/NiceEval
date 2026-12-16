@@ -217,7 +217,7 @@ export interface ExplicitAdoptionMember {
   readonly target: CurrentAdoptionSlot;
   readonly source: ResolvedAdoptionAttempt;
   readonly locator: string;
-  readonly verdict: "passed" | "failed";
+  readonly verdict: "passed" | "failed" | "scored";
   readonly comparisons: readonly ExecutionComparison[];
   readonly operatorReason: string | undefined;
 }
@@ -1055,7 +1055,7 @@ export function prepareExplicitAdoptionMember(input: {
         ),
       );
     }
-    if (verdict !== "passed" && verdict !== "failed") {
+    if (verdict !== "passed" && verdict !== "failed" && verdict !== "scored") {
       return yield* Effect.fail(
         adoptionError(
           "adoption-source-verdict-ineligible",

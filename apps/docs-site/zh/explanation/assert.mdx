@@ -81,7 +81,7 @@ t.judge({ task, answer: turn.reply }, actionableQuality)
   .gate(0.8).label("步骤可执行");
 ```
 
-`defineScoreEval` 是计分制。它既有判定，也有累计分数 `score`。分数就是各项贡献相加，没有隐含的总分或百分比。
+`defineScoreEval` 是计分制。它采用纯分数制，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。分数就是各项贡献相加，没有隐含的总分或百分比。
 
 Assertion 默认只记录结果，不计分；加上 `.score(n)` 才贡献分数。Boolean 满足时加 `n`，不满足时加 0；测量值 `m` 贡献 `m * n`。`t.score(n)` 直接加分，它返回的 handle 只能设置 `key` 和 `label`。
 
@@ -92,9 +92,9 @@ t.check({ task, answer: turn.reply }, completeness).score(5); // Measurement 0.8
 t.score(5);                                      // 直接 +5
 ```
 
-计分制里，测量值不设门槛也能算分。需要质量门槛时调用 `.gate(minimum)`，它不影响这一项的分数，所以同一条可以既设门槛又计分。
+计分制里，测量值不设门槛也能算分。需要底线要求时调用 `.gate()` 或 `.gate(minimum)`：不满足时这一条的原始分数仍会记入诊断明细，但整题最终得分归 `0`（终态仍为 `scored`）。
 
-低分本身不算失败；只有设了门槛且没达到时，判定才是 `failed`，已经得到的分数仍然保留。没有 `.score()` 的检查不会显示 `+0`。一项计分都没有的计分制评估，正常得到 `score: 0`。
+没有 `.score()` 的检查不会显示 `+0`。一项计分都没有的计分制评估，正常得到 `score: 0`。
 
 ## 停止后续步骤
 
@@ -114,8 +114,8 @@ const search = await t.check(turn.reply, includes("结论")).orStop();
 
 停止后的判定取决于原因：
 
-- 因门槛没满足而停止，判定是 `failed`。
-- 只用 `.orStop(minimum)` 而没设门槛的测量值低于最低分，只停止后续步骤，不会因此判 `failed`。
+- 通过制中因门槛没满足而停止，判定是 `failed`；计分制中因门槛没满足而停止，判定为 `scored` 且最终得分归 `0`。
+- 只用 `.orStop(minimum)` 而没设门槛的测量值低于最低分，只停止后续步骤，通过制不判 `failed`，计分制也不归零。
 - 因 `unavailable` 或 `errored` 而停止，判定是 `errored`。
 
 第一次停止后，这条 Assertion 不能再改配置。重复 `await` 不带参数的 `.orStop()` 会得到同一个 Promise。

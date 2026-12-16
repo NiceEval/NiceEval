@@ -601,11 +601,13 @@ export interface AssertionSourceSiteInput {
 export interface AssertionsAttachmentSealInput {
   /** Semantic joins to origin-Run Sources, embedded in this fixed family. */
   readonly sourceSites: readonly AssertionSourceSiteInput[];
+  readonly evaluationKind?: "pass" | "score" | undefined;
 }
 
 type AssertionsAttachedContent<E, R> = AttachedRecordContent<RecordBytesContentHandle, E, R>;
 
 export interface AssertionsAttachmentDraft<E, R> {
+  readonly evaluationKind?: "pass" | "score";
   readonly entries: readonly AssertionEntryOuter<AssertionsAttachedContent<E, R>>[];
   readonly sourceSites: readonly AssertionSourceSite[];
 }
@@ -721,6 +723,7 @@ function materializeDocument<E, R>(
   sources: readonly AssertionsAttachmentEntrySources<E, R>[],
   sealedEntries: readonly AssertionEntry<AssertionsProvisionalContent>[],
   sourceSites: readonly AssertionSourceSiteInput[],
+  evaluationKind: "pass" | "score" | undefined,
   build: RecordAttachmentSessionBuilder,
 ): AssertionsAttachmentDraft<E, R> {
   const entries: AssertionEntryOuter<AssertionsAttachedContent<E, R>>[] = [];
@@ -773,6 +776,7 @@ function materializeDocument<E, R>(
     };
   });
   return {
+    ...(evaluationKind === undefined ? {} : { evaluationKind }),
     entries: entries,
     sourceSites: sites,
   };
@@ -803,7 +807,9 @@ export function createAssertionsAttachmentProducer<E, R>(config: {
         sealed = Result.fail(document.failure);
         return sealed;
       }
-      sealed = Result.succeed((build) => materializeDocument(sources, document.success.entries, sourceSites, build));
+      sealed = Result.succeed((build) =>
+        materializeDocument(sources, document.success.entries, sourceSites, sealInput.evaluationKind, build),
+      );
       return sealed;
     },
   };

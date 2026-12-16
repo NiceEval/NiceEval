@@ -68,10 +68,11 @@ function stackCell(...cells: readonly Cell[]): Cell {
 function tallyVerdicts(attempts: readonly AttemptListItem[]): {
   readonly passed: number;
   readonly failed: number;
+  readonly scored: number;
   readonly errored: number;
   readonly skipped: number;
 } {
-  const counts = { passed: 0, failed: 0, errored: 0, skipped: 0 };
+  const counts = { passed: 0, failed: 0, scored: 0, errored: 0, skipped: 0 };
   for (const attempt of attempts) {
     if (attempt.verdict === undefined) continue;
     counts[attempt.verdict] += 1;
@@ -83,11 +84,11 @@ function verdictCountsCell(attempts: readonly AttemptListItem[]): Cell {
   return { kind: "verdict", mode: "counts", counts: tallyVerdicts(attempts) };
 }
 
-/** Score 行不重复必然的 passed，只保留会改变用户判断的异常计数。 */
+/** Score 行不重复正常的 scored，只保留会改变用户判断的异常计数。 */
 function exceptionalVerdictCountsCell(attempts: readonly AttemptListItem[]): Cell {
   const counts = tallyVerdicts(attempts);
   if (counts.failed + counts.errored + counts.skipped === 0) return { kind: "notApplicable" };
-  return { kind: "verdict", mode: "counts", counts: { ...counts, passed: 0 } };
+  return { kind: "verdict", mode: "counts", counts: { ...counts, passed: 0, scored: 0 } };
 }
 
 function evalVerdictCell(attempts: readonly AttemptListItem[]): Cell {
@@ -98,11 +99,7 @@ function evalVerdictCell(attempts: readonly AttemptListItem[]): Cell {
 function verdictCell(attempt: AttemptListItem): Cell {
   const { verdict } = attempt;
   if (verdict === undefined) return { kind: "notApplicable" };
-  const scored =
-    verdict === "passed" &&
-    attempt.evaluationKind === "points" &&
-    attempt.score?.state === "available" &&
-    attempt.score.value !== undefined;
+  const scored = verdict === "scored";
   return {
     kind: "verdict",
     mode: "single",

@@ -79,12 +79,12 @@ export default defineScoreEval({
 
 ## 两种题型的结果
 
-| 题型 | 成功状态 | 明确要求失败 | 证据无法取得 | 执行或 evaluator 出错 |
+| 题型 | 正常终态 | 显式 `.gate()` 未满足 | 证据无法取得 | 执行或 evaluator 出错 |
 |---|---|---|---|---|
 | `defineEval` | `passed` | `failed` | `errored` | `errored` |
-| `defineScoreEval` | `passed` 且 score complete，可进入成功排名 | `failed`；保留 earned score，不进入成功排名 | 已配置 score 或 control 的项不可用时为 `errored` 且不可排名 | `errored`，只保留可审计的 partial score |
+| `defineScoreEval` | `scored`，以最终 `score` 参与汇总与排名 | `scored`，最终 `score` 归 `0` 并保留原始累加值 `rawScore` 与诊断 | 已配置 score 或 gate 的项不可用时为 `errored` 且不伪造 `0` 分 | `errored`，只保留可审计的 partial score |
 
-计分制的 complete score 可以是 0 分。`passed + complete 0` 说明评估成功形成了零分，不等于执行失败或证据不足；`failed + complete` 则必须继续显示失败，不能因数值完整而改写成成功。
+计分制不产出 `passed` 或 `failed`。正常零分与触发 `.gate()` 归零的 `0` 分都是完整的 `scored` 结果，直接以 `0` 参与汇总和均值，并与执行出错（`errored`）严格区分。
 
 ## Judge 也是 Measurement
 

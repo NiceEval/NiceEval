@@ -844,10 +844,12 @@ function multiplexFeedbackSink(
 }
 
 function summaryOf(summary: InvocationSummary): ExperimentHostInvocationSummary {
+  const scored = summary.scored ?? 0;
   return {
-    total: summary.passed + summary.failed + summary.skipped + summary.errored,
+    total: summary.passed + scored + summary.failed + summary.skipped + summary.errored,
     passed: summary.passed,
     failed: summary.failed,
+    scored,
     skipped: summary.skipped,
     errored: summary.errored,
     durationMs: summary.durationMs,

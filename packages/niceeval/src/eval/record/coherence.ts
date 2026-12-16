@@ -152,9 +152,10 @@ export function validateEvaluationRecordCoherence(
       continue;
     }
 
+    const fold = { ...attempt.facts, evaluationKind: evaluation.evaluationKind };
     for (const issue of validateVerdictCoherence({
       payload: attempt.verdict,
-      fold: attempt.facts,
+      fold,
     })) {
       issues.push({
         code: "evaluation-record-verdict-invalid" as const,

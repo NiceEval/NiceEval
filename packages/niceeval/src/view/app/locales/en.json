@@ -212,6 +212,7 @@
     "attempt.truncated": "(truncated)",
     "attempt.verdict.passed": "passed",
     "attempt.verdict.failed": "failed",
+    "attempt.verdict.scored": "scored",
     "attempt.verdict.errored": "errored",
     "attempt.verdict.skipped": "skipped",
     "attempt.verdict.unknown": "unknown",

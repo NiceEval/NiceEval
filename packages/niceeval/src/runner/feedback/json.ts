@@ -201,6 +201,7 @@ function terminalSummary(summary: InvocationSummary): ExpTerminalSummary {
     completedAt: summary.completedAt,
     passed: summary.passed,
     failed: summary.failed,
+    ...(summary.scored === undefined ? {} : { scored: summary.scored }),
     skipped: summary.skipped,
     errored: summary.errored,
     durationMs: summary.durationMs,

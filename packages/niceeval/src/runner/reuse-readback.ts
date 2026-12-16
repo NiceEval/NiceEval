@@ -29,7 +29,7 @@ export interface CurrentReusedAttemptReadback {
   readonly state: "reused";
   readonly target: CurrentReusedAttemptTarget;
   readonly source: CurrentReusedAttemptSource;
-  readonly verdict: "passed" | "failed";
+  readonly verdict: "passed" | "failed" | "scored";
   readonly score: CurrentReusedAttemptScore;
   readonly executionErrors: CurrentRecordRead<readonly CurrentReusedExecutionError[]>;
 }
@@ -183,6 +183,7 @@ function detailsFor(input: {
             value: foldRecordedAttemptVerdict({
               ...input.attempt.document,
               assertions: assertions.value,
+              evaluationKind: input.evaluationKind,
             }) as Verdict,
           }
         : nonAvailableRead(assertions);
@@ -213,6 +214,7 @@ function detailsFor(input: {
       const folded = foldRecordedAttemptScore({
         ...input.attempt.document,
         assertions: assertions.value,
+        evaluationKind: input.evaluationKind,
       });
       if (Result.isFailure(folded)) return yield* Effect.fail(invalid(folded.failure.code));
       scoreAttachment = { state: "available" as const, value: folded.success };
@@ -241,7 +243,11 @@ export function readCurrentReusedAttempt(input: {
     if (details.assertions.state !== "available") {
       return yield* Effect.fail(invalid("source-verdict-unavailable"));
     }
-    if (details.assertions.value !== "passed" && details.assertions.value !== "failed") {
+    if (
+      details.assertions.value !== "passed" &&
+      details.assertions.value !== "failed" &&
+      details.assertions.value !== "scored"
+    ) {
       return yield* Effect.fail(invalid("source-verdict-ineligible"));
     }
     return {

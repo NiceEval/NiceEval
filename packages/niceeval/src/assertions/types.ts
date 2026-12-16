@@ -118,28 +118,29 @@ export type PassFactAttemptOutcome =
   | { readonly verdict: "skipped"; readonly reason: string };
 
 export type ScoreFactAttemptOutcome =
-  | { readonly status: "scored"; readonly earnedScore: number; readonly creditedScore: number }
-  | { readonly status: "failed"; readonly earnedScore: number; readonly creditedScore: null }
+  | {
+      readonly status: "scored";
+      readonly score: number;
+      readonly rawScore: number;
+      readonly zeroedByGate: boolean;
+    }
   | {
       readonly status: "invalid";
-      readonly earnedScore: number;
-      readonly creditedScore: 0;
+      readonly rawScore: number;
       readonly issues: readonly AttemptFactIssue[];
     }
   | {
       readonly status: "unavailable";
-      readonly earnedScore: number;
-      readonly creditedScore: null;
+      readonly rawScore: number;
       readonly issues: readonly [UnavailableAttemptIssue, ...UnavailableAttemptIssue[]];
     }
   | {
       readonly status: "errored";
-      readonly earnedScore: number;
-      readonly creditedScore: null;
+      readonly rawScore: number;
       readonly errors: readonly [ErrorAttemptIssue, ...ErrorAttemptIssue[]];
       readonly issues: readonly UnavailableAttemptIssue[];
     }
-  | { readonly status: "skipped"; readonly earnedScore: number; readonly creditedScore: null; readonly reason: string };
+  | { readonly status: "skipped"; readonly rawScore: number; readonly reason: string };
 
 // 覆盖代数(解析 / 降级 / 聚合)住在 coverage.ts;类型经这里进聚合 facade(src/types.ts)。
 export type {

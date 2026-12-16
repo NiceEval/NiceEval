@@ -108,7 +108,7 @@ function failureMessage(
 ): string {
   const outcome = scoreOutcomeOf(result);
   if (terminal === "invalid" && outcome?.status === "invalid") {
-    return `invalid · earned ${outcome.earnedScore} · credited ${outcome.creditedScore}`;
+    return `invalid · raw ${outcome.rawScore}`;
   }
   const failures =
     result.factUses.flatMap((use) =>

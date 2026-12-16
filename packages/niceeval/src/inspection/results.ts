@@ -165,6 +165,7 @@ const AggregateFields = {
     tally: Schema.Struct({
       passed: Schema.Number,
       failed: Schema.Number,
+      scored: Schema.Number,
       errored: Schema.Number,
       skipped: Schema.Number,
     }),
@@ -187,7 +188,7 @@ export const PlannedAttemptMetricsSchema = Schema.Struct({
       Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literal("not-recorded") }),
     ]),
   ),
-  verdict: Schema.NullOr(Schema.Literals(["passed", "failed", "errored", "skipped"])),
+  verdict: Schema.NullOr(Schema.Literals(["passed", "failed", "scored", "errored", "skipped"])),
   score: MetricSchema,
   costUSD: CostMetricSchema,
   durationMs: MetricSchema,
@@ -338,7 +339,13 @@ export type InspectionRunListResult = Schema.Schema.Type<typeof InspectionRunLis
 
 export const InspectionScoredValueSchema = Schema.Union([
   Schema.Struct({ state: Schema.Literal("not-scored") }),
-  Schema.Struct({ state: Schema.Literal("complete"), earned: Schema.Number, possible: Schema.Number }),
+  Schema.Struct({
+    state: Schema.Literal("complete"),
+    earned: Schema.Number,
+    rawEarned: Schema.optional(Schema.Number),
+    zeroedByGate: Schema.optional(Schema.Boolean),
+    possible: Schema.Number,
+  }),
   Schema.Struct({
     state: Schema.Literal("unavailable"),
     earned: Schema.Number,
@@ -347,7 +354,7 @@ export const InspectionScoredValueSchema = Schema.Union([
   }),
 ]);
 export type InspectionScoredValue = Schema.Schema.Type<typeof InspectionScoredValueSchema>;
-const VerdictSchema = Schema.NullOr(Schema.Literals(["passed", "failed", "errored", "skipped"]));
+const VerdictSchema = Schema.NullOr(Schema.Literals(["passed", "failed", "scored", "errored", "skipped"]));
 const AttemptCoverageFactSchema = Schema.Struct({
   channel: Schema.Literals(["events", "actions", "messages", "usage", "status", "data"]),
   status: Schema.Literals(["complete", "partial", "unavailable"]),

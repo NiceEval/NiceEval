@@ -67,6 +67,7 @@ export interface InspectionOverviewDenominator {
 export interface InspectionVerdictTally {
   readonly passed: number;
   readonly failed: number;
+  readonly scored: number;
   readonly errored: number;
   readonly skipped: number;
 }
@@ -161,6 +162,8 @@ interface AttemptAnalysis {
   readonly score: {
     readonly hasPoints: boolean;
     readonly earned: number;
+    readonly rawEarned: number;
+    readonly zeroedByGate: boolean;
     readonly possible: number;
     readonly hasValue: boolean;
     readonly complete: boolean;
@@ -271,7 +274,13 @@ export function aggregateInspectionCurrentSlots(inputs: readonly InspectionCurre
                 ref: undefined,
                 stoppedAt: undefined,
               }
-            : analyzeAttempt(recorded.resolved, recorded.target.run.runId, recorded.member, recorded.slot),
+            : analyzeAttempt(
+                recorded.resolved,
+                recorded.target.run.runId,
+                recorded.member,
+                recorded.slot,
+                input.evaluationKind,
+              ),
       };
     }),
   );
@@ -341,6 +350,7 @@ function analyzeAttempt(
   runId: string,
   member: MemberDocument | undefined,
   slot: RecordSlotIdentity,
+  explicitEvaluationKind?: "pass" | "score",
 ): AttemptAnalysis {
   if (resolved === undefined) {
     const hasReference = member?.attempt !== undefined && member.attempt !== null;
@@ -365,8 +375,9 @@ function analyzeAttempt(
   if (assertions.state !== "available") {
     return {
       assertionsState: assertions.state,
-      evaluationKind: undefined,
-      verdict: attemptVerdict(resolved, assertions),
+      evaluationKind:
+        explicitEvaluationKind === "score" ? "points" : explicitEvaluationKind === "pass" ? "pass" : undefined,
+      verdict: attemptVerdict(resolved, assertions, explicitEvaluationKind),
       score: emptyAttemptScore(),
       costUSD: costUSDOf(resolved),
       ...operational,
@@ -382,18 +393,20 @@ function analyzeAttempt(
     };
   }
 
-  let earned = 0;
+  let rawEarned = 0;
   let possible = 0;
   let hasPoints = false;
   let earnedContributions = 0;
   let unavailableContributions = 0;
+  let hasGateFailure = false;
   const coverage: InspectionJson[] = [];
   const issues: InspectionJson[] = [];
   for (const entry of assertions.value.entries) {
+    if (entry.decision.gate === "failed") hasGateFailure = true;
     const contribution = entry.contribution;
     if (contribution.state === "earned") {
       hasPoints = true;
-      earned += contribution.earned;
+      rawEarned += contribution.earned;
       possible += contribution.points;
       earnedContributions += 1;
     } else if (contribution.state === "unavailable") {
@@ -425,17 +438,30 @@ function analyzeAttempt(
     });
   }
 
+  const isScoreEval =
+    explicitEvaluationKind !== undefined
+      ? explicitEvaluationKind === "score"
+      : assertions.value.evaluationKind !== undefined
+        ? assertions.value.evaluationKind === "score"
+        : hasPoints;
+  const verdict = attemptVerdict(resolved, assertions, isScoreEval ? "score" : "pass");
+  const complete = (hasPoints || isScoreEval) && unavailableContributions === 0;
+  const zeroedByGate = isScoreEval && complete && hasGateFailure;
+  const earned = zeroedByGate ? 0 : rawEarned;
+
   return {
     assertionsState: "available" as const,
     stoppedAt: stoppedAssertion(assertions),
-    evaluationKind: hasPoints ? ("points" as const) : ("pass" as const),
-    verdict: attemptVerdict(resolved, assertions),
+    evaluationKind: isScoreEval ? ("points" as const) : ("pass" as const),
+    verdict,
     score: {
-      hasPoints,
+      hasPoints: hasPoints || isScoreEval,
       earned,
+      rawEarned,
+      zeroedByGate,
       possible,
-      hasValue: earnedContributions > 0,
-      complete: hasPoints && unavailableContributions === 0,
+      hasValue: earnedContributions > 0 || (isScoreEval && unavailableContributions === 0),
+      complete,
     },
     costUSD: costUSDOf(resolved),
     ...operational,
@@ -830,6 +856,7 @@ function denominatorOf(slots: readonly SelectedSlot[]): InspectionOverviewDenomi
 function tallyOf(slots: readonly SelectedSlot[]): InspectionVerdictTally {
   let passed = 0;
   let failed = 0;
+  let scored = 0;
   let errored = 0;
   let skipped = 0;
   for (const { analysis } of slots) {
@@ -839,6 +866,9 @@ function tallyOf(slots: readonly SelectedSlot[]): InspectionVerdictTally {
         break;
       case "failed":
         failed += 1;
+        break;
+      case "scored":
+        scored += 1;
         break;
       case "errored":
         errored += 1;
@@ -850,7 +880,7 @@ function tallyOf(slots: readonly SelectedSlot[]): InspectionVerdictTally {
         break;
     }
   }
-  return { passed, failed, errored, skipped };
+  return { passed, failed, scored, errored, skipped };
 }
 
 function passRateOf(
@@ -893,14 +923,19 @@ function scoreForMember(selected: AnalyzedMember): InspectionMetricValue {
   }
 
   const hasValue = analysis.score.hasPoints && analysis.score.hasValue;
-  const complete = hasValue && analysis.score.complete;
+  const complete = hasValue && analysis.score.complete && analysis.verdict === "scored";
   function scoreState(): InspectionMetricState {
     if (complete) return "available";
-    if (hasValue) return "partial";
+    if (hasValue && analysis.verdict !== "errored") return "partial";
+    if (hasValue && analysis.score.rawEarned > 0) return "partial";
     return metricState({ expected: 1, samples: 0, complete: false, analyses: [analysis] });
   }
   return {
-    value: hasValue ? analysis.score.earned : null,
+    value: complete
+      ? analysis.score.earned
+      : hasValue && analysis.score.rawEarned > 0
+        ? analysis.score.rawEarned
+        : null,
     state: scoreState(),
     samples: complete ? 1 : 0,
     total: 1,
@@ -939,9 +974,10 @@ function scoreForCell(slots: readonly SelectedSlot[]): InspectionMetricValue {
   // Unknown facts remain in the denominator once the cell is known to score.
   const eligible =
     knownPoints.length === 0 ? unknown : slots.filter(({ analysis }) => analysis.evaluationKind !== "pass");
-  // Earned-score coverage is independent of gate Verdict and ranking eligibility.
+  // Only complete scored Attempts enter cell means; gate-zeroed Attempts contribute 0.
   const complete = eligible.filter(
-    ({ analysis }) => analysis.score.hasPoints && analysis.score.hasValue && analysis.score.complete,
+    ({ analysis }) =>
+      analysis.verdict === "scored" && analysis.score.hasPoints && analysis.score.hasValue && analysis.score.complete,
   );
   const earned = complete.reduce((sum, { analysis }) => sum + analysis.score.earned, 0);
   const possible =
@@ -1115,6 +1151,8 @@ function emptyAttemptScore(): AttemptAnalysis["score"] {
   return {
     hasPoints: false,
     earned: 0,
+    rawEarned: 0,
+    zeroedByGate: false,
     possible: 0,
     hasValue: false,
     complete: false,

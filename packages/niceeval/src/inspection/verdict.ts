@@ -6,11 +6,13 @@ import { readInspectionAssertions, type ResolvedInspectionAttempt } from "./fact
 export function attemptVerdict(
   resolved: ResolvedInspectionAttempt,
   assertions = readInspectionAssertions(resolved),
+  evaluationKind?: "pass" | "score",
 ): VerdictState | undefined {
   if (assertions.state === "available") {
     return foldRecordedAttemptVerdict({
       ...resolved.attempt,
       assertions: assertions.value,
+      ...(evaluationKind === undefined ? {} : { evaluationKind }),
     });
   }
   if (assertions.state !== "failed" || assertions.attachment === undefined) {
@@ -18,6 +20,7 @@ export function attemptVerdict(
   }
   if (recordedAttemptExecutionFailed(resolved.attempt)) return "errored";
   if (containsRequiredAssertionError(assertions.attachment.value)) return "errored";
+  if (evaluationKind === "score") return undefined;
   return containsFailedDecision(assertions.attachment.value) ? "failed" : undefined;
 }
 

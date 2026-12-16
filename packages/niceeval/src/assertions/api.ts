@@ -913,7 +913,12 @@ export type AssertionScoreIncompleteReason =
 
 /** The runtime Score is independent of the durable Score attachment codec. */
 export type AssertionScore =
-  | { readonly state: "complete"; readonly earned: number }
+  | {
+      readonly state: "complete";
+      readonly earned: number;
+      readonly rawEarned?: number;
+      readonly zeroedByGate?: boolean;
+    }
   | {
       readonly state: "partial";
       readonly earned: number;

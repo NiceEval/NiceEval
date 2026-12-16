@@ -18,7 +18,7 @@ export interface RunMemberModel {
   readonly state: "executed" | "carried" | "accepted" | "not-dispatched" | "interrupted" | "pending";
   readonly locator: string | undefined;
   readonly outcome: "completed" | "errored" | "cancelled" | "interrupted" | undefined;
-  readonly verdict: "passed" | "failed" | "errored" | "skipped" | undefined;
+  readonly verdict: "passed" | "failed" | "scored" | "errored" | "skipped" | undefined;
   readonly score: InspectionSuccessDocumentFor<"run.get">["run"]["plannedAttempts"][number]["score"] | undefined;
 }
 

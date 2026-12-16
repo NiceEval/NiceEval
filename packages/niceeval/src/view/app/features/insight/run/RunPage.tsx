@@ -45,10 +45,7 @@ export function RunPage({ model, locale }: { readonly model: RunPageModel; reado
               kind: "verdict",
               mode: "single",
               verdict: member.verdict,
-              label:
-                member.verdict === "passed" && member.score?.state === "available"
-                  ? localizedMessage("verdict.scored")
-                  : undefined,
+              label: member.verdict === "scored" ? localizedMessage("verdict.scored") : undefined,
               bare: false,
             },
       locator:

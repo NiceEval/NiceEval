@@ -17,7 +17,7 @@ export function captureAssertionFeedback(result: EvalResult, sealed: SealedAttem
     result: entry.result.state,
     contribution: entry.result.score,
   }));
-  const earned = entries.reduce(
+  const rawEarned = entries.reduce(
     (sum, entry) => sum + (entry.contribution.state === "earned" ? entry.contribution.earned : 0),
     0,
   );
@@ -25,10 +25,21 @@ export function captureAssertionFeedback(result: EvalResult, sealed: SealedAttem
     (sum, entry) => sum + (entry.contribution.state === "not-scored" ? 0 : entry.contribution.points),
     0,
   );
+  const scorePayload = sealed.score;
+  const zeroedByGate = scorePayload?.state === "complete" && scorePayload.zeroedByGate === true;
+  const earned = scorePayload?.state === "complete" ? scorePayload.earned : rawEarned;
   linesByResult.set(result, [
     assertionVerdictLine(
       result.verdict,
-      result.evaluationKind === "score" ? { state: sealed.score?.state ?? "unavailable", earned, possible } : undefined,
+      result.evaluationKind === "score"
+        ? {
+            state: scorePayload?.state ?? "unavailable",
+            earned,
+            rawEarned: scorePayload?.state === "complete" ? (scorePayload.rawEarned ?? rawEarned) : rawEarned,
+            zeroedByGate,
+            possible,
+          }
+        : undefined,
     ),
     assertionRoleCounts(entries),
     ...sealed.entries.map(

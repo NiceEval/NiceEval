@@ -212,6 +212,7 @@
     "attempt.truncated": "（已截断）",
     "attempt.verdict.passed": "通过",
     "attempt.verdict.failed": "失败",
+    "attempt.verdict.scored": "评分完成",
     "attempt.verdict.errored": "错误",
     "attempt.verdict.skipped": "跳过",
     "attempt.verdict.unknown": "未知",

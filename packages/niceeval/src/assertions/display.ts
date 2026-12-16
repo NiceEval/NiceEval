@@ -87,7 +87,7 @@ export function verdictDisplaySummary(input: {
   readonly error?: { readonly code: string; readonly message: string };
   readonly skipReason?: string;
 }): AssertionDisplaySummary | undefined {
-  if (input.verdict === "passed") return undefined;
+  if (input.verdict === "passed" || input.verdict === "scored") return undefined;
   if (input.verdict === "errored" && input.error !== undefined) {
     return { text: summaryText(`${input.error.code} · ${input.error.message}`), more: 0 };
   }
@@ -159,7 +159,17 @@ export function assertionVerdictLine(
   verdict: string,
   score?:
     | { readonly state: "not-scored" }
-    | { readonly state: string; readonly earned: number; readonly possible: number },
+    | {
+        readonly state: string;
+        readonly earned: number;
+        readonly possible: number;
+        readonly rawEarned?: number | undefined;
+        readonly zeroedByGate?: boolean | undefined;
+      },
 ): string {
-  return `Verdict ${verdict}${score === undefined || !("earned" in score) ? "" : ` · Score ${score.state === "unavailable" ? "?" : numberText(score.earned)}/${numberText(score.possible)}`}`;
+  if (score === undefined || !("earned" in score)) return `Verdict ${verdict}`;
+  const value = score.state === "unavailable" ? "?" : numberText(score.earned);
+  const zeroNote =
+    score.zeroedByGate === true ? ` (zeroed by gate, raw ${numberText(score.rawEarned ?? score.earned)})` : "";
+  return `Verdict ${verdict} · Score ${value}/${numberText(score.possible)}${zeroNote}`;
 }

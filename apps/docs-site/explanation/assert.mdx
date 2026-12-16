@@ -81,7 +81,7 @@ t.judge({ task, answer: turn.reply }, actionableQuality)
   .gate(0.8).label("Actionable steps");
 ```
 
-`defineScoreEval` is scored. It has both a verdict and an accumulated `score`. The score is the sum of each item's contribution, with no implied total or percentage.
+`defineScoreEval` is pure-score. Its terminal verdict is `scored`, `errored`, or `skipped` (never `passed` or `failed`). The score is the sum of each item's contribution, with no implied total or percentage.
 
 By default, an Assertion only records its result and does not score. Adding `.score(n)` makes it contribute. A satisfied Boolean adds `n` and an unsatisfied one adds 0; a measurement `m` contributes `m * n`. `t.score(n)` adds points directly, and its returned handle can only set `key` and `label`.
 
@@ -92,9 +92,9 @@ t.check({ task, answer: turn.reply }, completeness).score(5); // +4 when the mea
 t.score(5);                                      // Directly +5
 ```
 
-In a scored eval, a measurement can score without a gate. When you need a quality gate, call `.gate(minimum)`. It does not affect that item's score, so the same Assertion can have both a gate and a score.
+In a scored eval, a measurement can score without a gate. When you need a hard floor, call `.gate()` or `.gate(minimum)`: if not met, the item's raw contribution is kept for inspection, and the Attempt's final score is zeroed to `0` (verdict remains `scored`).
 
-A low score alone is not a failure. Only when a gate is set and not met is the verdict `failed`, and the score already earned is kept. A check without `.score()` does not show `+0`. A scored eval with no scoring items normally gets `score: 0`.
+A check without `.score()` does not show `+0`. A scored eval with no scoring items normally gets `score: 0`.
 
 ## Stop later steps
 
@@ -114,8 +114,8 @@ Stopping only affects code after the `await` that has not run yet, and that code
 
 The verdict after a stop depends on the reason:
 
-- Stopping because a gate was not met gives `failed`.
-- A measurement that uses only `.orStop(minimum)` without a gate and falls below the minimum only stops later steps. It does not give `failed` for that reason.
+- Stopping because a gate was not met gives `failed` in pass/fail evals, and `scored` with final score zeroed to `0` in scored evals.
+- A measurement that uses only `.orStop(minimum)` without a gate and falls below the minimum only stops later steps. It does not give `failed` or zero the score.
 - Stopping because of `unavailable` or `errored` gives `errored`.
 
 After the first stop, this Assertion's configuration can no longer change. Awaiting `.orStop()` with no argument again returns the same Promise.

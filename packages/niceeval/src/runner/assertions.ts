@@ -14,8 +14,12 @@ import type { EvaluationAttemptFacts } from "../eval/record/sealed-assertion.ts"
 import { encodeAssertionResult } from "../assertions/record/attachment.ts";
 
 /** Encode internal Assertion facts once at the canonical Eval fold boundary. */
-export function assertionEvaluationFacts(evaluation: SealedAssertionEvaluation): EvaluationAttemptFacts {
+export function assertionEvaluationFacts(
+  evaluation: SealedAssertionEvaluation,
+  evaluationKind: "pass" | "score" = "pass",
+): EvaluationAttemptFacts {
   return {
+    evaluationKind,
     execution: evaluation.execution,
     explicitlySkipped: evaluation.explicitlySkipped,
     assertions: evaluation.assertions.map((assertion) => ({
@@ -36,7 +40,7 @@ export function sealAttemptAssertions<Kind extends "pass" | "score">(
 ): Effect.Effect<SealedAttemptAssertions, AssertionSealError | ScorePayloadBuildError> {
   return runtime.seal(options).pipe(
     Effect.flatMap((sealed) => {
-      const facts = assertionEvaluationFacts(sealed.evaluation);
+      const facts = assertionEvaluationFacts(sealed.evaluation, runtime.evaluationKind);
       const score = runtime.evaluationKind === "score" ? buildScorePayload(facts) : undefined;
       if (score !== undefined && Result.isFailure(score)) return Effect.fail(score.failure);
       return Effect.succeed({

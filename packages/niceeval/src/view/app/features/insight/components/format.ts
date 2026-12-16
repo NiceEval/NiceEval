@@ -152,10 +152,11 @@ export function formatPlainNumber(value: number): string {
   return sign + trimmed(Math.round(Math.abs(value) * 10) / 10);
 }
 
-/** passed / failed / errored / skipped 的判定符。 */
+/** passed / failed / scored / errored / skipped 的判定符。 */
 export function verdictMark(verdict: Verdict): string {
   switch (verdict) {
     case "passed":
+    case "scored":
       return "✓";
     case "failed":
       return "✗";

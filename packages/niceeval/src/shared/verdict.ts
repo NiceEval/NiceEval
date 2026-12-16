@@ -1,9 +1,7 @@
-// Server and report bundles share this four-state Verdict vocabulary. Keep it
-// environment-neutral: Score is a separate attachment and never changes this
-// fold or its tally.
+// Server and report bundles share this Verdict vocabulary. Pass Evals fold to
+// passed/failed/errored/skipped; Score Evals fold to scored/errored/skipped.
 
 import type { Verdict } from "./types.ts";
-/** A consumer needs exactly the sealed four-state Verdict. */
 import type { EvaluationKind } from "./evaluation.ts";
 
 export interface VerdictLike {
@@ -16,7 +14,7 @@ export interface VerdictLike {
     | undefined;
 }
 
-/** Score completeness never replaces the Attempt's sealed four-state Verdict. */
+/** Returns the Attempt's folded Verdict. */
 export function attemptTerminalOf<T extends VerdictLike>(attempt: T): Verdict {
   return attempt.verdict;
 }
@@ -26,6 +24,7 @@ export function verdictForTerminal(terminal: string): Verdict {
   switch (terminal) {
     case "passed":
     case "failed":
+    case "scored":
     case "errored":
     case "skipped":
       return terminal;
@@ -35,11 +34,12 @@ export function verdictForTerminal(terminal: string): Verdict {
 }
 
 /**
- * An Eval passes when any Attempt passed. Otherwise retain the most useful
- * terminal state without deriving anything from Score.
+ * Folds multiple Attempts of one Eval into a single Verdict.
+ * Pass Evals prefer passed over failed; Score Evals fold to scored/errored/skipped.
  */
 export function foldEvalTerminal<T extends VerdictLike>(attempts: readonly T[]): Verdict {
   if (attempts.some((attempt) => attempt.verdict === "passed")) return "passed";
+  if (attempts.some((attempt) => attempt.verdict === "scored")) return "scored";
   if (attempts.some((attempt) => attempt.verdict === "failed")) return "failed";
   if (attempts.some((attempt) => attempt.verdict === "errored")) return "errored";
   return "skipped";
@@ -54,6 +54,7 @@ export interface EvalLevelStats {
   evals: number;
   passed: number;
   failed: number;
+  scored: number;
   errored: number;
   skipped: number;
   passRate: number;
@@ -69,8 +70,8 @@ export interface EvalLevelStats {
 export function evalLevelStats<T extends VerdictLike>(results: readonly T[], keyOf: (r: T) => string): EvalLevelStats {
   const byEval = new Map<string, T[]>();
   for (const result of results) byEval.set(keyOf(result), [...(byEval.get(keyOf(result)) ?? []), result]);
-  const counts = { passed: 0, failed: 0, errored: 0, skipped: 0 };
+  const counts = { passed: 0, failed: 0, scored: 0, errored: 0, skipped: 0 };
   for (const group of byEval.values()) counts[foldEvalVerdict(group)] += 1;
-  const ran = counts.passed + counts.failed + counts.errored; // skipped 不进分母
+  const ran = counts.passed + counts.failed + counts.errored; // skipped 与 score 题不进 passRate 分母
   return { evals: byEval.size, ...counts, passRate: ran ? counts.passed / ran : 0 };
 }

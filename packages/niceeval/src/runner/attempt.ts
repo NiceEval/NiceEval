@@ -2132,7 +2132,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                 // Assertions were evaluated once before cleanup. Only the execution
                 // outcome changes; the existing domain folds retain every earned point.
                 const evaluation = { ...sealed.evaluation, execution: "errored" as const };
-                const facts = assertionEvaluationFacts(evaluation);
+                const facts = assertionEvaluationFacts(evaluation, evalDef.evaluationKind);
                 const score = evalDef.evaluationKind === "score" ? buildScorePayload(facts) : undefined;
                 if (score !== undefined && Result.isFailure(score)) return yield* Effect.fail(score.failure);
                 sealed = {
@@ -2524,7 +2524,8 @@ function legacyResultProjectionFromSealedAssertions(
   };
   if (sealed.score === undefined) return empty;
   const score = sealed.score;
-  const earned = score.state === "unavailable" ? 0 : score.earned;
+  const rawScore =
+    score.state === "complete" ? (score.rawEarned ?? score.earned) : score.state === "partial" ? score.earned : 0;
   if (sealed.verdict.state === "errored") {
     const reasons = score.state === "complete" ? [] : score.reasons;
     const errors = [
@@ -2541,8 +2542,7 @@ function legacyResultProjectionFromSealedAssertions(
     ] as const;
     const scoreResult: Extract<NonNullable<EvalResult["scoreResult"]>, { readonly status: "errored" }> = {
       status: "errored",
-      earnedScore: earned,
-      creditedScore: null,
+      rawScore,
       errors,
       issues: reasons.map((reason) => ({
         kind: "unavailable" as const,
@@ -2556,23 +2556,12 @@ function legacyResultProjectionFromSealedAssertions(
       scoreResult,
     };
   }
-  if (sealed.verdict.state === "failed") {
-    return {
-      ...empty,
-      scoreResult: {
-        status: "failed" as const,
-        earnedScore: earned,
-        creditedScore: null,
-      },
-    };
-  }
   if (sealed.verdict.state === "skipped") {
     return {
       ...empty,
       scoreResult: {
         status: "skipped" as const,
-        earnedScore: earned,
-        creditedScore: null,
+        rawScore,
         reason: skipReason ?? "Attempt skipped",
       },
     };
@@ -2582,8 +2571,9 @@ function legacyResultProjectionFromSealedAssertions(
       ...empty,
       scoreResult: {
         status: "scored" as const,
-        earnedScore: score.earned,
-        creditedScore: score.earned,
+        score: score.earned,
+        rawScore: score.rawEarned ?? score.earned,
+        zeroedByGate: score.zeroedByGate ?? false,
       },
     };
   }
@@ -2604,8 +2594,7 @@ function legacyResultProjectionFromSealedAssertions(
   ] as const;
   const scoreResult: Extract<NonNullable<EvalResult["scoreResult"]>, { readonly status: "unavailable" }> = {
     status: "unavailable",
-    earnedScore: earned,
-    creditedScore: null,
+    rawScore,
     issues,
   };
   return {
@@ -2634,8 +2623,7 @@ export function scoreFactOutcomeForAttemptError(
 ): import("../assertions/types.ts").ScoreFactAttemptOutcome {
   return {
     status: "errored",
-    earnedScore: 0,
-    creditedScore: null,
+    rawScore: 0,
     errors: [
       {
         kind: "error",

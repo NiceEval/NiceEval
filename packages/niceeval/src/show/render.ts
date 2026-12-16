@@ -80,7 +80,27 @@ const score = (value: ScoredValue, verdict: AttemptView["verdict"]): string =>
     ? value.state
     : `${fmt(value.earned)}/${fmt(value.possible)} (${value.state}${
         value.state === "unavailable" ? `; ${value.unavailable} unavailable` : ""
-      }${value.state === "complete" && verdict === "passed" ? `; scored${value.earned < value.possible ? "; below max" : ""}` : ""})`;
+      }${
+        value.state === "complete" && value.zeroedByGate === true
+          ? `; zeroed by gate, raw ${fmt(value.rawEarned ?? value.earned)}`
+          : value.state === "complete" && verdict === "scored"
+            ? `; scored${value.earned < value.possible ? "; below max" : ""}`
+            : ""
+      })`;
+
+function aggregateVerdictSummary(value: Aggregate): string {
+  if (value.evaluationKind === "points") {
+    return value.errored === 0 && value.skipped === 0
+      ? `${value.scored} scored`
+      : `${value.scored} scored; ${value.errored} errored; ${value.skipped} skipped`;
+  }
+  if (value.evaluationKind === "mixed") {
+    return `${value.passed} passed; ${value.failed} failed; ${value.scored} scored; ${value.errored} errored; ${value.skipped} skipped`;
+  }
+  return value.failed === 0 && value.errored === 0 && value.skipped === 0
+    ? `${value.passed} passed`
+    : `${value.passed} passed; ${value.failed} failed; ${value.errored} errored; ${value.skipped} skipped`;
+}
 
 const aggregateEntries = (value: Aggregate): TerminalPanelContentBlock & { readonly kind: "keyValue" } => ({
   kind: "keyValue",
@@ -88,10 +108,7 @@ const aggregateEntries = (value: Aggregate): TerminalPanelContentBlock & { reado
     { key: "Observed", value: `${value.observed}/${value.expected}` },
     {
       key: "Verdicts",
-      value:
-        value.failed === 0 && value.errored === 0 && value.skipped === 0
-          ? `${value.passed} passed`
-          : `${value.passed} passed; ${value.failed} failed; ${value.errored} errored; ${value.skipped} skipped`,
+      value: aggregateVerdictSummary(value),
     },
     ...(value.evaluationKind === "points" ? [] : [{ key: "Pass rate", value: passRate(value.passRate) }]),
     ...(value.evaluationKind === "pass" ? [] : [{ key: "Score", value: metric(value.score) }]),
@@ -140,7 +157,11 @@ const attemptBlocks = (
       ? cell.members
       : cell.members.filter((member) => {
           if (member.publication.state !== "published") return true;
-          if (member.publication.verdict === "passed" || (member.publication.verdict === "failed" && !showFailed))
+          if (
+            member.publication.verdict === "passed" ||
+            member.publication.verdict === "scored" ||
+            (member.publication.verdict === "failed" && !showFailed)
+          )
             return false;
           if (member.publication.verdict !== "errored") return true;
           shownErrors += 1;
@@ -190,7 +211,7 @@ const attemptBlocks = (
                   ...(showScore
                     ? [
                         member.publication.state === "published"
-                          ? `${metric(member.publication.score)}${member.publication.verdict === "passed" && member.publication.score.state === "available" && member.publication.score.value !== undefined ? " (scored)" : ""}`
+                          ? `${metric(member.publication.score)}${member.publication.verdict === "scored" && member.publication.score.state === "available" && member.publication.score.value !== undefined ? " (scored)" : ""}`
                           : member.publication.state,
                       ]
                     : []),
@@ -207,16 +228,10 @@ const hiddenAttemptSummary = (cells: OverviewView["cells"], showFailed = false):
     for (const member of cell.members) {
       if (member.publication.state !== "published") continue;
       const verdict = member.publication.verdict;
-      if (verdict === "passed") {
-        if (
-          cell.aggregate.evaluationKind === "points" &&
-          member.publication.score.state === "available" &&
-          member.publication.score.value !== undefined
-        ) {
-          counts.scored += 1;
-        } else {
-          counts.passed += 1;
-        }
+      if (verdict === "scored") {
+        counts.scored += 1;
+      } else if (verdict === "passed") {
+        counts.passed += 1;
       } else if (verdict === "failed" || verdict === "errored") {
         counts[verdict] += 1;
       }
@@ -336,7 +351,12 @@ function referenceSummary(project: InspectionProjectResult, attempts: ReferenceA
         { key: "Previous attempts", value: `${previous.length} of ${project.coverage.gaps} needing a run` },
         {
           key: "Verdicts",
-          value: ["passed", "failed", "errored", "skipped"]
+          value: (pass.length === 0
+            ? ["scored", "errored", "skipped"]
+            : scored.length === 0
+              ? ["passed", "failed", "errored", "skipped"]
+              : ["passed", "failed", "scored", "errored", "skipped"]
+          )
             .map((verdict) => `${results.filter((attempt) => attempt.verdict === verdict).length} ${verdict}`)
             .join("; "),
         },
@@ -545,7 +565,7 @@ export function renderOverview(
                 { key: "Need a run", value: String(current.coverage.gaps) },
                 {
                   key: "Verdicts",
-                  value: `${value.totals.passed} passed; ${value.totals.failed} failed; ${value.totals.errored} errored; ${value.totals.skipped} skipped`,
+                  value: aggregateVerdictSummary(value.totals),
                 },
                 ...(value.totals.evaluationKind === "points"
                   ? []
@@ -869,19 +889,26 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
               value: (() => {
                 let passed = 0;
                 let failed = 0;
+                let scored = 0;
                 let errored = 0;
                 let skipped = 0;
                 let pending = 0;
                 for (const member of value.members) {
                   if (member.verdict === "passed") passed += 1;
                   else if (member.verdict === "failed") failed += 1;
+                  else if (member.verdict === "scored") scored += 1;
                   else if (member.verdict === "errored") errored += 1;
                   else if (member.verdict === "skipped") skipped += 1;
                   else pending += 1;
                 }
                 const parts = [
-                  `${passed} passed`,
-                  `${failed} failed (assertion)`,
+                  ...(scored > 0 && passed === 0 && failed === 0
+                    ? [`${scored} scored`]
+                    : [
+                        `${passed} passed`,
+                        `${failed} failed (assertion)`,
+                        ...(scored > 0 ? [`${scored} scored`] : []),
+                      ]),
                   `${errored} errored (execution/env)`,
                   ...(skipped > 0 ? [`${skipped} skipped`] : []),
                   ...(pending > 0 ? [`${pending} pending`] : []),
@@ -1020,7 +1047,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
             { key: "Verdict", value: member.verdict ?? "not recorded" },
             {
               key: "Score",
-              value: `${metric(member.score)}${member.verdict === "passed" && member.score.state === "available" && member.score.value !== undefined ? " (scored)" : ""}`,
+              value: `${metric(member.score)}${member.verdict === "scored" && member.score.state === "available" && member.score.value !== undefined ? " (scored)" : ""}`,
             },
           ],
         },
@@ -1182,8 +1209,7 @@ export function renderAttempt(
       capWidth: true,
       kind: "panel",
       title: `Attempt ${value.locator}`,
-      meta:
-        value.verdict === "passed" && value.score.state === "complete" ? "scored" : (value.verdict ?? value.outcome),
+      meta: value.verdict ?? value.outcome,
       blocks: [
         ...(value.totalCosts === undefined ? [] : totalCostBlocks(value.totalCosts)),
         {
@@ -1205,7 +1231,9 @@ export function renderAttempt(
                 ]
               : value.verdict === "failed"
                 ? [{ key: "Verdict kind", value: "assertion failure" }]
-                : []),
+                : value.verdict === "scored" && value.score.state === "complete" && value.score.zeroedByGate === true
+                  ? [{ key: "Verdict kind", value: "scored (zeroed by gate)" }]
+                  : []),
             ...(skipReason === undefined ? [] : [{ key: "Skip reason", value: skipReason }]),
             ...(state?.execution.bindings.map(({ lineage, origin }) => ({
               key: "State",
@@ -3211,6 +3239,7 @@ type ComparisonAttempts = ReadonlyMap<string, ComparisonAttempt>;
 
 export function comparisonTransition(left: Pick<AttemptView, "verdict">, right: Pick<AttemptView, "verdict">): string {
   if (left.verdict === "passed" && right.verdict === "passed") return "stable-passed";
+  if (left.verdict === "scored" && right.verdict === "scored") return "stable-scored";
   if (left.verdict === "failed" && right.verdict === "failed") return "stable-failed";
   if (left.verdict === "passed" && right.verdict === "failed") return "regressed";
   if (left.verdict === "failed" && right.verdict === "passed") return "improved";
@@ -3258,7 +3287,8 @@ type TriageCategory =
   | "persistent-failed"
   | "score-changed"
   | "recovered"
-  | "stable-passed";
+  | "stable-passed"
+  | "stable-scored";
 
 const TRIAGE_PRIORITY: Readonly<Record<TriageCategory, number>> = {
   "execution-error": 0,
@@ -3268,6 +3298,7 @@ const TRIAGE_PRIORITY: Readonly<Record<TriageCategory, number>> = {
   "score-changed": 4,
   recovered: 5,
   "stable-passed": 6,
+  "stable-scored": 7,
 };
 
 function classifyEvalTriage(
@@ -3291,8 +3322,8 @@ function classifyEvalTriage(
   const rightFailed = pairs.filter(({ b }) => b.verdict === "failed").length;
   const scoreChanged = pairs.filter(
     ({ a, b }) =>
-      a.verdict === "passed" &&
-      b.verdict === "passed" &&
+      (a.verdict === "scored" || a.verdict === "passed") &&
+      (b.verdict === "scored" || b.verdict === "passed") &&
       a.score.state === "complete" &&
       b.score.state === "complete" &&
       a.score.possible === b.score.possible &&
@@ -3349,8 +3380,15 @@ function classifyEvalTriage(
         : "changed";
     return {
       category: "score-changed",
-      summary: `${scoreChanged.length}/${pairs.length} passed with score delta ${delta}`,
+      summary: `${scoreChanged.length}/${pairs.length} scored with score delta ${delta}`,
       samplePair: pairRef(entry),
+    };
+  }
+  if (pairs.every(({ a, b }) => a.verdict === "scored" && b.verdict === "scored")) {
+    return {
+      category: "stable-scored",
+      summary: `${pairs.length}/${pairs.length} stable-scored`,
+      samplePair: pairRef(pairs[0]!),
     };
   }
   return {
@@ -3378,7 +3416,7 @@ export function renderComparison(comparison: Comparison, attempts: ComparisonAtt
           value: `${comparison.left.members.length} baseline; ${comparison.right.members.length} candidate`,
         },
         { key: "Paired", value: String(comparison.pairs.length) },
-        ...["stable-passed", "stable-failed", "improved", "incomparable"].map((transition) => ({
+        ...["stable-passed", "stable-scored", "stable-failed", "improved", "incomparable"].map((transition) => ({
           key: transition,
           value:
             comparison.mode === "side-by-side"
@@ -3425,7 +3463,7 @@ export function renderComparison(comparison: Comparison, attempts: ComparisonAtt
     }
     const triageRows = [...byEval.entries()]
       .map(([evalId, entries]) => ({ evalId, ...classifyEvalTriage(entries) }))
-      .filter((row) => row.category !== "stable-passed")
+      .filter((row) => row.category !== "stable-passed" && row.category !== "stable-scored")
       .sort((a, b) => TRIAGE_PRIORITY[a.category] - TRIAGE_PRIORITY[b.category] || a.evalId.localeCompare(b.evalId));
     blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: "Triage by eval" });
     if (triageRows.length === 0) {
@@ -3586,7 +3624,7 @@ export function renderAssertions(
       meta: undefined,
       attachNext: false,
       kind: "divider",
-      title: assertionVerdictLine(verdict === "passed" && score.state === "complete" ? "scored" : verdict, score),
+      title: assertionVerdictLine(verdict, score),
     });
   }
   const counts = assertionRoleCounts(roles);

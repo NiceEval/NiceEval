@@ -423,6 +423,7 @@ export interface ExperimentHostInvocationSummary {
   readonly total: number;
   readonly passed: number;
   readonly failed: number;
+  readonly scored?: number;
   readonly skipped: number;
   readonly errored: number;
   readonly durationMs: number;
@@ -494,7 +495,7 @@ export type ExperimentHostRenameResult =
         readonly sourceLocator: string;
         readonly locator: string;
         readonly fingerprint: string;
-        readonly verdict: "passed" | "failed";
+        readonly verdict: "passed" | "failed" | "scored";
       }[];
     };
 

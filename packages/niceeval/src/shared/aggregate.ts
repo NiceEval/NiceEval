@@ -12,6 +12,7 @@ export const VERDICT_ORDER: globalThis.Record<Verdict, number> = {
   errored: 1,
   skipped: 2,
   passed: 3,
+  scored: 4,
 };
 
 export function totalTokens(items: Array<Usage | undefined>): number {

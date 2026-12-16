@@ -10,9 +10,12 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
   let brokenConfigDir: string;
   let baseRunId: string;
   let candRunId: string;
+  let passBaseRunId: string;
+  let passCandRunId: string;
   let crossExpRunId: string;
   let scoredBelowMaxLocator: string;
-  let failedLocator: string;
+  let zeroedGateLocator: string;
+  let passFailedLocator: string;
   let erroredLocator: string;
 
   beforeAll(async () => {
@@ -90,6 +93,60 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
          });`,
       ),
       writeFile(
+        join(cwd, "experiments", "pass-nightly.ts"),
+        `import { readFileSync } from "node:fs";
+         import { resolve } from "node:path";
+         import { defineExperiment } from "niceeval";
+         import adapter from "../adapter.ts";
+         const phase = readFileSync(resolve(import.meta.dirname, "../phase.txt"), "utf8").trim();
+         export default defineExperiment({
+           adapter,
+           flags: { phase },
+           evals: ["pass-regress", "pass-persistent-fail", "pass-recover", "pass-error"],
+         });`,
+      ),
+      writeFile(
+        join(cwd, "evals", "pass-regress.eval.ts"),
+        `import { equals } from "niceeval/expect";
+         import adapter from "../adapter.ts";
+         export default adapter.defineEval({
+           test(t) {
+             t.check(t.flags.phase === "base", equals(true)).label("stays healthy");
+           },
+         });`,
+      ),
+      writeFile(
+        join(cwd, "evals", "pass-persistent-fail.eval.ts"),
+        `import { equals } from "niceeval/expect";
+         import adapter from "../adapter.ts";
+         export default adapter.defineEval({
+           test(t) {
+             t.check(false, equals(true)).label("always fails");
+           },
+         });`,
+      ),
+      writeFile(
+        join(cwd, "evals", "pass-recover.eval.ts"),
+        `import { equals } from "niceeval/expect";
+         import adapter from "../adapter.ts";
+         export default adapter.defineEval({
+           test(t) {
+             t.check(t.flags.phase === "cand", equals(true)).label("fixed in cand");
+           },
+         });`,
+      ),
+      writeFile(
+        join(cwd, "evals", "pass-error.eval.ts"),
+        `import { equals } from "niceeval/expect";
+         import adapter from "../adapter.ts";
+         export default adapter.defineEval({
+           test(t) {
+             if (t.flags.phase === "cand") throw new Error("upstream service 503");
+             t.check(true, equals(true)).label("ok");
+           },
+         });`,
+      ),
+      writeFile(
         join(cwd, "evals", "error-case.eval.ts"),
         `import adapter from "../adapter.ts";
          export default adapter.defineScoreEval({
@@ -101,18 +158,20 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
       ),
     ]);
 
-    const runOne = async (phase: "base" | "cand") => {
+    const runOne = async (experimentId: string, phase: "base" | "cand") => {
       await writeFile(join(cwd, "phase.txt"), phase);
-      const res = await invokeCli(cwd, ["exp", "nightly", "--rerun", "all", "--json"]);
+      const res = await invokeCli(cwd, ["exp", experimentId, "--rerun", "all", "--json"]);
       const lines = res.stdout.trim().split("\n").filter(Boolean);
       const last = JSON.parse(lines.at(-1) ?? "{}") as { receipt?: { createdRunIds?: string[] } };
       const runId = last.receipt?.createdRunIds?.[0];
-      if (!runId) throw new Error(`Missing runId for ${phase}: ${res.stderr || res.stdout}`);
+      if (!runId) throw new Error(`Missing runId for ${experimentId}/${phase}: ${res.stderr || res.stdout}`);
       return runId;
     };
 
-    baseRunId = await runOne("base");
-    candRunId = await runOne("cand");
+    baseRunId = await runOne("nightly", "base");
+    candRunId = await runOne("nightly", "cand");
+    passBaseRunId = await runOne("pass-nightly", "base");
+    passCandRunId = await runOne("pass-nightly", "cand");
     const crossRes = await invokeCli(cwd, ["exp", "candidate", "--rerun", "all", "--json"]);
     const crossLast = JSON.parse(crossRes.stdout.trim().split("\n").filter(Boolean).at(-1) ?? "{}") as {
       receipt?: { createdRunIds?: string[] };
@@ -125,14 +184,20 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
       run: { plannedAttempts: { evalId: string; publication?: { attemptLocator?: string } }[] };
     };
     scoredBelowMaxLocator = baseDoc.run.plannedAttempts.find((a) => a.evalId === "scored-partial")!.publication!.attemptLocator!;
-    failedLocator = baseDoc.run.plannedAttempts.find((a) => a.evalId === "persistent-fail")!.publication!.attemptLocator!;
+    zeroedGateLocator = baseDoc.run.plannedAttempts.find((a) => a.evalId === "persistent-fail")!.publication!.attemptLocator!;
+
+    const passCandJson = await invokeCli(cwd, ["show", `run:${passCandRunId}`, "--json"]);
+    const passCandDoc = JSON.parse(passCandJson.stdout) as {
+      run: { plannedAttempts: { evalId: string; publication?: { attemptLocator?: string } }[] };
+    };
+    passFailedLocator = passCandDoc.run.plannedAttempts.find((a) => a.evalId === "pass-persistent-fail")!.publication!.attemptLocator!;
 
     const candJson = await invokeCli(cwd, ["show", `run:${candRunId}`, "--json"]);
     const candDoc = JSON.parse(candJson.stdout) as {
       run: { plannedAttempts: { evalId: string; publication?: { attemptLocator?: string } }[] };
     };
     erroredLocator = candDoc.run.plannedAttempts.find((a) => a.evalId === "error-case")!.publication!.attemptLocator!;
-  });
+  }, 30_000);
 
   afterAll(async () => {
     await Promise.all([
@@ -149,16 +214,24 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
     expect(result.stderr).not.toContain("secret-token-value");
   });
 
-  test("show run and show attempt distinguish assertion failure, execution error, and below-max scored pass", async () => {
-    const runResult = await invokeCli(cwd, ["show", `run:${candRunId}`]);
-    expect(runResult.code).toBe(0);
-    expect(runResult.stdout).toMatch(/Verdicts\s+2 passed; 2 failed \(assertion\); 1 errored \(execution\/env\)/u);
+  test("show run and show attempt distinguish assertion failure, execution error, zeroed gate, and below-max scored", async () => {
+    const scoreRunResult = await invokeCli(cwd, ["show", `run:${candRunId}`]);
+    expect(scoreRunResult.code).toBe(0);
+    expect(scoreRunResult.stdout).toMatch(/Verdicts\s+4 scored; 1 errored \(execution\/env\)/u);
+
+    const passRunResult = await invokeCli(cwd, ["show", `run:${passCandRunId}`]);
+    expect(passRunResult.code).toBe(0);
+    expect(passRunResult.stdout).toMatch(/Verdicts\s+1 passed; 2 failed \(assertion\); 1 errored \(execution\/env\)/u);
 
     const scoredResult = await invokeCli(cwd, ["show", scoredBelowMaxLocator]);
     expect(scoredResult.code).toBe(0);
     expect(scoredResult.stdout).toContain("2/3 (complete; scored; below max)");
 
-    const failedResult = await invokeCli(cwd, ["show", failedLocator]);
+    const zeroedResult = await invokeCli(cwd, ["show", zeroedGateLocator]);
+    expect(zeroedResult.code).toBe(0);
+    expect(zeroedResult.stdout).toMatch(/Verdict kind\s+scored \(zeroed by gate\)/u);
+
+    const failedResult = await invokeCli(cwd, ["show", passFailedLocator]);
     expect(failedResult.code).toBe(0);
     expect(failedResult.stdout).toMatch(/Verdict kind\s+assertion failure/u);
 
@@ -168,21 +241,29 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
   });
 
   test("compare renders an upfront eval-level triage table separating regressions, errors, persistent failures, recoveries, and score changes", async () => {
-    const result = await invokeCli(cwd, ["compare", `run:${baseRunId}`, "--", `run:${candRunId}`, "--mode", "paired"]);
-    expect(result.code).toBe(0);
-    expect(result.stdout).toContain("Triage by eval");
-    expect(result.stdout).toContain("Errored (execution/env)");
-    expect(result.stdout).toContain("execution-error");
-    expect(result.stdout).toContain("error-case");
-    expect(result.stdout).toContain("regressed");
-    expect(result.stdout).toContain("regress-case");
-    expect(result.stdout).toContain("persistent-failed");
-    expect(result.stdout).toContain("persistent-fail");
-    expect(result.stdout).toContain("recovered");
-    expect(result.stdout).toContain("recover-case");
-    expect(result.stdout).toContain("score-changed");
-    expect(result.stdout).toContain("scored-partial");
-    expect(result.stdout.indexOf("Triage by eval")).toBeLessThan(result.stdout.indexOf("scored-partial · 0"));
+    const passCompare = await invokeCli(cwd, ["compare", `run:${passBaseRunId}`, "--", `run:${passCandRunId}`, "--mode", "paired"]);
+    expect(passCompare.code).toBe(0);
+    expect(passCompare.stdout).toContain("Triage by eval");
+    expect(passCompare.stdout).toContain("Errored (execution/env)");
+    expect(passCompare.stdout).toContain("execution-error");
+    expect(passCompare.stdout).toContain("pass-error");
+    expect(passCompare.stdout).toContain("regressed");
+    expect(passCompare.stdout).toContain("pass-regress");
+    expect(passCompare.stdout).toContain("persistent-failed");
+    expect(passCompare.stdout).toContain("pass-persistent-fail");
+    expect(passCompare.stdout).toContain("recovered");
+    expect(passCompare.stdout).toContain("pass-recover");
+
+    const scoreCompare = await invokeCli(cwd, ["compare", `run:${baseRunId}`, "--", `run:${candRunId}`, "--mode", "paired"]);
+    expect(scoreCompare.code).toBe(0);
+    expect(scoreCompare.stdout).toContain("Triage by eval");
+    expect(scoreCompare.stdout).toContain("execution-error");
+    expect(scoreCompare.stdout).toContain("error-case");
+    expect(scoreCompare.stdout).toContain("score-changed");
+    expect(scoreCompare.stdout).toContain("scored-partial");
+    expect(scoreCompare.stdout).toContain("regress-case");
+    expect(scoreCompare.stdout).toContain("recover-case");
+    expect(scoreCompare.stdout.indexOf("Triage by eval")).toBeLessThan(scoreCompare.stdout.indexOf("scored-partial · 0"));
   });
 
   test("show assertions --unmet filters out met assertions and show run --compact renders a single table", async () => {

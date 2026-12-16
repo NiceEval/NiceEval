@@ -297,12 +297,14 @@ function renderCellWeb(cell: Cell | undefined, ctx: TableWebContext, coverageDet
     case "verdict": {
       if (cell.mode === "counts") {
         const counts = cell.counts;
-        const parts = (["passed", "failed", "errored", "skipped"] as const).filter((kind) => counts[kind] > 0);
+        const parts = (["passed", "failed", "scored", "errored", "skipped"] as const).filter(
+          (kind) => (counts[kind] ?? 0) > 0,
+        );
         return (
           <span className="niceeval-verdict-tally">
             {parts.map((kind) => (
               <span className={`niceeval-verdict-${kind}`} key={kind}>
-                {counts[kind]} {localeText(ctx.locale, `verdict.${kind}`)}
+                {counts[kind] ?? 0} {localeText(ctx.locale, `verdict.${kind}`)}
               </span>
             ))}
             {parts.length === 0 ? <span className="niceeval-missing">{MISSING_MARK}</span> : null}

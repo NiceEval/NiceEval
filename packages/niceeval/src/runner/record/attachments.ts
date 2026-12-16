@@ -80,7 +80,10 @@ function buildAssertionsCapture(
     if (Result.isFailure(appended)) return Result.fail(assertionsInvalid(appended.failure));
     entryIds.push(appended.success);
   }
-  const attachment = producer.seal({ sourceSites: input.sourceSites ?? [] });
+  const attachment = producer.seal({
+    sourceSites: input.sourceSites ?? [],
+    evaluationKind: sealed.score !== undefined ? "score" : "pass",
+  });
   return Result.isFailure(attachment)
     ? Result.fail(assertionsInvalid(attachment.failure))
     : Result.succeed({

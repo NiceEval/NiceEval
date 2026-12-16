@@ -1346,7 +1346,10 @@ function summarizeAttempt(
 ): Pick<InspectionAttemptResult, "verdict" | "score"> {
   return {
     verdict: attemptVerdict(resolved, assertions) ?? null,
-    score: assertionScore(assertions.state === "available" ? assertions.value.entries : []),
+    score: assertionScore(
+      assertions.state === "available" ? assertions.value.entries : [],
+      assertions.state === "available" ? assertions.value.evaluationKind : undefined,
+    ),
   };
 }
 
@@ -1804,25 +1807,35 @@ function aggregateRunOverviewState(
 function assertionScore(
   entries: readonly {
     readonly contribution: import("../assertions/record/model.ts").ScoreContribution;
+    readonly decision: { readonly gate: import("../assertions/record/model.ts").GateDisposition };
   }[],
+  evaluationKind?: "pass" | "score",
 ): InspectionAttemptResult["score"] {
   let possible = 0;
-  let earned = 0;
+  let rawEarned = 0;
   let scored = 0;
   let unavailable = 0;
-  for (const { contribution } of entries) {
+  let hasGateFailure = false;
+  for (const { contribution, decision } of entries) {
+    if (decision.gate === "failed") hasGateFailure = true;
     if (contribution.state === "earned") {
       possible += contribution.points;
-      earned += contribution.earned;
+      rawEarned += contribution.earned;
       scored += 1;
     } else if (contribution.state === "unavailable") {
       possible += contribution.points;
       unavailable += 1;
     }
   }
-  if (scored === 0 && unavailable === 0) return { state: "not-scored" as const };
-  if (unavailable > 0) return { state: "unavailable" as const, earned, possible, unavailable };
-  return { state: "complete" as const, earned, possible };
+  if (scored === 0 && unavailable === 0) {
+    if (evaluationKind === "score") {
+      return { state: "complete" as const, earned: 0, rawEarned: 0, zeroedByGate: hasGateFailure, possible: 0 };
+    }
+    return { state: "not-scored" as const };
+  }
+  if (unavailable > 0) return { state: "unavailable" as const, earned: rawEarned, possible, unavailable };
+  const zeroedByGate = hasGateFailure;
+  return { state: "complete" as const, earned: zeroedByGate ? 0 : rawEarned, rawEarned, zeroedByGate, possible };
 }
 
 function attemptEvidenceCoverage(resolved: ResolvedInspectionAttempt): InspectionAttemptResult["evidenceCoverage"] {

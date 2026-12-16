@@ -162,15 +162,11 @@ function isAllowedPropertyValue(ast: SchemaAST.AST, state: AstAuditState): boole
   if (ast._tag === "Never") return true;
   if (ast._tag !== "Union") return isAllowedAst(ast, state);
 
-  let hasMissingMember = false;
   for (const member of ast.types) {
-    if (member._tag === "Undefined" || member._tag === "Never") {
-      hasMissingMember = true;
-      continue;
-    }
+    if (member._tag === "Undefined" || member._tag === "Never") continue;
     if (!isAllowedAst(member, state)) return false;
   }
-  return hasMissingMember;
+  return true;
 }
 
 function isAllowedObject(ast: SchemaAST.Objects, state: AstAuditState): boolean {

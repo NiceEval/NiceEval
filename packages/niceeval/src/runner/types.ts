@@ -533,6 +533,8 @@ export interface InvocationSummary {
   passed: number;
   /** 断言不通过的数量;不包含 errored。 */
   failed: number;
+  /** Score Eval 完成评分的数量（含合法零分与显式 gate 归零的 0 分）。 */
+  scored?: number;
   skipped: number;
   /** 环境、超时、adapter、agent runtime 等执行错误数量;与 failed 互斥。 */
   errored: number;
@@ -1751,6 +1753,7 @@ export interface RunFeedbackState {
    *  「缓存携入」,见 docs/feature/experiments/cli/README.md「运行中的 live 面板」)。 */
   passed: number;
   failed: number;
+  scored: number;
   errored: number;
   /** 本次不产生 verdict 的了结:eval 自身 skip、首过即停省略的轮次、budget 未派发。
    *  它们不冒充 `passed`/`failed`;三者彼此的区别由结束结论与题目级 `eval` 事件给出。 */

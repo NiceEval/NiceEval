@@ -314,16 +314,19 @@ function groupMetrics(groups: readonly OverviewGroup[]): ReadonlyMap<string, Exp
 }
 
 function onlyVerdict(tally: Readonly<Record<Verdict, number>>): Verdict | undefined {
-  if (tally.passed === 1 && tally.failed === 0 && tally.errored === 0 && tally.skipped === 0) {
+  if (tally.passed === 1 && tally.failed === 0 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 0) {
     return "passed";
   }
-  if (tally.passed === 0 && tally.failed === 1 && tally.errored === 0 && tally.skipped === 0) {
+  if (tally.passed === 0 && tally.failed === 1 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 0) {
     return "failed";
   }
-  if (tally.passed === 0 && tally.failed === 0 && tally.errored === 1 && tally.skipped === 0) {
+  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 1 && tally.errored === 0 && tally.skipped === 0) {
+    return "scored";
+  }
+  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 0 && tally.errored === 1 && tally.skipped === 0) {
     return "errored";
   }
-  if (tally.passed === 0 && tally.failed === 0 && tally.errored === 0 && tally.skipped === 1) {
+  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 1) {
     return "skipped";
   }
   return undefined;

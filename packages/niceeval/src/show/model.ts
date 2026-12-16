@@ -70,6 +70,7 @@ export type Aggregate = {
   readonly observed: number;
   readonly passed: number;
   readonly failed: number;
+  readonly scored: number;
   readonly errored: number;
   readonly skipped: number;
   readonly passRate: Metric;
@@ -288,6 +289,7 @@ const aggregate = (value: InspectionOverviewResult["totals"]): Aggregate => ({
   observed: value.denominator.observed,
   passed: value.verdict.tally.passed,
   failed: value.verdict.tally.failed,
+  scored: value.verdict.tally.scored,
   errored: value.verdict.tally.errored,
   skipped: value.verdict.tally.skipped,
   passRate: metric(value.verdict.passRate),

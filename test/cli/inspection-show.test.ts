@@ -631,7 +631,7 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
   test("show text renders assertion roles, stoppedAt, verdictCauses, advisories, and entry count label", async () => {
     const rolesRes = await runCli(cwd, ["show", rolesLocator, "assertions"]);
     expect(rolesRes.code, rolesRes.stderr).toBe(0);
-    expect(rolesRes.stdout).toMatch(/Verdict failed · Score 1\/4/u);
+    expect(rolesRes.stdout).toMatch(/Verdict scored · Score 0\/4 \(zeroed by gate, raw 1\)/u);
     expect(rolesRes.stdout).toMatch(/Gates 1 pass, 1 fail · Scored 3 · Notes 1 met, 1 unmet/u);
     expect(rolesRes.stdout).toMatch(/GATE\s+pass\s+.+installed/u);
     expect(rolesRes.stdout).toMatch(/SCORE\s+0\/2\s+.+docs/u);
@@ -660,13 +660,15 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
 
   // @feature docs/feature/verdict/README.md#verdict-precedence
   // @issue docs/issues/soft-score-pass-label.md
-  test("show labels a complete Score Eval scored while preserving a failed gate", async () => {
+  test("show labels a complete Score Eval scored and zeroes score on failed gate", async () => {
     await fc.assert(
       fc.asyncProperty(fc.boolean(), async (failedGate) => {
         const locator = failedGate ? rolesLocator : stoppedLocator;
         const result = await runCli(cwd, ["show", locator, "assertions"]);
         expect(result.code, result.stderr).toBe(0);
-        expect(result.stdout).toContain(failedGate ? "Verdict failed · Score 1/4" : "Verdict scored · Score 0/1");
+        expect(result.stdout).toContain(
+          failedGate ? "Verdict scored · Score 0/4 (zeroed by gate, raw 1)" : "Verdict scored · Score 0/1",
+        );
         if (!failedGate) expect(result.stdout).toMatch(/SCORE\s+0\/1\s+.+zero points/u);
       }),
       { examples: [[false], [true]], numRuns: 2 },
@@ -1197,11 +1199,11 @@ describe("CLI show current project and historical deltas", () => {
         expect(result.code, result.stderr).toBe(0);
         const [current, earlier] = result.stdout.split("Earlier results for these");
         expect(earlier).toMatch(/Previous attempts\s+2 of 2 needing a run/u);
-        expect(earlier).toMatch(/Verdicts\s+1 passed; 1 failed; 0 errored; 0 skipped/u);
+        expect(earlier).toMatch(/Verdicts\s+2 scored; 0 errored; 0 skipped/u);
         expect(earlier).toMatch(/Score\s+7\/8/u);
         if (focusReference) {
           expect(current).toContain("Historical reference results");
-          expect(earlier).toMatch(/Previous result @\w+ \(passed, 7\/7\)/u);
+          expect(earlier).toMatch(/Previous result @\w+ \(scored, 7\/7\)/u);
         } else {
           expect(current).toMatch(/Up to date\s+0\/2/u);
         }

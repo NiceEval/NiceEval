@@ -193,8 +193,13 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
     const passOverview = narrowInspectionSuccess(passDoc!, "attempt.get");
     const stopOverview = narrowInspectionSuccess(stopDoc!, "attempt.get");
     if (!passOverview.success || !stopOverview.success) throw new Error("Expected attempt.get overview");
-    expect(passOverview.value.attempt.verdict, JSON.stringify(passOverview.value.attempt)).toBe("passed");
-    expect(stopOverview.value.attempt.verdict).toBe("failed");
+    expect(passOverview.value.attempt.verdict, JSON.stringify(passOverview.value.attempt)).toBe("scored");
+    expect(stopOverview.value.attempt.verdict).toBe("scored");
+    expect(stopOverview.value.attempt.score).toMatchObject({
+      state: "complete",
+      earned: 0,
+      zeroedByGate: true,
+    });
 
     const passEntries = await readAssertionsList(projectDir, passPlanned.publication.attemptLocator);
     const passByLabel = new Map(passEntries.map((e) => [e.display.label, e] as const));
@@ -244,15 +249,15 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
     ]);
     expect(narrowInspectionSuccess(handleStopDoc!, "attempt.get")).toMatchObject({
       success: true,
-      value: { attempt: { verdict: "failed" } },
+      value: { attempt: { verdict: "scored", score: { state: "complete", earned: 0, zeroedByGate: true } } },
     });
     expect(narrowInspectionSuccess(sendStopDoc!, "attempt.get")).toMatchObject({
       success: true,
-      value: { attempt: { verdict: "failed" } },
+      value: { attempt: { verdict: "scored", score: { state: "complete", earned: 0, zeroedByGate: true } } },
     });
     expect(narrowInspectionSuccess(sendAllowDoc!, "attempt.get")).toMatchObject({
       success: true,
-      value: { attempt: { verdict: "passed" } },
+      value: { attempt: { verdict: "scored", score: { state: "complete", earned: 2, zeroedByGate: false } } },
     });
     const handleStopLabels = (await readAssertionsList(projectDir, handleStop.publication.attemptLocator)).map(
       (e) => e.display.label,

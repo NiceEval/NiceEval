@@ -10,6 +10,7 @@ import {
 } from "./attachment.ts";
 import {
   EvaluationAttemptFactsSchema,
+  isGateFailed,
   recordedAttemptFacts,
   type EvaluationAttemptFacts,
   type RecordedAttemptFoldInput,
@@ -33,7 +34,12 @@ export const EarnedScoreSchema = FiniteNonNegativeNumberSchema;
 export type EarnedScore = FiniteNonNegativeNumber;
 
 const ScorePayloadStructuralSchema = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("complete"), earned: EarnedScoreSchema }),
+  Schema.Struct({
+    state: Schema.Literal("complete"),
+    earned: EarnedScoreSchema,
+    rawEarned: Schema.optionalKey(EarnedScoreSchema),
+    zeroedByGate: Schema.optionalKey(Schema.Boolean),
+  }),
   Schema.Struct({
     state: Schema.Literal("partial"),
     earned: EarnedScoreSchema,
@@ -124,7 +130,7 @@ export function buildScorePayload(input: ScoreFoldInput): Result.Result<ScorePay
     return Result.fail({ code: "score-fold-input-invalid" as const });
   }
 
-  let earned = 0;
+  let rawEarned = 0;
   let hasAuditableContribution = false;
   const incompleteReasons: ScoreIncompleteReason[] = [];
   for (const assertion of decoded.success.assertions) {
@@ -133,8 +139,8 @@ export function buildScorePayload(input: ScoreFoldInput): Result.Result<ScorePay
         break;
       case "earned":
         hasAuditableContribution = true;
-        earned += assertion.result.score.earned;
-        if (!Number.isFinite(earned)) {
+        rawEarned += assertion.result.score.earned;
+        if (!Number.isFinite(rawEarned)) {
           return Result.fail({ code: "score-earned-overflow" as const });
         }
         break;
@@ -145,11 +151,15 @@ export function buildScorePayload(input: ScoreFoldInput): Result.Result<ScorePay
   }
   if (decoded.success.execution === "errored") incompleteReasons.push("execution-errored");
   const reasons = canonicalIncompleteReasons(incompleteReasons);
-  if (reasons.length === 0) return Result.succeed({ state: "complete" as const, earned });
+  if (reasons.length === 0) {
+    const zeroedByGate = decoded.success.assertions.some(isGateFailed);
+    const earned = zeroedByGate ? 0 : rawEarned;
+    return Result.succeed({ state: "complete" as const, earned, rawEarned, zeroedByGate });
+  }
   const nonEmptyReasons = asNonEmptyReasons(reasons);
   if (nonEmptyReasons === undefined) throw new Error("Non-empty score reasons became empty");
   return hasAuditableContribution
-    ? Result.succeed({ state: "partial" as const, earned, reasons: nonEmptyReasons })
+    ? Result.succeed({ state: "partial" as const, earned: rawEarned, reasons: nonEmptyReasons })
     : Result.succeed({ state: "unavailable" as const, reasons: nonEmptyReasons });
 }
 
@@ -173,7 +183,14 @@ function sameReasons(left: readonly ScoreIncompleteReason[], right: readonly Sco
 
 function sameScorePayload(left: ScorePayload, right: ScorePayload): boolean {
   if (left.state !== right.state) return false;
-  if (left.state === "complete") return right.state === "complete" && left.earned === right.earned;
+  if (left.state === "complete") {
+    return (
+      right.state === "complete" &&
+      left.earned === right.earned &&
+      (left.rawEarned ?? left.earned) === (right.rawEarned ?? right.earned) &&
+      (left.zeroedByGate ?? false) === (right.zeroedByGate ?? false)
+    );
+  }
   if (left.state === "partial")
     return right.state === "partial" && left.earned === right.earned && sameReasons(left.reasons, right.reasons);
   return right.state === "unavailable" && sameReasons(left.reasons, right.reasons);
@@ -191,7 +208,13 @@ export function validateScoreCoherence(input: {
 }
 
 export type Score =
-  | { readonly state: "complete"; readonly earned: number; readonly comparable: true }
+  | {
+      readonly state: "complete";
+      readonly earned: number;
+      readonly rawEarned: number;
+      readonly zeroedByGate: boolean;
+      readonly comparable: true;
+    }
   | {
       readonly state: "partial";
       readonly earned: number;
@@ -210,7 +233,13 @@ function scoreIncompleteReasons(reasons: readonly ScoreIncompleteReason[]): Scor
 export function projectScorePayload(payload: ScorePayload): Score {
   switch (payload.state) {
     case "complete":
-      return { state: "complete" as const, earned: payload.earned, comparable: true as const };
+      return {
+        state: "complete" as const,
+        earned: payload.earned,
+        rawEarned: payload.rawEarned ?? payload.earned,
+        zeroedByGate: payload.zeroedByGate ?? false,
+        comparable: true as const,
+      };
     case "partial":
       return {
         state: "partial" as const,

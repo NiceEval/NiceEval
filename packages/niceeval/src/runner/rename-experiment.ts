@@ -82,7 +82,7 @@ export interface ExperimentRenameDoneEntry {
   readonly sourceLocator: string;
   readonly locator: string;
   readonly fingerprint: string;
-  readonly verdict: "passed" | "failed";
+  readonly verdict: "passed" | "failed" | "scored";
   readonly renamedFrom: RenamedAttemptSourceReceipt;
 }
 export interface RenamedExperiment {

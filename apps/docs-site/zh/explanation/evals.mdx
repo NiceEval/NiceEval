@@ -96,13 +96,13 @@ npx niceeval exp local weather/brooklyn
   </Card>
 </CardGroup>
 
-计分制评估主要看累计得分，分数越高越好；没有任何计分项时得分为 `0`。报告默认显示得分，不把它算进通过率，但仍然保留判定。判定为 `failed` 的结果即使分数算完了，也不会进入成功排名。
+计分制评估采用纯分数制，终态为 `scored`、`errored` 或 `skipped`（不产出 `passed` 或 `failed`），分数越高越好；没有任何计分项时得分为 `0`。报告直接按最终得分汇总与比较，不计算通过率。
 
-`.score(points)` 里的 `points` 是这一项的权重，不是总分。报告不会把得分自动换算成百分比。一个 Experiment 同时包含两种题型时，报告分别显示通过率和得分。
+`.score(points)` 里的 `points` 是这一项的权重，不是总分。报告不会把得分自动换算成百分比。一个 Experiment 的实际选择只能全是同一题型。
 
 ## 判定与测量值
 
-通过制里，Boolean 检查默认影响判定；计分制里，Boolean 检查默认只记录结果。连续测量值和 Judge 打分是 0 到 1 之间的数，两种题型都用 `.gate(minimum)` 设最低分，低于最低分判 `failed`。计分制里门槛没达到时，已经得到的分数仍然保留。完整规则见 [Assertion 与 Match](/zh/explanation/assert)。
+通过制里，Boolean 检查默认影响判定；计分制里，Boolean 检查默认只记录结果。连续测量值和 Judge 打分是 0 到 1 之间的数，两种题型都用 `.gate(minimum)` 设最低分：通过制低于最低分判 `failed`，计分制低于最低分将整题最终得分归 `0` 并保留原始累加值与诊断。完整规则见 [Assertion 与 Match](/zh/explanation/assert)。
 
 ## `*.eval.ts` 约定
 

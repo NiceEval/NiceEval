@@ -17,11 +17,10 @@ CI runs the same `niceeval exp` you use locally, with no extra configuration:
 Whether CI turns red depends only on the process exit status. Any of the following exits with a non-zero status:
 
 - A pass/fail eval has an Attempt that did not pass.
-- A scored eval has an explicit `.gate()` that was not met, for example a measured value below the minimum of `.gate(minimum)`.
 - An Attempt errored (`errored`), or not every planned Attempt got a result.
 - The run was interrupted, or the results could not be saved.
 
-A scored eval without a failed gate counts as success even when its score is low. To have a low score block the merge, add `.gate()` to the matching assertion in the eval. There is no global strict switch; CI and local runs read the same eval source and reach the same verdicts.
+Scored evals exit with `0` once all Attempts finish scoring (an unmet `.gate()` zeroes that Attempt's score to `0` rather than failing the exit status). To block a merge via non-zero exit status in CI, use pass/fail evals (`defineEval`) with `.gate()`. There is no global strict switch; CI and local runs read the same eval source and reach the same verdicts.
 
 ## Run the evals
 

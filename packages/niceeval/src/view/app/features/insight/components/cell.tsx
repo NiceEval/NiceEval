@@ -57,10 +57,11 @@ export interface MetricValue<Value = number> {
   readonly source: "reported" | "estimated" | "mixed" | undefined;
 }
 
-/** 判定计票:passed / failed / errored / skipped。 */
+/** 判定计票:passed / failed / scored / errored / skipped。 */
 export interface VerdictCounts {
   readonly passed: number;
   readonly failed: number;
+  readonly scored?: number;
   readonly errored: number;
   readonly skipped: number;
 }

@@ -79,12 +79,12 @@ When `test` returns normally, NiceEval computes the final score automatically. H
 
 ## Results of the two kinds
 
-| Kind | Success state | Explicit requirement fails | Evidence unavailable | Execution or evaluator error |
+| Kind | Completed state | Explicit `.gate()` not met | Evidence unavailable | Execution or evaluator error |
 |---|---|---|---|---|
 | `defineEval` | `passed` | `failed` | `errored` | `errored` |
-| `defineScoreEval` | `passed` with a complete score; can enter the success ranking | `failed`; keeps the earned score, does not enter the success ranking | `errored` and not rankable when an item with a configured score or control is unavailable | `errored`; keeps only an auditable partial score |
+| `defineScoreEval` | `scored`; final `score` enters totals and ranking | `scored`; final `score` is zeroed to `0`, keeping `rawScore` and diagnostics | `errored` (never fabricated as `0`) when a score or gate source is unavailable | `errored`; keeps only an auditable partial score |
 
-A complete score in a scored eval can be 0. `passed + complete 0` means the eval successfully produced a zero, which is not an execution failure or missing evidence; `failed + complete` must still show as a failure and cannot be rewritten as success just because the value is complete.
+Scored evals never produce `passed` or `failed`. Both a natural zero and a gate-zeroed `0` are complete `scored` outcomes that enter totals and means as `0`, distinct from execution or evidence errors (`errored`).
 
 ## The Judge is a measurement too
 

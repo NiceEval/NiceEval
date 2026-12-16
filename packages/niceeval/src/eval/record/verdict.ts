@@ -38,6 +38,9 @@ export function foldVerdict(input: VerdictFoldInput): VerdictState {
   if (input.execution === "errored" || input.assertions.some(isRequiredAssertionUnavailableOrErrored)) {
     return "errored";
   }
+  if (input.evaluationKind === "score") {
+    return input.explicitlySkipped ? "skipped" : "scored";
+  }
   if (input.assertions.some(isGateFailed)) return "failed";
   return input.explicitlySkipped ? "skipped" : "passed";
 }

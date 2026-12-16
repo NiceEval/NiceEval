@@ -58,8 +58,23 @@ export function CurrentResults({
           <div className="niceeval-kpi">
             <span className="niceeval-kpi-label">{t("current.verdicts")}</span>
             <span className="niceeval-kpi-value">
-              {verdicts.passed} {t("verdict.passed")}; {verdicts.failed} {t("verdict.failed")}; {verdicts.errored}{" "}
-              {t("verdict.errored")}; {verdicts.skipped} {t("verdict.skipped")}
+              {project.totals.evaluationKind === "points" ? (
+                <>
+                  {verdicts.scored} {t("verdict.scored")}; {verdicts.errored} {t("verdict.errored")}; {verdicts.skipped}{" "}
+                  {t("verdict.skipped")}
+                </>
+              ) : (
+                <>
+                  {verdicts.passed} {t("verdict.passed")}; {verdicts.failed} {t("verdict.failed")};
+                  {verdicts.scored > 0 ? (
+                    <>
+                      {" "}
+                      {verdicts.scored} {t("verdict.scored")};
+                    </>
+                  ) : null}{" "}
+                  {verdicts.errored} {t("verdict.errored")}; {verdicts.skipped} {t("verdict.skipped")}
+                </>
+              )}
             </span>
           </div>
           <div className="niceeval-kpi">

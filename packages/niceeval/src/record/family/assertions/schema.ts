@@ -11,6 +11,7 @@ export const AssertionSourceSitesSchema = Schema.Array(AssertionSourceSiteSchema
 
 /** Current logical Assertions fact. Durable revision belongs to persistence.ts. */
 export const AssertionsAttachmentSchema = Schema.Struct({
+  evaluationKind: Schema.optionalKey(Schema.Literals(["pass", "score"])),
   entries: AssertionsEntriesSchema,
   sourceSites: AssertionSourceSitesSchema,
 }).pipe(Schema.encodeKeys({ entries: "entries-data", sourceSites: "source-sites-data" }));

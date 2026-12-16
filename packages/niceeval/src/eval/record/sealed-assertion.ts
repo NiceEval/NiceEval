@@ -45,6 +45,7 @@ export type SealedAssertionForEvaluation = Schema.toType<typeof SealedAssertionF
 
 /** All producer facts shared by the independent Verdict and Score folds. */
 export const EvaluationAttemptFactsSchema = Schema.Struct({
+  evaluationKind: Schema.optionalKey(Schema.Literals(["pass", "score"])),
   execution: Schema.Literals(["completed", "errored"]),
   explicitlySkipped: Schema.Boolean,
   assertions: Schema.Array(SealedAssertionForEvaluationSchema),
@@ -54,15 +55,23 @@ export type EvaluationAttemptFacts = Schema.toType<typeof EvaluationAttemptFacts
 
 export type RecordedAttemptFoldInput = Pick<AttemptDocument, "outcome" | "terminal" | "explicitSkipReason"> & {
   readonly assertions: AssertionsAttachment;
+  readonly evaluationKind?: "pass" | "score" | undefined;
 };
 
 export function recordedAttemptExecutionFailed(input: Pick<RecordedAttemptFoldInput, "outcome" | "terminal">): boolean {
   return input.outcome === "errored" || input.outcome === "interrupted" || input.terminal?.kind === "cancelled";
 }
 
+export function inferAssertionsEvaluationKind(assertions: AssertionsAttachment): "pass" | "score" {
+  if (assertions.evaluationKind !== undefined) return assertions.evaluationKind;
+  return assertions.entries.some((entry) => entry.contribution.state !== "not-scored") ? "score" : "pass";
+}
+
 /** The sole Record/Core adapter shared by the canonical Verdict and Score folds. */
 export function recordedAttemptFacts(input: RecordedAttemptFoldInput): EvaluationAttemptFacts {
+  const evaluationKind = input.evaluationKind ?? inferAssertionsEvaluationKind(input.assertions);
   return {
+    evaluationKind,
     execution: recordedAttemptExecutionFailed(input) ? "errored" : "completed",
     explicitlySkipped:
       input.explicitSkipReason !== undefined || (input.outcome === "cancelled" && input.terminal?.kind !== "cancelled"),

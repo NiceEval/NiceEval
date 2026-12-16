@@ -5,6 +5,7 @@ import type { Verdict } from "../../types.ts";
 export const VERDICT_SYM: globalThis.Record<Verdict, string> = {
   passed: "✓",
   failed: "✗",
+  scored: "✓",
   errored: "!",
   skipped: "○",
 };

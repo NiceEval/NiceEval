@@ -919,6 +919,7 @@ export function assessCurrentTargetSlot<
     const verdict = recordedAttemptVerdict({
       ...readAttempt.value.document,
       assertions: assertions.value,
+      evaluationKind: input.target.evaluationKind,
     });
     if (readAttempt.value.document.outcome !== "completed") {
       return gapSlot(input.target, {
@@ -944,6 +945,7 @@ export function assessCurrentTargetSlot<
       const score = foldRecordedAttemptScore({
         ...readAttempt.value.document,
         assertions: assertions.value,
+        evaluationKind: input.target.evaluationKind,
       });
       if (Result.isFailure(score) || score.success.state !== "complete")
         return gapSlot(input.target, {
@@ -958,7 +960,7 @@ export function assessCurrentTargetSlot<
           ],
         });
     }
-    if (verdict !== "passed" && verdict !== "failed") {
+    if (verdict !== "passed" && verdict !== "failed" && verdict !== "scored") {
       return gapSlot(input.target, {
         reason: "verdict-ineligible",
         scope: "slot",

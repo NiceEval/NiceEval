@@ -94,13 +94,13 @@ Each Attempt of a pass/fail eval gets exactly one of four verdicts:
   </Card>
 </CardGroup>
 
-A scored eval is read mainly by its accumulated score, and higher is better. With no scoring items, the score is `0`. Reports show the score by default and do not count it toward the pass rate, but the verdict is still kept. A result with a `failed` verdict does not enter the success ranking even if its score was fully computed.
+A scored eval uses a pure-score model with verdicts `scored`, `errored`, or `skipped` (no `passed` or `failed`). Higher is better, and with no scoring items the score is `0`. Reports aggregate and compare final scores directly without a pass rate.
 
-The `points` in `.score(points)` is the weight of that item, not the total score. Reports do not convert scores to percentages automatically. When one Experiment contains both kinds of evals, the report shows the pass rate and the score separately.
+The `points` in `.score(points)` is the weight of that item, not the total score. Reports do not convert scores to percentages automatically. One Experiment selects only a single eval kind.
 
 ## Verdicts and measurements
 
-In pass/fail evals, Boolean checks affect the verdict by default. In scored evals, Boolean checks are only recorded by default. Continuous measurements and Judge scores are numbers between 0 and 1. Both kinds of evals use `.gate(minimum)` to set a minimum, and falling below it gives `failed`. In a scored eval, the score already earned is kept when a gate is not met. See [Assertion and Match](/explanation/assert) for the complete rules.
+In pass/fail evals, Boolean checks affect the verdict by default. In scored evals, Boolean checks are only recorded by default. Continuous measurements and Judge scores are numbers between 0 and 1. Both kinds of evals use `.gate(minimum)` to set a floor: falling below it gives `failed` in a pass/fail eval, and zeroes the Attempt's final score to `0` (while keeping raw points and diagnostics) in a scored eval. See [Assertion and Match](/explanation/assert) for the complete rules.
 
 ## The `*.eval.ts` convention
 

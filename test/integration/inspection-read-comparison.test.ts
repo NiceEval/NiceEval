@@ -311,7 +311,7 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
       }).attempt;
       const stopEntry = stoppedAttempt.assertions.entries.find((entry) => entry.display.label === "stop only")!;
       expect(stoppedAttempt).toMatchObject({
-        verdict: "passed",
+        verdict: "scored",
         stoppedAt: { state: "available", value: { entryId: stopEntry.entryId, label: "stop only" } },
       });
       expect(stoppedAttempt.assertions.entries.map((item) => item.display.label)).not.toContain("must not run");

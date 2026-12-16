@@ -139,14 +139,16 @@ type HumanResultItem = {
   readonly verdict: import("../../shared/types.ts").Verdict;
   readonly scoreState: "complete" | "partial" | "unavailable" | undefined;
   readonly earned: number | undefined;
+  readonly rawEarned: number | undefined;
+  readonly zeroedByGate: boolean;
 };
 
 function freshHumanResult(result: EvalResult): HumanResultItem {
   const score = result.scoreResult;
   function scoreState(): HumanResultItem["scoreState"] {
     if (score === undefined) return undefined;
-    if (score.status === "scored" || score.status === "failed") return "complete";
-    return score.earnedScore > 0 ? "partial" : "unavailable";
+    if (score.status === "scored") return "complete";
+    return score.rawScore > 0 ? "partial" : "unavailable";
   }
   return {
     experimentId: result.experimentId ?? "default",
@@ -154,7 +156,9 @@ function freshHumanResult(result: EvalResult): HumanResultItem {
     evaluationKind: result.evaluationKind,
     verdict: result.verdict,
     scoreState: scoreState(),
-    earned: score?.earnedScore,
+    earned: score === undefined ? undefined : score.status === "scored" ? score.score : score.rawScore,
+    rawEarned: score?.rawScore,
+    zeroedByGate: score?.status === "scored" && score.zeroedByGate,
   };
 }
 
@@ -170,6 +174,13 @@ function reusedHumanResult(result: CurrentReusedAttemptReadback): HumanResultIte
     verdict: result.verdict,
     scoreState: attachment?.state,
     earned: attachment !== undefined && "earned" in attachment ? attachment.earned : undefined,
+    rawEarned:
+      attachment !== undefined && attachment.state === "complete"
+        ? (attachment.rawEarned ?? attachment.earned)
+        : attachment !== undefined && "earned" in attachment
+          ? attachment.earned
+          : undefined,
+    zeroedByGate: attachment !== undefined && attachment.state === "complete" && attachment.zeroedByGate === true,
   };
 }
 
@@ -198,16 +209,19 @@ function buildResultsPanelRows(items: readonly HumanResultItem[]): PanelRow[] {
       if (attempts.some((attempt) => attempt.evaluationKind === "score")) {
         const complete = attempts.filter(
           (attempt): attempt is HumanResultItem & { readonly earned: number } =>
-            attempt.verdict === "passed" && attempt.scoreState === "complete" && attempt.earned !== undefined,
+            attempt.verdict === "scored" && attempt.scoreState === "complete" && attempt.earned !== undefined,
         );
+        const zeroed = complete.filter((attempt) => attempt.zeroedByGate);
         const unranked = attempts.filter(
           (attempt) =>
-            attempt.verdict !== "passed" && attempt.scoreState === "complete" && attempt.earned !== undefined,
+            attempt.verdict !== "scored" && attempt.scoreState === "complete" && attempt.earned !== undefined,
         );
         const partial = attempts.filter((attempt) => attempt.scoreState === "partial" && attempt.earned !== undefined);
         function scoreReading(): string {
           if (complete.length > 0) {
-            return `${complete.reduce((sum, attempt) => sum + attempt.earned, 0) / complete.length} score · ${complete.length}/${attempts.length} ranked`;
+            const mean = complete.reduce((sum, attempt) => sum + attempt.earned, 0) / complete.length;
+            const zeroNote = zeroed.length > 0 ? ` (${zeroed.length} zeroed by gate)` : "";
+            return `${mean} score · ${complete.length}/${attempts.length} scored${zeroNote}`;
           }
           if (partial.length > 0) {
             const bounds = new Map<number, number>();
@@ -220,13 +234,17 @@ function buildResultsPanelRows(items: readonly HumanResultItem[]): PanelRow[] {
               .join(", ");
             return `${readings} score · partial${bounds.size > HUMAN_RESULTS_EXPERIMENT_CAP ? ` · +${bounds.size - HUMAN_RESULTS_EXPERIMENT_CAP} more readings — see NEXT` : ""}`;
           }
-          if (unranked.length > 0) return `0/${attempts.length} ranked`;
+          if (unranked.length > 0) return `0/${attempts.length} scored`;
           return "score unavailable";
         }
         rows.push({ kind: "line", text: `  ${evalId}  ${scoreReading()}` });
         const readings = new Map<string, number>();
+        for (const attempt of zeroed) {
+          const reading = `0 score · zeroed by gate (raw ${attempt.rawEarned ?? 0})`;
+          readings.set(reading, (readings.get(reading) ?? 0) + 1);
+        }
         for (const attempt of unranked) {
-          const reading = `${attempt.earned} score · ${attempt.verdict} · unranked`;
+          const reading = `${attempt.rawEarned ?? attempt.earned} score · ${attempt.verdict} · unranked`;
           readings.set(reading, (readings.get(reading) ?? 0) + 1);
         }
         for (const [reading, count] of [...readings].slice(0, HUMAN_RESULTS_EXPERIMENT_CAP)) {
@@ -609,7 +627,10 @@ function buildSummaryLines(
   const hasScore = resultItems.some((item) => item.evaluationKind === "score");
   const hasPass = resultItems.some((item) => item.evaluationKind === "pass");
   const scored = resultItems.filter(
-    (item) => item.evaluationKind === "score" && item.verdict === "passed" && item.scoreState === "complete",
+    (item) => item.evaluationKind === "score" && item.verdict === "scored" && item.scoreState === "complete",
+  ).length;
+  const zeroedByGate = resultItems.filter(
+    (item) => item.evaluationKind === "score" && item.verdict === "scored" && item.zeroedByGate,
   ).length;
   // required reporter(显式 --junit)写失败必须让这行判红——它不是
   // CompletionStatus 的第四个值(那个枚举只有 complete/incomplete/interrupted 三态),但必须
@@ -626,7 +647,8 @@ function buildSummaryLines(
   }
   function summaryReading(): string {
     if (hasScore && !hasPass) {
-      return `${scored} scored · ${summary.failed} failed · ${summary.skipped} skipped · ${summary.errored} errored${completion.unstarted > 0 ? ` · ${completion.unstarted} not started` : ""}  (${state.reused} reused)`;
+      const zeroNote = zeroedByGate > 0 ? ` (${zeroedByGate} zeroed by gate)` : "";
+      return `${scored} scored${zeroNote} · ${summary.skipped} skipped · ${summary.errored} errored${completion.unstarted > 0 ? ` · ${completion.unstarted} not started` : ""}  (${state.reused} reused)`;
     }
     if (completion.unstarted > 0) {
       return `${summary.passed} passed · ${summary.failed} failed · ${summary.errored} errored · ${completion.unstarted} unstarted  (${state.reused} reused)`;

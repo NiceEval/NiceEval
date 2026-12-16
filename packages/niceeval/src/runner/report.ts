@@ -155,7 +155,7 @@ export function summarize(
     failed: 0,
   },
 ): InvocationSummary {
-  const counts = { passed: 0, failed: 0, skipped: 0, errored: 0 };
+  const counts = { passed: 0, failed: 0, scored: 0, skipped: 0, errored: 0 };
   let inTok: number | undefined = 0;
   let outTok: number | undefined = 0;
   let cost = 0;
@@ -178,6 +178,7 @@ export function summarize(
     completedAt: new Date().toISOString(),
     passed: counts.passed,
     failed: counts.failed,
+    scored: counts.scored,
     skipped: counts.skipped,
     errored: counts.errored,
     durationMs,

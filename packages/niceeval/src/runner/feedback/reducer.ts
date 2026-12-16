@@ -44,6 +44,7 @@ export function createInitialRunFeedbackState(): RunFeedbackState {
     queued: 0,
     passed: 0,
     failed: 0,
+    scored: 0,
     errored: 0,
     skipped: 0,
     earlyExitSkipped: 0,
