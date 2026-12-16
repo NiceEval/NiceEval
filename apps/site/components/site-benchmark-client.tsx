@@ -20,7 +20,7 @@ import { Header } from "./site-header";
 
 const BenchmarkDrawer = dynamic(() => import("./site-benchmark-drawer"), { ssr: false });
 
-type SortKey = "score" | "cost" | "tokens" | "duration";
+type SortKey = "score" | "version" | "cost" | "tokens" | "duration";
 type TaskFilter = "all" | "issues" | "perfect";
 
 function getRunMeanTokens(run: BenchmarkRun): number | null {
@@ -60,34 +60,47 @@ export default function BenchmarkClient({
   }, []);
 
   const [family, setFamily] = useState<BenchmarkFamily>("harness");
-  const [showRawScore, setShowRawScore] = useState(false);
+  const [versionFilter, setVersionFilter] = useState<string>("all");
   const [sortKey, setSortKey] = useState<SortKey>("score");
   const [sortAsc, setSortAsc] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [domainFilter, setDomainFilter] = useState<string>("all");
   const [taskFilter, setTaskFilter] = useState<TaskFilter>("all");
   const [search, setSearch] = useState("");
-  const [hoveredEvalId, setHoveredEvalId] = useState<string | null>(null);
+  const [hoveredRunId, setHoveredRunId] = useState<string | null>(null);
   const [activeCell, setActiveCell] = useState<BenchmarkCell | null>(null);
 
+  const availableVersions = useMemo(() => {
+    const versions = new Set<string>();
+    for (const run of snapshot.runs) {
+      if (run.family === family && run.candidateVersion) {
+        versions.add(run.candidateVersion);
+      }
+    }
+    return [...versions].sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  }, [snapshot.runs, family]);
+
   const familyRuns = useMemo(() => {
-    const list = snapshot.runs.filter((r) => r.family === family);
+    const list = snapshot.runs.filter(
+      (r) => r.family === family && (versionFilter === "all" || r.candidateVersion === versionFilter),
+    );
     return [...list].sort((a, b) => {
       const dir = sortAsc ? 1 : -1;
       if (sortKey === "score") {
-        const av = showRawScore ? (a.score.rawRatio ?? -1) : (a.score.ratio ?? -1);
-        const bv = showRawScore ? (b.score.rawRatio ?? -1) : (b.score.ratio ?? -1);
-        return (av - bv) * dir;
+        return ((a.score.ratio ?? -1) - (b.score.ratio ?? -1)) * dir;
+      }
+      if (sortKey === "version") {
+        return (a.candidateVersion ?? "").localeCompare(b.candidateVersion ?? "", undefined, { numeric: true }) * dir;
       }
       if (sortKey === "cost") {
-        return ((getRunMeanCost(a) ?? 999) - (getRunMeanCost(b) ?? 999)) * dir;
+        return ((a.costUSD ?? 999) - (b.costUSD ?? 999)) * dir;
       }
       if (sortKey === "tokens") {
         return ((getRunMeanTokens(a) ?? 999_999_999) - (getRunMeanTokens(b) ?? 999_999_999)) * dir;
       }
       return ((getRunMeanDuration(a) ?? 999_999_999) - (getRunMeanDuration(b) ?? 999_999_999)) * dir;
     });
-  }, [snapshot.runs, family, sortKey, sortAsc, showRawScore]);
+  }, [snapshot.runs, family, versionFilter, sortKey, sortAsc]);
 
   const activeRun: BenchmarkRun | null = useMemo(() => {
     if (familyRuns.length === 0) return null;
@@ -96,6 +109,7 @@ export default function BenchmarkClient({
 
   const handleFamilyChange = (next: BenchmarkFamily) => {
     setFamily(next);
+    setVersionFilter("all");
     setSelectedRunId(null);
     setDomainFilter("all");
     setTaskFilter("all");
@@ -108,9 +122,50 @@ export default function BenchmarkClient({
       setSortAsc((prev) => !prev);
     } else {
       setSortKey(key);
-      setSortAsc(key !== "score");
+      setSortAsc(key !== "score" && key !== "version");
     }
   };
+
+  // Run-level Cost vs. Total Score scatter data + per-agent version progression lines
+  const runScatter = useMemo(() => {
+    const valid = familyRuns.filter((r) => r.costUSD !== null && r.score.ratio !== null);
+    const maxCost = Math.max(5, ...valid.map((r) => r.costUSD ?? 0)) * 1.15;
+    const points = valid.map((run) => {
+      const ratio = run.score.ratio ?? 0;
+      const tone = ratio >= 0.8 ? "good" : ratio >= 0.5 ? "warn" : "bad";
+      return {
+        run,
+        cost: run.costUSD ?? 0,
+        ratio,
+        tone,
+        agentKey: `${run.agent}::${run.model}`,
+      };
+    });
+
+    const byAgent = new Map<string, typeof points>();
+    for (const pt of points) {
+      const group = byAgent.get(pt.agentKey) ?? [];
+      group.push(pt);
+      byAgent.set(pt.agentKey, group);
+    }
+    const trajectories: Array<typeof points> = [];
+    for (const group of byAgent.values()) {
+      if (group.length > 1) {
+        trajectories.push(
+          [...group].sort((a, b) =>
+            (a.run.candidateVersion ?? "").localeCompare(b.run.candidateVersion ?? "", undefined, { numeric: true }),
+          ),
+        );
+      }
+    }
+
+    return { points, maxCost, trajectories };
+  }, [familyRuns]);
+
+  const hoveredRunPoint = useMemo(
+    () => runScatter.points.find((p) => p.run.runId === hoveredRunId) ?? null,
+    [runScatter.points, hoveredRunId],
+  );
 
   const filteredCells = useMemo(() => {
     if (!activeRun) return [];
@@ -144,32 +199,7 @@ export default function BenchmarkClient({
     });
   }, [activeRun, domainFilter, taskFilter, search, snapshot.evalCatalog]);
 
-  // Cost vs score scatter points for active run
-  const scatterPoints = useMemo(() => {
-    if (!activeRun) return { points: [], maxCost: 1 };
-    const valid = activeRun.cells.filter((c) => c.costUSD !== null && c.scoreMax !== null && c.scoreMax > 0);
-    const maxCost = Math.max(0.5, ...valid.map((c) => c.costUSD ?? 0)) * 1.1;
-    const points = valid.map((c) => {
-      const effectiveVal = showRawScore ? (c.rawScoreEarned ?? c.scoreEarned ?? 0) : (c.scoreEarned ?? 0);
-      const pct = c.scoreMax ? Math.max(0, Math.min(1, effectiveVal / c.scoreMax)) : 0;
-      const tone =
-        c.verdict === "errored" || c.zeroedByGate ? "bad" : pct >= 0.999 ? "good" : pct >= 0.7 ? "accent" : "warn";
-      return {
-        cell: c,
-        cost: c.costUSD ?? 0,
-        pct,
-        tone,
-      };
-    });
-    return { points, maxCost };
-  }, [activeRun, showRawScore]);
-
-  const hoveredPoint = useMemo(
-    () => scatterPoints.points.find((p) => p.cell.evalId === hoveredEvalId) ?? null,
-    [scatterPoints.points, hoveredEvalId],
-  );
-
-  const primaryCandidate = activeRun?.candidateVersion ?? snapshot.runs[0]?.candidateVersion ?? "—";
+  const primaryCandidate = availableVersions[0] ?? "—";
   const exportedDate = snapshot.exportedAt.slice(0, 10);
   const harnessCount = snapshot.runs.find((r) => r.family === "harness")?.cells.length ?? 23;
   const installCount = snapshot.runs.find((r) => r.family === "install")?.cells.length ?? 4;
@@ -229,35 +259,44 @@ export default function BenchmarkClient({
             </button>
           </div>
 
-          <div className="bench-mode-toggle" role="group" aria-label={bp.scoreModeLabel}>
-            <span className="bench-mode-label">{bp.scoreModeLabel}</span>
+          <div className="bench-mode-toggle" role="group" aria-label={bp.versionFilterLabel}>
+            <span className="bench-mode-label">{bp.versionFilterLabel}</span>
             <div className="bench-segmented">
               <button
                 type="button"
-                aria-pressed={!showRawScore}
-                className={!showRawScore ? "active" : ""}
-                onClick={() => setShowRawScore(false)}
+                aria-pressed={versionFilter === "all"}
+                className={versionFilter === "all" ? "active" : ""}
+                onClick={() => setVersionFilter("all")}
               >
-                {bp.scoreModeGated}
+                {bp.allVersions}
               </button>
-              <button
-                type="button"
-                aria-pressed={showRawScore}
-                className={showRawScore ? "active" : ""}
-                onClick={() => setShowRawScore(true)}
-              >
-                {bp.scoreModeRaw}
-              </button>
+              {availableVersions.map((ver) => (
+                <button
+                  type="button"
+                  key={ver}
+                  aria-pressed={versionFilter === ver}
+                  className={versionFilter === ver ? "active" : ""}
+                  onClick={() => setVersionFilter(ver)}
+                >
+                  <code>v{ver}</code>
+                </button>
+              ))}
             </div>
           </div>
         </section>
 
-        {/* Leaderboard Table (inspired by nextjs.org/evals) */}
+        {/* Primary View: NiceEval Version × Agent Total Score Leaderboard */}
         <section className="bench-leaderboard-wrap" aria-label="Leaderboard">
           <div className="bench-table-scroll">
             <table className="bench-leaderboard">
               <thead>
                 <tr>
+                  <th>
+                    <button type="button" className="bench-sort-btn" onClick={() => handleSort("version")}>
+                      <span>{bp.colVersion}</span>
+                      {sortKey === "version" && (sortAsc ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
+                    </button>
+                  </th>
                   <th>{bp.colAgent}</th>
                   <th className="is-num">
                     <button type="button" className="bench-sort-btn" onClick={() => handleSort("score")}>
@@ -267,15 +306,15 @@ export default function BenchmarkClient({
                   </th>
                   <th>{bp.colCoverage}</th>
                   <th className="is-num">
-                    <button type="button" className="bench-sort-btn" onClick={() => handleSort("tokens")}>
-                      <span>{bp.colTokens}</span>
-                      {sortKey === "tokens" && (sortAsc ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
-                    </button>
-                  </th>
-                  <th className="is-num">
                     <button type="button" className="bench-sort-btn" onClick={() => handleSort("cost")}>
                       <span>{bp.colCost}</span>
                       {sortKey === "cost" && (sortAsc ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
+                    </button>
+                  </th>
+                  <th className="is-num">
+                    <button type="button" className="bench-sort-btn" onClick={() => handleSort("tokens")}>
+                      <span>{bp.colTokens}</span>
+                      {sortKey === "tokens" && (sortAsc ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
                     </button>
                   </th>
                   <th className="is-num">
@@ -290,11 +329,12 @@ export default function BenchmarkClient({
                 {familyRuns.map((run) => {
                   const selected = activeRun?.runId === run.runId;
                   const ratio = run.score.ratio;
-                  const rawRatio = run.score.rawRatio;
                   const meanTokens = getRunMeanTokens(run);
                   const meanCost = getRunMeanCost(run);
                   const meanDuration = getRunMeanDuration(run);
                   const totalTokens = run.tokens.input + run.tokens.output;
+                  const tone =
+                    ratio !== null && ratio >= 0.8 ? "good" : ratio !== null && ratio >= 0.5 ? "warn" : "bad";
 
                   return (
                     <tr
@@ -303,36 +343,30 @@ export default function BenchmarkClient({
                       onClick={() => setSelectedRunId(run.runId)}
                     >
                       <td>
+                        <code className="bench-ver-badge">
+                          {run.candidateVersion ? `v${run.candidateVersion}` : "—"}
+                        </code>
+                      </td>
+                      <td>
                         <div className="bench-agent-cell">
                           <strong>{pickLocalized(run.label, locale)}</strong>
                           <div className="bench-agent-sub">
                             <code>{run.experimentId}</code>
                             {run.reasoningEffort && <span>· {run.reasoningEffort}</span>}
-                            {run.candidateVersion && <span>· v{run.candidateVersion}</span>}
                           </div>
                         </div>
                       </td>
                       <td className="is-num">
                         <div className="bench-score-cell">
                           <div className="bench-score-top">
-                            <strong className={ratio !== null && ratio >= 0.8 ? "is-good" : "is-warn"}>
-                              {formatPct(ratio)}
-                            </strong>
+                            <strong className={`is-${tone}`}>{formatPct(ratio)}</strong>
                             <code>
                               {run.score.earned}/{run.score.possible}
                             </code>
-                            {showRawScore && run.score.rawEarned !== run.score.earned && (
-                              <span className="bench-raw-pill">
-                                raw {formatPct(rawRatio)} ({run.score.rawEarned})
-                              </span>
-                            )}
                           </div>
                           <div className="bench-bar-track" aria-hidden="true">
-                            {showRawScore && rawRatio !== null && (
-                              <div className="bench-bar-raw" style={{ width: `${Math.min(100, rawRatio * 100)}%` }} />
-                            )}
                             <div
-                              className={`bench-bar-fill ${ratio !== null && ratio >= 0.8 ? "is-good" : "is-warn"}`}
+                              className={`bench-bar-fill is-${tone}`}
                               style={{ width: `${Math.min(100, (ratio ?? 0) * 100)}%` }}
                             />
                           </div>
@@ -341,7 +375,7 @@ export default function BenchmarkClient({
                       <td>
                         <div className="bench-cov-cell">
                           <span>
-                            {run.coverage.observed}/{run.coverage.expected} observed
+                            {run.coverage.observed}/{run.coverage.expected}
                           </span>
                           <div className="bench-cov-badges">
                             {run.score.zeroedByGateCount > 0 && (
@@ -357,17 +391,18 @@ export default function BenchmarkClient({
                       </td>
                       <td className="is-num">
                         <div className="bench-metric-stack">
-                          <code>{formatTokens(meanTokens)}</code>
+                          <code>{formatCost(run.costUSD)}</code>
                           <span>
-                            {formatTokens(totalTokens)} {bp.totalSuffix}
+                            {formatCost(meanCost)}
+                            {bp.perEvalSuffix}
                           </span>
                         </div>
                       </td>
                       <td className="is-num">
                         <div className="bench-metric-stack">
-                          <code>{formatCost(meanCost)}</code>
+                          <code>{formatTokens(meanTokens)}</code>
                           <span>
-                            {formatCost(run.costUSD)} {bp.totalSuffix}
+                            {formatTokens(totalTokens)} {bp.totalSuffix}
                           </span>
                         </div>
                       </td>
@@ -387,103 +422,198 @@ export default function BenchmarkClient({
           </div>
         </section>
 
-        {/* Breakdown + Cost vs Score SVG Scatter */}
-        {activeRun && (
-          <section className="bench-viz-grid">
-            <div className="bench-panel">
-              <div className="bench-panel-head">
-                <h2>{family === "harness" ? bp.domainsTitle : bp.installHostsTitle}</h2>
-                {family === "harness" && domainFilter !== "all" && (
-                  <button type="button" className="bench-link-btn" onClick={() => setDomainFilter("all")}>
-                    {bp.domainsAll}
+        {/* Version × Agent Visual Comparison */}
+        <section className="bench-viz-grid">
+          <div className="bench-panel">
+            <div className="bench-panel-head">
+              <h2>{bp.compareBarTitle}</h2>
+              <span className="bench-scatter-hint">{bp.compareBarHint}</span>
+            </div>
+            <div className="bench-compare-bars">
+              {familyRuns.map((run) => {
+                const ratio = run.score.ratio ?? 0;
+                const selected = activeRun?.runId === run.runId;
+                const tone = ratio >= 0.8 ? "good" : ratio >= 0.5 ? "warn" : "bad";
+                return (
+                  <button
+                    type="button"
+                    key={run.runId}
+                    className={`bench-compare-row ${selected ? "active" : ""}`}
+                    onClick={() => setSelectedRunId(run.runId)}
+                  >
+                    <div className="bench-compare-meta">
+                      <div className="bench-compare-name">
+                        <code className="bench-ver-badge">
+                          {run.candidateVersion ? `v${run.candidateVersion}` : "—"}
+                        </code>
+                        <strong>{pickLocalized(run.label, locale)}</strong>
+                      </div>
+                      <div className="bench-compare-nums">
+                        <strong className={`is-${tone}`}>{formatPct(run.score.ratio)}</strong>
+                        <code>
+                          {run.score.earned}/{run.score.possible}
+                        </code>
+                      </div>
+                    </div>
+                    <div className="bench-compare-track" aria-hidden="true">
+                      <div
+                        className={`bench-bar-fill is-${tone}`}
+                        style={{ width: `${Math.min(100, ratio * 100)}%` }}
+                      />
+                    </div>
                   </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bench-panel bench-scatter-panel">
+            <div className="bench-panel-head">
+              <h2>{bp.compareScatterTitle}</h2>
+              <span className="bench-scatter-hint">{bp.compareScatterHint}</span>
+            </div>
+            <div className="bench-scatter-box">
+              <svg viewBox="0 0 460 230" role="img" aria-label={bp.compareScatterTitle} className="bench-scatter-svg">
+                {[0, 0.25, 0.5, 0.75, 1].map((tick) => {
+                  const y = 192 - tick * 168;
+                  return (
+                    <g key={tick}>
+                      <line x1="42" y1={y} x2="444" y2={y} stroke="var(--line)" strokeWidth="1" />
+                      <text x="36" y={y + 4} textAnchor="end" className="bench-axis-text">
+                        {Math.round(tick * 100)}%
+                      </text>
+                    </g>
+                  );
+                })}
+                {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
+                  const x = 42 + frac * 402;
+                  const val = runScatter.maxCost * frac;
+                  return (
+                    <g key={frac}>
+                      <line x1={x} y1="24" x2={x} y2="192" stroke="var(--line)" strokeWidth="1" strokeDasharray="2 3" />
+                      <text x={x} y="210" textAnchor="middle" className="bench-axis-text">
+                        ${val.toFixed(1)}
+                      </text>
+                    </g>
+                  );
+                })}
+                <text x="243" y="226" textAnchor="middle" className="bench-axis-label">
+                  {bp.scatterX}
+                </text>
+
+                {runScatter.trajectories.map((traj, idx) => (
+                  <polyline
+                    key={idx}
+                    fill="none"
+                    stroke="var(--line-strong)"
+                    strokeWidth="1.5"
+                    strokeDasharray="4 3"
+                    points={traj
+                      .map((pt) => {
+                        const x = 42 + (pt.cost / runScatter.maxCost) * 402;
+                        const y = 192 - pt.ratio * 168;
+                        return `${x},${y}`;
+                      })
+                      .join(" ")}
+                  />
+                ))}
+
+                {runScatter.points.map((pt) => {
+                  const cx = 42 + (pt.cost / runScatter.maxCost) * 402;
+                  const cy = 192 - pt.ratio * 168;
+                  const isSelected = activeRun?.runId === pt.run.runId;
+                  const isHovered = hoveredRunId === pt.run.runId;
+                  const fill = pt.tone === "good" ? "var(--good)" : pt.tone === "warn" ? "var(--warn)" : "var(--bad)";
+                  return (
+                    <g
+                      key={pt.run.runId}
+                      className="bench-scatter-pt"
+                      onMouseEnter={() => setHoveredRunId(pt.run.runId)}
+                      onMouseLeave={() => setHoveredRunId(null)}
+                      onClick={() => setSelectedRunId(pt.run.runId)}
+                    >
+                      {isSelected && <circle cx={cx} cy={cy} r={10} fill="none" stroke="var(--text)" strokeWidth="1" />}
+                      <circle
+                        cx={cx}
+                        cy={cy}
+                        r={isHovered || isSelected ? 6.5 : 5.5}
+                        fill={fill}
+                        stroke="var(--bg)"
+                        strokeWidth="1.5"
+                      />
+                      <text x={cx} y={Math.max(18, cy - 11)} textAnchor="middle" className="bench-axis-text">
+                        {pt.run.candidateVersion ? `v${pt.run.candidateVersion}` : pt.run.agent}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+
+              <div className="bench-scatter-readout" aria-live="polite">
+                {hoveredRunPoint ? (
+                  <>
+                    <strong>
+                      v{hoveredRunPoint.run.candidateVersion} · {pickLocalized(hoveredRunPoint.run.label, locale)}
+                    </strong>
+                    <span>
+                      {formatPct(hoveredRunPoint.ratio)} ({hoveredRunPoint.run.score.earned}/
+                      {hoveredRunPoint.run.score.possible}) · {formatCost(hoveredRunPoint.cost)}
+                    </span>
+                  </>
+                ) : activeRun ? (
+                  <>
+                    <strong>
+                      v{activeRun.candidateVersion} · {pickLocalized(activeRun.label, locale)}
+                    </strong>
+                    <span>
+                      {formatPct(activeRun.score.ratio)} ({activeRun.score.earned}/{activeRun.score.possible}) ·{" "}
+                      {formatCost(activeRun.costUSD)}
+                    </span>
+                  </>
+                ) : (
+                  <span>{bp.compareScatterHint}</span>
                 )}
               </div>
+            </div>
+          </div>
+        </section>
 
-              {family === "harness" ? (
-                <div className="bench-domain-grid">
+        {/* Secondary Section: Drill-down for Selected (Version × Agent) Run */}
+        {activeRun && (
+          <section className="bench-matrix-section" aria-label={bp.drilldownTitle}>
+            <div className="bench-drilldown-banner">
+              <div>
+                <h2>{bp.drilldownTitle}</h2>
+                <p>
+                  {bp.drilldownSubtitle} <code>niceeval@{activeRun.candidateVersion ?? "—"}</code> ·{" "}
+                  <strong>{pickLocalized(activeRun.label, locale)}</strong>
+                </p>
+              </div>
+              {family === "harness" && (
+                <div className="bench-domain-strip">
+                  <button
+                    type="button"
+                    className={`bench-domain-chip ${domainFilter === "all" ? "active" : ""}`}
+                    onClick={() => setDomainFilter("all")}
+                  >
+                    <span>{bp.domainsAll}</span>
+                    <code>
+                      {activeRun.score.earned}/{activeRun.score.possible}
+                    </code>
+                  </button>
                   {activeRun.domainScores.map((d) => {
-                    const effective = showRawScore ? d.rawEarned : d.earned;
-                    const ratio = d.possible > 0 ? effective / d.possible : 0;
                     const active = domainFilter === d.domain;
                     return (
                       <button
                         type="button"
                         key={d.domain}
-                        className={`bench-domain-card ${active ? "active" : ""}`}
+                        className={`bench-domain-chip ${active ? "active" : ""}`}
                         onClick={() => setDomainFilter(active ? "all" : d.domain)}
                       >
-                        <div className="bench-domain-head">
-                          <span className="bench-domain-name">{d.domain}</span>
-                          <code>{d.evalCount} evals</code>
-                        </div>
-                        <div className="bench-domain-score">
-                          <strong className={ratio >= 0.85 ? "is-good" : "is-warn"}>{formatPct(ratio)}</strong>
-                          <code>
-                            {effective}/{d.possible}
-                          </code>
-                        </div>
-                        <div className="bench-bar-track" aria-hidden="true">
-                          <div
-                            className={`bench-bar-fill ${ratio >= 0.85 ? "is-good" : "is-warn"}`}
-                            style={{ width: `${Math.min(100, ratio * 100)}%` }}
-                          />
-                        </div>
-                        <div className="bench-domain-foot">
-                          <span>{formatCost(d.costUSD)}</span>
-                          {d.zeroedByGate > 0 && <span className="is-bad">{d.zeroedByGate} gate-0</span>}
-                          {d.errored > 0 && <span className="is-bad">{d.errored} errored</span>}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="bench-domain-grid">
-                  {activeRun.cells.map((cell) => {
-                    const meta = snapshot.evalCatalog[cell.evalId];
-                    const effective = showRawScore
-                      ? (cell.rawScoreEarned ?? cell.scoreEarned ?? 0)
-                      : (cell.scoreEarned ?? 0);
-                    const ratio = cell.scoreMax ? effective / cell.scoreMax : 0;
-                    return (
-                      <button
-                        type="button"
-                        key={cell.evalId}
-                        className="bench-domain-card"
-                        onClick={() => openInspector(cell)}
-                      >
-                        <div className="bench-domain-head">
-                          <span className="bench-domain-name">
-                            {meta ? pickLocalized(meta.title, locale) : cell.evalId}
-                          </span>
-                          {cell.zeroedByGate ? (
-                            <span className="bench-badge bad">GATE 0</span>
-                          ) : (
-                            <span className="bench-badge good">PASS</span>
-                          )}
-                        </div>
-                        <div className="bench-domain-score">
-                          <strong className={cell.zeroedByGate && !showRawScore ? "is-bad" : "is-good"}>
-                            {formatPct(ratio)}
-                          </strong>
-                          <code>
-                            {effective}/{cell.scoreMax ?? 0}
-                          </code>
-                        </div>
-                        <div className="bench-bar-track" aria-hidden="true">
-                          <div
-                            className={`bench-bar-fill ${cell.zeroedByGate && !showRawScore ? "is-bad" : "is-good"}`}
-                            style={{ width: `${Math.min(100, ratio * 100)}%` }}
-                          />
-                        </div>
-                        <div className="bench-domain-foot">
-                          <span>{formatCost(cell.costUSD)}</span>
-                          <span>{formatDuration(cell.durationMs)}</span>
-                          {cell.rawScoreEarned !== null && cell.zeroedByGate && !showRawScore && (
-                            <span>raw {cell.rawScoreEarned}</span>
-                          )}
-                        </div>
+                        <span>{d.domain}</span>
+                        <code>
+                          {d.earned}/{d.possible}
+                        </code>
                       </button>
                     );
                   })}
@@ -491,108 +621,13 @@ export default function BenchmarkClient({
               )}
             </div>
 
-            <div className="bench-panel bench-scatter-panel">
-              <div className="bench-panel-head">
-                <h2>{bp.scatterTitle}</h2>
-                <span className="bench-scatter-hint">{bp.scatterHint}</span>
-              </div>
-              <div className="bench-scatter-box">
-                <svg viewBox="0 0 460 230" role="img" aria-label={bp.scatterTitle} className="bench-scatter-svg">
-                  {[0, 0.25, 0.5, 0.75, 1].map((tick) => {
-                    const y = 192 - tick * 168;
-                    return (
-                      <g key={tick}>
-                        <line x1="42" y1={y} x2="444" y2={y} stroke="var(--line)" strokeWidth="1" />
-                        <text x="36" y={y + 4} textAnchor="end" className="bench-axis-text">
-                          {Math.round(tick * 100)}%
-                        </text>
-                      </g>
-                    );
-                  })}
-                  {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
-                    const x = 42 + frac * 402;
-                    const val = scatterPoints.maxCost * frac;
-                    return (
-                      <g key={frac}>
-                        <line
-                          x1={x}
-                          y1="24"
-                          x2={x}
-                          y2="192"
-                          stroke="var(--line)"
-                          strokeWidth="1"
-                          strokeDasharray="2 3"
-                        />
-                        <text x={x} y="210" textAnchor="middle" className="bench-axis-text">
-                          ${val.toFixed(2)}
-                        </text>
-                      </g>
-                    );
-                  })}
-                  <text x="243" y="226" textAnchor="middle" className="bench-axis-label">
-                    {bp.scatterX}
-                  </text>
-                  {scatterPoints.points.map((pt) => {
-                    const cx = 42 + (pt.cost / scatterPoints.maxCost) * 402;
-                    const cy = 192 - pt.pct * 168;
-                    const isHovered = hoveredEvalId === pt.cell.evalId;
-                    const fill =
-                      pt.tone === "good"
-                        ? "var(--good)"
-                        : pt.tone === "bad"
-                          ? "var(--bad)"
-                          : pt.tone === "warn"
-                            ? "var(--warn)"
-                            : "var(--accent)";
-                    return (
-                      <g
-                        key={pt.cell.evalId}
-                        className="bench-scatter-pt"
-                        onMouseEnter={() => setHoveredEvalId(pt.cell.evalId)}
-                        onMouseLeave={() => setHoveredEvalId(null)}
-                        onClick={() => openInspector(pt.cell)}
-                      >
-                        <circle
-                          cx={cx}
-                          cy={cy}
-                          r={isHovered ? 7 : 5}
-                          fill={fill}
-                          stroke="var(--bg)"
-                          strokeWidth="1.5"
-                        />
-                      </g>
-                    );
-                  })}
-                </svg>
-
-                <div className="bench-scatter-readout" aria-live="polite">
-                  {hoveredPoint ? (
-                    <>
-                      <strong>{hoveredPoint.cell.evalId}</strong>
-                      <span>
-                        {formatPct(hoveredPoint.pct)} · {formatCost(hoveredPoint.cost)} ·{" "}
-                        {formatDuration(hoveredPoint.cell.durationMs)}
-                      </span>
-                    </>
-                  ) : (
-                    <span>{bp.scatterHint}</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* Eval Matrix */}
-        {activeRun && (
-          <section className="bench-matrix-section" aria-label={bp.matrixTitle}>
             <div className="bench-matrix-head">
-              <h2>
+              <h3>
                 {bp.matrixTitle}{" "}
                 <code>
                   {filteredCells.length}/{activeRun.cells.length}
                 </code>
-              </h2>
+              </h3>
               <div className="bench-matrix-controls">
                 <div className="bench-segmented">
                   <button
@@ -675,9 +710,6 @@ export default function BenchmarkClient({
                                 <strong className={`tone-${tone}`}>
                                   {earned !== null && max !== null ? `${earned}/${max}` : "—"}
                                 </strong>
-                                {cell.zeroedByGate && cell.rawScoreEarned !== null && (
-                                  <span className="bench-raw-pill">raw {cell.rawScoreEarned}</span>
-                                )}
                               </div>
                               <div className="bench-bar-track" aria-hidden="true">
                                 <div
