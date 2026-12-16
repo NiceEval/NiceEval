@@ -33,6 +33,7 @@ import { digestOf } from "../sandbox/identity.ts";
 import type { JsonValue } from "../shared/types.ts";
 import { runPairKey, type PreparedRunPair } from "./sandbox-selection.ts";
 import { sandboxReusePoolDescriptor, type SandboxReusePoolDescriptor } from "./sandbox-reuse.ts";
+import { hasDynamicExecCacheBarrier } from "./before-cache-preparation.ts";
 import type { LinkedPluginLifecycle } from "../plugin/contracts.ts";
 import { beforeCacheActionDeclaration, beforeCacheAttribution } from "./before-cache-plan.ts";
 import type { SandboxScriptSource } from "../sandbox/script.ts";
@@ -114,6 +115,8 @@ export interface CommandPlanCache {
           readonly code:
             | "opaque-action"
             | "opaque-ancestor"
+            | "dynamic-input-action"
+            | "dynamic-input-ancestor"
             | "provider-unsupported"
             | "unsupported-state"
             | "unsupported-state-ancestor";
@@ -127,6 +130,8 @@ export interface CommandPlanCache {
       | "none"
       | "opaque-action"
       | "opaque-ancestor"
+      | "dynamic-input-action"
+      | "dynamic-input-ancestor"
       | "provider-unsupported"
       | "unsupported-state"
       | "unsupported-state-ancestor";
@@ -598,6 +603,8 @@ function scheduledBeforeSteps(
   const scheduled = pair.plan.pair.before;
   let opaqueAncestor = hasOpaqueSetupAncestor(pair);
   let opaqueBarrierActionId: string | undefined;
+  let dynamicInputAncestor = false;
+  let dynamicInputBarrierActionId: string | undefined;
   let unsupportedStateAncestor = false;
   let unsupportedStateBarrierActionId: string | undefined;
   let cumulativeState: SandboxActionState | undefined;
@@ -611,13 +618,14 @@ function scheduledBeforeSteps(
       ...(entry.pluginSource === undefined ? {} : { label: entry.pluginSource }),
     };
     const currentOpaque = containsOpaque(projected);
+    const currentDynamicInput = entry.kind === "action" && hasDynamicExecCacheBarrier(entry);
     const declaredState = entry.kind === "action" ? entry.data.plan.state : "opaque";
     if (entry.kind === "action" && !opaqueAncestor) {
       cumulativeState = mergeSandboxActionState(cumulativeState, entry.data.plan.state);
     }
     const projectedCumulativeState = opaqueAncestor || currentOpaque ? ("opaque" as const) : cumulativeState!;
     const prefixIdentity =
-      entry.kind === "action" && !opaqueAncestor && !currentOpaque
+      entry.kind === "action" && !opaqueAncestor && !currentOpaque && !dynamicInputAncestor && !currentDynamicInput
         ? linkedBeforeCacheActionIdentity(parentPrefixIdentity, entry, cumulativeState!)
         : undefined;
     // Provider capability and linked lineage are independent facts. Preserve the
@@ -626,6 +634,8 @@ function scheduledBeforeSteps(
     function cacheBarrier() {
       if (opaqueAncestor) return "opaque-ancestor" as const;
       if (currentOpaque) return "opaque-action" as const;
+      if (dynamicInputAncestor) return "dynamic-input-ancestor" as const;
+      if (currentDynamicInput) return "dynamic-input-action" as const;
       if (capability === "unsupported" || providerCoverage === "unsupported") return "provider-unsupported" as const;
       if (unsupportedStateAncestor) return "unsupported-state-ancestor" as const;
       return sandboxActionStateCovers(providerCoverage, projectedCumulativeState as SandboxActionState)
@@ -634,8 +644,10 @@ function scheduledBeforeSteps(
     }
     const barrier = cacheBarrier();
     function barrierOwner() {
-      if (barrier === "opaque-action" || barrier === "unsupported-state") return entry.id;
+      if (barrier === "opaque-action" || barrier === "dynamic-input-action" || barrier === "unsupported-state")
+        return entry.id;
       if (barrier === "opaque-ancestor") return opaqueBarrierActionId;
+      if (barrier === "dynamic-input-ancestor") return dynamicInputBarrierActionId;
       if (barrier === "unsupported-state-ancestor") return unsupportedStateBarrierActionId;
       return undefined;
     }
@@ -681,6 +693,10 @@ function scheduledBeforeSteps(
     if (currentOpaque) {
       opaqueAncestor = true;
       opaqueBarrierActionId ??= entry.id;
+    }
+    if (currentDynamicInput) {
+      dynamicInputAncestor = true;
+      dynamicInputBarrierActionId ??= entry.id;
     }
     if (prefixIdentity !== undefined) parentPrefixIdentity = prefixIdentity;
     if (barrier === "unsupported-state") {

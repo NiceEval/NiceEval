@@ -125,6 +125,8 @@ const CacheEligibilitySchema = Schema.Union([
       code: Schema.Literals([
         "opaque-action",
         "opaque-ancestor",
+        "dynamic-input-action",
+        "dynamic-input-ancestor",
         "provider-unsupported",
         "unsupported-state",
         "unsupported-state-ancestor",
@@ -148,6 +150,8 @@ const CacheSchema = Schema.Struct({
       "none",
       "opaque-action",
       "opaque-ancestor",
+      "dynamic-input-action",
+      "dynamic-input-ancestor",
       "provider-unsupported",
       "unsupported-state",
       "unsupported-state-ancestor",

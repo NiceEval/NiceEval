@@ -608,7 +608,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                 if (failure !== undefined) failedPairs.set(pairKey, failure);
                 yield* Deferred.succeed(preparationReady.get(pairKey)!, undefined);
               }),
-            maxConcurrency: opts.maxBeforeCacheConcurrency ?? 2,
+            maxConcurrency: opts.maxBeforeCacheConcurrency ?? opts.maxConcurrency,
             onActivity: (event) => {
               reportRunActivity({
                 id: event.id,

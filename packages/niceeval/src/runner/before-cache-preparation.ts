@@ -164,6 +164,20 @@ function asError(cause: unknown): Error {
   return cause instanceof Error ? cause : new Error(String(cause));
 }
 
+/**
+ * Runtime env/stdin on an exec step can carry credentials. Until action
+ * declarations carry an explicit non-sensitive proof, such actions sever
+ * reusable before-cache lineage (shared by planning and execution).
+ */
+export function hasDynamicExecCacheBarrier(
+  entry: Extract<ScheduledSandboxBefore, { readonly kind: "action" }>,
+): boolean {
+  return entry.data.steps.some((step) => {
+    const execution = sandboxStepExecutionOf(step);
+    return execution.kind === "exec" && (execution.input.stdin !== undefined || execution.input.env !== undefined);
+  });
+}
+
 export function continuousEligibleActions(
   plan: Extract<LinkedRunPlan, { readonly _tag: "Sandbox" }>,
   coverage: SandboxActionState,
@@ -175,15 +189,7 @@ export function continuousEligibleActions(
   let cumulative: SandboxActionState | undefined;
   for (const entry of pair.before) {
     if (entry.kind !== "action" || entry.owner.kind === "agent") break;
-    // Runtime env/stdin can carry credentials. Until action declarations have
-    // an explicit non-sensitive proof, these dynamic input surfaces are barriers.
-    if (
-      entry.data.steps.some((step) => {
-        const execution = sandboxStepExecutionOf(step);
-        return execution.kind === "exec" && (execution.input.stdin !== undefined || execution.input.env !== undefined);
-      })
-    )
-      break;
+    if (hasDynamicExecCacheBarrier(entry)) break;
     cumulative = mergeSandboxActionState(cumulative, entry.data.plan.state);
     if (!sandboxActionStateCovers(coverage, cumulative)) break;
     eligible.push(entry);

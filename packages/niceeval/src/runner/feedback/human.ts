@@ -1778,6 +1778,8 @@ function commandPlanActionLines(step: CommandPlanStep): readonly string[] {
   }
   function cacheBarrier(barrier: CommandPlanCache["state"]["barrier"]): string {
     if (barrier === "opaque-action" || barrier === "opaque-ancestor") return "callback effects cannot be inspected";
+    if (barrier === "dynamic-input-action" || barrier === "dynamic-input-ancestor")
+      return "action uses runtime env or stdin";
     if (barrier === "provider-unsupported") return "provider cannot save this preparation";
     return "provider cannot save all required state";
   }

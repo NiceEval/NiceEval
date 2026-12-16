@@ -67,6 +67,9 @@ export function parseInspectionAddress(tokens: readonly string[]): InspectionAdd
   const id = tokens[index];
   if (id !== undefined) {
     index++;
+    if (aspect === undefined && locator !== undefined && id === "diagnostics") {
+      invalid(`Aspect "diagnostics" is part of "execution". Run \`niceeval show ${locator} execution\`.`);
+    }
     const route = inspectionIdAspect(id);
     if (route === undefined) invalid(`Unknown ID prefix ${JSON.stringify(id)}.`);
     if (aspect !== undefined && aspect !== route!) invalid(`ID ${JSON.stringify(id)} conflicts with aspect ${aspect}.`);

@@ -649,7 +649,8 @@ export function planInvocation(
         config.maxConcurrency ??
         recommendedConcurrencyForPreparedPairs([...target.preparedPairsByKey.values()]);
       const maxBuildConcurrency = overrides.maxBuildConcurrency ?? config.maxBuildConcurrency ?? 2;
-      const maxBeforeCacheConcurrency = overrides.maxBeforeCacheConcurrency ?? config.maxBeforeCacheConcurrency ?? 2;
+      const maxBeforeCacheConcurrency =
+        overrides.maxBeforeCacheConcurrency ?? config.maxBeforeCacheConcurrency ?? maxConcurrency;
       if (!Number.isInteger(maxConcurrency) || maxConcurrency <= 0) {
         return yield* Effect.fail(new Error(`maxConcurrency must be a positive integer, got ${maxConcurrency}.`));
       }
