@@ -59,6 +59,18 @@ export default defineAgent({
 无状态服务需要重发完整历史时，用 adapter 私有的 typed session key 保存消息数组。
 两种模式不应同时各自维护一份会话真相。
 
+## Per-Attempt 业务上下文（`create`）
+
+自研 Agent 往往既有聊天会话（`t.send()`），又有配套业务接口（建书架、查订单、开练习会话、读用量）。
+在 `defineAgent` 中声明 `create(ctx)` 后，运行器会在每个 Attempt 独立调用一次 `create(ctx)`，并将返回的普通对象同时提供给：
+
+- `send(input, ctx)` 的 `ctx.app`（以及 `after(ctx)` 的 `ctx.app`）；
+- 由 `agent.defineEval` / `agent.defineScoreEval` 定义的 Eval 的 `t`。
+
+在 `create(ctx)` 内通过 `ctx.onCleanup()` 登记资源释放；清理按 LIFO 在 Attempt 结束时执行，不依赖模块全局变量，支持并发执行多个 Attempt。
+`create(ctx)` 必须返回普通对象，且属性名不得与 `TestContext` 已有成员冲突；仅可枚举字符串键会合并到 `t`，私有状态可通过 `WeakMap` 或 Symbol 保留给 `send()`。
+未声明 `create` 的普通 Eval 仍可在该 Agent 上运行；由 `agent.defineEval` / `agent.defineScoreEval` 绑定的 Eval 则只在对应 Agent 上执行。
+
 ## 结构化转换
 
 应用返回某个已支持 SDK 的结果或原生事件时，使用对应 [`sdk/`](sdk/README.md) 转换器。

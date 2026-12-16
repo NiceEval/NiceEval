@@ -304,6 +304,14 @@ before?: DirectAgentBefore | undefined;
 
 Once per attempt. A Direct Agent does not receive a Sandbox; commonly used for one-time preparation such as opening connections and authentication.
 
+#### `create`
+
+```ts
+create?: undefined;
+```
+
+Optional per-Attempt domain factory; returns a plain object exposed on `send(input, ctx).app` and merged onto `t` for Evals defined via `agent.defineEval` / `agent.defineScoreEval`. Register teardown with `ctx.onCleanup()`.
+
 #### `tracing`
 
 ```ts

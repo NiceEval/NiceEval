@@ -1,7 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/plugins/library.md
 import { withLoaderExecutionPhase } from "./loaders/runtime.ts";
-import type { Adapter } from "./adapter.ts";
+import { createDirectAgentContract, type Adapter } from "./adapter.ts";
 import { assertRequiredModelRoles, normalizeModelRoles } from "./model-roles.ts";
 import { parseAdapterFlags } from "./adapter-flags.ts";
 import { decodeExperimentFlags } from "./experiment/flags.ts";
@@ -16,7 +16,12 @@ import {
 
 import type {
   DirectAgent,
+  DirectAgentAppValidation,
   DirectAgentDef,
+  DirectAgentDefWithCreate,
+  DirectAgentRuntime,
+  Turn,
+  TurnInput,
   Config,
   EvalInput,
   EvalGroupDefinition,
@@ -224,32 +229,58 @@ export function makeSandboxAgent(
   });
 }
 
-/** Direct Agent:在 send 里直接驱动函数、SDK 或服务端点。 */
-export function defineAgent(def: DirectAgentDef): DirectAgent {
+/** Direct Agent:在 send 里直接驱动函数、SDK 或服务端点；可选 `create(ctx)` 按 Attempt 提供业务对象。 */
+export function defineAgent<App extends object>(
+  def: DirectAgentDefWithCreate<App> & DirectAgentAppValidation<NoInfer<App>>,
+): DirectAgent<App>;
+export function defineAgent(def: DirectAgentDef): DirectAgent;
+export function defineAgent(
+  def: Omit<DirectAgentDef, "create" | "send" | "after"> & {
+    readonly create?: ((ctx: import("./agents/types.ts").DirectAgentCreateContext) => object | Promise<object>) | undefined;
+    readonly send: (input: TurnInput, ctx: never) => Promise<Turn>;
+    readonly after?: ((ctx: never) => void | Promise<void>) | undefined;
+  },
+): DirectAgentRuntime {
   const before = def.before;
   const after = def.after;
+  const create = def.create;
   assertAuthorLifecycleNames(def, "Agent");
   if (!def.name) throw new Error(`defineAgent requires name.`);
+  if (create !== undefined && typeof create !== "function") {
+    throw new TypeError("defineAgent create must be a function.");
+  }
   assertEvidenceCoverage(def.evidenceCoverage, "defineAgent");
-  const agent: DirectAgent = {
+  const contract = create === undefined ? undefined : createDirectAgentContract<object>(def.name);
+  const agent: DirectAgentRuntime = {
     name: def.name,
     kind: "direct",
-    defineEval,
-    defineScoreEval,
+    defineEval:
+      contract === undefined
+        ? (defineEval as DirectAgentRuntime["defineEval"])
+        : (contract.defineEval as DirectAgentRuntime["defineEval"]),
+    defineScoreEval:
+      contract === undefined
+        ? (defineScoreEval as DirectAgentRuntime["defineScoreEval"])
+        : (contract.defineScoreEval as DirectAgentRuntime["defineScoreEval"]),
     evidenceCoverage: def.evidenceCoverage,
     before: def.before,
+    ...(create === undefined ? {} : { create }),
     tracing: def.tracing,
     spanMapper: def.spanMapper,
-    send: def.send,
+    send: def.send as DirectAgentRuntime["send"],
     classifySendFailure: def.classifySendFailure,
-    after: def.after,
+    ...(after === undefined ? {} : { after: after as NonNullable<DirectAgentRuntime["after"]> }),
   };
+  if (contract !== undefined) contract.attach(agent);
   return attachAgentEffects(agent, {
     send: (input, context) =>
-      authorCallbackEffect(() => withLoaderExecutionPhase("Adapter send", () => def.send(input, context))),
+      authorCallbackEffect(() => withLoaderExecutionPhase("Adapter send", () => def.send(input, context as never))),
     before:
       before === undefined ? () => Effect.void : (_sandbox, context) => authorCallbackEffect(() => before(context)),
-    after: after === undefined ? () => Effect.void : (_sandbox, context) => authorCallbackEffect(() => after(context)),
+    after:
+      after === undefined
+        ? () => Effect.void
+        : (_sandbox, context) => authorCallbackEffect(() => after(context as never)),
   });
 }
 

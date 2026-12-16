@@ -304,6 +304,15 @@ before?: DirectAgentBefore | undefined;
 
 每个 attempt 一次。Direct Agent 不接收 Sandbox；常用于建立连接、鉴权等一次性准备。
 
+#### `create`
+
+```ts
+create?: undefined;
+```
+
+每个 attempt 一次：可选的业务上下文工厂；返回普通对象后，可在 `send(input, ctx)` 的 `ctx.app`
+与 `agent.defineEval` / `agent.defineScoreEval` 的 `t` 上直接使用，并通过 `ctx.onCleanup()` 登记清理。
+
 #### `tracing`
 
 ```ts

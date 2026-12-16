@@ -235,6 +235,7 @@ export interface AssertFirstContextDeps extends AttemptSensitiveValuesDeps {
   readonly deadlineAt?: number | undefined;
   readonly judgeUsage?: import("../o11y/judge-usage.ts").JudgeUsageCollector | undefined;
   readonly agent: Agent;
+  readonly agentApp?: object | undefined;
   readonly sandbox: Sandbox;
   readonly evalId?: string | undefined;
   readonly attempt?: import("../types.ts").AgentContext["attempt"] | undefined;
@@ -1295,6 +1296,7 @@ function unavailableDiffResult(): BooleanAssertionEvaluation<void> {
  */
 function createAssertFirstSandbox<Kind extends RuntimeKind>(input: {
   readonly agent: Agent;
+  readonly agentApp?: object | undefined;
   readonly sandbox: Sandbox;
   readonly runtime: AssertionsRuntime<Kind>;
   readonly late: AssertFirstLateResult;
@@ -1993,6 +1995,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
 } {
   const manager = new SessionManager({
     agent: deps.agent,
+    agentApp: deps.agentApp,
     sandbox: deps.sandbox,
     evalId: deps.evalId,
     attempt: deps.attempt,

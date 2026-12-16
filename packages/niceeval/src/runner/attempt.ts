@@ -72,7 +72,8 @@ import {
   verifySandboxTargetPlatform,
 } from "../agents/provisioner.ts";
 import { withAgentCallbackContext } from "../agents/callback-context.ts";
-import { agentBeforeEffect, agentAfterEffect } from "../agents/agent-effects.ts";
+import { agentBeforeEffect, agentAfterEffect, authorCallbackEffect } from "../agents/agent-effects.ts";
+import { withLoaderExecutionPhase } from "../loaders/runtime.ts";
 import { createTraceReceiver, interruptOnAbort, type TraceReceiver } from "../o11y/otlp/receiver.ts";
 import { createInSandboxTraceReceiver } from "../o11y/otlp/sandbox-receiver.ts";
 import { AgentOtelChannel } from "../o11y/otlp/turn-otel.ts";
@@ -93,7 +94,13 @@ import {
   type AssertFirstAttemptBridge,
   type AttemptAuthorCompletion,
 } from "./assert-first-bridge.ts";
-import { adapterIdentity, bindAdapterEvalContext, type AdapterRuntimeDefinition } from "../adapter.ts";
+import {
+  adapterIdentity,
+  assertPlainDirectAgentApp,
+  bindAdapterEvalContext,
+  bindDirectAgentEvalContext,
+  type AdapterRuntimeDefinition,
+} from "../adapter.ts";
 import { createAgentSession, type SessionDeps } from "../context/session.ts";
 import { EvalSkipped } from "../context/control-flow.ts";
 import { isSendFailure, sendFailureText } from "../context/send-failures.ts";
@@ -1819,6 +1826,22 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                       onEnvironmentIncomplete: onEnvironmentIncomplete,
                       isDeadlineTimedOut: () => timedOut,
                       onTestCleanup: testCleanup.register,
+                      registerAgentCleanup: (runCleanup, label) => {
+                        attemptCleanups.push({
+                          origin: "test",
+                          label,
+                          context: {
+                            phase: "before",
+                            evalGroup: evalGroupContext(evalDef),
+                            owner: { kind: "eval", id: evalDef.id },
+                            attempt: { id: `${a.run.experimentId}/${evalDef.id}`, index: a.attempt },
+                            signal,
+                            progress: scopedFeedback.progress,
+                            diagnostic: scopedFeedback.diagnostic,
+                          },
+                          run: runCleanup,
+                        });
+                      },
                       registerLayerCleanup: (command, context, label) => {
                         if (typeof command !== "function") throw new TypeError("sandbox cleanup must be a function");
                         attemptCleanups.push({
@@ -2799,6 +2822,7 @@ interface AttemptResources {
   isDeadlineTimedOut: () => boolean;
   /** 作者 prepare 成功后登记的 cleanup；由外层 Scope 全局 LIFO 执行。 */
   readonly onTestCleanup: TestCleanupRegistration["register"];
+  readonly registerAgentCleanup: (run: AttemptCleanupEntry["run"], label: string) => void;
   readonly registerLayerCleanup: (
     command: SandboxCleanupCommand,
     context: Omit<SandboxCommandContext, "onCleanup">,
@@ -3156,6 +3180,8 @@ async function runAttemptBody(
   const managedProcess = managedProcessSupport?._tag === "Supported" ? managedProcessSupport.value : undefined;
   /** agent.before 时点已走到(未声明 setup 也置位)——agent.after 的触发条件(成对触发规则)。 */
   let agentSetupReached = false;
+  /** Per-Attempt 业务对象，由 `defineAgent({ create(ctx) })` 返回。 */
+  let agentApp: object | undefined;
   const evalPluginLifecycles = attemptPluginLifecycles(evalDef, run);
   let activatedEvalPlugins = 0;
   const evalPluginContext: AttemptPluginContext = {
@@ -3945,6 +3971,40 @@ async function runAttemptBody(
       }
     }
 
+    if (agent.kind === "direct" && agent.create !== undefined) {
+      enterPhase("agent.setup");
+      log(`creating Agent ${agent.name}...`);
+      let acceptingCreateCleanup = true;
+      const createContext: import("../agents/types.ts").DirectAgentCreateContext = bindAttemptResources(
+        {
+          ...attemptCtx,
+          onCleanup: (fn) => {
+            if (!acceptingCreateCleanup || signal.aborted) {
+              throw new Error("Agent create() onCleanup() registration is closed");
+            }
+            if (typeof fn !== "function") {
+              throw new TypeError("Agent create() onCleanup() requires a function");
+            }
+            res.registerAgentCleanup(fn, `agent:${agent.name} create()`);
+          },
+        },
+        attemptResources,
+      );
+      try {
+        const created: unknown = await assertFirst.requestEffect(
+          withAgentCallbackContext(createContext, (callbackContext) =>
+            authorCallbackEffect(() =>
+              withLoaderExecutionPhase("Adapter create", () => agent.create!(callbackContext)),
+            ),
+          ),
+        );
+        assertPlainDirectAgentApp(created);
+        agentApp = created;
+      } finally {
+        acceptingCreateCleanup = false;
+      }
+    }
+
     // OTLP 导出配置(file-based,如 codex 的 config.toml [otel] 块):与 setup 分开,
     // 在主配置写完后追加。仅当 tracing 开 + 有 endpoint 时调一次(env-based 的不实现 configure)。
     if (telemetry && agent.kind === "sandbox" && agent.tracing?.configure) {
@@ -3992,6 +4052,7 @@ async function runAttemptBody(
       captureSimulatedUser: res.captureSimulatedUser,
       deadlineAt: res.deadlineAt,
       agent,
+      ...(agentApp === undefined ? {} : { agentApp }),
       sandbox: evalSandbox.sandbox,
       evalId: evalDef.id,
       attempt: { id: evalDef.id, index: attempt },
@@ -4087,6 +4148,7 @@ async function runAttemptBody(
         },
       ),
     });
+    const evalContext = agentApp === undefined ? context : bindDirectAgentEvalContext(context, agentApp);
     sourceCapture.attachAssertions(state.assertions);
     // 登记回外层:超时中断后由 onTimeout 直接读这两个句柄组装 events/usage(见
     // registerEvidence 注释、docs/runner.md「超时:双层保护」超时不丢证据)。
@@ -4106,7 +4168,7 @@ async function runAttemptBody(
     let error: AttemptError | undefined;
     let skipReason: string | undefined;
     try {
-      await assertFirst.requestEffect(assertFirst.offerContext(context));
+      await assertFirst.requestEffect(assertFirst.offerContext(evalContext));
       const author = await assertFirst.requestEffect(assertFirst.awaitAuthor());
       if (author._tag === "failed") throw author.error;
       if (author._tag === "defect") throw author.cause;
@@ -4497,7 +4559,11 @@ async function runAttemptBody(
           await recorder
             .measureClosing("agent.teardown", async () => {
               try {
-                const context = { ...sandboxAttemptCtx, signal };
+                const context = {
+                  ...sandboxAttemptCtx,
+                  ...(agent.kind === "direct" && agent.create !== undefined ? { app: agentApp } : {}),
+                  signal,
+                };
                 await assertFirst.requestCleanup(
                   withCleanupTimeout(
                     withAgentCallbackContext(

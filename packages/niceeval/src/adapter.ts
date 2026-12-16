@@ -691,7 +691,104 @@ export function adapterAcceptsEval(adapter: Adapter | undefined, definition: obj
     const provided = adapter[ADAPTER_CONTRACT_TOKEN];
     return required !== undefined && provided !== undefined && required === provided;
   }
-  return required === undefined;
+  if (required === undefined) return true;
+  const provided = (adapter as { readonly [ADAPTER_CONTRACT_TOKEN]?: unknown } | undefined)?.[ADAPTER_CONTRACT_TOKEN];
+  return provided !== undefined && required === provided;
+}
+
+const RESERVED_DIRECT_AGENT_OBJECT_KEYS: ReadonlySet<string> = new Set([
+  "then",
+  "Object",
+  "constructor",
+  "__defineGetter__",
+  "__defineSetter__",
+  "hasOwnProperty",
+  "__lookupGetter__",
+  "__lookupSetter__",
+  "isPrototypeOf",
+  "propertyIsEnumerable",
+  "toString",
+  "valueOf",
+  "__proto__",
+  "toLocaleString",
+]);
+
+/** @internal Creates a private contract pairing token and bound Eval factories for `defineAgent({ create })`. */
+export function createDirectAgentContract<App extends object>(name: string) {
+  const token = contractToken<App, undefined, undefined>(name, undefined, undefined);
+  return {
+    token,
+    attach<T extends object>(agent: T): T {
+      Object.defineProperty(agent, ADAPTER_CONTRACT_TOKEN, {
+        value: token,
+        enumerable: false,
+        configurable: false,
+        writable: false,
+      });
+      return agent;
+    },
+    defineEval(def: import("./runner/types.ts").EvalInput<import("./sandbox/layer.ts").SandboxLayer | undefined>) {
+      return defineEvalForContext("pass", def, { [EVAL_ADAPTER_CONTRACT_TOKEN]: token });
+    },
+    defineScoreEval(
+      def: import("./runner/types.ts").ScoreEvalInput<import("./sandbox/layer.ts").SandboxLayer | undefined>,
+    ) {
+      return defineEvalForContext("score", def, { [EVAL_ADAPTER_CONTRACT_TOKEN]: token });
+    },
+  };
+}
+
+/** @internal Validates that a Direct Agent `create(ctx)` returned a plain object. */
+export function assertPlainDirectAgentApp(value: unknown): asserts value is object {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError("Agent create(context) must return a plain object.");
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError("Agent create(context) must return an explicit plain object.");
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key === "string" && RESERVED_DIRECT_AGENT_OBJECT_KEYS.has(key)) {
+      throw new TypeError(`Agent context key ${JSON.stringify(key)} is reserved.`);
+    }
+  }
+}
+
+/** @internal Merges a Direct Agent's `create(ctx)` object onto `TestContext` / `ScoreTestContext`. */
+export function bindDirectAgentEvalContext<Core extends object, App extends object>(
+  core: Core,
+  app: App,
+): Core & Readonly<App> {
+  assertPlainDirectAgentApp(app);
+  for (const key of Object.keys(app)) {
+    if (Object.hasOwn(core, key) || RESERVED_DIRECT_AGENT_OBJECT_KEYS.has(key)) {
+      throw new TypeError(`Agent context key ${JSON.stringify(key)} conflicts with NiceEval TestContext.`);
+    }
+  }
+  const target = Object.create(null) as object;
+  forwardProperties(target, core, false, () => {});
+  for (const key of Object.keys(app)) {
+    const descriptor = Object.getOwnPropertyDescriptor(app, key);
+    if (descriptor === undefined) continue;
+    if ("value" in descriptor && typeof descriptor.value === "function") {
+      Object.defineProperty(target, key, {
+        enumerable: true,
+        configurable: false,
+        writable: false,
+        value: descriptor.value.bind(app),
+      });
+    } else {
+      Object.defineProperty(target, key, {
+        enumerable: true,
+        configurable: false,
+        get: () => {
+          const value = Reflect.get(app, key, app);
+          return typeof value === "function" ? value.bind(app) : value;
+        },
+      });
+    }
+  }
+  return Object.freeze(target) as Core & Readonly<App>;
 }
 
 /** @internal Returns the readable contract name without revealing the pairing token. */

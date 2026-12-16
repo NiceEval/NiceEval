@@ -193,6 +193,8 @@ export class RunSession implements AgentSession {
 
 export interface SessionDeps {
   agent: Agent;
+  /** Per-Attempt domain object returned by `defineAgent({ create(ctx) })`, exposed on `send(input, ctx).app`. */
+  agentApp?: object | undefined;
   sandbox: Sandbox;
   /** 当前 Attempt 的 Eval 身份；Runner 路径必填，测试/第三方直构可省略。 */
   evalId?: string | undefined;
@@ -509,6 +511,7 @@ export class SessionManager {
       const ctx: AgentSendContext = bindAttemptResources(
         {
           sandbox: this.deps.sandbox,
+          ...(this.deps.agentApp === undefined ? {} : { app: this.deps.agentApp }),
           turnId,
           signal: this.deps.signal,
           evalId: this.deps.evalId,

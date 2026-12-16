@@ -406,7 +406,79 @@ export interface SandboxAgentBeforeContext extends AgentBeforeContext {}
 export type AgentBefore = (sandbox: Sandbox, ctx: AgentBeforeContext) => MaybePromise<void>;
 export type AgentAfter = (sandbox: Sandbox, ctx: SandboxAgentContext) => MaybePromise<void>;
 export type DirectAgentBefore = (ctx: AgentContext) => MaybePromise<void>;
-export type DirectAgentAfter = (ctx: AgentContext) => MaybePromise<void>;
+export type DirectAgentAfter = (ctx: AgentContext & { readonly app?: unknown }) => MaybePromise<void>;
+
+/** Per-Attempt setup context passed to `defineAgent({ create(ctx) })`. */
+export interface DirectAgentCreateContext extends AgentContext {
+  /** Register Attempt-local cleanup; runs LIFO during Attempt teardown even if create() or test() fails. */
+  onCleanup(fn: (context: import("../sandbox/commands.ts").TestCleanupContext) => void | PromiseLike<void>): void;
+}
+
+/** Per-send context for a Direct Agent; carries `app` when the agent declares `create(ctx)`. */
+export type DirectAgentSendContext<App extends object | undefined = undefined> = [App] extends [object]
+  ? AgentSendContext & { readonly app: App }
+  : AgentSendContext;
+
+/** Teardown context for a Direct Agent's `after(ctx)`; `app` is `undefined` if `create(ctx)` failed before returning. */
+export type DirectAgentAfterContext<App extends object | undefined = undefined> = [App] extends [object]
+  ? AgentContext & { readonly app: App | undefined }
+  : AgentContext;
+
+/** Factory run once per Attempt for a stateful Direct Agent; must return a plain object. */
+export type DirectAgentCreate<App extends object = object> = (
+  ctx: DirectAgentCreateContext,
+) => (App & ThisType<App>) | Promise<App & ThisType<App>>;
+
+/** Eval factory bound to a Direct Agent that exposes `create(ctx)` domain methods on `t`. */
+export type DirectAgentEvalFactory<Kind extends "pass" | "score", Context> = <
+  const Sandbox extends SandboxLayer | undefined = undefined,
+>(
+  def: Omit<
+    Kind extends "pass"
+      ? import("../runner/types.ts").EvalInput<Sandbox>
+      : import("../runner/types.ts").ScoreEvalInput<Sandbox>,
+    "test"
+  > & {
+    test: (t: Context) => Promise<void> | void;
+  },
+) => import("../runner/types.ts").EvalDefinition<Kind, Context, Sandbox>;
+
+type DirectAgentReservedKey =
+  | keyof import("../types.ts").ScoreTestContext
+  | "then"
+  | "Object"
+  | "constructor"
+  | "__defineGetter__"
+  | "__defineSetter__"
+  | "hasOwnProperty"
+  | "__lookupGetter__"
+  | "__lookupSetter__"
+  | "isPrototypeOf"
+  | "propertyIsEnumerable"
+  | "toString"
+  | "valueOf"
+  | "__proto__"
+  | "toLocaleString";
+
+type InvalidDirectAgentAppBranch<App> = App extends unknown
+  ? App extends object
+    ? App extends readonly unknown[]
+      ? App
+      : App extends (...args: readonly never[]) => unknown
+        ? App
+        : string extends keyof App
+          ? App
+          : Extract<keyof App, DirectAgentReservedKey> extends never
+            ? never
+            : App
+    : App
+  : never;
+
+export type DirectAgentAppValidation<App> = unknown extends App
+  ? unknown
+  : [InvalidDirectAgentAppBranch<App>] extends [never]
+    ? unknown
+    : { readonly invalidDirectAgentApp: InvalidDirectAgentAppBranch<App> };
 
 /**
  * 本 agent 的原生 OTLP span → canonical GenAI semconv 的薄 mapper。
@@ -596,17 +668,37 @@ export interface SandboxAgent extends AgentBase {
   after?: AgentAfter | undefined;
 }
 
-/** 由 runner 直接调用函数、SDK 或服务端点的 Agent；目标进程可以在本地或远端。 */
-export interface DirectAgent extends AgentBase {
+/** Existential runtime view of any Direct Agent used by Runner and Experiment without erasing `App` to `any`. */
+export interface DirectAgentRuntime extends Omit<AgentBase, "defineEval" | "defineScoreEval"> {
   readonly kind: "direct";
+  readonly defineEval: (...args: never[]) => unknown;
+  readonly defineScoreEval: (...args: never[]) => unknown;
   before?: DirectAgentBefore | undefined;
+  create?: ((ctx: DirectAgentCreateContext) => MaybePromise<object>) | undefined;
   tracing?: Omit<AgentTracing, "configure"> | undefined;
-  send(input: TurnInput, ctx: AgentSendContext): Promise<Turn>;
-  after?: DirectAgentAfter | undefined;
+  send(input: TurnInput, ctx: AgentSendContext & { readonly app?: unknown }): Promise<Turn>;
+  after?(ctx: AgentContext & { readonly app?: unknown }): MaybePromise<void>;
+}
+
+/** 由 runner 直接调用函数、SDK 或服务端点的 Agent；目标进程可以在本地或远端。 */
+export interface DirectAgent<App extends object | undefined = undefined>
+  extends Omit<AgentBase, "defineEval" | "defineScoreEval"> {
+  readonly kind: "direct";
+  readonly defineEval: [App] extends [object]
+    ? DirectAgentEvalFactory<"pass", import("../types.ts").TestContext & Readonly<App>>
+    : typeof import("../define.ts").defineEval;
+  readonly defineScoreEval: [App] extends [object]
+    ? DirectAgentEvalFactory<"score", import("../types.ts").ScoreTestContext & Readonly<App>>
+    : typeof import("../define.ts").defineScoreEval;
+  before?: DirectAgentBefore | undefined;
+  create?: ([App] extends [object] ? DirectAgentCreate<App> : undefined) | undefined;
+  tracing?: Omit<AgentTracing, "configure"> | undefined;
+  send(input: TurnInput, ctx: DirectAgentSendContext<App>): Promise<Turn>;
+  after?(ctx: DirectAgentAfterContext<App>): MaybePromise<void>;
 }
 
 /** 注册表里的 Agent；判别值描述驱动拓扑，不描述目标所在位置。 */
-export type Agent = SandboxAgent | DirectAgent;
+export type Agent = SandboxAgent | DirectAgentRuntime;
 
 /** `defineSandboxAgent()` 的入参形状(见 src/define.ts)——`kind: "sandbox"` 由 define 固定填入,不由用户声明。 */
 interface SandboxAgentDefinition {
@@ -651,6 +743,32 @@ export type SandboxAgentDef =
       readonly install?: never;
     });
 
+/** `defineAgent()` 带 per-Attempt `create(ctx)` 业务上下文的入参形状。 */
+export interface DirectAgentDefWithCreate<App extends object> {
+  /** agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 key,只用于展示、结果归属与去重指纹。 */
+  name: string;
+  /** 该 Adapter 的常态证据覆盖声明；完整采集可用 `completeEvidenceCoverage`。 */
+  evidenceCoverage: EvidenceCoverage;
+  /** 每个 attempt 一次，在 `create(ctx)` 之前执行（常用于确保共享后端就绪）。 */
+  before?: DirectAgentBefore | undefined;
+  /**
+   * 每个 attempt 一次：创建本 Attempt 独占的业务对象（如客户端连接、测试夹具）。
+   * 返回的普通对象会透传给 `send(input, ctx)` 的 `ctx.app`，并在经由 `agent.defineEval` /
+   * `agent.defineScoreEval` 定义的 Eval 中合并到 `t` 上。使用 `ctx.onCleanup()` 登记清理。
+   */
+  create: DirectAgentCreate<App>;
+  /** OTLP 导出配置:被测对象怎么把 trace 发到 endpoint(env-based 注入)。 */
+  tracing?: Omit<AgentTracing, "configure"> | undefined;
+  /** 原生 span → canonical 的薄 mapper;省略走通用 heuristic。只影响瀑布图。 */
+  spanMapper?: SpanMapper | undefined;
+  /** 每轮一次:把一轮 prompt 直接发给函数、SDK 或服务端点,可通过 `ctx.app` 读取本次 Attempt 的业务对象。 */
+  send(input: TurnInput, ctx: DirectAgentSendContext<NoInfer<App>>): Promise<Turn>;
+  /** 可选 send 执行失败分类器:见 `Agent.classifySendFailure`。 */
+  classifySendFailure?: SendFailureClassifier | undefined;
+  /** 运行结束前的清理,当且仅当本 attempt 走到过 `before` 时点才执行,在 finally 里跑一次。 */
+  after?: ((ctx: DirectAgentAfterContext<NoInfer<App>>) => MaybePromise<void>) | undefined;
+}
+
 /** `defineAgent()` 的入参形状(见 src/define.ts)——`kind: "direct"` 由 define 固定填入,不由用户声明。 */
 export interface DirectAgentDef {
   /** agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 key,只用于展示、结果归属与去重指纹。 */
@@ -661,6 +779,11 @@ export interface DirectAgentDef {
    * 每个 attempt 一次。Direct Agent 不接收 Sandbox；常用于建立连接、鉴权等一次性准备。
    */
   before?: DirectAgentBefore | undefined;
+  /**
+   * 每个 attempt 一次：可选的业务上下文工厂；返回普通对象后，可在 `send(input, ctx)` 的 `ctx.app`
+   * 与 `agent.defineEval` / `agent.defineScoreEval` 的 `t` 上直接使用，并通过 `ctx.onCleanup()` 登记清理。
+   */
+  create?: undefined;
   /** OTLP 导出配置:被测对象怎么把 trace 发到 endpoint(env-based 注入)。 */
   tracing?: Omit<AgentTracing, "configure"> | undefined;
   /** 原生 span → canonical 的薄 mapper;省略走通用 heuristic。只影响瀑布图。 */

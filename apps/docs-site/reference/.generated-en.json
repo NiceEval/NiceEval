@@ -203,6 +203,7 @@
   "agent-def/DirectAgentDef/name": "The agent's display name/identifier, copied verbatim into `Agent.name`. It is not a registry lookup key; it is used only for display, result attribution, and the dedupe fingerprint.",
   "agent-def/DirectAgentDef/evidenceCoverage": "This Adapter's normal evidence coverage declaration; use `completeEvidenceCoverage` for complete collection.",
   "agent-def/DirectAgentDef/before": "Once per attempt. A Direct Agent does not receive a Sandbox; commonly used for one-time preparation such as opening connections and authentication.",
+  "agent-def/DirectAgentDef/create": "Optional per-Attempt domain factory; returns a plain object exposed on `send(input, ctx).app` and merged onto `t` for Evals defined via `agent.defineEval` / `agent.defineScoreEval`. Register teardown with `ctx.onCleanup()`.",
   "agent-def/DirectAgentDef/tracing": "OTLP export configuration: how the system under test sends traces to the endpoint (env-based injection).",
   "agent-def/DirectAgentDef/spanMapper": "A thin mapper from native spans → canonical; omitted uses the generic heuristic. Affects only the waterfall.",
   "agent-def/DirectAgentDef/send": "Once per turn: sends one turn's prompt directly to a function, SDK, or service endpoint, and parses the response into events. The author callback keeps the Promise ABI.",
