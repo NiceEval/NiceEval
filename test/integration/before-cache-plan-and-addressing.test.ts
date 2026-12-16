@@ -6,6 +6,9 @@ import { experimentHost } from "niceeval/experiment/host";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parseInspectionAddress } from "../../packages/niceeval/src/inspection/addressing.ts";
 import { renderHumanCommandPlan } from "../../packages/niceeval/src/runner/feedback/human.ts";
+import { beforeCacheReplacementScope } from "../../packages/niceeval/src/sandbox/before-cache-replacement.ts";
+import { plannedAgentDerivedNode } from "../../packages/niceeval/src/sandbox/remote-snapshot/agent-derived.ts";
+import { AGENT_DOCKERFILE_CACHE_SAFE } from "../../packages/niceeval/src/agents/cache-marker.ts";
 
 describe("before-cache plan alignment, concurrency default, and inspection addressing", () => {
   let dir: string;
@@ -125,5 +128,55 @@ export default defineExperiment({
     expect(() => parseInspectionAddress(["@1G46KR5CED8J8", "diagnostics"])).toThrow(
       /Aspect "diagnostics" is part of "execution".*niceeval show @1G46KR5CED8J8 execution/u,
     );
+  });
+
+  test("agent-derived leaf snapshots isolate replacement scope per parent declaringOwner", () => {
+    const plan = {
+      _tag: "Sandbox" as const,
+      pair: { agentName: "codex" },
+      providerPlan: {
+        provider: "instabox",
+        target: { platform: { os: "linux", arch: "x64" } },
+      },
+    } as unknown as Parameters<typeof plannedAgentDerivedNode>[0];
+    const eligibility = {
+      _tag: "Eligible" as const,
+      coverage: "all" as const,
+      persistence: "persistent" as const,
+      dependency: "parent-backed" as const,
+      baseIdentity: "minimal",
+      keyScope: { cacheFormat: "instabox-v1" },
+      replacementScope: undefined,
+    };
+    const installs = [{ identity: { agent: "codex", version: "0.171.0", revision: "1" } }] as unknown as Parameters<
+      typeof plannedAgentDerivedNode
+    >[2];
+    const installers = [
+      {
+        identity: { agent: "codex", version: "0.171.0", revision: "1" },
+        installMode: "staged",
+        [AGENT_DOCKERFILE_CACHE_SAFE]: true,
+      },
+    ] as unknown as Parameters<typeof plannedAgentDerivedNode>[3];
+    const target = { provider: "instabox", executionDomainId: "org:test", baseReference: "minimal" };
+
+    const evalA = plannedAgentDerivedNode(plan, eligibility, installs, installers, {
+      key: "prefix:eval-a-v1",
+      positions: ["harness-project", "fixture", "seed-local"],
+      declaringOwner: "eval:harness/trace/flaky-cause",
+    })!;
+    const evalAUpdated = plannedAgentDerivedNode(plan, eligibility, installs, installers, {
+      key: "prefix:eval-a-v2",
+      positions: ["harness-project", "fixture", "seed-local"],
+      declaringOwner: "eval:harness/trace/flaky-cause",
+    })!;
+    const evalB = plannedAgentDerivedNode(plan, eligibility, installs, installers, {
+      key: "prefix:eval-b-v1",
+      positions: ["harness-project", "fixture", "seed-local"],
+      declaringOwner: "eval:harness/trace/slow-turn",
+    })!;
+
+    expect(beforeCacheReplacementScope(target, evalA)).not.toBe(beforeCacheReplacementScope(target, evalB));
+    expect(beforeCacheReplacementScope(target, evalA)).toBe(beforeCacheReplacementScope(target, evalAUpdated));
   });
 });

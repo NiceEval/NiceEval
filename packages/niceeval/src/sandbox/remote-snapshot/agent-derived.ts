@@ -38,7 +38,11 @@ export function plannedAgentDerivedNode(
   eligibility: Extract<BeforeCacheEligibility, { readonly _tag: "Eligible" }>,
   installs: readonly AgentInstall[],
   installers: readonly AgentInstaller[],
-  parent?: { readonly key: string; readonly positions: readonly string[] },
+  parent?: {
+    readonly key: string;
+    readonly positions: readonly string[];
+    readonly declaringOwner?: string;
+  },
 ): PlannedAgentDerivedNode | undefined {
   const matched = cacheableAgentInstallers(installs, installers);
   if (matched === undefined) return undefined;
@@ -59,9 +63,13 @@ export function plannedAgentDerivedNode(
     })),
   };
   const key = `agent-derived:${digestOf(declarationMetadata)}`;
+  const agentOwner = `agent:${plan.pair.agentName}`;
   return {
     key,
-    declaringOwner: `agent:${plan.pair.agentName}`,
+    // Keep the parent's declaring owner in replacement scope so sibling Evals
+    // with identical action ids (e.g. fixture -> seed-local -> agent-install)
+    // do not supersede or fence each other's leaf snapshots under concurrency.
+    declaringOwner: parent?.declaringOwner === undefined ? agentOwner : `${parent.declaringOwner}>${agentOwner}`,
     positions: [...(parent?.positions ?? []), "niceeval.agent-install"],
     installs,
     installers,
