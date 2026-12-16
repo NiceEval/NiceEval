@@ -103,32 +103,27 @@ export default defineEval({
 Agent 中途停下来提问时，回答内容取决于它怎么问。一律回固定的一段话会答非所问，按关键词拼答案又会在它换个问法时失效。这时用模拟用户：写下这位用户是谁、知道什么、已经决定了什么，由一个模型读 Agent 实际的提问，按这些事实作答。
 
 ```ts
-import { defineEval, defineSimulatedUser } from "niceeval";
+import { defineEval, defineUser } from "niceeval";
 import { greaterThan } from "niceeval/expect";
 
-const owner = defineSimulatedUser({
-  instructions:
-    "你是这个仓库的维护者。已经决定：首跑最多 2 个 Attempt，Judge 用 gpt-5.4-mini。" +
-    "只回答被问到的事；没决定过的，让它依据仓库自己判断。",
-});
+const owner = defineUser(
+  "你是这个仓库的维护者。已经决定：首跑最多 2 个 Attempt，Judge 用 gpt-5.4-mini。" +
+  "只回答被问到的事；没决定过的，让它依据仓库自己判断。",
+);
 
 export default defineEval({
   description: "接入前先问清预算",
   async test(t) {
-    const user = t.simulatedUser(owner);
-    let turn = await t.send("把 NiceEval 接进这个仓库。");
-    let answered = 0;
-    while (turn.status === "waiting" && answered < 5) {
-      turn = await user.reply(turn);
-      answered += 1;
-    }
-    t.check(answered, greaterThan(0));
+    const user = t.user(owner);
+    const turn = await t.send("把 NiceEval 接进这个仓库。", { user, maxReplies: 5 });
+    t.check(user.replyCount, greaterThan(0));
+    turn.succeeded();
   },
 });
 ```
 
-- `user.reply(turn)` 只接受这段对话最新的 Turn。Turn 在等待输入（`waiting`）时，它为每个提问各给一条回答，有选项的提问选其中一项；Turn 没有在等待时，它读回复，再发一条消息。
-- 多轮问答由你自己写循环，NiceEval 不内置自动对话轮次。上面只在 `waiting` 时回答：Agent 没有正式提问，就不替用户多说话。给循环设上限，防止对话失控。
+- 最常见场景直接写 `await t.send(prompt, { user })`（`user` 可以是字符串、`defineUser(...)` 定义或已绑定的 `t.user(...)`），Agent 进入 `waiting` 时会自动代答（默认最多 6 轮）。
+- 需要先停在首轮判分、再交由模拟用户接管到底时，用 `const first = await t.send(prompt)`，断言完首轮后再调用 `await user.continue(first)`；只代答一轮用 `await user.reply(turn)`。
 - 模拟用户用的是这条评估生效的 Judge Provider 和模型，没有单独的模型配置。没有配置 Judge 时，`reply` 报执行错误，Attempt 记为 `errored`。
 - 它看不到 Sandbox 现场，只读 Agent 的提问；instructions 里没写的事实它不会编造。
 - 能写成固定一句话的续轮（例如「继续」）直接 `t.send`。模拟用户有随机性，换模型回答会变。

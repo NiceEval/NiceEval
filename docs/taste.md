@@ -282,7 +282,7 @@ NiceEval 为每类准备都给了位置：起点进 Provider 模板或快照，R
 
 是否题的判据是一条可以成立或不成立的陈述，是否的问法由 `binaryJudge` 与 Agent Judge 的 `review.judge` 负责；在 rubric 里再写“Y 当且仅当”“否则判 N”，是在替产品重复它已经有的协议。被测 agent 中途提问时，回答取决于它怎么问；按关键词猜问题、拼预设答案，或用 `status === "waiting"` 分支在 `respond` 与 `send` 之间手动切换，都把对话逻辑写进了题目。
 
-- 好的样子：`binaryJudge({ rubric: "回复报告的结果与 verified 一致。" })`，反例写成“只说‘调 API’不算”；作者写下用户已经决定的事，用 [`t.simulatedUser(owner).reply(turn)`](feature/eval/library/simulated-user.md) 回答，评价那一轮时直接把 Turn 交给 Judge。
+- 好的样子：`binaryJudge("回复报告的结果与 verified 一致。")`，反例写成“只说‘调 API’不算”；作者写下用户已经决定的事，用 [`t.send(prompt, { user: owner })`](feature/eval/library/simulated-user.md) 或 `t.user(owner).continue(turn)` 回答，评价那一轮时直接用 `turn.judge("...")`。
 - 坏的样子：每条 rubric 以“Y 当且仅当”开头、以“判 N”结尾；一个 `answerRequestedChoice` 用正则匹配 `model|budget|key` 再拼答案；为了交给 Judge 先手写一份 `{ commands, inputRequests, reply }` 投影。
 
 ## T-40 不兼容就重跑，不写版本号 {#t-40}

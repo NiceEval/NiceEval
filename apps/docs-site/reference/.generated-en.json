@@ -280,7 +280,7 @@
   "test-context/onCleanup": "Registers a cleanup callback to run after the test and its judgments finish. Callbacks run in reverse order and failures append diagnostics.",
   "test-context/evaluationKind": "",
   "test-context/send": "",
-  "test-context/simulatedUser": "",
+  "test-context/user": "",
   "test-context/sensitiveValues": "Registers exact strings to hide in evidence sealed later in the Attempt. Each string must contain at least eight characters. Agents and models still receive the original content.",
   "test-context/sendFile": "",
   "test-context/requireInputRequest": "",

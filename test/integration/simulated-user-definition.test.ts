@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { defineSimulatedUser } from "niceeval";
+import { defineUser } from "niceeval";
 
 const validInstructions = fc.oneof(
   fc.string({ minLength: 1, maxLength: 64 }).filter((value) => value.trim().length > 0),
@@ -8,7 +8,7 @@ const validInstructions = fc.oneof(
 );
 const blankInstructions = fc.array(fc.constantFrom(" ", "\t", "\n"), { maxLength: 16 }).map((parts) => parts.join(""));
 
-describe("defineSimulatedUser contract", () => {
+describe("defineUser contract", () => {
   // @feature docs/feature/eval/README.md#simulated-user-definition
   test("freezes valid definitions into immutable snapshots isolated from source mutations", () => {
     fc.assert(
@@ -19,7 +19,7 @@ describe("defineSimulatedUser contract", () => {
         (instructions, timeoutMs, mutated) => {
           const source: { instructions: string; timeoutMs?: number } =
             timeoutMs === undefined ? { instructions } : { instructions, timeoutMs };
-          const definition = defineSimulatedUser(source);
+          const definition = defineUser(source);
           source.instructions = mutated;
           if (timeoutMs !== undefined) source.timeoutMs = timeoutMs + 1;
 
@@ -49,7 +49,7 @@ describe("defineSimulatedUser contract", () => {
         (badInstructions, badTimeout) => {
           let calls = 0;
           expect(() =>
-            defineSimulatedUser({
+            defineUser({
               get instructions() {
                 calls += 1;
                 return "facts";
@@ -58,10 +58,10 @@ describe("defineSimulatedUser contract", () => {
           ).toThrow();
           expect(calls).toBe(0);
 
-          expect(() => defineSimulatedUser({ instructions: badInstructions })).toThrow();
-          expect(() => defineSimulatedUser({ instructions: "facts", timeoutMs: badTimeout })).toThrow();
-          expect(() => defineSimulatedUser({ instructions: "facts", name: "owner" } as never)).toThrow();
-          expect(() => defineSimulatedUser(Object.create({ instructions: "inherited" }))).toThrow();
+          expect(() => defineUser({ instructions: badInstructions })).toThrow();
+          expect(() => defineUser({ instructions: "facts", timeoutMs: badTimeout })).toThrow();
+          expect(() => defineUser({ instructions: "facts", name: "owner" } as never)).toThrow();
+          expect(() => defineUser(Object.create({ instructions: "inherited" }))).toThrow();
         },
       ),
       { numRuns: 24, examples: [[" \t\n", 0]] },

@@ -1,36 +1,50 @@
 import * as Schema from "effect/Schema";
-import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
 import type { TurnHandle } from "../context/types.ts";
+import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
 
 /** Author-provided facts used by a simulated user. */
-export interface SimulatedUserDefinition {
+export interface UserDefinition {
   readonly instructions: string;
   /** Answer generation budget; the subsequent Agent Turn uses its normal deadline. */
   readonly timeoutMs?: number | undefined;
 }
 
-/** Options for `defineSimulatedUser(instructions, options)` string shorthand. */
-export interface SimulatedUserOptions {
+/** Options for `defineUser(instructions, options)` string shorthand. */
+export interface UserOptions {
   /** Answer generation budget; the subsequent Agent Turn uses its normal deadline. */
   readonly timeoutMs?: number | undefined;
 }
 
-/** Options for `SimulatedUser.replyWhileWaiting(turn, options)`. */
-export interface ReplyWhileWaitingOptions<Kind extends "pass" | "score" = "pass" | "score"> {
-  /** Maximum automatic replies while the agent remains in `waiting` status (default 6). */
+/** Options for `UserHandle.continue(turn, options)`. */
+export interface ContinueUserOptions {
+  /** Maximum replies sent during this `continue()` call (default 6). */
   readonly maxReplies?: number | undefined;
-  /** Called after each reply produces a new Turn. */
-  readonly onTurn?: ((turn: TurnHandle<Kind>, replyCount: number) => void | Promise<void>) | undefined;
+}
+
+/** Options for `t.send(input, options)` / `session.send(input, options)`. */
+export interface SendOptions<Kind extends "pass" | "score" = "pass" | "score"> {
+  /** Simulated user that automatically answers whenever the agent enters `waiting` status. */
+  readonly user?: string | UserDefinition | UserHandle<Kind> | undefined;
+  /** Maximum automatic replies while `waiting` (default 6). Only used when `user` is provided. */
+  readonly maxReplies?: number | undefined;
 }
 
 /** One Attempt-local simulated user bound to an Agent Session. */
-export interface SimulatedUser<Kind extends "pass" | "score" = "pass" | "score"> {
+export interface UserHandle<Kind extends "pass" | "score" = "pass" | "score"> {
   /** Total completed replies sent by this simulated user so far. */
   readonly replyCount: number;
+  /** All turns produced by this simulated user's replies, in order. */
+  readonly turns: readonly TurnHandle<Kind>[];
+  /** Sends a single reply to `turn` (handling both `waiting` requests and plain text turns). */
   reply(turn: TurnHandle<Kind>): Promise<TurnHandle<Kind>>;
-  /** Repeatedly calls `reply(turn)` while `turn.status === "waiting"`, up to `maxReplies` (default 6). */
-  replyWhileWaiting(turn: TurnHandle<Kind>, options?: ReplyWhileWaitingOptions<Kind>): Promise<TurnHandle<Kind>>;
+  /** Replies to `turn` and keeps answering while subsequent turns stay in `waiting` status (default maxReplies: 6). */
+  continue(turn: TurnHandle<Kind>, options?: ContinueUserOptions): Promise<TurnHandle<Kind>>;
 }
+
+/** @deprecated Internal alias for `UserDefinition`. */
+export type SimulatedUserDefinition = UserDefinition;
+/** @deprecated Internal alias for `UserHandle`. */
+export type SimulatedUser<Kind extends "pass" | "score" = "pass" | "score"> = UserHandle<Kind>;
 
 const Definition = Schema.Struct({
   instructions: Schema.String.check(Schema.isPattern(/\S/u)),
@@ -40,12 +54,9 @@ const Definition = Schema.Struct({
 });
 
 /** Defines and freezes the facts a simulated user may use when answering. */
-export function defineSimulatedUser(definition: SimulatedUserDefinition): SimulatedUserDefinition;
-export function defineSimulatedUser(instructions: string, options?: SimulatedUserOptions): SimulatedUserDefinition;
-export function defineSimulatedUser(
-  definitionOrInstructions: SimulatedUserDefinition | string,
-  options?: SimulatedUserOptions,
-): SimulatedUserDefinition {
+export function defineUser(definition: UserDefinition): UserDefinition;
+export function defineUser(instructions: string, options?: UserOptions): UserDefinition;
+export function defineUser(definitionOrInstructions: UserDefinition | string, options?: UserOptions): UserDefinition {
   const definition: unknown =
     typeof definitionOrInstructions === "string"
       ? options === undefined

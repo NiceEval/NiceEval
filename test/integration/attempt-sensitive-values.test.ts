@@ -44,7 +44,7 @@ function expectRedacted(text: string, secret: string) {
 function fixtureSource(secret: string, commandSecret: string) {
   return `
     import { strict as assert } from "node:assert";
-    import { defineScoreEval, defineSimulatedUser } from "niceeval";
+    import { defineScoreEval, defineUser } from "niceeval";
     import { defineAgentJudge, binaryJudge } from "niceeval/expect";
     import { judgeImage } from "niceeval/judge";
     const secret = ${JSON.stringify(secret)};
@@ -58,7 +58,7 @@ function fixtureSource(secret: string, commandSecret: string) {
       t.sensitiveValues(secret);
       const original = await t.newSession().send("later " + secret);
       assert.equal(original.reply, "echo later " + secret);
-      const user = t.simulatedUser(defineSimulatedUser({ instructions: "Send the connection " + secret }));
+      const user = t.user(defineUser({ instructions: "Send the connection " + secret }));
       const question = await t.send("question " + secret);
       const answer = await user.reply(question);
       assert.equal(answer.reply, "echo response " + secret + " provider-" + commandSecret + " header-" + commandSecret);

@@ -3,12 +3,13 @@ import { attemptCredentialRegistration } from "./attempt-sensitive-values.ts";
 import type { TestCleanupContext } from "../sandbox/commands.ts";
 import { bindConversationMaterial, projectConversation } from "../assertions/conversation-material.ts";
 import { AttemptNotesCollector } from "./notes.ts";
-import { bindSimulatedUser } from "../simulated-user/binding.ts";
+import { bindSimulatedUser, isBoundUserHandle } from "../simulated-user/binding.ts";
 import {
   SimulatedUserError,
-  type SimulatedUser,
-  type SimulatedUserDefinition,
-  type SimulatedUserOptions,
+  type SendOptions,
+  type UserDefinition,
+  type UserHandle,
+  type UserOptions,
 } from "../simulated-user/definition.ts";
 import type { SimulatedUserActivity } from "../simulated-user/audit.ts";
 import { createSimulatedUserConversation } from "../simulated-user/runtime.ts";
@@ -439,10 +440,11 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
 
 export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   extends AgentJudgePresetMethods<Kind, AgentMatchContext<"session">> {
-  simulatedUser(definition: SimulatedUserDefinition): SimulatedUser<Kind>;
-  simulatedUser(instructions: string, options?: SimulatedUserOptions): SimulatedUser<Kind>;
+  user(definition: UserDefinition): UserHandle<Kind>;
+  user(instructions: string, options?: UserOptions): UserHandle<Kind>;
   send(
     input: string | { readonly text: string; readonly files?: readonly InputFile[] },
+    options?: SendOptions<Kind>,
   ): Promise<AssertFirstTurnHandle<Kind>>;
   sendFile(path: string, text?: string): Promise<AssertFirstTurnHandle<Kind>>;
   requireInputRequest(filter?: InputRequestFilter): InputRequest;
@@ -499,8 +501,8 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
   Kind,
   AgentMatchContext<"attempt">
 > & {
-  simulatedUser(definition: SimulatedUserDefinition): SimulatedUser<Kind>;
-  simulatedUser(instructions: string, options?: SimulatedUserOptions): SimulatedUser<Kind>;
+  user(definition: UserDefinition): UserHandle<Kind>;
+  user(instructions: string, options?: UserOptions): UserHandle<Kind>;
   /** 登记当前 Attempt 后续封存证据需要隐藏的原文。每个值至少 8 个字符，实际发送内容保持原样。 */
   sensitiveValues(...values: readonly string[]): void;
   /** 保存 JSON 值或 Quantity 供结果展示，不登记 Assertion，也不影响 Verdict、score 或 coverage。 */
@@ -510,6 +512,7 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
   readonly evaluationKind: Kind;
   send(
     input: string | { readonly text: string; readonly files?: readonly InputFile[] | undefined },
+    options?: SendOptions<Kind>,
   ): Promise<AssertFirstTurnHandle<Kind>>;
   sendFile(path: string, text?: string): Promise<AssertFirstTurnHandle<Kind>>;
   requireInputRequest(filter?: InputRequestFilter): InputRequest;
@@ -2765,7 +2768,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const sessionJudge = createScopedJudge<Kind>(() => sessionHandle);
     sessionHandle = bindConversationMaterial(
       Object.freeze({
-        simulatedUser: (definition: SimulatedUserDefinition | string, options?: SimulatedUserOptions) =>
+        user: (definition: UserDefinition | string, options?: UserOptions) =>
           bindSimulatedUser<Kind>(
             definition,
             options,
@@ -2826,10 +2829,30 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
               },
             },
           ),
-        send: (input: string | { readonly text: string; readonly files?: readonly InputFile[] }) => {
+        send: async (
+          input: string | { readonly text: string; readonly files?: readonly InputFile[] },
+          options?: SendOptions<Kind>,
+        ) => {
           const text = typeof input === "string" ? input : input.text;
           const files = typeof input === "string" ? undefined : input.files;
-          return send<Kind>(scope, text, files);
+          let turn = await send<Kind>(scope, text, files);
+          if (options?.user !== undefined) {
+            const maxReplies = options.maxReplies ?? 6;
+            if (!Number.isSafeInteger(maxReplies) || maxReplies < 0) {
+              throw new TypeError("send() maxReplies must be a non-negative safe integer.");
+            }
+            const bound = isBoundUserHandle<Kind>(options.user)
+              ? options.user
+              : typeof options.user === "string"
+                ? sessionHandle.user(options.user)
+                : sessionHandle.user(options.user);
+            let count = 0;
+            while (turn.status === "waiting" && count < maxReplies) {
+              turn = await bound.reply(turn);
+              count += 1;
+            }
+          }
+          return turn;
         },
         sendFile: (path: string, text?: string) => {
           const loc = captureLoc({ registry: deps.sourceRegistry });
@@ -3086,7 +3109,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       return core.context.elapsedMs;
     },
     send: primary.send,
-    simulatedUser: primary.simulatedUser,
+    user: primary.user,
     sendFile: primary.sendFile,
     requireInputRequest: primary.requireInputRequest,
     respond: primary.respond,

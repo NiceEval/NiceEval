@@ -207,7 +207,7 @@ function fingerprintPreparedPair(
       );
     }
     const selectsSimulatedUser = normalized.some(([, content]) =>
-      /\bdefineSimulatedUser\s*\(|\.simulatedUser\s*\(/u.test(content),
+      /\bdefineUser\s*\(|\.user\s*\(|\.\s*send\s*\([^;]*\buser\s*:/u.test(content),
     );
     const piRuntime =
       selectsAgentJudge || selectsSimulatedUser

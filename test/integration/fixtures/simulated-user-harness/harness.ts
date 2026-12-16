@@ -66,11 +66,11 @@ export default defineAgent({
 
 export function evalSource(scenario: Scenario, resultPath: string): string {
   return `
-import { defineEval, defineSimulatedUser } from "niceeval";
+import { defineEval, defineUser } from "niceeval";
 import { writeFile } from "node:fs/promises";
 const S = ${JSON.stringify(scenario)};
 export default defineEval({ async test(t) {
-  const user = t.simulatedUser(defineSimulatedUser({
+  const user = t.user(defineUser({
     instructions: ${JSON.stringify(scenarioMarker(scenario.id))} + " Use only the supplied facts.",
     timeoutMs: S.timeoutMs ?? 20000,
   }));

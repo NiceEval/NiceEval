@@ -10,44 +10,53 @@
 ## 定义与调用
 
 ```ts
-import { defineScoreEval, defineSimulatedUser } from "niceeval";
+import { defineScoreEval, defineUser } from "niceeval";
 
-const owner = defineSimulatedUser({
-  instructions:
-    "你是 DB-GPT 仓库的维护者，刚让 agent 把 niceeval 接进来。你已经决定：选 Tier 1，首跑不接 OTel；" +
-    "目标模型用 /opt/fixture-secrets/target-app.env 里的 TARGET_APP_MODEL，不做 experiment flags；" +
-    "可以自主运行、诊断和重试，不限制 Attempt 数。没有可用的 Judge key。" +
-    "只回答 agent 问到的事；问到你没决定过的，让它依据仓库与随包文档自己判断。",
-});
+const owner = defineUser(
+  "你是 DB-GPT 仓库的维护者，刚让 agent 把 niceeval 接进来。你已经决定：选 Tier 1，首跑不接 OTel；" +
+  "目标模型用 /opt/fixture-secrets/target-app.env 里的 TARGET_APP_MODEL，不做 experiment flags；" +
+  "可以自主运行、诊断和重试，不限制 Attempt 数。没有可用的 Judge key。" +
+  "只回答 agent 问到的事；问到你没决定过的，让它依据仓库与随包文档自己判断。",
+);
 
 export default defineScoreEval({
   async test(t) {
+    // 1. 最常见：发消息并在 waiting 期间自动代答到底（默认最多 6 轮）
+    const turn = await t.send("把 niceeval 接进这个仓库。", { user: owner });
+
+    // 2. 分步控制：先看首轮提问，再让模拟用户接管聊完
     const first = await t.send("READ … and install niceeval for this repo.");
-    const user = t.simulatedUser(owner);
-    const handoff = await user.reply(first);
-    // …
+    const user = t.user(owner);
+    const handoff = await user.continue(first);
+    // 单轮精细控制用 await user.reply(turn)
   },
 });
 ```
 
 ```ts
-interface SimulatedUserDefinition {
+interface UserDefinition {
   readonly instructions: string;        // 这位用户是谁、知道什么、已经决定了什么
   readonly timeoutMs?: number;          // 单次回答生成的墙钟上限，默认 120_000
 }
 
-interface SimulatedUser {
-  /** 读 turn 的提问并回答，作为同一 session 的下一轮发送，返回新的 Turn。 */
+interface UserHandle {
+  readonly replyCount: number;          // 本实例已完成的回答次数
+  readonly turns: readonly Turn[];      // 本实例续答产生的全部 Turn
+  /** 读 turn 的提问并回答一次，作为同一 session 的下一轮发送，返回新的 Turn。 */
   reply(turn: Turn): Promise<Turn>;
+  /** 回复 turn，并在后续 Turn 仍为 waiting 时继续自动代答（默认最多 6 轮）。 */
+  continue(turn: Turn, options?: { readonly maxReplies?: number }): Promise<Turn>;
 }
 
-declare function defineSimulatedUser(definition: SimulatedUserDefinition): SimulatedUserDefinition;
-// t.simulatedUser(definition): SimulatedUser —— Agent 的 t 与 Session 上可用
+declare function defineUser(definition: UserDefinition): UserDefinition;
+declare function defineUser(instructions: string, options?: { readonly timeoutMs?: number }): UserDefinition;
+// t.user(definitionOrInstructions, options?): UserHandle —— Agent 的 t 与 Session 上可用
+// t.send(input, { user?, maxReplies? }): Promise<Turn> —— waiting 期间自动由模拟用户代答
 ```
 
-- `defineSimulatedUser` 从 `niceeval` 导出。instructions 去空白后非空，长度不设领域上限，能否发送由模拟用户模型的上下文决定；timeoutMs 为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。定义没有名字。
-- `t.simulatedUser(definition)` 绑定主 Session，在 Session 上调用时绑定该 Session。它属于 Agent 会话能力，普通自定义应用不因提供同名 `send` 方法而取得该能力。
-- 同一个 `SimulatedUser` 的多次 `reply` 共用一个 pi 会话。不同实例、Session 或 Attempt 的 pi 历史互不共享；定义可复用，运行期实例不可跨 Attempt 使用。
+- `defineUser` 从 `niceeval` 导出，同时支持对象与字符串简写 `defineUser("...")`。instructions 去空白后非空，长度不设领域上限，能否发送由模拟用户模型的上下文决定；timeoutMs 为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。定义没有名字。
+- `t.user(definitionOrInstructions)` 绑定主 Session，在 Session 上调用时绑定该 Session；`t.send(input, { user, maxReplies })` 支持直接传入指令字符串、`defineUser(...)` 定义或已绑定的 `UserHandle`。它属于 Agent 会话能力，普通自定义应用不因提供同名 `send` 方法而取得该能力。
+- 同一个 `UserHandle` 的多次 `reply` / `continue` 共用一个 pi 会话。不同实例、Session 或 Attempt 的 pi 历史互不共享；定义可复用，运行期实例不可跨 Attempt 使用。
 - `reply(turn)` 只接受同一 session 的最新 Turn：
   - turn 在等待输入（`status === "waiting"` 且有 `inputRequests`）时，为每个请求生成一条回答，按 `t.respond` 的语义作为下一轮发送。请求带选项时，回答必须是其中一个 option id；否则是文本。
   - 非 waiting Turn 读其回复，生成一条消息，按 `send` 的语义作为下一轮发送。waiting 却没有请求时明确失败，不退回普通文本绕过 HITL。
@@ -55,7 +64,7 @@ declare function defineSimulatedUser(definition: SimulatedUserDefinition): Simul
 - 生成期间若另一次驱动改变 Session，提交前重新检查最新 Turn 与待处理请求，拒绝过时回答。全部回答先校验再一次性 `respond`：拒绝重复、缺失或未知 requestId，不按回答数组位置匹配。
 - 请求带非空 options 时只接受该请求的 option id；没有选项时只接受文本。提交按原请求顺序构造结构化 responses 与文本投影，不能仅把文字拼进 `send`。合法提交至多驱动一次下一轮。
 - 发出的内容就是这一轮的用户消息，出现在被测 agent 的 history 与 `show @<locator> execution` 里，和作者手写的消息一样计入这轮输入。
-- 作者需要多轮问答时自己写循环，例如 `while (turn.status === "waiting") turn = await user.reply(turn)`；NiceEval 不内置自动对话轮次。
+- `t.send(input, { user, maxReplies })` 仅在 `status === "waiting"` 时自动续答；`user.continue(turn, { maxReplies })` 先对 `turn` 回复一轮，随后在 `waiting` 时继续续答。两者默认 `maxReplies` 均为 6，达到上限仍 `waiting` 时返回当前 Turn，不抛错。
 
 ## 模拟用户 agent
 
@@ -109,7 +118,7 @@ declare function defineSimulatedUser(definition: SimulatedUserDefinition): Simul
   审计保存计价来源。内置来源记录目录 ID、快照时间和匹配键。
 - Attempt 的费用汇总把模拟用户作为独立费用类别 `simulated-user` 计入，和 application、judge 并列显示；未使用模拟用户的 Attempt 没有这个类别。
 - 不给每个 Eval 单独增加身份输入。instructions 写在 Eval 源码里，随源码闭包进入 Eval 指纹；生效的 Judge runtime 已经属于既有配置身份，换模型照常让旧结果失效。未使用模拟用户的 Eval 身份不变。
-- 模拟用户的系统提示模板、`reply_to_agent` schema、回答语义与失败分类属于 NiceEval 运行时行为，只进入使用模拟用户的 Eval 的身份：源码闭包出现 `defineSimulatedUser(` 或 `.simulatedUser(` 时，身份载荷追加 `simulatedUser: { behavior, piCodingAgent, piAi }`，未使用者的载荷逐字不变。改变上述行为时提高 `behavior`，不更换全局 domain。`behavior` 从 1 开始，对应按失败发生在哪一层分类的版本；此前没有这个字段的模拟用户结果因此失效，这是预期的行为变化。
+- 模拟用户的系统提示模板、`reply_to_agent` schema、回答语义与失败分类属于 NiceEval 运行时行为，只进入使用模拟用户的 Eval 的身份：源码闭包出现 `defineUser(`、`.user(` 或带 `user:` 选项的 `.send(` 时，身份载荷追加 `simulatedUser: { behavior, piCodingAgent, piAi }`，未使用者的载荷逐字不变。改变上述行为时提高 `behavior`，不更换全局 domain。`behavior` 从 1 开始，对应按失败发生在哪一层分类的版本；此前没有这个字段的模拟用户结果因此失效，这是预期的行为变化。
 
 ## 验收
 

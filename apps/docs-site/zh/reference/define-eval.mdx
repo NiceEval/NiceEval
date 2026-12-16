@@ -138,16 +138,16 @@ root、Session 和 Turn 上的 `judge` 都要求显式传入材料。官方提�
 
 {/* 本区块由 pnpm run repo docs reference 从源码注释生成,勿手改;要改文案,改对应源码的 TSDoc/JSDoc(映射见 packages/repo-tools/src/docs/reference-compiler.ts) */}
 
-#### `simulatedUser`
+#### `user`
 
 ```ts
-simulatedUser(definition: SimulatedUserDefinition): SimulatedUser<Kind>;
+user(definition: UserDefinition): UserHandle<Kind>;
 ```
 
-#### `simulatedUser`
+#### `user`
 
 ```ts
-simulatedUser(instructions: string, options?: SimulatedUserOptions): SimulatedUser<Kind>;
+user(instructions: string, options?: UserOptions): UserHandle<Kind>;
 ```
 
 #### `sensitiveValues`
@@ -185,6 +185,7 @@ readonly evaluationKind: Kind;
 ```ts
 send(
   input: string | { readonly text: string; readonly files?: readonly InputFile[] | undefined },
+  options?: SendOptions<Kind>,
 ): Promise<TurnHandle<Kind>>;
 ```
 
@@ -437,7 +438,7 @@ closeQA<T>(
 评估用例需要把真实凭据交给被测 Agent 或模拟用户时，用 `t.sensitiveValues(...values)` 登记。先从项目的密钥来源读取凭据，再创建模拟用户或发送消息：
 
 ```ts
-import { defineEval, defineSimulatedUser } from "niceeval";
+import { defineEval } from "niceeval";
 
 const connection = {
   baseUrl: process.env.AGENT_BASE_URL!,
@@ -447,13 +448,9 @@ const connection = {
 export default defineEval({
   async test(t) {
     t.sensitiveValues(connection.baseUrl, connection.apiKey);
-    const user = t.simulatedUser(
-      defineSimulatedUser({
-        instructions: `被问到连接信息时，提供 ${JSON.stringify(connection)}。`,
-      }),
-    );
-    const turn = await t.send("把 Agent 接入这个服务。");
-    if (turn.status === "waiting") await user.reply(turn);
+    await t.send("把 Agent 接入这个服务。", {
+      user: `被问到连接信息时，提供 ${JSON.stringify(connection)}。`,
+    });
   },
 });
 ```

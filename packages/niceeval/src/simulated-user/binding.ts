@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import type { TurnHandle } from "../context/types.ts";
 import type { InputRequest } from "../types.ts";
 import {
-  defineSimulatedUser,
+  defineUser,
   SimulatedUserError,
-  type ReplyWhileWaitingOptions,
-  type SimulatedUser,
-  type SimulatedUserDefinition,
-  type SimulatedUserOptions,
+  type ContinueUserOptions,
+  type UserDefinition,
+  type UserHandle,
+  type UserOptions,
 } from "./definition.ts";
 import { parseSimulatedUserAnswer, type SimulatedUserAnswer } from "./answers.ts";
 import type { SimulatedUserActivity, SimulatedUserGeneration } from "./audit.ts";
@@ -33,26 +33,33 @@ export interface SimulatedUserConversation {
   snapshot(): Promise<string>;
 }
 
+const BOUND_USERS = new WeakSet<object>();
+
+export function isBoundUserHandle<Kind extends "pass" | "score">(value: unknown): value is UserHandle<Kind> {
+  return typeof value === "object" && value !== null && BOUND_USERS.has(value);
+}
+
 export function bindSimulatedUser<Kind extends "pass" | "score">(
-  raw: SimulatedUserDefinition | string,
-  options: SimulatedUserOptions | undefined,
+  raw: UserDefinition | string,
+  options: UserOptions | undefined,
   session: SimulatedUserSession<Kind>,
   deps: {
     readonly signal: AbortSignal;
     readonly assertOpen: () => void;
     readonly now: () => number;
     readonly deadlineAt: number | undefined;
-    readonly createConversation: (definition: SimulatedUserDefinition) => SimulatedUserConversation;
+    readonly createConversation: (definition: UserDefinition) => SimulatedUserConversation;
     readonly latchFailure: (error: SimulatedUserError) => void;
     readonly redact?: RedactEvidenceText | undefined;
     readonly capture: (activity: SimulatedUserActivity) => Promise<void>;
     readonly onClose: (close: () => Promise<void>) => void;
   },
-): SimulatedUser<Kind> {
-  const definition = typeof raw === "string" ? defineSimulatedUser(raw, options) : defineSimulatedUser(raw);
+): UserHandle<Kind> {
+  const definition = typeof raw === "string" ? defineUser(raw, options) : defineUser(raw);
   let conversation: SimulatedUserConversation | undefined;
   let closed = false;
   let replies = 0;
+  const producedTurns: TurnHandle<Kind>[] = [];
   deps.onClose(async () => {
     closed = true;
     await conversation?.close();
@@ -118,6 +125,7 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
       const next = await session.drive(answer);
       targetTurnId = session.assertCurrent(next).turnId;
       replies += 1;
+      producedTurns.push(next);
       return next;
     } catch (cause) {
       if (cause instanceof SimulatedUserError) {
@@ -152,27 +160,29 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
       }
     }
   };
-  return Object.freeze({
+  const handle: UserHandle<Kind> = Object.freeze({
     get replyCount(): number {
       return replies;
     },
+    get turns(): readonly TurnHandle<Kind>[] {
+      return Object.freeze([...producedTurns]);
+    },
     reply,
-    async replyWhileWaiting(
-      initialTurn: TurnHandle<Kind>,
-      loopOptions?: ReplyWhileWaitingOptions<Kind>,
-    ): Promise<TurnHandle<Kind>> {
+    async continue(initialTurn: TurnHandle<Kind>, loopOptions?: ContinueUserOptions): Promise<TurnHandle<Kind>> {
       const maxReplies = loopOptions?.maxReplies ?? 6;
       if (!Number.isSafeInteger(maxReplies) || maxReplies < 0) {
-        throw new TypeError("replyWhileWaiting maxReplies must be a non-negative safe integer.");
+        throw new TypeError("user.continue() maxReplies must be a non-negative safe integer.");
       }
-      let current = initialTurn;
-      let count = 0;
+      if (maxReplies === 0) return initialTurn;
+      let current = await reply(initialTurn);
+      let count = 1;
       while (current.status === "waiting" && count < maxReplies) {
         current = await reply(current);
         count += 1;
-        await loopOptions?.onTurn?.(current, count);
       }
       return current;
     },
   });
+  BOUND_USERS.add(handle);
+  return handle;
 }

@@ -1,16 +1,16 @@
-import { describe, expect, test } from "vitest";
-import { defineExperiment, defineSimulatedUser } from "niceeval";
-import { bindSimulatedUser } from "../../packages/niceeval/src/simulated-user/binding.ts";
+import { defineExperiment, defineUser } from "niceeval";
 import { codexAgent } from "niceeval/adapter";
 import { command, sandboxLayer, sandboxRequirements, writeText } from "niceeval/sandbox";
-import { sandboxLayerStateOf } from "../../packages/niceeval/src/sandbox/layer.ts";
+import { describe, expect, test } from "vitest";
 import {
+  type ConfigIdentity,
   configDeltas,
   counterfactualConfigIdentity,
-  type ConfigIdentity,
 } from "../../packages/niceeval/src/runner/config-identity.ts";
+import { sandboxLayerStateOf } from "../../packages/niceeval/src/sandbox/layer.ts";
+import { bindSimulatedUser } from "../../packages/niceeval/src/simulated-user/binding.ts";
 
-describe("sandboxLayer variadic shorthand and Experiment default diff", () => {
+describe("sandboxLayer variadic shorthand, Experiment default diff, and User API", () => {
   test("sandboxLayer(...actions) and variadic before() match chained before() order", () => {
     const first = writeText({ id: "first", path: "a.txt", text: "1" });
     const second = command("echo", ["ok"], { id: "second" });
@@ -76,9 +76,9 @@ describe("sandboxLayer variadic shorthand and Experiment default diff", () => {
     expect(rolledBack.diff).toBeUndefined();
   });
 
-  test("defineSimulatedUser string shorthand and replyWhileWaiting loop", async () => {
-    expect(defineSimulatedUser("Answer concisely.")).toEqual({ instructions: "Answer concisely." });
-    expect(defineSimulatedUser("Answer concisely.", { timeoutMs: 5_000 })).toEqual({
+  test("defineUser string shorthand, user.continue(), and turns tracking", async () => {
+    expect(defineUser("Answer concisely.")).toEqual({ instructions: "Answer concisely." });
+    expect(defineUser("Answer concisely.", { timeoutMs: 5_000 })).toEqual({
       instructions: "Answer concisely.",
       timeoutMs: 5_000,
     });
@@ -88,10 +88,7 @@ describe("sandboxLayer variadic shorthand and Experiment default diff", () => {
       ({
         status,
         reply: `turn-${turnIndex}`,
-        inputRequests:
-          status === "waiting"
-            ? [{ id: `req-${turnIndex}`, action: "ask", prompt: "Date?" }]
-            : [],
+        inputRequests: status === "waiting" ? [{ id: `req-${turnIndex}`, action: "ask", prompt: "Date?" }] : [],
       }) as unknown as import("../../packages/niceeval/src/context/types.ts").TurnHandle<"score">;
 
     let current = makeTurn("waiting");
@@ -127,15 +124,9 @@ describe("sandboxLayer variadic shorthand and Experiment default diff", () => {
       },
     );
 
-    const seen: number[] = [];
-    const finalTurn = await user.replyWhileWaiting(current, {
-      maxReplies: 4,
-      onTurn: (_turn, count) => {
-        seen.push(count);
-      },
-    });
+    const finalTurn = await user.continue(current, { maxReplies: 4 });
     expect(finalTurn.status).toBe("completed");
     expect(user.replyCount).toBe(2);
-    expect(seen).toEqual([1, 2]);
+    expect(user.turns.map((t) => t.reply)).toEqual(["turn-1", "turn-2"]);
   });
 });

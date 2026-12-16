@@ -92,6 +92,14 @@ Usage and duration already have fields. `t.usage` contains usage reported by the
 
 Use these three steps for both Agents and custom applications.
 
+### Keep helpers focused on the target app, not NiceEval
+
+When sharing code across evals, draw a clear boundary:
+
+- **Share domain clients and data**: wrap only the target app's own protocol or state reads so helpers return plain objects, arrays, strings, or numbers, alongside shared fixtures and reviewer definitions.
+- **Keep NiceEval definitions and assertions flat**: do not wrap `defineEval` / `defineExperiment` in factory functions, do not hide `t.check` / `t.judge` / `t.require` inside helpers, and do not invent opaque aliases around built-in Matchers.
+- **Keep preparation in `sandbox`**: put fixture uploads, seed files, and deterministic baseline setup into `sandboxLayer(...)` `.before()` steps so `test(t)` starts directly with `t.send(...)` and reuses sandbox snapshots.
+
 ### Separate stopping, gating, and scoring
 
 `check` registers a check. The methods chained after it determine how it is used:

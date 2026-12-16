@@ -76,13 +76,13 @@ describe("Managed pi retries use HTTP and stream failures within one caller budg
             install: { identity: { agent: "retry-agent", version: "1", revision: "1" }, probe: shell("true") },
             send: async () => ({ status: "completed", events: [{ type: "message", role: "assistant", text: "Question" }] }) });`,
         sandbox: HOST_SANDBOX_SOURCE,
-        evals: { "retry.eval.ts": `import { defineEval, defineSimulatedUser } from "niceeval";
+        evals: { "retry.eval.ts": `import { defineEval, defineUser } from "niceeval";
           import { defineAgentJudge, equals } from "niceeval/expect";
           export default defineEval({ async test(t) {
             const turn = await t.send("go");
             ${scenario.actor === "judge"
               ? `t.agentJudge(defineAgentJudge({ timeoutMs: ${timeoutMs} }), { fact: "supplied" }).judge("Inspect").gate(1);`
-              : `const user = t.simulatedUser(defineSimulatedUser({ instructions: "Confirm", timeoutMs: ${timeoutMs} }));
+              : `const user = t.user(defineUser({ instructions: "Confirm", timeoutMs: ${timeoutMs} }));
                  const next = await user.reply(turn); t.check(next.status, equals("completed"));`}
           } });` },
         experiments: { "retry.ts": `import { defineExperiment } from "niceeval"; import agent from "../agent.ts"; import sandbox from "../sandbox.ts";

@@ -43,10 +43,10 @@ beforeAll(async () => {
       cases.map(({ id, model }) => [
         `${id}.eval.ts`,
         `
-      import { defineEval, defineSimulatedUser } from "niceeval";
+      import { defineEval, defineUser } from "niceeval";
       export default defineEval({ judge: ${JSON.stringify(model)}, async test(t) {
         const turn = await t.send("Begin");
-        await t.simulatedUser(defineSimulatedUser({ instructions: "Confirm." })).reply(turn);
+        await t.user(defineUser({ instructions: "Confirm." })).reply(turn);
       } });
     `,
       ]),
