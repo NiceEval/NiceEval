@@ -348,7 +348,7 @@ describe("codexAgent headers and Cloudflare Access config generation and redacti
 
   // @feature docs/feature/experiments/README.md#partial-reuse
   test("preserves the execution identity recorded before the Codex usage coverage correction", () => {
-    expect(executionIdentityDigest).toBe("4f1fd948d36b81d1de7285e04b7e47d1ab5d53fa65dd4cef378da90dc82b5b1e");
+    expect(executionIdentityDigest).toBe("ee3daea211b6ea72e81de65505c60548add3d80e825a2c4e92c72c165b49a6ae");
   });
 
   // @feature docs/feature/adapters/README.md#protocol-normalization

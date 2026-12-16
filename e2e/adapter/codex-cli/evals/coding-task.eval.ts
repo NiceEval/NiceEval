@@ -13,7 +13,7 @@
 //    两轮各自的工具调用可能巧合落在同一个 item 号上,call ID 在这条会话的累积事件流里发生
 //    碰撞,导致按 call ID 配对结果与调用错位(同类问题见 evals/mcp.eval.ts 的说明)。
 import { defineEval } from "niceeval";
-import { excludes, includes, satisfies, toolMatch } from "niceeval/expect";
+import { includes, not, satisfies, toolMatch } from "niceeval/expect";
 
 const relPath = "niceeval-e2e-coding-task.txt";
 const oldMarker = "niceeval-e2e-old-914";
@@ -76,7 +76,7 @@ export default defineEval({
     await t.group("目标行换了,其余行原样", async () => {
       const content = await t.sandbox.readText(relPath);
       t.check(content, includes(newMarker));
-      t.check(content, excludes(oldMarker));
+      t.check(content, not(includes(oldMarker)));
       t.check(content, includes("alpha"));
       t.check(content, includes("omega"));
     });

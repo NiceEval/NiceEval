@@ -53,7 +53,7 @@ export default defineEval({
     t.check(completed.usage.cacheWriteTokens, atLeast(2));
     t.check(completed.usage.cacheWriteTokens, atMost(2));
     const failedSession = t.newSession();
-    const failed = await failedSession.send("pi agent terminal failure fixture");
+    const failed = await failedSession.send("pi agent terminal failure fixture", { allowFailed: true });
     t.check(failed.status, equals("failed"));
     t.check(
       failed.events,

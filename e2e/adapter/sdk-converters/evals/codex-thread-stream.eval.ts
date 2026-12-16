@@ -66,7 +66,7 @@ export default defineEval({
     t.check(completed.usage.outputTokens, atLeast(13));
     t.check(completed.usage.outputTokens, atMost(13));
     const terminalSession = t.newSession();
-    const terminal = await terminalSession.send("codex terminal fixture");
+    const terminal = await terminalSession.send("codex terminal fixture", { allowFailed: true });
     t.check(terminal.status, equals("failed"));
     t.check(
       terminal.events,

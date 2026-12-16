@@ -1,5 +1,5 @@
 import { defineScoreEval } from "niceeval";
-import { eventMatch, isTrue, toolMatch } from "niceeval/expect";
+import { equals, eventMatch, toolMatch } from "niceeval/expect";
 
 function authoringRejected(run: () => unknown): boolean {
   try {
@@ -46,21 +46,21 @@ export default defineScoreEval({
     valuesTurn.usedNoTools().gate().label("Agent QA no tools");
     t.check(
       authoringRejected(() => Reflect.apply(t.usedNoTools, t, [toolMatch("context_main")])),
-      isTrue(),
+      equals(true),
     )
       .gate()
       .label("Agent QA attempt rejects usedNoTools Match");
     main
       .check(
         authoringRejected(() => Reflect.apply(main.usedNoTools, main, [toolMatch("context_main")])),
-        isTrue(),
+        equals(true),
       )
       .gate()
       .label("Agent QA session rejects usedNoTools Match");
     valuesTurn
       .check(
         authoringRejected(() => Reflect.apply(valuesTurn.usedNoTools, valuesTurn, [toolMatch("context_main")])),
-        isTrue(),
+        equals(true),
       )
       .gate()
       .label("Agent QA turn rejects usedNoTools Match");

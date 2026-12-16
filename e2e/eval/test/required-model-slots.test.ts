@@ -19,9 +19,9 @@ test.concurrent("共享用途要求在计划前拒绝缺失且同一 Eval 可复
     await writeFile(
       join(paths.projectRoot, "evals/required-purposes.eval.ts"),
       `
-      import { isTrue } from "niceeval/expect";
+      import { equals } from "niceeval/expect";
       import { adapter, purposes } from "../fixtures/required-purposes.ts";
-      export default adapter.defineEval({ requires: { models: purposes }, test(t) { t.check(t.observed(), isTrue()).gate(); } });
+      export default adapter.defineEval({ requires: { models: purposes }, test(t) { t.check(t.observed(), equals(true)).gate(); } });
     `,
     );
     const experiment = join(paths.projectRoot, "experiments/required-purposes.ts");

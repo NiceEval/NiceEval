@@ -2,22 +2,15 @@ import { defineEval } from "niceeval";
 import {
   and,
   defineScoreMatch,
-  defineValueMatch,
   equals,
-  excludes,
-  hasSections,
   includes,
-  includesUrl,
   isDefined,
-  isFalse,
-  isTrue,
   jsonMatch,
   matches,
   not,
   or,
   pattern,
   satisfies,
-  similarity,
 } from "niceeval/expect";
 
 const valueDataSchema = {
@@ -55,30 +48,24 @@ export default defineEval({
       t.check(turn.data, equals({ fixture: "assertion-values", ok: true }));
       t.check(turn.data, matches(valueDataSchema));
       t.check(turn.reply, includes("assertion-values-marker"));
-      t.check(turn.reply, excludes("forbidden-marker"));
+      t.check(turn.reply, not(includes("forbidden-marker")));
       t.check(turn.reply, pattern(/assertion-values-marker/u));
       t.check(turn.reply, and(includes("assertion-values-marker"), not(includes("forbidden-marker"))));
       t.check(turn.reply, or(includes("missing-alternative"), includes("assertion-values-marker")));
-      t.check(turn.reply, includesUrl(2));
-      t.check(turn.reply, hasSections(2));
       t.check(turn.data!, jsonMatch({ fixture: "assertion-values", ok: true }));
-      t.check("stable fixture text", similarity("stable fixture text")).gate(1);
       t.check("// ignored\nconst live = true", includes("const live", { stripComments: true }));
-      t.check("// forbidden\nconst live = true", excludes("forbidden", { stripComments: true }));
+      t.check("// forbidden\nconst live = true", not(includes("forbidden", { stripComments: true })));
       t.check(
         ["a", "b"],
         satisfies("two values", (value) => Array.isArray(value) && value.length === 2),
       );
       t.check(
         "custom-value",
-        defineValueMatch<string>({
-          name: "custom value matcher",
-          evaluate: (value) => value === "custom-value",
-        }),
+        satisfies<string>("custom value matcher", (value) => value === "custom-value"),
       );
       t.check(turn.data, isDefined("fixture data"));
-      t.check(true, isTrue("explicit true"));
-      t.check(false, isFalse("explicit false"));
+      t.check(true, equals(true)).label("explicit true");
+      t.check(false, equals(false)).label("explicit false");
       t.check(
         { one: { two: { three: { four: { five: { six: { seven: { eight: { nine: true } } } } } } } } },
         isDefined("deep fixture data"),

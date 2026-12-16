@@ -1,6 +1,6 @@
 import { measured } from "niceeval/expect";
 import { defineAdapter, defineExperiment, type JsonValue, defineEval, defineConfig, type JudgeDefinition, defineAdapterContract, type AdapterCleanupContext, type AdapterImplementationInput, type AdapterAssertionsFactoryContext } from "niceeval";
-import { defineJudge, ms } from "niceeval/expect";
+import { defineJudge, factuality, faithfulness, ms } from "niceeval/expect";
 import type { AdapterCleanupContext as AdapterCleanupContextFromSubpath } from "niceeval/adapter";
 import type { AdapterAssertionsFactoryContext as AssertionsContextFromSubpath } from "niceeval/adapter";
 import { satisfies, defineScoreMatch, defineMaterialMatch, defineContextMatch, type AgentMatchContext, type MaterialCollection, type CollectionValue, toolMatch, eventMatch, type BooleanMatch, countWhere, filterWhere, mapEach, mapValue, equals, not, inOrder, or, and } from "niceeval/expect";
@@ -223,8 +223,8 @@ defineEval({  async test(t) {
   t.judge(turn.reply, quality).orStop();
   // @ts-expect-error Judge sugar cannot evaluate an ordinary Match.
   t.judge({ id: "p", text: "hi" }, hasText);
-  // @ts-expect-error Judge requires explicit material as well as its definition.
-  turn.judge(quality);
+  // Scoped judge shorthand evaluates turn.reply directly with a JudgeDefinition or rubric string.
+  turn.judge(quality).gate(0.7);
   // @ts-expect-error Thresholds belong to a check, not the reusable Judge.
   quality.atLeast(0.7);
   // @ts-expect-error A gate already declares the single measurement condition.
@@ -245,10 +245,10 @@ defineAdapter({ name: "judge-collision", create: () => ({ judge: () => 1 }) });
 // @ts-expect-error Eval judge config cannot contain a Match definition.
 social.defineEval({ judge: quality, async test() {} });
 // @ts-expect-error Official Judge helpers are reserved evaluator operations.
-defineAdapter({ name: "factuality-collision", create: () => ({ factuality: () => 1 }) });
+defineAdapter({ name: "closeqa-collision", create: () => ({ closeQA: () => 1 }) });
 social.defineScoreEval({ test(t) {
   t.closeQA(defineMaterialMatch<unknown, string>({ name: "answer", read: () => ({ state: "complete", items: [{ id: "p", value: "Paris" }] }), match: satisfies<string>("answer", () => true) }), "Is the capital named?").score(2).gate(0.8);
-  t.factuality({ input: "Capital?", output: "Paris", expected: "Paris" }).score(1);
+  t.check({ input: "Capital?", output: "Paris", expected: "Paris" }, factuality()).score(1);
   // @ts-expect-error closeQA requires a source-bound selector and a question.
   t.closeQA({ input: "Capital?", output: "Paris" });
 } });
@@ -264,11 +264,11 @@ defineEval({ async test(t) {
   turn.usedNoTools(toolMatch("read"));
   // @ts-expect-error A value predicate has no implicit Agent source.
   turn.closeQA(equals("yes"), "Is this clear?");
-  turn.factuality({ input: "Capital?", output: turn.reply, expected: "Paris" }).gate(1);
+  turn.check({ input: "Capital?", output: turn.reply, expected: "Paris" }, factuality()).gate(1);
   t.newSession().closeQA(defineMaterialMatch<AgentMatchContext<"session">>({ name: "messages", read: (ctx) => ctx.eventOccurrences, match: eventMatch("message", { role: "assistant" }) }), "Is the capital named?").gate(1);
-  t.faithfulness({ input: "Capital?", output: turn.reply, context: ["France: Paris"] }).gate(1);
+  t.check({ input: "Capital?", output: turn.reply, context: ["France: Paris"] }, faithfulness()).gate(1);
   // @ts-expect-error Pass Eval measurement cannot contribute points.
-  t.factuality({ input: "Capital?", output: turn.reply, expected: "Paris" }).score(1);
+  t.check({ input: "Capital?", output: turn.reply, expected: "Paris" }, factuality()).score(1);
 } });
 
 // Compile real collection sugar against the installed public package, without casts or type arguments at callsites.

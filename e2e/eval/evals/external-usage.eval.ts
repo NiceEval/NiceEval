@@ -1,4 +1,4 @@
-import { equals, atMost, atLeast, defineValueMatch } from "niceeval/expect";
+import { equals, atMost, atLeast, satisfies } from "niceeval/expect";
 import { externalUsage } from "../fixtures/external-usage.ts";
 
 export default externalUsage.defineEval({
@@ -107,16 +107,16 @@ export default externalUsage.defineEval({
     const usage = t.usage;
     t.check(
       usage,
-      defineValueMatch({
-        name: "official-usage-snapshot",
-        evaluate: (value: typeof usage) =>
+      satisfies(
+        "official-usage-snapshot",
+        (value: typeof usage) =>
           value.source === "adapter" &&
           value.costs.totalContributions === 415 &&
           value.totalTokens.state === "lower-bound" &&
           value.totalTokens.value === 1150 &&
           value.costs.values[0]?.value === "0.0000854" &&
           Object.isFrozen(value.costs.values[0]),
-      }),
+      ),
     )
       .gate()
       .label("Official usage snapshot");

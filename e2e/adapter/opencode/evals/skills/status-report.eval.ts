@@ -1,5 +1,5 @@
 import { defineEval } from "niceeval";
-import { equals, excludes, includes, satisfies } from "niceeval/expect";
+import { equals, includes, not, satisfies } from "niceeval/expect";
 const SKILL_DIR = ".agents/skills";
 const STATUS_SKILL = "niceeval-opencode-status-report";
 const DECOY_SKILL = "niceeval-opencode-decoy";
@@ -44,7 +44,7 @@ export default defineEval({
     await t.group("选中的 Skill 约定进入实际产物，decoy 约定未进入", async () => {
       const content = await t.sandbox.readText(reportPath);
       t.check(content, includes(STATUS_MARKER));
-      t.check(content, excludes(DECOY_MARKER));
+      t.check(content, not(includes(DECOY_MARKER)));
     });
   },
 });

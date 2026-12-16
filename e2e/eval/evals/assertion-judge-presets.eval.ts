@@ -3,10 +3,14 @@ import { defineAdapter } from "niceeval";
 import { defineJudge } from "niceeval/expect";
 import {
   and,
-  defineValueMatch,
   defineMaterialMatch,
   defineContextMatch,
   defineScoreMatch,
+  factuality,
+  faithfulness,
+  instructionFollowing,
+  pairwisePreference,
+  satisfies,
   type ScoreMatch,
 } from "niceeval/expect";
 
@@ -47,12 +51,12 @@ function materialMatch<T>(
     match,
   });
 }
-const actor = defineValueMatch<Event>({ name: "actor-a", evaluate: (event) => event.actor === "a" });
-const speech = defineValueMatch<Event>({ name: "speech", evaluate: (event) => event.kind === "speech" });
-const unknown = defineValueMatch<Event>({
-  name: "missing-evidence",
-  evaluate: () => ({ state: "unavailable", reason: "missing-original-request" }),
-});
+const actor = satisfies<Event>("actor-a", (event) => event.actor === "a");
+const speech = satisfies<Event>("speech", (event) => event.kind === "speech");
+const unknown = satisfies<Event>("missing-evidence", () => ({
+  state: "unavailable",
+  reason: "missing-original-request",
+}));
 
 export const judgePresetApplication = defineAdapter({
   name: "judge-preset-application",
@@ -130,25 +134,25 @@ export default judgePresetApplication.defineScoreEval({
   judge: "judge-eval-override",
   test(t) {
     const output = t.answer();
-    t.factuality(
+    t.check(
       { input: "Describe Paris", output, expected: "Paris is the capital of France and has museums." },
-      limits,
+      factuality(limits),
     )
       .score(10)
       .label("Factuality");
-    t.faithfulness(
+    t.check(
       { input: "Describe Paris", output, context: "Paris is the capital of France and has museums." },
-      limits,
+      faithfulness(limits),
     )
       .gate(0.7)
       .score(30)
       .label("Faithfulness");
-    t.instructionFollowing({ instructions: ["Name the capital", "Avoid unsupported locations"], output }, limits)
+    t.check({ instructions: ["Name the capital", "Avoid unsupported locations"], output }, instructionFollowing(limits))
       .score(20)
       .label("Instructions");
-    t.pairwisePreference(
+    t.check(
       { instructions: "Explain clearly", output, reference: "Paris is the capital of France." },
-      limits,
+      pairwisePreference(limits),
     )
       .score(10)
       .label("Preference");
@@ -208,10 +212,7 @@ export default judgePresetApplication.defineScoreEval({
     t.closeQA(
       materialMatch(
         { state: "complete", items: [{ id: "undefined", value: { actor: "a", original: undefined } }] },
-        defineValueMatch({
-          name: "actor-undefined",
-          evaluate: (event: { actor: string; original: undefined }) => event.actor === "a",
-        }),
+        satisfies("actor-undefined", (event: { actor: string; original: undefined }) => event.actor === "a"),
       ),
       "ACCEPT: is the original available?",
       {},
@@ -251,7 +252,7 @@ export default judgePresetApplication.defineScoreEval({
       defineMaterialMatch<ApplicationContext, Event>({
         name: "bounded-absence",
         read: (ctx) => ctx.operations(),
-        match: defineValueMatch<Event>({ name: "actor-z", evaluate: (event) => event.actor === "z" }),
+        match: satisfies<Event>("actor-z", (event) => event.actor === "z"),
         capture: { ...capacity, maxItems: 1 },
       }),
     ).label("Capacity unknown absence");

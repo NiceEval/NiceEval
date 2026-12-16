@@ -21,17 +21,11 @@ import {
   mapEach,
   mapValue,
   defineScoreMatch,
-  defineValueMatch,
   equals,
   eventMatch,
-  excludes,
-  hasSections,
   includes,
-  includesUrl,
   inOrder,
   isDefined,
-  isFalse,
-  isTrue,
   jsonMatch,
   matches,
   not,
@@ -39,7 +33,6 @@ import {
   pattern,
   referencesAnyPath,
   satisfies,
-  similarity,
   toolMatch,
 } from "niceeval/expect";
 
@@ -126,10 +119,7 @@ export default defineScoreEval({
         { id: "actor-c", value: { id: "a", hp: 0 } },
       ],
     };
-    const selected = defineValueMatch<{ readonly id: string; readonly hp: number }>({
-      name: "actor-a",
-      evaluate: (actor) => actor.id === "a",
-    });
+    const selected = satisfies<{ readonly id: string; readonly hp: number }>("actor-a", (actor) => actor.id === "a");
     t.check(
       actors,
       filterWhere(
@@ -165,10 +155,7 @@ export default defineScoreEval({
       { state: "partial" as const, reason: "actors-not-sealed", items: actors.items },
       countWhere(selected, equals(2)),
     ).label("countWhere.partial:unavailable");
-    const uncertain = defineValueMatch<number>({
-      name: "unknown-item",
-      evaluate: () => ({ state: "unavailable", reason: "missing-hp" }),
-    });
+    const uncertain = satisfies<number>("unknown-item", () => ({ state: "unavailable", reason: "missing-hp" }));
     t.check([0], countWhere(uncertain, equals(0))).label("countWhere.item:unavailable");
     t.check([0], filterWhere(uncertain, countWhere(equals(0), equals(0)))).label("filterWhere.item:unavailable");
     t.check(
@@ -201,17 +188,13 @@ export default defineScoreEval({
     t.check([2, 1], not(inOrder([equals(1), equals(2)]))).label("inOrder.not:matched");
     t.check([1, 2], not(inOrder([equals(1), equals(2)]))).label("inOrder.not:mismatched");
     t.check([undefined, 2], not(inOrder([equals(1), equals(2)]))).label("inOrder.not:unavailable");
-    const uncertainFirst = defineValueMatch<number>({
-      name: "uncertain-first",
-      evaluate: (value) => (value === 0 ? { state: "unavailable", reason: "heard-not-verified" } : value === 1),
-    });
+    const uncertainFirst = satisfies<number>("uncertain-first", (value) =>
+      value === 0 ? { state: "unavailable", reason: "heard-not-verified" } : value === 1,
+    );
     t.check([0, 2], inOrder([uncertainFirst, equals(2)])).label("inOrder.step:unavailable");
     t.check([0, 1, 2], inOrder([uncertainFirst, equals(2)])).label("inOrder.step-known-witness:matched");
-    const forbiddenStep = defineValueMatch<unknown>({
-      name: "incomplete-step-must-not-run",
-      evaluate: () => {
-        throw new Error("Incomplete order evaluated a child");
-      },
+    const forbiddenStep = satisfies<unknown>("incomplete-step-must-not-run", () => {
+      throw new Error("Incomplete order evaluated a child");
     });
     t.check(
       {
@@ -229,14 +212,11 @@ export default defineScoreEval({
       inOrder([forbiddenStep, forbiddenStep]),
     ).label("inOrder.source:unavailable");
     type GameEvent = { readonly type: "heard" | "movement"; readonly listener: string; readonly adopted: boolean };
-    const heard = defineValueMatch<GameEvent>({
-      name: "heard-by-b",
-      evaluate: (event) => event.type === "heard" && event.listener === "b",
-    });
-    const adoptedMovement = defineValueMatch<GameEvent>({
-      name: "adopted-movement",
-      evaluate: (event) => event.type === "movement" && event.adopted,
-    });
+    const heard = satisfies<GameEvent>("heard-by-b", (event) => event.type === "heard" && event.listener === "b");
+    const adoptedMovement = satisfies<GameEvent>(
+      "adopted-movement",
+      (event) => event.type === "movement" && event.adopted,
+    );
     const gameEvents = {
       state: "complete" as const,
       items: [
@@ -253,24 +233,14 @@ export default defineScoreEval({
 
     t.check("alpha", includes("alpha")).score(1).label("includes:matched");
     t.check("alpha", includes("beta")).score(1).label("includes:mismatched");
-    t.check("alpha", excludes("beta")).score(1).label("excludes:matched");
-    t.check("alpha", excludes("alpha")).score(1).label("excludes:mismatched");
     t.check("alpha", pattern(/^alpha$/u))
       .score(1)
       .label("pattern:matched");
     t.check("alpha", pattern(/^beta$/u))
       .score(1)
       .label("pattern:mismatched");
-    t.check("https://one.example", includesUrl(1)).score(1).label("includesUrl:matched");
-    t.check("plain text", includesUrl(1)).score(1).label("includesUrl:mismatched");
-    t.check("# One\n## Two", hasSections(2)).score(1).label("hasSections:matched");
-    t.check("# One", hasSections(2)).score(1).label("hasSections:mismatched");
     t.check("value", isDefined()).score(1).label("isDefined:matched");
     t.check(undefined, isDefined()).score(1).label("isDefined:mismatched");
-    t.check(true, isTrue()).score(1).label("isTrue:matched");
-    t.check(false, isTrue()).score(1).label("isTrue:mismatched");
-    t.check(false, isFalse()).score(1).label("isFalse:matched");
-    t.check(true, isFalse()).score(1).label("isFalse:mismatched");
     t.check({ value: 1 }, equals({ value: 1 }))
       .score(1)
       .label("equals:matched");
@@ -291,9 +261,6 @@ export default defineScoreEval({
     )
       .score(1)
       .label("satisfies:mismatched");
-    const custom = defineValueMatch<string>({ name: "custom", evaluate: (value) => value === "custom-ok" });
-    t.check("custom-ok", custom).score(1).label("defineValueMatch:matched");
-    t.check("custom-bad", custom).score(1).label("defineValueMatch:mismatched");
     t.check({ value: "json-ok" }, jsonMatch({ value: "json-ok" }))
       .score(1)
       .label("jsonMatch:matched");
@@ -303,7 +270,7 @@ export default defineScoreEval({
     const pathMatch = referencesAnyPath(["match/input.txt"]);
     t.check({ path: "match/input.txt" }, pathMatch).score(1).label("referencesAnyPath:matched");
     t.check({ path: "other.txt" }, pathMatch).score(1).label("referencesAnyPath:mismatched");
-    t.check("alpha", and(includes("alpha"), excludes("beta")))
+    t.check("alpha", and(includes("alpha"), not(includes("beta"))))
       .score(1)
       .label("and:matched");
     t.check("alpha", and(includes("alpha"), includes("beta")))
@@ -321,8 +288,6 @@ export default defineScoreEval({
     t.check("alpha", not(includes("alpha")))
       .score(1)
       .label("not:mismatched");
-    t.check("same", similarity("same")).gate(1).score(1).label("similarity:matched");
-    t.check("different", similarity("same")).gate(1).score(1).label("similarity:mismatched");
     const commonjsDefineScoreMatch = createRequire(import.meta.url)("niceeval/expect")
       .defineScoreMatch as typeof defineScoreMatch;
     const customScore = commonjsDefineScoreMatch<string>({

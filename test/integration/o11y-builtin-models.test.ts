@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -13,15 +14,39 @@ import {
 
 import { selectInspectionOperation, withOperational } from "./fixtures/adapter-trace-usage-harness/harness.ts";
 
+const builtinPrices = (
+  JSON.parse(
+    readFileSync(new URL("../../packages/niceeval/src/o11y/prices.json", import.meta.url), "utf8"),
+  ) as { prices: Record<string, { in: number; out: number }> }
+).prices;
+
+function expectedPerMillionPairUSD(base: string): number {
+  const entry = builtinPrices[base];
+  if (!entry) throw new Error(`Missing builtin price for ${base}`);
+  return entry.in + entry.out;
+}
+
 const KNOWN_CASES = [
-  { model: "gpt-5", base: "gpt-5", expectedUSD: 11.25 },
-  { model: "gpt-5-20990101", base: "gpt-5", expectedUSD: 11.25 },
-  { model: "gateway/gpt-5", base: "gpt-5", expectedUSD: 11.25 },
-  { model: "gateway/gpt-5-2099-01-01", base: "gpt-5", expectedUSD: 11.25 },
-  { model: "claude-sonnet-4-5", base: "claude-sonnet-4-5", expectedUSD: 18 },
-  { model: "claude-sonnet-4-5-2099-01-01", base: "claude-sonnet-4-5", expectedUSD: 18 },
-  { model: "gateway/claude-sonnet-4-5", base: "claude-sonnet-4-5", expectedUSD: 18 },
-  { model: "gateway/claude-sonnet-4-5-20990101", base: "claude-sonnet-4-5", expectedUSD: 18 },
+  { model: "gpt-5", base: "gpt-5", expectedUSD: expectedPerMillionPairUSD("gpt-5") },
+  { model: "gpt-5-20990101", base: "gpt-5", expectedUSD: expectedPerMillionPairUSD("gpt-5") },
+  { model: "gateway/gpt-5", base: "gpt-5", expectedUSD: expectedPerMillionPairUSD("gpt-5") },
+  { model: "gateway/gpt-5-2099-01-01", base: "gpt-5", expectedUSD: expectedPerMillionPairUSD("gpt-5") },
+  { model: "claude-sonnet-4-5", base: "claude-sonnet-4-5", expectedUSD: expectedPerMillionPairUSD("claude-sonnet-4-5") },
+  {
+    model: "claude-sonnet-4-5-2099-01-01",
+    base: "claude-sonnet-4-5",
+    expectedUSD: expectedPerMillionPairUSD("claude-sonnet-4-5"),
+  },
+  {
+    model: "gateway/claude-sonnet-4-5",
+    base: "claude-sonnet-4-5",
+    expectedUSD: expectedPerMillionPairUSD("claude-sonnet-4-5"),
+  },
+  {
+    model: "gateway/claude-sonnet-4-5-20990101",
+    base: "claude-sonnet-4-5",
+    expectedUSD: expectedPerMillionPairUSD("claude-sonnet-4-5"),
+  },
 ] as const;
 
 const UNKNOWN_MODELS = ["unknown-model", "gateway/unknown-model-20990101", "toString", "__proto__"] as const;

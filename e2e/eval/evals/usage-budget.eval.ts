@@ -1,4 +1,4 @@
-import { defineValueMatch } from "niceeval/expect";
+import { satisfies } from "niceeval/expect";
 import { externalUsage } from "../fixtures/external-usage.ts";
 export default externalUsage.defineEval({
   description: "Sealed single-currency budgets preserve exact decimals and prior snapshots",
@@ -6,13 +6,13 @@ export default externalUsage.defineEval({
     const empty = t.usage;
     t.check(
       empty,
-      defineValueMatch({
-        name: "empty-is-unknown",
-        evaluate: (value: typeof empty) =>
+      satisfies(
+        "empty-is-unknown",
+        (value: typeof empty) =>
           value.source === "adapter" &&
           value.totalTokens.state === "unavailable" &&
           value.costs.state === "unavailable",
-      }),
+      ),
     ).gate();
     const call = {
       provider: "provider",
@@ -39,14 +39,14 @@ export default externalUsage.defineEval({
     });
     t.check(
       first,
-      defineValueMatch({
-        name: "snapshot-isolated",
-        evaluate: (value: typeof first) =>
+      satisfies(
+        "snapshot-isolated",
+        (value: typeof first) =>
           value.source === "adapter" &&
           value.totalTokens.state === "lower-bound" &&
           value.costs.totalContributions === 1 &&
           value.costs.values[0]?.value === "1.0000000000000001",
-      }),
+      ),
     )
       .gate()
       .label("Prior usage snapshot unchanged");

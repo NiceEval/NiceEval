@@ -4,7 +4,7 @@
 // 三者的 completed 状态本身就是 tool_use.id / tool_result.tool_use_id 配对成立的证据
 // (配对失败会体现为 status 卡在别的值,或事件流出现 failed 状态的 operation.finished)。
 import { defineEval } from "niceeval";
-import { includes, isTrue, jsonMatch, toolMatch } from "niceeval/expect";
+import { equals, includes, jsonMatch, toolMatch } from "niceeval/expect";
 
 const MARKER_A = "niceeval-e2e-marker-alpha-926";
 const MARKER_B = "niceeval-e2e-marker-beta-926";
@@ -33,7 +33,7 @@ export default defineEval({
       );
     });
 
-    t.check(await t.sandbox.pathExists("notes.txt"), isTrue()).label("notes.txt 已创建");
+    t.check(await t.sandbox.pathExists("notes.txt"), equals(true)).label("notes.txt 已创建");
     const notes = await t.sandbox.readText("notes.txt");
     t.check(notes, includes(MARKER_A));
     t.check(notes, includes(MARKER_B));

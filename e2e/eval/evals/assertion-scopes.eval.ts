@@ -1,18 +1,18 @@
 import { defineEval } from "niceeval";
 import {
   defineMaterialMatch,
-  defineValueMatch,
   atLeast,
   type AgentMatchContext,
   atMost,
   commandMatch,
+  equals,
   eventMatch,
   includes,
   inOrder,
-  isTrue,
   jsonMatch,
   or,
   referencesAnyPath,
+  satisfies,
   toolMatch,
 } from "niceeval/expect";
 
@@ -52,41 +52,41 @@ export default defineEval({
       const aggregateUsage = t.usage;
       t.check(
         firstUsage,
-        defineValueMatch({
-          name: "first-usage-isolated",
-          evaluate: (value: typeof firstUsage) =>
+        satisfies(
+          "first-usage-isolated",
+          (value: typeof firstUsage) =>
             value.scope === "attempt" && value.costs.totalContributions === 1 && Object.isFrozen(value.costs),
-        }),
+        ),
       )
         .gate()
         .label("usage snapshot isolated");
       mainTurn
         .check(
           mainUsage,
-          defineValueMatch({
-            name: "turn-usage-owner",
-            evaluate: (value: typeof mainUsage) =>
+          satisfies(
+            "turn-usage-owner",
+            (value: typeof mainUsage) =>
               value.scope === "turn" && value.basis === "reported-sends" && value.costs.totalContributions === 1,
-          }),
+          ),
         )
         .gate()
         .label("turn usage owner");
       branch
         .check(
           branchUsage,
-          defineValueMatch({
-            name: "session-usage-owner",
-            evaluate: (value: typeof branchUsage) => value.scope === "session" && value.costs.totalContributions === 1,
-          }),
+          satisfies(
+            "session-usage-owner",
+            (value: typeof branchUsage) => value.scope === "session" && value.costs.totalContributions === 1,
+          ),
         )
         .gate()
         .label("session usage owner");
       t.check(
         aggregateUsage,
-        defineValueMatch({
-          name: "attempt-usage-owner",
-          evaluate: (value: typeof aggregateUsage) => value.scope === "attempt" && value.costs.totalContributions === 2,
-        }),
+        satisfies(
+          "attempt-usage-owner",
+          (value: typeof aggregateUsage) => value.scope === "attempt" && value.costs.totalContributions === 2,
+        ),
       )
         .gate()
         .label("attempt usage owner");
@@ -136,7 +136,7 @@ export default defineEval({
         .gate()
         .label("managed event selection");
       mainTurn.notEvent(eventMatch("message", { text: includes("never-event-marker") }));
-      mainTurn.maxToolCalls(20_000).label("turn maxToolCalls");
+      mainTurn.check(mainTurn.toolCalls, atMost(20_000)).label("turn maxToolCalls");
       mainTurn.check(mainTurn.toolCalls, atMost(20_000)).label("turn explicit cardinality");
       t.check(mainTurn.toolCalls, atMost(20_000)).label("cut from subject");
       mainTurn.check(mainTurn.toolCalls, toolMatch("scope_main_tool")).label("turn bare toolMatch");
@@ -206,7 +206,7 @@ export default defineEval({
           toolMatch("shell", { input: referencesAnyPath([".niceeval", "run.json"]) }),
         ),
       );
-      t.maxToolCalls(20_000).optional().label("attempt maxToolCalls");
+      t.check(t.toolCalls, atMost(20_000)).optional().label("attempt maxToolCalls");
       t.check(t.toolCalls, atMost(20_000)).optional().label("attempt explicit cardinality");
       t.check([1, 2, 3], atMost(3)).label("author array cardinality");
       t.check([...mainTurn.toolCalls], atMost(20_000)).label("spread cardinality still works");
@@ -214,25 +214,25 @@ export default defineEval({
         authoringRejected(() => {
           t.check([...mainTurn.toolCalls], toolMatch("scope_main_tool").exactly(1));
         }),
-        isTrue(),
+        equals(true),
       ).label("spread occurrence rejected");
       t.check(
         authoringRejected(() => {
           t.check([...mainTurn.toolCalls], inOrder(branchOrder));
         }),
-        isTrue(),
+        equals(true),
       ).label("spread inOrder rejected");
       t.check(
         authoringRejected(() => {
           t.check(t.toolCalls, inOrder(branchOrder));
         }),
-        isTrue(),
+        equals(true),
       ).label("root inOrder rejected");
       t.check(
         authoringRejected(() => {
           inOrder([toolMatch("scope_main_tool").exactly(1) as never, toolMatch("scope_main_tool")]);
         }),
-        isTrue(),
+        equals(true),
       ).label("quantified inOrder step rejected");
     });
     await t.group("session order", async () => {

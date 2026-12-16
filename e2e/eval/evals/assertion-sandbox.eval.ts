@@ -1,12 +1,12 @@
 import { defineEval } from "niceeval";
-import { commandSucceeded, includes, isTrue, toolMatch } from "niceeval/expect";
+import { commandSucceeded, equals, includes, toolMatch } from "niceeval/expect";
 
 export default defineEval({
   description: "确定性 Sandbox Agent 的真实 diff、文件与 shell 证据由公开断言判定",
   async test(t) {
     await t.sandbox.writeText("fixture/changed.txt", "before-agent-change\n");
     await t.sandbox.writeText("fixture/delete-me.txt", "delete-me\n");
-    t.check(await t.sandbox.pathExists("fixture/delete-me.txt"), isTrue("seeded deletion fixture"));
+    t.check(await t.sandbox.pathExists("fixture/delete-me.txt"), equals(true)).label("seeded deletion fixture");
 
     const turn = await t.send("assertion/sandbox");
     turn.succeeded().label("Sandbox Agent completed");

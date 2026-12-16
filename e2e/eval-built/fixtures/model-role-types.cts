@@ -1,4 +1,4 @@
-import { isTrue } from "niceeval/expect";
+import { equals } from "niceeval/expect";
 import { defineAdapter, defineExperiment, defineScoreEval, defineModelRoles, type AdapterCreateContext, type AdapterUsageInput, type ResolvedModelRole } from "niceeval";
 import { deterministicAgent } from "../agents/deterministic.ts";
 
@@ -94,7 +94,7 @@ const flagsAndAssertions = defineAdapter({
     ctx.recordUsage({ ...linked, modelRole: "other" });
     return { enabled: () => enabled };
   },
-  assertions: ({ app, check }) => ({ active() { return check(app.enabled(), isTrue()); } }),
+  assertions: ({ app, check }) => ({ active() { return check(app.enabled(), equals(true)); } }),
 });
 flagsAndAssertions.defineScoreEval({
   requires: { models: purposes },

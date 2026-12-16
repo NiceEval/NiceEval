@@ -1,5 +1,5 @@
 import { defineScoreEval } from "niceeval";
-import { defineScoreMatch, defineValueMatch, equals, includes } from "niceeval/expect";
+import { defineScoreMatch, equals, includes, satisfies } from "niceeval/expect";
 
 const completion = defineScoreMatch({ name: "completion-ratio", score: (ratio: number) => ratio });
 
@@ -50,11 +50,8 @@ const scored = defineScoreEval({
       ).label("unavailable measurement is only recorded");
       t.check(
         0,
-        defineValueMatch({
-          name: "record-only condition",
-          evaluate: () => {
-            throw new Error("Condition unavailable in this fixture");
-          },
+        satisfies("record-only condition", () => {
+          throw new Error("Condition unavailable in this fixture");
         }),
       ).label("unavailable condition is only recorded");
     });
@@ -130,11 +127,8 @@ const unavailableGate = defineScoreEval({
     t.score({ state: "lower-bound", value: 0.2 }, { weight: 10 }).label("weighted incomplete");
     t.check(
       0,
-      defineValueMatch({
-        name: "required condition",
-        evaluate: () => {
-          throw new Error("Required condition cannot be evaluated");
-        },
+      satisfies("required condition", () => {
+        throw new Error("Required condition cannot be evaluated");
       }),
     )
       .gate()

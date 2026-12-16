@@ -1,5 +1,5 @@
 import { defineAdapter } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineJudge, factuality, faithfulness, instructionFollowing } from "niceeval/expect";
 import { TypesafeProvider } from "niceeval/judge";
 
 export const typesafeApplication = defineAdapter({
@@ -24,11 +24,11 @@ export default typesafeApplication.defineScoreEval({
   test(t) {
     const output = t.answer();
     t.check(output, quality).score(10).label("Nonuniform score");
-    t.factuality({ input: "Capital?", output, expected: "Paris" }).score(10).label("Classification");
-    t.instructionFollowing({ instructions: ["Name the capital", "Explain why"], output })
+    t.check({ input: "Capital?", output, expected: "Paris" }, factuality()).score(10).label("Classification");
+    t.check({ instructions: ["Name the capital", "Explain why"], output }, instructionFollowing())
       .score(10)
       .label("Batch");
-    t.faithfulness({ input: "Capital?", output, context: "Paris is the capital." })
+    t.check({ input: "Capital?", output, context: "Paris is the capital." }, faithfulness())
       .score(10)
       .label("Unsupported extraction");
     t.check(output, wideScale).score(10).label("Unsupported anchors");

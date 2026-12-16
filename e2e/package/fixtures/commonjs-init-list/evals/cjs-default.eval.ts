@@ -1,9 +1,9 @@
 import { defineEval } from "niceeval";
-import { isTrue } from "niceeval/expect";
+import { equals } from "niceeval/expect";
 
 export default defineEval({
   description: "default CommonJS package consumer",
   async test(t) {
-    t.check(true, isTrue("installed package subpath is loadable"));
+    t.check(true, equals(true)).label("installed package subpath is loadable");
   },
 });

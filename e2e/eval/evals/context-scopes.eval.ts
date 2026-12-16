@@ -1,5 +1,5 @@
 import { defineEval } from "niceeval";
-import { equals, excludes, includes, eventMatch, toolMatch } from "niceeval/expect";
+import { atMost, equals, includes, not, eventMatch, toolMatch } from "niceeval/expect";
 
 export default defineEval({
   description: "主会话、多轮与 newSession 的真实事件、usage 与输出边界彼此隔离",
@@ -67,14 +67,14 @@ export default defineEval({
       );
       branch.notCalledTool(toolMatch("context_main"));
       branch.check(branch.toolCalls, toolMatch("context_branch", { status: "completed" }).exactly(1));
-      t.check(branch.reply, excludes("context-main"));
+      t.check(branch.reply, not(includes("context-main")));
     });
 
     await t.group("t scope 聚合所有 session", () => {
       t.succeeded();
       t.check(t.toolCalls, toolMatch("context_main", { status: "completed" }).exactly(2));
       t.check(t.toolCalls, toolMatch("context_branch", { status: "completed" }).exactly(1));
-      t.maxToolCalls(3);
+      t.check(t.toolCalls, atMost(3));
       t.maxTokens(15);
       t.maxCost(0);
       t.check(t.eventOccurrences, eventMatch("message").exactly(6));
