@@ -75,14 +75,18 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
       evals: {
         "require-pass.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { and, binaryJudge, equals, every, jsonMatch, nonEmpty } from "niceeval/expect";
+          import { and, binaryJudge, equals, every, jsonMatch, nonEmpty, referencesAnyPath } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               const turn = await t.send("flights");
               const reply = await t.require(turn.reply, equals("ALL_GOOD: flights")).label("exact reply");
               t.check([reply], and(nonEmpty(), every(equals("ALL_GOOD: flights")))).score(2).label("all good");
               turn.calledTool("search", { input: jsonMatch({ q: "flights" }), status: "completed" }).score(2).label("search called");
+              turn.calledTool({ input: jsonMatch({ q: "flights" }) }).label("any tool with input options");
               turn.notCalledTool("charge_card", { status: "completed" }).gate().score(1).label("no charge");
+              turn.notCalledTool({ input: referencesAnyPath([".niceeval"]) }).label("no private path via options");
+              t.check({ cmd: "rg -g '!.niceeval/**' flights" }, referencesAnyPath([".niceeval"])).label("negated glob ignored");
+              t.check({ cmd: "cat .niceeval/record.sqlite" }, referencesAnyPath([".niceeval"])).label("direct path matched");
               turn.judge("Reply thoroughly explains the result.").score(4).label("turn scoped judge");
               turn.judge("Reply matches extra context.", { context: { topic: "flights" }, binary: true }).score(2).label("turn scoped judge with context");
               t.judge("Overall conversation succeeded.").score(4).label("root scoped judge");
@@ -164,7 +168,11 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
     expect(passByLabel.get("exact reply")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("all good")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("search called")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("any tool with input options")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("no charge")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("no private path via options")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("negated glob ignored")?.entry.decision.result).toBe("mismatched");
+    expect(passByLabel.get("direct path matched")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("turn scoped judge")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
     expect(passByLabel.get("turn scoped judge with context")?.entry.contribution).toEqual({
       state: "earned",

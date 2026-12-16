@@ -1655,11 +1655,12 @@ function normalizeReferencePath(value: unknown, label: string): readonly string[
 
 function pathPattern(components: readonly string[], ignoreCase = false): RegExp {
   // Whitespace / quoting can bound a path embedded in a tool input, while '-' and '.' stay in a component so
-  // `agents` cannot match `agents-old` and `.niceeval` cannot match `.niceevaluation`.
+  // `agents` cannot match `agents-old` and `.niceeval` cannot match `.niceevaluation`. A leading `!`
+  // (such as `rg -g '!.niceeval/**'` or `--glob '!secrets/**'`) negates/excludes the path rather than accessing it.
   const componentChar = "\\p{L}\\p{N}_.-";
   const betweenComponents = "[\\\\/]+(?:\\.[\\\\/]+)*";
   const source = components.map(escapeRegExp).join(betweenComponents);
-  return new RegExp(`(?<![${componentChar}])${source}(?![${componentChar}])`, ignoreCase ? "iu" : "u");
+  return new RegExp(`(?<![!${componentChar}])${source}(?![${componentChar}])`, ignoreCase ? "iu" : "u");
 }
 
 function normalizeReferencePatterns(

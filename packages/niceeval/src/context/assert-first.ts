@@ -426,8 +426,10 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
+  calledTool(options: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   notCalledTool(match: ToolMatch): BooleanAssertionHandle<Kind, void>;
   notCalledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
+  notCalledTool(options: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAssertionHandle<Kind, void>;
   usedNoTools(): BooleanAssertionHandle<Kind, void>;
   noFailedActions(): BooleanAssertionHandle<Kind, void>;
@@ -464,8 +466,10 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
+  calledTool(options: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   notCalledTool(match: ToolMatch): BooleanAssertionHandle<Kind, void>;
   notCalledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
+  notCalledTool(options: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAssertionHandle<Kind, void>;
   usedNoTools(): BooleanAssertionHandle<Kind, void>;
   noFailedActions(): BooleanAssertionHandle<Kind, void>;
@@ -544,8 +548,10 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
+  calledTool(options: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   notCalledTool(match: ToolMatch): BooleanAssertionHandle<Kind, void>;
   notCalledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
+  notCalledTool(options: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
   toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAssertionHandle<Kind, void>;
   eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): BooleanAssertionHandle<Kind, void>;
   usedNoTools(): BooleanAssertionHandle<Kind, void>;
@@ -771,13 +777,23 @@ function projectToolScope(input: {
   };
 }
 
+function isToolMatchOptionsShorthand(value: unknown): value is ToolMatchOptions {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  if (isManagedToolMatch(value) || isManagedCollectionMatch(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  const keys = Object.keys(value);
+  return keys.length > 0 && keys.every((k) => k === "input" || k === "output" || k === "status");
+}
+
 function resolveToolTarget(
-  target: ToolMatch | string,
+  target: ToolMatch | ToolMatchOptions | string,
   options: ToolMatchOptions | undefined,
   label: "calledTool" | "notCalledTool",
 ): ToolMatch {
   if (typeof target === "string") return options === undefined ? toolMatch(target) : toolMatch(target, options);
   if (options !== undefined) throw new TypeError(`${label}(match) accepts only one argument`);
+  if (isToolMatchOptionsShorthand(target)) return toolMatch(target);
   return assertManagedToolMatch(target, `${label}() match`);
 }
 
@@ -810,7 +826,7 @@ function registerCollectionCheck<Kind extends RuntimeKind, Subject>(
 function calledToolHandle<Kind extends RuntimeKind>(input: {
   readonly runtime: AssertionsRuntime<Kind>;
   readonly subject: ManagedToolCalls;
-  readonly target: ToolMatch | ToolOccurrenceMatch | string;
+  readonly target: ToolMatch | ToolOccurrenceMatch | ToolMatchOptions | string;
   readonly options?: ToolMatchOptions | undefined;
 }): BooleanAssertionHandle<Kind, void> {
   if (typeof input.target === "string") {
@@ -822,6 +838,9 @@ function calledToolHandle<Kind extends RuntimeKind>(input: {
   }
   if (input.options !== undefined) {
     throw new TypeError("calledTool(match) accepts only one argument");
+  }
+  if (isToolMatchOptionsShorthand(input.target)) {
+    return registerCollectionCheck(input.runtime, input.subject, toolMatch(input.target));
   }
   if (!isManagedCollectionMatch(input.target)) {
     return registerCollectionCheck(
@@ -846,7 +865,7 @@ function calledToolHandle<Kind extends RuntimeKind>(input: {
 function notCalledToolHandle<Kind extends RuntimeKind>(input: {
   readonly runtime: AssertionsRuntime<Kind>;
   readonly subject: ManagedToolCalls;
-  readonly target: ToolMatch | string;
+  readonly target: ToolMatch | ToolMatchOptions | string;
   readonly options?: ToolMatchOptions | undefined;
 }): BooleanAssertionHandle<Kind, void> {
   return registerCollectionCheck(
@@ -2508,11 +2527,11 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       output: lastAssistantText(events) ?? "",
     };
     const calledTool = (
-      target: ToolMatch | ToolOccurrenceMatch | string,
+      target: ToolMatch | ToolOccurrenceMatch | ToolMatchOptions | string,
       options?: ToolMatchOptions,
       ...extra: readonly unknown[]
     ) => {
-      if (extra.length > 0) throw new TypeError("calledTool() accepts (match) or (name, options?)");
+      if (extra.length > 0) throw new TypeError("calledTool() accepts (match), (options), or (name, options?)");
       return calledToolHandle({
         runtime: runtime as AssertionsRuntime<Kind>,
         subject: snapshot.toolCalls,
@@ -2520,8 +2539,12 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         options,
       });
     };
-    const notCalledTool = (target: ToolMatch | string, options?: ToolMatchOptions, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match) or (name, options?)");
+    const notCalledTool = (
+      target: ToolMatch | ToolMatchOptions | string,
+      options?: ToolMatchOptions,
+      ...extra: readonly unknown[]
+    ) => {
+      if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match), (options), or (name, options?)");
       return notCalledToolHandle({
         runtime: runtime as AssertionsRuntime<Kind>,
         subject: snapshot.toolCalls,
@@ -2926,11 +2949,11 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
             snapshot: sessionSnapshot(scope),
           }),
         calledTool: (
-          target: ToolMatch | ToolOccurrenceMatch | string,
+          target: ToolMatch | ToolOccurrenceMatch | ToolMatchOptions | string,
           options?: ToolMatchOptions,
           ...extra: readonly unknown[]
         ) => {
-          if (extra.length > 0) throw new TypeError("calledTool() accepts (match) or (name, options?)");
+          if (extra.length > 0) throw new TypeError("calledTool() accepts (match), (options), or (name, options?)");
           return calledToolHandle({
             runtime: runtime as AssertionsRuntime<Kind>,
             subject: sessionCalls(),
@@ -2938,8 +2961,12 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
             options,
           });
         },
-        notCalledTool: (target: ToolMatch | string, options?: ToolMatchOptions, ...extra: readonly unknown[]) => {
-          if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match) or (name, options?)");
+        notCalledTool: (
+          target: ToolMatch | ToolMatchOptions | string,
+          options?: ToolMatchOptions,
+          ...extra: readonly unknown[]
+        ) => {
+          if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match), (options), or (name, options?)");
           return notCalledToolHandle({
             runtime: runtime as AssertionsRuntime<Kind>,
             subject: sessionCalls(),
@@ -3169,11 +3196,11 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         snapshot: attemptSnapshot(),
       }),
     calledTool: (
-      target: ToolMatch | ToolOccurrenceMatch | string,
+      target: ToolMatch | ToolOccurrenceMatch | ToolMatchOptions | string,
       options?: ToolMatchOptions,
       ...extra: readonly unknown[]
     ) => {
-      if (extra.length > 0) throw new TypeError("calledTool() accepts (match) or (name, options?)");
+      if (extra.length > 0) throw new TypeError("calledTool() accepts (match), (options), or (name, options?)");
       return calledToolHandle({
         runtime,
         subject: attemptCalls(),
@@ -3181,8 +3208,12 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         options,
       });
     },
-    notCalledTool: (target: ToolMatch | string, options?: ToolMatchOptions, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match) or (name, options?)");
+    notCalledTool: (
+      target: ToolMatch | ToolMatchOptions | string,
+      options?: ToolMatchOptions,
+      ...extra: readonly unknown[]
+    ) => {
+      if (extra.length > 0) throw new TypeError("notCalledTool() accepts (match), (options), or (name, options?)");
       return notCalledToolHandle({
         runtime,
         subject: attemptCalls(),
