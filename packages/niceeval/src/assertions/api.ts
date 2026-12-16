@@ -589,6 +589,8 @@ export interface PassBooleanAssertionHandle<out Refined, HasGate extends boolean
   optional(): this;
   gate(this: PassBooleanAssertionHandle<Refined, false>): PassBooleanAssertionHandle<Refined, true>;
   orStop(): Promise<Refined>;
+  /** Marks this assertion as a gate and stops the current continuation if unmet. */
+  require(): Promise<Refined>;
 }
 
 export interface ScoreBooleanAssertionHandle<
@@ -606,6 +608,8 @@ export interface ScoreBooleanAssertionHandle<
     points: number,
   ): ScoreBooleanAssertionHandle<Refined, HasGate, true>;
   orStop(): Promise<Refined>;
+  /** Marks this assertion as a gate and stops the current continuation if unmet. */
+  require(): Promise<Refined>;
 }
 
 export interface PassMeasurementAssertionHandle<HasCondition extends boolean = false>
@@ -614,6 +618,9 @@ export interface PassMeasurementAssertionHandle<HasCondition extends boolean = f
   gate(this: PassMeasurementAssertionHandle<false>, minimum: number): PassMeasurementAssertionHandle<true>;
   orStop(this: PassMeasurementAssertionHandle<false>, minimum: number): Promise<number>;
   orStop(this: PassMeasurementAssertionHandle<true>): Promise<number>;
+  /** Marks this assertion as a gate at `minimum` and stops the current continuation if unmet. */
+  require(this: PassMeasurementAssertionHandle<false>, minimum: number): Promise<number>;
+  require(this: PassMeasurementAssertionHandle<true>): Promise<number>;
 }
 
 export interface ScoreMeasurementAssertionHandle<HasCondition extends boolean = false, HasScore extends boolean = false>
@@ -629,6 +636,9 @@ export interface ScoreMeasurementAssertionHandle<HasCondition extends boolean = 
   ): ScoreMeasurementAssertionHandle<HasCondition, true>;
   orStop(this: ScoreMeasurementAssertionHandle<false, HasScore>, minimum: number): Promise<number>;
   orStop(this: ScoreMeasurementAssertionHandle<true, HasScore>): Promise<number>;
+  /** Marks this assertion as a gate at `minimum` and stops the current continuation if unmet. */
+  require(this: ScoreMeasurementAssertionHandle<false, HasScore>, minimum: number): Promise<number>;
+  require(this: ScoreMeasurementAssertionHandle<true, HasScore>): Promise<number>;
 }
 
 /** A Boolean Assertion that intentionally has no author control-flow operation. */
@@ -679,6 +689,7 @@ export interface PolymorphicBooleanAssertionHandle<out Refined, HasGate extends 
   readonly [assertionGateStateBrand]: HasGate;
   gate(this: PolymorphicBooleanAssertionHandle<Refined, false>): PolymorphicBooleanAssertionHandle<Refined, true>;
   orStop(): Promise<Refined>;
+  require(): Promise<Refined>;
 }
 
 /** Definition-time measurement counterpart to PolymorphicBooleanAssertionHandle. */
@@ -691,6 +702,8 @@ export interface PolymorphicMeasurementAssertionHandle<HasCondition extends bool
   ): PolymorphicMeasurementAssertionHandle<true>;
   orStop(this: PolymorphicMeasurementAssertionHandle<false>, minimum: number): Promise<number>;
   orStop(this: PolymorphicMeasurementAssertionHandle<true>): Promise<number>;
+  require(this: PolymorphicMeasurementAssertionHandle<false>, minimum: number): Promise<number>;
+  require(this: PolymorphicMeasurementAssertionHandle<true>): Promise<number>;
 }
 
 export type AssertionCheckKind = AssertionEvaluationKind | "polymorphic";

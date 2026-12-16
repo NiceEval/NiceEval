@@ -51,6 +51,9 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
           name: "ergonomics-agent",
           evidenceCoverage: completeEvidenceCoverage,
           async send(input) {
+            if (input.text === "FAIL_TURN") {
+              return { status: "failed", events: [{ type: "message", role: "assistant", text: "broken" }] };
+            }
             return {
               status: "completed",
               events: [
@@ -111,6 +114,36 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
             },
           });
         `,
+        "handle-require-stop.eval.ts": `
+          import { defineScoreEval } from "niceeval";
+          import { equals } from "niceeval/expect";
+          export default defineScoreEval({
+            async test(t) {
+              await t.check("actual", equals("expected")).score(3).label("handle require").require();
+              t.check(true, equals(true)).score(5).label("should not run after handle require");
+            },
+          });
+        `,
+        "send-auto-stop.eval.ts": `
+          import { defineScoreEval } from "niceeval";
+          import { equals } from "niceeval/expect";
+          export default defineScoreEval({
+            async test(t) {
+              await t.send("FAIL_TURN");
+              t.check(true, equals(true)).score(5).label("should not run after failed send");
+            },
+          });
+        `,
+        "send-allow-failed.eval.ts": `
+          import { defineScoreEval } from "niceeval";
+          import { equals } from "niceeval/expect";
+          export default defineScoreEval({
+            async test(t) {
+              const turn = await t.send("FAIL_TURN", { allowFailed: true });
+              t.check(turn.status, equals("failed")).score(2).label("observed failed turn");
+            },
+          });
+        `,
       },
       experiments: {
         "ergonomics.ts": `
@@ -119,7 +152,7 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
           import { toolAgent } from "../agent.ts";
           export default defineExperiment({
             adapter: toolAgent,
-            evals: ["require-pass", "require-stop"],
+            evals: ["require-pass", "require-stop", "handle-require-stop", "send-auto-stop", "send-allow-failed"],
             judge: OpenAIProvider({
               model: "mock-judge",
               baseUrl: ${JSON.stringify(`${server.baseUrl}/v1`)},
@@ -192,5 +225,47 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
     const stopLabels = stopEntries.map((e) => e.display.label);
     expect(stopLabels).toContain("must match");
     expect(stopLabels).not.toContain("should not run after stop");
+
+    const byEval = new Map(planned.map((a) => [a.evalId, a] as const));
+    const handleStop = byEval.get("handle-require-stop");
+    const sendStop = byEval.get("send-auto-stop");
+    const sendAllow = byEval.get("send-allow-failed");
+    if (
+      handleStop?.publication.state !== "published" ||
+      sendStop?.publication.state !== "published" ||
+      sendAllow?.publication.state !== "published"
+    ) {
+      throw new Error(`Expected published attempts, got ${JSON.stringify(planned)}`);
+    }
+    const [[handleStopDoc], [sendStopDoc], [sendAllowDoc]] = await Promise.all([
+      showJsonDocuments(projectDir, [handleStop.publication.attemptLocator]),
+      showJsonDocuments(projectDir, [sendStop.publication.attemptLocator]),
+      showJsonDocuments(projectDir, [sendAllow.publication.attemptLocator]),
+    ]);
+    expect(narrowInspectionSuccess(handleStopDoc!, "attempt.get")).toMatchObject({
+      success: true,
+      value: { attempt: { verdict: "failed" } },
+    });
+    expect(narrowInspectionSuccess(sendStopDoc!, "attempt.get")).toMatchObject({
+      success: true,
+      value: { attempt: { verdict: "failed" } },
+    });
+    expect(narrowInspectionSuccess(sendAllowDoc!, "attempt.get")).toMatchObject({
+      success: true,
+      value: { attempt: { verdict: "passed" } },
+    });
+    const handleStopLabels = (await readAssertionsList(projectDir, handleStop.publication.attemptLocator)).map(
+      (e) => e.display.label,
+    );
+    expect(handleStopLabels).toContain("handle require");
+    expect(handleStopLabels).not.toContain("should not run after handle require");
+    const sendStopLabels = (await readAssertionsList(projectDir, sendStop.publication.attemptLocator)).map(
+      (e) => e.display.label,
+    );
+    expect(sendStopLabels).not.toContain("should not run after failed send");
+    const sendAllowEntries = await readAssertionsList(projectDir, sendAllow.publication.attemptLocator);
+    expect(sendAllowEntries.find((e) => e.display.label === "observed failed turn")?.entry.decision.result).toBe(
+      "matched",
+    );
   });
 });

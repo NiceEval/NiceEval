@@ -187,7 +187,7 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 | 工厂函数包 `defineEval` / `defineExperiment` | 打开文件只见一次调用，要跳进工厂才知道场景与判据 | 每个文件直接展开 `defineEval` / `defineExperiment`，少量重复可以接受 |
 | 顶部 `[label, points, rubric]` 表格加 `for` 循环 | 读者要在数组和循环间来回对照才能看清扣分点 | 判据按执行顺序平铺在正文，问题、分值和 `label` 写在同一处 |
 | 给自明断言写复读标签，如 `turn.succeeded().label("Turn 成功")` | 噪音掩盖真正需要解释的业务标签 | 自明断言不加 `.label()`；只在计分项或业务规则处写业务含义 |
-| 在 `defineScoreEval` 里写悬空 `turn.succeeded()` 或漏 `await ...orStop()` | 本轮失败后不拦也不停，继续白烧后面的 Judge | 前提检查用 `await turn.succeeded().gate().orStop()`；硬约束设 `.gate()`，软质量只用 `.score()` |
+| 在 `defineScoreEval` 里写悬空 `turn.succeeded()`、漏 `await` 或不带 `.gate()` 的 `.orStop()` | 本轮失败后不拦也不停，或提前停止后居然 0 分通过 | `t.send()` 默认对失败 Turn 自动失败即停（需续跑时传 `{ allowFailed: true }`）；前置门槛统一用 `await handle.require()` 或 `await t.require(...)`；硬底线设 `.gate()`，软质量只用 `.score()` |
 | 只用一次的 `PROMPT` 或单行 Match 抽常量/封装 | 增加跳转层，隐藏真实输入或匹配条件 | 直接内联在 `t.send("...")` 与 `t.notCalledTool({ input: referencesAnyPath([...]) })` 处 |
 | 在 `test(t)` 开头跑环境准备、种子脚本、手搓 `pid`/`try finally` 或改源码跑假探针 | 准备与交互混在同一阶段，失去缓存，清理脆弱且测不到真实对象 | 确定性准备进 `sandboxLayer` 声明式动作；后台进程走 `startCommand` + `t.onCleanup`；文件检查用 `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()` |
 | 手算 `.filter().length` 或手搬 `{ reply: turn.reply, commands }` 给 `t.judge` | 丢失不可判定诊断，重复搬运内部状态 | 集合计数用 `countWhere` / `hasLength`；评本轮直接 `turn.judge("...", { context })` |
@@ -205,9 +205,10 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 
 `check` 登记一项检查，后面接的方法决定这项检查怎么用：
 
-- `.gate()`：没满足就判不通过。
+- `.gate()`：没满足就判不通过，但继续跑完后续计分项保留归因。
 - `.score(weight)`：满足时贡献分数。
-- `.orStop()`：没满足就停止后续步骤。它只管停，不代替 `.gate()`。
+- `await handle.require()`（值检查也可写 `await t.require(v, m)`）：前置门槛，没满足就判不通过并立即停止后续步骤。
+- `.orStop()`：底层的纯停止控制（不自动设为门槛）；常规前置门槛直接用 `.require()`，避免在计分制里漏写 `.gate()`。
 
 两种题型的默认值不同。计分制（`defineScoreEval`）里，普通检查默认只记录结果，加了 `.score()` 才计分、加了 `.gate()` 才成为门槛。通过制（`defineEval`）里，检查默认就影响通过与否。不要把两种题型的默认规则混用，详见[通过制与计分制](/zh/tutorials/evaluation-kinds)。
 
@@ -249,6 +250,6 @@ Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，�
 - 有没有为了给 Judge 准备材料而写取证脚本？要在运行环境里找证据的判据，交给带会话级 `instructions` 的 Agent Judge 了吗？
 - 每项检查都能读成“哪个事实，用哪个 Match 比较”吗？能用现成 Match 组合的，有没有写成手算的布尔值或计数？
 - 自定义 Match 只在组合器表达不了时才出现吗？它有没有被起一个多余的业务名字？
-- 得分、门槛和前置停流都用对了吗？有没有在计分制里留下既无 `.gate()`、无 `.score()` 又无 `.orStop()` 的悬空断言，或给自明断言写复读方法名的 `.label()`？
+- 得分、门槛和前置停流都用对了吗？前置检查用 `await handle.require()` / `await t.require(...)` 了吗？有没有留下悬空断言或给自明断言写复读方法名的 `.label()`？
 - Sandbox 准备、后台进程清理和文件范围检查都交给 `sandboxLayer`、`startCommand`/`t.onCleanup` 和 `t.sandbox.*` 原生断言了吗？
 - 验证经过了真实运行和公开的结果命令吗？局部检查和真实运行分开说明了吗？

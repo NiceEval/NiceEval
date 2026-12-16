@@ -27,6 +27,8 @@ export interface SendOptions<Kind extends "pass" | "score" = "pass" | "score"> {
   readonly user?: string | UserDefinition | UserHandle<Kind> | undefined;
   /** Maximum automatic replies while `waiting` (default 6). Only used when `user` is provided. */
   readonly maxReplies?: number | undefined;
+  /** Keep running after a `status: "failed"` Turn instead of failing and stopping immediately (default false). */
+  readonly allowFailed?: boolean | undefined;
 }
 
 /** One Attempt-local simulated user bound to an Agent Session. */

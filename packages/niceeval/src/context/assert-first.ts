@@ -2915,6 +2915,9 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
               count += 1;
             }
           }
+          if (turn.status === "failed" && options?.allowFailed !== true) {
+            await turn.succeeded().require();
+          }
           return turn;
         },
         sendFile: (path: string, text?: string) => {

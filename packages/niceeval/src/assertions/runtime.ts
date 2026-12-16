@@ -915,6 +915,11 @@ class BooleanHandle extends HandleBase {
     if (extra.length > 0) throw new TypeError("Boolean orStop() accepts no arguments");
     return this.runtime.requestStopBoolean(this.entry);
   }
+
+  require(...extra: readonly unknown[]): Promise<unknown> {
+    if (extra.length > 0) throw new TypeError("Boolean require() accepts no arguments");
+    return this.runtime.requestRequireBoolean(this.entry);
+  }
 }
 
 function isScoreBooleanAssertionHandle<Refined>(
@@ -1011,6 +1016,10 @@ class MeasurementHandle extends HandleBase {
 
   orStop(...args: readonly unknown[]): Promise<number> {
     return this.runtime.requestStopMeasurement(this.entry, args);
+  }
+
+  require(...args: readonly unknown[]): Promise<number> {
+    return this.runtime.requestRequireMeasurement(this.entry, args);
   }
 }
 
@@ -1664,6 +1673,37 @@ class AssertionsRuntimeImplementation {
     const result = this.observeStop(entry, this.requestStop(this.stopBoolean(entry)));
     entry.stopPromise = result;
     return result;
+  }
+
+  requestRequireBoolean(entry: AssertionEntry): Promise<unknown> {
+    if (entry.stopPromise !== undefined) return entry.stopPromise;
+    if (!entry.gateConfigured) this.configureGate(entry);
+    return this.requestStopBoolean(entry);
+  }
+
+  requestRequireMeasurement(entry: AssertionEntry, args: readonly unknown[]): Promise<number> {
+    if (entry.criterion.kind === "agent-judge-measurement") {
+      return this.requestStopMeasurement(entry, args);
+    }
+    if (args.length > 1) {
+      throw new TypeError("require() accepts zero arguments after gate(minimum), or exactly one minimum");
+    }
+    if (entry.stopPromise !== undefined) {
+      if (args.length === 1) throw new Error("An Assertion measurement condition is already configured");
+      return entry.stopPromise as Promise<number>;
+    }
+    if (args.length === 1) {
+      this.configureMeasurementGate(entry, args[0] as number);
+      return this.requestStopMeasurement(entry, []);
+    }
+    if (entry.conditionMinimum === undefined) {
+      throw new TypeError("require() requires a minimum unless gate(minimum) already configured the condition");
+    }
+    if (!entry.gateConfigured) {
+      entry.gateConfigured = true;
+      this.recordSourceOccurrence(entry, "gate");
+    }
+    return this.requestStopMeasurement(entry, []);
   }
 
   requestStopMeasurement(entry: AssertionEntry, args: readonly unknown[]): Promise<number> {
