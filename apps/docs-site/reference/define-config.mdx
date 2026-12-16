@@ -100,7 +100,7 @@ Suspend the Attempt and retain the Sandbox when an error or failure occurs, disp
 #### `telemetry`
 
 ```ts
-telemetry?: { host?: string | undefined; port?: number | undefined } | undefined;
+telemetry?: TelemetryConfig | undefined;
 ```
 
 OTLP receiver configuration, the only entry point inside a niceeval project (it does not read `NICEEVAL_OTLP_*` environment variables).
