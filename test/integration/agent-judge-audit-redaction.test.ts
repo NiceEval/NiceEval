@@ -66,7 +66,11 @@ describe("Agent Judge redacted audit preserves associations and diagnostics", ()
           import { defineAgentJudge } from "niceeval/expect";
           export default defineScoreEval({ async test(t) {
             await t.send("go");
-            const review = t.agentJudge(defineAgentJudge({ timeoutMs: 5000 }), { fact: "supplied" });
+            const review = t.agentJudge(
+              defineAgentJudge({ timeoutMs: 5000 }),
+              { fact: "supplied" },
+              { instructions: "Focus on audit evidence." },
+            );
             review.judge("Inspect first").score(1);
             review.judge("Inspect second").score(1);
           } });
@@ -114,6 +118,7 @@ describe("Agent Judge redacted audit preserves associations and diagnostics", ()
     expect(result.trace).not.toBe("");
     expect(JSON.stringify(result)).not.toContain(secret);
     expect(result.trace).toContain("[redacted");
+    expect(result.trace).toContain("Focus on audit evidence.");
   });
 
   // @feature docs/feature/judge/README.md#failures-and-cancellation

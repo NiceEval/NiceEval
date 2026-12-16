@@ -804,9 +804,16 @@ export interface AssertionGroupContext {
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
 }
 
+/** Session-level options for `t.agentJudge(reviewer, material, options?)`. */
+export interface AgentJudgeSessionOptions {
+  /** Additional session-level instructions appended to the reviewer's system prompt without an extra chat turn. */
+  readonly instructions?: string | undefined;
+}
+
 export type AgentJudgeFunction<Kind extends AssertionEvaluationKind> = (
   reviewer: import("./agent-judge-definition.ts").AgentJudge,
   material: import("../judge/image.ts").JudgeMaterial,
+  options?: AgentJudgeSessionOptions,
 ) => import("./agent-judge-definition.ts").AgentJudgeReview<Kind>;
 
 export interface PassAssertionsContext extends AssertionGroupContext {

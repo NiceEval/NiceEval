@@ -1087,9 +1087,35 @@ class AssertionsRuntimeImplementation {
   private openAgentJudge(
     reviewer: AgentJudge,
     material: import("../judge/image.ts").JudgeMaterial,
+    options?: import("./api.ts").AgentJudgeSessionOptions,
   ): AgentJudgeReview<AssertionEvaluationKind> {
     this.assertCanRegister();
-    const definition = agentJudgeDefinitionOf(reviewer);
+    const baseDefinition = agentJudgeDefinitionOf(reviewer);
+    let definition = baseDefinition;
+    if (options !== undefined) {
+      if (typeof options !== "object" || options === null || Array.isArray(options)) {
+        throw new TypeError("agentJudge() options must be a plain object");
+      }
+      const proto = Object.getPrototypeOf(options);
+      if (proto !== Object.prototype && proto !== null) {
+        throw new TypeError("agentJudge() options must be a plain object");
+      }
+      for (const key of Reflect.ownKeys(options)) {
+        if (key !== "instructions") {
+          throw new TypeError(`agentJudge() options has unknown property ${String(key)}`);
+        }
+      }
+      if (options.instructions !== undefined) {
+        if (typeof options.instructions !== "string" || options.instructions.trim() === "") {
+          throw new TypeError("agentJudge() options.instructions must be a non-empty string");
+        }
+        const extra = options.instructions.trim();
+        definition = {
+          ...baseDefinition,
+          instructions: baseDefinition.instructions ? `${baseDefinition.instructions}\n\n${extra}` : extra,
+        };
+      }
+    }
     if (this.agentJudgeSandbox === undefined)
       throw new TypeError("judge.agent-requires-sandbox: Agent Judge requires the Attempt's main Sandbox");
     if (this.agentJudgeShared)
