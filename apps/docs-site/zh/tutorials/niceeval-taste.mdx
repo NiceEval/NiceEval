@@ -186,8 +186,11 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 | --- | --- | --- |
 | 工厂函数包 `defineEval` / `defineExperiment` | 打开文件只见一次调用，要跳进工厂才知道场景与判据 | 每个文件直接展开 `defineEval` / `defineExperiment`，少量重复可以接受 |
 | 顶部 `[label, points, rubric]` 表格加 `for` 循环 | 读者要在数组和循环间来回对照才能看清扣分点 | 判据按执行顺序平铺在正文，问题、分值和 `label` 写在同一处 |
+| 给自明断言写复读标签，如 `turn.succeeded().label("Turn 成功")` | 噪音掩盖真正需要解释的业务标签 | 自明断言不加 `.label()`；只在计分项或业务规则处写业务含义 |
+| 在 `defineScoreEval` 里写悬空 `turn.succeeded()` 或漏 `await ...orStop()` | 本轮失败后不拦也不停，继续白烧后面的 Judge | 前提检查用 `await turn.succeeded().gate().orStop()`；硬约束设 `.gate()`，软质量只用 `.score()` |
 | 只用一次的 `PROMPT` 或单行 Match 抽常量/封装 | 增加跳转层，隐藏真实输入或匹配条件 | 直接内联在 `t.send("...")` 与 `t.notCalledTool({ input: referencesAnyPath([...]) })` 处 |
-| 在 `test(t)` 开头跑环境准备、种子脚本或改源码跑假探针 | 准备与交互混在同一阶段，失去缓存，且假探针测不到真实被测对象 | 环境准备进 `sandboxLayer` 的声明式动作；测试只对真实被测对象发任务并验收 |
+| 在 `test(t)` 开头跑环境准备、种子脚本、手搓 `pid`/`try finally` 或改源码跑假探针 | 准备与交互混在同一阶段，失去缓存，清理脆弱且测不到真实对象 | 确定性准备进 `sandboxLayer` 声明式动作；后台进程走 `startCommand` + `t.onCleanup`；文件检查用 `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()` |
+| 手算 `.filter().length` 或手搬 `{ reply: turn.reply, commands }` 给 `t.judge` | 丢失不可判定诊断，重复搬运内部状态 | 集合计数用 `countWhere` / `hasLength`；评本轮直接 `turn.judge("...", { context })` |
 | 手写 `while (turn.status === "waiting")` 或关键词续答分支 | 把对话编排写进题目，换种问法就断 | 用 `t.user("...")` 与 `t.send(prompt, { user })` 自动续答 |
 | 有状态业务 Agent 用模块级全局单例加 `openApp(t)` | 多条 Attempt 互相污染，清理逻辑散落在每道题 | 用 `defineAgent({ create(ctx), send(input, ctx) })` 与 `agent.defineEval` 按 Attempt 隔离 |
 | 通用内置 Sandbox Agent 套私有 `defineHarnessEval` 壳 | 隐藏 NiceEval 原语，让每套项目各成一套方言 | 直接用 `defineEval` / `defineScoreEval`，共享模块只提供对被测应用的只读薄客户端 |
@@ -246,5 +249,6 @@ Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，�
 - 有没有为了给 Judge 准备材料而写取证脚本？要在运行环境里找证据的判据，交给带会话级 `instructions` 的 Agent Judge 了吗？
 - 每项检查都能读成“哪个事实，用哪个 Match 比较”吗？能用现成 Match 组合的，有没有写成手算的布尔值或计数？
 - 自定义 Match 只在组合器表达不了时才出现吗？它有没有被起一个多余的业务名字？
-- 得分和门槛都能直接看到吗？前提不满足时，依赖它的后续检查停下了吗？
+- 得分、门槛和前置停流都用对了吗？有没有在计分制里留下既无 `.gate()`、无 `.score()` 又无 `.orStop()` 的悬空断言，或给自明断言写复读方法名的 `.label()`？
+- Sandbox 准备、后台进程清理和文件范围检查都交给 `sandboxLayer`、`startCommand`/`t.onCleanup` 和 `t.sandbox.*` 原生断言了吗？
 - 验证经过了真实运行和公开的结果命令吗？局部检查和真实运行分开说明了吗？

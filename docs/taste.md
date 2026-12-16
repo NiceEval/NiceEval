@@ -170,8 +170,8 @@ core 偏向某个 provider 或 adapter，其它接入就只能绕路。边界以
 
 所有条目都显示成同一种通过或失败，读者就分不清哪一条决定了判定，哪一条只是得了零分。这是 [T-9](#t-9) 在断言呈现上的延伸。
 
-- 好的样子：决定判定的质量门、只贡献分数的条目和只供观察的条目各用各的标记；计分条目直接显示得分；汇总按作用分别计数。
-- 坏的样子：零分的计分项显示为通过；只用来提前停止的条件显示成失败的质量门，让一条通过的结果看起来自相矛盾。
+- 好的样子：决定判定的质量门用 `.gate()`，计分项用 `.score()`，前置依赖用 `await ...orStop()`；`.label()` 只写业务含义，自明检查（如 `await turn.succeeded().gate().orStop()`）不复读方法名；汇总按作用分别计数。
+- 坏的样子：零分的计分项显示为通过；在计分制里写既无 `.gate()`、无 `.score()` 又无 `.orStop()` 的悬空检查，让前提失败后继续烧后面的 Judge；用了 `.orStop()` 却忘了 `await`；给 `turn.succeeded()` 加 `.label("Turn 成功")` 这类复读方法名的无用标签；只用来提前停止的条件显示成失败的质量门，让一条通过的结果看起来自相矛盾。
 
 ## T-24 Match 只承诺它看得见的事 {#t-24}
 
@@ -261,8 +261,8 @@ core 偏向某个 provider 或 adapter，其它接入就只能绕路。边界以
 
 NiceEval 为每类准备都给了位置：起点进 Provider 模板或快照，Ready 之后的确定性步骤进 layer 的 `.before()` 链，凭据进每次真实执行的 callback，Agent CLI 由 Adapter 的 install 负责，题目材料进 Eval layer 或 `test(t)`；对应表见[沙箱预置放哪](feature/sandbox/library/README.md#沙箱预置放哪)。把多步合进一个 shell 脚本，产品就只看见一个不透明的节点：进度、失败归因、缓存前缀和 [T-31](#t-31) 的慢路径原因都随之丢失，第七步失败要把前六步重做一遍。
 
-- 好的样子：一步一个 `.before()`，用 `command`、`uploadDirectory`、`writeText` 等声明式 action 按书写顺序排（[T-29](#t-29)），内容变了只重做这一步及其后续（[T-30](#t-30)）；`shell` 只用于本身就是一步的 shell 逻辑；产品已经负责的事（Agent CLI 安装、公共镜像里的工具链）不在准备里重做一遍。
-- 坏的样子：一个 80 行的 `prepare.sh` 依次装 Node、pnpm、Agent CLI 再拉镜像，作为一个 action 执行；为了排顺序给 `changeFrequency` 加一、加二、加三；为了绕开 Agent 安装慢而预装 CLI，却没有让产品知道安装应该可缓存（[T-33](#t-33)）。某类准备找不到合适的机制，就是产品缺口，补进上表，而不是在下游写脚本。
+- 好的样子：一步一个 `.before()`，用 `command`、`uploadDirectory`、`writeText` 等声明式 action 按书写顺序排（[T-29](#t-29)），内容变了只重做这一步及其后续（[T-30](#t-30)）；`shell` 只用于本身就是一步的 shell 逻辑；后台服务交给 `startCommand` / `startShell` 与 `t.onCleanup`（或 Experiment 生命周期）；文件改动检查直接用原生 `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()`；产品已经负责的事不在准备里重做一遍。
+- 坏的样子：一个 80 行的 `prepare.sh` 依次装 Node、pnpm、Agent CLI 再拉镜像，作为一个 action 执行；在 `test(t)` 开头手搓 `spawn` + `pid` 文件 + `try/finally kill` 或把种子运行放入正文；自己跑 `git status` 或哈希脚本代替原生 `t.sandbox` 文件断言；为了绕开 Agent 安装慢而预装 CLI，却没有让产品知道安装应该可缓存（[T-33](#t-33)）。某类准备找不到合适的机制，就是产品缺口，补进上表，而不是在下游写脚本。
 
 ## T-37 判据平铺写在打分处，不先装进表格再循环 {#t-37}
 
