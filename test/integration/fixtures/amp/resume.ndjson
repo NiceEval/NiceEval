@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","cwd":"/workspace","session_id":"T-01a27d0c-107e-74d4-8b14-d4acc237280a","tools":["shell_command"],"mcp_servers":[]}
+{"type":"assistant","message":{"id":"msg_3","type":"message","role":"assistant","model":"anthropic/claude-opus-5-5","content":[{"type":"text","text":"Continued on the same thread."}],"stop_reason":"end_turn","usage":{"input_tokens":10,"cache_creation_input_tokens":0,"cache_read_input_tokens":700,"output_tokens":8}},"parent_tool_use_id":null,"session_id":"T-01a27d0c-107e-74d4-8b14-d4acc237280a"}
+{"type":"result","subtype":"success","duration_ms":900,"is_error":false,"num_turns":1,"result":"Continued on the same thread.","session_id":"T-01a27d0c-107e-74d4-8b14-d4acc237280a"}

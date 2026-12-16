@@ -23,6 +23,7 @@ const adapters = [
   { factory: "claudeCodeAgent", bin: "claude", version: AGENT_BASELINE_VERSION["claude-code"], keyEnv: "ANTHROPIC_API_KEY" },
   { factory: "openCodeAgent", bin: "opencode", version: "1.2.3", keyEnv: "OPENCODE_API_KEY" },
   { factory: "antigravityAgent", bin: "agy", version: "1.2.3", keyEnv: "GEMINI_API_KEY" },
+  { factory: "ampAgent", bin: "amp", version: "0.0.1790000000-gabcdef", keyEnv: "AMP_API_KEY" },
   { factory: "ompAgent", bin: "omp", version: "1.2.3", keyEnv: "NICEEVAL_OMP_API_KEY" },
   { factory: "hermesAgent", bin: "hermes", version: "1.2.3", keyEnv: "HERMES_API_KEY" },
   { factory: "bubAgent", bin: "bub", version: AGENT_BASELINE_VERSION.bub, keyEnv: "BUB_API_KEY" },
@@ -94,6 +95,12 @@ function sandboxSource({ bin, version, keyEnv }: typeof adapters[number]) {
             return result(frame({ type: "text", sessionID: "fixture-session", part: { type: "text", text } }));
           case "agy":
             return result(frame({ event: "result", conversation_id: "fixture-session", result: { status: "SUCCESS", response: text } }));
+          case "amp":
+            return result(
+              frame({ type: "system", subtype: "init", session_id: "fixture-session" }) +
+              frame({ type: "assistant", session_id: "fixture-session", message: { role: "assistant", content: [{ type: "text", text }] } }) +
+              frame({ type: "result", subtype: "success", is_error: false, num_turns: 1, result: text, session_id: "fixture-session" })
+            );
           case "omp":
             return result(frame({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }] } }) +
               frame({ type: "agent_end", isTerminal: true, yielded: true, messages: [] }));

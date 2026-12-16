@@ -1,10 +1,10 @@
 ---
 title: "Built-in Agent Capabilities Reference"
 sidebarTitle: "Built-in Agent Capabilities"
-description: "Compare configuration, session continuation, and assertions for the claude-code, codex, bub, and Antigravity CLI adapters."
+description: "Compare configuration, session continuation, and assertions for the claude-code, codex, bub, Antigravity CLI, and Amp CLI adapters."
 ---
 
-This page covers `claude-code`, `codex`, `bub`, and Antigravity CLI (`agy`). For AI SDK applications, use the HTTP adapter `uiMessageStreamAgent` or the result converter `turnFromAiSdk` described below.
+This page covers `claude-code`, `codex`, `bub`, Antigravity CLI (`agy`), and Amp CLI (`amp`). For AI SDK applications, use the HTTP adapter `uiMessageStreamAgent` or the result converter `turnFromAiSdk` described below.
 
 ## Capability overview
 
@@ -24,8 +24,9 @@ This page covers `claude-code`, `codex`, `bub`, and Antigravity CLI (`agy`). For
 | `codex` | ✅ | ✅ | ✅ (`codex exec resume <id>`) | ❌ | ✅ (`http/json` → OTLP) | The built-in parser emits `compaction` events. |
 | `bub` | ✅ | ✅ | ✅ (`--session-id` + tape continuation) | ❌ | ✅ (`http/protobuf` → OTLP) | The built-in parser emits `compaction` events. |
 | `agy` | ✅ | Partial | ✅ (`--conversation <id>`) | ❌ | ❌ | Assertions can match observed tool calls. Tool output is unavailable. |
+| `amp` | ✅ | ✅ | ✅ (`amp threads continue <id>`) | ❌ | ❌ | Supports `--stream-json-thinking`, native Skills (`skill.loaded`), and MCP config. |
 
-All four Agents support file I/O, command execution, and Sandbox assertions such as `t.sandbox.fileChanged()`.
+All five Agents support file I/O, command execution, and Sandbox assertions such as `t.sandbox.fileChanged()`.
 
 <Warning>
 `bub` and `agy` support ordinary conversation. A question in a reply completes the current Turn, and `t.send()` starts the next one.
@@ -68,6 +69,19 @@ const agent = antigravityAgent();
 - Each `t.send()` runs `agy --print` and resumes the current session by ID. Use `t.newSession()` to start a fresh session.
 - The adapter sums input, output, and cache-read tokens across model requests. Each tool call retains its native name, input, and status.
 
+### Amp CLI
+
+```ts
+import { ampAgent } from "niceeval/adapter";
+
+const agent = ampAgent();
+```
+
+- NiceEval installs a pinned release of `@ampcode/cli` (`amp`) in the Sandbox; set `version` to pin another exact release. glibc Linux (x64 / arm64) and macOS use self-contained native binaries without requiring Node or npm in the task image.
+- Set `AMP_API_KEY` in the environment (or pass `apiKey`), with optional `AMP_URL` / `baseUrl`. Set `model` and optionally `reasoningEffort` in the Experiment, or pass `mode` when omitting `model`.
+- Each `t.send()` runs `amp --execute --stream-json-thinking` and continues the session with `amp threads continue <id>`. Use `t.newSession()` to start a fresh thread.
+- The adapter aggregates mutually exclusive input, output, cache-read, and cache-creation tokens across assistant messages and normalizes native `skill` calls to `skill.loaded`.
+
 ## Sandbox Agent configuration
 
 {/* GENERATED:BEGIN builtin-agent-config */}
@@ -91,6 +105,14 @@ oauthToken?: string | undefined;
 ```
 
 A long-lived OAuth token from `claude setup-token` that uses your Claude subscription. If you omit both authentication options and the host has no API key, the Adapter reads `CLAUDE_CODE_OAUTH_TOKEN` from the host.
+
+#### `version`
+
+```ts
+version?: string | undefined;
+```
+
+The exact npm `@anthropic-ai/claude-code` version to pin. When omitted, NiceEval uses its default pin. Floating tags such as `latest` and version ranges are rejected so execution identity and carry remain reproducible.
 
 #### `baseUrl`
 
@@ -173,6 +195,14 @@ apiKey?: string | undefined;
 ```
 
 Proxy / OpenAI API key. Falls back to the `CODEX_API_KEY` env var if omitted.
+
+#### `version`
+
+```ts
+version?: string | undefined;
+```
+
+The exact npm `@openai/codex` version to pin. When omitted, NiceEval uses its default pin. Floating tags such as `latest` and version ranges are rejected so execution identity and carry remain reproducible.
 
 #### `baseUrl`
 
@@ -357,6 +387,88 @@ mcpServers?: readonly (McpHttpServer | (McpStdioServer & { cwd?: string | undefi
 ```
 
 Stdio and Streamable HTTP servers written to `.agents/mcp_config.json`. Stdio servers can specify a working directory.
+
+### `AmpConfig`
+
+#### `apiKey`
+
+```ts
+apiKey?: string | undefined;
+```
+
+The Amp API key, passed to Amp CLI as `AMP_API_KEY`. When omitted, read `AMP_API_KEY` from the host environment.
+
+#### `baseUrl`
+
+```ts
+baseUrl?: string | undefined;
+```
+
+A custom Amp service URL, passed as `AMP_URL`. When omitted, read `AMP_URL` from the host environment; when neither is set, Amp uses `https://ampcode.com/`.
+
+#### `version`
+
+```ts
+version?: string | undefined;
+```
+
+The exact npm `@ampcode/cli` version to pin. When omitted, NiceEval uses its default pin. Floating tags such as `latest` and version ranges are rejected so execution identity and carry remain reproducible.
+
+#### `mode`
+
+```ts
+mode?: string | undefined;
+```
+
+The Amp agent mode (such as `"low"`, `"medium"`, `"high"`, `"ultra"`, or `"claude-code"`, passed via `--mode`). Applies when the Experiment does not set `model`; setting both `mode` and Experiment `model` is rejected before send.
+
+#### `env`
+
+```ts
+env?: Readonly<globalThis.Record<string, string>> | undefined;
+```
+
+Extra environment variables for the Amp CLI process. Values remain only at runtime, are redacted as sensitive values, and do not enter carry identity. `AMP_API_KEY` and `PATH` are reserved keys and throw at construction.
+
+#### `mcpServers`
+
+```ts
+mcpServers?: readonly McpServer[] | undefined;
+```
+
+Extra MCP servers written to an Attempt-isolated config file and passed via `--mcp-config`. Supports stdio (`command` / `args` / `env`) and Streamable HTTP (`url` / `headers`).
+
+#### `skills`
+
+```ts
+skills?: readonly SkillSpec[] | undefined;
+```
+
+Skills installed in the Sandbox: a local directory or file, or a Repo with a pinnable ref and optional enabled subset. Installed into project-level `.agents/skills/<name>/`, where Amp CLI discovers them natively.
+
+#### `settingsFile`
+
+```ts
+settingsFile?: string | undefined;
+```
+
+The path to a complete Amp `settings.json` in the local project, resolved relative to the project root rather than inside the Sandbox. Original bytes are uploaded verbatim to the Attempt-isolated `settings.json`. Reserved keys `amp.mcpServers` and `amp.updates.mode` cause a before error when present.
+
+#### `before`
+
+```ts
+before?: readonly SandboxCommand[] | undefined;
+```
+
+User Hooks run in array order after installation, with the same lifecycle semantics as `claudeCodeAgent` and `codexAgent`.
+
+#### `after`
+
+```ts
+after?: readonly SandboxCommand[] | undefined;
+```
+
+The cleanup Hook paired with `before`, run in reverse LIFO order before Amp teardown.
 
 {/* GENERATED:END builtin-agent-config */}
 

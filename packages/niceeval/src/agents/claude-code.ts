@@ -15,7 +15,11 @@ import {
   type LoadedNativeConfig,
 } from "./native-config.ts";
 import { mapClaudeCodeSpans } from "../o11y/otlp/mappers/claude-code.ts";
-import { DEFAULT_CLAUDE_CODE_CLI_VERSION, AGENT_BASELINE_RECIPE_REVISION } from "./coding-cli-versions.ts";
+import {
+  DEFAULT_CLAUDE_CODE_CLI_VERSION,
+  AGENT_BASELINE_RECIPE_REVISION,
+  resolveExactCliVersion,
+} from "./coding-cli-versions.ts";
 import { assertMcpServers, isHttpMcp, mcpManifestEntries } from "./mcp.ts";
 import {
   assertAgentLifecycleNames,
@@ -77,6 +81,11 @@ export interface ClaudeCodeConfig {
    * 未显式配置鉴权且宿主没有 API key 时，读宿主 `CLAUDE_CODE_OAUTH_TOKEN`。
    */
   oauthToken?: string | undefined;
+  /**
+   * 钉 npm `@anthropic-ai/claude-code` 的精确版本；省略时用 NiceEval 默认版本。
+   * 不接受 `latest` 或范围表达式，确保执行身份与结果沿用可复现。
+   */
+  version?: string | undefined;
   /**
    * 自定义 API base URL(代理 / 内网端点)。省略时读 ANTHROPIC_BASE_URL env;
    * 两者都没有则用 Anthropic 官方端点(claude CLI 默认行为)。
@@ -164,10 +173,11 @@ export function claudeCodeAgent(config?: ClaudeCodeConfig): Agent {
   if (oauthToken !== undefined && Object.hasOwn(agentEnv, "CLAUDE_CODE_SIMPLE")) {
     throw new TypeError("claudeCodeAgent oauthToken cannot be combined with CLAUDE_CODE_SIMPLE in env.");
   }
+  const cliVersion = resolveExactCliVersion(config?.version, DEFAULT_CLAUDE_CODE_CLI_VERSION, "claudeCodeAgent");
   const { install, installer } = createNpmCliInstaller({
     identity: {
       agent: "claude-code",
-      version: DEFAULT_CLAUDE_CODE_CLI_VERSION,
+      version: cliVersion,
       revision: String(AGENT_BASELINE_RECIPE_REVISION["claude-code"]),
     },
     packageName: "@anthropic-ai/claude-code",

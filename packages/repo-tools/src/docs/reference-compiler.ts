@@ -986,6 +986,7 @@ export const SOURCE_FILES = [
   "src/agents/codex.ts",
   "src/agents/bub.ts",
   "src/agents/antigravity.ts",
+  "src/agents/amp.ts",
   "src/agents/ui-message-stream.ts",
 ] as const;
 
@@ -1271,6 +1272,10 @@ function computeRegionBody(regionId: string, sources: SourceMap, translate?: Ref
             "src/agents/antigravity.ts",
             "AntigravityConfig",
           ),
+        },
+        {
+          heading: "AmpConfig",
+          members: extractInterfaceMembers(sources["src/agents/amp.ts"], "src/agents/amp.ts", "AmpConfig"),
         },
       ]);
     case "ui-message-stream-options":

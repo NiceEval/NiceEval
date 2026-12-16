@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","cwd":"/workspace","session_id":"T-01a27d0c-107e-74d4-8b14-d4acc237280a","tools":[],"mcp_servers":[]}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"trigger error"}]},"parent_tool_use_id":null,"session_id":"T-01a27d0c-107e-74d4-8b14-d4acc237280a"}
+{"type":"result","subtype":"error_during_execution","duration_ms":500,"is_error":true,"num_turns":1,"error":"API Error: 529 overloaded","session_id":"T-01a27d0c-107e-74d4-8b14-d4acc237280a"}

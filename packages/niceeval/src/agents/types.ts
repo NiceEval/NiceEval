@@ -115,7 +115,7 @@ export interface AgentInstallationManifest {
    * 项目相对来源路径与原始字节的 SHA-256,不落正文 —— 任意官方配置都可能携带敏感字符串,
    * 不能靠字段白名单证明适合原样落盘。
    */
-  nativeConfigFile?: { agent: "claude-code" | "codex"; path: string; sha256: string };
+  nativeConfigFile?: { agent: "claude-code" | "codex" | "amp"; path: string; sha256: string };
   /** Bub 的 Python Plugin(规范化后的 package 串)。 */
   pythonPlugins?: Array<{ package: string }>;
 }

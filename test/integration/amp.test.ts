@@ -1,0 +1,384 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+import {
+  ampAgent,
+  type AgentContext,
+  type AgentInstallationManifest,
+  type AgentSession,
+  type AmpConfig,
+} from "../../packages/niceeval/src/agents/index.ts";
+import { ampPlatformPackage, parseAmpVersion } from "../../packages/niceeval/src/agents/amp.ts";
+import { DEFAULT_AMP_CLI_VERSION } from "../../packages/niceeval/src/agents/coding-cli-versions.ts";
+import type { CommandOptions, CommandResult, Sandbox } from "../../packages/niceeval/src/sandbox/index.ts";
+
+type SendContext = Parameters<ReturnType<typeof ampAgent>["send"]>[1];
+
+function fixture(name: string): string {
+  return readFileSync(new URL(`./fixtures/amp/${name}.ndjson`, import.meta.url), "utf8");
+}
+
+const EXECUTE_FIXTURE = fixture("execute");
+const RESUME_FIXTURE = fixture("resume");
+const ERROR_FIXTURE = fixture("error");
+const nonAbortSignal = new AbortController().signal;
+const noop = () => {};
+
+function session(): AgentSession {
+  let captured: string | undefined;
+  return {
+    get id() {
+      return captured;
+    },
+    capture(id) {
+      captured ??= id;
+    },
+    get: () => undefined,
+    set: noop,
+    take: () => undefined,
+  };
+}
+
+async function withAmpAgent(
+  run: (args: readonly string[], options?: CommandOptions) => CommandResult | Promise<CommandResult>,
+  use: (driver: {
+    send: (
+      text?: string,
+      override?: { session?: AgentSession; model?: string | undefined; reasoningEffort?: string | undefined },
+    ) => ReturnType<ReturnType<typeof ampAgent>["send"]>;
+    diagnostics: readonly Parameters<AgentContext["diagnostic"]>[0][];
+    files: ReadonlyMap<string, string>;
+    manifests: readonly AgentInstallationManifest[];
+    removedDirs: readonly string[];
+  }) => Promise<void>,
+  config: AmpConfig = { apiKey: "fake-amp-key-for-tests" },
+): Promise<void> {
+  const agent = ampAgent(config);
+  const diagnostics: Parameters<AgentContext["diagnostic"]>[0][] = [];
+  const manifests: AgentInstallationManifest[] = [];
+  const files = new Map<string, string>();
+  const removedDirs: string[] = [];
+  const unsupported = () => {
+    throw new Error("Unexpected Sandbox operation");
+  };
+  const sandbox: Sandbox = {
+    sandboxId: "amp-protocol-fixture",
+    workdir: "/workspace",
+    otlpHost: null,
+    runShell: async (script) => {
+      if (script.includes("command -v") && script.includes("amp")) {
+        return { stdout: "/usr/local/bin/amp\n", stderr: "", exitCode: 0 };
+      }
+      if (script.includes("cat > ")) {
+        const match = script.match(/cat > (\S+) <<'([^']+)'\n([\s\S]*?)\n\2\n/);
+        if (match?.[1] && match[3] !== undefined) {
+          files.set(match[1], match[3]);
+        }
+        return { stdout: "", stderr: "", exitCode: 0 };
+      }
+      return { stdout: "", stderr: "", exitCode: 0 };
+    },
+    runCommandOrThrow: async (bin, args = []) => {
+      if (bin === "mktemp") return { stdout: "/tmp/amp-protocol-state\n", stderr: "", exitCode: 0 };
+      if (bin === "rm") {
+        const target = args[2];
+        if (target) {
+          removedDirs.push(target);
+          for (const path of files.keys()) if (path.startsWith(`${target}/`)) files.delete(path);
+        }
+        return { stdout: "", stderr: "", exitCode: 0 };
+      }
+      throw new Error(`Unexpected Sandbox command ${bin}`);
+    },
+    runCommand: async (bin, args = [], options) => {
+      if (bin !== "/usr/local/bin/amp") throw new Error(`Unexpected Sandbox command ${bin}`);
+      return await run(args, options);
+    },
+    pathExists: async (path) => files.has(path),
+    writeText: async (path, value) => {
+      files.set(path, value);
+    },
+    runShellOrThrow: unsupported,
+    startCommand: unsupported,
+    startShell: unsupported,
+    readText: unsupported,
+    readBytes: unsupported,
+    writeBytes: unsupported,
+    upload: unsupported,
+    uploadFile: unsupported,
+    uploadDirectory: unsupported,
+    downloadFile: unsupported,
+    downloadDirectory: unsupported,
+    stop: unsupported,
+  };
+  const baseSession = session();
+  const baseCtx: SendContext = {
+    sandbox,
+    flags: {},
+    signal: nonAbortSignal,
+    model: "anthropic/claude-opus-5-5",
+    reasoningEffort: "high",
+    session: baseSession,
+    turnId: "amp-protocol-turn" as SendContext["turnId"],
+    progress: noop,
+    diagnostic: (input) => diagnostics.push(input),
+    log: noop,
+  };
+  try {
+    await agent.before?.(sandbox, { ...baseCtx, reportInstallation: (manifest) => manifests.push(manifest) });
+    await use({
+      diagnostics,
+      files,
+      manifests,
+      removedDirs,
+      send: (text = "- inspect repo", override = {}) =>
+        agent.send(
+          { text },
+          {
+            ...baseCtx,
+            session: override.session ?? baseSession,
+            model: "model" in override ? override.model : baseCtx.model,
+            reasoningEffort: "reasoningEffort" in override ? override.reasoningEffort : baseCtx.reasoningEffort,
+          },
+        ),
+    });
+  } finally {
+    await agent.after?.(sandbox, baseCtx);
+  }
+}
+
+// @feature docs/feature/adapters/library/sdk/amp/README.md
+test("parses Amp --version output and resolves native platform packages", () => {
+  expect(parseAmpVersion("0.0.1797379264-g36b874 (released 2026-12-16T00:01:04.000Z, 4h ago)\n")).toBe(
+    "0.0.1797379264-g36b874",
+  );
+  expect(parseAmpVersion("amp 0.1.0")).toBeUndefined();
+
+  expect(ampPlatformPackage({ _tag: "Linux", os: "linux", arch: "x64", libc: "gnu" }, DEFAULT_AMP_CLI_VERSION)).toEqual({
+    spec: `@ampcode/cli-linux-x64@${DEFAULT_AMP_CLI_VERSION}`,
+    binPath: "amp",
+  });
+  expect(
+    ampPlatformPackage({ _tag: "Linux", os: "linux", arch: "arm64", libc: "gnu" }, "0.0.1790000000-gabcdef"),
+  ).toEqual({
+    spec: "@ampcode/cli-linux-arm64@0.0.1790000000-gabcdef",
+    binPath: "amp",
+  });
+  expect(
+    ampPlatformPackage({ _tag: "Linux", os: "linux", arch: "x64", libc: "musl" }, DEFAULT_AMP_CLI_VERSION),
+  ).toBeUndefined();
+  expect(ampPlatformPackage({ _tag: "Darwin", os: "darwin", arch: "arm64" }, DEFAULT_AMP_CLI_VERSION)).toEqual({
+    spec: `@ampcode/cli-darwin-arm64@${DEFAULT_AMP_CLI_VERSION}`,
+    binPath: "amp",
+  });
+});
+
+// @feature docs/feature/adapters/library/sdk/amp/README.md
+// @feature docs/feature/adapters/library/sdk/amp/cost.md
+test("parses stream-json thinking, tools, skills, mutually exclusive usage, and continues threads by ID", async () => {
+  const calls: { args: readonly string[]; env: Readonly<Record<string, string>> | undefined }[] = [];
+  let removed: readonly string[] = [];
+
+  await withAmpAgent(
+    (args, options) => {
+      calls.push({ args, env: options?.env });
+      const stdout = calls.length === 1 ? EXECUTE_FIXTURE : RESUME_FIXTURE;
+      return { stdout, stderr: "", exitCode: 0 };
+    },
+    async ({ send, removedDirs }) => {
+      const first = await send("- inspect repo");
+      expect(first.status).toBe("completed");
+      expect(first.usage).toEqual({
+        inputTokens: 150,
+        outputTokens: 60,
+        cacheReadTokens: 600,
+        cacheCreationTokens: 500,
+        requests: 2,
+      });
+      expect(first.usage?.costUSD).toBeUndefined();
+      expect(first.events).toEqual([
+        { type: "thinking", text: "Check the skill and inspect files." },
+        { type: "skill.loaded", skill: "review", operationId: "call_skill" },
+        {
+          type: "operation.started",
+          operationId: "call_shell",
+          operation: {
+            kind: "tool",
+            name: "shell_command",
+            input: { cmd: "ls -la" },
+            tool: "shell",
+            command: {
+              kind: "command",
+              original: { state: "opaque", reason: "unsupported-protocol" },
+              logical: {
+                state: "opaque",
+                normalizer: "logical-command/v1",
+                reason: "original-opaque",
+                originalReason: "unsupported-protocol",
+              },
+            },
+          },
+        },
+        {
+          type: "operation.started",
+          operationId: "call_web",
+          operation: {
+            kind: "tool",
+            name: "read_web_page",
+            input: { url: "https://example.com" },
+            tool: "web_fetch",
+            command: { kind: "not-command" },
+          },
+        },
+        {
+          type: "operation.finished",
+          operationId: "call_web",
+          kind: "tool",
+          output: "Example Domain",
+          status: "completed",
+        },
+        {
+          type: "operation.finished",
+          operationId: "call_shell",
+          kind: "tool",
+          output: "README.md",
+          status: "completed",
+        },
+        { type: "message", role: "assistant", text: "Inspected the workspace successfully." },
+      ]);
+
+      expect(calls[0]?.args).toEqual([
+        "--execute=- inspect repo",
+        "--stream-json-thinking",
+        "--dangerously-allow-all",
+        "--no-ide",
+        "--no-color",
+        "--no-notifications",
+        "--no-archive-after-execute",
+        "--settings-file",
+        "/tmp/amp-protocol-state/config/amp/settings.json",
+        "--model",
+        "anthropic/claude-opus-5-5",
+        "--effort",
+        "high",
+      ]);
+      expect(calls[0]?.env?.AMP_API_KEY).toBe("fake-amp-key-for-tests");
+      expect(calls[0]?.env?.XDG_DATA_HOME).toBe("/tmp/amp-protocol-state/data");
+
+      const second = await send("follow up");
+      expect(second.status).toBe("completed");
+      expect(second.events).toEqual([{ type: "message", role: "assistant", text: "Continued on the same thread." }]);
+      expect(calls[1]?.args).toEqual([
+        "threads",
+        "continue",
+        "T-01a27d0c-107e-74d4-8b14-d4acc237280a",
+        "--execute=follow up",
+        "--stream-json-thinking",
+        "--dangerously-allow-all",
+        "--no-ide",
+        "--no-color",
+        "--no-notifications",
+        "--no-archive-after-execute",
+        "--settings-file",
+        "/tmp/amp-protocol-state/config/amp/settings.json",
+      ]);
+
+      const fresh = session();
+      await send("new session", { session: fresh });
+      expect(calls[2]?.args.slice(0, 2)).toEqual(["--execute=new session", "--stream-json-thinking"]);
+      removed = removedDirs;
+    },
+  );
+  expect(removed).toEqual(["/tmp/amp-protocol-state"]);
+});
+
+// @feature docs/feature/adapters/library/sdk/amp/README.md
+test("writes isolated MCP config, supports mode when model is omitted, and rejects model+mode conflict", async () => {
+  const seenArgs: (readonly string[])[] = [];
+  await withAmpAgent(
+    (args) => {
+      seenArgs.push(args);
+      return { stdout: RESUME_FIXTURE, stderr: "", exitCode: 0 };
+    },
+    async ({ send, files, manifests }) => {
+      const mcpJson = files.get("/tmp/amp-protocol-state/config/amp/mcp.json");
+      expect(mcpJson).toBeDefined();
+      expect(JSON.parse(mcpJson!)).toEqual({
+        local: { command: "npx", args: ["-y", "server"], env: { TOKEN: "secret-mcp-token" } },
+        remote: { url: "https://mcp.example.com/", headers: { Authorization: "Bearer secret-http" } },
+      });
+      expect(manifests[0]?.mcpServers).toHaveLength(2);
+
+      await expect(send("conflict")).rejects.toMatchObject({
+        type: "agent-send-failed",
+        acceptance: "rejected",
+      });
+
+      const turn = await send("use mode", { model: undefined, reasoningEffort: undefined });
+      expect(turn.status).toBe("completed");
+      expect(seenArgs[0]).toContain("--mcp-config");
+      expect(seenArgs[0]).toContain("/tmp/amp-protocol-state/config/amp/mcp.json");
+      expect(seenArgs[0]).toContain("--mode");
+      expect(seenArgs[0]).toContain("high");
+    },
+    {
+      apiKey: "fake-amp-key-for-tests",
+      mode: "high",
+      mcpServers: [
+        { name: "local", command: "npx", args: ["-y", "server"], env: { TOKEN: "secret-mcp-token" } },
+        { name: "remote", url: "https://mcp.example.com/", headers: { Authorization: "Bearer secret-http" } },
+      ],
+    },
+  );
+});
+
+// @feature docs/feature/adapters/library/sdk/amp/README.md
+test("surfaces error results with upstream failure diagnostics and reports unrecognized frames as partial", async () => {
+  await withAmpAgent(
+    () => ({ stdout: ERROR_FIXTURE, stderr: "", exitCode: 0 }),
+    async ({ send, diagnostics }) => {
+      await expect(send("trigger error")).rejects.toMatchObject({
+        type: "agent-send-failed",
+        acceptance: "started",
+        message: "API Error: 529 overloaded",
+      });
+      expect(diagnostics).toContainEqual(
+        expect.objectContaining({
+          code: "agent-upstream-failure",
+          data: expect.objectContaining({ reason: "error_during_execution", httpStatus: 529 }),
+        }),
+      );
+    },
+  );
+
+  let afterDiagnostics: readonly Parameters<AgentContext["diagnostic"]>[0][] = [];
+  await withAmpAgent(
+    () => ({
+      stdout: [
+        '{"type":"future_event","session_id":"T-1"}',
+        '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Fallback answer.","usage":{"input_tokens":5,"output_tokens":3},"session_id":"T-1"}',
+      ].join("\n"),
+      stderr: "",
+      exitCode: 0,
+    }),
+    async ({ send, diagnostics }) => {
+      const turn = await send("hello");
+      expect(turn.events).toEqual([{ type: "message", role: "assistant", text: "Fallback answer." }]);
+      expect(turn.usage).toEqual({ inputTokens: 5, outputTokens: 3, requests: 1 });
+      expect(turn.evidenceCoverage?.events?.status).toBe("partial");
+      expect(turn.evidenceCoverage?.actions?.status).toBe("partial");
+      afterDiagnostics = diagnostics;
+    },
+  );
+  expect(afterDiagnostics).toContainEqual(
+    expect.objectContaining({
+      code: "agent-event-unrecognized",
+    }),
+  );
+});
+
+// @feature docs/feature/adapters/library/sdk/amp/README.md
+test("rejects reserved env keys and empty mode at construction", () => {
+  expect(() => ampAgent({ env: { AMP_API_KEY: "x" } })).toThrow(TypeError);
+  expect(() => ampAgent({ env: { PATH: "/tmp/bin" } })).toThrow(TypeError);
+  expect(() => ampAgent({ mode: "   " })).toThrow(TypeError);
+});

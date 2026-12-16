@@ -29,6 +29,24 @@ export const DEFAULT_BUN_VERSION = "1.4.5";
 /** DeepSeek Harness CLI (npm `@deepseek-ai/dsh`). */
 export const DEFAULT_DEEPSEEK_HARNESS_CLI_VERSION = "0.2.2-rc.5";
 
+/** Amp CLI (npm `@ampcode/cli`) release used by its staged installer. */
+export const DEFAULT_AMP_CLI_VERSION = "0.0.1797379264-g36b874";
+
+const FLOATING_VERSION_TAGS = new Set(["latest", "next", "canary", "nightly", "beta", "alpha", "stable"]);
+const NON_EXACT_VERSION_CHARS = /[\s*^~><=|]/u;
+
+/** Validate an optional exact CLI version override and fall back to the built-in default pin. */
+export function resolveExactCliVersion(version: string | undefined, fallback: string, factory: string): string {
+  if (version === undefined) return fallback;
+  const trimmed = version.trim();
+  if (!trimmed || FLOATING_VERSION_TAGS.has(trimmed.toLowerCase()) || NON_EXACT_VERSION_CHARS.test(trimmed)) {
+    throw new TypeError(
+      `${factory} version must be an exact CLI version string, not ${JSON.stringify(version)}. Floating tags and version ranges cannot form a stable execution identity.`,
+    );
+  }
+  return trimmed;
+}
+
 /**
  * 有官方公共基线制品的 coding agent。
  *

@@ -1,10 +1,10 @@
 ---
 title: "内置 Agent 能力参考"
 sidebarTitle: "内置 Agent 能力"
-description: "查看 claude-code、codex、bub 与 Antigravity CLI 适配器的配置、会话续接方式和可用断言。"
+description: "查看 claude-code、codex、bub、Antigravity CLI 与 Amp CLI 适配器的配置、会话续接方式和可用断言。"
 ---
 
-本页介绍 `claude-code`、`codex`、`bub` 和 Antigravity CLI（`agy`）。接入 AI SDK 应用时，可使用本页的 HTTP 适配器 `uiMessageStreamAgent` 或结果转换器 `turnFromAiSdk`。
+本页介绍 `claude-code`、`codex`、`bub`、Antigravity CLI（`agy`）和 Amp CLI（`amp`）。接入 AI SDK 应用时，可使用本页的 HTTP 适配器 `uiMessageStreamAgent` 或结果转换器 `turnFromAiSdk`。
 
 ## 能力速览
 
@@ -24,6 +24,7 @@ description: "查看 claude-code、codex、bub 与 Antigravity CLI 适配器的�
 | `codex` | ✅ | ✅ | ✅（app-server thread） | ✅（`request_user_input`） | ✅（`http/json` → OTLP） | 内置 parser 自动吐 `compaction` 事件 |
 | `bub` | ✅ | ✅ | ✅（`--session-id` + tape 续接） | ❌ | ✅（`http/protobuf` → OTLP） | 内置 parser 自动吐 `compaction` 事件 |
 | `agy` | ✅ | 部分 | ✅（`--conversation <id>`） | ❌ | ❌ | 可断言已观察到的工具调用。工具输出材料不可用。 |
+| `amp` | ✅ | ✅ | ✅（`amp threads continue <id>`） | ❌ | ❌ | 支持 `--stream-json-thinking`、原生 Skill（`skill.loaded`）与 MCP 配置。 |
 
 这些 Agent 都支持文件读写、命令执行和 `t.sandbox.fileChanged()` 等 Sandbox 断言。
 
@@ -68,6 +69,19 @@ const agent = antigravityAgent();
 - 每次 `t.send()` 都运行一次 `agy --print`，在同一会话内按 ID 续接。调用 `t.newSession()` 可开始新会话。
 - 适配器汇总各模型请求的输入、输出和缓存读 token。每笔工具调用保留原生名称、入参和状态。
 
+### Amp CLI
+
+```ts
+import { ampAgent } from "niceeval/adapter";
+
+const agent = ampAgent();
+```
+
+- 在 Sandbox 中按固定版本安装 `@ampcode/cli`（命令 `amp`），可用 `version` 覆盖默认版本。glibc Linux（x64 / arm64）与 macOS 优先走自带运行时的原生包，不要求镜像自带 Node 或 npm。
+- 将 `AMP_API_KEY` 放入环境变量（或传入 `apiKey`），可选 `AMP_URL` / `baseUrl`。在实验中填写 `model` 和可选的 `reasoningEffort`，或在无 `model` 时用 `mode` 指定模式。
+- 每次 `t.send()` 以 `--execute --stream-json-thinking` 运行并在同一会话内通过 `amp threads continue <id>` 续接；`t.newSession()` 开启新线程。
+- 适配器汇总各助手消息的互斥 token 用量（输入、输出、缓存读、缓存写），并归一原生 `skill` 工具调用为 `skill.loaded`。
+
 ## Sandbox Agent 配置项
 
 {/* GENERATED:BEGIN builtin-agent-config */}
@@ -92,6 +106,15 @@ oauthToken?: string | undefined;
 
 `claude setup-token` 生成的长期 OAuth token，用 Claude 订阅额度运行。
 未显式配置鉴权且宿主没有 API key 时，读宿主 `CLAUDE_CODE_OAUTH_TOKEN`。
+
+#### `version`
+
+```ts
+version?: string | undefined;
+```
+
+钉 npm `@anthropic-ai/claude-code` 的精确版本；省略时用 NiceEval 默认版本。
+不接受 `latest` 或范围表达式，确保执行身份与结果沿用可复现。
 
 #### `baseUrl`
 
@@ -193,6 +216,15 @@ apiKey?: string | undefined;
 ```
 
 代理 / OpenAI API key。省略时读 CODEX_API_KEY env。
+
+#### `version`
+
+```ts
+version?: string | undefined;
+```
+
+钉 npm `@openai/codex` 的精确版本；省略时用 NiceEval 默认版本。
+不接受 `latest` 或范围表达式，确保执行身份与结果沿用可复现。
 
 #### `baseUrl`
 
@@ -410,6 +442,95 @@ mcpServers?: readonly (McpHttpServer | (McpStdioServer & { cwd?: string | undefi
 ```
 
 写入 `.agents/mcp_config.json` 的 stdio 或 Streamable HTTP 服务。stdio 可指定工作目录。
+
+### `AmpConfig`
+
+#### `apiKey`
+
+```ts
+apiKey?: string | undefined;
+```
+
+Amp API key，对应 `AMP_API_KEY`。省略时读取宿主 `AMP_API_KEY`。
+
+#### `baseUrl`
+
+```ts
+baseUrl?: string | undefined;
+```
+
+自定义 Amp 服务地址，对应 `AMP_URL`。省略时读取宿主 `AMP_URL`，两者都没有则使用官方端点 `https://ampcode.com/`。
+
+#### `version`
+
+```ts
+version?: string | undefined;
+```
+
+钉 npm `@ampcode/cli` 的精确版本；省略时用 NiceEval 默认版本。
+不接受 `latest` 或范围表达式，确保执行身份与结果沿用可复现。
+
+#### `mode`
+
+```ts
+mode?: string | undefined;
+```
+
+Amp agent 模式（如 `"low"`、`"medium"`、`"high"`、`"ultra"` 或 `"claude-code"`，对应 `--mode`）。
+未声明 Experiment `model` 时生效；同时指定 `mode` 与 Experiment `model` 会在 send 前拒绝，避免互相覆盖。
+
+#### `env`
+
+```ts
+env?: Readonly<globalThis.Record<string, string>> | undefined;
+```
+
+Amp CLI 进程的额外环境变量。值只保留在运行时并按敏感值脱敏，不进入结果沿用身份。
+`AMP_API_KEY` 与 `PATH` 是保留键，出现在 `env` 中时在构造期报错。
+
+#### `mcpServers`
+
+```ts
+mcpServers?: readonly McpServer[] | undefined;
+```
+
+额外 MCP server（每个 Sandbox before 时写进本 Attempt 隔离配置并经 `--mcp-config` 传入）。
+支持 stdio（`command` / `args` / `env`）与 Streamable HTTP（`url` / `headers`）。
+
+#### `skills`
+
+```ts
+skills?: readonly SkillSpec[] | undefined;
+```
+
+装进 Sandbox 的 Skill（本地目录/文件，或 repo + 可钉 ref + 可选启用集）。
+落在项目级 `.agents/skills/<name>/`，Amp CLI 原生发现。
+
+#### `settingsFile`
+
+```ts
+settingsFile?: string | undefined;
+```
+
+一份完整的 Amp `settings.json` 在本地项目里的路径 —— 相对运行 niceeval 的项目根解析，
+不是 Sandbox 内路径。原始字节原样上传到本 Attempt 隔离的 `settings.json`；
+保留键 `amp.mcpServers` 与 `amp.updates.mode` 出现时在 before 阶段报错。
+
+#### `before`
+
+```ts
+before?: readonly SandboxCommand[] | undefined;
+```
+
+安装后按数组顺序运行的用户 Hook（与 `claudeCodeAgent` / `codexAgent` 语义一致）。
+
+#### `after`
+
+```ts
+after?: readonly SandboxCommand[] | undefined;
+```
+
+与 `before` 成对的收尾 Hook（LIFO 逆序）。
 
 {/* GENERATED:END builtin-agent-config */}
 
