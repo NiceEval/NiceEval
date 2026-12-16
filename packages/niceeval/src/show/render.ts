@@ -80,7 +80,7 @@ const score = (value: ScoredValue, verdict: AttemptView["verdict"]): string =>
     ? value.state
     : `${fmt(value.earned)}/${fmt(value.possible)} (${value.state}${
         value.state === "unavailable" ? `; ${value.unavailable} unavailable` : ""
-      }${value.state === "complete" && verdict === "passed" ? "; scored" : ""})`;
+      }${value.state === "complete" && verdict === "passed" ? `; scored${value.earned < value.possible ? "; below max" : ""}` : ""})`;
 
 const aggregateEntries = (value: Aggregate): TerminalPanelContentBlock & { readonly kind: "keyValue" } => ({
   kind: "keyValue",
@@ -864,6 +864,31 @@ export function renderRun(value: RunView): string {
               key: "Summary",
               value: `${value.observed}/${value.expected} attempts observed`,
             },
+            {
+              key: "Verdicts",
+              value: (() => {
+                let passed = 0;
+                let failed = 0;
+                let errored = 0;
+                let skipped = 0;
+                let pending = 0;
+                for (const member of value.members) {
+                  if (member.verdict === "passed") passed += 1;
+                  else if (member.verdict === "failed") failed += 1;
+                  else if (member.verdict === "errored") errored += 1;
+                  else if (member.verdict === "skipped") skipped += 1;
+                  else pending += 1;
+                }
+                const parts = [
+                  `${passed} passed`,
+                  `${failed} failed (assertion)`,
+                  `${errored} errored (execution/env)`,
+                  ...(skipped > 0 ? [`${skipped} skipped`] : []),
+                  ...(pending > 0 ? [`${pending} pending`] : []),
+                ];
+                return parts.join("; ");
+              })(),
+            },
           ],
         },
         { meta: undefined, attachNext: false, kind: "divider", title: "Coverage" },
@@ -1139,6 +1164,16 @@ export function renderAttempt(
             { key: "Planned attempt", value: value.plannedAttemptId },
             { key: "Outcome", value: outcome },
             { key: "Verdict", value: value.verdict ?? "not available" },
+            ...(value.verdict === "errored"
+              ? [
+                  {
+                    key: "Verdict kind",
+                    value: "execution/environment error (not a product assertion failure)",
+                  },
+                ]
+              : value.verdict === "failed"
+                ? [{ key: "Verdict kind", value: "assertion failure" }]
+                : []),
             ...(skipReason === undefined ? [] : [{ key: "Skip reason", value: skipReason }]),
             ...(state?.execution.bindings.map(({ lineage, origin }) => ({
               key: "State",
@@ -3184,10 +3219,192 @@ function comparisonCostDelta(left: ComparisonAttempt, right: ComparisonAttempt):
   );
 }
 
+type TriageCategory =
+  | "execution-error"
+  | "regressed"
+  | "mixed/flaky"
+  | "persistent-failed"
+  | "score-changed"
+  | "recovered"
+  | "stable-passed";
+
+const TRIAGE_PRIORITY: Readonly<Record<TriageCategory, number>> = {
+  "execution-error": 0,
+  regressed: 1,
+  "mixed/flaky": 2,
+  "persistent-failed": 3,
+  "score-changed": 4,
+  recovered: 5,
+  "stable-passed": 6,
+};
+
+function classifyEvalTriage(
+  pairs: readonly {
+    readonly left: Comparison["pairs"][number]["left"];
+    readonly right: Comparison["pairs"][number]["right"];
+    readonly a: ComparisonAttempt;
+    readonly b: ComparisonAttempt;
+  }[],
+): {
+  readonly category: TriageCategory;
+  readonly summary: string;
+  readonly samplePair: string;
+} {
+  const rightErrored = pairs.filter(({ b }) => b.verdict === "errored").length;
+  const leftErrored = pairs.filter(({ a }) => a.verdict === "errored").length;
+  const regressed = pairs.filter(({ a, b }) => a.verdict === "passed" && b.verdict === "failed").length;
+  const improved = pairs.filter(({ a, b }) => a.verdict === "failed" && b.verdict === "passed").length;
+  const stableFailed = pairs.filter(({ a, b }) => a.verdict === "failed" && b.verdict === "failed").length;
+  const rightPassed = pairs.filter(({ b }) => b.verdict === "passed").length;
+  const rightFailed = pairs.filter(({ b }) => b.verdict === "failed").length;
+  const scoreChanged = pairs.filter(
+    ({ a, b }) =>
+      a.verdict === "passed" &&
+      b.verdict === "passed" &&
+      a.score.state === "complete" &&
+      b.score.state === "complete" &&
+      a.score.possible === b.score.possible &&
+      a.score.earned !== b.score.earned,
+  );
+  const pick = (predicate: (entry: (typeof pairs)[number]) => boolean) => pairs.find(predicate) ?? pairs[0]!;
+  const pairRef = (entry: (typeof pairs)[number]) => `${entry.left.locator} -> ${entry.right.locator}`;
+
+  if (rightErrored > 0 || leftErrored > 0) {
+    const entry = pick(({ a, b }) => b.verdict === "errored" || a.verdict === "errored");
+    return {
+      category: "execution-error",
+      summary: `baseline errored ${leftErrored}/${pairs.length}; candidate errored ${rightErrored}/${pairs.length}`,
+      samplePair: pairRef(entry),
+    };
+  }
+  if (pairs.length > 1 && rightPassed > 0 && rightFailed > 0) {
+    const entry = pick(({ b }) => b.verdict === "failed");
+    return {
+      category: "mixed/flaky",
+      summary: `candidate ${rightPassed}/${pairs.length} passed, ${rightFailed}/${pairs.length} failed (regressed ${regressed})`,
+      samplePair: pairRef(entry),
+    };
+  }
+  if (regressed > 0) {
+    const entry = pick(({ a, b }) => a.verdict === "passed" && b.verdict === "failed");
+    return {
+      category: "regressed",
+      summary: `${regressed}/${pairs.length} passed -> failed`,
+      samplePair: pairRef(entry),
+    };
+  }
+  if (stableFailed > 0) {
+    const entry = pick(({ a, b }) => a.verdict === "failed" && b.verdict === "failed");
+    return {
+      category: "persistent-failed",
+      summary: `${stableFailed}/${pairs.length} failed in both runs`,
+      samplePair: pairRef(entry),
+    };
+  }
+  if (improved > 0) {
+    const entry = pick(({ a, b }) => a.verdict === "failed" && b.verdict === "passed");
+    return {
+      category: "recovered",
+      summary: `${improved}/${pairs.length} failed -> passed`,
+      samplePair: pairRef(entry),
+    };
+  }
+  if (scoreChanged.length > 0) {
+    const entry = scoreChanged[0]!;
+    const delta =
+      entry.a.score.state === "complete" && entry.b.score.state === "complete"
+        ? fmt(entry.b.score.earned - entry.a.score.earned)
+        : "changed";
+    return {
+      category: "score-changed",
+      summary: `${scoreChanged.length}/${pairs.length} passed with score delta ${delta}`,
+      samplePair: pairRef(entry),
+    };
+  }
+  return {
+    category: "stable-passed",
+    summary: `${pairs.length}/${pairs.length} stable-passed`,
+    samplePair: pairRef(pairs[0]!),
+  };
+}
+
 export function renderComparison(comparison: Comparison, attempts: ComparisonAttempts): string {
+  const erroredPairs =
+    comparison.mode === "side-by-side"
+      ? 0
+      : comparison.pairs.filter(
+          ({ left, right }) =>
+            attempts.get(left.locator)?.verdict === "errored" || attempts.get(right.locator)?.verdict === "errored",
+        ).length;
   const blocks: TerminalBlock[] = [
     { meta: undefined, attachNext: false, kind: "divider", title: `Run comparison · ${comparison.mode}` },
+    {
+      kind: "keyValue",
+      entries: [
+        {
+          key: "Members",
+          value: `${comparison.left.members.length} baseline; ${comparison.right.members.length} candidate`,
+        },
+        { key: "Paired", value: String(comparison.pairs.length) },
+        ...["stable-passed", "stable-failed", "improved", "incomparable"].map((transition) => ({
+          key: transition,
+          value:
+            comparison.mode === "side-by-side"
+              ? "not evaluated"
+              : String(
+                  comparison.pairs.filter(
+                    ({ left, right }) =>
+                      comparisonTransition(attempts.get(left.locator)!, attempts.get(right.locator)!) === transition,
+                  ).length,
+                ),
+        })),
+        {
+          key: "Regressed",
+          value:
+            comparison.mode === "side-by-side" ? "not evaluated" : String(comparisonRegressions(comparison, attempts)),
+        },
+        {
+          key: "Errored (execution/env)",
+          value: comparison.mode === "side-by-side" ? "not evaluated" : String(erroredPairs),
+        },
+        { key: "Exact member set", value: String(comparison.exactMemberSet) },
+      ],
+    },
   ];
+  if (comparison.mode !== "side-by-side" && comparison.pairs.length > 0) {
+    const byEval = new Map<
+      string,
+      {
+        readonly left: Comparison["pairs"][number]["left"];
+        readonly right: Comparison["pairs"][number]["right"];
+        readonly a: ComparisonAttempt;
+        readonly b: ComparisonAttempt;
+      }[]
+    >();
+    for (const pair of comparison.pairs) {
+      const list = byEval.get(pair.left.evalId) ?? [];
+      list.push({ left: pair.left, right: pair.right, a: attempts.get(pair.left.locator)!, b: attempts.get(pair.right.locator)! });
+      byEval.set(pair.left.evalId, list);
+    }
+    const triageRows = [...byEval.entries()]
+      .map(([evalId, entries]) => ({ evalId, ...classifyEvalTriage(entries) }))
+      .filter((row) => row.category !== "stable-passed")
+      .sort((a, b) => TRIAGE_PRIORITY[a.category] - TRIAGE_PRIORITY[b.category] || a.evalId.localeCompare(b.evalId));
+    blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: "Triage by eval" });
+    if (triageRows.length === 0) {
+      blocks.push({
+        kind: "keyValue",
+        entries: [{ key: "Status", value: `All ${byEval.size} paired evals stable-passed` }],
+      });
+    } else {
+      blocks.push({
+        kind: "table",
+        columns: ["Category", "Eval", "Detail", "Sample pair"].map((header) => ({ maxWidth: 48, header })),
+        rows: triageRows.map((row) => [row.category, row.evalId, row.summary, row.samplePair]),
+        overflow: "wrap",
+      });
+    }
+  }
   const memberRows = (members: Comparison["left"]["members"]) =>
     members.map((member) => {
       const attempt = attempts.get(member.locator)!;
@@ -3245,34 +3462,6 @@ export function renderComparison(comparison: Comparison, attempts: ComparisonAtt
       );
     }
   }
-  blocks.push({
-    kind: "keyValue",
-    entries: [
-      {
-        key: "Members",
-        value: `${comparison.left.members.length} baseline; ${comparison.right.members.length} candidate`,
-      },
-      { key: "Paired", value: String(comparison.pairs.length) },
-      ...["stable-passed", "stable-failed", "improved", "incomparable"].map((transition) => ({
-        key: transition,
-        value:
-          comparison.mode === "side-by-side"
-            ? "not evaluated"
-            : String(
-                comparison.pairs.filter(
-                  ({ left, right }) =>
-                    comparisonTransition(attempts.get(left.locator)!, attempts.get(right.locator)!) === transition,
-                ).length,
-              ),
-      })),
-      {
-        key: "Regressed",
-        value:
-          comparison.mode === "side-by-side" ? "not evaluated" : String(comparisonRegressions(comparison, attempts)),
-      },
-      { key: "Exact member set", value: String(comparison.exactMemberSet) },
-    ],
-  });
   return terminal(blocks);
 }
 

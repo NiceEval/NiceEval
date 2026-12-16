@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { loadConfigModuleOnce, rebuildConfigModule } from "../load-config.ts";
+import { summarizeUnknownError } from "../error-assistance/index.ts";
 import type { Config } from "../runner/types.ts";
 
 export class ProjectCredentialsError extends Data.TaggedError("ProjectCredentialsError")<{
@@ -138,6 +139,7 @@ export class ConfigModuleLoadError extends Data.TaggedError("ConfigModuleLoadErr
   readonly cwd: string;
   readonly operation: "loadOnce" | "rebuild";
   readonly cause: unknown;
+  readonly message: string;
 }> {}
 
 export interface ConfigModuleLoaderService {
@@ -164,7 +166,15 @@ export const ConfigModuleLoaderLive = Layer.effect(
           canonical = { cwd, config };
           return config;
         }).pipe(
-          Effect.mapError((cause) => new ConfigModuleLoadError({ cwd: normalizedCwd(inputCwd), operation, cause })),
+          Effect.mapError(
+            (cause) =>
+              new ConfigModuleLoadError({
+                cwd: normalizedCwd(inputCwd),
+                operation,
+                cause,
+                message: `${operation}: ${summarizeUnknownError(cause)}`,
+              }),
+          ),
         ),
       );
     return {
