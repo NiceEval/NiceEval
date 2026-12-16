@@ -6,22 +6,31 @@ on:
   schedule:
     - cron: "0 0 * * *"
   workflow_dispatch:
+    inputs:
+      run_live:
+        description: "同时运行非阻塞 Live E2E 与 Live 属性测试（手动触发默认关闭以快速发布）"
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
-
-concurrency:
-  group: canary-release
-  cancel-in-progress: false
 
 jobs:
   prepare:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Serialize only tag inspection and tag creation so slow or failed release
+    # runs never hold the canary-release lock and block newer canary publishes.
+    concurrency:
+      group: canary-release
+      cancel-in-progress: false
     permissions:
       contents: write
     outputs:
       skip: ${{ steps.previous.outputs.skip }}
       tag: ${{ steps.tag.outputs.tag }}
+      run-live: ${{ github.event_name == 'schedule' || inputs.run_live == true }}
     steps:
       - name: Checkout the default-branch commit for this run
         uses: actions/checkout@v7
@@ -67,11 +76,13 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.skip == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 90
     permissions:
       actions: write
     outputs:
+      run-id: ${{ steps.dispatch.outputs.run_id }}
       url: ${{ steps.dispatch.outputs.url }}
+      run-status: ${{ steps.wait.outputs.run-status }}
       conclusion: ${{ steps.wait.outputs.conclusion }}
       publish: ${{ steps.wait.outputs.publish }}
       live-e2e: ${{ steps.wait.outputs.live-e2e }}
@@ -83,61 +94,169 @@ jobs:
         id: dispatch
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
+          RUN_LIVE: ${{ needs.prepare.outputs.run-live }}
         run: |
           set -euo pipefail
           response="$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
             "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" \
-            -f ref="$TAG" -f 'inputs[tag]='"$TAG")"
+            -f ref="$TAG" \
+            -f "inputs[tag]=$TAG" \
+            -f "inputs[run_live]=$RUN_LIVE")"
           run_id="$(jq -er '.workflow_run_id' <<< "$response")"
           url="$(jq -er '.html_url' <<< "$response")"
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "[Release $TAG]($url)" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Release $TAG]($url) (run_live=$RUN_LIVE)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Wait for the dispatched Release result
+      - name: Wait for npm publish gate
         id: wait
         env:
           RELEASE_RUN_ID: ${{ steps.dispatch.outputs.run_id }}
+          RUN_LIVE: ${{ needs.prepare.outputs.run-live }}
         run: |
           set -euo pipefail
+          job_field() {
+            jq -r --arg name "$1" --arg field "$2" \
+              'first(.[].jobs[] | select(.name == $name) | .[$field]) // empty' <<< "$jobs"
+          }
+          blocking_failed() {
+            jq -e '
+              [.[].jobs[] | select(
+                .status == "completed"
+                and (.conclusion == "failure" or .conclusion == "timed_out")
+                and (
+                  .name == "Prepare exact release candidate"
+                  or .name == "e2e-suite / e2e gate"
+                  or ((.name // "") | startswith("property-suite / "))
+                )
+              )] | length > 0
+            ' <<< "$jobs" >/dev/null
+          }
           while true; do
             result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID")"
-            if [ "$(jq -r '.status' <<< "$result")" = completed ]; then
-              conclusion="$(jq -er '.conclusion' <<< "$result")"
-              echo "conclusion=$conclusion" >> "$GITHUB_OUTPUT"
+            run_status="$(jq -r '.status' <<< "$result")"
+            run_conclusion="$(jq -r '.conclusion // empty' <<< "$result")"
+            jobs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/jobs?filter=latest&per_page=100")"
+            publish_status="$(job_field 'Publish exact tarball to npm' status)"
+            publish_conclusion="$(job_field 'Publish exact tarball to npm' conclusion)"
+            if [ "$run_status" = completed ]; then
+              break
+            fi
+            if [ "$publish_status" = completed ] && [ "$publish_conclusion" != cancelled ]; then
+              break
+            fi
+            if blocking_failed; then
               break
             fi
             sleep 30
           done
-          jobs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/jobs?filter=latest&per_page=100")"
-          job_result() {
-            jq -r --arg name "$1" 'first(.[].jobs[] | select(.name == $name) | .conclusion) // "unknown"' <<< "$jobs"
-          }
-          publish="$(job_result 'Publish exact tarball to npm')"
+          publish="${publish_conclusion:-}"
+          if [ -z "$publish" ]; then
+            if [ "$run_conclusion" = cancelled ]; then
+              publish="cancelled"
+            elif blocking_failed; then
+              publish="skipped"
+            else
+              publish="unknown"
+            fi
+          fi
+          conclusion="${run_conclusion:-}"
+          if [ -z "$conclusion" ]; then
+            if [ "$publish" = success ]; then
+              conclusion="in_progress"
+            else
+              conclusion="failure"
+            fi
+          fi
+          live_e2e=""
+          live_properties=""
+          if [ "$RUN_LIVE" != "true" ]; then
+            live_e2e="skipped"
+            live_properties="skipped"
+          else
+            if [ "$(job_field 'Live E2E / e2e gate' status)" = completed ]; then
+              live_e2e="$(job_field 'Live E2E / e2e gate' conclusion)"
+            fi
+            if [ "$(job_field 'Live properties / Live Provider properties' status)" = completed ]; then
+              live_properties="$(job_field 'Live properties / Live Provider properties' conclusion)"
+            fi
+          fi
           {
+            echo "run-status=$run_status"
+            echo "conclusion=$conclusion"
             echo "publish=$publish"
-            echo "live-e2e=$(job_result 'Live E2E / e2e gate')"
-            echo "live-properties=$(job_result 'Live properties / Live Provider properties')"
+            echo "live-e2e=$live_e2e"
+            echo "live-properties=$live_properties"
           } >> "$GITHUB_OUTPUT"
           test "$publish" = success
 
-  report:
+  wait-live:
+    name: Wait for non-blocking live checks
     needs: [prepare, release]
+    if: >-
+      needs.prepare.outputs.skip == 'false'
+      && needs.prepare.outputs.run-live == 'true'
+      && needs.release.result == 'success'
+      && needs.release.outputs.run-status != 'completed'
+      && (needs.release.outputs.live-e2e == '' || needs.release.outputs.live-properties == '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      actions: read
+    outputs:
+      live-e2e: ${{ steps.wait.outputs.live-e2e }}
+      live-properties: ${{ steps.wait.outputs.live-properties }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wait for non-blocking live check results
+        id: wait
+        env:
+          RELEASE_RUN_ID: ${{ needs.release.outputs.run-id }}
+        run: |
+          set -euo pipefail
+          job_field() {
+            jq -r --arg name "$1" --arg field "$2" \
+              'first(.[].jobs[] | select(.name == $name) | .[$field]) // empty' <<< "$jobs"
+          }
+          while true; do
+            result="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID")"
+            run_status="$(jq -r '.status' <<< "$result")"
+            jobs="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/jobs?filter=latest&per_page=100")"
+            live_e2e_status="$(job_field 'Live E2E / e2e gate' status)"
+            live_properties_status="$(job_field 'Live properties / Live Provider properties' status)"
+            if [ "$run_status" = completed ] \
+              || { [ "$live_e2e_status" = completed ] && [ "$live_properties_status" = completed ]; }; then
+              break
+            fi
+            sleep 30
+          done
+          {
+            echo "live-e2e=$(job_field 'Live E2E / e2e gate' conclusion)"
+            echo "live-properties=$(job_field 'Live properties / Live Provider properties' conclusion)"
+          } >> "$GITHUB_OUTPUT"
+
+  report:
+    needs: [prepare, release, wait-live]
     if: >-
       !cancelled() && needs.prepare.outputs.skip != 'true'
       && (needs.prepare.result == 'failure'
       || needs.release.result == 'success'
       || (needs.release.result == 'failure' && needs.release.outputs.conclusion != 'cancelled'))
     runs-on: ubuntu-latest
+    concurrency:
+      group: canary-report
+      cancel-in-progress: false
     permissions:
       issues: write
     steps:
       - name: Update Nightly release issue
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_LIVE: ${{ github.event_name == 'schedule' || inputs.run_live == true }}
           PUBLISH_RESULT: ${{ needs.release.outputs.publish || (needs.release.result == 'skipped' && 'skipped' || 'unknown') }}
-          LIVE_E2E_RESULT: ${{ needs.release.outputs.live-e2e || 'unknown' }}
-          LIVE_PROPERTIES_RESULT: ${{ needs.release.outputs.live-properties || 'unknown' }}
+          LIVE_E2E_RESULT: ${{ needs.wait-live.outputs.live-e2e || needs.release.outputs.live-e2e || (needs.wait-live.result == 'failure' && 'timed_out' || ((github.event_name == 'schedule' || inputs.run_live == true) && 'unknown' || 'skipped')) }}
+          LIVE_PROPERTIES_RESULT: ${{ needs.wait-live.outputs.live-properties || needs.release.outputs.live-properties || (needs.wait-live.result == 'failure' && 'timed_out' || ((github.event_name == 'schedule' || inputs.run_live == true) && 'unknown' || 'skipped')) }}
           RELEASE_URL: ${{ needs.release.outputs.url }}
         run: |
           set -euo pipefail
@@ -145,6 +264,9 @@ jobs:
           run_url="${RELEASE_URL:-$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID}"
           body="$(printf '%s\n' "- npm publish: $PUBLISH_RESULT" "- Live E2E: $LIVE_E2E_RESULT" "- Live Provider properties: $LIVE_PROPERTIES_RESULT" '' "[Workflow run]($run_url)")"
           printf '%s\n' "$body" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$RUN_LIVE" != "true" ]; then
+            exit 0
+          fi
           issue="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
             | jq -s -r --arg title "$title" 'add | first(.[] | select(.title == $title and (has("pull_request") | not))).number // empty')"
           if [ "$PUBLISH_RESULT" = success ] && [ "$LIVE_E2E_RESULT" = success ] && [ "$LIVE_PROPERTIES_RESULT" = success ]; then

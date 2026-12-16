@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { selectTakeoverOwners, shardTakeoverCells } from "./e2e-takeover.ts";
+import { fileURLToPath } from "node:url";
+import { resolveTakeoverBase, selectTakeoverOwners, shardTakeoverCells } from "./e2e-takeover.ts";
 
 function gitFixture() {
   const root = mkdtempSync(join(tmpdir(), "takeover-selection-"));
@@ -111,4 +112,48 @@ test("takeover shards keep every owner on its original placement within the GitH
       assert.deepEqual(shards.filter(shard => shard.sourceCellId === cell.id).flatMap(shard => shard.owners), cell.owners);
     }
   }
+});
+
+test("release lane skips takeover expansion while preserving PR and branch push incremental diff selection", () => {
+  const { root, git, put, commit } = gitFixture();
+  const scriptPath = fileURLToPath(new URL("./e2e-takeover.ts", import.meta.url));
+  const zero = "0".repeat(40);
+  try {
+    put("a.txt", "v1\n");
+    const baseCommit = commit();
+    git("checkout", "-qb", "feature");
+    put("a.txt", "v2\n");
+    const headCommit = commit();
+    const planPath = join(root, "plan.json");
+    writeFileSync(planPath, JSON.stringify({ cells: [{ id: "demo", repoIds: ["demo"], dirs: ["demo"] }] }));
+
+    assert.equal(resolveTakeoverBase({ root, lane: "release", eventName: "workflow_dispatch", head: headCommit }).base, null);
+    assert.equal(resolveTakeoverBase({ root, lane: "release", eventName: "push", refType: "tag", head: headCommit, pushBase: zero }).base, null);
+    assert.equal(resolveTakeoverBase({ root, lane: "release", eventName: "push", refType: "branch", head: headCommit, pushBase: baseCommit, explicitBase: baseCommit }).base, null);
+
+    const prDecision = resolveTakeoverBase({ root, lane: "pr", eventName: "pull_request", refType: "branch", head: headCommit, prBase: baseCommit });
+    assert.equal(prDecision.base, baseCommit);
+
+    const pushDecision = resolveTakeoverBase({ root, lane: "main", eventName: "push", refType: "branch", head: headCommit, pushBase: baseCommit });
+    assert.equal(pushDecision.base, baseCommit);
+
+    assert.equal(resolveTakeoverBase({ root, lane: "main", eventName: "push", refType: "branch", head: headCommit, pushBase: zero }).base, null);
+    assert.equal(resolveTakeoverBase({ root, lane: "main", eventName: "push", refType: "tag", head: headCommit, pushBase: baseCommit }).base, null);
+    assert.equal(resolveTakeoverBase({ root, lane: "nightly", eventName: "workflow_dispatch", refType: "branch", head: headCommit }).base, null);
+    assert.equal(resolveTakeoverBase({ root, lane: "nightly", eventName: "workflow_dispatch", refType: "branch", head: headCommit, explicitBase: baseCommit }).base, baseCommit);
+    assert.equal(resolveTakeoverBase({ root, lane: "nightly", eventName: "workflow_dispatch", refType: "branch", head: headCommit, explicitBase: zero }).base, null);
+
+    const cliOut = JSON.parse(execFileSync("node", [
+      scriptPath,
+      "--lane", "release",
+      "--event", "workflow_dispatch",
+      "--ref-type", "tag",
+      "--head", headCommit,
+      "--plan", planPath,
+    ], { cwd: root, encoding: "utf8" }));
+    assert.equal(cliOut.base, null);
+    assert.equal(cliOut.head, headCommit);
+    assert.deepEqual(cliOut.cells, []);
+    assert.match(cliOut.skippedReason, /release lane/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

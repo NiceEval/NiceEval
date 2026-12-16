@@ -24,7 +24,7 @@
 | 本地 | 改动对应的 Vitest 文件（`vitest --changed` 或点名文件）；改了界面时，对相关 Bombadil spec 跑一次短时 `test` |
 | pre-push | 按本次推送变更增量运行格式、Oxlint、相关文档校验与对应快速测试；`NICEEVAL_PRE_PUSH_FULL=1` 跑全量 |
 | PR 和默认分支 push | 类型检查、Lint、文档校验和快速 `unit` 项目 |
-| Nightly | 每天 00:00 UTC 检查默认分支。提交有变化时按预发布规则发布 Canary。报告分别列出 npm 发布、live E2E 和 live 属性测试的结果。可手动触发同一入口。 |
+| Nightly | 每天 00:00 UTC 检查默认分支。提交有变化时按预发布规则发布 Canary，并报告 npm 发布、live E2E 和 live 属性测试的结果。手动触发同一入口默认只跑确定性门禁并发布，可按需开启 `run_live`。 |
 | 显式发布 | 在发布 ref 运行 E2E、属性测试、Docker 镜像自检和 Bombadil。正式版 npm 包和手动发布的镜像要求完整测试通过。带 `-` 的预发布版本将需要外部网络的 E2E 和 live 属性测试单独运行，发布门禁覆盖其余检查。外部 Provider 不可用时仍可预发布。npm 发布对待发布的 tarball 跑 smoke。 |
 | 手动检查 | E2E 和属性套件各有手动入口。 |
 

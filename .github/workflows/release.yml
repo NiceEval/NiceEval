@@ -26,6 +26,11 @@ on:
         description: "要验证并发布的已存在 vX.Y.Z 标签"
         required: true
         type: string
+      run_live:
+        description: "预发布是否运行非阻塞 Live E2E 与 Live 属性测试（正式版始终运行完整 live 门禁）"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -69,7 +74,9 @@ jobs:
   live-e2e-suite:
     name: Live E2E
     needs: prepare-release
-    if: contains(needs.prepare-release.outputs.version, '-')
+    if: >-
+      contains(needs.prepare-release.outputs.version, '-')
+      && (github.event_name != 'workflow_dispatch' || inputs.run_live)
     uses: ./.github/workflows/e2e-suite.yml
     permissions:
       actions: read
@@ -92,7 +99,9 @@ jobs:
   live-property-suite:
     name: Live properties
     needs: prepare-release
-    if: contains(needs.prepare-release.outputs.version, '-')
+    if: >-
+      contains(needs.prepare-release.outputs.version, '-')
+      && (github.event_name != 'workflow_dispatch' || inputs.run_live)
     uses: ./.github/workflows/property-suite.yml
     permissions:
       contents: read

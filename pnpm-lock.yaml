@@ -210,8 +210,8 @@ importers:
         specifier: 4.1.4
         version: 4.1.4
       emulate:
-        specifier: 0.14.0
-        version: 0.14.0
+        specifier: 0.15.0
+        version: 0.15.0
       execa:
         specifier: 10.2.1
         version: 10.2.1
@@ -4098,8 +4098,8 @@ packages:
   emoji-regex@8.0.0:
     resolution: {integrity: sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A==}
 
-  emulate@0.14.0:
-    resolution: {integrity: sha512-mlM/PJ34ynD2OTGVBvy+8/F7gEDwkHWmpqLG/JetaDmaqifkHtCw2VMmXTKBy6Zwa5yvCziLvyyvmAoVeuPZoA==}
+  emulate@0.15.0:
+    resolution: {integrity: sha512-F1YZ0+TqBqWJMflSN8KHO3XmWD+qu71yyGl6XMHaBzdPTqXEulBYsur2+menvKprEs9QW6trEeXvUt6kQOXmTA==}
     hasBin: true
 
   encodeurl@2.0.0:
@@ -9047,7 +9047,7 @@ snapshots:
 
   emoji-regex@8.0.0: {}
 
-  emulate@0.14.0:
+  emulate@0.15.0:
     dependencies:
       commander: 14.0.3
       picocolors: 1.1.1

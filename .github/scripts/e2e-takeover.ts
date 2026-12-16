@@ -7,7 +7,43 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import ts from "typescript";
 
+const ZERO_SHA = "0".repeat(40);
 const git = (root, args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+
+export function resolveTakeoverBase({
+  root,
+  lane,
+  eventName = "",
+  refType = "",
+  head,
+  explicitBase = "",
+  prBase = "",
+  pushBase = "",
+}) {
+  if (lane === "release") {
+    return { base: null, reason: "release lane already runs the complete deterministic E2E matrix" };
+  }
+  const trimmedExplicit = explicitBase.trim();
+  if (trimmedExplicit) {
+    if (trimmedExplicit === ZERO_SHA) {
+      return { base: null, reason: "zero base skipped to avoid full-repo takeover expansion" };
+    }
+    return { base: trimmedExplicit, reason: "explicit takeover base" };
+  }
+  if (eventName === "pull_request" && prBase.trim()) {
+    return {
+      base: git(root, ["merge-base", prBase.trim(), head]).trim(),
+      reason: "pull_request merge-base",
+    };
+  }
+  if (eventName === "push" && refType === "branch" && pushBase.trim()) {
+    if (pushBase.trim() === ZERO_SHA) {
+      return { base: null, reason: "initial branch push has no incremental takeover diff base" };
+    }
+    return { base: pushBase.trim(), reason: "branch push diff" };
+  }
+  return { base: null, reason: `event ${eventName || "unknown"} has no incremental takeover diff base` };
+}
 const readRevision = (root, revision, file) => {
   // Missing/deleted files are different from empty files. Other Git failures fail closed.
   const exists = spawnSync("git", ["cat-file", "-e", `${revision}:${file}`], { cwd: root, encoding: "utf8" });
@@ -123,6 +159,8 @@ export function runOwners({ plan, cellId, candidate, artifactRoot }) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({ options: {
     base: { type: "string" }, head: { type: "string" }, plan: { type: "string" },
+    lane: { type: "string" }, event: { type: "string" }, "ref-type": { type: "string" },
+    "pr-base": { type: "string" }, "push-base": { type: "string" },
     run: { type: "boolean", default: false }, cell: { type: "string" },
     candidate: { type: "string" }, "artifact-root": { type: "string" },
   } });
@@ -132,10 +170,38 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!values.cell || !values.candidate || !values["artifact-root"]) throw Error("--run requires --cell, --candidate and --artifact-root");
     process.exitCode = runOwners({ plan, cellId: values.cell, candidate: values.candidate, artifactRoot: values["artifact-root"] });
   } else {
-    if (!values.base || !values.head) throw Error("selection requires --base and --head");
+    if (!values.head) throw Error("selection requires --head");
     const root = git(process.cwd(), ["rev-parse", "--show-toplevel"]).trim();
+    const actualHead = git(root, ["rev-parse", "HEAD"]).trim();
+    const resolvedHead = git(root, ["rev-parse", "--verify", `${values.head}^{commit}`]).trim();
+    if (actualHead !== resolvedHead) throw Error("takeover selection head must match checkout HEAD");
+    let base = values.base;
+    if (values.lane) {
+      const decision = resolveTakeoverBase({
+        root,
+        lane: values.lane,
+        eventName: values.event,
+        refType: values["ref-type"],
+        head: resolvedHead,
+        explicitBase: values.base,
+        prBase: values["pr-base"],
+        pushBase: values["push-base"],
+      });
+      if (decision.base === null) {
+        console.log(JSON.stringify({
+          base: null,
+          head: resolvedHead,
+          changedPaths: [],
+          cells: [],
+          skippedReason: decision.reason,
+        }));
+        process.exit(0);
+      }
+      base = decision.base;
+    }
+    if (!base) throw Error("selection requires --base and --head");
     const listed = JSON.parse(execFileSync("concord", ["--root", root, "--json", "test", "list"], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }));
     if (listed.operation !== "test-list" || !Array.isArray(listed.cases)) throw Error("invalid Concord test list response");
-    console.log(JSON.stringify(selectTakeoverOwners({ root, base: values.base, head: values.head, plan, cases: listed.cases })));
+    console.log(JSON.stringify(selectTakeoverOwners({ root, base, head: resolvedHead, plan, cases: listed.cases })));
   }
 }

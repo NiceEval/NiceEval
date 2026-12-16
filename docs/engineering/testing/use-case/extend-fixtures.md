@@ -33,8 +33,8 @@
 
 ## 模型服务
 
-测试通过真实 HTTP 请求访问模型服务时，用 `test/integration/fixtures/model-emulator.ts` 启动 emulate 的 `ai` 服务。把客户端的 `baseUrl` 指向 `startModelEmulator` 返回的本地地址。客户端若要求 API key，传入测试占位值。
+测试通过真实 HTTP 请求访问模型服务时，用 `test/integration/fixtures/model-emulator.ts` 启动 emulate 的 `ai` 服务。把客户端的 `baseUrl` 指向 `startModelEmulator` 返回的 `baseUrl` 或对应协议的 `endpoints`（含 OpenAI Chat/Responses、Anthropic Messages、Gemini `generateContent`、Vercel AI Gateway 与各 Decision Model 路由）。客户端若要求 API key，传入测试占位值。
 
-在套件的 `beforeAll` 声明匹配模型、工具和请求模式的规则。规则指定工具参数、错误状态或流中断。使用过有限次规则或查询过调用记录时，在下一次独立运行前调用 `reset()`。在 `afterAll` 关闭服务。
+在套件的 `beforeAll` 传入规则数组或完整 `ModelEmulatorSeed`（支持 `strict`、`timing`、`random`、`models`），也可用 `decisionRule`、`geminiRule`、`anthropicRule` 与 `responsesRule` 按协议声明规则。规则指定回复、工具参数、决策概率、错误状态或流中断。使用过有限次规则、查询过 `calls()` 或通过 `replaceRules()` 替换过规则时，在下一次独立运行前调用 `clearCalls()` 或 `reset()`。在 `afterAll` 关闭服务。
 
-检查 OpenRouter 的计费字段或损坏的工具参数时，用 `test/integration/fixtures/inspection-core/judge-http.ts` 返回精确的响应。测私有 `/v1/judge` 协议、损坏的 HTTP 响应或原始连接取消时，保留对应的专用 fixture。
+检查 OpenRouter 自定义 `usage.cost`、缓存 token 细分字段、损坏的工具参数或 HTTP 200 错误体时，用 `test/integration/fixtures/inspection-core/judge-http.ts` 返回精确的响应。测损坏的 JSON、超大响应体或原始连接取消时，保留对应的专用 HTTP fixture。
