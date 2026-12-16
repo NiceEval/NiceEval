@@ -1,7 +1,7 @@
 ---
 relations:
   - role: root-cause
-    target: memory/report-result-cell-exposes-float-noise-and-unlabeled-coverage.md
+    target: nmem:default:de2b562b-f452-5411-9d50-484798e416cf
   - role: spec
     target: docs/feature/verdict/cli.md
 ---

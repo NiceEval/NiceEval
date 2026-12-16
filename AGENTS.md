@@ -17,7 +17,7 @@
 - PR、文档、示例、下游安装与仓库初始化：分别从 [Pull Request](.agents/skills/pull-request/SKILL.md)、[Docs Terminology](.agents/skills/docs-terminology/SKILL.md)、[Docs Work](.agents/skills/docs-work/SKILL.md)、[Docs Reference](.agents/skills/docs-reference/SKILL.md)、[Docs Diff Code](.agents/skills/docs-diff-code/SKILL.md)、[Docs Development](.agents/skills/docs-development/SKILL.md)、[Examples Sync](.agents/skills/examples-sync/SKILL.md)、[Downstream Link](.agents/skills/downstream-link/SKILL.md) 与 [Repository Setup](.agents/skills/repository-setup/SKILL.md) 继续；下游链接入口为 `pnpm dev:link`，完整参数只看对应 pnpm 入口的 `--help`
 - 文档用词审查：先读 `.agents/skills/docs-terminology/SKILL.md`，用 `concord concepts` 与 `concord writing` 维护裁决并运行 `pnpm lint`；不手工搜索并维护另一份命中清单
 - 设计到源码的定位：[`docs/source-map.md`](docs/source-map.md)
-- 历史踩坑与设计裁决：用 `concord memory search <query>` 或 `concord list memory` 查找，命中后才读正文
+- 历史踩坑与设计裁决：用 `concord memory search <query>` 检索，按 ID 用 `concord memory show <id>` 回读。用 `nmem m add --space-id default -l concord-niceeval --stdin` 写入脱敏后的经验。仓内 `memory/` 仅保留历史引用。
 - 公开文档站：[`apps/docs-site/AGENTS.md`](apps/docs-site/AGENTS.md)
 - 可运行示例：[`examples/README.md`](examples/README.md)
 - 产品站：[`apps/site/README.md`](apps/site/README.md)
@@ -42,7 +42,7 @@
 - 公共 API、可观察行为或文档变更时，沿对应目录入口完成同步与验证；测试命令以 `package.json` 和局部入口文档为准。
 - NiceEval 的发布运行时由 `pnpm run build:package` 固定构建。修改会影响打包入口或 `niceeval view` 时，在用 CLI 或 workspace/link 下游验收前先运行该命令；已经开着的 `niceeval view` 进程需要重启。pnpm 的 `Already up to date` 只表示依赖安装状态，不表示当前 `dist/**` 已与源码同步。
 - 文档的用词、句长、链接与关系由 Concord 检查（`docs/writing.md`、`docs/concepts.md`、`concord check`）。Concord 缺的能力向 Concord 提 Issue。JS/TS 代码正确性由 Oxlint 的固定规则集检查。文档站的构建与链接校验由 `pnpm lint:docs-site` 与 CI 的 docs-site job 执行，测试守护位于 `test/unit/docs-site/`。pre-push 按本次推送的变更范围增量运行格式、Oxlint、文档校验与对应快速测试（设置 `NICEEVAL_PRE_PUSH_FULL=1` 可强制全量）。
-- 设计只落 `docs/`，不另写执行计划。定稿的契约本身就是实现输入：要做什么写进 `docs/` 正文，为什么这么定写进正文的理由句或 `reference/`，翻案与弯路写进 `memory/`。单独维护一份任务分解会把契约复述一遍，并且落后于 `docs/` 的下一次迭代；多 agent 并行按 `docs/` 的目录边界切工作，不按计划文件里的节点切。
+- 设计只落 `docs/`，不另写执行计划。定稿的契约本身就是实现输入：要做什么写进 `docs/` 正文，为什么这么定写进正文的理由句或 `reference/`，翻案与弯路写进 nmem。单独维护一份任务分解会把契约复述一遍，并且落后于 `docs/` 的下一次迭代；多 agent 并行按 `docs/` 的目录边界切工作，不按计划文件里的节点切。
 
 ## 下游验证
 

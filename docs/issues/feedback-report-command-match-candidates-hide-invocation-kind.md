@@ -1,7 +1,7 @@
 ---
 relations:
   - role: root-cause
-    target: memory/report-tool-match-candidates-hide-human-evidence.md
+    target: nmem:default:dd61a1ed-20f4-55ea-bb83-eb12fdf23b6d
   - role: spec
     target: docs/feature/assertions/library/display.md#单条-assertion
 ---

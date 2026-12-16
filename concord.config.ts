@@ -1,4 +1,5 @@
 export default {
+  "memory": { "provider": "nmem", "spaceId": "default", "projectLabel": "concord-niceeval" },
   "testRoots": ["e2e"],
   "sourceRoots": ["packages/niceeval/src"],
   "testAdapters": [{

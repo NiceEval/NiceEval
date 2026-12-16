@@ -1,7 +1,7 @@
 ---
 relations:
   - role: root-cause
-    target: memory/cli-diagnostic-projections-lose-saved-evidence.md
+    target: nmem:default:45cc7f11-e3a8-51c0-82ae-e255297c878b
 ---
 
 # Dry preview collapses structured differences into identical placeholders

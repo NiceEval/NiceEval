@@ -1,7 +1,7 @@
 # 仓库文档追溯
 
-`concord list` 与 `concord show` 是 Feature、Use Case、Memory 与 Issue provenance 的日常查询入口。
-可运行能力包括 `concord list feature`、`concord show <id>`；Issue 与 Memory 的关系由 `concord issue link` 与 `concord memory link` 写入，也可直接编辑。
+`concord list` 与 `concord show` 是 Feature、Use Case 与 Issue provenance 的日常查询入口。
+可运行能力包括 `concord list feature`、`concord show <id>`；Memory 使用 `concord memory search` 和 `concord memory show` 查询。
 
 Roadmap 与 Engineering 的结构写入走 Concord 基础 CLI，参数以各自 `--help` 为准：
 
@@ -19,7 +19,7 @@ Trace 的 `concord recover` 从各 owner 正向关系恢复 publication，不保
 
 ## 使用心智
 
-Feature 保存产品语义。Issue 的 `spec` 关系指向受影响契约，`root-cause` 指向调查经验。Memory 的 `supports` 关系指向其支持的契约。
+Feature 保存产品语义。Issue 的 `spec` 关系指向受影响契约，`root-cause` 指向调查经验。nmem 记录在正文注明对应的契约路径。
 
 ## 文档身份与页面
 
@@ -43,7 +43,7 @@ README 写功能总览，Library 与 CLI 页写输入、可观察结果和错误
 每种关系只由正向 source 拥有。Concord 动态编译反向关系，不把 tests、实现或 Memory 列表回写到目标契约。
 
 - 源码声明的 `@concord-implements` 指向实现所兑现的 Spec 页面或 anchor。
-- Issue 与 Memory 在各自 frontmatter 的 `relations` 中保存指向 Spec 或调查材料的关系。
+- Issue 在 frontmatter 的 `relations` 中保存指向 Spec 或调查材料的关系。
 - 普通 Markdown 链接用于阅读导航，不能代替实现声明。
 
 路径与 anchor 必须存在。移动文件会改变身份，相关引用随之更新；页面标题、正文或呈现变化不能自行制造新的契约关系。
@@ -53,7 +53,7 @@ README 写功能总览，Library 与 CLI 页写输入、可观察结果和错误
 
 本地与外部导入的观察都由 `docs/issues/<id>.md` 拥有。外部对象 provenance 保存在 `source` 中，不另建 Feedback owner。
 Issue 的 `relations` 用 `spec` 指向相关契约，用 `investigation` 或 `root-cause` 指向 Memory。
-Memory 的 `relations` 用 `supports` 指向它支持的 Spec。
+旧文件中的 `supports` 关系保留历史语义。新记录按[工程经验](../feedback-memory/README.md#memory)维护。
 
 回归验证按[测试体系](../testing/README.md#bug-修复)保存公开入口的缩减反例。
 
@@ -64,19 +64,20 @@ concord list feature [--json]
 concord show <feature-id|repo-path> [--json]
 concord issue link <issue-id> <repo-ref> --role spec [--dry-run] [--json]
 concord issue unlink <issue-id> <repo-ref> --role spec [--dry-run] [--json]
-concord memory link <memory-id> <repo-ref> [--dry-run] [--json]
+concord memory search <query> [--json]
+concord memory show <id> [--json]
 ```
 
 输出格式、选择器与关系推导以 `concord --skill trace` 和各命令 `--help` 为准。
 
 ## 关系写命令
 
-Issue 与 Memory 的关系写在各自文件的 `relations` 中，可以直接编辑，也可以用下列命令写入：
+Issue 的关系写在 Issue 文件的 `relations` 中，可以直接编辑，也可以用下列命令写入：
 
 ```sh
 concord issue link <issue-id> docs/feature/eval/use-case/first-single-turn.md --role spec
 concord issue unlink <issue-id> docs/feature/eval/use-case/first-single-turn.md --role spec
-concord memory link <memory-id> docs/feature/eval/use-case/first-single-turn.md
+concord issue link <issue-id> nmem:default:<id> --role root-cause
 ```
 
 ## 当前 Design 生命周期
@@ -137,7 +138,7 @@ selector 歧义、路径或 anchor 不存在、关系目标错误、并发输入
 
 - `concord list feature` 输出的每个路径都能原样交给 `concord show`；
 - 页面种类与 Use Case 所属关系由路径派生，Spec、Roadmap 与 Design 无 frontmatter；
-- Issue 与 Memory 的正向关系可动态反查，不另存反向登记表；
+- Issue 和历史 Memory 文件中的正向关系可动态反查，不另存反向登记表；
 - 文档移动和删除后，全部有效引用仍能到达对应契约；
 - Design 裁决写入对应 Spec 并删除原页；
 - 历史证据保持原始语义，不能被当作当前运行的证明；
