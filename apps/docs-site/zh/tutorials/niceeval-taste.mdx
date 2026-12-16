@@ -194,9 +194,9 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 | 手写 `while (turn.status === "waiting")` 或关键词续答分支 | 把对话编排写进题目，换种问法就断 | 用 `t.user("...")` 与 `t.send(prompt, { user })` 自动续答 |
 | 有状态业务 Agent 用模块级全局单例加 `openApp(t)` | 多条 Attempt 互相污染，清理逻辑散落在每道题 | 用 `defineAgent({ create(ctx), send(input, ctx) })` 与 `agent.defineEval` 按 Attempt 隔离 |
 | 通用内置 Sandbox Agent 套私有 `defineHarnessEval` 壳 | 隐藏 NiceEval 原语，让每套项目各成一套方言 | 直接用 `defineEval` / `defineScoreEval`，共享模块只提供对被测应用的只读薄客户端 |
-| 在项目里写私有 `scripts/` 报告、正则归因或直接 `fetch` 裁判校准脚本 | 自造第二套统计口径与双份 rubric 事实，绕开公开运行时与审计 | 运行、查看与对比直接用 `niceeval exp` / `show` / `view`；缺少维度时回上游补齐能力 |
+| 在项目里写私有 `scripts/`（运行壳、正则报表、直接 `fetch` 校准裁判或不透明准备脚本） | 自造第二套入口、统计口径与双份 rubric 事实，绕开缓存、公开运行时与审计 | 运行、查看与对比直接用 `niceeval exp` / `show` / `view`；校准 Judge 写成普通 Eval；准备与服务生命周期交给 `sandboxLayer` / `startCommand`；缺维度时回上游补齐 |
 
-多道评估共享代码时，边界很清楚：共享模块只放操作或读取被测应用的薄客户端（返回普通对象、数组、字符串或数字）、共享数据和评审者定义；不在辅助函数里藏 `t.check`、`t.judge` 或 `t.require`。
+多道评估共享代码时，边界很清楚：共享模块只放操作或读取被测应用的薄客户端（返回普通对象、数组、字符串或数字）、共享数据和评审者定义；不在辅助函数里藏 `t.check`、`t.judge` 或 `t.require`。下游脚本也遵循同样的边界：只保留被测业务应用本身所需的脚本（如业务数据导入、fixture 生成），不在 `scripts/` 里另建运行壳、自定义统计或旁路裁判。
 
 ## 交付前的共同检查
 
@@ -248,6 +248,7 @@ Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，�
 - 不打开函数实现，能读出状态、数量、阈值和组合关系吗？
 - 每个 `.eval.ts` 和 Experiment 文件都直接展开定义了吗？有没有包工厂函数或把判据装进数组循环登记？
 - 环境准备、多轮续答和客户端清理都交给了 `sandboxLayer`、`t.user` 和 `defineAgent({ create })` 吗？
+- 运行、查看、裁判校准与环境准备都走 NiceEval 原生入口了吗？有没有在下游另写私有运行壳、自定义报表脚本或旁路裁判脚本？
 - 有没有为了给 Judge 准备材料而写取证脚本？要在运行环境里找证据的判据，交给带会话级 `instructions` 的 Agent Judge 了吗？
 - 每项检查都能读成“哪个事实，用哪个 Match 比较”吗？能用现成 Match 组合的，有没有写成手算的布尔值或计数？
 - 自定义 Match 只在组合器表达不了时才出现吗？它有没有被起一个多余的业务名字？

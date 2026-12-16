@@ -334,3 +334,17 @@ NiceEval 为每类准备都给了位置：起点进 Provider 模板或快照，R
 
 - 好的样子：JSON、文件、SQLite 行、动态 import 与 SDK 返回在边界用 Effect Schema 解码成领域类型，失败进入具名的 tagged error；内部函数不接收 `unknown`。Promise 只在作者 callback 与 SDK 的最外层适配一次，内部调用链是 Effect。
 - 坏的样子：每个模块各写一份 `isRecord`；`JSON.parse(text) as T`；SQLite 查询结果 `as unknown as Row`；`Effect.tryPromise` 包着带 `try/catch` 的 async 函数，再用 `catch: (cause) => cause` 丢掉错误类型。
+
+## T-45 运行、统计与裁判走 NiceEval，不在下游自建脚本 {#t-45}
+
+下游项目围绕 NiceEval 新写私有运行包装脚本、自定义统计归因脚本、旁路裁判校准脚本或不透明的准备脚本，会造出第二套执行入口、第二套统计口径与双份 rubric 事实，绕开 NiceEval 的缓存、审计与公开展示。这是 [T-33](#t-33) 与 [T-36](#t-36) 在项目工程层面的延伸。只有被测业务应用本身所需的脚本（例如业务数据导入或 fixture 生成）属于下游，评估运行、取证与报告层不属于下游脚本。
+
+- 好的样子：
+  - 运行、筛选与查看直接走 `niceeval exp`、`show`、`view`，在宿主 `package.json` 放一行命令入口即可。
+  - 校准或验收某个 Judge 时，针对固定 fixture 写成普通 Eval，复用同一份 `judge` / `defineJudgeAgent` 与运行时审计。
+  - 环境准备、后台服务和清理按 [T-36](#t-36) 交给 `sandboxLayer`、`startCommand` 与 `t.onCleanup`；缺少汇总维度或对比视图时回上游补齐能力（[T-33](#t-33)）。
+- 坏的样子：
+  - 在 `scripts/` 里再包一层运行壳（`run-eval.sh`、`ci.ts`）拼参数、串行调度多个 Experiment 或手工解析退出码。
+  - 写自定义报告脚本直接读取 `.niceeval/`，或用正则猜断言标签来拼分项汇总与归因表。
+  - 把 rubric 抄一份到独立 JSON 或脚本里，直接调用模型接口做旁路裁判校准。
+  - 用一个不透明的 `prepare.sh` 或 `start-server.sh` 打包依赖安装、服务启停与清理。
