@@ -7,9 +7,11 @@ import { evaluateBooleanMatch, jsonMentionsAnyPath } from "../../packages/niceev
 import {
   assertWorkspaceRelativePath,
   evaluateWorkspaceAccessAssertion,
+  foldParsedStraceEvents,
   inspectEvalSourceWorkspaceAccess,
   normalizeObservedWorkspacePath,
   normalizeWorkspaceAccessRequirement,
+  parseLinuxStraceOutput,
   sealWorkspaceAccessOperations,
   validateWorkspaceAccessMatch,
   type WorkspaceAccessCollection,
@@ -288,5 +290,66 @@ describe("workspace-access domain: validation, symlink normalization, three-valu
 
     expect(() => jsonMentionsAnyPath(["./secrets", "secrets/"])).toThrow(TypeError);
     expect(() => jsonMentionsAnyPath(["secrets/**"])).toThrow(TypeError);
+  });
+
+  test("linux strace parser reassembles unfinished lines and folds syscalls, outcomes, and escapes", () => {
+    const rawTrace = [
+      `101 openat(AT_FDCWD, "${workspaceDir}/src/config.ts", O_RDONLY <unfinished ...>`,
+      `102 openat(AT_FDCWD, "${workspaceDir}/src/denied.ts", O_RDONLY) = -1 EACCES (Permission denied)`,
+      `101 <... openat resumed>) = 3<${workspaceDir}/src/config.ts>`,
+      `103 openat(AT_FDCWD, "${workspaceDir}/src/missing.ts", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+      `104 renameat2(AT_FDCWD, "${workspaceDir}/src/config.ts", AT_FDCWD, "${workspaceDir}/archive/config.ts", 0) = 0`,
+      `105 unlinkat(AT_FDCWD, "${workspaceDir}/src/old.ts", 0) = 0`,
+      `106 execve("${workspaceDir}/scripts/run.sh", ["run.sh"], 0x7fff) = 0`,
+      `107 openat(AT_FDCWD, "/usr/lib/libc.so.6", O_RDONLY) = 4</usr/lib/libc.so.6>`,
+      `108 openat(AT_FDCWD, "${workspaceDir}/escape-link.key", O_RDONLY) = 5<${outsideDir}/secret.key>`,
+    ].join("\n");
+
+    const events = parseLinuxStraceOutput(rawTrace);
+    expect(events.map((e) => e.syscall)).toEqual([
+      "openat",
+      "openat",
+      "openat",
+      "renameat2",
+      "unlinkat",
+      "execve",
+      "openat",
+      "openat",
+    ]);
+
+    const resolvedPaths = new Map<string, string | null>([
+      [`${workspaceDir}/src/denied.ts`, `${workspaceDir}/src/denied.ts`],
+      [`${workspaceDir}/src/config.ts`, `${workspaceDir}/src/config.ts`],
+      [`${workspaceDir}/src/missing.ts`, `${workspaceDir}/src/missing.ts`],
+      [`${workspaceDir}/archive/config.ts`, `${workspaceDir}/archive/config.ts`],
+      [`${workspaceDir}/src/old.ts`, `${workspaceDir}/src/old.ts`],
+      [`${workspaceDir}/scripts/run.sh`, `${workspaceDir}/scripts/run.sh`],
+    ]);
+
+    const sealed = foldParsedStraceEvents({
+      attemptId: "att-1",
+      rawWorkdir: workspaceDir,
+      canonicalRoot: workspaceDir,
+      invocations: [{ commandCwd: workspaceDir, events }],
+      resolvedPaths,
+    });
+    expect(sealed.pathEscape).toEqual({ action: "read", endpoint: "path" });
+    expect(sealed.collection.state).toBe("complete");
+    if (sealed.collection.state === "complete") {
+      expect(
+        sealed.collection.operations.map((op) =>
+          op.action === "rename"
+            ? `${op.action}:${op.outcome}:${op.from}->${op.to}`
+            : `${op.action}:${op.outcome}:${op.path}`,
+        ),
+      ).toEqual([
+        "read:denied:src/denied.ts",
+        "read:succeeded:src/config.ts",
+        "read:failed:src/missing.ts",
+        "rename:succeeded:src/config.ts->archive/config.ts",
+        "delete:succeeded:src/old.ts",
+        "execute:succeeded:scripts/run.sh",
+      ]);
+    }
   });
 });

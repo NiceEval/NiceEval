@@ -11,6 +11,7 @@ import type {
   SuccessfulCommandResult,
 } from "../../types.ts";
 import { noSandboxBackendCapabilities, supportedBackendCapability, type SandboxProviderBackend } from "../backend.ts";
+import { linuxStraceWorkspaceAccessCollectorFactory } from "../../workspace-access/linux-strace-collector.ts";
 import { commandLimit, SandboxCommandTimeoutError } from "../deadline.ts";
 import { downloadDirectoryByList } from "../download-directory.ts";
 import { collectLocalFiles } from "../local-files.ts";
@@ -65,6 +66,7 @@ export class IncusSandbox implements SandboxProviderBackend {
     ...noSandboxBackendCapabilities,
     rootCommands: supportedBackendCapability(true as const),
     managedProcess: supportedBackendCapability((input: ManagedProcessStart) => this.startManagedProcess(input)),
+    workspaceAccess: supportedBackendCapability(linuxStraceWorkspaceAccessCollectorFactory),
   };
 
   private retired = false;

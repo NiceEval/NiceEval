@@ -47,6 +47,7 @@ import { sandboxState } from "./action.ts";
 import { ManagedProcessOutput } from "./managed-process.ts";
 import { makeDockerBeforeCacheCapability, type DockerBeforeCacheHoldOwnership } from "./docker-before-cache.ts";
 import { createDockerStateFiles, DOCKER_SANDBOX_WORKDIR, localDockerSupportsState } from "./docker-state.ts";
+import { linuxStraceWorkspaceAccessCollectorFactory } from "../workspace-access/linux-strace-collector.ts";
 
 const execFileAsync = promisify(execFile);
 const BEFORE_CACHE_PROVIDER_CLEANUP_TIMEOUT_MS = 30_000;
@@ -467,6 +468,7 @@ export class DockerSandbox implements SandboxProviderBackend, SandboxReuseCapabi
       ensureLifetime: supportedBackendCapability((minRemainingMs: number) => this.ensureLifetime(minRemainingMs)),
       setCommandDeadline: supportedBackendCapability((deadlineAt?: number) => this.setCommandDeadline(deadlineAt)),
       managedProcess: supportedBackendCapability((input: ManagedProcessStart) => this.startManagedProcess(input)),
+      workspaceAccess: supportedBackendCapability(linuxStraceWorkspaceAccessCollectorFactory),
       ...(localDockerSupportsState(this.resources.readOnlyRootfs === true)
         ? {
             state: supportedBackendCapability(

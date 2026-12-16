@@ -14,6 +14,7 @@ import {
   supportedBackendCapability,
   type SandboxProviderBackend,
 } from "../backend.ts";
+import { linuxStraceWorkspaceAccessCollectorFactory } from "../../workspace-access/linux-strace-collector.ts";
 import { commandLimit, SandboxCommandTimeoutError } from "../deadline.ts";
 import { registerSandboxContent, registeredSandboxContentSnapshotOf } from "../content.ts";
 import { shellQuote } from "../shell.ts";
@@ -82,6 +83,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
     ...noSandboxBackendCapabilities,
     rootCommands: supportedBackendCapability(true as const),
     managedProcess: supportedBackendCapability((input: ManagedProcessStart) => this.startProcess(input)),
+    workspaceAccess: supportedBackendCapability(linuxStraceWorkspaceAccessCollectorFactory),
   };
   private token: SSHToken | undefined;
   private stopped = false;

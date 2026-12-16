@@ -1789,6 +1789,7 @@ const dockerComposeProviderModule = {
     retention: { _tag: "DestroyOnly" },
     reuse: { _tag: "Supported" },
     sessionLimit: { _tag: "Unlimited" },
+    workspaceAccess: { _tag: "Supported" },
   },
   materialize: (plan, context) =>
     Effect.flatMap(loadProviderRuntime(), (runtime) => runtime.materializeDockerComposeProviderPlan(plan, context)),
@@ -1806,6 +1807,7 @@ const dockerfileProviderModule = {
     retention: { _tag: "Suspendable" },
     reuse: { _tag: "Supported" },
     sessionLimit: { _tag: "Unlimited" },
+    workspaceAccess: { _tag: "Supported" },
   },
   materialize: (plan, context) =>
     Effect.flatMap(loadProviderRuntime(), (runtime) => runtime.materializeDockerfileProviderPlan(plan, context)),
@@ -1839,6 +1841,7 @@ const dockerImageProviderModule = {
     retention: { _tag: "Suspendable" },
     reuse: { _tag: "Supported" },
     sessionLimit: { _tag: "Unlimited" },
+    workspaceAccess: { _tag: "Supported" },
   },
   materialize: (plan, context) =>
     Effect.flatMap(loadProviderRuntime(), (runtime) => runtime.materializeDockerImageProviderPlan(plan, context)),

@@ -513,6 +513,7 @@ export function incusProviderModule(
         reason: "Incus V1 sandboxes are disposable VMs and do not support reuse.",
       },
       sessionLimit: { _tag: "Unlimited" as const },
+      workspaceAccess: { _tag: "Supported" as const },
       dockerExecution,
     },
     materialize: (plan: IncusRuntimePlan, context: SandboxRuntimeMaterializeContext) =>

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { defineConfig } from "niceeval";
 import { experimentHost } from "niceeval/experiment/host";
 import { Effect } from "effect";
+import type { RunId } from "../../packages/niceeval/src/record/model/identifiers.ts";
 import {
   createFixtureProject,
   selectInspectionOperation,
@@ -61,7 +62,7 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
       throw new Error(`Expected ready plan for ${experimentSelector}, got ${JSON.stringify(planned)}`);
     }
     const result = await Effect.runPromise(experimentHost.invocation.run({ plan: planned.plan }));
-    const runId = result.receipt.createdRunIds[0]!;
+    const runId = result.receipt.createdRunIds[0]! as RunId;
     const out: Record<string, ScenarioResult> = {};
     const runDetail = await withOperational(cwd, (facts) =>
       selectInspectionOperation(facts, { kind: "run.get", runId }).run,
@@ -87,11 +88,12 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
           attemptDetail: attempt,
           errorCode: execError?.code,
           errorSummary: execError?.summary,
-          wroteAppEvidenceCount: detail?.entry.materials.evidence.length ?? 0,
+          wroteAppEvidenceCount:
+            detail && "entry" in detail && "materials" in detail.entry ? detail.entry.materials.evidence.length : 0,
         };
       });
       out[slot.evalId] = {
-        verdict: attemptDetail.verdict,
+        verdict: attemptDetail.verdict ?? "null",
         errorCode,
         errorSummary,
         locator,

@@ -57,3 +57,11 @@ export {
 } from "./evaluate.ts";
 
 export { inspectEvalSourceWorkspaceAccess, type WorkspaceAccessStaticIssue } from "./static-check.ts";
+
+export {
+  foldParsedStraceEvents,
+  LINUX_STRACE_TRACE_EXPR,
+  linuxStraceWorkspaceAccessCollectorFactory,
+  parseLinuxStraceOutput,
+  type ParsedStraceEvent,
+} from "./linux-strace-collector.ts";

@@ -83,6 +83,7 @@ const providerModule: SandboxProviderModule<InstaboxProviderPlan> = {
     retention: { _tag: "DestroyOnly" },
     reuse: { _tag: "Unsupported", reason: "Instabox machines belong to one Attempt." },
     sessionLimit: { _tag: "ProviderValidated", reason: "Instabox validates the declared deletion deadline." },
+    workspaceAccess: { _tag: "Supported" },
 
     dockerExecution: undefined,
   },

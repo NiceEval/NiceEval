@@ -38,7 +38,7 @@ If the task has not specified an integration tier, **introduce the integration t
 
 **The default recommendation is to get Tier 1 running first, then move to Tier 2.** Especially when point 3 found existing OTel, tell the user clearly that "moving to Tier 2 just sends one more copy of the spans; the cost is close to zero." Bring up Tier 3 only when the user explicitly wants to compare variants.
 
-With explicit authorization, continue with the shape you found. Only confirm with the user when a missing decision would change the target, run boundary, credential boundary, or budget. Do not start writing the Adapter without reading the matching page:
+With explicit authorization, continue with the shape you found. When a missing decision, credential, or spending budget blocks the run, **ask the user an explicit question** with your concrete plan instead of passively noting "pending" or shipping throwing stubs. Do not start writing the Adapter without reading the matching page:
 
 | System under test | Read |
 |---|---|
@@ -90,7 +90,7 @@ For how parameters flow from the Experiment to the Adapter, and how to split sta
 
 Two architectural rules must not be broken when writing the Adapter:
 
-- **Do not make an in-process direct call.** Even if the agent runtime and the evals live in the same codebase, the Adapter must use HTTP (or the matching transport). Do not replace `fetch` with a direct `import` of the function under test. See "why not call it directly" in [Connect Your Agent](/tutorials/connect-your-agent).
+- **Do not bypass the real public entry point with an internal wrapper.** Even if the agent runtime and the evals live in the same codebase, the Adapter must call the application's real external transport (HTTP, WebSocket, CLI, or documented business API). Do not replace `fetch` with a direct `import` or a private stdio wrapper around internal agent classes. See "why not call it directly" in [Connect Your Agent](/tutorials/connect-your-agent).
 - **The eval side does not manage the global process under test.** Do not spawn the application or open ports inside individual eval tests or `send()`. When the target service is not yet running, start it **following the target project's own best practices** (using its official CLI, documentation commands, containers, or inside Experiment `before`/`after` lifecycle hooks) and verify readiness. If startup fails, check the project's output logs to resolve dependency or configuration issues, and retry until it is truly healthy, ensuring the evaluation connects and yields genuine scores.
 
 ## Step 4: Run and verify
