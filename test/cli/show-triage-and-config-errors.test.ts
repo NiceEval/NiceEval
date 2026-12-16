@@ -10,6 +10,7 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
   let brokenConfigDir: string;
   let baseRunId: string;
   let candRunId: string;
+  let crossExpRunId: string;
   let scoredBelowMaxLocator: string;
   let failedLocator: string;
   let erroredLocator: string;
@@ -34,6 +35,16 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
          export default defineExperiment({
            adapter,
            flags: { phase },
+           evals: ["scored-partial", "regress-case", "persistent-fail", "recover-case", "error-case"],
+         });`,
+      ),
+      writeFile(
+        join(cwd, "experiments", "candidate.ts"),
+        `import { defineExperiment } from "niceeval";
+         import adapter from "../adapter.ts";
+         export default defineExperiment({
+           adapter,
+           flags: { phase: "cand" },
            evals: ["scored-partial", "regress-case", "persistent-fail", "recover-case", "error-case"],
          });`,
       ),
@@ -102,6 +113,12 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
 
     baseRunId = await runOne("base");
     candRunId = await runOne("cand");
+    const crossRes = await invokeCli(cwd, ["exp", "candidate", "--rerun", "all", "--json"]);
+    const crossLast = JSON.parse(crossRes.stdout.trim().split("\n").filter(Boolean).at(-1) ?? "{}") as {
+      receipt?: { createdRunIds?: string[] };
+    };
+    crossExpRunId = crossLast.receipt?.createdRunIds?.[0] ?? "";
+    if (!crossExpRunId) throw new Error(`Missing crossExpRunId: ${crossRes.stderr || crossRes.stdout}`);
 
     const baseJson = await invokeCli(cwd, ["show", `run:${baseRunId}`, "--json"]);
     const baseDoc = JSON.parse(baseJson.stdout) as {
@@ -166,5 +183,28 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
     expect(result.stdout).toContain("score-changed");
     expect(result.stdout).toContain("scored-partial");
     expect(result.stdout.indexOf("Triage by eval")).toBeLessThan(result.stdout.indexOf("scored-partial · 0"));
+  });
+
+  test("show assertions --unmet filters out met assertions and show run --compact renders a single table", async () => {
+    const unmetResult = await invokeCli(cwd, ["show", scoredBelowMaxLocator, "assertions", "--unmet"]);
+    expect(unmetResult.code).toBe(0);
+    expect(unmetResult.stdout).toContain("optional criterion");
+    expect(unmetResult.stdout).not.toContain("met criterion");
+    expect(unmetResult.stdout).toContain("Omitted 1 met assertions (--unmet)");
+
+    const compactRun = await invokeCli(cwd, ["show", `run:${candRunId}`, "--compact"]);
+    expect(compactRun.code).toBe(0);
+    expect(compactRun.stdout).toContain("Planned attempts (5)");
+    expect(compactRun.stdout).toContain("scored-partial");
+    expect(compactRun.stdout).not.toContain("Planned attempt slot-");
+  });
+
+  test("compare pairs single-experiment runs across different experimentIds by evalId and ordinal", async () => {
+    const result = await invokeCli(cwd, ["compare", `run:${baseRunId}`, "--", `run:${crossExpRunId}`, "--mode", "paired"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toMatch(/Paired\s+5/u);
+    expect(result.stdout).toContain("Triage by eval");
+    expect(result.stdout).toContain("regress-case");
+    expect(result.stdout).toContain("error-case");
   });
 });

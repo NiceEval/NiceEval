@@ -824,7 +824,7 @@ function executionValue(value: ExecutionValue): string {
 
 // @concord-code
 // @concord-implements docs/feature/inspection/use-case/inspection-check-completeness.md
-export function renderRun(value: RunView): string {
+export function renderRun(value: RunView, options: { readonly compact?: boolean } = {}): string {
   const blocks: TerminalBlock[] = [
     {
       meta: undefined,
@@ -951,6 +951,38 @@ export function renderRun(value: RunView): string {
         },
       ],
     });
+  }
+  if (options.compact === true) {
+    blocks.push({
+      meta: undefined,
+      footerCommand: undefined,
+      capWidth: true,
+      kind: "panel",
+      title: `Planned attempts (${value.members.length})`,
+      blocks: [
+        {
+          overflow: "wrap",
+          kind: "table",
+          columns: [
+            { maxWidth: 44, header: "Eval" },
+            { maxWidth: 6, header: "Ord" },
+            { maxWidth: 12, header: "Verdict" },
+            { maxWidth: 16, header: "Score" },
+            { maxWidth: 14, header: "State" },
+            { maxWidth: 16, header: "Attempt" },
+          ],
+          rows: value.members.map((member) => [
+            member.evalId,
+            String(member.attemptOrdinal),
+            member.verdict ?? "not recorded",
+            metric(member.score),
+            factPhrase(member.state),
+            member.locator ?? "not recorded",
+          ]),
+        },
+      ],
+    });
+    return terminal(blocks);
   }
   for (const member of value.members) {
     function executionRelation(): string {
@@ -3514,16 +3546,26 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
   ]);
 }
 
+function isAssertionUnmet(assertion: AssertionDetailResult): boolean {
+  if (!("entry" in assertion)) return true;
+  const { decision, contribution } = assertion.entry;
+  if (decision.gate === "failed" || decision.result !== "matched") return true;
+  if (contribution.state === "unavailable") return true;
+  if (contribution.state === "earned" && contribution.earned < contribution.points) return true;
+  return false;
+}
+
 export function renderAssertions(
   locator: string,
   assertions: readonly AssertionDetailResult[],
   options: {
     readonly full: boolean;
+    readonly unmet?: boolean;
     readonly agentJudgeTraces: ReadonlyMap<string, AgentJudgeTrace>;
     readonly summary:
       | { readonly kind: "not-requested" }
       | { readonly kind: "available"; readonly verdict: string; readonly score: ScoredValue };
-  } = { full: false, agentJudgeTraces: new Map(), summary: { kind: "not-requested" } },
+  } = { full: false, unmet: false, agentJudgeTraces: new Map(), summary: { kind: "not-requested" } },
 ): string {
   const blocks: TerminalPanelContentBlock[] = [];
   const renderedAgentTraces = new Set<string>();
@@ -3550,7 +3592,10 @@ export function renderAssertions(
   const counts = assertionRoleCounts(roles);
   if (counts !== "") blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: counts });
 
-  for (const assertion of assertions) {
+  const visibleAssertions = options.unmet === true ? assertions.filter(isAssertionUnmet) : assertions;
+  const omittedMetCount = assertions.length - visibleAssertions.length;
+
+  for (const assertion of visibleAssertions) {
     if (!("entry" in assertion)) {
       blocks.push({
         meta: undefined,
@@ -3806,6 +3851,17 @@ export function renderAssertions(
   }
   if (assertions.length === 0)
     blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: "No Assertion entries recorded" });
+  else if (options.unmet === true) {
+    blocks.push({
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title:
+        visibleAssertions.length === 0
+          ? `All ${assertions.length} assertions met`
+          : `Omitted ${omittedMetCount} met assertions (--unmet)`,
+    });
+  }
   return terminal([
     {
       meta: undefined,

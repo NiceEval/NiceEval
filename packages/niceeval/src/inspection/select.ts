@@ -1944,15 +1944,22 @@ function comparisonDocument(
 ): unknown {
   const left = selectRuns(all, operation.leftRunIds);
   const right = selectRuns(all, operation.rightRunIds);
+  const leftExperiments = new Set(left.selected.map(({ run }) => run.experimentId));
+  const rightExperiments = new Set(right.selected.map(({ run }) => run.experimentId));
+  const crossExperimentPair =
+    leftExperiments.size === 1 && rightExperiments.size === 1 && [...leftExperiments][0] !== [...rightExperiments][0];
   const leftMembers = comparisonMembers(all, left.selected);
   const rightMembers = comparisonMembers(all, right.selected);
-  const leftKeys = leftMembers.map(({ key }) => key).sort();
-  const rightKeys = rightMembers.map(({ key }) => key).sort();
+  const pairKeyOf = (member: (typeof leftMembers)[number]) =>
+    crossExperimentPair ? `${member.evalId}\u0000${member.attemptOrdinal}` : member.key;
+  const leftKeys = leftMembers.map(pairKeyOf).sort();
+  const rightKeys = rightMembers.map(pairKeyOf).sort();
   const exact = arraysEqual(leftKeys, rightKeys);
-  const rightByKey = new Map(rightMembers.map((member) => [member.key, member] as const));
+  const rightByKey = new Map(rightMembers.map((member) => [pairKeyOf(member), member] as const));
   const pairs = leftMembers.flatMap((member) => {
-    const paired = rightByKey.get(member.key);
-    return paired === undefined ? [] : [{ key: member.key, left: member, right: paired }];
+    const key = pairKeyOf(member);
+    const paired = rightByKey.get(key);
+    return paired === undefined ? [] : [{ key, left: member, right: paired }];
   });
   const issues: InspectionJson[] = [
     ...left.missing.map((runId) => closeJson({ code: "selection-run-missing", side: "left", runId })),

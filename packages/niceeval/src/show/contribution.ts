@@ -104,6 +104,8 @@ export const SHOW_CLI_OPTIONS = Object.freeze({
   eval: option({ type: "string", help: help("Filter the Experiment assertions matrix by Eval prefix.") }),
   reprice: option({ type: "string", help: help("Reprice usage using a JSON pricing file.") }),
   full: option({ type: "boolean", help: help("Include complete materials for one Assertion ID.") }),
+  unmet: option({ type: "boolean", help: help("Show only failed, unmet, or below-max assertions.") }),
+  compact: option({ type: "boolean", help: help("Render Run planned attempts as a compact table.") }),
   output: option({ type: "string", help: help("Write an Assertion image to this file.") }),
   help: option({ type: "boolean", short: "h", help: help("Print show help.") }),
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
@@ -126,7 +128,7 @@ Stable IDs may replace the aspect: ae_, fc_, art_, and execution IDs.
 Experiment aspect: assertions [--eval <prefix>].
 Execution: --trace <trace-id> [--from <eventId>], --actor <id>, --type <type>, --continuation <token>.
 Execution keys: niceeval show @<locator> execution keys --trace <trace-id> [--key <key>]... [--continuation <token>].
-Usage: --reprice <file>. Assertion ID: --full.
+Usage: --reprice <file>. Assertions: --unmet. Assertion ID: --full. Run: --compact.
 `;
 const COMPARE_HELP = `niceeval compare <run>... -- <run>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]\n`;
 type Requirements = CliArguments | CliInvocationFacts | CliOutput | ProjectConfiguration;
@@ -251,6 +253,8 @@ function runShow(
     if (entryResult !== undefined && Result.isFailure(entryResult)) return yield* usage("Invalid Assertion ID.");
     const entryId = entryResult?.success;
     const full = parsed.values.full === true;
+    const unmet = parsed.values.unmet === true;
+    const compact = parsed.values.compact === true;
     const reference = parsed.values.reference === true;
     const artifactId = artifacts ? address.id : undefined;
     const imageId = address.imageId;
@@ -268,6 +272,9 @@ function runShow(
     const matrix = assertions && experimentIds.length > 0;
     const evalIdPrefix = typeof parsed.values.eval === "string" ? parsed.values.eval : undefined;
     if (full && entryId === undefined) return yield* usage("--full requires an ae_ Assertion ID.");
+    if (unmet && (!assertions || matrix || entryId !== undefined || json))
+      return yield* usage("--unmet requires @<locator> assertions (text output).");
+    if (compact && (runIds.length === 0 || json)) return yield* usage("--compact requires run:<id> (text output).");
     if (pricingFile !== undefined && !showUsage) return yield* usage("--reprice requires usage.");
     if (executionKeys && traceId === undefined) return yield* usage("Execution keys requires --trace.");
     if (traceId !== undefined && (!execution || expand !== undefined))
@@ -868,6 +875,7 @@ function runShow(
           yield* writeText(
             renderAssertions(selectedLocator, details, {
               full,
+              unmet,
               agentJudgeTraces,
               summary: { kind: "available", verdict: attempt.verdict ?? "unavailable", score: attempt.score },
             }),
@@ -958,7 +966,7 @@ function runShow(
                 runId,
               }),
             );
-            rendered.push(renderRun(yield* project("run.get", () => projectRun(document))));
+            rendered.push(renderRun(yield* project("run.get", () => projectRun(document)), { compact }));
           }
           yield* writeText(rendered.join(""));
           return 0;
