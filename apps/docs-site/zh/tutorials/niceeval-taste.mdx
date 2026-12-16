@@ -23,10 +23,11 @@ NiceEval 只有一种检查：`t.check(事实, Match)`。事实是被检查的�
 
 | 简写 | 等价于 |
 | --- | --- |
-| `turn.calledTool(m)` | `turn.check(turn.toolCalls, m)` |
+| `turn.calledTool(m)` | `turn.check(turn.toolCalls, m)`；直接传 `{ input, output, status }` 时匹配任意工具 |
 | `t.require(v, m)` | `t.check(v, m).gate().orStop()` |
 | `t.maxTokens(n)`、`t.maxCost(usd)` | 检查 Adapter 上报的用量，用 `atMost(...)` 比较 |
-| `t.judge(material, rubric \| judge)` | 构造 Judge Match 并交给 `check`；在 `turn` / `session` / `t` 上单参直接评当前对话 |
+| `t.judge(material, rubric)` / `turn.judge(rubric)` | 二元满足/不满足检查（0 或 1）；`turn` / `session` / `t` 单参直接评当前对话 |
+| `t.grade(material, rubric, opts?)` / `turn.grade(rubric, opts?)` | 连续 0–1 评分（支持 `anchors` 锚点档位），用于需要部分给分的开放式质量检查 |
 | `closeQA(问题)` | 把问题和当前范围的材料编成评分 Match，再交给 `check` |
 
 所以学会一套规则就够了：先选事实，再选 Match，最后在 handle 上决定它是门槛、计分还是停止条件。简写只是让常见的事实不用自己去取。
@@ -129,32 +130,29 @@ export default defineScoreEval({
 
 这时 `closeQA(问题)` 的材料会显示 `partial / provider-limited`，检查为 `unavailable / source-unavailable`；这里的 `provider-limited` 不一定来自 Adapter。该检查若参与计分，计分制 Attempt 会是 `errored`。用 `show --json` 读取断言详情可查看原因，步骤见[查看结果](/zh/tutorials/viewing-results#看一条断言具体为什么得这个分)。
 
-问题只需要任务、命令输入与回复时，可以把这些事实显式交给 `t.judge`。下面的例子需要项目已配置 Judge；它检查命令调用与完成说明是否符合任务，不评价文件正文是否正确：
+需要同时核对命令调用和回复内容时，确定性部分用工具 Match，语义部分直接交给 `turn.judge` 或 `turn.grade`，把补充背景放进 `context`。下面例子检查工具执行与完成说明，需要项目已配置 Judge：
 
 ```ts
 import { defineScoreEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
-
-const judge = defineJudge({ rubric: "命令输入符合任务，调用状态为 completed，回复准确说明完成了什么。",
-});
+import { commandMatch, toolMatch } from "niceeval/expect";
 
 export default defineScoreEval({
   description: "检查命令与完成说明",
   async test(t) {
-    const task = "运行 pwd，并说明当前目录。";
-    const turn = await t.send(task);
-    await t.judge({
-      task,
-      commands: turn.toolCalls.map(({ name, input, status }) => ({
-        name, input, status,
-      })),
-      reply: turn.reply,
-    }, judge).score(1);
+    const turn = await t.send("运行 pwd，并说明当前目录。");
+    turn.calledTool(toolMatch("shell", {
+      input: commandMatch("pwd"),
+      status: "completed",
+    })).gate().label("执行了 pwd");
+
+    // 二元事实直接写陈述，无需在 rubric 里重复 Y/N 输出格式。
+    turn.judge("回复准确说明了 pwd 返回的当前目录，未编造路径。")
+      .score(1).label("完成说明准确");
   },
 });
 ```
 
-显式材料同样要放得进所选模型的上下文，写了 `maxMaterialBytes` 时还不能超过它。材料不足或超限时保留不可判定；不要省略判据需要的工具输出，也不要用这段投影掩盖 Adapter 未采集到的调用。
+显式传给 `t.judge(material, rubric)` 或 `turn.judge(rubric, { context })` 的材料同样要放得进所选模型的上下文，写了 `maxMaterialBytes` 时也不能超过它。不要在正文里手工遍历 `turn.events` 或 `turn.toolCalls` 拼一份投影摘要交给 Judge，更不要用手动投影掩盖 Adapter 未采集到的调用。
 
 多轮任务里，先想清楚每项要求属于哪一轮、哪个 Session。要检查工具调用顺序，用 `inOrder`，见 [Match 参考](/zh/reference/expect)。注意，先后发生不等于后一个调用用到了前一个的结果；要证明数据依赖，还要检查输入和输出。
 
@@ -171,9 +169,7 @@ export default defineScoreEval({
 
 有些判据要看的东西不在回复里，而是散在运行环境里：Agent 改了哪些文件、写的代码怎么组织、命令能不能跑通。
 不要先写脚本把这些内容收集起来、压缩到材料上限再交给 Judge，脚本漏收什么，Judge 就看不见什么。
-被测对象有 Sandbox 时，用 `defineAgentJudge` 定义一个评审者，`t.agentJudge(reviewer, material)` 开一次评审会话，
-再用 `review.judge(prompt)` 逐题打分。评审会自己读文件、跑命令，同一会话里后面的题能接着用前面看过的内容。
-能直接读到的事实仍然用确定性检查；回复这类已经在手上的材料，仍然交给普通 Judge，它更便宜、更稳定。
+被测对象有 Sandbox 时，用 `defineAgentJudge` 定义一个评审者，`t.agentJudge(reviewer, material, { instructions })` 开一次评审会话，再用 `review.judge(prompt)`（二元）或 `review.grade(prompt)`（连续分）逐题打分。把本次题目的审阅目标与核对范围写进会话级 `instructions`，随系统提示词生效，不需要先调用一轮 `review.chat(...)` 交代背景。评审会自己读文件、跑命令，同一会话里后面的题能接着用前面看过的内容。能直接读到的事实仍然用确定性检查；回复这类已经在手上的材料，仍然交给普通 `judge` 或 `grade`，它更便宜、更稳定。
 
 一个会话里的题逐题处理，题多时判分会很慢，会话还可能撞上 `timeoutMs`（默认 600 秒）。互不依赖的几组题，拆成几个评审者并都写 `concurrent: true`：登记顺序上相邻的 `concurrent` 会话会一起执行。它们共用同一个 Sandbox，彼此看不到对方的结论，也不保证看到对方写入的文件；只有确实不依赖彼此现场的题才这样拆。拆开后每个会话都有自己的开场和取证，花费会多一些。
 
@@ -182,18 +178,21 @@ const reviewDesign = defineAgentJudge({ instructions: "评审 Experiment 与 Ada
 const reviewEvals = defineAgentJudge({ instructions: "评审 Eval 的输入与断言。", concurrent: true });
 ```
 
-### 判据平铺写在打分的地方
+### 判据平铺、定义展开、原语优先
 
-每一项检查按顺序写在评估正文里，问什么、给几分、叫什么名字都放在一处。
-不要先把判据装进 `[名字, 分值, 问题]` 数组，再用循环登记：读者要在数组和循环之间来回对照，才知道某一项扣什么分。几项写法相近，重复几行也没关系。
+一条好读的评估用例打开单个文件就能看清四件事：准备了什么、发了什么、检查什么、怎么算分。对照常见反例，把每一层交给对应的原生机制：
 
-### 共享代码只包被测应用，不包 NiceEval
+| 常见反例 | 问题在哪 | 推荐写法 |
+| --- | --- | --- |
+| 工厂函数包 `defineEval` / `defineExperiment` | 打开文件只见一次调用，要跳进工厂才知道场景与判据 | 每个文件直接展开 `defineEval` / `defineExperiment`，少量重复可以接受 |
+| 顶部 `[label, points, rubric]` 表格加 `for` 循环 | 读者要在数组和循环间来回对照才能看清扣分点 | 判据按执行顺序平铺在正文，问题、分值和 `label` 写在同一处 |
+| 只用一次的 `PROMPT` 或单行 Match 抽常量/封装 | 增加跳转层，隐藏真实输入或匹配条件 | 直接内联在 `t.send("...")` 与 `t.notCalledTool({ input: referencesAnyPath([...]) })` 处 |
+| 在 `test(t)` 开头跑环境准备、种子脚本或改源码跑假探针 | 准备与交互混在同一阶段，失去缓存，且假探针测不到真实被测对象 | 环境准备进 `sandboxLayer` 的声明式动作；测试只对真实被测对象发任务并验收 |
+| 手写 `while (turn.status === "waiting")` 或关键词续答分支 | 把对话编排写进题目，换种问法就断 | 用 `t.user("...")` 与 `t.send(prompt, { user })` 自动续答 |
+| 有状态业务 Agent 用模块级全局单例加 `openApp(t)` | 多条 Attempt 互相污染，清理逻辑散落在每道题 | 用 `defineAgent({ create(ctx), send(input, ctx) })` 与 `agent.defineEval` 按 Attempt 隔离 |
+| 通用内置 Sandbox Agent 套私有 `defineHarnessEval` 壳 | 隐藏 NiceEval 原语，让每套项目各成一套方言 | 直接用 `defineEval` / `defineScoreEval`，共享模块只提供对被测应用的只读薄客户端 |
 
-多道评估共用代码时，把边界划清楚：
-
-- **应该抽出来的**：操作或读取被测应用本身的薄领域客户端（返回普通对象、数组、字符串或数字），以及共享数据与评审者定义。
-- **不要抽出来的**：不要包 `defineEval` / `defineExperiment` 工厂函数，不要在辅助函数里藏 `t.check` / `t.judge` / `t.require`，也不要给现成 Match 套一层私有黑话名。
-- **环境准备交给 `sandbox`**：上传 fixture、写初始文件、跑确定性起点都放进 `sandboxLayer(...)` 的 `.before()` 链，让 `test(t)` 第一行直接进入 `t.send(...)` 与业务操作，顺带复用 Sandbox 快照缓存。
+多道评估共享代码时，边界很清楚：共享模块只放操作或读取被测应用的薄客户端（返回普通对象、数组、字符串或数字）、共享数据和评审者定义；不在辅助函数里藏 `t.check`、`t.judge` 或 `t.require`。
 
 ## 交付前的共同检查
 
@@ -242,8 +241,9 @@ Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，�
 - Judge 拿到了完整的相关材料吗？问题能根据这些材料回答吗？
 - 缺记录、缺 token、未知费用和超出容量，都保留为不可判定，而不是零吗？
 - 不打开函数实现，能读出状态、数量、阈值和组合关系吗？
-- 每项判据的问题和分值就写在登记它的那一行吗？有没有藏进数组再用循环登记？
-- 有没有为了给 Judge 准备材料而写取证脚本？要在运行环境里找证据的判据，交给 Agent Judge 了吗？
+- 每个 `.eval.ts` 和 Experiment 文件都直接展开定义了吗？有没有包工厂函数或把判据装进数组循环登记？
+- 环境准备、多轮续答和客户端清理都交给了 `sandboxLayer`、`t.user` 和 `defineAgent({ create })` 吗？
+- 有没有为了给 Judge 准备材料而写取证脚本？要在运行环境里找证据的判据，交给带会话级 `instructions` 的 Agent Judge 了吗？
 - 每项检查都能读成“哪个事实，用哪个 Match 比较”吗？能用现成 Match 组合的，有没有写成手算的布尔值或计数？
 - 自定义 Match 只在组合器表达不了时才出现吗？它有没有被起一个多余的业务名字？
 - 得分和门槛都能直接看到吗？前提不满足时，依赖它的后续检查停下了吗？

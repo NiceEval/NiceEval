@@ -115,9 +115,7 @@ Adapter 要提供已经关联好的事实，让组合条件判断的是同一个
 
 ## 完整示例：客服任务
 
-下面三段代码按顺序组成一个 `support-review.ts` 模块。它导出项目里自己写的工厂函数 `createSupportReview`：传入应用已有的观测函数，返回一个 Adapter 和一条评估。这个工厂不是 NiceEval 的 API，只是让接入代码和评估正文分开、各自好读。
-
-使用时，把返回的 `evaluation` 作为某个 `.eval.ts` 的默认导出，并在 Experiment 里使用返回的同一个 `adapter`。运行前要配置好 Judge，见[验证 Judge](/zh/tutorials/verify-judge)。
+下面三段代码按职责分成两个文件：`adapters/support-review.ts` 负责定义 `supportAdapter` 与领域 Match，`evals/support-review.eval.ts` 直接展开评估正文与权重。Experiment 引入同一个 `supportAdapter`。运行前要配置好 Judge，见[验证 Judge](/zh/tutorials/verify-judge)。
 
 ### 第 1 段：应用交付事实，保留未知状态
 
@@ -203,61 +201,66 @@ export const 发言材料 = (match: BooleanMatch<Speech, Speech>) =>
 `said` 和 `speechDelivery` 是这个 Adapter 自己定义的检查方法。`said` 检查“至少说过一句”；`speechDelivery` 把完整的发言集合交给组合器筛选、取值和计数，集合不完整的状态会原样保留。两者都不替正文决定这道题怎样算通过。
 
 ```ts
-export function createSupportReview(
-  observe: (ctx: AdapterCreateContext) => Promise<SupportFacts>,
-) {
-  const adapter = defineAdapter({
-    name: "support-review",
-    create: observe,
-    assertions({ check }) {
-      return {
-        said(match: BooleanMatch<Speech, Speech>) {
-          return check(发言材料(match));
-        },
-        speechDelivery(
-          selector: BooleanMatch<Speech, Speech>,
-          aggregate: BooleanMatch<CollectionValue<boolean>, CollectionValue<boolean>>,
-        ) {
-          return check(defineContextMatch<SupportFacts, MaterialCollection<Speech>>({
-            name: "speech-delivery",
-            read: ctx => ({ state: "available", value: ctx.speeches }),
-            match: filterWhere(selector, mapEach(
-              (speech: Speech) => speech.delivered, aggregate,
-            )),
-          }));
-        },
-      };
-    },
-  });
-  const evaluation = adapter.defineScoreEval({
-    description: "客服正式发言质量与任务完成效率",
-    test(t) {
-      // 参与是加分；至少一次送达是这道题独立的业务门槛。
-      t.said(人物("agent")).score(5).label("参与交流");
-      t.speechDelivery(人物("agent"), countWhere(equals(true), atLeast(1)))
-        .gate().label("至少一次送达");
+// adapters/support-review.ts
+import { observeSupport } from "../app/support.ts";
 
-      // 全部发言参与质量判断；不按送达或模型来源筛选。
-      t.closeQA(发言材料(人物("agent")), "每句发言是否自然完整、意思清楚？", {
-        maxMaterialBytes: 256 * 1024,
-      }).score(45).label("表达质量");
+export const supportAdapter = defineAdapter({
+  name: "support-review",
+  create: observeSupport,
+  assertions({ check }) {
+    return {
+      said(match: BooleanMatch<Speech, Speech>) {
+        return check(发言材料(match));
+      },
+      speechDelivery(
+        selector: BooleanMatch<Speech, Speech>,
+        aggregate: BooleanMatch<CollectionValue<boolean>, CollectionValue<boolean>>,
+      ) {
+        return check(defineContextMatch<SupportFacts, MaterialCollection<Speech>>({
+          name: "speech-delivery",
+          read: ctx => ({ state: "available", value: ctx.speeches }),
+          match: filterWhere(selector, mapEach(
+            (speech: Speech) => speech.delivered, aggregate,
+          )),
+        }));
+      },
+    };
+  },
+});
+```
 
-      // 普通公式就在正文；未知仍占固定权重，不能当作未完成的 0。
-      const completion = t.completion;
-      const ratio: number | NumericMaterial = completion.state === "unavailable"
-        ? { state: "unavailable", reason: completion.reason }
-        : completion.value.completed
-          ? Math.max(0, 1 - completion.value.businessSeconds / 180)
-          : 0;
-      t.score(ratio, { weight: 50 }).label("完成耗时");
+```ts
+// evals/support-review.eval.ts
+import { atLeast, atMost, countWhere, equals, type NumericMaterial } from "niceeval/expect";
+import { supportAdapter, 人物, 发言材料 } from "../adapters/support-review.ts";
 
-      const usage = t.usage;
-      t.check(usage.totalTokens, atMost(10_000)).gate().label("用量上限");
-      t.check(t.elapsedMs, atMost(30_000)).gate().label("运行耗时上限");
-    },
-  });
-  return { adapter, evaluation };
-}
+export default supportAdapter.defineScoreEval({
+  description: "客服正式发言质量与任务完成效率",
+  test(t) {
+    // 参与是加分；至少一次送达是这道题独立的业务门槛。
+    t.said(人物("agent")).score(5).label("参与交流");
+    t.speechDelivery(人物("agent"), countWhere(equals(true), atLeast(1)))
+      .gate().label("至少一次送达");
+
+    // 全部发言参与质量判断；不按送达或模型来源筛选。
+    t.closeQA(发言材料(人物("agent")), "每句发言是否自然完整、意思清楚？", {
+      maxMaterialBytes: 256 * 1024,
+    }).score(45).label("表达质量");
+
+    // 普通公式就在正文；未知仍占固定权重，不能当作未完成的 0。
+    const completion = t.completion;
+    const ratio: number | NumericMaterial = completion.state === "unavailable"
+      ? { state: "unavailable", reason: completion.reason }
+      : completion.value.completed
+        ? Math.max(0, 1 - completion.value.businessSeconds / 180)
+        : 0;
+    t.score(ratio, { weight: 50 }).label("完成耗时");
+
+    const usage = t.usage;
+    t.check(usage.totalTokens, atMost(10_000)).gate().label("用量上限");
+    t.check(t.elapsedMs, atMost(30_000)).gate().label("运行耗时上限");
+  },
+});
 ```
 
 读这段代码时要注意几点：

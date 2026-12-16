@@ -133,10 +133,10 @@ core 偏向某个 provider 或 adapter，其它接入就只能绕路。边界以
 
 ## T-18 业务代码直接调用，不强加 Adapter 壳 {#t-18}
 
-测试的本质是普通代码调用，简单场景不引入中间层。
+测试的本质是普通代码调用，简单场景不引入中间层；有状态系统则把连接与清理交给框架的生命周期边界，不在模块作用域维护全局单例。
 
-- 好的样子：普通函数和无状态应用直接在测试中导入并调用；Adapter 仅作为会话协议或有状态外部系统的可选连接器。
-- 坏的样子：评测一个纯函数也要强制实现工厂对象、声明生命周期上下文与注册驱动器。
+- 好的样子：普通函数和无状态应用直接在测试中导入并调用；有状态业务 Agent 用 `defineAgent({ create(ctx), send(input, ctx) })` 与 `agent.defineEval` 在每条 Attempt 边界创建客户端并在 `ctx.onCleanup` 释放；非对话自定义应用用 `defineAdapter({ create(ctx) })`。
+- 坏的样子：评测一个纯函数也要强制实现工厂对象、声明生命周期上下文与注册驱动器；有状态业务 Agent 在模块顶层保存 `let activeClient`，让多条 Attempt 共用全局可变状态；给通用内置 Sandbox Agent 套一层私有 `defineHarnessEval` 壳。
 
 ## T-19 链路主干统一，细节属性开放 {#t-19}
 
@@ -191,8 +191,8 @@ core 偏向某个 provider 或 adapter，其它接入就只能绕路。边界以
 
 题面、续轮回答和判据散在几个共享模块里，审阅者就说不出这道题测什么、什么算通过。
 
-- 好的样子：每道题自己持有题面、续轮回答和全部判据；共享模块只负责取证，不登记检查；几道题确实相同的判据放在题目旁边。
-- 坏的样子：一个通用函数替十道题登记检查，读题的人要跳三层才知道扣分点；为了少写几行把判据藏进配置。
+- 好的样子：每道题自己持有题面、续轮回答和全部判据；只用一次的题面和单行标准 Match 直接写在调用处；共享模块只负责对被测应用取证，不登记检查；几道题确实相同的判据放在题目旁边。
+- 坏的样子：一个通用函数替十道题登记检查，读题的人要跳三层才知道扣分点；为了少写几行把判据藏进配置；把只发一次的 `PROMPT` 或单行 `referencesAnyPath` 抽成私有常量或薄封装；在测试正文里替换被测源码跑替身探针循环。
 
 ## T-27 题面说用户的话，判据核对事实 {#t-27}
 
@@ -275,15 +275,15 @@ NiceEval 为每类准备都给了位置：起点进 Provider 模板或快照，R
 
 要看的东西散在 Sandbox 里时，替 Judge 收集材料的脚本决定了它能看见什么：漏收一个目录，评审就只能判“无法核实”；材料超过上限，就要先压缩。判据的一半因此藏进了脚本（[T-33](#t-33)）。
 
-- 好的样子：能直接读到的事实用确定性检查；回复这类现成材料交给 `defineJudge`；需要探索的开放式判据开一次 [Agent Judge](feature/judge/library.md#agent-judge--在-sandbox-里自己取证再评分) 会话，评审自己读文件、跑命令，同一会话里逐题打分。
-- 坏的样子：顺着 import 遍历源码拼一份 512 KiB 的材料再交给 Judge；每条判据各开一个评审，把同一个仓库重读二十遍；把 verdict、退出码这类事实也交给评审判断。
+- 好的样子：能直接读到的事实用确定性检查；回复这类现成材料交给 `judge` 或 `grade`；需要探索的开放式判据用 `t.agentJudge(reviewer, material, { instructions })` 开一次 [Agent Judge](feature/judge/library.md#agent-judge--在-sandbox-里自己取证再评分) 会话，开场交代随 `instructions` 进入系统提示词，评审自己读文件、跑命令，同一会话里逐题打分。
+- 坏的样子：顺着 import 遍历源码拼一份 512 KiB 的材料再交给 Judge；每条判据各开一个评审，把同一个仓库重读二十遍；先调一轮 `review.chat(...)` 交代背景浪费一次额外调用；把 verdict、退出码这类事实也交给评审判断。
 
 ## T-39 判据写成陈述，提问交给模拟用户，不在题目里手写对话分支 {#t-39}
 
-是否题的判据是一条可以成立或不成立的陈述，是否的问法由 `binaryJudge` 与 Agent Judge 的 `review.judge` 负责；在 rubric 里再写“Y 当且仅当”“否则判 N”，是在替产品重复它已经有的协议。被测 agent 中途提问时，回答取决于它怎么问；按关键词猜问题、拼预设答案，或用 `status === "waiting"` 分支在 `respond` 与 `send` 之间手动切换，都把对话逻辑写进了题目。
+是否题的判据是一条可以成立或不成立的陈述，是否的问法由 `judge` 与 Agent Judge 的 `review.judge` 负责；需要部分给分或锚点档位时使用 `grade`。在 rubric 里再写“Y 当且仅当”“否则判 N”，是在替产品重复它已经有的协议。被测 agent 中途提问时，回答取决于它怎么问；按关键词猜问题、拼预设答案，或用 `status === "waiting"` 分支在 `respond` 与 `send` 之间手动切换，都把对话逻辑写进了题目。
 
-- 好的样子：`binaryJudge("回复报告的结果与 verified 一致。")`，反例写成“只说‘调 API’不算”；作者写下用户已经决定的事，用 [`t.send(prompt, { user: owner })`](feature/eval/library/simulated-user.md) 或 `t.user(owner).continue(turn)` 回答，评价那一轮时直接用 `turn.judge("...")`。
-- 坏的样子：每条 rubric 以“Y 当且仅当”开头、以“判 N”结尾；一个 `answerRequestedChoice` 用正则匹配 `model|budget|key` 再拼答案；为了交给 Judge 先手写一份 `{ commands, inputRequests, reply }` 投影。
+- 好的样子：二元判据直接写 `turn.judge("回复报告的结果与 verified 一致。")`，反例写成“只说‘调 API’不算”，需要给部分分时写 `turn.grade("...", { anchors })`；作者写下用户已经决定的事，用 [`t.send(prompt, { user })`](feature/eval/library/simulated-user.md) 或 `t.user(owner).continue(turn)` 自动续答。
+- 坏的样子：每条 rubric 以“Y 当且仅当”开头、以“判 N”结尾；一个 `answerRequestedChoice` 用正则匹配 `model|budget|key` 再拼答案；手写 `while (turn.status === "waiting")` 续轮循环；为了交给 Judge 先手写一份 `{ commands, inputRequests, reply }` 投影。
 
 ## T-40 不兼容就重跑，不写版本号 {#t-40}
 
