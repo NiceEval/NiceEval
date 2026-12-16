@@ -9,7 +9,7 @@
     "en": "End-to-end benchmark measuring whether coding agents can install NiceEval into real open-source repos and operate the full eval workflow using only the shipped CLI, types, INIT.md, and bundled docs.",
     "zh": "端到端评估 Coding Agent 能否仅依靠发布的 CLI、类型声明、INIT.md 与随包文档，在真实开源项目中完成 NiceEval 接入并驾驭完整的评估工作流。"
   },
-  "exportedAt": "2026-12-16T22:53:15.557Z",
+  "exportedAt": "2026-12-16T23:25:51.912Z",
   "source": {
     "kind": "project-record",
     "sdk": "niceeval/inspection/host",
@@ -477,7 +477,7 @@
             "matched": 9,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 7
+            "rationaleCount": 6
           }
         },
         {
@@ -504,7 +504,7 @@
             "matched": 13,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 6
+            "rationaleCount": 4
           }
         },
         {
@@ -531,7 +531,7 @@
             "matched": 13,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 12
+            "rationaleCount": 7
           }
         },
         {
@@ -558,7 +558,7 @@
             "matched": 8,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 6
+            "rationaleCount": 5
           }
         },
         {
@@ -585,7 +585,7 @@
             "matched": 7,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 6
+            "rationaleCount": 5
           }
         },
         {
@@ -612,7 +612,7 @@
             "matched": 10,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 8
+            "rationaleCount": 6
           }
         },
         {
@@ -639,7 +639,7 @@
             "matched": 8,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 6
+            "rationaleCount": 5
           }
         },
         {
@@ -666,7 +666,7 @@
             "matched": 8,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 6
+            "rationaleCount": 5
           }
         },
         {
@@ -693,7 +693,7 @@
             "matched": 7,
             "failed": 1,
             "gateFailed": 1,
-            "rationaleCount": 6
+            "rationaleCount": 5
           }
         },
         {
@@ -720,7 +720,7 @@
             "matched": 8,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 6
+            "rationaleCount": 5
           }
         },
         {
@@ -747,7 +747,7 @@
             "matched": 7,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 5
+            "rationaleCount": 4
           }
         },
         {
@@ -774,7 +774,7 @@
             "matched": 8,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 6
+            "rationaleCount": 5
           }
         },
         {
@@ -801,7 +801,7 @@
             "matched": 8,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 6
+            "rationaleCount": 5
           }
         },
         {
@@ -828,7 +828,7 @@
             "matched": 6,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 4
+            "rationaleCount": 3
           }
         },
         {
@@ -882,7 +882,7 @@
             "matched": 7,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 5
+            "rationaleCount": 3
           }
         },
         {
@@ -909,7 +909,7 @@
             "matched": 9,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 7
+            "rationaleCount": 6
           }
         },
         {
@@ -936,7 +936,7 @@
             "matched": 9,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 7
+            "rationaleCount": 6
           }
         },
         {
@@ -963,7 +963,7 @@
             "matched": 13,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 11
+            "rationaleCount": 10
           }
         },
         {
@@ -990,7 +990,7 @@
             "matched": 8,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 3
+            "rationaleCount": 2
           }
         },
         {
@@ -1017,7 +1017,7 @@
             "matched": 10,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 4
+            "rationaleCount": 2
           }
         },
         {
@@ -1044,7 +1044,7 @@
             "matched": 10,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 4
+            "rationaleCount": 2
           }
         },
         {
@@ -1071,7 +1071,7 @@
             "matched": 7,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 2
+            "rationaleCount": 1
           }
         }
       ]
@@ -1168,7 +1168,7 @@
             "matched": 30,
             "failed": 2,
             "gateFailed": 2,
-            "rationaleCount": 22
+            "rationaleCount": 20
           }
         },
         {
@@ -1195,7 +1195,7 @@
             "matched": 49,
             "failed": 2,
             "gateFailed": 1,
-            "rationaleCount": 41
+            "rationaleCount": 38
           }
         },
         {
@@ -1222,7 +1222,7 @@
             "matched": 61,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 40
+            "rationaleCount": 35
           }
         },
         {
@@ -1249,7 +1249,7 @@
             "matched": 52,
             "failed": 5,
             "gateFailed": 1,
-            "rationaleCount": 26
+            "rationaleCount": 20
           }
         }
       ]

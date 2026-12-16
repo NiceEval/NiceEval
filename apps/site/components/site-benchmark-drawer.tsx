@@ -1,7 +1,7 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { Check, ChevronDown, ChevronRight, Clipboard, FileDiff, Layers, Terminal, Timer, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Clipboard, FileDiff, Layers, Minus, Terminal, Timer, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   formatCost,
@@ -9,6 +9,7 @@ import {
   formatTokens,
   type AttemptAssertion,
   type AttemptDetail,
+  type AttemptTraceItem,
   type BenchmarkCell,
   type EvalCatalogEntry,
   pickLocalized,
@@ -18,6 +19,98 @@ import type { BenchmarkDictionary, Locale } from "../lib/content";
 type DrawerTab = "assertions" | "trace" | "timing" | "diff";
 
 const detailCache = new Map<string, AttemptDetail>();
+
+function getAssertionSeverity(a: AttemptAssertion): number {
+  if (a.gate === "failed") return 0;
+  if (a.result !== "matched") return 1;
+  if (a.points !== null && a.points > 0 && a.earned === 0) return 2;
+  if (a.points !== null && a.earned !== null && a.earned < a.points) return 3;
+  return 4;
+}
+
+function isAssertionIssue(a: AttemptAssertion): boolean {
+  return getAssertionSeverity(a) < 4;
+}
+
+function parseCommandPreview(raw: string | undefined): { cmd: string; isShell: boolean } {
+  if (!raw) return { cmd: "", isShell: false };
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed.command === "string") {
+      const stripped = parsed.command.replace(/^\/bin\/(?:ba)?sh\s+-[a-z]*c\s+(['"])([\s\S]*)\1$/, "$2").trim();
+      return { cmd: stripped || parsed.command, isShell: true };
+    }
+    return { cmd: JSON.stringify(parsed, null, 2), isShell: false };
+  } catch {
+    return { cmd: raw, isShell: false };
+  }
+}
+
+function parseToolOutput(raw: string | undefined): string {
+  if (!raw) return "";
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed.output === "string") return parsed.output;
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return raw;
+  }
+}
+
+type MergedTraceEntry =
+  | { kind: "message"; item: AttemptTraceItem }
+  | {
+      kind: "tool-pair";
+      id: string;
+      tool: string;
+      command: string;
+      isShell: boolean;
+      output: string | null;
+      outcome: string;
+      truncated: boolean;
+    };
+
+function mergeTraceItems(items: AttemptTraceItem[]): MergedTraceEntry[] {
+  const result: MergedTraceEntry[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const curr = items[i];
+    if (curr.kind === "message") {
+      result.push({ kind: "message", item: curr });
+      continue;
+    }
+    if (curr.kind === "tool-call") {
+      const next = items[i + 1];
+      const hasResult = next && next.kind === "tool-result";
+      const parsedCmd = parseCommandPreview(curr.inputPreview);
+      const output = hasResult ? parseToolOutput(next.outputPreview) : null;
+      result.push({
+        kind: "tool-pair",
+        id: curr.itemId,
+        tool: curr.tool ?? "tool",
+        command: parsedCmd.cmd,
+        isShell: parsedCmd.isShell,
+        output,
+        outcome: hasResult ? (next.outcome ?? "completed") : "pending",
+        truncated: curr.truncated || Boolean(hasResult && next.truncated),
+      });
+      if (hasResult) i += 1;
+      continue;
+    }
+    if (curr.kind === "tool-result") {
+      result.push({
+        kind: "tool-pair",
+        id: curr.itemId,
+        tool: "tool-result",
+        command: "",
+        isShell: false,
+        output: parseToolOutput(curr.outputPreview),
+        outcome: curr.outcome ?? "completed",
+        truncated: curr.truncated,
+      });
+    }
+  }
+  return result;
+}
 
 export default function BenchmarkDrawer({
   cell,
@@ -38,6 +131,7 @@ export default function BenchmarkDrawer({
   const [onlyIssues, setOnlyIssues] = useState(false);
   const [selectedDiffIdx, setSelectedDiffIdx] = useState(0);
   const [expandedTraceIds, setExpandedTraceIds] = useState<Record<string, boolean>>({});
+  const [expandedAssertionIds, setExpandedAssertionIds] = useState<Record<string, boolean>>({});
   const [copiedCli, setCopiedCli] = useState(false);
 
   useEffect(() => {
@@ -45,6 +139,7 @@ export default function BenchmarkDrawer({
     setOnlyIssues(false);
     setSelectedDiffIdx(0);
     setExpandedTraceIds({});
+    setExpandedAssertionIds({});
     setCopiedCli(false);
 
     if (!cell?.detailFile) {
@@ -84,17 +179,19 @@ export default function BenchmarkDrawer({
     };
   }, [cell]);
 
-  const groupedAssertions = useMemo(() => {
-    if (!detail) return [];
-    const filtered = onlyIssues
-      ? detail.assertions.filter(
-          (a) =>
-            a.gate === "failed" ||
-            a.result !== "matched" ||
-            (a.points !== null && a.earned !== null && a.earned < a.points),
-        )
-      : detail.assertions;
+  const { issueCount, groupedAssertions, compactPassedByDefault } = useMemo(() => {
+    if (!detail)
+      return {
+        issueCount: 0,
+        groupedAssertions: [] as Array<[string, AttemptAssertion[]]>,
+        compactPassedByDefault: false,
+      };
 
+    const issues = detail.assertions.filter(isAssertionIssue);
+    const filtered = onlyIssues ? issues : detail.assertions;
+    const compact = detail.assertions.length > 12;
+
+    // Sort issues to the top within each group, and sort groups that contain issues first.
     const groups = new Map<string, AttemptAssertion[]>();
     for (const a of filtered) {
       const key = a.groupPath.length > 0 ? a.groupPath.join(" / ") : "";
@@ -102,8 +199,25 @@ export default function BenchmarkDrawer({
       list.push(a);
       groups.set(key, list);
     }
-    return [...groups.entries()];
+
+    const sortedGroups = [...groups.entries()]
+      .map(
+        ([group, items]) =>
+          [group, [...items].sort((a, b) => getAssertionSeverity(a) - getAssertionSeverity(b))] as [
+            string,
+            AttemptAssertion[],
+          ],
+      )
+      .sort((a, b) => {
+        const aMin = Math.min(...a[1].map(getAssertionSeverity));
+        const bMin = Math.min(...b[1].map(getAssertionSeverity));
+        return aMin - bMin;
+      });
+
+    return { issueCount: issues.length, groupedAssertions: sortedGroups, compactPassedByDefault: compact };
   }, [detail, onlyIssues]);
+
+  const mergedTrace = useMemo(() => (detail ? mergeTraceItems(detail.trace.items) : []), [detail]);
 
   const copyCliCommand = async () => {
     if (!cell?.locator || !navigator.clipboard) return;
@@ -120,12 +234,17 @@ export default function BenchmarkDrawer({
     setExpandedTraceIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const toggleAssertionItem = (id: string) => {
+    setExpandedAssertionIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
   const totalTokens =
     cell && (cell.inputTokens !== null || cell.outputTokens !== null)
       ? (cell.inputTokens ?? 0) + (cell.outputTokens ?? 0)
       : null;
 
   const activeDiffFile = detail?.diff.files[selectedDiffIdx] ?? null;
+  const isScoreZeroedOrErr = Boolean(cell && (cell.zeroedByGate || cell.verdict === "errored"));
 
   return (
     <Dialog.Root open={cell !== null} onOpenChange={(open) => !open && onClose()}>
@@ -138,7 +257,6 @@ export default function BenchmarkDrawer({
                 <div className="bench-drawer-title-wrap">
                   <div className="bench-drawer-kicker">
                     <span className="bench-tag">{cell.domain}</span>
-                    {cell.locator && <code className="bench-locator">{cell.locator}</code>}
                     {cell.zeroedByGate && <span className="bench-badge bad">{t.gateFailedBadge}</span>}
                     {cell.verdict === "errored" && <span className="bench-badge bad">ERRORED</span>}
                   </div>
@@ -150,20 +268,18 @@ export default function BenchmarkDrawer({
                   </p>
                 </div>
                 <Dialog.Close className="bench-drawer-close" aria-label={t.close}>
-                  <X size={18} />
+                  <X size={16} />
                 </Dialog.Close>
               </div>
 
               <div className="bench-drawer-metrics">
                 <div className="bench-drawer-metric">
                   <span>Score</span>
-                  <strong className={cell.zeroedByGate || cell.verdict === "errored" ? "is-bad" : "is-good"}>
-                    {cell.scoreEarned !== null && cell.scoreMax !== null
-                      ? `${cell.scoreEarned} / ${cell.scoreMax}`
-                      : "—"}
+                  <strong className={isScoreZeroedOrErr ? "is-bad" : ""}>
+                    {cell.scoreEarned !== null && cell.scoreMax !== null ? `${cell.scoreEarned}/${cell.scoreMax}` : "—"}
                   </strong>
                   {cell.zeroedByGate && cell.rawScoreEarned !== null && (
-                    <em title={t.rawScoreNote}>raw {cell.rawScoreEarned}</em>
+                    <em title={t.rawScoreNote}>(raw {cell.rawScoreEarned})</em>
                   )}
                 </div>
                 <div className="bench-drawer-metric">
@@ -179,9 +295,9 @@ export default function BenchmarkDrawer({
                   <strong>{formatTokens(totalTokens)}</strong>
                 </div>
                 {cell.locator && (
-                  <button type="button" className="bench-cli-copy" onClick={copyCliCommand}>
-                    {copiedCli ? <Check size={14} /> : <Clipboard size={14} />}
-                    <span>{copiedCli ? t.copiedCli : t.copyCli}</span>
+                  <button type="button" className="bench-cli-copy" onClick={copyCliCommand} title={t.copyCli}>
+                    {copiedCli ? <Check size={13} /> : <Clipboard size={13} />}
+                    <code>{copiedCli ? t.copiedCli : `niceeval show ${cell.locator}`}</code>
                   </button>
                 )}
               </div>
@@ -194,7 +310,7 @@ export default function BenchmarkDrawer({
                   className={tab === "assertions" ? "active" : ""}
                   onClick={() => setTab("assertions")}
                 >
-                  <Layers size={14} />
+                  <Layers size={13} />
                   <span>{t.tabAssertions}</span>
                   <em>{detail ? detail.assertions.length : cell.assertionSummary.total}</em>
                 </button>
@@ -205,9 +321,9 @@ export default function BenchmarkDrawer({
                   className={tab === "trace" ? "active" : ""}
                   onClick={() => setTab("trace")}
                 >
-                  <Terminal size={14} />
+                  <Terminal size={13} />
                   <span>{t.tabTrace}</span>
-                  <em>{detail ? detail.trace.items.length : cell.turnCount}</em>
+                  <em>{detail ? mergedTrace.length : cell.turnCount}</em>
                 </button>
                 <button
                   type="button"
@@ -216,7 +332,7 @@ export default function BenchmarkDrawer({
                   className={tab === "timing" ? "active" : ""}
                   onClick={() => setTab("timing")}
                 >
-                  <Timer size={14} />
+                  <Timer size={13} />
                   <span>{t.tabTiming}</span>
                   {detail && <em>{detail.timing.activities.length}</em>}
                 </button>
@@ -227,7 +343,7 @@ export default function BenchmarkDrawer({
                   className={tab === "diff" ? "active" : ""}
                   onClick={() => setTab("diff")}
                 >
-                  <FileDiff size={14} />
+                  <FileDiff size={13} />
                   <span>{t.tabDiff}</span>
                   <em>{detail ? detail.diff.totalFiles : cell.diffFileCount}</em>
                 </button>
@@ -267,7 +383,7 @@ export default function BenchmarkDrawer({
                               className={onlyIssues ? "active" : ""}
                               onClick={() => setOnlyIssues(true)}
                             >
-                              {t.onlyIssues}
+                              {t.onlyIssues} ({issueCount})
                             </button>
                           </div>
                         </div>
@@ -278,52 +394,71 @@ export default function BenchmarkDrawer({
                           groupedAssertions.map(([group, items]) => (
                             <div className="bench-assertion-group" key={group || "__root"}>
                               {group && <h4 className="bench-group-title">{group}</h4>}
-                              <div className="bench-assertion-list">
+                              <div className="bench-assertion-table">
                                 {items.map((a) => {
+                                  const severity = getAssertionSeverity(a);
                                   const isGateFail = a.gate === "failed";
-                                  const isMismatch = a.result !== "matched";
-                                  const isPartial =
-                                    a.points !== null && a.earned !== null && a.earned > 0 && a.earned < a.points;
-                                  const isZeroScore = a.points !== null && a.points > 0 && a.earned === 0;
-                                  const tone =
-                                    isGateFail || isMismatch || isZeroScore ? "bad" : isPartial ? "warn" : "good";
+                                  const isBad = severity <= 2;
+                                  const isPartial = severity === 3;
+                                  const hasNote = Boolean(a.rationale || a.reason || a.citations.length > 0);
+                                  const defaultExpanded = isBad || isPartial || !compactPassedByDefault;
+                                  const isExpanded =
+                                    a.entryId in expandedAssertionIds
+                                      ? expandedAssertionIds[a.entryId]
+                                      : defaultExpanded;
+
                                   return (
-                                    <article className={`bench-assertion-card tone-${tone}`} key={a.entryId}>
-                                      <div className="bench-assertion-head">
-                                        <div className="bench-assertion-label-wrap">
-                                          <span className={`bench-dot tone-${tone}`} aria-hidden="true" />
-                                          <span className="bench-assertion-label">{a.label}</span>
-                                          {isGateFail && <span className="bench-badge bad">{t.gateFailedBadge}</span>}
-                                          {a.gate === "passed" && (
-                                            <span className="bench-badge neutral">{t.gatePassedBadge}</span>
+                                    <div
+                                      className={`bench-check-row ${isBad ? "is-bad" : isPartial ? "is-warn" : "is-pass"}`}
+                                      key={a.entryId}
+                                    >
+                                      <div
+                                        className={`bench-check-head ${hasNote && compactPassedByDefault && !isBad && !isPartial ? "is-clickable" : ""}`}
+                                        onClick={() => {
+                                          if (hasNote && compactPassedByDefault && !isBad && !isPartial) {
+                                            toggleAssertionItem(a.entryId);
+                                          }
+                                        }}
+                                      >
+                                        <span className="bench-check-icon" aria-hidden="true">
+                                          {isBad ? (
+                                            <X size={13} />
+                                          ) : isPartial ? (
+                                            <Minus size={13} />
+                                          ) : (
+                                            <Check size={13} />
                                           )}
-                                        </div>
-                                        <div className="bench-assertion-score">
+                                        </span>
+                                        <span className="bench-check-label">{a.label}</span>
+                                        {isGateFail && <span className="bench-badge bad">{t.gateFailedBadge}</span>}
+                                        {(a.gate === "passed" || a.gate === "satisfied") && (
+                                          <span className="bench-check-gate-tag">{t.gatePassedBadge}</span>
+                                        )}
+                                        <span className="bench-check-val">
                                           {a.points !== null && a.earned !== null ? (
-                                            <code className={`tone-${tone}`}>
-                                              {a.earned} / {a.points}
+                                            <code>
+                                              {a.earned}/{a.points}
                                             </code>
                                           ) : (
-                                            <code className={`tone-${tone}`}>{a.result}</code>
+                                            <code>{a.result === "matched" ? "pass" : a.result}</code>
+                                          )}
+                                        </span>
+                                      </div>
+
+                                      {hasNote && isExpanded && (
+                                        <div className="bench-check-note">
+                                          {a.reason && <div className="bench-check-reason">{a.reason}</div>}
+                                          {a.rationale && <p className="bench-check-rationale">{a.rationale}</p>}
+                                          {a.citations.length > 0 && (
+                                            <div className="bench-citations">
+                                              {a.citations.map((c, idx) => (
+                                                <code key={idx}>{c}</code>
+                                              ))}
+                                            </div>
                                           )}
                                         </div>
-                                      </div>
-                                      {a.reason && <div className="bench-assertion-reason">{a.reason}</div>}
-                                      {a.rationale && (
-                                        <div className="bench-rationale">
-                                          <span className="bench-rationale-kicker">{t.rationaleLabel}</span>
-                                          <p>{a.rationale}</p>
-                                        </div>
                                       )}
-                                      {a.citations.length > 0 && (
-                                        <div className="bench-citations">
-                                          <span>{t.citationsLabel}: </span>
-                                          {a.citations.map((c, idx) => (
-                                            <code key={idx}>{c}</code>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </article>
+                                    </div>
                                   );
                                 })}
                               </div>
@@ -337,57 +472,60 @@ export default function BenchmarkDrawer({
                       <div className="bench-trace-pane">
                         <div className="bench-trace-meta">
                           <span>{detail.trace.turnCount} turns</span>
-                          <span>{detail.trace.totalItemCount} items</span>
+                          <span>{mergedTrace.length} steps</span>
                           {detail.trace.otlpEventCount > 0 && (
                             <span>
                               {detail.trace.otlpEventCount.toLocaleString()} {t.otlpEvents}
                             </span>
                           )}
                         </div>
-                        {detail.trace.items.length === 0 ? (
+                        {mergedTrace.length === 0 ? (
                           <p className="bench-drawer-state">{t.noTrace}</p>
                         ) : (
                           <div className="bench-trace-list">
-                            {detail.trace.items.map((item) => {
-                              if (item.kind === "message") {
-                                const isAssistant = item.role === "assistant";
+                            {mergedTrace.map((entry) => {
+                              if (entry.kind === "message") {
+                                const isAssistant = entry.item.role === "assistant";
                                 return (
                                   <div
-                                    key={item.itemId}
+                                    key={entry.item.itemId}
                                     className={`bench-trace-msg ${isAssistant ? "is-assistant" : "is-user"}`}
                                   >
                                     <div className="bench-trace-msg-head">
-                                      <span>{item.role}</span>
-                                      <span>#{item.sequence}</span>
+                                      <span>{entry.item.role}</span>
+                                      <span>#{entry.item.sequence}</span>
                                     </div>
-                                    <pre className="bench-trace-text">{item.text}</pre>
-                                    {item.truncated && <span className="bench-trunc-note">{t.truncatedNote}</span>}
+                                    <pre className="bench-trace-text">{entry.item.text}</pre>
+                                    {entry.item.truncated && (
+                                      <span className="bench-trunc-note">{t.truncatedNote}</span>
+                                    )}
                                   </div>
                                 );
                               }
 
-                              const expanded = Boolean(expandedTraceIds[item.itemId]);
-                              const preview =
-                                item.kind === "tool-call" ? (item.inputPreview ?? "") : (item.outputPreview ?? "");
-                              const oneLine = preview.replace(/\s+/g, " ").slice(0, 120);
+                              const expanded = Boolean(expandedTraceIds[entry.id]);
+                              const oneLine = (entry.command || entry.output || "").replace(/\s+/g, " ").slice(0, 110);
                               return (
-                                <div key={item.itemId} className={`bench-trace-tool kind-${item.kind}`}>
+                                <div key={entry.id} className="bench-trace-tool">
                                   <button
                                     type="button"
                                     className="bench-trace-tool-btn"
                                     aria-expanded={expanded}
-                                    onClick={() => toggleTraceItem(item.itemId)}
+                                    onClick={() => toggleTraceItem(entry.id)}
                                   >
                                     {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                                    <span className="bench-tool-kind">
-                                      {item.kind === "tool-call" ? item.tool : `result · ${item.outcome ?? "ok"}`}
-                                    </span>
+                                    <span className="bench-tool-kind">{entry.isShell ? "$" : entry.tool}</span>
                                     <code className="bench-tool-oneliner">{oneLine}</code>
                                   </button>
                                   {expanded && (
                                     <div className="bench-trace-tool-body">
-                                      <pre>{preview}</pre>
-                                      {item.truncated && <span className="bench-trunc-note">{t.truncatedNote}</span>}
+                                      {entry.command && (
+                                        <pre className="bench-tool-cmd">
+                                          {entry.isShell ? `$ ${entry.command}` : entry.command}
+                                        </pre>
+                                      )}
+                                      {entry.output && <pre className="bench-tool-out">{entry.output}</pre>}
+                                      {entry.truncated && <span className="bench-trunc-note">{t.truncatedNote}</span>}
                                     </div>
                                   )}
                                 </div>
@@ -404,19 +542,18 @@ export default function BenchmarkDrawer({
                           <p className="bench-drawer-state">{t.noTiming}</p>
                         ) : (
                           (() => {
-                            const maxEnd = Math.max(
-                              1,
-                              ...detail.timing.activities.map((a) => a.startOffsetMs + a.durationMs),
-                            );
+                            const visible = detail.timing.activities.filter((a) => a.durationMs > 0);
+                            const maxEnd = Math.max(1, ...visible.map((a) => a.startOffsetMs + a.durationMs));
                             return (
                               <div className="bench-waterfall">
-                                {detail.timing.activities.map((act) => {
+                                {visible.map((act) => {
                                   const leftPct = Math.min(99, (act.startOffsetMs / maxEnd) * 100);
                                   const widthPct = Math.max(1, (act.durationMs / maxEnd) * 100);
                                   const isErr = act.outcome !== "completed";
+                                  const isChild = act.parentActivityId !== null;
                                   return (
                                     <div className="bench-wf-row" key={act.activityId}>
-                                      <div className="bench-wf-label">
+                                      <div className={`bench-wf-label ${isChild ? "is-child" : ""}`}>
                                         <code>{act.label}</code>
                                         <span>{act.phase}</span>
                                       </div>
