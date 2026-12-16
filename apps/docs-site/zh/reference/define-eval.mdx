@@ -309,12 +309,6 @@ check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"at
 require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"attempt">>;
 ```
 
-#### `judgeAgent`
-
-```ts
-judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
-```
-
 #### `judge`
 
 ```ts
@@ -664,6 +658,12 @@ readonly eventOccurrences: ManagedEventOccurrences<"turn">;
 readonly status: "completed" | "failed" | "waiting";
 ```
 
+#### `evaluationKind`
+
+```ts
+readonly evaluationKind: Kind;
+```
+
 #### `reply`
 
 ```ts
@@ -692,12 +692,6 @@ check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"tu
 
 ```ts
 require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn">>;
-```
-
-#### `judgeAgent`
-
-```ts
-judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
 ```
 
 #### `judge`

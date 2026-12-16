@@ -124,7 +124,7 @@ describe("Judge CLI presentation and credential loading", () => {
               await t.send("run");
               t.judge({ text: "hello" }, defineJudge({ rubric: "Ordinary" })).score(1).label("Ordinary CLI");
               t.judge({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineJudge({ rubric: "Image" })).score(1).label("Image CLI");
-              t.judgeAgent(defineJudgeAgent({ timeoutMs: 10_000 }), { fact: "cli" }).judge("Inspect").score(1).label("Agent CLI");
+              defineJudgeAgent({ timeoutMs: 10_000 })(t, { context: { fact: "cli" } }).judge("Inspect").score(1).label("Agent CLI");
             },
           });
         `,
@@ -201,7 +201,7 @@ describe("Judge CLI presentation and credential loading", () => {
           import { defineScoreEval } from "niceeval";
           import { defineJudgeAgent } from "niceeval/expect";
           export default defineScoreEval({
-            async test(t) { await t.send("hi"); t.judgeAgent(defineJudgeAgent({}), {}).judge("No reuse"); },
+            async test(t) { await t.send("hi"); defineJudgeAgent({})(t).judge("No reuse"); },
           });
         `,
       },

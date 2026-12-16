@@ -497,13 +497,10 @@ describe("Judge precheck isolation and concurrency scheduling", () => {
                       t.judge(\`ordinary-\${i}\`, defineJudge({ rubric: \`ordinary-\${i}\` })).score(1).label(\`ordinary-\${i}\`);
                     }
                     for (const name of ["alpha", "beta", "boundary", "gamma", "delta"]) {
-                      const review = t.judgeAgent(
-                        defineJudgeAgent({
-                          concurrent: name !== "boundary",
-                          timeoutMs: ${mode === "timeout" ? 'name === "alpha" ? 200 : 10000' : 10000},
-                        }),
-                        { name },
-                      );
+                      const review = defineJudgeAgent({
+                        concurrent: name !== "boundary",
+                        timeoutMs: ${mode === "timeout" ? 'name === "alpha" ? 200 : 10000' : 10000},
+                      })(t, { context: { name } });
                       review.judge(\`\${name}-first\`).score(1).label(\`\${name}-first\`);
                       review.judge(\`\${name}-second\`).score(1).label(\`\${name}-second\`);
                     }

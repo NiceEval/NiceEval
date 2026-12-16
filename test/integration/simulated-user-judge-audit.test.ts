@@ -62,7 +62,7 @@ describe("Agent Judge sealed audit credential redaction", () => {
           export default defineScoreEval({
             async test(t) {
               await t.send("go");
-              t.judgeAgent(defineJudgeAgent({ timeoutMs: 10_000 }), { fact: "supplied" }).judge("Inspect").score(1);
+              defineJudgeAgent({ timeoutMs: 10_000 })(t, { context: { fact: "supplied" } }).judge("Inspect").score(1);
             },
           });
         `,

@@ -311,14 +311,6 @@ require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"atte
 
 Registers a gated assertion and stops the continuation when awaited and unmet.
 
-#### `judgeAgent`
-
-```ts
-judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
-```
-
-Register a conversational Sandbox judge agent review; chat messages and scoring questions execute after ordinary assertions.
-
 #### `judge`
 
 ```ts
@@ -658,6 +650,14 @@ readonly eventOccurrences: ManagedEventOccurrences<"turn">;
 readonly status: "completed" | "failed" | "waiting";
 ```
 
+#### `evaluationKind`
+
+```ts
+readonly evaluationKind: Kind;
+```
+
+Evaluation kind of the enclosing Eval ("pass" or "score").
+
 #### `reply`
 
 ```ts
@@ -689,14 +689,6 @@ require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn
 ```
 
 Registers a gated assertion in this Turn scope and stops the continuation when awaited and unmet.
-
-#### `judgeAgent`
-
-```ts
-judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
-```
-
-Register a conversational Sandbox judge agent review; chat messages and scoring questions execute after ordinary assertions.
 
 #### `judge`
 

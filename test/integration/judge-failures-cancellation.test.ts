@@ -430,7 +430,7 @@ describe("Agent Judge failure modes, compaction, and pi SDK cleanup", () => {
               export default defineScoreEval({
                 async test(t) {
                   await t.send("Write evidence.");
-                  const review = t.judgeAgent(reviewer, { mode: ${JSON.stringify(mode)} });
+                  const review = reviewer(t, { context: { mode: ${JSON.stringify(mode)} } });
                   review.chat(${JSON.stringify(mode.startsWith("compact-") ? "Earlier evidence. ".repeat(5000) : "Inspect.")});
                   review.judge("First question").score(2).label("First review");
                   review.grade("Second question", {
@@ -577,7 +577,7 @@ describe("Agent Judge pi SDK failure layers and session cleanup", () => {
           export default defineScoreEval({
             async test(t) {
               await t.send("go");
-              t.judgeAgent(defineJudgeAgent({ timeoutMs: 5000 }), { fact: "supplied" }).judge("Inspect").gate(1);
+              defineJudgeAgent({ timeoutMs: 5000 })(t, { context: { fact: "supplied" } }).judge("Inspect").gate(1);
             },
           });
         `,

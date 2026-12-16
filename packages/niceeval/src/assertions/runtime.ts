@@ -85,7 +85,12 @@ import {
 } from "./match.ts";
 import { mapEvidenceText, type RedactEvidenceText } from "../sandbox/redaction.ts";
 import { prepareManagedScoreMatch } from "./score-match-gateway.ts";
-import { agentJudgeDefinitionOf, type JudgeAgent, type JudgeAgentReview } from "./agent-judge-definition.ts";
+import {
+  agentJudgeDefinitionOf,
+  registerJudgeAgentTarget,
+  type JudgeAgent,
+  type JudgeAgentReview,
+} from "./agent-judge-definition.ts";
 import { AgentJudgeSession } from "./agent-judge-gateway.ts";
 import { assertionRuntimeLimits } from "./limits.ts";
 import { numericBooleanRegistration } from "./numeric.ts";
@@ -1069,7 +1074,6 @@ class AssertionsRuntimeImplementation {
     const base = {
       evaluationKind,
       check,
-      judgeAgent: this.openAgentJudge.bind(this),
       group: this.withGroup.bind(this),
     };
     runtimeByCheck.set(base.check, this);
@@ -1082,32 +1086,39 @@ class AssertionsRuntimeImplementation {
     this.t = Object.freeze(
       evaluationKind === "score" ? { ...base, score: this.directScore.bind(this) } : base,
     ) as unknown as AssertionsContext<AssertionEvaluationKind>;
+    registerJudgeAgentTarget(this.t, (reviewer, options) => this.openAgentJudge(reviewer, options));
+  }
+
+  /** @internal Registers a scoped handle (Turn/Session) that supplies automatic opening context to JudgeAgent. */
+  bindScopedJudgeAgentTarget(target: object, readScopeMaterial: () => Record<string, unknown>): void {
+    registerJudgeAgentTarget(target, (reviewer, options) => this.openAgentJudge(reviewer, options, readScopeMaterial()));
   }
 
   private openAgentJudge(
     reviewer: JudgeAgent,
-    material: import("../judge/image.ts").JudgeMaterial,
     options?: import("./api.ts").JudgeAgentSessionOptions,
+    scopeMaterial?: Record<string, unknown>,
   ): JudgeAgentReview<AssertionEvaluationKind> {
     this.assertCanRegister();
     const baseDefinition = agentJudgeDefinitionOf(reviewer);
     let definition = baseDefinition;
+    let context: import("../judge/image.ts").JudgeMaterial | undefined;
     if (options !== undefined) {
       if (typeof options !== "object" || options === null || Array.isArray(options)) {
-        throw new TypeError("judgeAgent() options must be a plain object");
+        throw new TypeError("JudgeAgent options must be a plain object");
       }
       const proto = Object.getPrototypeOf(options);
       if (proto !== Object.prototype && proto !== null) {
-        throw new TypeError("judgeAgent() options must be a plain object");
+        throw new TypeError("JudgeAgent options must be a plain object");
       }
       for (const key of Reflect.ownKeys(options)) {
-        if (key !== "instructions") {
-          throw new TypeError(`judgeAgent() options has unknown property ${String(key)}`);
+        if (key !== "instructions" && key !== "context") {
+          throw new TypeError(`JudgeAgent options has unknown property ${String(key)}`);
         }
       }
       if (options.instructions !== undefined) {
         if (typeof options.instructions !== "string" || options.instructions.trim() === "") {
-          throw new TypeError("judgeAgent() options.instructions must be a non-empty string");
+          throw new TypeError("JudgeAgent options.instructions must be a non-empty string");
         }
         const extra = options.instructions.trim();
         definition = {
@@ -1115,7 +1126,14 @@ class AssertionsRuntimeImplementation {
           instructions: baseDefinition.instructions ? `${baseDefinition.instructions}\n\n${extra}` : extra,
         };
       }
+      context = options.context;
     }
+    const material: import("../judge/image.ts").JudgeMaterial =
+      scopeMaterial !== undefined
+        ? context !== undefined
+          ? ({ ...scopeMaterial, context } as import("../judge/image.ts").JudgeMaterial)
+          : (scopeMaterial as import("../judge/image.ts").JudgeMaterial)
+        : (context ?? {});
     if (this.agentJudgeSandbox === undefined)
       throw new TypeError("judge.agent-requires-sandbox: Agent Judge requires the Attempt's main Sandbox");
     if (this.agentJudgeShared)
@@ -2510,6 +2528,17 @@ export function attachAssertionsAgentJudgeSandbox(
   const implementation = sourceCaptureRuntime(runtime);
   if (implementation === undefined) throw new TypeError("Agent Judge requires a NiceEval AssertionsRuntime");
   implementation.attachAgentJudgeSandbox(sandbox, shared);
+}
+
+/** @internal Binds a scoped Turn or Session handle so JudgeAgent calls receive automatic scope context. */
+export function bindScopedJudgeAgentTarget(
+  runtime: AssertionsRuntime<"pass" | "score">,
+  target: object,
+  readScopeMaterial: () => Record<string, unknown>,
+): void {
+  const implementation = sourceCaptureRuntime(runtime);
+  if (implementation === undefined) throw new TypeError("Judge Agent requires a NiceEval AssertionsRuntime");
+  implementation.bindScopedJudgeAgentTarget(target, readScopeMaterial);
 }
 
 /** @internal Runner-only source observation hook; it never changes the public runtime value. */

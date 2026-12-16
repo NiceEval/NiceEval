@@ -43,10 +43,12 @@ import { Effect } from "effect";
 
 import {
   assertAssertionSubject,
+  bindScopedJudgeAgentTarget,
   captureAssertionSnapshot,
   createAssertionsRuntime,
   postRunBooleanAssertionHandle,
 } from "../assertions/runtime.ts";
+import { forwardJudgeAgentTarget } from "../assertions/agent-judge-definition.ts";
 import type {
   AssertionCriterion,
   AssertionMaterial,
@@ -222,7 +224,6 @@ export type AssertFirstCoreTestContext<Kind extends RuntimeKind = RuntimeKind> =
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   check: import("../assertions/api.ts").AssertionCheck<Kind>;
   require: import("../assertions/api.ts").AssertionRequire;
-  judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
   judge: JudgeFunction<Kind>;
   grade: GradeFunction<Kind>;
 } & (Kind extends "score" ? { readonly score: ScoreFunction } : {});
@@ -417,12 +418,12 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
   readonly toolCalls: ManagedToolCalls<"turn">;
   readonly eventOccurrences: ManagedEventOccurrences<"turn">;
   readonly status: "completed" | "failed" | "waiting";
+  readonly evaluationKind: Kind;
   readonly reply: string;
   readonly data: JsonValue | undefined;
   readonly usage: EvalUsage;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"turn">>;
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn">>;
-  judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
   judge: ScopedJudgeFunction<Kind>;
   grade: ScopedGradeFunction<Kind>;
   succeeded(): BooleanAssertionHandle<Kind, void>;
@@ -455,6 +456,7 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   requireInputRequest(filter?: InputRequestFilter): InputRequest;
   respond(...responses: readonly (string | AssertFirstRespondAnswer)[]): Promise<AssertFirstTurnHandle<Kind>>;
   respondAll(optionId: string): Promise<AssertFirstTurnHandle<Kind>>;
+  readonly evaluationKind: Kind;
   readonly reply: string;
   readonly sessionId: string | undefined;
   readonly events: readonly StreamEvent[];
@@ -463,7 +465,6 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   readonly eventOccurrences: ManagedEventOccurrences<"session">;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"session">>;
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"session">>;
-  judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
   judge: ScopedJudgeFunction<Kind>;
   grade: ScopedGradeFunction<Kind>;
   succeeded(): BooleanAssertionHandle<Kind, void>;
@@ -560,7 +561,6 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"attempt">>;
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"attempt">>;
-  judgeAgent: import("../assertions/api.ts").JudgeAgentFunction<Kind>;
   judge: ScopedJudgeFunction<Kind>;
   grade: ScopedGradeFunction<Kind>;
   readonly toolCalls: ManagedToolCalls<"attempt">;
@@ -1963,12 +1963,12 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
     require,
     judge,
     grade,
-    judgeAgent: runtime.t.judgeAgent,
     ...presets,
   };
   if (deps.evaluationKind === "score")
     Object.defineProperty(base, "score", { value: (runtime as AssertionsRuntime<"score">).t.score, enumerable: true });
   const context = Object.freeze(base);
+  forwardJudgeAgentTarget(runtime.t, context);
   return {
     context: context as AssertFirstCoreTestContext<RuntimeKind>,
     state,
@@ -2651,6 +2651,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const turnGrade = createScopedGrade<Kind>(() => handle);
     handle = bindConversationMaterial(
       Object.freeze({
+        evaluationKind: deps.evaluationKind as Kind,
         input: snapshot.input,
         sandbox: turnSandbox,
         events: snapshot.events,
@@ -2674,7 +2675,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         require: createScopedAssertionRequire(scopedCheck),
         judge: turnJudge,
         grade: turnGrade,
-        judgeAgent: core.context.judgeAgent as import("../assertions/api.ts").JudgeAgentFunction<Kind>,
         ...agentJudgePresetMethods<Kind, "turn">(scopedCheck, frame),
         succeeded: () =>
           succeededHandle({
@@ -2697,6 +2697,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       }),
       () => projectConversation([conversationTurn(matcherTurn)]),
     );
+    bindScopedJudgeAgentTarget(runtime, handle, () => ({ reply: snapshot.output }));
     scope.latestTurn = handle;
     turnOwners.set(handle, { scope, turnId: observed.turnId });
     return handle;
@@ -2950,6 +2951,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
             requests.map((request) => ({ requestId: requireRequestId(request), optionId })),
           );
         },
+        evaluationKind: deps.evaluationKind as Kind,
         get reply() {
           return session.lastMessage;
         },
@@ -2975,7 +2977,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         require: createScopedAssertionRequire(scopedCheck),
         judge: sessionJudge,
         grade: sessionGrade,
-        judgeAgent: core.context.judgeAgent as import("../assertions/api.ts").JudgeAgentFunction<Kind>,
         ...agentJudgePresetMethods<Kind, "session">(scopedCheck, frame),
         succeeded: () =>
           succeededHandle({
@@ -3022,6 +3023,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       }),
       () => projectConversation(scope.turns.map(conversationTurn)),
     );
+    bindScopedJudgeAgentTarget(runtime, sessionHandle, () => ({ reply: session.lastMessage }));
     return sessionHandle;
   };
 
@@ -3273,6 +3275,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   if (deps.evaluationKind === "score")
     Object.defineProperty(base, "score", { value: (runtime as AssertionsRuntime<"score">).t.score, enumerable: true });
   const context = Object.freeze(base);
+  forwardJudgeAgentTarget(core.context, context);
   return {
     context: context as AssertFirstTestContext<RuntimeKind>,
     state,

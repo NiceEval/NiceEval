@@ -594,7 +594,7 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
               const turn = await t.send("Write evidence.");
               t.judge("application evidence", defineJudge({ rubric: "Ordinary check" })).score(1).label("Ordinary review");
               const mat: Record<string, string> = { marker: "ORIGINAL_MATERIAL" };
-              const first = t.judgeAgent(reviewer, mat);
+              const first = reviewer(t, { context: mat });
               mat.marker = "MUTATED_MATERIAL";
               first.chat("Inspect the application before grading.");
               first.judge("First question").score(2).label("First review");
@@ -605,7 +605,7 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
                 ],
               }).score(3).label("Second review");
               first.chat("TRAILING_CHAT_MUST_NOT_SEND");
-              const second = turn.judgeAgent(reviewer, { marker: "SECOND_SESSION" });
+              const second = reviewer(turn, { context: { marker: "SECOND_SESSION" } });
               second.judge("Check the preceding review's file").score(1).label("Following session");
               // Ordinary assertion registered last still executes before Agent Judge
               t.sandbox.unchangedWithin(["review.txt"]).label("Before review");
@@ -618,7 +618,7 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
           export default defineEval({
             async test(t) {
               await t.send("Write evidence.");
-              const first = t.judgeAgent(defineJudgeAgent({ maxTurns: 8 }), { marker: "B" });
+              const first = defineJudgeAgent({ maxTurns: 8 })(t, { context: { marker: "B" } });
               first.judge("First question").label("First review");
               await t.check(false, equals(true)).orStop();
               first.judge("Skipped after stop").label("Skipped after stop");

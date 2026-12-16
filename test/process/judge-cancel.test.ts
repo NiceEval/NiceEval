@@ -80,7 +80,7 @@ describe("Judge real-process SIGINT cancellation", () => {
             export default defineScoreEval({
               async test(t) {
                 await t.send("go");
-                t.judgeAgent(defineJudgeAgent({ timeoutMs: 20_000 }), { mode: ${JSON.stringify(mode)} }).judge("Cancel").score(1);
+                defineJudgeAgent({ timeoutMs: 20_000 })(t, { context: { mode: ${JSON.stringify(mode)} } }).judge("Cancel").score(1);
               },
             });
           `,

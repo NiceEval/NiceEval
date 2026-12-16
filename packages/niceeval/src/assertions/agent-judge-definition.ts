@@ -14,10 +14,20 @@ export interface JudgeAgentDefinition {
   readonly timeoutMs?: number | undefined;
   readonly maxMaterialBytes?: number | undefined;
 }
+/** Context target (`t`, `session`, or `turn`) that can instantiate a JudgeAgent review session. */
+export interface JudgeAgentTarget<
+  Kind extends import("./api.ts").AssertionEvaluationKind = import("./api.ts").AssertionEvaluationKind,
+> {
+  readonly evaluationKind: Kind;
+}
 declare const judgeAgentBrand: unique symbol;
-/** Immutable judge agent created by defineJudgeAgent. Open a review session with t.judgeAgent. */
+/** Immutable callable judge agent created by defineJudgeAgent. Call `reviewer(t, options?)` to open a review session. */
 export interface JudgeAgent {
   readonly [judgeAgentBrand]: true;
+  <Kind extends import("./api.ts").AssertionEvaluationKind>(
+    target: JudgeAgentTarget<Kind>,
+    options?: import("./api.ts").JudgeAgentSessionOptions,
+  ): JudgeAgentReview<Kind>;
 }
 /** Queues conversational messages and independently scored questions in author order. */
 export interface JudgeAgentReview<Kind extends import("./api.ts").AssertionEvaluationKind = "pass" | "score"> {
@@ -35,11 +45,27 @@ export interface NormalizedAgentJudge {
   readonly timeoutMs: number;
   readonly maxMaterialBytes: number | undefined;
 }
+/** @internal Bound opener stored per active Eval, Session, or Turn handle. */
+export type JudgeAgentTargetOpener = (
+  reviewer: JudgeAgent,
+  options?: import("./api.ts").JudgeAgentSessionOptions,
+) => JudgeAgentReview<import("./api.ts").AssertionEvaluationKind>;
 const definitions = new WeakMap<object, NormalizedAgentJudge>();
+const targetOpeners = new WeakMap<object, JudgeAgentTargetOpener>();
+/** @internal Registers a target handle so a JudgeAgent can be called directly on it. */
+export function registerJudgeAgentTarget(target: object, opener: JudgeAgentTargetOpener): void {
+  targetOpeners.set(target, opener);
+}
+/** @internal Copies a registered JudgeAgent target opener from one context wrapper to another. */
+export function forwardJudgeAgentTarget(from: object, to: object): void {
+  const opener = targetOpeners.get(from);
+  if (opener !== undefined) targetOpeners.set(to, opener);
+}
 /** @internal Validates the opaque judge agent without reading consumer properties. */
 export function agentJudgeDefinitionOf(value: unknown): NormalizedAgentJudge {
-  const definition = Predicate.isObject(value) ? definitions.get(value) : undefined;
-  if (definition === undefined) throw new TypeError("judgeAgent() requires a reviewer created by defineJudgeAgent()");
+  const isObjectOrFn = value !== null && (typeof value === "object" || typeof value === "function");
+  const definition = isObjectOrFn ? definitions.get(value as object) : undefined;
+  if (definition === undefined) throw new TypeError("JudgeAgent requires a reviewer created by defineJudgeAgent()");
   return definition;
 }
 
@@ -64,9 +90,10 @@ function positive(value: unknown, fallback: number, label: string): number {
   return value;
 }
 
-/** Defines an immutable judge agent; questions and score policies are registered at the call site. */
-export function defineJudgeAgent(definition: JudgeAgentDefinition): JudgeAgent {
-  const input = dataObject(definition, "defineJudgeAgent() options", [
+/** Defines an immutable callable judge agent; questions and score policies are registered at the call site. */
+export function defineJudgeAgent(definition: string | JudgeAgentDefinition): JudgeAgent {
+  const raw = typeof definition === "string" ? { instructions: definition } : definition;
+  const input = dataObject(raw, "defineJudgeAgent() options", [
     "instructions",
     "concurrent",
     "maxTurns",
@@ -94,9 +121,21 @@ export function defineJudgeAgent(definition: JudgeAgentDefinition): JudgeAgent {
         ? undefined
         : positive(input.maxMaterialBytes, 1, "Judge Agent maxMaterialBytes"),
   };
-  const reviewer = Object.freeze({}) as JudgeAgent;
+  const reviewer = (<Kind extends import("./api.ts").AssertionEvaluationKind>(
+    target: JudgeAgentTarget<Kind>,
+    options?: import("./api.ts").JudgeAgentSessionOptions,
+  ): JudgeAgentReview<Kind> => {
+    if (target === null || (typeof target !== "object" && typeof target !== "function")) {
+      throw new TypeError("JudgeAgent must be called with an active Eval, Session, or Turn context");
+    }
+    const opener = targetOpeners.get(target as object);
+    if (opener === undefined) {
+      throw new TypeError("JudgeAgent must be called with an active Eval, Session, or Turn context");
+    }
+    return opener(reviewer, options) as JudgeAgentReview<Kind>;
+  }) as JudgeAgent;
   definitions.set(reviewer, normalized);
-  return reviewer;
+  return Object.freeze(reviewer);
 }
 /** @internal Validates the question and snapshots explicit grade anchors. */
 export function agentJudgeQuestion(

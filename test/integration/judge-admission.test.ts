@@ -337,7 +337,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
                 t.judge({ input: "q", output: "a", context: "c" }, faithfulness()).score(1).label("TypeSafe extract");
                 t.judge("text", defineJudge({ rubric: "11 anchors", anchors: elevenAnchors })).score(1).label("TypeSafe 11 anchors");
                 t.judge({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineJudge({ rubric: "img" })).score(1).label("TypeSafe image");
-                t.judgeAgent(defineJudgeAgent({}), {}).judge("Agent Judge on TypeSafe").score(1).label("TypeSafe agent");
+                defineJudgeAgent({})(t).judge("Agent Judge on TypeSafe").score(1).label("TypeSafe agent");
               },
             });
           `,
@@ -351,9 +351,9 @@ describe("Judge runtime admission and zero-network rejections", () => {
                 await t.send("run");
                 t.judge({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineJudge({ rubric: "img" })).score(1).label("Images disabled");
                 t.judge({ huge: "x".repeat(500) }, defineJudge({ rubric: "budget", maxMaterialBytes: 16 })).score(1).label("Ordinary budget");
-                t.judgeAgent(defineJudgeAgent({ maxMaterialBytes: 16 }), { huge: "x".repeat(500) }).judge("Agent budget").score(1).label("Agent budget");
-                t.judgeAgent(defineJudgeAgent({}), { evidence: "Large opening. ".repeat(4000) }).judge("Context budget").score(1).label("Agent context budget");
-                const chatOnly = t.judgeAgent(defineJudgeAgent({}), { ok: true });
+                defineJudgeAgent({ maxMaterialBytes: 16 })(t, { context: { huge: "x".repeat(500) } }).judge("Agent budget").score(1).label("Agent budget");
+                defineJudgeAgent({})(t, { context: { evidence: "Large opening. ".repeat(4000) } }).judge("Context budget").score(1).label("Agent context budget");
+                const chatOnly = defineJudgeAgent({})(t, { context: { ok: true } });
                 chatOnly.chat("CHAT_ONLY_MUST_NOT_SEND");
               },
             });
@@ -436,7 +436,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
             import { defineScoreEval } from "niceeval";
             import { defineJudgeAgent } from "niceeval/expect";
             export default defineScoreEval({
-              test(t) { t.judgeAgent(defineJudgeAgent({}), {}).judge("Needs sandbox"); },
+              test(t) { defineJudgeAgent({})(t).judge("Needs sandbox"); },
             });
           `,
           "stop.eval.ts": `
@@ -445,7 +445,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
             export default defineScoreEval({
               async test(t) {
                 await t.send("hi");
-                t.judgeAgent(defineJudgeAgent({}), {}).judge("No stop").gate(0.5).score(4).orStop();
+                defineJudgeAgent({})(t).judge("No stop").gate(0.5).score(4).orStop();
               },
             });
           `,
@@ -455,7 +455,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
             export default defineScoreEval({
               async test(t) {
                 await t.send("hi");
-                const review = t.judgeAgent(defineJudgeAgent({}), {});
+                const review = defineJudgeAgent({})(t);
                 review.judge("Valid question Q1").score(2).label("Q1");
                 try {
                   review.judge("Caught stop Q2").score(3).gate(0.5).label("Q2").orStop();

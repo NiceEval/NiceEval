@@ -81,7 +81,7 @@ describe("Managed pi retries use HTTP and stream failures within one caller budg
           export default defineEval({ async test(t) {
             const turn = await t.send("go");
             ${scenario.actor === "judge"
-              ? `t.judgeAgent(defineJudgeAgent({ timeoutMs: ${timeoutMs} }), { fact: "supplied" }).judge("Inspect").gate(1);`
+              ? `defineJudgeAgent({ timeoutMs: ${timeoutMs} })(t, { context: { fact: "supplied" } }).judge("Inspect").gate(1);`
               : `const user = t.user(defineUser({ instructions: "Confirm", timeoutMs: ${timeoutMs} }));
                  const next = await user.reply(turn); t.check(next.status, equals("completed"));`}
           } });` },

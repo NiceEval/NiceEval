@@ -2,7 +2,12 @@
 
 export { defineJudge, binaryJudge } from "../assertions/judge.ts";
 export { defineJudgeAgent } from "../assertions/agent-judge-definition.ts";
-export type { JudgeAgent, JudgeAgentDefinition, JudgeAgentReview } from "../assertions/agent-judge-definition.ts";
+export type {
+  JudgeAgent,
+  JudgeAgentDefinition,
+  JudgeAgentReview,
+  JudgeAgentTarget,
+} from "../assertions/agent-judge-definition.ts";
 export type { JudgeAgentSessionOptions } from "../assertions/api.ts";
 export type { JudgeAnchor, JudgeDefinition, JudgeOptions, BinaryJudgeOptions } from "../assertions/judge.ts";
 

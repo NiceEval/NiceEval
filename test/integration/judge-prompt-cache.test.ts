@@ -103,7 +103,7 @@ async function exercise(reject: "ordinary" | "pi" | "unrelated" | undefined) {
           const first = t.judge(material, binaryJudge({ rubric: "first-rubric" })).score(1);
           ${reject === "unrelated" ? "" : "await first.orStop(1);"}
           t.judge(material, binaryJudge({ rubric: "second-rubric" })).score(1);
-          const review = t.judgeAgent(defineJudgeAgent({}), { reviewMaterial: material });
+          const review = defineJudgeAgent({})(t, { context: { reviewMaterial: material } });
           review.judge("agent-rubric-explicit-zero").score(1);
           review.judge("agent-rubric-unreported").score(1);
         } });

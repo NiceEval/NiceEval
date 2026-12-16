@@ -72,8 +72,7 @@ function fixtureSource(secret: string, commandSecret: string) {
       answer.closeQA("Judge history " + secret).score(1).label("history");
       t.judge({ reply: answer.reply, image: judgeImage({ mediaType: "image/png", body: new Uint8Array(${JSON.stringify([...validPngBytes()])}) }) },
         binaryJudge({ rubric: "Judge image " + secret })).score(1).label("image");
-      t.judgeAgent(defineJudgeAgent({ instructions: "Inspect connection " + secret }),
-        { reply: answer.reply }).judge("Review " + secret).score(1);
+      defineJudgeAgent({ instructions: "Inspect connection " + secret })(answer).judge("Review " + secret).score(1);
     } });
   `;
 }

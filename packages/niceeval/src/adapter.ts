@@ -3,6 +3,7 @@ import { resolveAdapterCleanupTimeoutMs } from "./shared/adapter-cleanup.ts";
 import type { AttemptSignal } from "./shared/attempt-lifecycle.ts";
 export type { AttemptCancellation, AttemptSignal } from "./shared/attempt-lifecycle.ts";
 import { bindAssertionContext } from "./assertions/runtime.ts";
+import { forwardJudgeAgentTarget } from "./assertions/agent-judge-definition.ts";
 import type { MatchContext } from "./assertions/context-match.ts";
 import type { EvalUsage } from "./o11y/eval-usage.ts";
 import type { ExperimentFlags } from "./shared/types.ts";
@@ -81,7 +82,6 @@ const RESERVED_ADAPTER_CONTEXT_KEYS = [
   "require",
   "judge",
   "grade",
-  "judgeAgent",
   "closeQA",
   "usage",
   "elapsedMs",
@@ -251,7 +251,6 @@ type EvalContextBase<Kind extends EvaluationKind, Flags, Context> = JudgePresetM
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   readonly check: AssertionCheck<Kind, Context>;
   readonly require: import("./assertions/api.ts").AssertionRequire<Context>;
-  readonly judgeAgent: import("./assertions/api.ts").JudgeAgentFunction<Kind>;
   readonly judge: JudgeFunction<Kind>;
   readonly grade: GradeFunction<Kind>;
 };
@@ -790,7 +789,9 @@ export function bindDirectAgentEvalContext<Core extends object, App extends obje
       });
     }
   }
-  return Object.freeze(target) as Core & Readonly<App>;
+  const frozen = Object.freeze(target) as Core & Readonly<App>;
+  forwardJudgeAgentTarget(core, frozen);
+  return frozen;
 }
 
 /** @internal Returns the readable contract name without revealing the pairing token. */
@@ -990,5 +991,7 @@ export function bindAdapterEvalContext<Kind extends EvaluationKind, Context>(
   forwardProperties(target, core, false, assertAuthorOpen);
   forwardProperties(target, app, false, assertAuthorOpen);
   if (assertions !== undefined) forwardProperties(target, assertions, false, assertAuthorOpen);
-  return Object.freeze(target) as EvalContext<Kind> & Readonly<Context>;
+  const frozen = Object.freeze(target) as EvalContext<Kind> & Readonly<Context>;
+  forwardJudgeAgentTarget(core, frozen);
+  return frozen;
 }
