@@ -24,7 +24,7 @@
       ],
       "metadata": {
         "niceeval": {
-          "batch": "docker-4",
+          "batch": "docker-6",
           "areas": [
             "adapter",
             "sandbox"
