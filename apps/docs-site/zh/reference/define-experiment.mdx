@@ -186,7 +186,9 @@ sandboxReuse?: boolean | undefined;
 #### `diff`
 
 ```ts
-diff?: { readonly include?: readonly string[] | undefined; readonly ignore?: readonly string[] | undefined } | undefined;
+diff?:
+| { readonly include?: readonly string[] | undefined; readonly ignore?: readonly string[] | undefined }
+| undefined;
 ```
 
 本实验下所有 Sandbox Eval 共用的 agent diff 归因过滤默认清单（与 Eval 自身的 `diff` 合并，

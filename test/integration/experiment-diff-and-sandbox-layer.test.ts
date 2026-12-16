@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { defineExperiment } from "niceeval";
+import { defineExperiment, defineSimulatedUser } from "niceeval";
+import { bindSimulatedUser } from "../../packages/niceeval/src/simulated-user/binding.ts";
 import { codexAgent } from "niceeval/adapter";
 import { command, sandboxLayer, sandboxRequirements, writeText } from "niceeval/sandbox";
 import { sandboxLayerStateOf } from "../../packages/niceeval/src/sandbox/layer.ts";
@@ -73,5 +74,68 @@ describe("sandboxLayer variadic shorthand and Experiment default diff", () => {
       new Set(["config:diff.include", "config:diff.ignore"]),
     );
     expect(rolledBack.diff).toBeUndefined();
+  });
+
+  test("defineSimulatedUser string shorthand and replyWhileWaiting loop", async () => {
+    expect(defineSimulatedUser("Answer concisely.")).toEqual({ instructions: "Answer concisely." });
+    expect(defineSimulatedUser("Answer concisely.", { timeoutMs: 5_000 })).toEqual({
+      instructions: "Answer concisely.",
+      timeoutMs: 5_000,
+    });
+
+    let turnIndex = 0;
+    const makeTurn = (status: "waiting" | "completed") =>
+      ({
+        status,
+        reply: `turn-${turnIndex}`,
+        inputRequests:
+          status === "waiting"
+            ? [{ id: `req-${turnIndex}`, action: "ask", prompt: "Date?" }]
+            : [],
+      }) as unknown as import("../../packages/niceeval/src/context/types.ts").TurnHandle<"score">;
+
+    let current = makeTurn("waiting");
+    const user = bindSimulatedUser(
+      "Always say Tuesday.",
+      undefined,
+      {
+        assertCurrent: () => ({ sessionId: "s1", turnId: `t-${turnIndex}` }),
+        acquire: () => () => {},
+        async drive() {
+          turnIndex += 1;
+          current = makeTurn(turnIndex < 2 ? "waiting" : "completed");
+          return current;
+        },
+      },
+      {
+        signal: new AbortController().signal,
+        assertOpen: () => {},
+        now: () => 0,
+        deadlineAt: undefined,
+        createConversation: () => ({
+          async generate({ submit }) {
+            submit({ answers: [{ requestId: `req-${turnIndex}`, text: "Tuesday" }] });
+          },
+          async close() {},
+          async snapshot() {
+            return "[]";
+          },
+        }),
+        latchFailure: () => {},
+        capture: async () => {},
+        onClose: () => {},
+      },
+    );
+
+    const seen: number[] = [];
+    const finalTurn = await user.replyWhileWaiting(current, {
+      maxReplies: 4,
+      onTurn: (_turn, count) => {
+        seen.push(count);
+      },
+    });
+    expect(finalTurn.status).toBe("completed");
+    expect(user.replyCount).toBe(2);
+    expect(seen).toEqual([1, 2]);
   });
 });

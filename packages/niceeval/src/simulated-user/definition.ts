@@ -9,9 +9,27 @@ export interface SimulatedUserDefinition {
   readonly timeoutMs?: number | undefined;
 }
 
+/** Options for `defineSimulatedUser(instructions, options)` string shorthand. */
+export interface SimulatedUserOptions {
+  /** Answer generation budget; the subsequent Agent Turn uses its normal deadline. */
+  readonly timeoutMs?: number | undefined;
+}
+
+/** Options for `SimulatedUser.replyWhileWaiting(turn, options)`. */
+export interface ReplyWhileWaitingOptions<Kind extends "pass" | "score" = "pass" | "score"> {
+  /** Maximum automatic replies while the agent remains in `waiting` status (default 6). */
+  readonly maxReplies?: number | undefined;
+  /** Called after each reply produces a new Turn. */
+  readonly onTurn?: ((turn: TurnHandle<Kind>, replyCount: number) => void | Promise<void>) | undefined;
+}
+
 /** One Attempt-local simulated user bound to an Agent Session. */
 export interface SimulatedUser<Kind extends "pass" | "score" = "pass" | "score"> {
+  /** Total completed replies sent by this simulated user so far. */
+  readonly replyCount: number;
   reply(turn: TurnHandle<Kind>): Promise<TurnHandle<Kind>>;
+  /** Repeatedly calls `reply(turn)` while `turn.status === "waiting"`, up to `maxReplies` (default 6). */
+  replyWhileWaiting(turn: TurnHandle<Kind>, options?: ReplyWhileWaitingOptions<Kind>): Promise<TurnHandle<Kind>>;
 }
 
 const Definition = Schema.Struct({
@@ -22,7 +40,18 @@ const Definition = Schema.Struct({
 });
 
 /** Defines and freezes the facts a simulated user may use when answering. */
-export function defineSimulatedUser(definition: SimulatedUserDefinition): SimulatedUserDefinition {
+export function defineSimulatedUser(definition: SimulatedUserDefinition): SimulatedUserDefinition;
+export function defineSimulatedUser(instructions: string, options?: SimulatedUserOptions): SimulatedUserDefinition;
+export function defineSimulatedUser(
+  definitionOrInstructions: SimulatedUserDefinition | string,
+  options?: SimulatedUserOptions,
+): SimulatedUserDefinition {
+  const definition: unknown =
+    typeof definitionOrInstructions === "string"
+      ? options === undefined
+        ? { instructions: definitionOrInstructions }
+        : { instructions: definitionOrInstructions, ...options }
+      : definitionOrInstructions;
   if (
     definition === null ||
     typeof definition !== "object" ||

@@ -184,7 +184,9 @@ Reuse Sandboxes within the same Run; such runs are isolated from history carry i
 #### `diff`
 
 ```ts
-diff?: { readonly include?: readonly string[] | undefined; readonly ignore?: readonly string[] | undefined } | undefined;
+diff?:
+| { readonly include?: readonly string[] | undefined; readonly ignore?: readonly string[] | undefined }
+| undefined;
 ```
 
 Default agent diff attribution filters shared by all Sandbox Evals in this Experiment (merged with each Eval's own `diff`; same rule: default excludes union ignore, punctured by include). Enters execution identity only when non-empty.

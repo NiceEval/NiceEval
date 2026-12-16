@@ -4,7 +4,12 @@ import type { TestCleanupContext } from "../sandbox/commands.ts";
 import { bindConversationMaterial, projectConversation } from "../assertions/conversation-material.ts";
 import { AttemptNotesCollector } from "./notes.ts";
 import { bindSimulatedUser } from "../simulated-user/binding.ts";
-import { SimulatedUserError, type SimulatedUser, type SimulatedUserDefinition } from "../simulated-user/definition.ts";
+import {
+  SimulatedUserError,
+  type SimulatedUser,
+  type SimulatedUserDefinition,
+  type SimulatedUserOptions,
+} from "../simulated-user/definition.ts";
 import type { SimulatedUserActivity } from "../simulated-user/audit.ts";
 import { createSimulatedUserConversation } from "../simulated-user/runtime.ts";
 import { compareCanonicalDecimal } from "../o11y/adapter-usage-projection.ts";
@@ -435,6 +440,7 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
 export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   extends AgentJudgePresetMethods<Kind, AgentMatchContext<"session">> {
   simulatedUser(definition: SimulatedUserDefinition): SimulatedUser<Kind>;
+  simulatedUser(instructions: string, options?: SimulatedUserOptions): SimulatedUser<Kind>;
   send(
     input: string | { readonly text: string; readonly files?: readonly InputFile[] },
   ): Promise<AssertFirstTurnHandle<Kind>>;
@@ -494,6 +500,7 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
   AgentMatchContext<"attempt">
 > & {
   simulatedUser(definition: SimulatedUserDefinition): SimulatedUser<Kind>;
+  simulatedUser(instructions: string, options?: SimulatedUserOptions): SimulatedUser<Kind>;
   /** 登记当前 Attempt 后续封存证据需要隐藏的原文。每个值至少 8 个字符，实际发送内容保持原样。 */
   sensitiveValues(...values: readonly string[]): void;
   /** 保存 JSON 值或 Quantity 供结果展示，不登记 Assertion，也不影响 Verdict、score 或 coverage。 */
@@ -2758,9 +2765,10 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const sessionJudge = createScopedJudge<Kind>(() => sessionHandle);
     sessionHandle = bindConversationMaterial(
       Object.freeze({
-        simulatedUser: (definition: SimulatedUserDefinition) =>
+        simulatedUser: (definition: SimulatedUserDefinition | string, options?: SimulatedUserOptions) =>
           bindSimulatedUser<Kind>(
             definition,
+            options,
             {
               assertCurrent(turn) {
                 if (simulatedUsersClosed) throw new SimulatedUserError("simulated-user-invalid-turn", "closed");
