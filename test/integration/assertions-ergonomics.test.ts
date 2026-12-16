@@ -226,7 +226,7 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
     expect(stopLabels).toContain("must match");
     expect(stopLabels).not.toContain("should not run after stop");
 
-    const byEval = new Map(planned.map((a) => [a.evalId, a] as const));
+    const byEval = new Map<string, (typeof planned)[number]>(planned.map((a) => [String(a.evalId), a] as const));
     const handleStop = byEval.get("handle-require-stop");
     const sendStop = byEval.get("send-auto-stop");
     const sendAllow = byEval.get("send-allow-failed");

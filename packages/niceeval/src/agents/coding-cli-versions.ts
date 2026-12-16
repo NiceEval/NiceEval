@@ -1,5 +1,5 @@
 /** Coding-agent CLI versions used by runtime fallback installs and official sandbox recipes. */
-export const DEFAULT_CODEX_CLI_VERSION = "0.171.0";
+export const DEFAULT_CODEX_CLI_VERSION = "0.178.0";
 export const DEFAULT_CLAUDE_CODE_CLI_VERSION = "2.1.330";
 
 /**
@@ -109,7 +109,7 @@ export const AGENT_BASELINE_RECIPE_REVISION: globalThis.Record<CodingAgentBaseli
 };
 
 /**
- * 官方基线制品的版本 tag：`<Agent 版本>-r<配方修订>`，如 `0.171.0-r1`。
+ * 官方基线制品的版本 tag：`<Agent 版本>-r<配方修订>`，如 `0.178.0-r1`。
  *
  * niceeval 自身的版本不参与命名——库与制品内容无关，发版不该连带重建没变的制品，
  * 换 Agent 版本也不该等库发版。

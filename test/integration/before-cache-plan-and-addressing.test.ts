@@ -71,9 +71,12 @@ export default defineExperiment({
     if (result.status !== "planned") return;
 
     const steps = result.commandPlan.experiments[0]!.lanes[0]!.slots[0]!.steps.filter(
-      (s) => s.phase === "sandbox.before",
+      (
+        s,
+      ): s is Extract<typeof s, { readonly action: { readonly id: string }; readonly cache: NonNullable<unknown> }> =>
+        s.phase === "sandbox.before" && "action" in s && "cache" in s && s.cache !== undefined,
     );
-    const byId = new Map(steps.map((s) => [s.action?.id, s]));
+    const byId = new Map(steps.map((s) => [s.action.id, s]));
 
     expect(byId.get("plain-prep")?.cache?.eligibility.status).toBe("eligible");
     expect(byId.get("plain-prep")?.cache?.state.barrier).toBe("none");
@@ -93,7 +96,7 @@ export default defineExperiment({
     expect(byId.get("after-env")?.cache?.state.barrier).toBe("dynamic-input-ancestor");
     expect(byId.get("after-env")?.cache?.state.barrierActionId).toBe("env-step");
 
-    const human = renderHumanCommandPlan(result.commandPlan, { width: 120, color: false });
+    const human = renderHumanCommandPlan(result.commandPlan, { width: 120, isTTY: false, noColor: "1" });
     expect(human).toContain("cache blocked: action uses runtime env or stdin (env-step)");
   });
 
@@ -102,7 +105,7 @@ export default defineExperiment({
       experimentHost.invocation.plan({
         cwd: dir,
         config: { maxConcurrency: 7 },
-        experimentSelectors: ["instabox-env"],
+        experimentSelector: "instabox-env",
         evalSelectors: ["env-barrier"],
       }),
     );
@@ -115,7 +118,7 @@ export default defineExperiment({
       experimentHost.invocation.plan({
         cwd: dir,
         config: { maxConcurrency: 7, maxBeforeCacheConcurrency: 3 },
-        experimentSelectors: ["instabox-env"],
+        experimentSelector: "instabox-env",
         evalSelectors: ["env-barrier"],
       }),
     );
@@ -145,15 +148,15 @@ export default defineExperiment({
       persistence: "persistent" as const,
       dependency: "parent-backed" as const,
       baseIdentity: "minimal",
-      keyScope: { cacheFormat: "instabox-v1" },
+      keyScope: { cacheFormat: "instabox-v1", semanticIdentity: {} },
       replacementScope: undefined,
     };
-    const installs = [{ identity: { agent: "codex", version: "0.171.0", revision: "1" } }] as unknown as Parameters<
+    const installs = [{ identity: { agent: "codex", version: "0.178.0", revision: "1" } }] as unknown as Parameters<
       typeof plannedAgentDerivedNode
     >[2];
     const installers = [
       {
-        identity: { agent: "codex", version: "0.171.0", revision: "1" },
+        identity: { agent: "codex", version: "0.178.0", revision: "1" },
         installMode: "staged",
         [AGENT_DOCKERFILE_CACHE_SAFE]: true,
       },

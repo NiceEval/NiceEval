@@ -10,7 +10,7 @@ import type { Agent, AgentInstall, SandboxAgent } from "../../packages/niceeval/
 
 function primaryInstall(agent: Agent): AgentInstall {
   const { install } = agent as SandboxAgent;
-  return Array.isArray(install) ? (install as readonly AgentInstall[])[0]! : (install as AgentInstall);
+  return Array.isArray(install) ? install[0]! : (install as unknown as AgentInstall);
 }
 
 // @feature docs/feature/adapters/library/sdk/claude-code/README.md
