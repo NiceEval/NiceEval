@@ -19,6 +19,7 @@ export {
   every,
   filterWhere,
   greaterThan,
+  hasLength,
   includes,
   inOrder,
   isDefined,

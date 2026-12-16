@@ -229,6 +229,16 @@ export function nonEmpty<T = unknown, Subject extends CollectionValue<T> = Colle
 
 Checks that a complete collection contains at least one item; incomplete collections stay unavailable.
 
+#### `hasLength`
+
+```ts
+export function hasLength<T = unknown, Subject extends CollectionValue<T> = CollectionValue<T>>(
+  expected: number | (Match<number, "value"> & { readonly kind: "boolean" }),
+): BooleanMatch<Subject, Subject> { ... }
+```
+
+Checks the length of a complete collection against a non-negative integer or numeric Match; incomplete collections stay unavailable.
+
 #### `every`
 
 ```ts

@@ -68,6 +68,9 @@ declare function countWhere<T, S extends CollectionValue<T>>(
   item: BooleanMatch<T, NoInfer<T>>, count: Match<number, "value"> & { readonly kind: "boolean" },
 ): BooleanMatch<S, S>;
 declare function nonEmpty<T = unknown, S extends CollectionValue<T> = CollectionValue<T>>(): BooleanMatch<S, S>;
+declare function hasLength<T = unknown, S extends CollectionValue<T> = CollectionValue<T>>(
+  expected: number | (Match<number, "value"> & { readonly kind: "boolean" }),
+): BooleanMatch<S, S>;
 declare function every<T, S extends CollectionValue<T>>(
   item: BooleanMatch<T, NoInfer<T>>,
 ): BooleanMatch<S, S>;
@@ -77,8 +80,8 @@ declare function some<T, S extends CollectionValue<T>>(
 ```
 
 普通数组表示完整集合。`MaterialCollection` 明确区分 complete、partial 和 unavailable；投影保持选中项的身份与顺序。
-计数、筛选、全称／存在量词与批量投影先检查集合完整性。partial 或 unavailable 不执行子 Match，也不把已知小计当成 exact count。
-complete empty 的计数是零，`nonEmpty()` 不匹配，`every()` 匹配，`some()` 不匹配。数组空洞、缺失值、null、NaN 和 Infinity 是未知项，不补零，也不作为普通不匹配跳过。
+计数、筛选、长度、全称／存在量词与批量投影先检查集合完整性。partial 或 unavailable 不执行子 Match，也不把已知小计当成 exact count。
+complete empty 的计数是零，`nonEmpty()` 不匹配，`hasLength(0)` 匹配，`every()` 匹配，`some()` 不匹配。数组空洞、缺失值、null、NaN 和 Infinity 是未知项，不补零，也不作为普通不匹配跳过。
 `every` 遇到任一确定不匹配即返回不匹配，其余含未知项时返回 unavailable；`some` 遇到任一确定匹配即返回匹配，其余含未知项时返回 unavailable。
 
 `filterWhere` 将同一项交给 selector，全部确定命中项按原顺序交给 aggregate。

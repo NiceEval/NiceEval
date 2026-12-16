@@ -1010,6 +1010,7 @@ const EXPECT_FACTORY_NAMES = new Set([
   "every",
   "some",
   "nonEmpty",
+  "hasLength",
   "filterWhere",
   "mapEach",
   "mapValue",

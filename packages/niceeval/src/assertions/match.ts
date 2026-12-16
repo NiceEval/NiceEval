@@ -2980,6 +2980,48 @@ export function nonEmpty<T = unknown, Subject extends CollectionValue<T> = Colle
   });
 }
 
+/** Checks the length of a complete collection against a non-negative integer or numeric Match; incomplete collections stay unavailable. */
+export function hasLength<T = unknown, Subject extends CollectionValue<T> = CollectionValue<T>>(
+  expected: number | (Match<number, "value"> & { readonly kind: "boolean" }),
+): BooleanMatch<Subject, Subject> {
+  if (typeof expected === "number") {
+    if (!Number.isSafeInteger(expected) || expected < 0) {
+      throw new RangeError(`hasLength() expected must be a non-negative safe integer, got ${expected}`);
+    }
+    const name = `hasLength(${expected})`;
+    return createBooleanMatch("value", name, (subject: Subject) => {
+      const collection = compositionCollection(subject, name);
+      if (collection.state === "unavailable") return collection;
+      const actual = collection.values.length;
+      if (actual === expected) {
+        return matched(
+          subject,
+          createMatchDiagnostic("collection-length-match", `${name} matched`, [], `${expected} items`, `${actual} items`),
+        );
+      }
+      return mismatched(
+        createMatchDiagnostic(
+          "collection-length-mismatch",
+          `${name} expected ${expected} items, received ${actual}`,
+          [],
+          `${expected} items`,
+          `${actual} items`,
+        ),
+      );
+    });
+  }
+  assertBooleanMatch(expected, "hasLength() expected", "value");
+  const name = `hasLength(${expected.name})`;
+  return createBooleanMatch("value", name, async (subject: Subject) => {
+    const collection = compositionCollection(subject, name);
+    if (collection.state === "unavailable") return collection;
+    const actual = collection.values.length;
+    const result = await compositionEvaluate(expected, actual);
+    const children: MatchDiagnosticChild[] = [resultChild(result, 0, "length")];
+    return compositionResult(subject, name, children, result);
+  });
+}
+
 /** Requires every item in a complete collection to match; a definite mismatch fails even if another item is unknown. */
 export function every<T, Subject extends CollectionValue<T>>(
   item: BooleanMatch<T, NoInfer<T>>,

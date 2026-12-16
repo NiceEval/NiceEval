@@ -38,7 +38,7 @@ const EVAL_FILES = {
   "evals/ordered.eval.ts": `
     import { readFile } from "node:fs/promises";
     import { resolve } from "node:path";
-    import { and, countWhere, equals, every, filterWhere, inOrder, mapEach, mapValue, nonEmpty, not, or, satisfies, some } from "niceeval/expect";
+    import { and, atLeast, countWhere, equals, every, filterWhere, hasLength, inOrder, mapEach, mapValue, nonEmpty, not, or, satisfies, some } from "niceeval/expect";
     import { plainAdapter } from "../adapters/eval-only.ts";
 
     export default plainAdapter.defineEval({
@@ -180,10 +180,16 @@ const EVAL_FILES = {
         t.check(new Array(64).fill(1), inOrder(sixtyFour)).label("bound-64-match");
         t.check(new Array(63).fill(1), inOrder(sixtyFour)).label("bound-63-miss");
 
-        // nonEmpty, every, some (three-valued semantics + composition)
+        // nonEmpty, hasLength, every, some (three-valued semantics + composition)
         t.check([1, 2], nonEmpty()).label("nonempty-match");
         t.check([], nonEmpty()).label("nonempty-empty");
         t.check({ state: "partial", reason: "incomplete", items: [{ id: "a", value: 1 }] }, nonEmpty()).label("nonempty-partial");
+        t.check([1, 2], hasLength(2)).label("has-length-exact-match");
+        t.check([1], hasLength(2)).label("has-length-exact-miss");
+        t.check([], hasLength(0)).label("has-length-zero-match");
+        t.check([1, 2, 3], hasLength(atLeast(2))).label("has-length-matcher-match");
+        t.check([1], hasLength(atLeast(2))).label("has-length-matcher-miss");
+        t.check({ state: "partial", reason: "incomplete", items: [{ id: "a", value: 1 }] }, hasLength(1)).label("has-length-partial");
         t.check(["passed", "passed"], and(nonEmpty(), every(equals("passed")))).label("every-all-passed");
         t.check([], and(nonEmpty(), every(equals("passed")))).label("every-nonempty-empty");
         t.check([], every(equals("passed"))).label("every-vacuous-empty");
@@ -399,6 +405,12 @@ describe("Value matcher composition and construction contracts", () => {
     expect(byLabel.get("nonempty-match")?.entry.decision.result).toBe("matched");
     expect(byLabel.get("nonempty-empty")?.entry.decision.result).toBe("mismatched");
     expect(byLabel.get("nonempty-partial")?.entry.decision.result).toBe("unavailable");
+    expect(byLabel.get("has-length-exact-match")?.entry.decision.result).toBe("matched");
+    expect(byLabel.get("has-length-exact-miss")?.entry.decision.result).toBe("mismatched");
+    expect(byLabel.get("has-length-zero-match")?.entry.decision.result).toBe("matched");
+    expect(byLabel.get("has-length-matcher-match")?.entry.decision.result).toBe("matched");
+    expect(byLabel.get("has-length-matcher-miss")?.entry.decision.result).toBe("mismatched");
+    expect(byLabel.get("has-length-partial")?.entry.decision.result).toBe("unavailable");
     expect(byLabel.get("every-all-passed")?.entry.decision.result).toBe("matched");
     expect(byLabel.get("every-nonempty-empty")?.entry.decision.result).toBe("mismatched");
     expect(byLabel.get("every-vacuous-empty")?.entry.decision.result).toBe("matched");
