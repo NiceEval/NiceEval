@@ -114,6 +114,10 @@ function criterionTitle(criterion: AssertionCriterion): string {
         : "pattern absent from changed paths";
     case "sandbox-in-diff":
       return "pattern appeared in agent changes";
+    case "sandbox-workspace-access":
+      return criterion.polarity === "accessed"
+        ? `accessed workspace (${criterion.summary})`
+        : `did not access workspace (${criterion.summary})`;
     case "sandbox-result":
       return criterion.operation.replaceAll("-", " ");
     case "direct-score":

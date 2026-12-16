@@ -1654,13 +1654,11 @@ function normalizeReferencePath(value: unknown, label: string): readonly string[
 }
 
 function pathPattern(components: readonly string[], ignoreCase = false): RegExp {
-  // Whitespace / quoting can bound a path embedded in a tool input, while '-' and '.' stay in a component so
-  // `agents` cannot match `agents-old` and `.niceeval` cannot match `.niceevaluation`. A leading `!`
-  // (such as `rg -g '!.niceeval/**'` or `--glob '!secrets/**'`) negates/excludes the path rather than accessing it.
+  // Pure path-component boundary text match across JSON string leaves; does not interpret shell syntax.
   const componentChar = "\\p{L}\\p{N}_.-";
   const betweenComponents = "[\\\\/]+(?:\\.[\\\\/]+)*";
   const source = components.map(escapeRegExp).join(betweenComponents);
-  return new RegExp(`(?<![!${componentChar}])${source}(?![${componentChar}])`, ignoreCase ? "iu" : "u");
+  return new RegExp(`(?<![${componentChar}])${source}(?![${componentChar}])`, ignoreCase ? "iu" : "u");
 }
 
 function normalizeReferencePatterns(
@@ -1668,13 +1666,13 @@ function normalizeReferencePatterns(
   ignoreCase = false,
 ): readonly ReferencePathPattern[] {
   if (!Array.isArray(paths) || paths.length === 0)
-    throw new TypeError("referencesAnyPath() requires at least one path");
+    throw new TypeError("jsonMentionsAnyPath() requires at least one path");
   const seen = new Set<string>();
   const seenComponents: (readonly string[])[] = [];
   const patterns = paths.map((path, index) => {
-    const components = normalizeReferencePath(path, `referencesAnyPath() paths[${index}]`);
+    const components = normalizeReferencePath(path, `jsonMentionsAnyPath() paths[${index}]`);
     const identity = components.join("\u0000");
-    if (seen.has(identity)) throw new TypeError(`referencesAnyPath() has duplicate normalized path ${quoted(path)}`);
+    if (seen.has(identity)) throw new TypeError(`jsonMentionsAnyPath() has duplicate normalized path ${quoted(path)}`);
     if (
       ignoreCase &&
       seenComponents.some(
@@ -1683,7 +1681,7 @@ function normalizeReferencePatterns(
           prior.every((part, index) => new RegExp(`^${escapeRegExp(part)}$`, "iu").test(components[index]!)),
       )
     ) {
-      throw new TypeError(`referencesAnyPath() has duplicate normalized path ${quoted(path)}`);
+      throw new TypeError(`jsonMentionsAnyPath() has duplicate normalized path ${quoted(path)}`);
     }
     seen.add(identity);
     seenComponents.push(components);
@@ -1727,24 +1725,24 @@ function findReferencedPath(
   }
   if (value === null || typeof value === "boolean") return undefined;
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new TypeError("referencesAnyPath() received a non-JSON number");
+    if (!Number.isFinite(value)) throw new TypeError("jsonMentionsAnyPath() received a non-JSON number");
     return undefined;
   }
-  if (typeof value !== "object") throw new TypeError("referencesAnyPath() received a non-JSON value");
-  if (ancestors.has(value)) throw new TypeError("referencesAnyPath() received a cyclic JSON value");
+  if (typeof value !== "object") throw new TypeError("jsonMentionsAnyPath() received a non-JSON value");
+  if (ancestors.has(value)) throw new TypeError("jsonMentionsAnyPath() received a cyclic JSON value");
   ancestors.add(value);
 
   try {
     if (Array.isArray(value)) {
       for (const key of Object.keys(value)) {
         if (!isArrayIndexKey(key, value.length)) {
-          throw new TypeError("referencesAnyPath() received a non-JSON array property");
+          throw new TypeError("jsonMentionsAnyPath() received a non-JSON array property");
         }
       }
       for (let index = 0; index < value.length; index += 1) {
         const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
         if (descriptor === undefined || !("value" in descriptor)) {
-          throw new TypeError("referencesAnyPath() received a sparse array or accessor");
+          throw new TypeError("jsonMentionsAnyPath() received a sparse array or accessor");
         }
         const witness = findReferencedPath(descriptor.value, patterns, `${pointer}/${index}`, ancestors);
         if (witness !== undefined) return witness;
@@ -1752,11 +1750,11 @@ function findReferencedPath(
       return undefined;
     }
 
-    if (!isPlainJsonObject(value)) throw new TypeError("referencesAnyPath() received a non-plain JSON object");
+    if (!isPlainJsonObject(value)) throw new TypeError("jsonMentionsAnyPath() received a non-plain JSON object");
     for (const key of Object.keys(value)) {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (descriptor === undefined || !("value" in descriptor)) {
-        throw new TypeError("referencesAnyPath() received an accessor property");
+        throw new TypeError("jsonMentionsAnyPath() received an accessor property");
       }
       const witness = findReferencedPath(
         descriptor.value,
@@ -1774,23 +1772,23 @@ function findReferencedPath(
 
 // @concord-code
 // @concord-implements docs/feature/assertions/README.md
-/** 在 JSON 任意字符串中按路径组件与目录前缀搜索。默认区分大小写；ignoreCase 使用 Unicode 简单大小写折叠。不支持 glob。 */
-export function referencesAnyPath(
+/** 在 JSON 数组与普通对象的字符串叶子中按路径分量边界搜索文本提及。不解释 shell，不证明真实文件访问。不支持 glob。 */
+export function jsonMentionsAnyPath(
   paths: readonly [string, ...string[]],
   options?: { readonly ignoreCase?: boolean },
 ): BooleanMatch<JsonValue, JsonValue, "value"> {
   if (options !== undefined) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
-      throw new TypeError("referencesAnyPath() options must be an object");
+      throw new TypeError("jsonMentionsAnyPath() options must be an object");
     for (const key of Reflect.ownKeys(options)) {
-      if (key !== "ignoreCase") throw new TypeError(`referencesAnyPath() has unknown option ${String(key)}`);
+      if (key !== "ignoreCase") throw new TypeError(`jsonMentionsAnyPath() has unknown option ${String(key)}`);
     }
     if (options.ignoreCase !== undefined && typeof options.ignoreCase !== "boolean")
-      throw new TypeError("referencesAnyPath() ignoreCase must be a boolean");
+      throw new TypeError("jsonMentionsAnyPath() ignoreCase must be a boolean");
   }
   const ignoreCase = options?.ignoreCase === true;
   const patterns = normalizeReferencePatterns(paths, ignoreCase);
-  const name = `referencesAnyPath(${patterns.length} paths${ignoreCase ? ", ignoreCase: true" : ""})`;
+  const name = `jsonMentionsAnyPath(${patterns.length} paths${ignoreCase ? ", ignoreCase: true" : ""})`;
   return createBooleanMatch(
     "value",
     name,
@@ -1800,8 +1798,8 @@ export function referencesAnyPath(
         return matched(
           candidate,
           createMatchDiagnostic(
-            "path-reference-match",
-            `${name} found a referenced path`,
+            "path-mention-match",
+            `${name} found a mentioned path`,
             [],
             witness.pattern.components.join("/"),
             undefined,
@@ -1812,8 +1810,8 @@ export function referencesAnyPath(
       }
       return mismatched(
         createMatchDiagnostic(
-          "path-reference-mismatch",
-          `${name} found no referenced path`,
+          "path-mention-mismatch",
+          `${name} found no mentioned path`,
           [],
           patterns.map((pattern) => pattern.components.join("/")).join(" | "),
         ),

@@ -98,6 +98,14 @@ gitignore 风格 glob(workdir 相对)。默认排除 .git/node_modules/构建产
 `ignore` 在默认清单上追加排除;`include` 优先级最高,把匹配路径显式加回。
 合成规则固定为「默认 ∪ ignore,再被 include 打洞」,清单在分类账锚点时冻结。
 
+#### `workspaceAccess`
+
+```ts
+workspaceAccess?: WorkspaceAccessRequirement | undefined;
+```
+
+预声明 Sandbox Eval 的工作目录访问证据采集要求（required 或 best-effort）。省略时不能登记访问 Assertion。
+
 #### `test`
 
 ```ts

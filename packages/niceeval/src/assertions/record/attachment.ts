@@ -303,6 +303,17 @@ function encodeCriterion(criterion: AssertionCriterion): WritableCriterionEnvelo
         id: "sandbox-unchanged-within" as const,
         data: omitUndefined({ paths: criterion.paths, window: criterion.window }),
       };
+    case "sandbox-workspace-access":
+      return {
+        kind: "builtin" as const,
+        id: "sandbox-workspace-access" as const,
+        data: {
+          polarity: criterion.polarity,
+          collectionMode: criterion.collectionMode,
+          summary: criterion.summary,
+          match: encodeSnapshotObject(criterion.match as unknown as AssertionSnapshotObject),
+        },
+      };
     case "sandbox-diff-paths":
       return {
         kind: "builtin" as const,

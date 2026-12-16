@@ -544,6 +544,17 @@ const DirectScoreCriterionSchema = Schema.Struct({
   data: Schema.Struct({ source: Schema.Literal("author") }),
 });
 
+const SandboxWorkspaceAccessCriterionSchema = Schema.Struct({
+  kind: Schema.Literal("builtin"),
+  id: Schema.Literal("sandbox-workspace-access"),
+  data: Schema.Struct({
+    polarity: Schema.Literals(["accessed", "did-not-access"]),
+    collectionMode: Schema.Literals(["required", "best-effort"]),
+    summary: BoundedJsonStringSchema,
+    match: BoundedJsonObjectSchema,
+  }),
+});
+
 export const BuiltInCriterionSchema: Schema.Schema<BuiltInCriterion> = Schema.Union([
   ValueMatchCriterionSchema,
   NumericComparisonCriterionSchema,
@@ -556,6 +567,7 @@ export const BuiltInCriterionSchema: Schema.Schema<BuiltInCriterion> = Schema.Un
   SandboxUnchangedWithinCriterionSchema,
   SandboxInDiffCriterionSchema,
   SandboxDiffPathsCriterionSchema,
+  SandboxWorkspaceAccessCriterionSchema,
   DirectScoreCriterionSchema,
 ]);
 
@@ -1282,6 +1294,7 @@ const KNOWN_BUILTIN_CRITERION_IDS: ReadonlySet<string> = new Set([
   "sandbox-unchanged-within",
   "sandbox-in-diff",
   "sandbox-diff-paths",
+  "sandbox-workspace-access",
   "direct-score",
 ]);
 

@@ -254,8 +254,43 @@ function failure(operation: string, cause: unknown, exitCode = 1, display?: stri
   });
 }
 
+function isWorkspaceAccessPreflightError(cause: unknown): boolean {
+  const inspect = (value: unknown): boolean => {
+    if (value === null || typeof value !== "object") return false;
+    const record = value as Record<string, unknown>;
+    if (
+      typeof record.code === "string" &&
+      (record.code.startsWith("workspace-access.") || record.code === "sandbox.workspace-access-unsupported")
+    ) {
+      return true;
+    }
+    if (typeof record.providerCode === "string" && record.providerCode === "sandbox.workspace-access-unsupported") {
+      return true;
+    }
+    if (Array.isArray(record.issues) && record.issues.some((item) => inspect(item))) {
+      return true;
+    }
+    if (typeof record.message === "string") {
+      if (
+        record.message.includes("sandbox.workspace-access-unsupported") ||
+        record.message.includes("workspace-access.unexpected-for-direct-agent") ||
+        record.message.includes("workspace-access.declaration-missing") ||
+        record.message.includes("workspace-access.selector-invalid")
+      ) {
+        return true;
+      }
+    }
+    if (record.cause !== undefined && record.cause !== value) {
+      return inspect(record.cause);
+    }
+    return false;
+  };
+  return inspect(cause);
+}
+
 function discoveryFailure(operation: string, cause: ExperimentHostError): ExperimentCliError {
-  return failure(operation, cause, cause.code === "experiment-display-name-invalid" ? 2 : 1);
+  const exitCode = cause.code === "experiment-display-name-invalid" || isWorkspaceAccessPreflightError(cause) ? 2 : 1;
+  return failure(operation, cause, exitCode);
 }
 
 function write(channel: "stdout" | "stderr", text: string): Effect.Effect<void, ExperimentCliError, CliOutput> {
@@ -518,7 +553,9 @@ function teardownFailure(operation: string, cause: ExperimentHostError, recovery
   return failure(operation, cause, 1, display);
 }
 
-function dryRows(plan: Pick<ExperimentHostDryPlan, "slots" | "readbacks" | "lockedPairs" | "displayNames">) {
+function dryRows(
+  plan: Pick<ExperimentHostDryPlan, "slots" | "readbacks" | "lockedPairs" | "displayNames" | "workspaceAccess">,
+) {
   type ProjectedSlot = {
     readonly runId: string;
     readonly slotId: string;
@@ -541,6 +578,7 @@ function dryRows(plan: Pick<ExperimentHostDryPlan, "slots" | "readbacks" | "lock
       experimentId: string;
       displayName: string;
       evalId: string;
+      workspaceAccess: import("../../../workspace-access/types.ts").WorkspaceAccessPlan | undefined;
       evalGroupId: string | undefined;
       evalGroupIndex: number | undefined;
       slots: ProjectedSlot[];
@@ -553,9 +591,11 @@ function dryRows(plan: Pick<ExperimentHostDryPlan, "slots" | "readbacks" | "lock
     const evalGroupId = evalGroup?.id;
     const evalGroupIndex = evalGroup?.index;
     const key = JSON.stringify([target.experimentId, target.evalId]);
+    const workspaceAccess = plan.workspaceAccess?.get(target.evalId);
     const row = rows.get(key) ?? {
       ...experimentOutputFields(target.experimentId, plan.displayNames),
       evalId: target.evalId,
+      workspaceAccess,
       evalGroupId,
       evalGroupIndex,
       slots: [],
@@ -581,6 +621,7 @@ function dryRows(plan: Pick<ExperimentHostDryPlan, "slots" | "readbacks" | "lock
     const row = rows.get(key) ?? {
       ...experimentOutputFields(readback.target.experimentId, plan.displayNames),
       evalId: readback.target.evalId,
+      workspaceAccess: plan.workspaceAccess?.get(readback.target.evalId),
       evalGroupId: undefined,
       evalGroupIndex: undefined,
       slots: [],
@@ -655,6 +696,10 @@ function dryText(
       ...[...reasons].map(([reason, count]) => (count === 1 ? reason : `${reason} ×${count}`)),
     ];
     lines.push(`${experimentDisplayLabel(row)}  ${row.evalId}  ${parts.join(" · ") || "no attempts selected"}`);
+    if (row.workspaceAccess !== undefined) {
+      lines.push("EVIDENCE");
+      lines.push(`  workspace access  ${row.workspaceAccess.collection} · agent workspace · post-run`);
+    }
     const shownDetails = new Set<string>();
     for (const slot of gaps) {
       if (slot.reason !== "identity-mismatch" && slot.reason !== "adoption-unproven") continue;
@@ -840,7 +885,7 @@ const checkCommand: CliCommandContribution<ExperimentCliRequirements, Experiment
       const { invocation, config } = yield* factsAndConfig();
       const result = yield* experimentHost
         .check({ cwd: invocation.cwd, config, ...selection(input.positionals) })
-        .pipe(Effect.mapError((cause) => failure("check", cause)));
+        .pipe(Effect.mapError((cause) => discoveryFailure("check", cause)));
       if (result.status !== "linked") {
         yield* write("stderr", selectionProblemText(result));
         return 1;

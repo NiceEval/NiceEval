@@ -8,6 +8,7 @@ import type { UserDatabaseFailure } from "../user-database/errors.ts";
 import type { SandboxActionState } from "./action.ts";
 import type { BeforeCacheDegradedReason } from "./layer.ts";
 import type { SandboxStateFiles } from "./state-files.ts";
+import type { WorkspaceAccessCollectorFactory } from "../workspace-access/types.ts";
 import type {
   CommandOptions,
   CommandResult,
@@ -238,6 +239,7 @@ export interface SandboxBackendCapabilities {
   >;
   readonly setCommandDeadline: SandboxBackendSupport<(deadlineAt?: number) => void>;
   readonly managedProcess: SandboxBackendSupport<(input: ManagedProcessStart) => Promise<ManagedProcess>>;
+  readonly workspaceAccess?: SandboxBackendSupport<WorkspaceAccessCollectorFactory> | undefined;
 }
 
 export interface SandboxProviderBackend extends Omit<SandboxTransferOperations, "upload"> {
@@ -272,6 +274,7 @@ export const noSandboxBackendCapabilities: SandboxBackendCapabilities = Object.f
   ensureLifetime: unsupportedBackendCapability,
   setCommandDeadline: unsupportedBackendCapability,
   managedProcess: unsupportedBackendCapability,
+  workspaceAccess: unsupportedBackendCapability,
 });
 
 export function supportedBackendCapability<T>(value: T): SandboxBackendSupport<T> {
@@ -306,6 +309,13 @@ export async function providerCompatibilityPromise<T>(operation: () => Promise<T
   }
 }
 
+const WORKSPACE_ACCESS_COLLECTOR_SYMBOL = Symbol.for("niceeval.sandbox.workspaceAccessCollector");
+
+function attachedWorkspaceAccessCollector(sandbox: object): WorkspaceAccessCollectorFactory | undefined {
+  const value = (sandbox as Record<symbol, unknown>)[WORKSPACE_ACCESS_COLLECTOR_SYMBOL];
+  return typeof value === "function" ? (value as WorkspaceAccessCollectorFactory) : undefined;
+}
+
 /** defineSandbox() 的公共新接口实现显式降成 provider backend；不探测任何旧方法。 */
 export function customSandboxBackend(sandbox: CustomProviderSandbox): SandboxProviderBackend {
   const appendLog = sandbox.appendLog;
@@ -317,6 +327,7 @@ export function customSandboxBackend(sandbox: CustomProviderSandbox): SandboxPro
       "custom Sandbox facades do not declare the internal managed-process capability",
     ),
   };
+  const attachedCollector = attachedWorkspaceAccessCollector(sandbox);
   return {
     get workdir() {
       return sandbox.workdir;
@@ -332,6 +343,7 @@ export function customSandboxBackend(sandbox: CustomProviderSandbox): SandboxPro
     },
     capabilities: {
       ...registered,
+      ...(attachedCollector === undefined ? {} : { workspaceAccess: supportedBackendCapability(attachedCollector) }),
       appendLog:
         appendLog === undefined
           ? unsupportedBackendCapability
@@ -407,4 +419,32 @@ export function requireManagedProcessCapability(
 export function sandboxReuseCapability(sandbox: Sandbox): SandboxReuseCapability | undefined {
   const capability = sandboxCapabilities(sandbox).ensureLifetime;
   return capability._tag === "Supported" ? { ensureLifetime: capability.value } : undefined;
+}
+
+/** Provider-internal registration for Attempt-scope workspace access evidence collection. */
+export function attachSandboxWorkspaceAccessCollector(
+  sandbox: CustomProviderSandbox,
+  factory: WorkspaceAccessCollectorFactory,
+): void {
+  Object.defineProperty(sandbox, WORKSPACE_ACCESS_COLLECTOR_SYMBOL, {
+    value: factory,
+    enumerable: false,
+    configurable: true,
+  });
+  const existing = SANDBOX_CAPABILITIES.get(sandbox) ?? { ...noSandboxBackendCapabilities };
+  SANDBOX_CAPABILITIES.set(sandbox, {
+    ...existing,
+    workspaceAccess: supportedBackendCapability(factory),
+  });
+}
+
+/** Reads the provider's workspace access collector capability without duck typing. */
+export function sandboxWorkspaceAccessCapability(
+  sandbox: Sandbox,
+): SandboxBackendSupport<WorkspaceAccessCollectorFactory> {
+  const registered = SANDBOX_CAPABILITIES.get(sandbox)?.workspaceAccess;
+  if (registered?._tag === "Supported") return registered;
+  const attached = attachedWorkspaceAccessCollector(sandbox);
+  if (attached !== undefined) return supportedBackendCapability(attached);
+  return registered ?? unsupportedBackendCapability;
 }

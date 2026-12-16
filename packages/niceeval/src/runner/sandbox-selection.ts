@@ -111,6 +111,7 @@ function physicalCapabilityRequirements(
     requirements.push({ _tag: "Reuse" });
   }
   if (options.keepSandbox !== undefined) requirements.push({ _tag: "Retention" });
+  if (evalDef.workspaceAccess?.collection === "required") requirements.push({ _tag: "WorkspaceAccess" });
   const timeoutMs = run.timeoutMs ?? evalDef.timeoutMs ?? options.configTimeoutMs;
   if (timeoutMs !== undefined) {
     requirements.push({ _tag: "SessionDuration", milliseconds: timeoutMs });
@@ -271,6 +272,7 @@ export function linkRunSandboxes(
           id: evalDef.id,
           layer: plugin.evalLayer,
           declaredAt: sandboxLayerFileSite(evalDef.sourcePath),
+          ...(evalDef.workspaceAccess === undefined ? {} : { workspaceAccess: evalDef.workspaceAccess }),
         },
         group:
           evalDef.evalGroup === undefined

@@ -34,7 +34,11 @@ import { readCaseLockEffect } from "../../runner/lock.ts";
 import { exactProcessState } from "../../runner/node-process-identity.ts";
 import { JUnit } from "../../runner/reporters/json.ts";
 import { listSessions, showSession, SessionTracker } from "../../runner/session.ts";
-import { linkRunSandboxes, recommendedConcurrencyForPreparedPairs } from "../../runner/sandbox-selection.ts";
+import {
+  linkRunSandboxes,
+  prepareRunSandboxes,
+  recommendedConcurrencyForPreparedPairs,
+} from "../../runner/sandbox-selection.ts";
 import { resolveRunTimeout } from "../../runner/timeout.ts";
 import { ExperimentRenameError, planExperimentRename, renameExperiment } from "../../runner/rename-experiment.ts";
 import {
@@ -478,6 +482,13 @@ export function check(
       const prepared = yield* prepareRuns(input);
       if (prepared.status === "problem") return prepared.problem;
       const pairs = yield* linkRunSandboxes(prepared.selected.evals, prepared.runs, input.cwd);
+      if (pairs.some((pair) => pair.evalDef.workspaceAccess?.collection === "required")) {
+        yield* prepareRunSandboxes(prepared.selected.evals, prepared.runs, undefined, {
+          cwd: input.cwd,
+          keepSandbox: undefined,
+          configTimeoutMs: input.config.timeoutMs,
+        });
+      }
       return {
         status: "linked" as const,
         experimentIds: prepared.runs.map((run) => run.experimentId!),
@@ -538,6 +549,7 @@ function dryPlan(
   recoverablePairs: readonly string[],
   evalGroups: ReadonlyMap<string, { readonly id: string; readonly index: number }>,
   stateGroups: ExperimentHostDryPlan["groups"],
+  workspaceAccess: ExperimentHostDryPlan["workspaceAccess"],
 ): ExperimentHostDryPlan {
   const projected: ExperimentHostDrySlot[] = slots.map((slot) => {
     const evalGroup = evalGroups.get(slot.evalId);
@@ -574,6 +586,7 @@ function dryPlan(
   });
   return {
     displayNames,
+    ...(workspaceAccess === undefined || workspaceAccess.size === 0 ? {} : { workspaceAccess }),
     groups: stateGroups,
     policy: projectTargetPolicyIdentity,
     slots: projected,
@@ -753,6 +766,22 @@ export function planInvocation(
                         ),
                       ),
                       yield* dryStateGroups(projectDatabaseRoot, target),
+                      new Map(
+                        prepared.selected.evals.flatMap((definition) =>
+                          definition.workspaceAccess === undefined
+                            ? []
+                            : [
+                                [
+                                  definition.id,
+                                  {
+                                    collection: definition.workspaceAccess.collection,
+                                    scope: "agent-workspace" as const,
+                                    phase: "post-run" as const,
+                                  },
+                                ] as const,
+                              ],
+                        ),
+                      ),
                     );
                   }),
               }),

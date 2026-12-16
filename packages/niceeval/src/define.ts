@@ -43,6 +43,7 @@ import type {
 } from "./types.ts";
 import { normalizeJudgeSelection } from "./runner/judge-config.ts";
 import { assertStableAgentIdentity } from "./agents/provisioner.ts";
+import { normalizeWorkspaceAccessRequirement } from "./workspace-access/validation.ts";
 import { isJudgeProvider } from "./judge/provider.ts";
 import { isTraceSource } from "./o11y/telemetry/source.ts";
 import { MigrationRequiredError, captureMigrationSource } from "./error-assistance/index.ts";
@@ -334,6 +335,11 @@ export function defineDataset<TRow>(
   }
   return brandDatasetDefinition({
     ...def,
+    ...(def.workspaceAccess === undefined
+      ? {}
+      : {
+          workspaceAccess: normalizeWorkspaceAccessRequirement(def.workspaceAccess, "defineDataset() workspaceAccess"),
+        }),
     evaluationKind: "pass",
   });
 }
@@ -350,6 +356,14 @@ export function defineScoreDataset<TRow>(
   }
   return brandDatasetDefinition({
     ...def,
+    ...(def.workspaceAccess === undefined
+      ? {}
+      : {
+          workspaceAccess: normalizeWorkspaceAccessRequirement(
+            def.workspaceAccess,
+            "defineScoreDataset() workspaceAccess",
+          ),
+        }),
     evaluationKind: "score",
   });
 }
@@ -615,6 +629,10 @@ function normalizeEvalFields<const Sandbox extends SandboxLayer | undefined>(
       include: Object.freeze([...(def.diff?.include ?? [])]),
       ignore: Object.freeze([...(def.diff?.ignore ?? [])]),
     }),
+    workspaceAccess:
+      def.workspaceAccess === undefined
+        ? undefined
+        : normalizeWorkspaceAccessRequirement(def.workspaceAccess, "defineEval() workspaceAccess"),
   };
 }
 

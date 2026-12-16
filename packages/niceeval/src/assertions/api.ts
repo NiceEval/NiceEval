@@ -20,6 +20,11 @@ import type {
 import type { AgentWorkspaceDiff } from "./workspace-diff.ts";
 import type { EvaluationKind } from "../shared/evaluation.ts";
 import type { JudgeImage } from "../judge/image.ts";
+import type {
+  WorkspaceAccessAssertionPolarity,
+  WorkspaceAccessCollectionMode,
+  WorkspaceAccessMatch,
+} from "../workspace-access/types.ts";
 
 /** The two Evaluation kinds deliberately share one Assertion entry model. */
 export type AssertionEvaluationKind = EvaluationKind;
@@ -192,6 +197,13 @@ export type SandboxAssertionCriterion = (
       readonly pattern: string;
       readonly flags: string;
       readonly content: "added" | "removed" | "both";
+    }
+  | {
+      readonly kind: "sandbox-workspace-access";
+      readonly polarity: WorkspaceAccessAssertionPolarity;
+      readonly collectionMode: WorkspaceAccessCollectionMode;
+      readonly match: WorkspaceAccessMatch;
+      readonly summary: string;
     }
 ) & { readonly window?: string | undefined };
 

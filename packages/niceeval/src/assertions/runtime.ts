@@ -384,7 +384,8 @@ function isPostRunSandboxCriterion(criterion: AssertionCriterion): boolean {
     criterion.kind === "sandbox-result" ||
     criterion.kind === "sandbox-change-scope" ||
     criterion.kind === "sandbox-unchanged-within" ||
-    criterion.kind === "sandbox-in-diff"
+    criterion.kind === "sandbox-in-diff" ||
+    criterion.kind === "sandbox-workspace-access"
   );
 }
 

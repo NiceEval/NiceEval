@@ -33,6 +33,7 @@ import {
 } from "./layer.ts";
 import type { JsonValue } from "../shared/types.ts";
 import type { SandboxHook } from "./types.ts";
+import type { WorkspaceAccessRequirement } from "../workspace-access/types.ts";
 import { Data, Effect, Schema } from "effect";
 import {
   pluginSourceOf,
@@ -77,7 +78,9 @@ export interface SandboxLayerContributionInput {
 }
 
 export interface SandboxLayerPairInput {
-  readonly eval: SandboxLayerContributionInput;
+  readonly eval: SandboxLayerContributionInput & {
+    readonly workspaceAccess?: WorkspaceAccessRequirement | undefined;
+  };
   readonly group: SandboxLayerContributionInput | undefined;
   readonly experiment: SandboxLayerContributionInput;
   readonly agent:
@@ -147,6 +150,7 @@ export type SandboxLinkIssueCode =
   | "sandbox.template-missing"
   | "sandbox.template-conflict"
   | "sandbox.unexpected-for-direct-agent"
+  | "workspace-access.unexpected-for-direct-agent"
   | "eval-group-direct-agent";
 
 export interface SandboxLinkIssue {
@@ -815,6 +819,20 @@ function issue(
       ],
     };
   }
+  if (code === "workspace-access.unexpected-for-direct-agent") {
+    return {
+      code,
+      pair,
+      eval: evalContribution.view,
+      ...group,
+      experiment: experimentContribution.view,
+      summary: `Direct Agent "${pair.agentName}" has no Agent Sandbox namespace and cannot satisfy workspaceAccess on Eval "${pair.evalId}".`,
+      actions: [
+        "Use a Sandbox Agent for Evals that declare workspaceAccess.",
+        "Or remove workspaceAccess and workspace access assertions from this Eval.",
+      ],
+    };
+  }
   return {
     code,
     pair,
@@ -1196,7 +1214,17 @@ export function linkSandboxLayers(
         const groupContribution =
           input.group === undefined ? undefined : normalizeContribution("eval-group", input.group);
         if (input.agent === undefined || input.agent.kind !== "sandbox") {
-          if (groupContribution !== undefined) {
+          if (input.eval.workspaceAccess !== undefined) {
+            issues.push(
+              issue(
+                "workspace-access.unexpected-for-direct-agent",
+                pair,
+                evalContribution,
+                experimentContribution,
+                groupContribution,
+              ),
+            );
+          } else if (groupContribution !== undefined) {
             issues.push(
               issue("eval-group-direct-agent", pair, evalContribution, experimentContribution, groupContribution),
             );

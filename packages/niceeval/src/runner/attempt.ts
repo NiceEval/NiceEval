@@ -126,9 +126,15 @@ import {
   inheritSandboxCapabilities,
   providerBoundaryEffect,
   sandboxCapabilities,
+  sandboxWorkspaceAccessCapability,
   BeforeCacheAmbiguityError,
   type AttemptBeforeCache,
 } from "../sandbox/backend.ts";
+import {
+  validateWorkspaceAccessCollection,
+  type WorkspaceAccessCollectorSeal,
+  type WorkspaceAccessCollectorSession,
+} from "../workspace-access/index.ts";
 import type { MaterializedSandboxCase } from "../sandbox/case-types.ts";
 import type { PreparedBeforeCacheUse } from "./before-cache-preparation.ts";
 import {
@@ -4048,6 +4054,46 @@ async function runAttemptBody(
       plans: usesSandbox && transferPlans !== undefined && transferPlans.length > 0 ? transferPlans : undefined,
       sendOrdinal: () => evalSendOrdinal,
     });
+    // Attempt-local workspace access collector: starts right before eval.run (after prepare)
+    // and seals right after Agent teardown (before post-run assertions).
+    let workspaceAccessCollector: WorkspaceAccessCollectorSession | undefined;
+    let initialWorkspaceAccessSeal: WorkspaceAccessCollectorSeal | undefined;
+    let agentRuntimeSandbox: Sandbox | undefined;
+    if (usesSandbox && evalDef.workspaceAccess !== undefined) {
+      const capability = sandboxWorkspaceAccessCapability(rawSandbox);
+      if (capability._tag === "Supported") {
+        try {
+          workspaceAccessCollector = await capability.value({
+            attemptId: `${run.experimentId}/${evalDef.id}#${attempt}`,
+            workdir: rawSandbox.workdir,
+            sandbox: rawSandbox,
+          });
+          if (workspaceAccessCollector.agentSandbox !== undefined) {
+            agentRuntimeSandbox = withCommandTiming(
+              workspaceAccessCollector.agentSandbox,
+              recorder,
+              getPhase,
+              commands,
+              sensitiveValues,
+              commandValues,
+              res.deadlineAt,
+              observabilityRuntime,
+              signal,
+              res.backgroundCommands,
+              res.backgroundSandbox,
+            );
+          }
+        } catch {
+          initialWorkspaceAccessSeal = {
+            collection: { state: "unavailable", reason: "collector-start-failed" },
+          };
+        }
+      } else {
+        initialWorkspaceAccessSeal = {
+          collection: { state: "unavailable", reason: "provider-unsupported" },
+        };
+      }
+    }
     const redactEvidenceText = createSensitiveTextRedactor(sensitiveValues);
     const redactEvaluationText = createSensitiveTextRedactor(commandValues);
     const { context, state } = createAssertFirstEvalContext({
@@ -4057,6 +4103,8 @@ async function runAttemptBody(
       agent,
       ...(agentApp === undefined ? {} : { agentApp }),
       sandbox: evalSandbox.sandbox,
+      ...(agentRuntimeSandbox === undefined ? {} : { agentSandbox: agentRuntimeSandbox }),
+      ...(evalDef.workspaceAccess === undefined ? {} : { workspaceAccessRequirement: evalDef.workspaceAccess }),
       evalId: evalDef.id,
       attempt: { id: evalDef.id, index: attempt },
       evalGroup:
@@ -4096,12 +4144,23 @@ async function runAttemptBody(
       // independent folds are both derived only after this Attempt seals.
       evaluationKind: evalDef.evaluationKind ?? "pass",
       // send 窗口钩子:进入前落 eval 归因、返回后落 agent 归因(见 ledger.ts)。
-      ledgerHooks: ledger
-        ? {
-            beforeSend: (label) => ledger!.commitEvalWindow(label),
-            afterSend: (label) => ledger!.commitAgentWindow(label),
-          }
-        : undefined,
+      ledgerHooks:
+        ledger || workspaceAccessCollector
+          ? {
+              beforeSend: async (label) => {
+                if (ledger) await ledger.commitEvalWindow(label);
+                if (workspaceAccessCollector?.beginAgentWindow) {
+                  await workspaceAccessCollector.beginAgentWindow();
+                }
+              },
+              afterSend: async (label) => {
+                if (workspaceAccessCollector?.endAgentWindow) {
+                  await workspaceAccessCollector.endAgentWindow();
+                }
+                if (ledger) await ledger.commitAgentWindow(label);
+              },
+            }
+          : undefined,
       onSendActive: (active) => {
         if (active) evalSendOrdinal++;
         setSendActive(active);
@@ -4194,6 +4253,53 @@ async function runAttemptBody(
     if (error === undefined && state.simulatedUserFailure !== undefined) {
       declareFailure("eval.run", state.simulatedUserFailure);
       error = errorFromThrown(state.simulatedUserFailure, "eval.run");
+    }
+    if (usesSandbox && evalDef.workspaceAccess !== undefined) {
+      let sealedWorkspaceAccess: WorkspaceAccessCollectorSeal;
+      if (workspaceAccessCollector !== undefined) {
+        try {
+          const rawSealed = await workspaceAccessCollector.seal();
+          sealedWorkspaceAccess = {
+            collection: validateWorkspaceAccessCollection(rawSealed.collection, "workspace access seal"),
+            ...(rawSealed.pathEscape === undefined ? {} : { pathEscape: rawSealed.pathEscape }),
+          };
+        } catch {
+          sealedWorkspaceAccess = {
+            collection: { state: "unavailable", reason: "producer-interrupted-before-first-operation" },
+          };
+        }
+      } else {
+        sealedWorkspaceAccess = initialWorkspaceAccessSeal ?? {
+          collection: { state: "unavailable", reason: "provider-unsupported" },
+        };
+      }
+      state.late.workspaceAccess = sealedWorkspaceAccess.collection;
+      if (!skipReason && sealedWorkspaceAccess.pathEscape !== undefined) {
+        const escapeMessage =
+          "An attributed Agent workspace access operation resolved outside the canonical workspace root.";
+        if (error === undefined) {
+          declareFailure("eval.run", new Error(escapeMessage));
+          error = {
+            code: "workspace-access.path-escape",
+            message: escapeMessage,
+            origin: attemptOrigin("eval.run"),
+          };
+        }
+      } else if (
+        !skipReason &&
+        evalDef.workspaceAccess.collection === "required" &&
+        sealedWorkspaceAccess.collection.state !== "complete"
+      ) {
+        const incompleteMessage = "Required workspace access evidence is incomplete because collection ended early.";
+        if (error === undefined) {
+          declareFailure("eval.run", new Error(incompleteMessage));
+          error = {
+            code: "workspace-access.collection-incomplete",
+            message: incompleteMessage,
+            origin: attemptOrigin("eval.run"),
+          };
+        }
+      }
     }
     if (skipReason) log(`skip: ${redactSensitiveText(skipReason, sensitiveValues)}`);
 

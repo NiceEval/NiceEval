@@ -43,6 +43,7 @@ import type {
 } from "../assertions/types.ts";
 import type { JudgeProvider, JudgeProviderIdentity, JudgeSelection } from "../judge/provider.ts";
 import type { ScoreTestContext, TestContext } from "../context/types.ts";
+import type { WorkspaceAccessRequirement } from "../workspace-access/types.ts";
 import type { CapturedEvalSource } from "./eval-source.ts";
 import type { AttemptLocator } from "../attempt-locator.ts";
 import type { RecordRoot } from "../record/platform/root.ts";
@@ -714,6 +715,8 @@ export interface EvalAuthorFields {
    * 合成规则固定为「默认 ∪ ignore,再被 include 打洞」,清单在分类账锚点时冻结。
    */
   diff?: { include?: string[] | undefined; ignore?: string[] | undefined } | undefined;
+  /** 预声明 Sandbox Eval 的工作目录访问证据采集要求（required 或 best-effort）。省略时不能登记访问 Assertion。 */
+  workspaceAccess?: WorkspaceAccessRequirement | undefined;
 }
 
 /** Authors may return an Effect; Runner executes it in the Attempt's owning fiber. */
@@ -761,6 +764,7 @@ export interface EvalDefinitionFields<Sandbox extends SandboxLayer | undefined =
     readonly include: readonly string[];
     readonly ignore: readonly string[];
   };
+  readonly workspaceAccess: WorkspaceAccessRequirement | undefined;
 }
 
 /** Factory 产物保留精确 evaluationKind / context，并带模块私有品牌，不能由对象字面量伪造。 */
@@ -820,6 +824,7 @@ export interface DatasetInput<TRow = unknown, Kind extends EvaluationKind = "pas
   readonly description?: string | undefined;
   readonly tags?: readonly string[] | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly workspaceAccess?: WorkspaceAccessRequirement | undefined;
   readonly evaluationKind?: Kind | undefined;
   readonly data: readonly TRow[] | (() => Promise<readonly TRow[]> | readonly TRow[]);
   readonly key?: ((row: TRow, index: number) => string) | undefined;

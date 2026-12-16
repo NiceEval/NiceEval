@@ -78,7 +78,7 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
       evals: {
         "require-pass.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { and, binaryJudge, equals, every, jsonMatch, nonEmpty, referencesAnyPath } from "niceeval/expect";
+          import { and, binaryJudge, equals, every, jsonMatch, jsonMentionsAnyPath, nonEmpty } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               const turn = await t.send("flights");
@@ -87,9 +87,9 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
               turn.calledTool("search", { input: jsonMatch({ q: "flights" }), status: "completed" }).score(2).label("search called");
               turn.calledTool({ input: jsonMatch({ q: "flights" }) }).label("any tool with input options");
               turn.notCalledTool("charge_card", { status: "completed" }).gate().score(1).label("no charge");
-              turn.notCalledTool({ input: referencesAnyPath([".niceeval"]) }).label("no private path via options");
-              t.check({ cmd: "rg -g '!.niceeval/**' flights" }, referencesAnyPath([".niceeval"])).label("negated glob ignored");
-              t.check({ cmd: "cat .niceeval/record.sqlite" }, referencesAnyPath([".niceeval"])).label("direct path matched");
+              turn.notCalledTool({ input: jsonMentionsAnyPath([".niceeval"]) }).label("no private path via options");
+              t.check({ cmd: "rg -g '!.niceeval/**' flights" }, jsonMentionsAnyPath([".niceeval"])).label("shell exclusion text still mentions path");
+              t.check({ cmd: "cat .niceeval/record.sqlite" }, jsonMentionsAnyPath([".niceeval"])).label("direct path matched");
               turn.grade("Reply thoroughly explains the result.").score(4).label("turn scoped grade");
               turn.judge("Reply matches extra context.", { context: { topic: "flights" } }).score(2).label("turn scoped judge with context");
               t.grade("Overall conversation succeeded.").score(4).label("root scoped grade");
@@ -209,7 +209,7 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
     expect(passByLabel.get("any tool with input options")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("no charge")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("no private path via options")?.entry.decision.result).toBe("matched");
-    expect(passByLabel.get("negated glob ignored")?.entry.decision.result).toBe("mismatched");
+    expect(passByLabel.get("shell exclusion text still mentions path")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("direct path matched")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("turn scoped grade")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
     expect(passByLabel.get("turn scoped judge with context")?.entry.contribution).toEqual({

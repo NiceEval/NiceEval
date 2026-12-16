@@ -286,6 +286,7 @@ function fingerprintPreparedPair(
         id: evalDef.id,
         tags: evalDef.tags ?? [],
         metadata: evalDef.metadata ?? {},
+        ...(evalDef.workspaceAccess === undefined ? {} : { workspaceAccess: evalDef.workspaceAccess }),
         ...(evalDef.evalGroup === undefined
           ? {}
           : {

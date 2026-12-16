@@ -335,6 +335,9 @@ export type ExperimentHostDrySlot =
 /** Describes current target reuse and gaps with pinned readbacks; it is a preview of applicability rather than a new Run result. */
 export interface ExperimentHostDryPlan {
   readonly displayNames: ReadonlyMap<string, string>;
+  readonly workspaceAccess?:
+    | ReadonlyMap<string, import("../../workspace-access/types.ts").WorkspaceAccessPlan>
+    | undefined;
   readonly groups: readonly {
     readonly experimentId: string;
     readonly evalGroupId: string;

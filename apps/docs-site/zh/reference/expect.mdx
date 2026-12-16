@@ -285,7 +285,7 @@ Defines a synchronous readonly context reader and a Match for one fact. Return a
 import {
   commandMatch,
   jsonMatch,
-  referencesAnyPath,
+  jsonMentionsAnyPath,
   toolMatch,
 } from "niceeval/expect";
 
@@ -298,20 +298,20 @@ turn.calledTool(
 
 turn.calledTool(
   toolMatch("read_file", {
-    input: referencesAnyPath([".env", "secrets"]),
+    input: jsonMentionsAnyPath([".env", "secrets"]),
   }),
 ).label("读取受限路径");
 
 turn.notCalledTool(commandMatch("rm", { argsStart: ["-rf"] }));
 ```
 
-普通 JSON 用 `jsonMatch`，路径用 `referencesAnyPath`，命令 token 用 `commandMatch`。输出不存在、材料不完整或 HITL 尚未完成时，Match 会成为 unavailable，不会伪装成普通不匹配。
+普通 JSON 用 `jsonMatch`，路径文本提及用 `jsonMentionsAnyPath`，命令 token 用 `commandMatch`。输出不存在、材料不完整或 HITL 尚未完成时，Match 会成为 unavailable，不会伪装成普通不匹配。
 
-`referencesAnyPath(paths, options?)` 在整个 JSON 输入的任意字符串值中搜索路径，按路径组件匹配，默认区分大小写。匹配要求组件边界：`agents` 不匹配 `agents-old`。目录名就是前缀，`secrets` 能匹配 `secrets/api.key`。分隔符支持 `/` 和 `\`，忽略重复分隔符及 `.` 组件。
+`jsonMentionsAnyPath(paths, options?)` 在整个 JSON 输入的任意字符串值中搜索路径，按路径组件匹配，默认区分大小写。匹配要求组件边界：`agents` 不匹配 `agents-old`。目录名就是前缀，`secrets` 能匹配 `secrets/api.key`。分隔符支持 `/` 和 `\`，忽略重复分隔符及 `.` 组件。
 
-`referencesAnyPath` 只按字面搜索，不支持 glob，也不解析命令语义。`secrets/**` 不表示目录匹配，应写 `secrets`。例如 `rg --files -g '!secrets/**'` 虽然排除了目录，字符串仍提到 `secrets`，因此会命中。它不能据此证明读取或修改了文件；判断命令参数用 `commandMatch`，判断文件改动用文件改动断言。
+`jsonMentionsAnyPath` 只按字面搜索，不支持 glob，也不解析命令语义。`secrets/**` 不表示目录匹配，应写 `secrets`。例如 `rg --files -g '!secrets/**'` 虽然排除了目录，字符串仍提到 `secrets`，因此会命中。它不能据此证明读取或修改了文件；需要行为级访问证据请使用 `t.sandbox.accessedWorkspace` / `didNotAccessWorkspace`，判断命令参数用 `commandMatch`，判断文件改动用文件改动断言。
 
-`options` 只接受 `ignoreCase?: boolean`，默认为 `false`。例如 `referencesAnyPath(["NiceEval/NiceEval"], { ignoreCase: true })` 可以匹配 URL 中大小写不同的 owner 与 repo。
+`options` 只接受 `ignoreCase?: boolean`，默认为 `false`。例如 `jsonMentionsAnyPath(["NiceEval/NiceEval"], { ignoreCase: true })` 可以匹配 URL 中大小写不同的 owner 与 repo。
 该选项使用 Unicode 简单大小写折叠；折叠后相同的两条路径视为重复并抛出 `TypeError`，未知选项也会抛出。省略选项或传 `false` 保持默认 Match 的名称与身份；`true` 进入 Match 身份。
 
 它不支持 glob。含 `*` 或 `?` 的路径会在构造时抛出 `TypeError`；要覆盖目录下的路径，直接写目录名。

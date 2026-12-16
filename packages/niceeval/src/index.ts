@@ -55,6 +55,23 @@ export type {
   AgentWorkspaceDiffWindowChange,
 } from "./assertions/workspace-diff.ts";
 export type {
+  WorkspaceAccessAction,
+  WorkspaceAccessAssertionEvidence,
+  WorkspaceAccessCollection,
+  WorkspaceAccessCollectionMode,
+  WorkspaceAccessMatch,
+  WorkspaceAccessOperation,
+  WorkspaceAccessOperationId,
+  WorkspaceAccessOutcome,
+  WorkspaceAccessPartialLimitation,
+  WorkspaceAccessPlan,
+  WorkspaceAccessRequirement,
+  WorkspaceAccessUnavailableReason,
+  WorkspacePathSelector,
+  WorkspaceRelativePath,
+  WorkspaceRenameEndpointMatch,
+} from "./workspace-access/types.ts";
+export type {
   JudgeAgentSessionOptions,
   AssertionCheck,
   AssertionRequire,

@@ -86,6 +86,12 @@ const ReadbackSchema = Schema.Union([
   }),
 ]);
 
+export const WorkspaceAccessPlanSchema = Schema.Struct({
+  collection: Schema.Literals(["required", "best-effort"]),
+  scope: Schema.Literal("agent-workspace"),
+  phase: Schema.Literal("post-run"),
+});
+
 /** The complete machine document emitted by `niceeval exp --dry --json`. */
 export const ExpPlanDocumentSchema = Schema.Struct({
   format: Schema.Literal(EXP_PLAN_FORMAT),
@@ -99,6 +105,7 @@ export const ExpPlanDocumentSchema = Schema.Struct({
     Schema.Struct({
       ...ExperimentOutputFields,
       evalId: Schema.String,
+      workspaceAccess: Schema.optional(WorkspaceAccessPlanSchema),
       evalGroupId: Schema.optional(Schema.String),
       evalGroupIndex: Schema.optional(Schema.Number),
       slots: Schema.Array(

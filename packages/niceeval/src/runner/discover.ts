@@ -56,6 +56,7 @@ import { DeclaredIdError, parseDeclaredId } from "./definition-id.ts";
 import { attachExperimentModules } from "./experiment-modules.ts";
 import { InvalidExperimentDisplayName } from "../experiment/presentation.ts";
 import { splitByEvaluationKind } from "./eval-selection.ts";
+import { inspectEvalSourceWorkspaceAccess } from "../workspace-access/static-check.ts";
 
 const SKIP_DIRS = new Set(["node_modules", ".git", ".niceeval", "dist", ".next"]);
 
@@ -71,7 +72,9 @@ export type DiscoveryIssueCode =
   | "eval-group-evaluation-kind-mixed"
   | "discovery.invalid-dataset-key"
   | "discovery.source-capture-failed"
-  | "discovery.leak-gate-failed";
+  | "discovery.leak-gate-failed"
+  | "workspace-access.declaration-missing"
+  | "workspace-access.selector-invalid";
 
 export interface DiscoveryIssue {
   readonly file: string;
@@ -453,6 +456,7 @@ function expandEvalExport(
               ...(exported.description === undefined ? {} : { description: exported.description }),
               ...(exported.tags === undefined ? {} : { tags: [...exported.tags] }),
               ...(exported.timeoutMs === undefined ? {} : { timeoutMs: exported.timeoutMs }),
+              ...(exported.workspaceAccess === undefined ? {} : { workspaceAccess: exported.workspaceAccess }),
               test: (t) => exported.test(t as never, row),
             });
             return {
@@ -610,9 +614,35 @@ function discoverEvalEntry(
     rememberLoaderOrigins(load, captured.origins);
     const module = yield* decodeEvalModule(captured.value, fileLabel);
     const expanded = yield* expandEvalExport(module.default, entry, root);
+    const rawSourceText = graph.module(entry.file).source;
+    const staticAccessIssues = inspectEvalSourceWorkspaceAccess({
+      file: fileLabel,
+      sourceText: rawSourceText,
+      hasWorkspaceAccessDeclaration: expanded.some(({ definition }) => definition.workspaceAccess !== undefined),
+    });
+    if (staticAccessIssues.length > 0) {
+      return yield* Effect.fail(
+        discoveryError(
+          staticAccessIssues.map((accessIssue) => ({
+            file: `${accessIssue.file}:${accessIssue.line}:${accessIssue.column}`,
+            code: accessIssue.code,
+            message: accessIssue.summary,
+            actions:
+              accessIssue.code === "workspace-access.declaration-missing"
+                ? [
+                    'Add workspaceAccess: { collection: "required" | "best-effort" } to the Eval definition, or remove the workspace access assertion.',
+                  ]
+                : [
+                    "Fix the WorkspaceAccessMatch selector passed to t.sandbox.accessedWorkspace() / didNotAccessWorkspace().",
+                  ],
+            cause: undefined,
+          })),
+        ),
+      );
+    }
     const source = yield* Effect.try({
       try: () => {
-        const content = normalizeEvalSource(graph.module(entry.file).source);
+        const content = normalizeEvalSource(rawSourceText);
         return { path: fileLabel, content, sha256: hashEvalSource(content) };
       },
       catch: (cause) =>

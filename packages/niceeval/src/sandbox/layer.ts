@@ -243,6 +243,8 @@ export interface CustomProviderSandboxOptions {
   readonly targetPlatform: SandboxTargetPlatform;
   readonly recommendedConcurrency?: number | undefined;
   readonly exclusive?: boolean | undefined;
+  readonly workspaceAccess?: SandboxRuntimeWorkspaceAccess | undefined;
+  readonly reuse?: SandboxRuntimeReuse | undefined;
   readonly create: (
     context: CustomProviderMaterializeContext,
   ) => Effect.Effect<CustomProviderSandbox, CustomSandboxMaterializationError>;
@@ -397,6 +399,10 @@ export type SandboxRuntimeSessionLimit =
       readonly reason: string;
     };
 
+export type SandboxRuntimeWorkspaceAccess =
+  | { readonly _tag: "Supported" }
+  | { readonly _tag: "Unsupported"; readonly reason: string };
+
 /** Provider 在 physical planning 时一并冻结的运行能力；core 不从 provider 名反推。 */
 export interface SandboxProviderCapabilities {
   /** Provider planning must affirm State support before acquiring any instance. */
@@ -408,6 +414,8 @@ export interface SandboxProviderCapabilities {
   readonly sessionLimit: SandboxRuntimeSessionLimit;
   /** Omitted providers cannot satisfy a DockerExecution requirement. */
   readonly dockerExecution: DockerExecutionCapability | undefined;
+  /** Omitted or Unsupported providers cannot satisfy workspaceAccess: { collection: "required" }. */
+  readonly workspaceAccess?: SandboxRuntimeWorkspaceAccess | undefined;
 }
 
 export type DockerExecutionCapacity =
@@ -1087,6 +1095,20 @@ function freezeProviderCapabilities(capabilities: SandboxProviderCapabilities): 
             reason: nonEmptyString(capabilities.beforeCache.reason, "sandbox provider capabilities.beforeCache.reason"),
           }),
     sessionLimit: sessionLimit(),
+    ...(capabilities.workspaceAccess === undefined
+      ? {}
+      : {
+          workspaceAccess:
+            capabilities.workspaceAccess._tag === "Supported"
+              ? Object.freeze({ _tag: "Supported" as const })
+              : Object.freeze({
+                  _tag: "Unsupported" as const,
+                  reason: nonEmptyString(
+                    capabilities.workspaceAccess.reason,
+                    "sandbox provider capabilities.workspaceAccess.reason",
+                  ),
+                }),
+        }),
     dockerExecution:
       dockerExecution === undefined
         ? undefined
@@ -1878,6 +1900,10 @@ const vercelProviderModule = {
 function customProviderModule(
   name: string,
   create: CustomProviderSandboxOptions["create"],
+  options?: {
+    readonly workspaceAccess?: SandboxRuntimeWorkspaceAccess | undefined;
+    readonly reuse?: SandboxRuntimeReuse | undefined;
+  },
 ): SandboxProviderModule<CustomProviderPlan> {
   return {
     id: `custom-provider:${name}`,
@@ -1888,8 +1914,9 @@ function customProviderModule(
     capabilities: {
       dockerExecution: undefined,
       retention: { _tag: "DestroyOnly" },
-      reuse: { _tag: "Unsupported", reason: "custom provider has no reset contract" },
+      reuse: options?.reuse ?? { _tag: "Unsupported", reason: "custom provider has no reset contract" },
       sessionLimit: { _tag: "Unlimited" },
+      ...(options?.workspaceAccess === undefined ? {} : { workspaceAccess: options.workspaceAccess }),
     },
     materialize: (plan, context) =>
       Effect.flatMap(loadProviderRuntime(), (runtime) => runtime.materializeCustomProviderPlan(plan, context, create)),
@@ -2573,7 +2600,7 @@ export function customProviderSandbox(options: CustomProviderSandboxOptions): Sa
   assertRecord(options, "defineSandbox options");
   assertOnlyKeys(
     options,
-    ["name", "targetPlatform", "recommendedConcurrency", "exclusive", "create"],
+    ["name", "targetPlatform", "recommendedConcurrency", "exclusive", "workspaceAccess", "reuse", "create"],
     "defineSandbox options",
   );
   if (typeof options.create !== "function") throw new TypeError("defineSandbox options.create must be a function");
@@ -2582,7 +2609,10 @@ export function customProviderSandbox(options: CustomProviderSandboxOptions): Sa
   const recommendedConcurrency = options.recommendedConcurrency ?? 5;
   const scheduling =
     options.exclusive === true ? exclusiveScheduling(name) : sharedScheduling(name, recommendedConcurrency);
-  const module = customProviderModule(name, options.create);
+  const module = customProviderModule(name, options.create, {
+    workspaceAccess: options.workspaceAccess,
+    reuse: options.reuse,
+  });
   const identity: JsonValue = {
     provider: name,
     kind: "custom-provider",

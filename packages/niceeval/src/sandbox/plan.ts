@@ -56,7 +56,8 @@ export type SandboxPhysicalCapabilityRequirement =
   | { readonly _tag: "Reuse" }
   | { readonly _tag: "Retention" }
   | { readonly _tag: "SessionDuration"; readonly milliseconds: number }
-  | { readonly _tag: "DockerExecution"; readonly docker: DockerExecutionRequirement };
+  | { readonly _tag: "DockerExecution"; readonly docker: DockerExecutionRequirement }
+  | { readonly _tag: "WorkspaceAccess" };
 
 /**
  * 通用 planner 调用边界。默认实现只调用 template 私绑 planner；测试可注入拦截器，
@@ -226,6 +227,21 @@ function capabilityIssues(
       );
       continue;
     }
+    if (requirement._tag === "WorkspaceAccess" && plan.capabilities.workspaceAccess?._tag !== "Supported") {
+      issues.push(
+        capabilityIssue(
+          pair,
+          baseDir,
+          "sandbox.workspace-access-unsupported",
+          "This Sandbox Provider cannot collect the required workspace access evidence.",
+          [
+            "Select a Sandbox Provider that supports workspace access collection.",
+            'Or change workspaceAccess.collection from "required" to "best-effort" to allow three-valued evaluation when unavailable.',
+          ],
+        ),
+      );
+      continue;
+    }
     if (requirement._tag === "Retention" && plan.capabilities.retention._tag === "DestroyOnly") {
       issues.push(
         capabilityIssue(
@@ -259,11 +275,18 @@ function capabilityIssues(
 }
 
 function planningError(issues: SandboxPhysicalPlanningIssues): SandboxPhysicalPlanningError {
+  const counts = new Map<string, number>();
+  for (const issue of issues) {
+    const code = issue.providerCode || issue.code;
+    counts.set(code, (counts.get(code) ?? 0) + 1);
+  }
+  const breakdown = [...counts].map(([code, count]) => `${code}=${count}`).join(", ");
   return new SandboxPhysicalPlanningError({
     code: "sandbox.physical-planning-failed",
     issues,
     message:
-      `Sandbox physical planning failed for ${issues.length} pairs. ` +
+      `Sandbox physical planning failed for ${issues.length} pairs` +
+      `${breakdown === "" ? "" : ` (${breakdown})`}. ` +
       "No provider build or Sandbox creation was started.",
   });
 }

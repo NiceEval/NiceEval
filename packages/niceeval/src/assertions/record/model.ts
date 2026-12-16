@@ -187,6 +187,16 @@ export type BuiltInCriterion =
     }
   | {
       readonly kind: "builtin";
+      readonly id: "sandbox-workspace-access";
+      readonly data: {
+        readonly polarity: "accessed" | "did-not-access";
+        readonly collectionMode: "required" | "best-effort";
+        readonly summary: string;
+        readonly match: BoundedJsonObject;
+      };
+    }
+  | {
+      readonly kind: "builtin";
       readonly id: "sandbox-result";
       readonly data: {
         readonly window?: string;

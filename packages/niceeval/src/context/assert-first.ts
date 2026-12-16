@@ -30,6 +30,15 @@ import {
   createScopedAssertionRequire,
 } from "../assertions/runtime.ts";
 import type { ExperimentFlags } from "../shared/types.ts";
+import {
+  evaluateWorkspaceAccessAssertion,
+  formatWorkspaceAccessMatchSummary,
+  validateWorkspaceAccessMatch,
+  type WorkspaceAccessAssertionPolarity,
+  type WorkspaceAccessCollection,
+  type WorkspaceAccessMatch,
+  type WorkspaceAccessRequirement,
+} from "../workspace-access/index.ts";
 /**
  * The active Eval context. Assertion authoring deliberately enters through
  * `AssertionsRuntime`; this module never constructs an intermediate Fact or
@@ -52,6 +61,7 @@ import { forwardJudgeAgentTarget } from "../assertions/agent-judge-definition.ts
 import type {
   AssertionCriterion,
   AssertionMaterial,
+  AssertionSnapshotObject,
   AssertionSubject,
   AssertionsRuntime,
   BooleanAssertionHandle,
@@ -158,6 +168,7 @@ import type {
 export interface AssertFirstLateResult {
   diff: PostRunWorkspaceDiffState;
   scripts: globalThis.Record<string, import("../types.ts").ScriptResult>;
+  workspaceAccess: WorkspaceAccessCollection | undefined;
 }
 
 export interface AssertFirstContextState {
@@ -239,6 +250,9 @@ export interface AssertFirstContextDeps extends AttemptSensitiveValuesDeps {
   readonly agent: Agent;
   readonly agentApp?: object | undefined;
   readonly sandbox: Sandbox;
+  /** Optional Agent-scoped Sandbox (for example wrapped by an Attempt-local workspace access collector). */
+  readonly agentSandbox?: Sandbox | undefined;
+  readonly workspaceAccessRequirement?: WorkspaceAccessRequirement | undefined;
   readonly evalId?: string | undefined;
   readonly attempt?: import("../types.ts").AgentContext["attempt"] | undefined;
   readonly evalGroup?: import("../types.ts").AgentContext["evalGroup"] | undefined;
@@ -394,6 +408,10 @@ export interface AssertFirstSandbox<Kind extends RuntimeKind>
   inDiff(pattern: RegExp, options?: WorkspaceDiffNotInOptions): PostRunBooleanAssertionHandle<Kind, void>;
   /** Exclude patterns from changed paths and selected lines. content: "none" searches only paths. */
   notInDiff(pattern: RegExp, options?: WorkspaceDiffNotInOptions): PostRunBooleanAssertionHandle<Kind, void>;
+  /** Post-run Assertion: at least one attributed Agent operation matched `match`. Requires `workspaceAccess` on Eval. */
+  accessedWorkspace(match: WorkspaceAccessMatch): PostRunBooleanAssertionHandle<Kind, void>;
+  /** Post-run Assertion: no attributed Agent operation matched `match`. Requires `workspaceAccess` on Eval. */
+  didNotAccessWorkspace(match: WorkspaceAccessMatch): PostRunBooleanAssertionHandle<Kind, void>;
 }
 
 /** Agent-attributed diff Assertions limited to the send window that produced one Turn; no Sandbox operations. */
@@ -1342,6 +1360,7 @@ function createAssertFirstSandbox<Kind extends RuntimeKind>(input: {
   readonly sandbox: Sandbox;
   readonly runtime: AssertionsRuntime<Kind>;
   readonly late: AssertFirstLateResult;
+  readonly workspaceAccessRequirement?: WorkspaceAccessRequirement | undefined;
   /** Restricts every diff Assertion to one send window, e.g. `turn2`; undefined reads all windows. */
   readonly window?: string | undefined;
 }): AssertFirstSandbox<Kind> {
@@ -1605,6 +1624,84 @@ function createAssertFirstSandbox<Kind extends RuntimeKind>(input: {
       }),
     );
   };
+  const registerWorkspaceAccess = (
+    polarity: WorkspaceAccessAssertionPolarity,
+    methodName: "accessedWorkspace" | "didNotAccessWorkspace",
+    rawMatch: WorkspaceAccessMatch,
+  ): PostRunBooleanAssertionHandle<Kind, void> => {
+    requireCapability();
+    const requirement = input.workspaceAccessRequirement;
+    if (requirement === undefined) {
+      throw new TypeError(
+        `t.sandbox.${methodName}() requires workspaceAccess: { collection: "required" | "best-effort" } on the Eval definition.`,
+      );
+    }
+    const match = validateWorkspaceAccessMatch(rawMatch, `t.sandbox.${methodName}()`);
+    const summary = formatWorkspaceAccessMatchSummary(match);
+    let evidence: readonly AssertionMaterial[] = [];
+    const criterion: AssertionCriterion = {
+      kind: "sandbox-workspace-access",
+      polarity,
+      collectionMode: requirement.collection,
+      match,
+      summary,
+    };
+    return register(
+      criterion,
+      () =>
+        Effect.sync(() => {
+          const collection = input.late.workspaceAccess;
+          if (collection === undefined) {
+            return unavailableAssertionEvaluation("evidence-unavailable");
+          }
+          const outcome = evaluateWorkspaceAccessAssertion(polarity, match, collection);
+          evidence = [
+            {
+              kind: "snapshot" as const,
+              value: outcome.evidence as unknown as AssertionSnapshotObject,
+            },
+          ];
+          if (outcome.status === "unavailable") {
+            return unavailableAssertionEvaluation("evidence-unavailable");
+          }
+          if (outcome.status === "matched") {
+            return matchedVoid(
+              outcome.evidence.witness === undefined
+                ? undefined
+                : createMatchDiagnostic(
+                    "workspace-access-witness",
+                    `Workspace access matched ${summary}`,
+                    [],
+                    summary,
+                    outcome.evidence.witness.action === "rename"
+                      ? `rename ${outcome.evidence.witness.from} -> ${outcome.evidence.witness.to} (${outcome.evidence.witness.outcome})`
+                      : `${outcome.evidence.witness.action} ${outcome.evidence.witness.path} (${outcome.evidence.witness.outcome})`,
+                  ),
+            );
+          }
+          return mismatchedVoid(
+            createMatchDiagnostic(
+              "workspace-access-mismatch",
+              outcome.evidence.witness === undefined
+                ? `No attributed Agent workspace access matched ${summary}`
+                : `Forbidden Agent workspace access matched ${summary}`,
+              [],
+              summary,
+              outcome.evidence.witness === undefined
+                ? undefined
+                : outcome.evidence.witness.action === "rename"
+                  ? `rename ${outcome.evidence.witness.from} -> ${outcome.evidence.witness.to} (${outcome.evidence.witness.outcome})`
+                  : `${outcome.evidence.witness.action} ${outcome.evidence.witness.path} (${outcome.evidence.witness.outcome})`,
+            ),
+          );
+        }),
+      () => evidence,
+    );
+  };
+  const accessedWorkspace = (match: WorkspaceAccessMatch): PostRunBooleanAssertionHandle<Kind, void> =>
+    registerWorkspaceAccess("accessed", "accessedWorkspace", match);
+  const didNotAccessWorkspace = (match: WorkspaceAccessMatch): PostRunBooleanAssertionHandle<Kind, void> =>
+    registerWorkspaceAccess("did-not-access", "didNotAccessWorkspace", match);
   const view: AssertFirstSandbox<Kind> = {
     get workdir() {
       requireCapability();
@@ -1682,6 +1779,8 @@ function createAssertFirstSandbox<Kind extends RuntimeKind>(input: {
     fileDeleted,
     notInDiff,
     inDiff,
+    accessedWorkspace,
+    didNotAccessWorkspace,
   };
   Object.setPrototypeOf(view, null);
   return Object.freeze(view);
@@ -2038,7 +2137,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const manager = new SessionManager({
     agent: deps.agent,
     agentApp: deps.agentApp,
-    sandbox: deps.sandbox,
+    sandbox: deps.agentSandbox ?? deps.sandbox,
     evalId: deps.evalId,
     attempt: deps.attempt,
     evalGroup: deps.evalGroup,
@@ -2156,7 +2255,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       return core.state.skipReason;
     },
     manager,
-    late: { diff: { state: "pending" as const }, scripts: {} },
+    late: { diff: { state: "pending" as const }, scripts: {}, workspaceAccess: undefined },
   };
   const resolveObservedEvaluation: ResolveObservedEvaluation = (snapshot) =>
     manager.observedEvaluationSegment(snapshot);
@@ -3220,6 +3319,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       sandbox: deps.sandbox,
       runtime,
       late: state.late,
+      workspaceAccessRequirement: deps.workspaceAccessRequirement,
     }),
     get observability() {
       return buildO11ySummary(manager.allEvents);

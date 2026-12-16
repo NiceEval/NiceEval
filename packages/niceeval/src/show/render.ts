@@ -3810,6 +3810,22 @@ export function renderAssertions(
         entry.criterion.state === "available" &&
         "kind" in entry.criterion.value &&
         entry.criterion.value.kind === "builtin" &&
+        entry.criterion.value.id === "sandbox-workspace-access"
+      ) {
+        blocks.push({
+          kind: "keyValue",
+          entries: [
+            { key: "Criterion", value: entry.criterion.value.id },
+            { key: "Polarity", value: entry.criterion.value.data.polarity },
+            { key: "Collection", value: entry.criterion.value.data.collectionMode },
+            { key: "Match", value: entry.criterion.value.data.summary },
+          ],
+        });
+      }
+      if (
+        entry.criterion.state === "available" &&
+        "kind" in entry.criterion.value &&
+        entry.criterion.value.kind === "builtin" &&
         entry.criterion.value.id === "sandbox-in-diff"
       ) {
         const criterion = entry.criterion.value;
