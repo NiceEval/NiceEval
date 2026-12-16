@@ -9,10 +9,6 @@ import {
 import type { JsonValue } from "../shared/types.ts";
 import { isJudgeImage, readJudgeImage, type JudgeImage, type JudgeMaterial } from "../judge/image.ts";
 
-const UTF8 = new TextEncoder();
-function utf8Bytes(value: string): number {
-  return UTF8.encode(value).byteLength;
-}
 function compareCodeUnits(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
@@ -207,19 +203,18 @@ export function projectJudgeMaterial(
 }
 
 export function chunkUtf8(value: string): readonly string[] {
+  if (value === "") return [""];
+  const encoded = Buffer.from(value, "utf8");
+  if (encoded.byteLength <= 4 * 1024) return [value];
   const chunks: string[] = [];
-  let current = "";
-  let bytes = 0;
-  for (const point of value) {
-    const size = utf8Bytes(point);
-    if (bytes + size > 4 * 1024) {
-      chunks.push(current);
-      current = "";
-      bytes = 0;
+  let offset = 0;
+  while (offset < encoded.byteLength) {
+    let end = Math.min(offset + 4 * 1024, encoded.byteLength);
+    if (end < encoded.byteLength) {
+      while (end > offset && (encoded[end]! & 0xc0) === 0x80) end -= 1;
     }
-    current += point;
-    bytes += size;
+    chunks.push(encoded.subarray(offset, end).toString("utf8"));
+    offset = end;
   }
-  if (current !== "" || value === "") chunks.push(current);
   return chunks;
 }
