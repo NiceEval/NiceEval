@@ -76,6 +76,8 @@ export interface ExperimentRunInfo {
   sandboxPlansByEval: globalThis.Record<string, JsonValue>;
   /** Sandbox 是否在同一次 Run 内复用。 */
   sandboxReuse?: boolean;
+  /** 实验级默认 agent diff 过滤清单（仅声明非空时记录）。 */
+  diff?: { readonly include: readonly string[]; readonly ignore: readonly string[] };
   /** 跨 Invocation 共享外部状态的互斥声明；只记录稳定、非凭据 key。 */
   sharedState?: SharedStateConfig;
   /** 解析后的 Judge 执行身份；只记录凭据选择器名，不记录凭据。 */
@@ -1022,6 +1024,13 @@ export interface ExperimentAuthorFields extends ExperimentPresentationInput {
   /** 同一 Run 内复用沙箱；这种运行与历史携带双向隔离。 */
   sandboxReuse?: boolean | undefined;
   /**
+   * 本实验下所有 Sandbox Eval 共用的 agent diff 归因过滤默认清单（与 Eval 自身的 `diff` 合并，
+   * 规则同 Eval.diff：默认排除 ∪ ignore，再被 include 打洞）。仅声明非空时进入运行身份。
+   */
+  diff?:
+    | { readonly include?: readonly string[] | undefined; readonly ignore?: readonly string[] | undefined }
+    | undefined;
+  /**
    * 声明本 Experiment 需要独占的共享外部状态。相同 key 的 Invocation 在同一项目
    * Coordination 域内从 Experiment/Sandbox before 前一直互斥到 Sandbox after、
    * provider finalizer 与 Experiment after 全部完成；等待者不会先创建 Sandbox，
@@ -1120,6 +1129,7 @@ export interface ExperimentDefinition<A extends Adapter = Adapter> {
   readonly sandboxLabels: "run-only" | undefined;
   readonly plugins: readonly PluginInstance<"experiment">[];
   readonly sandboxReuse: boolean;
+  readonly diff?: { readonly include: readonly string[]; readonly ignore: readonly string[] } | undefined;
   readonly sharedState: SharedStateConfig | undefined;
   readonly state?: readonly StateBinding[] | undefined;
   readonly budget: number | undefined;
@@ -1313,6 +1323,7 @@ export interface AdapterRun {
   /** Canonical, credential-free Experiment Plugin behavior projection. */
   readonly pluginBehavior: JsonValue | undefined;
   readonly sandboxReuse: boolean;
+  readonly diff?: { readonly include: readonly string[]; readonly ignore: readonly string[] } | undefined;
   readonly sandboxLabels: "run-only" | undefined;
   /** 跨 Invocation 共享外部状态的互斥声明；值进入 configHash。 */
   readonly sharedState: SharedStateConfig | undefined;

@@ -3902,7 +3902,8 @@ async function runAttemptBody(
       // 基础设施活动完成后建立统一的 Agent 可归因起点。
       enterPhase("workspace.baseline");
       ledger = await createChangeLedger(sandbox, {
-        ...evalDef.diff,
+        include: [...(run.diff?.include ?? []), ...(evalDef.diff?.include ?? [])],
+        ignore: [...(run.diff?.ignore ?? []), ...(evalDef.diff?.ignore ?? [])],
         retainResetState: run.sandboxReuse === true,
       });
       registerLedger(ledger);
@@ -5052,6 +5053,7 @@ export function experimentRunInfo(
     sandboxLayer: sandboxLayerIdentityFor(plan.pair, "experiment"),
     sandboxPlansByEval: { ...sandboxPlansByEval },
     ...(run.sandboxReuse ? { sandboxReuse: true } : {}),
+    ...(run.diff === undefined ? {} : { diff: { include: [...run.diff.include], ignore: [...run.diff.ignore] } }),
     ...(run.sharedState === undefined ? {} : { sharedState: { key: run.sharedState.key } }),
     ...(judge
       ? {

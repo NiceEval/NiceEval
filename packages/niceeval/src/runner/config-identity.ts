@@ -32,6 +32,8 @@ export interface ConfigIdentity {
   /** Credential-free Experiment Plugin and receiver behavior. */
   readonly plugins: JsonValue;
   readonly sandboxReuse: boolean;
+  /** 实验级默认 agent diff 过滤清单；未声明或全空时省略键，不改变既有 configHash。 */
+  readonly diff?: { readonly include: readonly string[]; readonly ignore: readonly string[] };
   /** Stable public key for the shared-state mutex, never a secret or stored state. */
   readonly sharedState?: string;
   readonly state?: JsonValue;
@@ -101,9 +103,9 @@ function copyJson<Value extends JsonValue>(value: Value): Value {
 }
 
 function orderedConfigIdentity(identity: ConfigIdentity): ConfigIdentity {
-  const { sharedState, ...withoutSharedState } = identity;
+  const { sharedState, diff, ...withoutOptional } = identity;
   return {
-    ...withoutSharedState,
+    ...withoutOptional,
     adapter: identity.adapter === null ? null : { ...identity.adapter },
     ...(identity.models === undefined
       ? {}
@@ -116,6 +118,7 @@ function orderedConfigIdentity(identity: ConfigIdentity): ConfigIdentity {
     reasoningEffort: identity.reasoningEffort,
     flags: copyJson(identity.flags),
     plugins: copyJson(identity.plugins),
+    ...(diff === undefined ? {} : { diff: { include: [...diff.include], ignore: [...diff.ignore] } }),
     ...(sharedState === undefined ? {} : { sharedState }),
     sandboxLayer: copyJson(identity.sandboxLayer),
     judgeRuntime:
@@ -208,6 +211,7 @@ export function configIdentityForRun(
     flags: run.flags,
     plugins: run.pluginBehavior ?? [],
     sandboxReuse: run.sandboxReuse ?? false,
+    ...(run.diff === undefined ? {} : { diff: { include: [...run.diff.include], ignore: [...run.diff.ignore] } }),
     ...(run.sharedState === undefined ? {} : { sharedState: run.sharedState.key }),
     sandboxLayer: sandboxLayerIdentityFor(plan.pair, "experiment"),
     judgeRuntime: judgeIdentity(judge),
@@ -230,6 +234,7 @@ export function configIdentityFromResult(result: EvalResult): ConfigIdentity | u
     flags: exp.flags ?? {},
     plugins: exp.plugins ?? [],
     sandboxReuse: exp.sandboxReuse ?? false,
+    ...(exp.diff === undefined ? {} : { diff: { include: [...exp.diff.include], ignore: [...exp.diff.ignore] } }),
     ...(exp.sharedState === undefined ? {} : { sharedState: exp.sharedState.key }),
     sandboxLayer: exp.sandboxLayer,
     judgeRuntime: judgeIdentity(exp.judgeRuntime),
@@ -266,6 +271,10 @@ function flatten(identity: ConfigIdentity): Map<string, JsonValue> {
   putDeclared("model", identity.model);
   putDeclared("reasoningEffort", identity.reasoningEffort);
   put("sandboxReuse", identity.sandboxReuse);
+  if (identity.diff !== undefined) {
+    put("diff.include", [...identity.diff.include]);
+    put("diff.ignore", [...identity.diff.ignore]);
+  }
   if (identity.sharedState !== undefined) put("sharedState.key", identity.sharedState);
   if (identity.state !== undefined) put("state", identity.state);
   for (const [key, value] of Object.entries(identity.flags)) put(`flags.${key}`, value);
@@ -379,6 +388,11 @@ export function counterfactualConfigIdentity(
     else agentInstalls = historical.agentInstalls;
   }
   const sharedState = accepted.has("config:sharedState.key") ? historical.sharedState : current.sharedState;
+  const diffPaths = [...differing].filter(
+    (selector) => selector === "config:diff" || selector.startsWith("config:diff."),
+  );
+  const diff =
+    diffPaths.length > 0 && diffPaths.every((selector) => accepted.has(selector)) ? historical.diff : current.diff;
   return orderedConfigIdentity({
     adapter,
     ...(models === undefined ? {} : { models }),
@@ -387,6 +401,7 @@ export function counterfactualConfigIdentity(
     flags,
     plugins,
     sandboxReuse: accepted.has("config:sandboxReuse") ? historical.sandboxReuse : current.sandboxReuse,
+    ...(diff === undefined ? {} : { diff }),
     ...(sharedState === undefined ? {} : { sharedState }),
     sandboxLayer,
     judgeRuntime,

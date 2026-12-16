@@ -405,9 +405,14 @@ export function defineExperiment(
   const judge = def.judge === undefined ? undefined : normalizeDefinitionJudge(def.judge, "defineExperiment() judge");
   assertSandboxLayer(def.sandbox, "defineExperiment");
   if (adapter === undefined || adapter.kind === "custom") {
-    if (def.sandbox !== undefined || def.sandboxReuse === true || def.sandboxCache !== undefined) {
+    if (
+      def.sandbox !== undefined ||
+      def.sandboxReuse === true ||
+      def.sandboxCache !== undefined ||
+      def.diff !== undefined
+    ) {
       throw new Error(
-        `${adapter === undefined ? "Experiments without an Adapter" : "Custom Adapter experiments"} do not support sandbox, sandboxReuse, or sandboxCache.`,
+        `${adapter === undefined ? "Experiments without an Adapter" : "Custom Adapter experiments"} do not support sandbox, sandboxReuse, sandboxCache, or diff.`,
       );
     }
     if (def.budget !== undefined) {
@@ -446,11 +451,13 @@ export function defineExperiment(
   const displayName = normalizeExperimentDisplayName(def.displayName);
   const sharedState = normalizeSharedState(def.sharedState);
   const sandboxCache = normalizeSandboxCache(def.sandboxCache, "defineExperiment");
+  const diff = normalizeExperimentDiff(def.diff);
   const {
     id: _derivedId,
     adapter: _adapter,
     sharedState: _sharedState,
     sandboxCache: _sandboxCache,
+    diff: _diff,
     models: _models,
     ...author
   } = def;
@@ -472,6 +479,7 @@ export function defineExperiment(
     earlyExit: def.earlyExit ?? false,
     evals: Array.isArray(def.evals) ? Object.freeze([...def.evals]) : (def.evals ?? "*"),
     sandboxReuse: def.sandboxReuse === true,
+    ...(diff === undefined ? {} : { diff }),
     judge,
     sharedState,
     sandboxCache,
@@ -485,6 +493,34 @@ export function defineExperiment(
     plugins: normalizePlugins(def.plugins ?? [], "defineExperiment plugins", "experiment"),
     state: normalizeStateBindings(def.state),
   });
+}
+
+function normalizeExperimentDiff(
+  value: unknown,
+): { readonly include: readonly string[]; readonly ignore: readonly string[] } | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new TypeError("defineExperiment diff must be an object with optional include and ignore string arrays.");
+  }
+  const candidate = value as { include?: unknown; ignore?: unknown };
+  for (const key of Object.keys(value)) {
+    if (key !== "include" && key !== "ignore") {
+      throw new TypeError(
+        `defineExperiment diff does not support field ${JSON.stringify(key)}; use include or ignore.`,
+      );
+    }
+  }
+  const readList = (field: "include" | "ignore", raw: unknown): readonly string[] => {
+    if (raw === undefined) return Object.freeze([]);
+    if (!Array.isArray(raw) || raw.some((item) => typeof item !== "string")) {
+      throw new TypeError(`defineExperiment diff.${field} must be an array of strings.`);
+    }
+    return Object.freeze([...raw]);
+  };
+  const include = readList("include", candidate.include);
+  const ignore = readList("ignore", candidate.ignore);
+  if (include.length === 0 && ignore.length === 0) return undefined;
+  return Object.freeze({ include, ignore });
 }
 
 function normalizeSandboxCache(

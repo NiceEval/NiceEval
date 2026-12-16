@@ -374,6 +374,7 @@ function agentRunFromExperiment(
     ),
     sandbox: experiment.sandbox,
     sandboxReuse: experiment.sandboxReuse,
+    ...(experiment.diff === undefined ? {} : { diff: experiment.diff }),
     sandboxLabels: experiment.sandboxLabels,
     sharedState: experiment.sharedState,
     state: experiment.state,

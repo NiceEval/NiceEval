@@ -76,8 +76,14 @@ const DOCKER_IMAGE_PROVIDER_REVISION = "docker-image-4";
 /** Declares an owner's contribution to one Sandbox lifecycle; it is neither a live Sandbox handle nor a Docker image layer. */
 export interface SandboxLayer<Kind extends SandboxLayerKind = SandboxLayerKind> {
   readonly [SANDBOX_LAYER]: Kind;
-  before(action: SandboxAction | SandboxCommand): SandboxLayer<Kind>;
-  after(action: SandboxAfterAction | SandboxCleanupCommand): SandboxLayer<Kind>;
+  before(
+    action: SandboxAction | SandboxCommand,
+    ...more: readonly (SandboxAction | SandboxCommand)[]
+  ): SandboxLayer<Kind>;
+  after(
+    action: SandboxAfterAction | SandboxCleanupCommand,
+    ...more: readonly (SandboxAfterAction | SandboxCleanupCommand)[]
+  ): SandboxLayer<Kind>;
 }
 
 /** Docker execution is an Eval requirement, not a request for a particular Provider. */
@@ -1449,36 +1455,43 @@ function createLayer(state: SandboxLayerState): SandboxLayer {
         });
 
   const layer = {
-    before(action: SandboxAction | SandboxCommand): SandboxLayer {
-      if (isSandboxAction(action)) {
-        return recreate({
-          ...frozenState,
-          before: [...frozenBefore, { kind: "action" as const, action }],
-        });
+    before(action: SandboxAction | SandboxCommand, ...more: readonly (SandboxAction | SandboxCommand)[]): SandboxLayer {
+      const nextBefore = [...frozenBefore];
+      const nextCommands = [...frozenCommands];
+      for (const item of [action, ...more]) {
+        if (isSandboxAction(item)) {
+          nextBefore.push({ kind: "action" as const, action: item });
+        } else if (typeof item === "function") {
+          const declaration = sandboxCommandDeclarationOf(item);
+          nextCommands.push(declaration);
+          nextBefore.push({ kind: "command" as const, declaration });
+        } else {
+          throw new TypeError("sandbox before requires a SandboxAction or SandboxCommand callback");
+        }
       }
-      if (typeof action !== "function") {
-        throw new TypeError("sandbox before requires a SandboxAction or SandboxCommand callback");
-      }
-      const declaration = sandboxCommandDeclarationOf(action);
       return recreate({
         ...frozenState,
-        commands: [...frozenCommands, declaration],
-        before: [...frozenBefore, { kind: "command" as const, declaration }],
+        commands: nextCommands,
+        before: nextBefore,
       });
     },
-    after(action: SandboxAfterAction | SandboxCleanupCommand): SandboxLayer {
-      if (isSandboxAfterAction(action)) {
-        return recreate({
-          ...frozenState,
-          after: [...frozenAfter, { kind: "action" as const, action }],
-        });
-      }
-      if (typeof action !== "function") {
-        throw new TypeError("sandbox after requires a SandboxAfterAction or cleanup command");
+    after(
+      action: SandboxAfterAction | SandboxCleanupCommand,
+      ...more: readonly (SandboxAfterAction | SandboxCleanupCommand)[]
+    ): SandboxLayer {
+      const nextAfter = [...frozenAfter];
+      for (const item of [action, ...more]) {
+        if (isSandboxAfterAction(item)) {
+          nextAfter.push({ kind: "action" as const, action: item });
+        } else if (typeof item === "function") {
+          nextAfter.push({ kind: "command" as const, command: item });
+        } else {
+          throw new TypeError("sandbox after requires a SandboxAfterAction or cleanup command");
+        }
       }
       return recreate({
         ...frozenState,
-        after: [...frozenAfter, { kind: "command" as const, command: action }],
+        after: nextAfter,
       });
     },
   } as SandboxLayerRuntime<SandboxLayerKind>;
@@ -1491,9 +1504,9 @@ function createLayer(state: SandboxLayerState): SandboxLayer {
 // @concord-code
 // @concord-implements docs/feature/sandbox/README.md
 // @concord-implements docs/feature/sandbox/library/layers.md
-/** Creates a command-only Sandbox declaration for before and after work. Its linked Eval or Experiment partner must supply the single template. */
-export function sandboxLayer(): SandboxLayer<"command-only"> {
-  return createLayer({
+/** Creates a command-only Sandbox declaration for before and after work. Pass optional actions directly or chain `.before()` / `.after()`. Its linked Eval or Experiment partner must supply the single template. */
+export function sandboxLayer(...actions: readonly (SandboxAction | SandboxCommand)[]): SandboxLayer<"command-only"> {
+  const empty = createLayer({
     kind: "command-only",
     requirements: [],
     commands: [],
@@ -1502,6 +1515,7 @@ export function sandboxLayer(): SandboxLayer<"command-only"> {
     setupHooks: [],
     teardownHooks: [],
   });
+  return actions.length === 0 ? empty : empty.before(actions[0]!, ...actions.slice(1));
 }
 
 /** @internal Append a branded command-only fragment without changing the base template or lifecycle. */
@@ -1576,7 +1590,7 @@ export function defineSandboxTemplate(definition: SandboxTemplateDefinition): Sa
 // @concord-implements docs/feature/sandbox-nested-docker/README.md
 // @concord-implements docs/feature/sandbox-nested-docker/library.md
 // @concord-implements docs/feature/sandbox-nested-docker/use-case/nested-docker-capability.md
-export function sandboxRequirements(options: SandboxRequirementsOptions): SandboxLayer<"command-only"> {
+export function sandboxRequirements(options: SandboxRequirementsOptions = {}): SandboxLayer<"command-only"> {
   assertRecord(options, "sandboxRequirements options");
   assertOnlyKeys(options, ["docker"], "sandboxRequirements options");
   const requirements: SandboxRequirement[] = [];
