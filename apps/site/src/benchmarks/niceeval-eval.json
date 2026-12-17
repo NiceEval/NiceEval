@@ -9,14 +9,14 @@
     "en": "End-to-end benchmark measuring whether coding agents can install NiceEval into real open-source repos and operate the full eval workflow using only the shipped CLI, types, INIT.md, and bundled docs.",
     "zh": "端到端评估 Coding Agent 能否仅依靠发布的 CLI、类型声明、INIT.md 与随包文档，在真实开源项目中完成 NiceEval 接入并驾驭完整的评估工作流。"
   },
-  "exportedAt": "2026-12-17T08:58:37.577Z",
+  "exportedAt": "2026-12-17T11:59:30.828Z",
   "source": {
     "kind": "project-record",
     "sdk": "niceeval/inspection/host",
     "protocol": "niceeval/inspection",
     "publicationCutoff": {
-      "storeGeneration": "50390a72-0dae-4df4-8d50-2f8b13f19955",
-      "revision": 380
+      "storeGeneration": "32f47dc0-561a-46e8-9b19-1c8730740363",
+      "revision": 492
     }
   },
   "evalCatalog": {
@@ -407,7 +407,7 @@
   },
   "runs": [
     {
-      "runId": "bb46b92c-2f7b-4bad-85fb-925e5064070b",
+      "runId": "d2f78982-5acf-4f8d-bb12-b1ebcf74f0f3",
       "experimentId": "harness/canary/codex",
       "family": "harness",
       "label": {
@@ -425,8 +425,8 @@
         "harness-v3"
       ],
       "state": "completed",
-      "startedAt": "2026-12-17T05:07:56.145Z",
-      "completedAt": "2026-12-17T06:20:10.663Z",
+      "startedAt": "2026-12-17T11:10:28.273Z",
+      "completedAt": "2026-12-17T11:34:08.723Z",
       "denominator": {
         "expected": 27,
         "published": 27,
@@ -446,20 +446,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 396,
-        "rawEarned": 396,
+        "earned": 401,
+        "rawEarned": 401,
         "possible": 430,
-        "ratio": 0.9209,
-        "rawRatio": 0.9209,
+        "ratio": 0.9326,
+        "rawRatio": 0.9326,
         "zeroedByGateCount": 0
       },
-      "costUSD": 16.7024,
+      "costUSD": 16.1662,
       "tokens": {
-        "input": 1547556,
-        "output": 43899,
-        "requests": 318
+        "input": 1508419,
+        "output": 43513,
+        "requests": 308
       },
-      "totalDurationMs": 5450929,
+      "totalDurationMs": 5322520,
       "domainScores": [
         {
           "domain": "authoring",
@@ -469,10 +469,10 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 150,
-          "rawEarned": 150,
+          "earned": 155,
+          "rawEarned": 155,
           "possible": 166,
-          "costUSD": 7.3761
+          "costUSD": 6.8399
         },
         {
           "domain": "trace",
@@ -522,7 +522,7 @@
           "detailFile": "/niceeval-eval/attempts/157ANA2C0YGKP.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 10,
           "rawScoreEarned": 10,
           "zeroedByGate": false,
@@ -549,7 +549,7 @@
           "detailFile": "/niceeval-eval/attempts/1153JV21RG2VX.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 19,
           "rawScoreEarned": 19,
           "zeroedByGate": false,
@@ -572,28 +572,28 @@
         {
           "evalId": "harness/authoring/concord-rsi",
           "domain": "authoring",
-          "locator": "@1T6R9K3G71SW6",
-          "detailFile": "/niceeval-eval/attempts/1T6R9K3G71SW6.json",
+          "locator": "@1ZKXQHSQWCKV4",
+          "detailFile": "/niceeval-eval/attempts/1ZKXQHSQWCKV4.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
-          "scoreEarned": 33,
-          "rawScoreEarned": 33,
+          "action": "carried",
+          "scoreEarned": 38,
+          "rawScoreEarned": 38,
           "zeroedByGate": false,
           "scoreMax": 42,
-          "costUSD": 2.7811456000000003,
-          "durationMs": 1269027,
-          "inputTokens": 217215,
-          "outputTokens": 6496,
-          "requests": 50,
+          "costUSD": 2.2449176,
+          "durationMs": 1140618,
+          "inputTokens": 178078,
+          "outputTokens": 6110,
+          "requests": 40,
           "turnCount": 1,
           "diffFileCount": 2,
           "assertionSummary": {
-            "total": 13,
-            "matched": 13,
+            "total": 15,
+            "matched": 15,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 7
+            "rationaleCount": 9
           }
         },
         {
@@ -603,7 +603,7 @@
           "detailFile": "/niceeval-eval/attempts/1PHT169Q85BWA.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 23,
           "rawScoreEarned": 23,
           "zeroedByGate": false,
@@ -630,7 +630,7 @@
           "detailFile": "/niceeval-eval/attempts/1JJBBGDAHXX0D.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 11,
           "rawScoreEarned": 11,
           "zeroedByGate": false,
@@ -657,7 +657,7 @@
           "detailFile": "/niceeval-eval/attempts/10H2SFN35Y9JS.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 15,
           "rawScoreEarned": 15,
           "zeroedByGate": false,
@@ -684,7 +684,7 @@
           "detailFile": "/niceeval-eval/attempts/1RGA3JGWHVEHN.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 20,
           "rawScoreEarned": 20,
           "zeroedByGate": false,
@@ -711,7 +711,7 @@
           "detailFile": "/niceeval-eval/attempts/1QE1B3BG9VQRH.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 19,
           "rawScoreEarned": 19,
           "zeroedByGate": false,
@@ -738,7 +738,7 @@
           "detailFile": "/niceeval-eval/attempts/1QR77V9WB17PB.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 13,
           "rawScoreEarned": 13,
           "zeroedByGate": false,
@@ -765,7 +765,7 @@
           "detailFile": "/niceeval-eval/attempts/1H1QE5Z3NDH4V.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 10,
           "rawScoreEarned": 10,
           "zeroedByGate": false,
@@ -792,7 +792,7 @@
           "detailFile": "/niceeval-eval/attempts/1F41ZNQ7XT6VJ.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 13,
           "rawScoreEarned": 13,
           "zeroedByGate": false,
@@ -819,7 +819,7 @@
           "detailFile": "/niceeval-eval/attempts/1ZDHVFDNRV4H6.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 12,
           "rawScoreEarned": 12,
           "zeroedByGate": false,
@@ -846,7 +846,7 @@
           "detailFile": "/niceeval-eval/attempts/1VFG19KVYN78R.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 13,
           "rawScoreEarned": 13,
           "zeroedByGate": false,
@@ -873,7 +873,7 @@
           "detailFile": "/niceeval-eval/attempts/188RT1WYQ9PF8.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 12,
           "rawScoreEarned": 12,
           "zeroedByGate": false,
@@ -900,7 +900,7 @@
           "detailFile": "/niceeval-eval/attempts/1QM9WNXQQPX5P.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 9,
           "rawScoreEarned": 9,
           "zeroedByGate": false,
@@ -927,7 +927,7 @@
           "detailFile": "/niceeval-eval/attempts/1S5GTNQA9AQHP.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 9,
           "rawScoreEarned": 9,
           "zeroedByGate": false,
@@ -954,7 +954,7 @@
           "detailFile": "/niceeval-eval/attempts/1XB7Y046C0GVM.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 11,
           "rawScoreEarned": 11,
           "zeroedByGate": false,
@@ -981,7 +981,7 @@
           "detailFile": "/niceeval-eval/attempts/1VRCTEWYK3RHS.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 12,
           "rawScoreEarned": 12,
           "zeroedByGate": false,
@@ -1008,7 +1008,7 @@
           "detailFile": "/niceeval-eval/attempts/1G36W99RDAG32.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 14,
           "rawScoreEarned": 14,
           "zeroedByGate": false,
@@ -1035,7 +1035,7 @@
           "detailFile": "/niceeval-eval/attempts/1Q3TGY8F97DK4.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 20,
           "rawScoreEarned": 20,
           "zeroedByGate": false,
@@ -1062,7 +1062,7 @@
           "detailFile": "/niceeval-eval/attempts/1D4K23MQB698Z.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 14,
           "rawScoreEarned": 14,
           "zeroedByGate": false,
@@ -1089,7 +1089,7 @@
           "detailFile": "/niceeval-eval/attempts/1QC76ZBQNP9WX.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 21,
           "rawScoreEarned": 21,
           "zeroedByGate": false,
@@ -1116,7 +1116,7 @@
           "detailFile": "/niceeval-eval/attempts/1ANG2FBNP9XCY.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 13,
           "rawScoreEarned": 13,
           "zeroedByGate": false,
@@ -1143,7 +1143,7 @@
           "detailFile": "/niceeval-eval/attempts/1ZMJBKCGFPADC.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 10,
           "rawScoreEarned": 10,
           "zeroedByGate": false,
@@ -1170,7 +1170,7 @@
           "detailFile": "/niceeval-eval/attempts/13QR9KX2HFZF8.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 10,
           "rawScoreEarned": 10,
           "zeroedByGate": false,
@@ -1197,7 +1197,7 @@
           "detailFile": "/niceeval-eval/attempts/1DXAZ8DARFFMH.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 15,
           "rawScoreEarned": 15,
           "zeroedByGate": false,
@@ -1224,7 +1224,7 @@
           "detailFile": "/niceeval-eval/attempts/1DSETKX2A2AKK.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 15,
           "rawScoreEarned": 15,
           "zeroedByGate": false,
@@ -1247,7 +1247,7 @@
       ]
     },
     {
-      "runId": "34cf6617-91a8-41ea-958c-789fe8bf0874",
+      "runId": "ccfeeb81-3e1e-45e4-b4be-af77af5645c4",
       "experimentId": "harness/versions/v0.23.0",
       "family": "harness",
       "label": {
@@ -1265,8 +1265,8 @@
         "harness-v3"
       ],
       "state": "completed",
-      "startedAt": "2026-12-17T07:21:20.259Z",
-      "completedAt": "2026-12-17T07:30:02.773Z",
+      "startedAt": "2026-12-17T11:10:28.273Z",
+      "completedAt": "2026-12-17T11:34:08.723Z",
       "denominator": {
         "expected": 27,
         "published": 27,
@@ -1286,20 +1286,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 394,
-        "rawEarned": 394,
+        "earned": 398.45454545454544,
+        "rawEarned": 398.45454545454544,
         "possible": 430,
-        "ratio": 0.9163,
-        "rawRatio": 0.9163,
+        "ratio": 0.9266,
+        "rawRatio": 0.9266,
         "zeroedByGateCount": 0
       },
-      "costUSD": 15.4021,
+      "costUSD": 15.878,
       "tokens": {
-        "input": 1451683,
-        "output": 42454,
-        "requests": 298
+        "input": 1490542,
+        "output": 42245,
+        "requests": 309
       },
-      "totalDurationMs": 5754627,
+      "totalDurationMs": 5893160,
       "domainScores": [
         {
           "domain": "authoring",
@@ -1309,10 +1309,10 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 150,
-          "rawEarned": 150,
+          "earned": 154.45454545454544,
+          "rawEarned": 154.45454545454544,
           "possible": 166,
-          "costUSD": 5.5227
+          "costUSD": 5.9986
         },
         {
           "domain": "trace",
@@ -1412,28 +1412,28 @@
         {
           "evalId": "harness/authoring/concord-rsi",
           "domain": "authoring",
-          "locator": "@1D4XFAEFEH2H6",
-          "detailFile": "/niceeval-eval/attempts/1D4XFAEFEH2H6.json",
+          "locator": "@1KHW83FB3KRP7",
+          "detailFile": "/niceeval-eval/attempts/1KHW83FB3KRP7.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
-          "scoreEarned": 33,
-          "rawScoreEarned": 33,
+          "action": "executed",
+          "scoreEarned": 37.45454545454545,
+          "rawScoreEarned": 37.45454545454545,
           "zeroedByGate": false,
           "scoreMax": 42,
-          "costUSD": 1.372788,
-          "durationMs": 1065720,
-          "inputTokens": 114117,
-          "outputTokens": 4572,
-          "requests": 23,
+          "costUSD": 1.8487276000000001,
+          "durationMs": 1204253,
+          "inputTokens": 152976,
+          "outputTokens": 4363,
+          "requests": 34,
           "turnCount": 1,
           "diffFileCount": 2,
           "assertionSummary": {
-            "total": 13,
-            "matched": 13,
+            "total": 15,
+            "matched": 15,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 7
+            "rationaleCount": 9
           }
         },
         {
@@ -1794,7 +1794,7 @@
           "detailFile": "/niceeval-eval/attempts/1WHM4XM0952HZ.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 11,
           "rawScoreEarned": 11,
           "zeroedByGate": false,
@@ -1929,7 +1929,7 @@
           "detailFile": "/niceeval-eval/attempts/16SC2DC3CKSWK.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 21,
           "rawScoreEarned": 21,
           "zeroedByGate": false,
@@ -1956,7 +1956,7 @@
           "detailFile": "/niceeval-eval/attempts/1QCRQZ1T4PWBY.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 13,
           "rawScoreEarned": 13,
           "zeroedByGate": false,
@@ -2087,7 +2087,7 @@
       ]
     },
     {
-      "runId": "3e1fb74a-dacf-441c-ad0c-ae29c4faa1b1",
+      "runId": "5404863a-73e2-4d98-9af2-461f7910debe",
       "experimentId": "harness/versions/v0.21.0",
       "family": "harness",
       "label": {
@@ -2105,8 +2105,8 @@
         "harness-v3"
       ],
       "state": "completed",
-      "startedAt": "2026-12-17T07:21:20.259Z",
-      "completedAt": "2026-12-17T07:30:02.773Z",
+      "startedAt": "2026-12-17T11:10:28.273Z",
+      "completedAt": "2026-12-17T11:34:08.723Z",
       "denominator": {
         "expected": 27,
         "published": 27,
@@ -2126,20 +2126,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 403,
-        "rawEarned": 403,
+        "earned": 400,
+        "rawEarned": 400,
         "possible": 430,
-        "ratio": 0.9372,
-        "rawRatio": 0.9372,
+        "ratio": 0.9302,
+        "rawRatio": 0.9302,
         "zeroedByGateCount": 0
       },
-      "costUSD": 18.0161,
+      "costUSD": 17.0624,
       "tokens": {
-        "input": 1663695,
-        "output": 45995,
-        "requests": 357
+        "input": 1596194,
+        "output": 43908,
+        "requests": 340
       },
-      "totalDurationMs": 6457416,
+      "totalDurationMs": 6122024,
       "domainScores": [
         {
           "domain": "authoring",
@@ -2149,10 +2149,10 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 157,
-          "rawEarned": 157,
+          "earned": 154,
+          "rawEarned": 154,
           "possible": 166,
-          "costUSD": 7.3891
+          "costUSD": 6.4354
         },
         {
           "domain": "trace",
@@ -2229,7 +2229,7 @@
           "detailFile": "/niceeval-eval/attempts/17B36XJ5DA4AT.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 19,
           "rawScoreEarned": 19,
           "zeroedByGate": false,
@@ -2252,28 +2252,28 @@
         {
           "evalId": "harness/authoring/concord-rsi",
           "domain": "authoring",
-          "locator": "@1JWAE702MHPFD",
-          "detailFile": "/niceeval-eval/attempts/1JWAE702MHPFD.json",
+          "locator": "@1RZ7GBYZ9AA66",
+          "detailFile": "/niceeval-eval/attempts/1RZ7GBYZ9AA66.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
-          "scoreEarned": 40,
-          "rawScoreEarned": 40,
+          "action": "executed",
+          "scoreEarned": 37,
+          "rawScoreEarned": 37,
           "zeroedByGate": false,
           "scoreMax": 42,
-          "costUSD": 2.4634532,
-          "durationMs": 1343316,
-          "inputTokens": 195058,
-          "outputTokens": 6173,
-          "requests": 45,
+          "costUSD": 1.5097804000000001,
+          "durationMs": 1007924,
+          "inputTokens": 127557,
+          "outputTokens": 4086,
+          "requests": 28,
           "turnCount": 1,
           "diffFileCount": 2,
           "assertionSummary": {
-            "total": 13,
-            "matched": 13,
+            "total": 15,
+            "matched": 15,
             "failed": 0,
             "gateFailed": 0,
-            "rationaleCount": 7
+            "rationaleCount": 9
           }
         },
         {
@@ -2947,7 +2947,7 @@
       ],
       "state": "completed",
       "startedAt": "2026-12-17T08:09:39.411Z",
-      "completedAt": "2026-12-17T08:57:14.989Z",
+      "completedAt": "2026-12-17T10:28:32.343Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -2967,20 +2967,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 245,
-        "rawEarned": 245,
+        "earned": 241,
+        "rawEarned": 241,
         "possible": 291,
-        "ratio": 0.8419,
-        "rawRatio": 0.8419,
+        "ratio": 0.8282,
+        "rawRatio": 0.8282,
         "zeroedByGateCount": 0
       },
-      "costUSD": 15.2823,
+      "costUSD": 14.4963,
       "tokens": {
-        "input": 1110213,
-        "output": 44529,
-        "requests": 252
+        "input": 1057348,
+        "output": 44333,
+        "requests": 236
       },
-      "totalDurationMs": 3254336,
+      "totalDurationMs": 3121807,
       "domainScores": [
         {
           "domain": "install",
@@ -2990,32 +2990,32 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 245,
-          "rawEarned": 245,
+          "earned": 241,
+          "rawEarned": 241,
           "possible": 291,
-          "costUSD": 15.2823
+          "costUSD": 14.4963
         }
       ],
       "cells": [
         {
           "evalId": "install/concord",
           "domain": "install",
-          "locator": "@173QBC0378T1T",
-          "detailFile": "/niceeval-eval/attempts/173QBC0378T1T.json",
+          "locator": "@1PSD4A5Y03JS2",
+          "detailFile": "/niceeval-eval/attempts/1PSD4A5Y03JS2.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
-          "scoreEarned": 27,
-          "rawScoreEarned": 27,
+          "action": "executed",
+          "scoreEarned": 23,
+          "rawScoreEarned": 23,
           "zeroedByGate": false,
           "scoreMax": 37,
-          "costUSD": 6.1750884,
-          "durationMs": 923675,
-          "inputTokens": 422374,
-          "outputTokens": 14849,
-          "requests": 100,
+          "costUSD": 5.3890712,
+          "durationMs": 791146,
+          "inputTokens": 369509,
+          "outputTokens": 14653,
+          "requests": 84,
           "turnCount": 2,
-          "diffFileCount": 21,
+          "diffFileCount": 17,
           "assertionSummary": {
             "total": 51,
             "matched": 51,
@@ -3129,7 +3129,7 @@
       ],
       "state": "completed",
       "startedAt": "2026-12-17T08:09:39.411Z",
-      "completedAt": "2026-12-17T08:57:14.989Z",
+      "completedAt": "2026-12-17T11:58:05.671Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -3149,20 +3149,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 248,
-        "rawEarned": 248,
+        "earned": 252,
+        "rawEarned": 252,
         "possible": 291,
-        "ratio": 0.8522,
-        "rawRatio": 0.8522,
+        "ratio": 0.866,
+        "rawRatio": 0.866,
         "zeroedByGateCount": 0
       },
-      "costUSD": 16.7561,
+      "costUSD": 15.6087,
       "tokens": {
         "input": 0,
-        "output": 237968,
-        "requests": 242
+        "output": 227817,
+        "requests": 228
       },
-      "totalDurationMs": 8394758,
+      "totalDurationMs": 8405898,
       "domainScores": [
         {
           "domain": "install",
@@ -3172,32 +3172,32 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 248,
-          "rawEarned": 248,
+          "earned": 252,
+          "rawEarned": 252,
           "possible": 291,
-          "costUSD": 16.7561
+          "costUSD": 15.6087
         }
       ],
       "cells": [
         {
           "evalId": "install/concord",
           "domain": "install",
-          "locator": "@1RAP6VRNTK3XZ",
-          "detailFile": "/niceeval-eval/attempts/1RAP6VRNTK3XZ.json",
+          "locator": "@13GD8GQQV11TD",
+          "detailFile": "/niceeval-eval/attempts/13GD8GQQV11TD.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
-          "scoreEarned": 26,
-          "rawScoreEarned": 26,
+          "action": "executed",
+          "scoreEarned": 30,
+          "rawScoreEarned": 30,
           "zeroedByGate": false,
           "scoreMax": 37,
-          "costUSD": 5.47771035,
-          "durationMs": 2746072,
+          "costUSD": 4.3302651,
+          "durationMs": 2757212,
           "inputTokens": 0,
-          "outputTokens": 75835,
-          "requests": 79,
+          "outputTokens": 65684,
+          "requests": 65,
           "turnCount": 2,
-          "diffFileCount": 25,
+          "diffFileCount": 24,
           "assertionSummary": {
             "total": 51,
             "matched": 51,
@@ -3311,7 +3311,7 @@
       ],
       "state": "completed",
       "startedAt": "2026-12-17T08:09:39.411Z",
-      "completedAt": "2026-12-17T08:57:14.989Z",
+      "completedAt": "2026-12-17T11:58:05.671Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -3338,13 +3338,13 @@
         "rawRatio": 0.7732,
         "zeroedByGateCount": 0
       },
-      "costUSD": 21.7745,
+      "costUSD": 23.6485,
       "tokens": {
-        "input": 618,
-        "output": 194126,
-        "requests": 309
+        "input": 678,
+        "output": 212004,
+        "requests": 339
       },
-      "totalDurationMs": 4733407,
+      "totalDurationMs": 5712630,
       "domainScores": [
         {
           "domain": "install",
@@ -3357,29 +3357,29 @@
           "earned": 225,
           "rawEarned": 225,
           "possible": 291,
-          "costUSD": 21.7745
+          "costUSD": 23.6485
         }
       ],
       "cells": [
         {
           "evalId": "install/concord",
           "domain": "install",
-          "locator": "@1Y14033JD2XZW",
-          "detailFile": "/niceeval-eval/attempts/1Y14033JD2XZW.json",
+          "locator": "@1XCSDXSX6EMNB",
+          "detailFile": "/niceeval-eval/attempts/1XCSDXSX6EMNB.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
+          "action": "executed",
           "scoreEarned": 19,
           "rawScoreEarned": 19,
           "zeroedByGate": false,
           "scoreMax": 37,
-          "costUSD": 6.691749999999999,
-          "durationMs": 1079834,
-          "inputTokens": 164,
-          "outputTokens": 57870,
-          "requests": 82,
+          "costUSD": 8.5656776,
+          "durationMs": 2059057,
+          "inputTokens": 224,
+          "outputTokens": 75748,
+          "requests": 112,
           "turnCount": 2,
-          "diffFileCount": 20,
+          "diffFileCount": 33,
           "assertionSummary": {
             "total": 51,
             "matched": 51,
@@ -3492,7 +3492,7 @@
       ],
       "state": "completed",
       "startedAt": "2026-12-17T08:09:39.411Z",
-      "completedAt": "2026-12-17T08:57:14.989Z",
+      "completedAt": "2026-12-17T11:58:05.671Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -3512,20 +3512,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 232,
-        "rawEarned": 232,
+        "earned": 235,
+        "rawEarned": 235,
         "possible": 291,
-        "ratio": 0.7973,
-        "rawRatio": 0.7973,
+        "ratio": 0.8076,
+        "rawRatio": 0.8076,
         "zeroedByGateCount": 0
       },
-      "costUSD": 16.5549,
+      "costUSD": 18.605,
       "tokens": {
-        "input": 1196875,
-        "output": 52492,
-        "requests": 277
+        "input": 1322337,
+        "output": 55285,
+        "requests": 312
       },
-      "totalDurationMs": 3732955,
+      "totalDurationMs": 3999705,
       "domainScores": [
         {
           "domain": "install",
@@ -3535,32 +3535,32 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 232,
-          "rawEarned": 232,
+          "earned": 235,
+          "rawEarned": 235,
           "possible": 291,
-          "costUSD": 16.5549
+          "costUSD": 18.605
         }
       ],
       "cells": [
         {
           "evalId": "install/concord",
           "domain": "install",
-          "locator": "@1NAG56QBNNJAH",
-          "detailFile": "/niceeval-eval/attempts/1NAG56QBNNJAH.json",
+          "locator": "@110J3KXNHRHMV",
+          "detailFile": "/niceeval-eval/attempts/110J3KXNHRHMV.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
-          "scoreEarned": 20,
-          "rawScoreEarned": 20,
+          "action": "executed",
+          "scoreEarned": 23,
+          "rawScoreEarned": 23,
           "zeroedByGate": false,
           "scoreMax": 37,
-          "costUSD": 6.534246399999999,
-          "durationMs": 1211815,
-          "inputTokens": 442376,
-          "outputTokens": 18413,
-          "requests": 106,
+          "costUSD": 8.584360799999999,
+          "durationMs": 1478565,
+          "inputTokens": 567838,
+          "outputTokens": 21206,
+          "requests": 141,
           "turnCount": 2,
-          "diffFileCount": 25,
+          "diffFileCount": 23,
           "assertionSummary": {
             "total": 51,
             "matched": 51,
@@ -3673,7 +3673,7 @@
       ],
       "state": "completed",
       "startedAt": "2026-12-17T08:09:39.411Z",
-      "completedAt": "2026-12-17T08:57:14.989Z",
+      "completedAt": "2026-12-17T11:58:05.671Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -3694,19 +3694,19 @@
       },
       "score": {
         "earned": 186,
-        "rawEarned": 200,
+        "rawEarned": 197,
         "possible": 291,
         "ratio": 0.6392,
-        "rawRatio": 0.6873,
+        "rawRatio": 0.677,
         "zeroedByGateCount": 1
       },
-      "costUSD": 16.3976,
+      "costUSD": 16.5253,
       "tokens": {
-        "input": 1172144,
-        "output": 47895,
-        "requests": 274
+        "input": 1182870,
+        "output": 49723,
+        "requests": 277
       },
-      "totalDurationMs": 4307117,
+      "totalDurationMs": 4165304,
       "domainScores": [
         {
           "domain": "install",
@@ -3717,36 +3717,36 @@
           "errored": 0,
           "zeroedByGate": 1,
           "earned": 186,
-          "rawEarned": 200,
+          "rawEarned": 197,
           "possible": 291,
-          "costUSD": 16.3976
+          "costUSD": 16.5253
         }
       ],
       "cells": [
         {
           "evalId": "install/concord",
           "domain": "install",
-          "locator": "@1Q4FDYHZPRG9H",
-          "detailFile": "/niceeval-eval/attempts/1Q4FDYHZPRG9H.json",
+          "locator": "@10KRARDKQTQKW",
+          "detailFile": "/niceeval-eval/attempts/10KRARDKQTQKW.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
+          "action": "executed",
           "scoreEarned": 0,
-          "rawScoreEarned": 14,
+          "rawScoreEarned": 11,
           "zeroedByGate": true,
           "scoreMax": 37,
-          "costUSD": 7.9322076,
-          "durationMs": 1767353,
-          "inputTokens": 525414,
-          "outputTokens": 16916,
-          "requests": 128,
+          "costUSD": 8.0598996,
+          "durationMs": 1625540,
+          "inputTokens": 536140,
+          "outputTokens": 18744,
+          "requests": 131,
           "turnCount": 2,
-          "diffFileCount": 27,
+          "diffFileCount": 22,
           "assertionSummary": {
             "total": 51,
-            "matched": 49,
-            "failed": 2,
-            "gateFailed": 2,
+            "matched": 50,
+            "failed": 1,
+            "gateFailed": 1,
             "rationaleCount": 23
           }
         },
