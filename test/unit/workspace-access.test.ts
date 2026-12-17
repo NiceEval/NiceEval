@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import * as expectExports from "niceeval/expect";
+import * as expectExports from "../../packages/niceeval/src/expect/index.ts";
 import { evaluateBooleanMatch, jsonMentionsAnyPath } from "../../packages/niceeval/src/assertions/match.ts";
 import {
   assertWorkspaceRelativePath,

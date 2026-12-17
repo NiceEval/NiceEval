@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { claudeCodeAgent, codexAgent } from "niceeval/adapter";
+import { claudeCodeAgent, codexAgent } from "../../packages/niceeval/src/agents/index.ts";
 import { bindSimulatedUser } from "../../packages/niceeval/src/simulated-user/binding.ts";
 import type { TurnHandle } from "../../packages/niceeval/src/context/types.ts";
 
