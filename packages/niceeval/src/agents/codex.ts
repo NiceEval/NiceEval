@@ -89,20 +89,24 @@ export interface CodexPluginSpec {
 }
 
 export interface CodexConfig {
-  /** 代理 / OpenAI API key。省略时读 CODEX_API_KEY env。 */
-  apiKey?: string | undefined;
+  /** 代理 / OpenAI API key，支持字符串或运行期懒求值函数 `() => string`。省略时读 CODEX_API_KEY env。 */
+  apiKey?: string | (() => string) | undefined;
   /**
    * 钉 npm `@openai/codex` 的精确版本；省略时用 NiceEval 默认版本。
    * 不接受 `latest` 或范围表达式，确保执行身份与结果沿用可复现。
    */
   version?: string | undefined;
-  /** OpenAI 兼容代理 base URL(如 https://s2a.example.com/v1)。省略时读 CODEX_BASE_URL env。 */
-  baseUrl?: string | undefined;
+  /** OpenAI 兼容代理 base URL(如 https://s2a.example.com/v1)，支持字符串或运行期懒求值函数。省略时读 CODEX_BASE_URL env。 */
+  baseUrl?: string | (() => string | undefined) | undefined;
   /**
-   * 传给自定义 provider 的静态 HTTP 请求头（如 Cloudflare Access 的 Service Token 头）。
+   * 传给自定义 provider 的静态 HTTP 请求头（如 Cloudflare Access 的 Service Token 头），
+   * 支持对象或运行期懒求值函数（便于在无凭据环境下通过 `niceeval list` 与 `exp --dry`）。
    * 当 base_url 存在时写入 [model_providers.s2a.http_headers] 并脱敏。
    */
-  headers?: Readonly<globalThis.Record<string, string>> | undefined;
+  headers?:
+    | Readonly<globalThis.Record<string, string>>
+    | (() => Readonly<globalThis.Record<string, string>>)
+    | undefined;
   /**
    * 注入每次 Codex CLI 进程的额外环境变量。首轮 `codex exec` 与续轮 `codex exec resume`
    * 使用同一份声明；Codex 启动的 lifecycle Hook、MCP 动态 header 与命令子进程都会继承。
@@ -286,12 +290,23 @@ function codexPlatformPackage(
 // @concord-implements docs/feature/adapters/library/sdk/codex-cli/README.md
 export function codexAgent(config?: CodexConfig): Agent {
   assertAgentLifecycleNames(config, "codexAgent");
-  const getApiKey = () => config?.apiKey ?? requireEnv("CODEX_API_KEY");
-  const getBaseUrl = () => config?.baseUrl ?? getEnv("CODEX_BASE_URL");
-  const cloudflareEnv = (): Record<string, string> => {
+  const getApiKey = (): string => {
+    const value = typeof config?.apiKey === "function" ? config.apiKey() : config?.apiKey;
+    return value ?? requireEnv("CODEX_API_KEY");
+  };
+  const getBaseUrl = (): string | undefined => {
+    const value = typeof config?.baseUrl === "function" ? config.baseUrl() : config?.baseUrl;
+    return value ?? getEnv("CODEX_BASE_URL");
+  };
+  const getHeaders = (): Readonly<globalThis.Record<string, string>> => {
+    if (typeof config?.headers === "function") return config.headers();
+    return config?.headers ?? {};
+  };
+  const cloudflareEnv = (resolvedHeaders?: Readonly<globalThis.Record<string, string>>): Record<string, string> => {
     const id = process.env.CF_ACCESS_CLIENT_ID;
     const secret = process.env.CF_ACCESS_CLIENT_SECRET;
-    const overridden = Object.keys(config?.headers ?? {}).some((name) =>
+    const headers = resolvedHeaders ?? getHeaders();
+    const overridden = Object.keys(headers).some((name) =>
       ["cf-access-client-id", "cf-access-client-secret"].includes(name.toLowerCase()),
     );
     return id && secret && !overridden ? { CF_ACCESS_CLIENT_ID: id, CF_ACCESS_CLIENT_SECRET: secret } : {};
@@ -378,13 +393,14 @@ export function codexAgent(config?: CodexConfig): Agent {
             const effortLine =
               ctx.reasoningEffort === undefined ? "" : `model_reasoning_effort = "${ctx.reasoningEffort}"\n`;
             const base = getBaseUrl();
+            const resolvedHeaders = getHeaders();
             // 自定义 endpoint 常从项目的私有环境注入。它仍是 Codex 的真实运行配置，但不能因
             // Adapter 用 heredoc 写 config.toml 而进入 command/timing/error 证据；一旦在这里登记，
             // Attempt 最终封口也会清掉随后 hook 或 CLI 错误里回显的同一值。
-            const cfEnv = cloudflareEnv();
+            const cfEnv = cloudflareEnv(resolvedHeaders);
             const providerSensitiveValues = knownSensitiveValues(
               base,
-              ...Object.values(base ? (config?.headers ?? {}) : {}),
+              ...Object.values(base ? resolvedHeaders : {}),
               ...Object.values(cfEnv),
             );
 
@@ -398,9 +414,9 @@ export function codexAgent(config?: CodexConfig): Agent {
                 `env_key = "CODEX_API_KEY"`,
                 `wire_api = "responses"`,
               ];
-              if (config?.headers && Object.keys(config.headers).length > 0) {
+              if (Object.keys(resolvedHeaders).length > 0) {
                 lines.push(`[model_providers.s2a.http_headers]`);
-                for (const [k, v] of Object.entries(config.headers)) {
+                for (const [k, v] of Object.entries(resolvedHeaders)) {
                   lines.push(`"${k}" = "${v}"`);
                 }
               }

@@ -57,7 +57,7 @@ In a Bun-only repository, install with `bun add -d niceeval` and run the CLI wit
 
 Use the package manager's root-workspace option when required (for example, `pnpm add -Dw niceeval`). Install the version explicitly requested by the user; otherwise resolve the current stable npm version instead of guessing from memory. Keep the manifest and owning lockfile consistent.
 
-From the repository root, run the delivered local command with `--version` and `list`. After writing the integration, verify discovery and `exp <experiment> --dry` through that same entry point. Run the owning package manager's frozen/immutable install (for pnpm, `pnpm install --frozen-lockfile`; for npm, `npm ci`) and the affected existing project checks. Report any external blocker without claiming those checks passed. Installing a local CLI successfully in a nested directory does not prove the user's root command works.
+From the repository root, run the delivered local command with `--version` and `list`. After writing the integration, verify discovery and `exp <experiment> --dry` through that same entry point **without runtime secrets** (never throw on missing credentials at top level in `experiments/*.ts`; pass lazy getters `() => ...`). Run the owning package manager's frozen/immutable install (for pnpm, `pnpm install --frozen-lockfile`; for npm, `npm ci`) and the affected existing project checks. Report any external blocker without claiming those checks passed. Installing a local CLI successfully in a nested directory does not prove the user's root command works.
 
 ## Step 3: Hand off to the bundled docs
 

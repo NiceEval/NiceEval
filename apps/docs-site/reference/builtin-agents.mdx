@@ -93,7 +93,7 @@ const agent = ampAgent();
 #### `apiKey`
 
 ```ts
-apiKey?: string | undefined;
+apiKey?: string | (() => string) | undefined;
 ```
 
 The Anthropic API key, passed to Claude Code as `ANTHROPIC_API_KEY`. Choose either `apiKey` or `oauthToken`. If you omit both options, the Adapter checks the host's `ANTHROPIC_API_KEY` first.
@@ -101,7 +101,7 @@ The Anthropic API key, passed to Claude Code as `ANTHROPIC_API_KEY`. Choose eith
 #### `oauthToken`
 
 ```ts
-oauthToken?: string | undefined;
+oauthToken?: string | (() => string) | undefined;
 ```
 
 A long-lived OAuth token from `claude setup-token` that uses your Claude subscription. If you omit both authentication options and the host has no API key, the Adapter reads `CLAUDE_CODE_OAUTH_TOKEN` from the host.
@@ -117,7 +117,7 @@ The exact npm `@anthropic-ai/claude-code` version to pin. When omitted, NiceEval
 #### `baseUrl`
 
 ```ts
-baseUrl?: string | undefined;
+baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
 A custom API base URL, for a proxy or internal endpoint. When omitted, read `ANTHROPIC_BASE_URL` from the environment. When neither exists, use the Anthropic official endpoint, the claude CLI default behavior.
@@ -191,7 +191,7 @@ The cleanup Hook paired with `before`. It uses `before`'s reverse order and runs
 #### `apiKey`
 
 ```ts
-apiKey?: string | undefined;
+apiKey?: string | (() => string) | undefined;
 ```
 
 Proxy / OpenAI API key. Falls back to the `CODEX_API_KEY` env var if omitted.
@@ -207,7 +207,7 @@ The exact npm `@openai/codex` version to pin. When omitted, NiceEval uses its de
 #### `baseUrl`
 
 ```ts
-baseUrl?: string | undefined;
+baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
 OpenAI-compatible proxy base URL (e.g. `https://s2a.example.com/v1`). Falls back to the `CODEX_BASE_URL` env var if omitted.
@@ -215,7 +215,10 @@ OpenAI-compatible proxy base URL (e.g. `https://s2a.example.com/v1`). Falls back
 #### `headers`
 
 ```ts
-headers?: Readonly<globalThis.Record<string, string>> | undefined;
+headers?:
+| Readonly<globalThis.Record<string, string>>
+| (() => Readonly<globalThis.Record<string, string>>)
+| undefined;
 ```
 
 Static HTTP headers to include with each request to a custom model provider, such as Cloudflare Access Service Token headers. Values are automatically redacted.

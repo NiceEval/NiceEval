@@ -1,7 +1,7 @@
 import { mapEvidenceText, type RedactEvidenceText } from "../sandbox/redaction.ts";
 import { randomUUID } from "node:crypto";
 import type { TurnHandle } from "../context/types.ts";
-import type { InputRequest } from "../types.ts";
+import type { InputRequest, StreamEvent } from "../types.ts";
 import {
   defineUser,
   SimulatedUserError,
@@ -84,7 +84,17 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
       Math.max(1, deadlineAt - Date.now()),
     );
     const requests = turn.status === "waiting" ? turn.inputRequests : undefined;
-    const question = { reply: turn.reply, inputRequests: requests };
+    const assistantMessages = (turn.events ?? [])
+      .filter(
+        (event): event is Extract<StreamEvent, { readonly type: "message" }> =>
+          event.type === "message" && event.role === "assistant",
+      )
+      .map((event) => event.text.trim())
+      .filter((text) => text.length > 0);
+    const question =
+      assistantMessages.length > 1
+        ? { reply: turn.reply, messages: assistantMessages, inputRequests: requests }
+        : { reply: turn.reply, inputRequests: requests };
     const generations: SimulatedUserGeneration[] = [];
     let answer: SimulatedUserAnswer | undefined;
     let failure: SimulatedUserActivity["failure"] = null;

@@ -74,23 +74,23 @@ export interface ClaudeCodePluginSpec {
 }
 
 export interface ClaudeCodeConfig {
-  /** Anthropic API key，对应 `ANTHROPIC_API_KEY`。与 `oauthToken` 二选一。两者都省略时先读宿主 `ANTHROPIC_API_KEY`。 */
-  apiKey?: string | undefined;
+  /** Anthropic API key，对应 `ANTHROPIC_API_KEY`，支持字符串或运行期懒求值函数。与 `oauthToken` 二选一。两者都省略时先读宿主 `ANTHROPIC_API_KEY`。 */
+  apiKey?: string | (() => string) | undefined;
   /**
-   * `claude setup-token` 生成的长期 OAuth token，用 Claude 订阅额度运行。
+   * `claude setup-token` 生成的长期 OAuth token，用 Claude 订阅额度运行，支持字符串或运行期懒求值函数。
    * 未显式配置鉴权且宿主没有 API key 时，读宿主 `CLAUDE_CODE_OAUTH_TOKEN`。
    */
-  oauthToken?: string | undefined;
+  oauthToken?: string | (() => string) | undefined;
   /**
    * 钉 npm `@anthropic-ai/claude-code` 的精确版本；省略时用 NiceEval 默认版本。
    * 不接受 `latest` 或范围表达式，确保执行身份与结果沿用可复现。
    */
   version?: string | undefined;
   /**
-   * 自定义 API base URL(代理 / 内网端点)。省略时读 ANTHROPIC_BASE_URL env;
+   * 自定义 API base URL(代理 / 内网端点)，支持字符串或运行期懒求值函数。省略时读 ANTHROPIC_BASE_URL env;
    * 两者都没有则用 Anthropic 官方端点(claude CLI 默认行为)。
    */
-  baseUrl?: string | undefined;
+  baseUrl?: string | (() => string | undefined) | undefined;
   /**
    * Claude Code 进程的额外环境变量。值只保留在运行时，不进入结果沿用身份。
    * 会改变行为的非敏感值应同时写入 Experiment flags 或所属 Plugin 的身份。
@@ -142,8 +142,18 @@ export interface ClaudeCodeConfig {
 }
 
 function resolveAuthentication(config: Pick<ClaudeCodeConfig, "apiKey" | "oauthToken">): ClaudeCodeAuthentication {
-  if (config.apiKey !== undefined) return { source: CLAUDE_API_KEY_ENV, value: config.apiKey };
-  if (config.oauthToken !== undefined) return { source: CLAUDE_OAUTH_TOKEN_ENV, value: config.oauthToken };
+  if (config.apiKey !== undefined) {
+    return {
+      source: CLAUDE_API_KEY_ENV,
+      value: typeof config.apiKey === "function" ? config.apiKey() : config.apiKey,
+    };
+  }
+  if (config.oauthToken !== undefined) {
+    return {
+      source: CLAUDE_OAUTH_TOKEN_ENV,
+      value: typeof config.oauthToken === "function" ? config.oauthToken() : config.oauthToken,
+    };
+  }
   const apiKey = getEnv(CLAUDE_API_KEY_ENV);
   if (apiKey !== undefined) return { source: CLAUDE_API_KEY_ENV, value: apiKey };
   const oauthToken = getEnv(CLAUDE_OAUTH_TOKEN_ENV);
@@ -163,7 +173,10 @@ export function claudeCodeAgent(config?: ClaudeCodeConfig): Agent {
   if (apiKey !== undefined && oauthToken !== undefined) {
     throw new TypeError("claudeCodeAgent accepts either apiKey or oauthToken.");
   }
-  const getBaseUrl = () => config?.baseUrl ?? getEnv("ANTHROPIC_BASE_URL");
+  const getBaseUrl = (): string | undefined => {
+    const value = typeof config?.baseUrl === "function" ? config.baseUrl() : config?.baseUrl;
+    return value ?? getEnv("ANTHROPIC_BASE_URL");
+  };
   const agentEnv = Object.freeze({ ...(config?.env ?? {}) });
   for (const name of [CLAUDE_API_KEY_ENV, CLAUDE_OAUTH_TOKEN_ENV]) {
     if (Object.hasOwn(agentEnv, name)) {

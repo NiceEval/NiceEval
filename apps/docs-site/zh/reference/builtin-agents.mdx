@@ -93,18 +93,18 @@ const agent = ampAgent();
 #### `apiKey`
 
 ```ts
-apiKey?: string | undefined;
+apiKey?: string | (() => string) | undefined;
 ```
 
-Anthropic API key，对应 `ANTHROPIC_API_KEY`。与 `oauthToken` 二选一。两者都省略时先读宿主 `ANTHROPIC_API_KEY`。
+Anthropic API key，对应 `ANTHROPIC_API_KEY`，支持字符串或运行期懒求值函数。与 `oauthToken` 二选一。两者都省略时先读宿主 `ANTHROPIC_API_KEY`。
 
 #### `oauthToken`
 
 ```ts
-oauthToken?: string | undefined;
+oauthToken?: string | (() => string) | undefined;
 ```
 
-`claude setup-token` 生成的长期 OAuth token，用 Claude 订阅额度运行。
+`claude setup-token` 生成的长期 OAuth token，用 Claude 订阅额度运行，支持字符串或运行期懒求值函数。
 未显式配置鉴权且宿主没有 API key 时，读宿主 `CLAUDE_CODE_OAUTH_TOKEN`。
 
 #### `version`
@@ -119,10 +119,10 @@ version?: string | undefined;
 #### `baseUrl`
 
 ```ts
-baseUrl?: string | undefined;
+baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
-自定义 API base URL(代理 / 内网端点)。省略时读 ANTHROPIC_BASE_URL env;
+自定义 API base URL(代理 / 内网端点)，支持字符串或运行期懒求值函数。省略时读 ANTHROPIC_BASE_URL env;
 两者都没有则用 Anthropic 官方端点(claude CLI 默认行为)。
 
 #### `env`
@@ -212,10 +212,10 @@ after?: readonly SandboxCommand[] | undefined;
 #### `apiKey`
 
 ```ts
-apiKey?: string | undefined;
+apiKey?: string | (() => string) | undefined;
 ```
 
-代理 / OpenAI API key。省略时读 CODEX_API_KEY env。
+代理 / OpenAI API key，支持字符串或运行期懒求值函数 `() => string`。省略时读 CODEX_API_KEY env。
 
 #### `version`
 
@@ -229,18 +229,22 @@ version?: string | undefined;
 #### `baseUrl`
 
 ```ts
-baseUrl?: string | undefined;
+baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
-OpenAI 兼容代理 base URL(如 `https://s2a.example.com/v1`)。省略时读 CODEX_BASE_URL env。
+OpenAI 兼容代理 base URL(如 `https://s2a.example.com/v1`)，支持字符串或运行期懒求值函数。省略时读 CODEX_BASE_URL env。
 
 #### `headers`
 
 ```ts
-headers?: Readonly<globalThis.Record<string, string>> | undefined;
+headers?:
+| Readonly<globalThis.Record<string, string>>
+| (() => Readonly<globalThis.Record<string, string>>)
+| undefined;
 ```
 
-传给自定义 provider 的静态 HTTP 请求头（如 Cloudflare Access 的 Service Token 头）。
+传给自定义 provider 的静态 HTTP 请求头（如 Cloudflare Access 的 Service Token 头），
+支持对象或运行期懒求值函数（便于在无凭据环境下通过 `niceeval list` 与 `exp --dry`）。
 当 base_url 存在时写入 [model_providers.s2a.http_headers] 并脱敏。
 
 #### `env`

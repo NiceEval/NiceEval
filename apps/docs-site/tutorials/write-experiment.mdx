@@ -216,3 +216,20 @@ The Adapter reads this configuration from `ctx.models` and hands it to the appli
 `models` cannot be written together with `model` or `reasoningEffort`. Agent-style Adapters use only a single `model`.
 
 After the run, use `niceeval show @<locator> usage` to see each model's usage and cost in one run. When Judge usage was not reported, it shows as unavailable, and the total cost gives only the known part.
+
+## Keep experiments importable without secrets (`list` and `--dry`)
+
+`niceeval list` and `niceeval exp --dry` import every `experiments/*.ts` without requiring runtime secrets. Never throw on missing credential env vars at module top level, or discovery fails with `discovery.import-failed`.
+
+When wiring built-in `codexAgent` or `claudeCodeAgent` to custom env var names, pass lazy getters so credentials resolve only at execution time:
+
+```ts
+export default defineExperiment({
+  adapter: codexAgent({
+    apiKey: () => process.env.OPENAI_API_KEY ?? "",
+    baseUrl: () => process.env.OPENAI_BASE_URL,
+    headers: () => JSON.parse(process.env.OPENAI_EXTRA_HEADERS ?? "{}"),
+  }),
+  model: "gpt-5.4",
+});
+```
