@@ -424,8 +424,9 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
           lane.filter(({ run, i, evalDef }) => !carriedAttemptsByKey.get(cacheKey(run, evalDef.id))?.has(i)),
         )
         .filter((lane) => lane.length > 0);
-      // LPT 仍作为 wave 内的稳定 tie-breaker：关键路径较长的 Experiment 先入同一波，但每一波
-      // 最多只给每条 lane 一个新机会，不能再把整条长 Run 堆到其它 Group 前面。
+      // LPT 仍作为 wave 内的稳定 tie-breaker：超时预算更长的 lane（如重型安装/RSI 题）先入同一波，
+      // 避免重题排到最后形成单格长尾；预算相同时再按关键路径较长的 Experiment 排序。每一波最多仍
+      // 只给每条 lane 一个新机会，不能再把整条长 Run 堆到其它 Group 前面。
       const runnableCountByRun = new Map<AgentRun, number>();
       for (const lane of runnableLanes) {
         const run = lane[0]!.run;
@@ -435,7 +436,16 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         const width = Math.min(run.maxConcurrency ?? opts.maxConcurrency, opts.maxConcurrency);
         return Math.ceil((runnableCountByRun.get(run) ?? 0) / width);
       };
-      runnableLanes.sort((left, right) => rounds(right[0]!.run) - rounds(left[0]!.run));
+      const laneBudgetMs = (lane: readonly SchedulingSlot[]): number =>
+        lane.reduce(
+          (sum, slot) => sum + (resolveAttemptTimeout(slot.run, slot.evalDef, opts.config)?.timeoutMs ?? 0),
+          0,
+        );
+      runnableLanes.sort((left, right) => {
+        const budgetDiff = laneBudgetMs(right) - laneBudgetMs(left);
+        if (budgetDiff !== 0) return budgetDiff;
+        return rounds(right[0]!.run) - rounds(left[0]!.run);
+      });
       const slots: Array<SchedulingSlot & { readonly wave: number }> = [];
       const waveCount = Math.max(0, ...runnableLanes.map((lane) => lane.length));
       for (let wave = 0; wave < waveCount; wave += 1) {

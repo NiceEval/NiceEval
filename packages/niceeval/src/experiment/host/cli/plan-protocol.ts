@@ -92,6 +92,24 @@ export const WorkspaceAccessPlanSchema = Schema.Struct({
   phase: Schema.Literal("post-run"),
 });
 
+export const BeforeCacheDryWarningSchema = Schema.Struct({
+  code: Schema.Literals([
+    "before-cache-frequency-inversion",
+    "before-cache-prefix-split",
+    "before-cache-agent-install-fanout",
+    "before-cache-replacement-conflict",
+  ]),
+  message: Schema.String,
+});
+
+export const BeforeCacheDrySummarySchema = Schema.Struct({
+  nodes: Schema.Number,
+  publicationPoints: Schema.Number,
+  singlePairLeaves: Schema.Number,
+  agentDerivedPublications: Schema.Number,
+  warnings: Schema.Array(BeforeCacheDryWarningSchema),
+});
+
 /** The complete machine document emitted by `niceeval exp --dry --json`. */
 export const ExpPlanDocumentSchema = Schema.Struct({
   format: Schema.Literal(EXP_PLAN_FORMAT),
@@ -147,6 +165,7 @@ export const ExpPlanDocumentSchema = Schema.Struct({
       state: Schema.Array(StateExecutionBindingSchema),
     }),
   ),
+  beforeCache: Schema.optional(BeforeCacheDrySummarySchema),
 });
 
 /** Describes an exp invocation plan for machine consumers; reading a plan does not execute it or publish Attempt results. */

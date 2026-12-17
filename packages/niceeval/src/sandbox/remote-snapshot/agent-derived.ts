@@ -42,6 +42,7 @@ export function plannedAgentDerivedNode(
     readonly key: string;
     readonly positions: readonly string[];
     readonly declaringOwner?: string;
+    readonly declaration?: Pick<BeforeCacheDeclaration, "changeFrequency">;
   },
 ): PlannedAgentDerivedNode | undefined {
   const matched = cacheableAgentInstallers(installs, installers);
@@ -79,7 +80,10 @@ export function plannedAgentDerivedNode(
       declarationDigest: `sha256:${digestOf(declarationMetadata)}`,
       requiredState: "all" as const,
       cacheFormat: eligibility.keyScope.cacheFormat,
-      changeFrequency: 100,
+      // Inherit the parent's changeFrequency so appending the terminal derived
+      // node after a low-frequency leaf does not force a spurious extra snapshot
+      // on the parent before continuing on the same staging instance.
+      changeFrequency: parent?.declaration?.changeFrequency ?? 100,
       declarationMetadata,
     },
   };

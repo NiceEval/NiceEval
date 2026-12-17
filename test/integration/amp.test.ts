@@ -43,7 +43,12 @@ async function withAmpAgent(
   use: (driver: {
     send: (
       text?: string,
-      override?: { session?: AgentSession; model?: string | undefined; reasoningEffort?: string | undefined },
+      override?: {
+        session?: AgentSession;
+        model?: string | undefined;
+        reasoningEffort?: string | undefined;
+        progress?: SendContext["progress"];
+      },
     ) => ReturnType<ReturnType<typeof ampAgent>["send"]>;
     diagnostics: readonly Parameters<AgentContext["diagnostic"]>[0][];
     files: ReadonlyMap<string, string>;
@@ -138,6 +143,7 @@ async function withAmpAgent(
             session: override.session ?? baseSession,
             model: "model" in override ? override.model : baseCtx.model,
             reasoningEffort: "reasoningEffort" in override ? override.reasoningEffort : baseCtx.reasoningEffort,
+            progress: override.progress ?? baseCtx.progress,
           },
         ),
     });
@@ -381,4 +387,35 @@ test("rejects reserved env keys and empty mode at construction", () => {
   expect(() => ampAgent({ env: { AMP_API_KEY: "x" } })).toThrow(TypeError);
   expect(() => ampAgent({ env: { PATH: "/tmp/bin" } })).toThrow(TypeError);
   expect(() => ampAgent({ mode: "   " })).toThrow(TypeError);
+});
+
+// @feature docs/feature/adapters/library/sdk/amp/README.md
+test("streams live tool, skill, thinking, and redacted progress updates while Amp stdout arrives", async () => {
+  const streamed = [
+    '{"type":"assistant","session_id":"T-live","message":{"id":"m1","role":"assistant","model":"m","content":[{"type":"thinking","thinking":"inspecting"}]}}',
+    '{"type":"assistant","session_id":"T-live","message":{"id":"m2","role":"assistant","model":"m","content":[{"type":"tool_use","id":"c1","name":"shell_command","input":{"cmd":"echo fake-amp-key-for-tests"}}]}}',
+    '{"type":"user","session_id":"T-live","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"ok","is_error":false}]}}',
+    '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"done","usage":{"input_tokens":10,"output_tokens":5},"session_id":"T-live"}',
+    "",
+  ].join("\n");
+
+  const progressMessages: string[] = [];
+  await withAmpAgent(
+    (_args, options) => {
+      // Split mid-line to verify incremental line buffering across chunks.
+      const cut = Math.floor(streamed.length / 2);
+      options?.onStdout?.(streamed.slice(0, cut));
+      options?.onStdout?.(streamed.slice(cut));
+      return { stdout: streamed, stderr: "", exitCode: 0 };
+    },
+    async ({ send }) => {
+      await send("inspect", { progress: ({ message }) => progressMessages.push(message) });
+    },
+  );
+
+  expect(progressMessages).toEqual([
+    "thinking",
+    "tool: echo <redacted>",
+    "tool: echo <redacted> · completed",
+  ]);
 });

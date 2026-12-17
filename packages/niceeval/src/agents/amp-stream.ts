@@ -322,3 +322,108 @@ export function parseAmpStream(stdout: string): ParsedAmpStream {
     usage,
   };
 }
+
+function progressPreview(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.replace(/\s+/gu, " ").trim();
+  return text === "" ? undefined : text;
+}
+
+function ampToolProgressLabel(name: string, input: JsonValue): string {
+  const tool = normalizeToolName(name, AMP_TOOL_ALIASES);
+  if (Predicate.isObject(input) && !Array.isArray(input)) {
+    const detail =
+      tool === "shell"
+        ? progressPreview(input.cmd ?? input.command)
+        : tool === "file_read" || tool === "file_write" || tool === "file_edit"
+          ? progressPreview(input.path ?? input.file_path ?? input.filePath)
+          : progressPreview(input.pattern ?? input.query ?? input.url ?? input.path ?? input.cmd ?? input.command);
+    if (detail !== undefined) {
+      return tool === "shell" ? detail : `${name}: ${detail}`;
+    }
+  }
+  return name;
+}
+
+/** Incrementally decodes Amp NDJSON stdout chunks into live progress messages for invocation status. */
+export function createAmpProgressTracker(): { pushChunk(chunk: string): readonly string[] } {
+  let pending = "";
+  const toolLabels = new Map<string, string>();
+  const skillCallIds = new Set<string>();
+
+  const processLine = (line: string, out: string[]): void => {
+    if (!line.trim()) return;
+    const decoded = decodeFrame(line);
+    if (decoded.kind !== "decoded") return;
+    const frame = decoded.value;
+    if (frame.type === "assistant") {
+      const content = frame.message?.content;
+      if (typeof content === "string") {
+        if (content.trim() !== "") out.push("assistant response");
+        return;
+      }
+      const blocks: readonly (typeof ContentBlock.Type)[] = Array.isArray(content) ? content : [];
+      let emittedTool = false;
+      let hasThinking = false;
+      let hasText = false;
+      for (const block of blocks) {
+        if (block.type === "tool_use") {
+          const name = block.name ?? "unknown";
+          const callId = block.id;
+          const input = block.input ?? {};
+          const skill = skillName(name, input);
+          if (skill !== undefined) {
+            if (callId !== undefined) skillCallIds.add(callId);
+            out.push(`skill: ${skill}`);
+            emittedTool = true;
+            continue;
+          }
+          const label = ampToolProgressLabel(name, input);
+          if (callId !== undefined) toolLabels.set(callId, label);
+          out.push(`tool: ${label}`);
+          emittedTool = true;
+        } else if (block.type === "thinking") {
+          const thought = block.thinking ?? block.text;
+          if (thought && thought.trim() !== "") hasThinking = true;
+        } else if (block.type === "text" && block.text.trim() !== "") {
+          hasText = true;
+        }
+      }
+      if (!emittedTool) {
+        if (hasThinking) out.push("thinking");
+        else if (hasText) out.push("assistant response");
+      }
+      return;
+    }
+    if (frame.type === "user") {
+      const content = frame.message?.content;
+      const blocks: readonly (typeof ContentBlock.Type)[] = Array.isArray(content) ? content : [];
+      for (const block of blocks) {
+        if (block.type !== "tool_result") continue;
+        const callId = block.tool_use_id;
+        if (callId !== undefined && skillCallIds.has(callId)) {
+          skillCallIds.delete(callId);
+          continue;
+        }
+        const label = callId === undefined ? undefined : toolLabels.get(callId);
+        if (callId !== undefined) toolLabels.delete(callId);
+        out.push(`tool: ${label ?? "tool"} · ${block.is_error === true ? "failed" : "completed"}`);
+      }
+    }
+  };
+
+  return {
+    pushChunk(chunk: string): readonly string[] {
+      const messages: string[] = [];
+      pending += chunk;
+      let newlineIndex = pending.indexOf("\n");
+      while (newlineIndex !== -1) {
+        const line = pending.slice(0, newlineIndex);
+        pending = pending.slice(newlineIndex + 1);
+        processLine(line, messages);
+        newlineIndex = pending.indexOf("\n");
+      }
+      return messages;
+    },
+  };
+}

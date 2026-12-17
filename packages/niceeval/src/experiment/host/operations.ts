@@ -29,6 +29,7 @@ import { projectCurrentReuseReadback } from "../../runner/reuse-readback.ts";
 import { projectTargetPolicyIdentity, type ExecutionReusePlanSlot } from "../../runner/reuse-plan.ts";
 import { runEvals } from "../../runner/run.ts";
 import { checkBeforeCacheUserDatabase } from "../../runner/before-cache-preflight.ts";
+import { analyzeBeforeCacheDryPlan } from "../../runner/before-cache-dry-analysis.ts";
 import { UserDatabaseUnsupported } from "../../user-database/errors.ts";
 import { readCaseLockEffect } from "../../runner/lock.ts";
 import { exactProcessState } from "../../runner/node-process-identity.ts";
@@ -550,6 +551,7 @@ function dryPlan(
   evalGroups: ReadonlyMap<string, { readonly id: string; readonly index: number }>,
   stateGroups: ExperimentHostDryPlan["groups"],
   workspaceAccess: ExperimentHostDryPlan["workspaceAccess"],
+  beforeCache: ExperimentHostDryPlan["beforeCache"],
 ): ExperimentHostDryPlan {
   const projected: ExperimentHostDrySlot[] = slots.map((slot) => {
     const evalGroup = evalGroups.get(slot.evalId);
@@ -593,6 +595,7 @@ function dryPlan(
     readbacks,
     lockedPairs,
     recoverablePairs,
+    ...(beforeCache === undefined ? {} : { beforeCache }),
   };
 }
 
@@ -782,6 +785,7 @@ export function planInvocation(
                               ],
                         ),
                       ),
+                      analyzeBeforeCacheDryPlan(target, reusePlan),
                     );
                   }),
               }),

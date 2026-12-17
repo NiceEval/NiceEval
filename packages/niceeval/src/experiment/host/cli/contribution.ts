@@ -647,7 +647,7 @@ function dryRows(
 }
 
 function dryText(
-  plan: Parameters<typeof dryRows>[0] & Pick<ExperimentHostDryPlan, "recoverablePairs" | "groups">,
+  plan: Parameters<typeof dryRows>[0] & Pick<ExperimentHostDryPlan, "recoverablePairs" | "groups" | "beforeCache">,
   shape: {
     readonly totalAttempts: number;
     readonly evals: number;
@@ -663,6 +663,18 @@ function dryText(
     ...(reused === 0 ? [] : [`using earlier results: ${reused}/${shape.totalAttempts}`]),
     `plugins: ${pluginCount} lifecycle hooks`,
   ];
+  if (plan.beforeCache !== undefined) {
+    if (plan.beforeCache.nodes > 0) {
+      const leafNote =
+        plan.beforeCache.singlePairLeaves === 0 ? "" : ` (${plan.beforeCache.singlePairLeaves} single-pair leaves)`;
+      lines.push(
+        `before cache: ${plan.beforeCache.nodes} nodes · ${plan.beforeCache.publicationPoints} snapshots${leafNote}`,
+      );
+    }
+    for (const warning of plan.beforeCache.warnings) {
+      lines.push(`  warning (${warning.code}): ${warning.message}`);
+    }
+  }
   for (const group of plan.groups) {
     for (const { lineage, origin } of group.state) {
       const start = origin.kind === "fresh" ? "no checkpoint" : `from ${origin.checkpoint.digest}`;
@@ -755,7 +767,7 @@ function dryReasonText(reason: string | undefined, summary: string | undefined, 
 }
 
 function dryJson(
-  plan: Parameters<typeof dryRows>[0] & Pick<ExperimentHostDryPlan, "groups">,
+  plan: Parameters<typeof dryRows>[0] & Pick<ExperimentHostDryPlan, "groups" | "beforeCache">,
   shape: {
     readonly totalAttempts: number;
     readonly evals: number;
@@ -778,6 +790,7 @@ function dryJson(
       ...experimentOutputFields(group.experimentId, plan.displayNames),
     })),
     plugins,
+    ...(plan.beforeCache === undefined ? {} : { beforeCache: plan.beforeCache }),
   });
 }
 

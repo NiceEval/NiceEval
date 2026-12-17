@@ -23,6 +23,7 @@ import type { InvocationCompletion } from "../../runner/types.ts";
 import type { SessionListDocument, SessionShowDocument } from "../../runner/session.ts";
 import type { CurrentReuseReadbackSnapshot } from "../../runner/reuse-readback.ts";
 import type { BeforeCachePreparationSummary } from "../../runner/before-cache-preparation.ts";
+import type { BeforeCacheDrySummary } from "../../runner/before-cache-dry-analysis.ts";
 import type { ExecutionPolicyIdentity } from "../../runner/reuse-plan.ts";
 
 /** Restricts Host protocol data to JSON values; functions, undefined and live service instances cannot cross this boundary. */
@@ -348,6 +349,7 @@ export interface ExperimentHostDryPlan {
   readonly readbacks: readonly CurrentReuseReadbackSnapshot[];
   readonly lockedPairs: readonly string[];
   readonly recoverablePairs: readonly string[];
+  readonly beforeCache?: BeforeCacheDrySummary | undefined;
 }
 
 /** Returns a ready executable plan or an explicit selection problem; only a ready result may be passed to invocation execution. */

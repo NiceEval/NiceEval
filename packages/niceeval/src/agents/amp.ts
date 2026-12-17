@@ -9,7 +9,7 @@ import { jsonCommandSensitiveValues, knownSensitiveValues, redactSensitiveEviden
 import type { SandboxCommand } from "../sandbox/commands.ts";
 import type { AgentInstallationManifest, McpServer, SandboxAgent, SkillSpec, TurnEvidenceCoverage } from "../types.ts";
 import { getEnv, requireEnv } from "../util.ts";
-import { parseAmpStream } from "./amp-stream.ts";
+import { createAmpProgressTracker, parseAmpStream } from "./amp-stream.ts";
 import { DEFAULT_AMP_CLI_VERSION, resolveExactCliVersion } from "./coding-cli-versions.ts";
 import { assertMcpServers, isHttpMcp, mcpManifestEntries } from "./mcp.ts";
 import {
@@ -383,6 +383,7 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
 
           const stdout: string[] = [];
           const stderr: string[] = [];
+          const progressTracker = createAmpProgressTracker();
           const execution = yield* Effect.tryPromise({
             try: (signal) =>
               sandbox.runCommand(bin, args, {
@@ -400,6 +401,9 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
                 sensitiveValues: state.sensitiveValues,
                 onStdout: (chunk) => {
                   stdout.push(chunk);
+                  for (const message of progressTracker.pushChunk(chunk)) {
+                    ctx.progress({ message: redactSensitiveEvidence(message, state.sensitiveValues) });
+                  }
                 },
                 onStderr: (chunk) => {
                   stderr.push(chunk);
