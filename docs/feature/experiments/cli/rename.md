@@ -18,11 +18,16 @@ niceeval exp rename compare/new --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --jso
 `--dry` 与正式调用使用同一预检。预览展示 source Run、旧名、目标名，以及每个 Eval、ordinal 和 exact source locator。
 正式调用重新求值一次当前目标，在同一冻结输入与 cutoff 下完成预检和发布；它不把之前的预览当成仍然有效的授权证明。
 
-## 整批范围与资格
+## 源 Run 范围与资格
 
-把 source Run 的 Experiment ID 映射为目标 ID 后，两端 `(evalId, attemptOrdinal)` 必须双向全等。
-每个 source Planned attempt 必须有唯一且合格的已发布 Attempt，每个目标 Planned attempt 必须恰好对应一次。缺失、重复、多余、悬空或不合格的成员都阻断整批，预检失败零业务写入。
-不会通过排除成员、只取交集或补空 Planned attempt 来成功完成采用。source Run 可以仍为 active，只要 cutoff 下所选成员已完整发布。
+把 source Run 的 Experiment ID 映射为目标 ID 后，source Run 必须非空，且其每个 `(evalId, attemptOrdinal)` 都属于当前目标。
+这既覆盖整批 Run，也覆盖局部切片 Run（例如只跑了单题或较少 attempts 的历史 Run）。
+每个 source Planned attempt 必须有唯一且合格的已发布 Attempt，且在目标中恰好对应一次。
+
+source 中存在已移除位置、重复、缺失、悬空或不合格成员时阻断整批，预检失败零业务写入。
+不会通过排除源 Run 中的坏成员或只取交集来成功完成采用。
+发布的新 Run 只包含本次采用的 source 位置，不为目标其余未涉及位置写入空白屏障，保留它们各自的当前结果。
+source Run 可以仍为 active，只要 cutoff 下所选成员已完整发布。
 
 目标必须当前可发现并可求值。`errored`、`skipped`、不完整的评分或缺失的必要证据不能被采用；真实执行时长必须符合当前 timeout。
 完整资格由[缓存与采用](../architecture/cache.md#显式采用的资格)拥有，rename 不提供强制通过开关。
@@ -75,6 +80,6 @@ source Run 与 origin Run 分别校验：选中的 Member 可能引用更早的 
 |---|---|---|---|
 | carry | 不变 | 当前 identity 与证据资格满足 | `reference / carried` |
 | accept | 不变 | 人明确选择合格 Attempt 或完整 Run | `reference / accepted` |
-| rename | 改变 | 人明确选择完整 source Run 与当前目标 | `reference / accepted` |
+| rename | 改变 | 人明确选择完整或局部切片 source Run 与当前目标 | `reference / accepted` |
 
 使用路径见[审阅后采用历史结果](../use-case/cache-adopt-migrated-config.md)。

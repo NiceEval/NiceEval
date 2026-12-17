@@ -81,13 +81,27 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
 
       const definition = await readFile(targetPath, "utf8");
 
-      const beforeRejected = await niceeval.run(["show", "runs", "--json"]);
-      expect(beforeRejected.exitCode, beforeRejected.diagnostic()).toBe(0);
       await writeFile(targetPath, definition.replace("defineExperiment({", "defineExperiment({ attempts: 2,"));
       const wider = await niceeval.run(["exp", "rename", "renamed", "--run", sourceRunId]);
-      expect(wider.exitCode, wider.diagnostic()).not.toBe(0);
-      expect(`${wider.stdout}${wider.stderr}`).toContain("Source Run and current target must contain the same");
-      expect(`${wider.stdout}${wider.stderr}`).not.toContain("rename-run-not-closed");
+      expect(wider.exitCode, wider.diagnostic()).toBe(0);
+      const widerRunId = wider.stdout.match(/Accepted 1 attempts into new Run ([0-9a-f-]{36})\./)?.[1];
+      expect(widerRunId, wider.diagnostic()).toBeDefined();
+      const widerDry = await niceeval.run(["exp", "renamed", "--dry", "--json"]);
+      expect(widerDry.exitCode, widerDry.diagnostic()).toBe(0);
+      expect(decodeExpPlanDocument(widerDry.json())).toMatchObject({ total: 2, reused: 1 });
+      const widerRan = await niceeval.run(["exp", "renamed", "--json"]);
+      expect(widerRan.exitCode, widerRan.diagnostic()).toBe(0);
+      const widerFullRunId = only(widerRan.expReceipt().createdRunIds, () => true, widerRan.diagnostic());
+
+      const beforeRejected = await niceeval.run(["show", "runs", "--json"]);
+      expect(beforeRejected.exitCode, beforeRejected.diagnostic()).toBe(0);
+      await writeFile(targetPath, definition);
+      await rename(targetPath, join(paths.projectRoot, "experiments", "narrower.ts"));
+      const narrower = await niceeval.run(["exp", "rename", "narrower", "--run", widerFullRunId]);
+      expect(narrower.exitCode, narrower.diagnostic()).not.toBe(0);
+      expect(`${narrower.stdout}${narrower.stderr}`).toContain("does not have one exact target");
+      expect(`${narrower.stdout}${narrower.stderr}`).not.toContain("rename-run-not-closed");
+      await rename(join(paths.projectRoot, "experiments", "narrower.ts"), targetPath);
       await writeFile(
         targetPath,
         definition.replace("defineExperiment({", "defineExperiment({ flags: { changed: true },"),
@@ -105,6 +119,8 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
       await writeFile(targetPath, definition);
       const deletedWitness = await niceeval.run(["run", "delete", adoptedRunId!, "--yes"]);
       expect(deletedWitness.exitCode, deletedWitness.diagnostic()).toBe(0);
+      const deletedWiderWitness = await niceeval.run(["run", "delete", widerRunId!, "--yes"]);
+      expect(deletedWiderWitness.exitCode, deletedWiderWitness.diagnostic()).toBe(0);
       const unproven = await niceeval.run(["exp", "renamed", "--dry", "--json"]);
       expect(unproven.exitCode, unproven.diagnostic()).toBe(0);
       const unprovenPlan = decodeExpPlanDocument(unproven.json());

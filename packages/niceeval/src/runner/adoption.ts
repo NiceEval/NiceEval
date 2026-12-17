@@ -4,6 +4,7 @@
 
 import { getExperimentExecutionSource } from "./experiment-modules.ts";
 import { readIdentityExplanation } from "./identity-explanation-read.ts";
+import { formatIdentityExplanation } from "./feedback/identity-explanation.ts";
 import { executionDigestForManifestOrigin, type IdentityExplanation } from "./manifest.ts";
 import type { ExecutionComparison } from "./reuse-plan.ts";
 import { identityManifestEntry } from "./identity-manifests.ts";
@@ -1390,9 +1391,33 @@ export interface RenameAdoptionPreflight {
   readonly members: readonly RenameAdoptionMember[];
 }
 
+/** Restricts an adoption target to the exact Slots present in the adopted batch. */
+export function selectAdoptionTargetSlots(
+  target: CurrentAdoptionTarget,
+  members: readonly ExplicitAdoptionMember[],
+): CurrentAdoptionTarget {
+  const selectedSlotIds = new Set(members.map(({ target: slot }) => String(slot.slotId)));
+  const selectedEvalIds = new Set(members.map(({ target: slot }) => slot.evalId));
+  const slots = target.slots.filter(({ slotId }) => selectedSlotIds.has(String(slotId)));
+  const expectedSlots = target.expectedSlots.filter(({ slotId }) => selectedSlotIds.has(String(slotId)));
+  const byKey = new Map(slots.map((slot) => [slotKey(slot.evalId, slot.attemptOrdinal), slot] as const));
+  return {
+    ...target,
+    identityManifests:
+      target.identityManifests === undefined
+        ? undefined
+        : { entries: target.identityManifests.entries.filter((entry) => selectedEvalIds.has(entry.evalId)) },
+    slots,
+    expectedSlots,
+    slotFor: (evalId: string, attempt: number) => byKey.get(slotKey(evalId, attempt)),
+  };
+}
+
 /**
- * Validates a bijection between one exact source Run and the current target.
- * Every member must qualify before the caller may publish a target Run.
+ * Validates that every planned slot in one exact source Run maps cleanly into
+ * the current target (full Run or subset slice). Every source member must
+ * qualify before the caller may publish a target Run; unadopted sibling slots
+ * in the current target are left untouched.
  */
 export function prepareWholeRunAdoptionMembers(input: {
   readonly intent: ExplicitAdoptionIntent;
@@ -1402,15 +1427,6 @@ export function prepareWholeRunAdoptionMembers(input: {
   readonly operatorReason: string;
 }): Effect.Effect<RenameAdoptionPreflight, ExplicitAdoptionReadError> {
   return Effect.gen(function* () {
-    const stateful = input.target.slots.find((slot) => slot.stateful === true);
-    if (stateful !== undefined) {
-      return yield* Effect.fail(
-        adoptionError(
-          "state-adoption-unsupported",
-          `Target ${stateful.experimentId}/${stateful.evalId} requires Sandbox State.`,
-        ),
-      );
-    }
     const selected = yield* input.reader.selectRuns({ runIds: [input.sourceRun.runId], includePublishedActive: true });
     const ref = selected.runRefs[0];
     if (ref === undefined || selected.runRefs.length !== 1)
@@ -1420,11 +1436,11 @@ export function prepareWholeRunAdoptionMembers(input: {
       return yield* Effect.fail(sourceCoreInvalid("The exact rename source Run is unreadable."));
     const sourceSlots = input.sourceRun.expectedSlots;
     const seen = new Set<string>();
-    if (sourceSlots.length !== input.target.slots.length || sourceSlots.length === 0)
+    if (sourceSlots.length === 0)
       return yield* Effect.fail(
         adoptionError(
           input.intent === "rename" ? "rename-run-not-closed" : "accept-run-not-closed",
-          "Source Run and current target must contain the same nonempty Eval/ordinal membership.",
+          "Source Run must contain at least one planned Eval/ordinal position.",
         ),
       );
     const members: RenameAdoptionMember[] = [];
@@ -1438,6 +1454,14 @@ export function prepareWholeRunAdoptionMembers(input: {
             `Source position ${sourceSlot.evalId}/${sourceSlot.attemptOrdinal} does not have one exact target.`,
           ),
         );
+      if (targetSlot.stateful === true) {
+        return yield* Effect.fail(
+          adoptionError(
+            "state-adoption-unsupported",
+            `Target ${targetSlot.experimentId}/${targetSlot.evalId} requires Sandbox State.`,
+          ),
+        );
+      }
       seen.add(key);
       const sourceMembers = run.value.members.filter((member) => member.document.slotId === sourceSlot.slotId);
       const sourceMember = sourceMembers[0];
@@ -1473,18 +1497,24 @@ export function prepareWholeRunAdoptionMembers(input: {
           sourceSlot.executionIdentityDigest
         ) {
           const explanation = identity.explanation;
+          const summary =
+            explanation?.kind === "changed"
+              ? formatIdentityExplanation(explanation)[0]
+              : explanation?.kind === "unexplained"
+                ? explanation.diagnostic.summary
+                : undefined;
+          const detail =
+            summary !== undefined
+              ? `Source locator ${source.locator.text} has changed or unprovable execution identity (${summary}); rename cannot adopt it.`
+              : `Source locator ${source.locator.text} has changed or unprovable execution identity; rename cannot adopt it.`;
           return yield* Effect.fail(
-            new ExplicitAdoptionError(
-              "rename-identity-mismatch",
-              `Source locator ${source.locator.text} has changed or unprovable execution identity; rename cannot adopt it.`,
-              [
-                executionIdentityComparison({
-                  source: sourceSlot.executionIdentityDigest,
-                  target: targetSlot.executionIdentityDigest,
-                  explanation,
-                }),
-              ],
-            ),
+            new ExplicitAdoptionError("rename-identity-mismatch", detail, [
+              executionIdentityComparison({
+                source: sourceSlot.executionIdentityDigest,
+                target: targetSlot.executionIdentityDigest,
+                explanation,
+              }),
+            ]),
           );
         }
       }

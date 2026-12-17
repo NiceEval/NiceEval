@@ -19,6 +19,7 @@ import {
   prepareCurrentAdoptionTarget,
   prepareWholeRunAdoptionMembers,
   resolveExactAdoptionSourceRun,
+  selectAdoptionTargetSlots,
   withAdoptionReader,
 } from "./adoption.ts";
 import type { Config, DiscoveredEval, DiscoveredExperiment } from "./types.ts";
@@ -136,10 +137,12 @@ export function preflightExperimentRename(input: {
       target,
       operatorReason: input.operatorReason ?? `rename ${input.sourceRun.experimentId} -> ${input.newId}`,
     });
+    const members = source.members.map((entry) => entry.member);
+    const selectedTarget = selectAdoptionTargetSlots(target, members);
     const plan = yield* buildExplicitAdoptionRunPlan({
       intent: "rename",
-      target,
-      members: source.members.map((entry) => entry.member),
+      target: selectedTarget,
+      members,
     });
     return { source, plan };
   });

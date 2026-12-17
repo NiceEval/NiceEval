@@ -29,6 +29,7 @@ import {
   prepareExplicitAdoptionMember,
   resolveExplicitAttemptLocator,
   resolveExactAdoptionSourceRun,
+  selectAdoptionTargetSlots,
   withAdoptionReader,
 } from "./adoption.ts";
 import type { Config, DiscoveredEval, DiscoveredExperiment } from "./types.ts";
@@ -114,23 +115,6 @@ interface AcceptPreflightGroup {
 interface AcceptSourceGroup {
   readonly experimentId: string;
   readonly sources: readonly ResolvedAdoptionAttempt[];
-}
-
-/** A locator batch publishes exactly the Slots the operator selected. */
-function selectedAcceptTarget(
-  target: CurrentAdoptionTarget,
-  members: readonly ExplicitAdoptionMember[],
-): CurrentAdoptionTarget {
-  const selectedIds = new Set(members.map(({ target: slot }) => String(slot.slotId)));
-  const slots = target.slots.filter(({ slotId }) => selectedIds.has(String(slotId)));
-  const expectedSlots = target.expectedSlots.filter(({ slotId }) => selectedIds.has(String(slotId)));
-  const byKey = new Map(slots.map((slot) => [`${slot.evalId}\u0000${String(slot.attempt)}`, slot] as const));
-  return {
-    ...target,
-    slots,
-    expectedSlots,
-    slotFor: (evalId: string, attempt: number) => byKey.get(`${evalId}\u0000${String(attempt)}`),
-  };
 }
 
 function explicitError(code: ExplicitAdoptionError["code"], message: string): ExplicitAdoptionError {
@@ -220,7 +204,7 @@ function prepareAcceptPreflight(input: {
               }),
             { concurrency: 1 },
           );
-          const selectedTarget = selectedAcceptTarget(target, members);
+          const selectedTarget = selectAdoptionTargetSlots(target, members);
           const plan = yield* buildExplicitAdoptionRunPlan({
             intent: "accept",
             target: selectedTarget,
@@ -401,8 +385,9 @@ function prepareAcceptRunPreflight(input: {
       operatorReason: input.operatorReason ?? `Accepted source Run ${input.runId}`,
     });
     const members = prepared.members.map((entry) => entry.member);
-    const plan = yield* buildExplicitAdoptionRunPlan({ intent: "accept", target, members });
-    return { groups: [{ target, members, plan }] };
+    const selectedTarget = selectAdoptionTargetSlots(target, members);
+    const plan = yield* buildExplicitAdoptionRunPlan({ intent: "accept", target: selectedTarget, members });
+    return { groups: [{ target: selectedTarget, members, plan }] };
   });
 }
 

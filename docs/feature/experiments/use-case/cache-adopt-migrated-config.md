@@ -38,7 +38,7 @@ error: accept-ineligible: @1K1P0VJAPVJ12 has changed evaluation inputs
 ```
 规范 locator 只授权列出的 Attempt；不会因为同一处 flags 差异而顺带接受其它评估用例。
 
-如果一次 source Run 的 expected Planned attempts 正好与当前 Experiment 的全部目标对应，先预览整批映射，再明确采用该授权范围：
+如果一次 source Run 的 expected Planned attempts 全部属于当前 Experiment 目标（含整批与局部切片 Run），先预览映射，再明确采用该授权范围：
 
 ```sh
 niceeval accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --dry
@@ -46,12 +46,12 @@ niceeval accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706
 niceeval show
 ```
 
-`--dry` 必须逐项列出 Eval、ordinal、source locator 与资格，并证明 source Run 和当前 target 双向全等。
-正式执行复用同一计划，原子发布 `accepted` reference Members；这些位置计为当前可用结果。
+`--dry` 必须逐项列出 Eval、ordinal、source locator 与资格，并证明 source Run 非空且每个位置都属于当前 target。
+正式执行复用同一计划，原子发布 `accepted` reference Members；这些位置计为当前可用结果，target 其余未涉及位置保持不变。
 之前的历史结果始终可以通过 Run 或 locator 查看，但不用于补齐当前缺口。
 
-Run 中有已退役 Eval、缺失 Member，或当前 target 新增了 Run 没有对应成员的 Planned attempt 时，整批采用失败且零写入。命令不会把
-“采用这个 Run”静默缩成“采用其中还能用的部分”。用户审阅后确实只想采用子集时，显式列出对应 locators：
+Run 中有已退役 Eval、缺失 Member 或任一成员不合格时，整批采用失败且零写入。命令不会把
+“采用这个 Run”静默缩成“采用其中还能用的部分”。用户审阅后确实只想采用其中部分成员时，显式列出对应 locators：
 
 ```sh
 niceeval accept @1K1P0VJAPVJ12 @1MEMY3VCQ6B5B

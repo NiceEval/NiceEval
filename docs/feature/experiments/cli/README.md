@@ -152,10 +152,11 @@ locator 形态显式采用列出的 Attempt；`--run` 形态以一个 exact sour
 
 locator 与 `--run` 两种形式都支持 `--dry`。预览与正式执行运行同一份完整闭合预检，但预览不建立 Invocation 或目标 Run。
 
-计划逐项显示 source Experiment、当前 target、Eval、ordinal、locator 与资格。只有 source Run 的 expected membership
-与当前 target 在 `(experimentId, evalId, attemptOrdinal)` 上双向全等，且每个 target Planned attempt 都有唯一、可读、终态、合格的
-Attempt，整 Run 才可采用。source 多出已退役成员、current 多出未对应成员、缺失 Member 或任一资格失败都阻断整批；
-命令不静默取交集。需要审阅后采用子集时，改用显式 locator 列表。
+计划逐项显示 source Experiment、当前 target、Eval、ordinal、locator 与资格。source Run 必须非空，其 expected membership
+中的每个 `(experimentId, evalId, attemptOrdinal)` 都必须属于当前 target，且每个 source 位置都有唯一、可读、终态、合格的
+Attempt，整批 Run 才可采用。source 多出已退役成员、缺失 Member 或任一资格失败都阻断整批；
+命令不静默取交集。发布的新 Run 只包含 source 涉及的位置，不影响 target 其余未涉及位置的既有结果。
+需要审阅后只采用源 Run 内部的部分成员时，改用显式 locator 列表。
 
 accept 对完整授权范围与当前 target 做一次原子预检：它使用 Core combined execution identity、真实 Attempt outcome 加
 Assertions 的 Verdict 折叠，以及 Observability 的完整 timing。任一项失败都零业务写入，不能降级成 execution gap。
