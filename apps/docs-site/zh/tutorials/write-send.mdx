@@ -402,6 +402,19 @@ export default defineExperiment({
 
 **这一步支持**：同一批评估用例在不同变体下的成绩对比。两边都跑完后，用 `pnpm exec niceeval show exp:<id> exp:<id>` 在终端对比，或用 `pnpm exec niceeval view` 在浏览器里看。两边成绩几乎一样时，先确认应用真的读了请求里的 `flags`。
 
+## 自检清单：交付 Adapter 前先核八项
+
+把 `send` 写到能跑通之后，交付前逐项核对以下八点。真实生产项目里的大多数隐蔽误判都来自这里：
+
+1. **真入口与协议完整性**：走应用真实对外入口（HTTP / WebSocket / CLI / 官方 SDK），不写私有 stdio 包装或直调内部函数；流式协议处理分帧、流中错误帧与提前断连。
+2. **`evidenceCoverage` 如实分级**：不随手贴 `completeEvidenceCoverage`。未映射或被截断的通道标 `partial` 或 `unavailable` 并写明原因；单轮账单或追踪未就绪时在当轮返回上动态降级。
+3. **生命周期与 `AbortSignal` 边界**：实验级连接放 `before/after` 并按 `experimentId` 隔离；每条 Attempt 状态放 `create(ctx)` 并用 `ctx.onCleanup` 回收。不要缓存 `create` 的 `ctx.signal` 给后续 `send` 用，`create` 结束后它会过期。
+4. **会话续接与跨题隔离**：服务端记历史用 `ctx.session.id` / `ctx.session.capture`；客户端记历史用 `createSessionKey` + `ctx.session.get/set`。绝不用模块级全局变量或 `Map` 存会话，保证 `t.newSession()` 全空。
+5. **事件与工具回执保真**：`operation.started` 与 `operation.finished` 用稳定 `operationId` 成对发出，保留原始工具名与真实 `status`；上游截断大载荷时优雅退回到摘要或显式报错，不让 `JSON.parse` 崩掉。
+6. **错误分流（不吞错）**：非 2xx、断连、超时、坏 JSON 直接抛错并附 `ctx.diagnostic`（让 Attempt 记为 `errored`）；被测应用自身的失败态映射为 `Turn.status: "failed"` 与 `error` 事件，不吞成空回复。
+7. **用量增量与可观测性协同**：准备阶段消耗先记基线再算本轮增量，缺用量就省略 `usage` 不补 `0`；每轮透传 `ctx.model`、`ctx.flags` 与 `ctx.telemetry?.headers`；长耗时走 `ctx.progress`，不直接打 `console.log`。
+8. **领域原语分离与本地协议单测**：对话传输留在 `send`，业务建数、引用核验或回执读取放到 `create(ctx)` 返回的 `ctx.app`（或非对话 `defineAdapter`）；补一组本地 mock 协议单测验证分帧、截断、断连与取消。
+
 ## 对照：五个 t API 到 send 的形态
 
 七步写完，再看评估用例里驱动对话的五个 API。它们到 Adapter 这边都是同一个 `send` 收到不同字段，不需要实现第二个方法：

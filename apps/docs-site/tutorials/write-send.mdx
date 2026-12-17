@@ -402,6 +402,19 @@ Declare `flags` in two Experiment files and run the same evals with `pnpm exec n
 
 **This step supports** comparing the same evals across variants. After both runs finish, compare them with `pnpm exec niceeval show exp:<id> exp:<id>` or `pnpm exec niceeval view`. If the scores are almost identical, first confirm the application actually reads the request's `flags`.
 
+## Self-check: eight things to verify before shipping an Adapter
+
+Once `send` runs end to end, audit these eight points before trusting the scores. Most silent eval bugs in real apps come from this boundary:
+
+1. **Real entry point & streaming fidelity**: Connect to the real public surface (HTTP, WebSocket, CLI, or official SDK) instead of private stdio wrappers or internal imports. Handle split frames, mid-stream error frames, and unexpected EOF cleanly.
+2. **Honest `evidenceCoverage` & per-turn downgrade**: Never copy `completeEvidenceCoverage` blindly. Mark omitted or truncated channels `partial` or `unavailable` with reasons, and downgrade unsettled channels (such as delayed billing) on that turn's return value.
+3. **Lifecycle & `AbortSignal` boundaries**: Put experiment-wide setup in `before`/`after` keyed by `experimentId`, and per-attempt state in `create(ctx)` with `ctx.onCleanup`. Never reuse `create(ctx)`'s `signal` inside `send`; pass each turn's `ctx.signal`.
+4. **Session isolation**: Use `ctx.session.id`/`ctx.session.capture` for server sessions or `createSessionKey` + `ctx.session.get/set` for client history. Never store history in module-level singletons; `t.newSession()` must start clean.
+5. **Event & tool-receipt fidelity**: Emit paired `operation.started` and `operation.finished` events with stable `operationId`, raw tool names, and truthful status. Fall back cleanly when upstream truncates large payloads instead of crashing `JSON.parse`.
+6. **Error taxonomy**: Throw on transport, timeout, non-2xx, or malformed payload errors with `ctx.diagnostic` so the Attempt records `errored`. Map application failures to `Turn.status: "failed"` + an `error` event; never swallow them into empty text.
+7. **Usage deltas & observability**: Exclude setup billing via a baseline before the first turn, and omit `usage` when absent instead of fabricating `0`. Forward `ctx.model`, `ctx.flags`, and `ctx.telemetry?.headers`; report status via `ctx.progress`, not `console.log`.
+8. **Domain helpers & local mock protocol tests**: Keep chat transport in `send` and expose domain setup/verification helpers on `ctx.app` (or `defineAdapter` for non-chat apps). Add fast local mock-server tests covering framing, truncation, disconnects, and cancellation.
+
 ## Reference: the five t APIs as send sees them
 
 After these seven steps, revisit the five APIs that drive conversations from evals. On the Adapter side, each uses the same `send` function with different fields; there is no second method to implement:
