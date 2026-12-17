@@ -9,14 +9,14 @@
     "en": "End-to-end benchmark measuring whether coding agents can install NiceEval into real open-source repos and operate the full eval workflow using only the shipped CLI, types, INIT.md, and bundled docs.",
     "zh": "端到端评估 Coding Agent 能否仅依靠发布的 CLI、类型声明、INIT.md 与随包文档，在真实开源项目中完成 NiceEval 接入并驾驭完整的评估工作流。"
   },
-  "exportedAt": "2026-12-17T07:31:54.831Z",
+  "exportedAt": "2026-12-17T08:58:37.577Z",
   "source": {
     "kind": "project-record",
     "sdk": "niceeval/inspection/host",
     "protocol": "niceeval/inspection",
     "publicationCutoff": {
-      "storeGeneration": "69a8ca29-c44e-4ecd-908a-5641af95a692",
-      "revision": 320
+      "storeGeneration": "50390a72-0dae-4df4-8d50-2f8b13f19955",
+      "revision": 380
     }
   },
   "evalCatalog": {
@@ -2927,7 +2927,7 @@
       ]
     },
     {
-      "runId": "5b11df93-a56c-4ad2-b869-f7a15900afc4",
+      "runId": "bc6fa6b7-1e5a-4e84-b40a-ec8371e8b9d1",
       "experimentId": "install/canary/codex",
       "family": "install",
       "label": {
@@ -2946,8 +2946,8 @@
         "deer-flow"
       ],
       "state": "completed",
-      "startedAt": "2026-12-17T05:07:56.145Z",
-      "completedAt": "2026-12-17T06:20:10.663Z",
+      "startedAt": "2026-12-17T08:09:39.411Z",
+      "completedAt": "2026-12-17T08:57:14.989Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -2967,20 +2967,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 235,
-        "rawEarned": 235,
+        "earned": 245,
+        "rawEarned": 245,
         "possible": 291,
-        "ratio": 0.8076,
-        "rawRatio": 0.8076,
+        "ratio": 0.8419,
+        "rawRatio": 0.8419,
         "zeroedByGateCount": 0
       },
-      "costUSD": 14.8149,
+      "costUSD": 15.2823,
       "tokens": {
-        "input": 1085520,
-        "output": 44051,
-        "requests": 250
+        "input": 1110213,
+        "output": 44529,
+        "requests": 252
       },
-      "totalDurationMs": 3330712,
+      "totalDurationMs": 3254336,
       "domainScores": [
         {
           "domain": "install",
@@ -2990,10 +2990,10 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 235,
-          "rawEarned": 235,
+          "earned": 245,
+          "rawEarned": 245,
           "possible": 291,
-          "costUSD": 14.8149
+          "costUSD": 15.2823
         }
       ],
       "cells": [
@@ -3004,7 +3004,7 @@
           "detailFile": "/niceeval-eval/attempts/173QBC0378T1T.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 27,
           "rawScoreEarned": 27,
           "zeroedByGate": false,
@@ -3031,7 +3031,7 @@
           "detailFile": "/niceeval-eval/attempts/1FMYYP9W16144.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 88,
           "rawScoreEarned": 88,
           "zeroedByGate": false,
@@ -3058,7 +3058,7 @@
           "detailFile": "/niceeval-eval/attempts/1GMXV7Q0CQE9W.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 76,
           "rawScoreEarned": 76,
           "zeroedByGate": false,
@@ -3081,26 +3081,26 @@
         {
           "evalId": "install/llm-x",
           "domain": "install",
-          "locator": "@1F5NMD717Y77M",
-          "detailFile": "/niceeval-eval/attempts/1F5NMD717Y77M.json",
+          "locator": "@1MDPM5QN6PJCF",
+          "detailFile": "/niceeval-eval/attempts/1MDPM5QN6PJCF.json",
           "verdict": "scored",
           "outcome": "completed",
           "action": "executed",
-          "scoreEarned": 44,
-          "rawScoreEarned": 44,
+          "scoreEarned": 54,
+          "rawScoreEarned": 54,
           "zeroedByGate": false,
           "scoreMax": 66,
-          "costUSD": 2.9142284,
-          "durationMs": 925517,
-          "inputTokens": 229014,
-          "outputTokens": 8558,
-          "requests": 54,
+          "costUSD": 3.3817016000000004,
+          "durationMs": 849141,
+          "inputTokens": 253707,
+          "outputTokens": 9036,
+          "requests": 56,
           "turnCount": 2,
-          "diffFileCount": 25,
+          "diffFileCount": 18,
           "assertionSummary": {
             "total": 57,
-            "matched": 53,
-            "failed": 4,
+            "matched": 52,
+            "failed": 5,
             "gateFailed": 0,
             "rationaleCount": 20
           }
@@ -3108,7 +3108,7 @@
       ]
     },
     {
-      "runId": "45a2ec12-82b6-4ee4-8a93-09e81f8d5871",
+      "runId": "e9db194d-c28f-4495-b936-4f6c2df33321",
       "experimentId": "install/canary/amp-neon",
       "family": "install",
       "label": {
@@ -3128,8 +3128,8 @@
         "deer-flow"
       ],
       "state": "completed",
-      "startedAt": "2026-12-17T05:07:56.145Z",
-      "completedAt": "2026-12-17T06:20:10.663Z",
+      "startedAt": "2026-12-17T08:09:39.411Z",
+      "completedAt": "2026-12-17T08:57:14.989Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -3149,20 +3149,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 196,
-        "rawEarned": 220,
-        "possible": 267,
-        "ratio": 0.7341,
-        "rawRatio": 0.824,
-        "zeroedByGateCount": 1
+        "earned": 248,
+        "rawEarned": 248,
+        "possible": 291,
+        "ratio": 0.8522,
+        "rawRatio": 0.8522,
+        "zeroedByGateCount": 0
       },
-      "costUSD": 14.5789,
+      "costUSD": 16.7561,
       "tokens": {
         "input": 0,
-        "output": 216119,
-        "requests": 214
+        "output": 237968,
+        "requests": 242
       },
-      "totalDurationMs": 6500323,
+      "totalDurationMs": 8394758,
       "domainScores": [
         {
           "domain": "install",
@@ -3171,11 +3171,11 @@
           "scored": 4,
           "failed": 0,
           "errored": 0,
-          "zeroedByGate": 1,
-          "earned": 196,
-          "rawEarned": 220,
-          "possible": 267,
-          "costUSD": 14.5789
+          "zeroedByGate": 0,
+          "earned": 248,
+          "rawEarned": 248,
+          "possible": 291,
+          "costUSD": 16.7561
         }
       ],
       "cells": [
@@ -3186,7 +3186,7 @@
           "detailFile": "/niceeval-eval/attempts/1RAP6VRNTK3XZ.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 26,
           "rawScoreEarned": 26,
           "zeroedByGate": false,
@@ -3213,7 +3213,7 @@
           "detailFile": "/niceeval-eval/attempts/1S8AMH1S5SJDX.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 91,
           "rawScoreEarned": 91,
           "zeroedByGate": false,
@@ -3240,7 +3240,7 @@
           "detailFile": "/niceeval-eval/attempts/1TJEYFME9KY8G.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 79,
           "rawScoreEarned": 79,
           "zeroedByGate": false,
@@ -3263,34 +3263,34 @@
         {
           "evalId": "install/llm-x",
           "domain": "install",
-          "locator": "@1WQ8JQ06HHEG6",
-          "detailFile": "/niceeval-eval/attempts/1WQ8JQ06HHEG6.json",
+          "locator": "@13F00QS0FSQFK",
+          "detailFile": "/niceeval-eval/attempts/13F00QS0FSQFK.json",
           "verdict": "scored",
           "outcome": "completed",
           "action": "executed",
-          "scoreEarned": 0,
-          "rawScoreEarned": 24,
-          "zeroedByGate": true,
-          "scoreMax": 42,
-          "costUSD": 2.37782205,
-          "durationMs": 928180,
+          "scoreEarned": 52,
+          "rawScoreEarned": 52,
+          "zeroedByGate": false,
+          "scoreMax": 66,
+          "costUSD": 4.5550638,
+          "durationMs": 2822615,
           "inputTokens": 0,
-          "outputTokens": 40326,
-          "requests": 30,
+          "outputTokens": 62175,
+          "requests": 58,
           "turnCount": 2,
-          "diffFileCount": 16,
+          "diffFileCount": 17,
           "assertionSummary": {
-            "total": 49,
-            "matched": 44,
+            "total": 57,
+            "matched": 52,
             "failed": 5,
-            "gateFailed": 1,
-            "rationaleCount": 17
+            "gateFailed": 0,
+            "rationaleCount": 20
           }
         }
       ]
     },
     {
-      "runId": "56488aec-62c7-4097-95be-56266bf5b11e",
+      "runId": "d40dd25b-c295-4d62-a5c7-8ead7e274697",
       "experimentId": "install/canary/amp-opus",
       "family": "install",
       "label": {
@@ -3310,8 +3310,8 @@
         "deer-flow"
       ],
       "state": "completed",
-      "startedAt": "2026-12-17T05:07:56.145Z",
-      "completedAt": "2026-12-17T06:20:10.663Z",
+      "startedAt": "2026-12-17T08:09:39.411Z",
+      "completedAt": "2026-12-17T08:57:14.989Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -3331,20 +3331,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 179,
-        "rawEarned": 202,
-        "possible": 267,
-        "ratio": 0.6704,
-        "rawRatio": 0.7566,
-        "zeroedByGateCount": 1
+        "earned": 225,
+        "rawEarned": 225,
+        "possible": 291,
+        "ratio": 0.7732,
+        "rawRatio": 0.7732,
+        "zeroedByGateCount": 0
       },
-      "costUSD": 24.551,
+      "costUSD": 21.7745,
       "tokens": {
-        "input": 608,
-        "output": 211200,
-        "requests": 304
+        "input": 618,
+        "output": 194126,
+        "requests": 309
       },
-      "totalDurationMs": 4154227,
+      "totalDurationMs": 4733407,
       "domainScores": [
         {
           "domain": "install",
@@ -3353,11 +3353,11 @@
           "scored": 4,
           "failed": 0,
           "errored": 0,
-          "zeroedByGate": 1,
-          "earned": 179,
-          "rawEarned": 202,
-          "possible": 267,
-          "costUSD": 24.551
+          "zeroedByGate": 0,
+          "earned": 225,
+          "rawEarned": 225,
+          "possible": 291,
+          "costUSD": 21.7745
         }
       ],
       "cells": [
@@ -3368,7 +3368,7 @@
           "detailFile": "/niceeval-eval/attempts/1Y14033JD2XZW.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 19,
           "rawScoreEarned": 19,
           "zeroedByGate": false,
@@ -3395,7 +3395,7 @@
           "detailFile": "/niceeval-eval/attempts/1GQY0CW7TP5RK.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 92,
           "rawScoreEarned": 92,
           "zeroedByGate": false,
@@ -3422,7 +3422,7 @@
           "detailFile": "/niceeval-eval/attempts/1TST9QXCA4S0K.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 68,
           "rawScoreEarned": 68,
           "zeroedByGate": false,
@@ -3445,34 +3445,34 @@
         {
           "evalId": "install/llm-x",
           "domain": "install",
-          "locator": "@18GJT480N0T0X",
-          "detailFile": "/niceeval-eval/attempts/18GJT480N0T0X.json",
+          "locator": "@11KFXVXYRQRS5",
+          "detailFile": "/niceeval-eval/attempts/11KFXVXYRQRS5.json",
           "verdict": "scored",
           "outcome": "completed",
           "action": "executed",
-          "scoreEarned": 0,
-          "rawScoreEarned": 23,
-          "zeroedByGate": true,
-          "scoreMax": 42,
-          "costUSD": 7.123722600000001,
-          "durationMs": 1023064,
-          "inputTokens": 116,
-          "outputTokens": 57836,
-          "requests": 58,
+          "scoreEarned": 46,
+          "rawScoreEarned": 46,
+          "zeroedByGate": false,
+          "scoreMax": 66,
+          "costUSD": 4.3472615999999995,
+          "durationMs": 1602244,
+          "inputTokens": 126,
+          "outputTokens": 40762,
+          "requests": 63,
           "turnCount": 2,
           "diffFileCount": 16,
           "assertionSummary": {
-            "total": 49,
-            "matched": 44,
-            "failed": 5,
-            "gateFailed": 1,
-            "rationaleCount": 17
+            "total": 57,
+            "matched": 51,
+            "failed": 6,
+            "gateFailed": 0,
+            "rationaleCount": 20
           }
         }
       ]
     },
     {
-      "runId": "4c91b09b-26ad-48c7-a6b3-359353980104",
+      "runId": "a66f27e8-6454-4f71-becf-fdf457b7e466",
       "experimentId": "install/versions/v0.23.0",
       "family": "install",
       "label": {
@@ -3491,8 +3491,8 @@
         "deer-flow"
       ],
       "state": "completed",
-      "startedAt": "2026-12-17T06:24:57.136Z",
-      "completedAt": "2026-12-17T07:19:43.385Z",
+      "startedAt": "2026-12-17T08:09:39.411Z",
+      "completedAt": "2026-12-17T08:57:14.989Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -3512,20 +3512,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 230,
-        "rawEarned": 230,
+        "earned": 232,
+        "rawEarned": 232,
         "possible": 291,
-        "ratio": 0.7904,
-        "rawRatio": 0.7904,
+        "ratio": 0.7973,
+        "rawRatio": 0.7973,
         "zeroedByGateCount": 0
       },
-      "costUSD": 16.337,
+      "costUSD": 16.5549,
       "tokens": {
-        "input": 1179754,
-        "output": 51960,
-        "requests": 276
+        "input": 1196875,
+        "output": 52492,
+        "requests": 277
       },
-      "totalDurationMs": 3858958,
+      "totalDurationMs": 3732955,
       "domainScores": [
         {
           "domain": "install",
@@ -3535,10 +3535,10 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 230,
-          "rawEarned": 230,
+          "earned": 232,
+          "rawEarned": 232,
           "possible": 291,
-          "costUSD": 16.337
+          "costUSD": 16.5549
         }
       ],
       "cells": [
@@ -3549,7 +3549,7 @@
           "detailFile": "/niceeval-eval/attempts/1NAG56QBNNJAH.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 20,
           "rawScoreEarned": 20,
           "zeroedByGate": false,
@@ -3576,7 +3576,7 @@
           "detailFile": "/niceeval-eval/attempts/1ZA2P8GJDY4YM.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 92,
           "rawScoreEarned": 92,
           "zeroedByGate": false,
@@ -3603,7 +3603,7 @@
           "detailFile": "/niceeval-eval/attempts/1KF46504EY8R4.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 73,
           "rawScoreEarned": 73,
           "zeroedByGate": false,
@@ -3626,26 +3626,26 @@
         {
           "evalId": "install/llm-x",
           "domain": "install",
-          "locator": "@1GQA534GGY19Y",
-          "detailFile": "/niceeval-eval/attempts/1GQA534GGY19Y.json",
+          "locator": "@1AFATRXYZMYX6",
+          "detailFile": "/niceeval-eval/attempts/1AFATRXYZMYX6.json",
           "verdict": "scored",
           "outcome": "completed",
           "action": "executed",
-          "scoreEarned": 45,
-          "rawScoreEarned": 45,
+          "scoreEarned": 47,
+          "rawScoreEarned": 47,
           "zeroedByGate": false,
           "scoreMax": 66,
-          "costUSD": 4.1798772,
-          "durationMs": 1123669,
-          "inputTokens": 303362,
-          "outputTokens": 13034,
-          "requests": 72,
+          "costUSD": 4.3977644,
+          "durationMs": 997666,
+          "inputTokens": 320483,
+          "outputTokens": 13566,
+          "requests": 73,
           "turnCount": 2,
-          "diffFileCount": 19,
+          "diffFileCount": 24,
           "assertionSummary": {
             "total": 57,
-            "matched": 51,
-            "failed": 6,
+            "matched": 52,
+            "failed": 5,
             "gateFailed": 0,
             "rationaleCount": 20
           }
@@ -3653,7 +3653,7 @@
       ]
     },
     {
-      "runId": "d5978bec-8697-4306-a1d7-6e9bf2b69245",
+      "runId": "8d6cf641-281e-470b-9edd-23c5a25e36ac",
       "experimentId": "install/versions/v0.21.0",
       "family": "install",
       "label": {
@@ -3672,8 +3672,8 @@
         "deer-flow"
       ],
       "state": "completed",
-      "startedAt": "2026-12-17T06:24:57.136Z",
-      "completedAt": "2026-12-17T07:19:43.385Z",
+      "startedAt": "2026-12-17T08:09:39.411Z",
+      "completedAt": "2026-12-17T08:57:14.989Z",
       "denominator": {
         "expected": 4,
         "published": 4,
@@ -3693,20 +3693,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 185,
-        "rawEarned": 199,
+        "earned": 186,
+        "rawEarned": 200,
         "possible": 291,
-        "ratio": 0.6357,
-        "rawRatio": 0.6838,
+        "ratio": 0.6392,
+        "rawRatio": 0.6873,
         "zeroedByGateCount": 1
       },
-      "costUSD": 16.9449,
+      "costUSD": 16.3976,
       "tokens": {
-        "input": 1206564,
-        "output": 50131,
-        "requests": 281
+        "input": 1172144,
+        "output": 47895,
+        "requests": 274
       },
-      "totalDurationMs": 4641070,
+      "totalDurationMs": 4307117,
       "domainScores": [
         {
           "domain": "install",
@@ -3716,10 +3716,10 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 1,
-          "earned": 185,
-          "rawEarned": 199,
+          "earned": 186,
+          "rawEarned": 200,
           "possible": 291,
-          "costUSD": 16.9449
+          "costUSD": 16.3976
         }
       ],
       "cells": [
@@ -3730,7 +3730,7 @@
           "detailFile": "/niceeval-eval/attempts/1Q4FDYHZPRG9H.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 0,
           "rawScoreEarned": 14,
           "zeroedByGate": true,
@@ -3757,7 +3757,7 @@
           "detailFile": "/niceeval-eval/attempts/15G1CGB1FRYGD.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 67,
           "rawScoreEarned": 67,
           "zeroedByGate": false,
@@ -3784,7 +3784,7 @@
           "detailFile": "/niceeval-eval/attempts/1Y1HGG332K70H.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "executed",
+          "action": "carried",
           "scoreEarned": 70,
           "rawScoreEarned": 70,
           "zeroedByGate": false,
@@ -3807,26 +3807,26 @@
         {
           "evalId": "install/llm-x",
           "domain": "install",
-          "locator": "@1EKKZ41V7DM64",
-          "detailFile": "/niceeval-eval/attempts/1EKKZ41V7DM64.json",
+          "locator": "@1FXQ8THNEFMTP",
+          "detailFile": "/niceeval-eval/attempts/1FXQ8THNEFMTP.json",
           "verdict": "scored",
           "outcome": "completed",
           "action": "executed",
-          "scoreEarned": 48,
-          "rawScoreEarned": 48,
+          "scoreEarned": 49,
+          "rawScoreEarned": 49,
           "zeroedByGate": false,
           "scoreMax": 66,
-          "costUSD": 3.3367996,
-          "durationMs": 1306635,
-          "inputTokens": 250276,
-          "outputTokens": 11839,
-          "requests": 57,
+          "costUSD": 2.7895312,
+          "durationMs": 972682,
+          "inputTokens": 215856,
+          "outputTokens": 9603,
+          "requests": 50,
           "turnCount": 2,
-          "diffFileCount": 23,
+          "diffFileCount": 17,
           "assertionSummary": {
             "total": 57,
-            "matched": 53,
-            "failed": 4,
+            "matched": 52,
+            "failed": 5,
             "gateFailed": 0,
             "rationaleCount": 20
           }
