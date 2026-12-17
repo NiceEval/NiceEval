@@ -313,7 +313,7 @@ describe("Judge precheck isolation and concurrency scheduling", () => {
           "ordinary-2",
           "ordinary-3",
         ]);
-        expect(attempt.value.attempt.verdict).toBe(selection === "http400" ? "errored" : "passed");
+        expect(attempt.value.attempt.verdict).toBe(selection === "http400" ? "errored" : "scored");
         expect(attempt.value.attempt.score).toMatchObject(
           selection === "http400"
             ? { state: "unavailable", earned: 3, possible: 4, unavailable: 1 }
@@ -564,7 +564,7 @@ describe("Judge precheck isolation and concurrency scheduling", () => {
       const [doc] = await showJsonDocuments(res.cwd, [res.locator]);
       const attempt = narrowInspectionSuccess(doc!, "attempt.get");
       if (!attempt.success) throw new Error(attempt.reason);
-      expect(attempt.value.attempt.verdict).toBe(mode === "timeout" ? "errored" : "passed");
+      expect(attempt.value.attempt.verdict).toBe(mode === "timeout" ? "errored" : "scored");
       expect(attempt.value.attempt.score).toMatchObject(
         mode === "timeout"
           ? { state: "unavailable", earned: 12, possible: 14, unavailable: 2 }

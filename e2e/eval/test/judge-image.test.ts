@@ -65,7 +65,7 @@ test.concurrent("截图以真实视觉材料参与判分，冻结原图与发送
       });
       expect(run.exitCode, run.diagnostic()).toBe(0);
       const evaluation = only(run.expEvalEvents(), (item) => item.evalId === "judge-image", run.diagnostic());
-      expect(evaluation.verdict).toBe("passed");
+      expect(evaluation.verdict).toBe("scored");
       expect(requests).toHaveLength(1);
       const wire = JSON.parse(requests[0]!);
       expect(wire.model).toBe("fixture-vision");

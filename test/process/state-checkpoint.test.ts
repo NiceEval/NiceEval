@@ -24,10 +24,10 @@ const planPreload = `
     const loaded = nextLoad(url, context);
     if (!url.endsWith("/sandbox/layer.ts")) return loaded;
     const source = Buffer.from(loaded.source).toString();
-    const needle = 'reuse: { _tag: "Unsupported", reason: "custom provider has no reset contract" },';
+    const needle = 'reuse: options?.reuse ?? { _tag: "Unsupported", reason: "custom provider has no reset contract" },';
     if (!source.includes(needle)) throw new Error("Local checkpoint provider planning seam is missing.");
     return { ...loaded, source: source.replace(needle,
-      'reuse: name === "state-fixture" ? { _tag: "Supported" } : { _tag: "Unsupported", reason: "custom provider has no reset contract" }, ...(name === "state-fixture" ? { state: {} } : {}),') };
+      'reuse: name === "state-fixture" ? { _tag: "Supported" } : (options?.reuse ?? { _tag: "Unsupported", reason: "custom provider has no reset contract" }), ...(name === "state-fixture" ? { state: {} } : {}),') };
   } });
 `;
 const provider = HOST_SANDBOX_SOURCE

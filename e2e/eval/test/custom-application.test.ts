@@ -36,10 +36,11 @@ test.concurrent("同一 Adapter 契约的不同实现执行原生动作并公开
           (event) => event.experimentId === experimentId && event.evalId === evalId,
           run.diagnostic(),
         );
+        const isScore = evalId === "custom-native-score";
         expect(evaluation).toMatchObject({
-          verdict: "passed",
+          verdict: isScore ? "scored" : "passed",
           attempts: 2,
-          passed: 2,
+          passed: isScore ? 0 : 2,
           locator: expect.any(String),
         });
 
@@ -116,7 +117,7 @@ test.concurrent("同一 Adapter 契约的不同实现执行原生动作并公开
           expect(attempt.receipt.exitCode, attempt.receipt.diagnostic()).toBe(0);
           expect(attempt.document.attempt.assertions.state).toBe("available");
           if (member.evalId === "custom-native-score") {
-            expect(member.verdict).toBe("passed");
+            expect(member.verdict).toBe("scored");
             const details = await inspectAssertionEntries(
               niceeval,
               projectRoot,

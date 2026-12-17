@@ -255,7 +255,7 @@ test.concurrent("值与连续 Match 登记可审阅的检查结果", async () =>
 
         await stage("invoke", "exp:assertion-match-outcomes");
         const outcomeRun = await niceeval.run(["exp", "assertion-match-outcomes", "--rerun", "all", "--json"]);
-        expect(outcomeRun.exitCode, outcomeRun.diagnostic()).toBe(1);
+        expect(outcomeRun.exitCode, outcomeRun.diagnostic()).toBe(0);
         expect(outcomeRun.expReceipt(), outcomeRun.diagnostic()).toMatchObject({ completion: "completed" });
         const outcomes = only(
           outcomeRun.expEvalEvents(),
@@ -264,7 +264,7 @@ test.concurrent("值与连续 Match 登记可审阅的检查结果", async () =>
           outcomeRun.diagnostic(),
         );
         await stage("outcome", "exp:assertion-match-outcomes");
-        expect(outcomes).toMatchObject({ verdict: "failed" });
+        expect(outcomes).toMatchObject({ verdict: "scored" });
         await stage("prepare", "attempt.get");
         const inspected = await inspectAttempt(niceeval, projectRoot, outcomes.locator!, "attempt.get");
         await stage("outcome", "attempt.get");
@@ -273,7 +273,7 @@ test.concurrent("值与连续 Match 登记可审阅的检查结果", async () =>
         expect(inspected.receipt.stdout).toBe(`${JSON.stringify(inspected.document)}\n${JSON.stringify(usage)}\n`);
         expect(inspected.document).toMatchObject({
           operation: "attempt.get",
-          attempt: { locator: outcomes.locator, core: { outcome: "completed" }, verdict: "failed" },
+          attempt: { locator: outcomes.locator, core: { outcome: "completed" }, verdict: "scored" },
         });
         expect(inspected.document.attempt.assertions.state).toBe("available");
         const indexEntries = inspected.document.attempt.assertions.entries;

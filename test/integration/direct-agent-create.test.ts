@@ -225,9 +225,9 @@ describe("defineAgent with per-Attempt create(ctx)", () => {
 
     const verdicts = Object.fromEntries(narrowed.value.run.plannedAttempts.map((a) => [a.evalId, a.verdict]));
     expect(verdicts).toEqual({
-      "bound-a": "passed",
-      "bound-b": "passed",
-      unbound: "passed",
+      "bound-a": "scored",
+      "bound-b": "scored",
+      unbound: "scored",
     });
 
     const lines = (await readFile(logFile, "utf8")).trim().split("\n");

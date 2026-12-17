@@ -79,30 +79,29 @@ test.concurrent("计分制与通过制 Human 结束摘要显示各自主读数",
       expect(scored.stdout).not.toMatch(/[\x1b\x08]/);
       expect(scored.stdout).toContain("SCORED");
       expect(scored.stdout).toContain("RESULTS");
-      expect(scored.stdout).toContain("deliberate-score/scored  2 score · 1/1 ranked");
-      expect(scored.stdout).toContain("1 scored · 0 failed · 0 skipped · 0 errored");
+      expect(scored.stdout).toContain("deliberate-score/scored  2 score · 1/1 scored");
+      expect(scored.stdout).toContain("1 scored · 0 skipped · 0 errored");
       expect(scored.stdout).not.toContain("1 passed · 0 failed");
 
       const zero = await niceeval.run(["exp", "score-feedback", "score-feedback/zero", "--rerun", "all"]);
       expect(zero.exitCode, zero.diagnostic()).toBe(0);
       expect(zero.stdout).toContain("SCORED");
-      expect(zero.stdout).toContain("0 score · 1/1 ranked");
+      expect(zero.stdout).toContain("0 score · 1/1 scored");
       expect(zero.stdout).not.toContain("1 passed");
 
       const zeroJson = await niceeval.run(["exp", "score-feedback", "score-feedback/zero", "--rerun", "all", "--json"]);
       expect(zeroJson.exitCode, zeroJson.diagnostic()).toBe(0);
       const zeroEval = only(zeroJson.expEvalEvents(), (event) => event.evalId === "score-feedback/zero");
-      expect(zeroEval.verdict).toBe("passed");
+      expect(zeroEval.verdict).toBe("scored");
       const zeroShow = await niceeval.run(["show", zeroEval.locator!]);
       expect(zeroShow.exitCode, zeroShow.diagnostic()).toBe(0);
       expect(zeroShow.stdout).toMatch(/scored|score completed/iu);
 
       const gated = await niceeval.run(["exp", "score-feedback", "score-feedback/gated", "--rerun", "all"]);
-      expect(gated.exitCode, gated.diagnostic()).toBe(1);
-      expect(gated.stdout).toContain("FAILED");
-      expect(gated.stdout).toContain("2 score · failed · unranked");
-      expect(gated.stdout).toContain("0 scored · 1 failed");
-      expect(gated.stdout).not.toContain("SCORED");
+      expect(gated.exitCode, gated.diagnostic()).toBe(0);
+      expect(gated.stdout).toContain("SCORED");
+      expect(gated.stdout).toContain("0 score · 1/1 scored (1 zeroed by gate)");
+      expect(gated.stdout).toContain("1 scored (1 zeroed by gate) · 0 skipped · 0 errored");
 
       const partial = await niceeval.run(["exp", "score-feedback", "score-feedback/partial", "--rerun", "all"]);
       expect(partial.exitCode, partial.diagnostic()).toBe(1);

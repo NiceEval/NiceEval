@@ -31,7 +31,7 @@ import {
   not,
   or,
   pattern,
-  referencesAnyPath,
+  jsonMentionsAnyPath,
   satisfies,
   toolMatch,
 } from "niceeval/expect";
@@ -267,7 +267,7 @@ export default defineScoreEval({
     t.check({ value: "json-bad" }, jsonMatch({ value: "json-ok" }))
       .score(1)
       .label("jsonMatch:mismatched");
-    const pathMatch = referencesAnyPath(["match/input.txt"]);
+    const pathMatch = jsonMentionsAnyPath(["match/input.txt"]);
     t.check({ path: "match/input.txt" }, pathMatch).score(1).label("referencesAnyPath:matched");
     t.check({ path: "other.txt" }, pathMatch).score(1).label("referencesAnyPath:mismatched");
     t.check("alpha", and(includes("alpha"), not(includes("beta"))))
@@ -344,7 +344,7 @@ export default defineScoreEval({
     turn
       .calledTool(
         toolMatch("matcher_tool", {
-          input: referencesAnyPath(["match/input.txt"]),
+          input: jsonMentionsAnyPath(["match/input.txt"]),
         }),
       )
       .score(1)
@@ -352,7 +352,7 @@ export default defineScoreEval({
     turn
       .calledTool(
         toolMatch("matcher_tool", {
-          input: referencesAnyPath(["other.txt"]),
+          input: jsonMentionsAnyPath(["other.txt"]),
         }),
       )
       .score(1)
@@ -360,7 +360,7 @@ export default defineScoreEval({
     turn
       .calledTool(
         toolMatch("matcher_tool", {
-          input: referencesAnyPath(["match/input.txt"]),
+          input: jsonMentionsAnyPath(["match/input.txt"]),
         }),
       )
       .score(1)
@@ -368,7 +368,7 @@ export default defineScoreEval({
     turn
       .calledTool(
         toolMatch("matcher_tool", {
-          input: referencesAnyPath(["other.txt"]),
+          input: jsonMentionsAnyPath(["other.txt"]),
         }),
       )
       .score(1)

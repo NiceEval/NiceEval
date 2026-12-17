@@ -11,7 +11,7 @@ import {
   inOrder,
   jsonMatch,
   or,
-  referencesAnyPath,
+  jsonMentionsAnyPath,
   satisfies,
   toolMatch,
 } from "niceeval/expect";
@@ -190,20 +190,20 @@ export default defineEval({
       t.notEvent(eventMatch("message", { text: includes("never-event-marker") }));
       const initCommand = or(
         commandMatch("niceeval", { argsStart: ["init"] }),
-        toolMatch("shell", { input: referencesAnyPath(["node_modules/niceeval/INDEX.md"]) }),
+        toolMatch("shell", { input: jsonMentionsAnyPath(["node_modules/niceeval/INDEX.md"]) }),
       );
       t.calledTool(initCommand).label("attempt calledTool composite");
       t.check(t.toolCalls, initCommand.atLeast(1)).label("attempt explicit composite occurrence");
       t.calledTool(
         or(
           commandMatch("niceeval", { argsStart: ["exp"], excludes: ["--dry", "--help"] }),
-          toolMatch("shell", { input: referencesAnyPath(["niceeval.config.ts", "experiments"]) }),
+          toolMatch("shell", { input: jsonMentionsAnyPath(["niceeval.config.ts", "experiments"]) }),
         ),
       );
       t.calledTool(
         or(
           commandMatch("niceeval", { argsStart: ["show"] }),
-          toolMatch("shell", { input: referencesAnyPath([".niceeval", "run.json"]) }),
+          toolMatch("shell", { input: jsonMentionsAnyPath([".niceeval", "run.json"]) }),
         ),
       );
       t.check(t.toolCalls, atMost(20_000)).optional().label("attempt maxToolCalls");

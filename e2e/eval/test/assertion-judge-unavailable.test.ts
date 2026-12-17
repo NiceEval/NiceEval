@@ -125,13 +125,13 @@ test.concurrent("Judge 与 check 共用质量门、连续计分及完整请求�
           NICEEVAL_E2E_JUDGE_KEY: "controlled-e2e-key",
         },
       });
-      expect(run.exitCode, run.diagnostic()).toBe(1);
+      expect(run.exitCode, run.diagnostic()).toBe(0);
       const evaluation = only(
         run.expEvalEvents(),
         (event) => event.event === "eval" && event.evalId === "assertion-judge-fake" && event.locator !== undefined,
         run.diagnostic(),
       );
-      expect(evaluation.verdict).toBe("failed");
+      expect(evaluation.verdict).toBe("scored");
       const inspected = await inspectAttempt(niceeval, projectRoot, evaluation.locator!, "attempt.get");
       expect(inspected.receipt.exitCode, inspected.receipt.diagnostic()).toBe(0);
       expect(inspected.document.attempt.core.outcome).toBe("completed");

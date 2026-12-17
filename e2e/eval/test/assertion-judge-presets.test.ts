@@ -125,7 +125,7 @@ test.concurrent("现成与自定义 Match 的组合分数和完整模型步骤�
       const run = await niceeval.run(["exp", "assertion-judge-presets", "--rerun", "all", "--json"], {
         env: environment(baseUrl),
       });
-      expect(run.exitCode, run.diagnostic()).toBe(1);
+      expect(run.exitCode, run.diagnostic()).toBe(0);
       expect(run.expReceipt().completion).toBe("completed");
       const evaluation = only(
         run.expEvalEvents(),
@@ -134,7 +134,7 @@ test.concurrent("现成与自定义 Match 的组合分数和完整模型步骤�
       );
       const attempt = await inspectAttempt(niceeval, projectRoot, evaluation.locator!, "attempt.get");
       expect(attempt.receipt.exitCode, attempt.receipt.diagnostic()).toBe(0);
-      expect(evaluation.verdict, JSON.stringify(attempt.document)).toBe("failed");
+      expect(evaluation.verdict, JSON.stringify(attempt.document)).toBe("scored");
       const entries = attempt.document.attempt.assertions.entries;
       expect(entries).toHaveLength(22);
       const expected = [
@@ -295,9 +295,9 @@ test.concurrent("现成与自定义 Match 的组合分数和完整模型步骤�
       );
       expect(agentEvaluation).toMatchObject({
         experimentId: "assertion-agent-qa",
-        verdict: "passed",
+        verdict: "scored",
         attempts: 1,
-        passed: 1,
+        passed: 0,
       });
       const agentAttempt = await inspectAttempt(niceeval, projectRoot, agentEvaluation.locator!, "attempt.get");
       expect(agentAttempt.receipt.exitCode, agentAttempt.receipt.diagnostic()).toBe(0);
@@ -541,9 +541,9 @@ test.concurrent("现成与自定义 Match 的组合分数和完整模型步骤�
       for (const evaluation of boundaryEvaluations) {
         expect(evaluation).toMatchObject({
           experimentId: "assertion-agent-history-boundaries",
-          verdict: "passed",
+          verdict: "scored",
           attempts: 1,
-          passed: 1,
+          passed: 0,
         });
         const inspected = await inspectAttempt(niceeval, projectRoot, evaluation.locator!, "attempt.get");
         expect(inspected.receipt.exitCode, inspected.receipt.diagnostic()).toBe(0);

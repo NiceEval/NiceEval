@@ -57,7 +57,7 @@ test.concurrent("provider 与 sandbox 错误只展示真实问题并给出所属
         .toContain("error: Missing API_KEY; configure the provider before running");
       expect.soft(shortFailures).toContain("2 total · 2 entries");
       expect.soft(shortFailures.match(/error:/gu)).toHaveLength(2);
-      expect.soft(shortOutput).toContain("0 scored · 0 failed · 0 skipped · 2 errored · 1 not started");
+      expect.soft(shortOutput).toContain("0 scored · 0 skipped · 2 errored · 1 not started");
 
       const result = await niceeval.run(["exp", "provider-error", "--rerun", "all"], { env: providerEnvironment });
 

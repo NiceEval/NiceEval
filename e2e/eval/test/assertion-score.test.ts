@@ -33,11 +33,11 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
       const stoppedEvents = eventsFor("assertion-score/stopped");
       const skippedEvents = eventsFor("assertion-score/skipped");
       for (const [evalId, events, verdict] of [
-        ["assertion-score/scored", scoredEvents, "passed"],
-        ["assertion-score/empty", emptyEvents, "passed"],
-        ["assertion-score/gated", gatedEvents, "failed"],
+        ["assertion-score/scored", scoredEvents, "scored"],
+        ["assertion-score/empty", emptyEvents, "scored"],
+        ["assertion-score/gated", gatedEvents, "scored"],
         ["assertion-score/unavailableGate", unavailableEvents, "errored"],
-        ["assertion-score/stopped", stoppedEvents, "passed"],
+        ["assertion-score/stopped", stoppedEvents, "scored"],
         ["assertion-score/skipped", skippedEvents, "skipped"],
       ] as const) {
         expect(events, `${evalId} must publish the first decisive Attempt under early exit`).toHaveLength(1);
@@ -52,10 +52,9 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
           ),
         );
       }
-      expect(evaluations.filter((event) => event.verdict === "failed")).toHaveLength(1);
+      expect(evaluations.filter((event) => event.verdict === "scored")).toHaveLength(4);
       const junit = await readFile(join(projectRoot, "junit/score.xml"), "utf8");
-      expect(junit).toContain('failures="2" errors="2"');
-      expect(junit.match(/<testcase name="assertion-score\/gated[^\n]+<failure /g)).toHaveLength(2);
+      expect(junit).toContain('failures="0" errors="2"');
       const runId = only(run.expReceipt().createdRunIds, () => true, run.diagnostic());
       const summary = await inspectRunSummary(niceeval, projectRoot, runId);
       expect(summary.receipt.exitCode, summary.receipt.diagnostic()).toBe(0);
@@ -65,11 +64,11 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
         run: { denominator: { expected: 12, published: 12, missing: 0 } },
       });
       for (const [evalId, verdict] of [
-        ["assertion-score/scored", "passed"],
-        ["assertion-score/empty", "passed"],
-        ["assertion-score/gated", "failed"],
+        ["assertion-score/scored", "scored"],
+        ["assertion-score/empty", "scored"],
+        ["assertion-score/gated", "scored"],
         ["assertion-score/unavailableGate", "errored"],
-        ["assertion-score/stopped", "passed"],
+        ["assertion-score/stopped", "scored"],
         ["assertion-score/skipped", "skipped"],
       ] as const) {
         expect(
@@ -184,13 +183,12 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
         expect(entries.map(({ contribution }) => contribution)).toEqual([{ state: "earned", points: 9, earned: 9 }]);
       }
       const human = await niceeval.run(["exp", "assertion-score", "assertion-score/gated", "--rerun", "all"]);
-      expect(human.exitCode, human.diagnostic()).toBe(1);
-      expect(human.stdout, human.diagnostic()).toContain("FAILED");
-      expect(human.stdout).not.toContain("SCORED");
-      expect(human.stdout).toContain("30 score · failed · unranked");
+      expect(human.exitCode, human.diagnostic()).toBe(0);
+      expect(human.stdout, human.diagnostic()).toContain("SCORED");
+      expect(human.stdout).toContain("0 score · 2/2 scored (2 zeroed by gate)");
       const shown = await niceeval.run(["show", `exp:${"assertion-score"}`]);
       expect(shown.exitCode, shown.diagnostic()).toBe(0);
-      expect(shown.stdout).toMatch(/Verdicts\s+6 passed; 2 failed; 2 errored; 2 skipped/u);
+      expect(shown.stdout).toMatch(/Verdicts\s+8 scored; 2 errored; 2 skipped/u);
 
       const overview = await niceeval.run(["show", "--record", ".niceeval/record.sqlite", "--json"]);
       expect(overview.exitCode, overview.diagnostic()).toBe(0);
@@ -198,7 +196,7 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
       expect(only(cells, (cell) => cell.evalId === "assertion-score/gated", overview.diagnostic()).score).toMatchObject(
         {
           state: "available",
-          value: 30,
+          value: 0,
           samples: 2,
           total: 2,
           bounds: { min: 0, max: 43 },
