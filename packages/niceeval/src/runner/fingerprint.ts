@@ -270,7 +270,7 @@ function fingerprintPreparedPair(
     const niceeval = {
       evaluationAlgorithm: EVALUATION_ALGORITHM,
       ...(selectsAgentJudge ? { agentJudge: { ...agentJudgeIdentity(), ...piRuntime } } : {}),
-      ...(selectsSimulatedUser ? { simulatedUser: { behavior: 4, ...piRuntime } } : {}),
+      ...(selectsSimulatedUser ? { simulatedUser: { behavior: 5, ...piRuntime } } : {}),
       ...(selectsOrdinaryJudge(normalized) ? { ordinaryJudge: ordinaryJudgeIdentity() } : {}),
       ...(selectsFaithfulness(normalized) ? { faithfulness: { behavior: FAITHFULNESS_ALGORITHM_REVISION } } : {}),
     };
