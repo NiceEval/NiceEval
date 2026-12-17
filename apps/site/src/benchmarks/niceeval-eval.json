@@ -9,14 +9,14 @@
     "en": "End-to-end benchmark measuring whether coding agents can install NiceEval into real open-source repos and operate the full eval workflow using only the shipped CLI, types, INIT.md, and bundled docs.",
     "zh": "端到端评估 Coding Agent 能否仅依靠发布的 CLI、类型声明、INIT.md 与随包文档，在真实开源项目中完成 NiceEval 接入并驾驭完整的评估工作流。"
   },
-  "exportedAt": "2026-12-17T01:00:45.688Z",
+  "exportedAt": "2026-12-17T01:57:42.308Z",
   "source": {
     "kind": "project-record",
     "sdk": "niceeval/inspection/host",
     "protocol": "niceeval/inspection",
     "publicationCutoff": {
-      "storeGeneration": "5a635eca-b6ef-4814-991d-86311f14aab1",
-      "revision": 128
+      "storeGeneration": "a7bd86b7-f872-48e7-b9a7-75d518fc52f1",
+      "revision": 139
     }
   },
   "evalCatalog": {
@@ -390,6 +390,18 @@
       "description": {
         "en": "Integrate into Next.js multimodal app LLM X, wire real adapter and run positive + negative core evals.",
         "zh": "在多模态 Next.js 应用 LLM X 中编写 Adapter 与核心 Eval 并完成真实运行。"
+      }
+    },
+    "install/deer-flow": {
+      "family": "install",
+      "domain": "install",
+      "title": {
+        "en": "DeerFlow 2.x",
+        "zh": "DeerFlow 2.x"
+      },
+      "description": {
+        "en": "Integrate into ByteDance DeerFlow 2.x (LangGraph HTTP/SSE threads + local sandbox tools + multi-turn continuation).",
+        "zh": "从零将 NiceEval 接入 ByteDance DeerFlow 2.x，打通 LangGraph HTTP/SSE 多轮线程与本地沙箱工具执行。"
       }
     }
   },
@@ -1537,6 +1549,187 @@
       ]
     },
     {
+      "runId": "5fb6158f-b811-4850-894b-f630a86a1b45",
+      "experimentId": "install/codex",
+      "family": "install",
+      "label": {
+        "en": "Codex · gpt-6.3-astra (0.23.0 · 6-Agent · incl. DeerFlow 2.x)",
+        "zh": "Codex · gpt-6.3-astra（0.23.0 · 6-Agent 评审 · 含 DeerFlow 2.x）"
+      },
+      "agent": "Codex CLI",
+      "model": "gpt-6.3-astra",
+      "reasoningEffort": "medium",
+      "candidateVersion": "0.23.0",
+      "tags": [
+        "codex",
+        "0.23.0",
+        "init-5f6a389",
+        "6-agent-judges",
+        "deer-flow"
+      ],
+      "state": "completed",
+      "startedAt": "2026-12-17T01:43:36.542Z",
+      "completedAt": "2026-12-17T01:56:52.853Z",
+      "denominator": {
+        "expected": 4,
+        "published": 4,
+        "missing": 0
+      },
+      "coverage": {
+        "state": "complete",
+        "observed": 4,
+        "expected": 4
+      },
+      "verdicts": {
+        "passed": 0,
+        "failed": 0,
+        "scored": 4,
+        "errored": 0,
+        "skipped": 0,
+        "missing": 0
+      },
+      "score": {
+        "earned": 121,
+        "rawEarned": 161,
+        "possible": 255,
+        "ratio": 0.4745,
+        "rawRatio": 0.6314,
+        "zeroedByGateCount": 2
+      },
+      "costUSD": 13.2356,
+      "tokens": {
+        "input": 961311,
+        "output": 38541,
+        "requests": 221
+      },
+      "totalDurationMs": 3238762,
+      "domainScores": [
+        {
+          "domain": "install",
+          "evalCount": 4,
+          "passed": 0,
+          "scored": 4,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 2,
+          "earned": 121,
+          "rawEarned": 161,
+          "possible": 255,
+          "costUSD": 13.2356
+        }
+      ],
+      "cells": [
+        {
+          "evalId": "install/concord",
+          "domain": "install",
+          "locator": "@1CQX958RYDKPV",
+          "detailFile": "/niceeval-eval/attempts/1CQX958RYDKPV.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 0,
+          "rawScoreEarned": 22,
+          "zeroedByGate": true,
+          "scoreMax": 31,
+          "costUSD": 6.554024399999999,
+          "durationMs": 1105073,
+          "inputTokens": 439705,
+          "outputTokens": 16240,
+          "requests": 103,
+          "turnCount": 2,
+          "diffFileCount": 20,
+          "assertionSummary": {
+            "total": 33,
+            "matched": 32,
+            "failed": 1,
+            "gateFailed": 1,
+            "rationaleCount": 20
+          }
+        },
+        {
+          "evalId": "install/db-gpt",
+          "domain": "install",
+          "locator": "@105PR87JHR12A",
+          "detailFile": "/niceeval-eval/attempts/105PR87JHR12A.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 0,
+          "rawScoreEarned": 18,
+          "zeroedByGate": true,
+          "scoreMax": 71,
+          "costUSD": 0.7958364,
+          "durationMs": 290863,
+          "inputTokens": 74700,
+          "outputTokens": 2118,
+          "requests": 17,
+          "turnCount": 2,
+          "diffFileCount": 9,
+          "assertionSummary": {
+            "total": 35,
+            "matched": 33,
+            "failed": 2,
+            "gateFailed": 1,
+            "rationaleCount": 29
+          }
+        },
+        {
+          "evalId": "install/deer-flow",
+          "domain": "install",
+          "locator": "@16YF0BMSYZRQD",
+          "detailFile": "/niceeval-eval/attempts/16YF0BMSYZRQD.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 77,
+          "rawScoreEarned": 77,
+          "zeroedByGate": false,
+          "scoreMax": 87,
+          "costUSD": 2.7429384,
+          "durationMs": 673196,
+          "inputTokens": 209870,
+          "outputTokens": 10370,
+          "requests": 47,
+          "turnCount": 2,
+          "diffFileCount": 17,
+          "assertionSummary": {
+            "total": 34,
+            "matched": 34,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 21
+          }
+        },
+        {
+          "evalId": "install/llm-x",
+          "domain": "install",
+          "locator": "@1Y7B5J99D7XVS",
+          "detailFile": "/niceeval-eval/attempts/1Y7B5J99D7XVS.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 44,
+          "rawScoreEarned": 44,
+          "zeroedByGate": false,
+          "scoreMax": 66,
+          "costUSD": 3.142804,
+          "durationMs": 1169630,
+          "inputTokens": 237036,
+          "outputTokens": 9813,
+          "requests": 54,
+          "turnCount": 2,
+          "diffFileCount": 24,
+          "assertionSummary": {
+            "total": 57,
+            "matched": 53,
+            "failed": 4,
+            "gateFailed": 0,
+            "rationaleCount": 20
+          }
+        }
+      ]
+    },
+    {
       "runId": "295203a3-c070-4046-ad46-f974b2637995",
       "experimentId": "install/codex",
       "family": "install",
@@ -1711,106 +1904,6 @@
             "failed": 7,
             "gateFailed": 0,
             "rationaleCount": 18
-          }
-        }
-      ]
-    },
-    {
-      "runId": "eea7de9b-cd37-4b4c-b228-79cf955f0e19",
-      "experimentId": "install/codex",
-      "family": "install",
-      "label": {
-        "en": "Codex · gpt-6.3-astra (0.23.0 · LLM X retry · 6-Agent Judges)",
-        "zh": "Codex · gpt-6.3-astra（0.23.0 · LLM X 补跑 · 6-Agent 评审）"
-      },
-      "agent": "Codex CLI",
-      "model": "gpt-6.3-astra",
-      "reasoningEffort": "medium",
-      "candidateVersion": "0.23.0",
-      "tags": [
-        "codex",
-        "0.23.0",
-        "init-5f6a389",
-        "6-agent-judges",
-        "llm-x-retry"
-      ],
-      "state": "completed",
-      "startedAt": "2026-12-17T00:39:41.751Z",
-      "completedAt": "2026-12-17T00:59:58.700Z",
-      "denominator": {
-        "expected": 1,
-        "published": 1,
-        "missing": 0
-      },
-      "coverage": {
-        "state": "complete",
-        "observed": 1,
-        "expected": 1
-      },
-      "verdicts": {
-        "passed": 0,
-        "failed": 0,
-        "scored": 1,
-        "errored": 0,
-        "skipped": 0,
-        "missing": 0
-      },
-      "score": {
-        "earned": 44,
-        "rawEarned": 44,
-        "possible": 66,
-        "ratio": 0.6667,
-        "rawRatio": 0.6667,
-        "zeroedByGateCount": 0
-      },
-      "costUSD": 3.1428,
-      "tokens": {
-        "input": 237036,
-        "output": 9813,
-        "requests": 54
-      },
-      "totalDurationMs": 1169630,
-      "domainScores": [
-        {
-          "domain": "install",
-          "evalCount": 1,
-          "passed": 0,
-          "scored": 1,
-          "failed": 0,
-          "errored": 0,
-          "zeroedByGate": 0,
-          "earned": 44,
-          "rawEarned": 44,
-          "possible": 66,
-          "costUSD": 3.1428
-        }
-      ],
-      "cells": [
-        {
-          "evalId": "install/llm-x",
-          "domain": "install",
-          "locator": "@1Y7B5J99D7XVS",
-          "detailFile": "/niceeval-eval/attempts/1Y7B5J99D7XVS.json",
-          "verdict": "scored",
-          "outcome": "completed",
-          "action": "executed",
-          "scoreEarned": 44,
-          "rawScoreEarned": 44,
-          "zeroedByGate": false,
-          "scoreMax": 66,
-          "costUSD": 3.142804,
-          "durationMs": 1169630,
-          "inputTokens": 237036,
-          "outputTokens": 9813,
-          "requests": 54,
-          "turnCount": 2,
-          "diffFileCount": 24,
-          "assertionSummary": {
-            "total": 57,
-            "matched": 53,
-            "failed": 4,
-            "gateFailed": 0,
-            "rationaleCount": 20
           }
         }
       ]
