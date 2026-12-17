@@ -1,4 +1,11 @@
-import ts from "typescript";
+import { extname } from "node:path";
+import {
+  parseSource,
+  sourcePosition,
+  syntaxNode,
+  walkSyntax,
+  type SyntaxNode,
+} from "../runner/source-normalization.ts";
 import { validateWorkspaceAccessMatch } from "./validation.ts";
 
 export interface WorkspaceAccessStaticIssue {
@@ -11,47 +18,97 @@ export interface WorkspaceAccessStaticIssue {
 }
 
 function tryEvalStaticLiteral(
-  node: ts.Expression,
+  raw: unknown,
 ): { readonly known: true; readonly value: unknown } | { readonly known: false } {
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-    return { known: true, value: node.text };
-  }
-  if (ts.isNumericLiteral(node)) {
-    return { known: true, value: Number(node.text) };
-  }
-  if (node.kind === ts.SyntaxKind.TrueKeyword) return { known: true, value: true };
-  if (node.kind === ts.SyntaxKind.FalseKeyword) return { known: true, value: false };
-  if (node.kind === ts.SyntaxKind.NullKeyword) return { known: true, value: null };
-  if (ts.isIdentifier(node) && node.text === "undefined") return { known: true, value: undefined };
-  if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) {
+  if (!syntaxNode(raw)) return { known: false };
+  const node: SyntaxNode = raw;
+
+  if (
+    node.type === "ParenthesizedExpression" ||
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSNonNullExpression"
+  ) {
     return tryEvalStaticLiteral(node.expression);
   }
-  if (ts.isArrayLiteralExpression(node)) {
+  if (node.type === "Literal") {
+    if (node.regex !== undefined || node.bigint !== undefined) return { known: false };
+    return { known: true, value: node.value };
+  }
+  if (node.type === "TemplateLiteral") {
+    const expressions = Array.isArray(node.expressions) ? node.expressions : [];
+    const quasis = Array.isArray(node.quasis) ? node.quasis : [];
+    if (expressions.length === 0 && quasis.length === 1) {
+      const first = quasis[0];
+      const cooked =
+        first !== null &&
+        typeof first === "object" &&
+        "value" in first &&
+        first.value !== null &&
+        typeof first.value === "object" &&
+        "cooked" in first.value
+          ? (first.value as { cooked?: unknown }).cooked
+          : undefined;
+      if (typeof cooked === "string") return { known: true, value: cooked };
+    }
+    return { known: false };
+  }
+  if (node.type === "Identifier" && node.name === "undefined") {
+    return { known: true, value: undefined };
+  }
+  if (node.type === "UnaryExpression" && node.prefix === true) {
+    const arg = tryEvalStaticLiteral(node.argument);
+    if (!arg.known) return { known: false };
+    if (node.operator === "-" && typeof arg.value === "number") return { known: true, value: -arg.value };
+    if (node.operator === "+" && typeof arg.value === "number") return { known: true, value: +arg.value };
+    if (node.operator === "!" && typeof arg.value === "boolean") return { known: true, value: !arg.value };
+    return { known: false };
+  }
+  if (node.type === "ArrayExpression") {
+    const elements = Array.isArray(node.elements) ? node.elements : [];
     const items: unknown[] = [];
-    for (const el of node.elements) {
-      if (ts.isSpreadElement(el)) return { known: false };
+    for (const el of elements) {
+      if (el === null || (syntaxNode(el) && el.type === "SpreadElement")) return { known: false };
       const parsed = tryEvalStaticLiteral(el);
       if (!parsed.known) return { known: false };
       items.push(parsed.value);
     }
     return { known: true, value: items };
   }
-  if (ts.isObjectLiteralExpression(node)) {
+  if (node.type === "ObjectExpression") {
+    const properties = Array.isArray(node.properties) ? node.properties : [];
     const obj: Record<string, unknown> = {};
-    for (const prop of node.properties) {
-      if (!ts.isPropertyAssignment(prop)) return { known: false };
-      const key =
-        ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) || ts.isNumericLiteral(prop.name)
-          ? prop.name.text
-          : undefined;
+    for (const prop of properties) {
+      if (!syntaxNode(prop) || prop.type !== "Property" || prop.computed === true || prop.method === true) {
+        return { known: false };
+      }
+      const keyNode = prop.key;
+      let key: string | undefined;
+      if (syntaxNode(keyNode)) {
+        if (keyNode.type === "Identifier" && typeof keyNode.name === "string") {
+          key = keyNode.name;
+        } else if (
+          keyNode.type === "Literal" &&
+          (typeof keyNode.value === "string" || typeof keyNode.value === "number")
+        ) {
+          key = String(keyNode.value);
+        }
+      }
       if (key === undefined) return { known: false };
-      const parsed = tryEvalStaticLiteral(prop.initializer);
+      const parsed = tryEvalStaticLiteral(prop.value);
       if (!parsed.known) return { known: false };
       obj[key] = parsed.value;
     }
     return { known: true, value: obj };
   }
   return { known: false };
+}
+
+function memberPropertyName(node: SyntaxNode): string | undefined {
+  if (node.type !== "MemberExpression" || node.computed === true) return undefined;
+  return syntaxNode(node.property) && node.property.type === "Identifier" && typeof node.property.name === "string"
+    ? node.property.name
+    : undefined;
 }
 
 /**
@@ -64,62 +121,64 @@ export function inspectEvalSourceWorkspaceAccess(input: {
   readonly sourceText: string;
   readonly hasWorkspaceAccessDeclaration: boolean;
 }): readonly WorkspaceAccessStaticIssue[] {
-  const sf = ts.createSourceFile(input.file, input.sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const parseFilename = extname(input.file) === "" ? `${input.file}.ts` : input.file;
+  let program: SyntaxNode;
+  try {
+    program = parseSource(parseFilename, input.sourceText).program;
+  } catch {
+    return [];
+  }
+
   const issues: WorkspaceAccessStaticIssue[] = [];
 
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
-      const methodName = node.expression.name.text;
-      if (
-        (methodName === "accessedWorkspace" || methodName === "didNotAccessWorkspace") &&
-        ts.isPropertyAccessExpression(node.expression.expression) &&
-        node.expression.expression.name.text === "sandbox"
-      ) {
-        const pos = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-        const line = pos.line + 1;
-        const column = pos.character + 1;
-        if (!input.hasWorkspaceAccessDeclaration) {
-          issues.push({
-            code: "workspace-access.declaration-missing",
-            method: methodName,
-            file: input.file,
-            line,
-            column,
-            summary: `t.sandbox.${methodName}() requires workspaceAccess: { collection: "required" | "best-effort" } on the Eval definition.`,
-          });
-        }
-        const firstArg = node.arguments[0];
-        if (firstArg === undefined) {
+  walkSyntax(program, (node) => {
+    if (node.type !== "CallExpression" || !syntaxNode(node.callee)) return;
+    const callee = node.callee;
+    const methodName = memberPropertyName(callee);
+    if (methodName !== "accessedWorkspace" && methodName !== "didNotAccessWorkspace") return;
+    if (!syntaxNode(callee.object) || memberPropertyName(callee.object) !== "sandbox") return;
+
+    const { line, column } = sourcePosition(input.sourceText, node.start);
+    if (!input.hasWorkspaceAccessDeclaration) {
+      issues.push({
+        code: "workspace-access.declaration-missing",
+        method: methodName,
+        file: input.file,
+        line,
+        column,
+        summary: `t.sandbox.${methodName}() requires workspaceAccess: { collection: "required" | "best-effort" } on the Eval definition.`,
+      });
+    }
+
+    const args = Array.isArray(node.arguments) ? node.arguments : [];
+    const firstArg = args[0];
+    if (firstArg === undefined) {
+      issues.push({
+        code: "workspace-access.selector-invalid",
+        method: methodName,
+        file: input.file,
+        line,
+        column,
+        summary: `t.sandbox.${methodName}() requires a WorkspaceAccessMatch argument.`,
+      });
+    } else {
+      const parsed = tryEvalStaticLiteral(firstArg);
+      if (parsed.known) {
+        try {
+          validateWorkspaceAccessMatch(parsed.value, `t.sandbox.${methodName}()`);
+        } catch (error) {
           issues.push({
             code: "workspace-access.selector-invalid",
             method: methodName,
             file: input.file,
             line,
             column,
-            summary: `t.sandbox.${methodName}() requires a WorkspaceAccessMatch argument.`,
+            summary: error instanceof Error ? error.message : String(error),
           });
-        } else {
-          const parsed = tryEvalStaticLiteral(firstArg);
-          if (parsed.known) {
-            try {
-              validateWorkspaceAccessMatch(parsed.value, `t.sandbox.${methodName}()`);
-            } catch (error) {
-              issues.push({
-                code: "workspace-access.selector-invalid",
-                method: methodName,
-                file: input.file,
-                line,
-                column,
-                summary: error instanceof Error ? error.message : String(error),
-              });
-            }
-          }
         }
       }
     }
-    ts.forEachChild(node, visit);
-  };
+  });
 
-  visit(sf);
   return issues;
 }
