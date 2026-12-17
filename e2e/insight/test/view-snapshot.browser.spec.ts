@@ -44,8 +44,8 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
       const scoreEvents = scoreRun.expEvalEvents();
       const scoreLocators = new Map<string, string>();
       for (const [evalId, verdict] of [
-        ["verdict-scores/failed", "failed"],
-        ["verdict-scores/zero", "failed"],
+        ["verdict-scores/failed", "scored"],
+        ["verdict-scores/zero", "scored"],
         ["verdict-scores/partial", "errored"],
         ["verdict-scores/unavailable", "errored"],
       ] as const) {
@@ -57,13 +57,13 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
       const scoreSummary = await niceeval.run(["show", `run:${scoreRunId}`, "--json"]);
       expect(scoreSummary.exitCode, scoreSummary.diagnostic()).toBe(0);
       const scoreMembers = scoreSummary.inspectionSuccess("run.get").run.plannedAttempts;
-      // These same public facts must survive the Overview aggregation and View.
+      // Score-only gate-to-zero: failed gate zeroes the official score while preserving verdict: "scored".
       for (const [evalId, earned, possible] of [
-        ["verdict-scores/failed", 61, 100],
+        ["verdict-scores/failed", 0, 100],
         ["verdict-scores/zero", 0, 200],
       ] as const) {
         expect(only(scoreMembers, (member) => member.evalId === evalId, scoreSummary.diagnostic())).toMatchObject({
-          verdict: "failed",
+          verdict: "scored",
           score: { state: "available", value: earned, bounds: { min: 0, max: possible } },
         });
       }
@@ -72,7 +72,7 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
       expect(scoreOverview.exitCode, scoreOverview.diagnostic()).toBe(0);
       const scoreOverviewDocument = scoreOverview.inspectionSuccess("overview.get");
       for (const [evalId, earned, possible] of [
-        ["verdict-scores/failed", 61, 100],
+        ["verdict-scores/failed", 0, 100],
         ["verdict-scores/zero", 0, 200],
       ] as const) {
         const cell = only(
@@ -80,7 +80,7 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
           (item) => item.evalId === evalId,
           scoreOverview.diagnostic(),
         );
-        expect(cell.verdict.tally).toEqual({ passed: 0, failed: 1, errored: 0, skipped: 0 });
+        expect(cell.verdict.tally).toEqual({ passed: 0, failed: 0, scored: 1, errored: 0, skipped: 0 });
         expect(cell.score).toMatchObject({
           state: "available",
           value: earned,
@@ -111,7 +111,7 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
       }
       const completeSubtotal = {
         state: "partial",
-        value: 61,
+        value: 0,
         samples: 2,
         total: 4,
         basis: "eval",
@@ -351,12 +351,12 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
           hasText: /^verdict-scores \(\d+\/4\)/u,
         });
         const scoreTotal = scoreExperiment.locator(".niceeval-table-hierarchy-cell").last();
-        await expect(scoreTotal.locator(".niceeval-value")).toHaveText("61 points");
+        await expect(scoreTotal.locator(".niceeval-value")).toHaveText("0 points");
         await expect(scoreTotal.locator(".niceeval-cell-detail")).toHaveText("Result coverage 2/4");
         await scoreExperiment.click();
         const scoreDetails = scoreExperiment.locator("xpath=..");
         for (const [name, expectedScore, expectedDetailScore] of [
-          ["failed", "61 points", "61 pts"],
+          ["failed", "0 points", "0 pts"],
           ["zero", "0 points", "0 pts"],
         ] as const) {
           const evalSummary = scoreDetails.locator("summary.niceeval-table-hierarchy-summary").filter({
@@ -365,14 +365,13 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
           await expect(
             evalSummary.locator(".niceeval-table-hierarchy-cell").last().locator(".niceeval-value"),
           ).toHaveText(expectedScore);
-          await expect(evalSummary).toContainText("failed");
           await evalSummary.click();
           const attemptRow = evalSummary.locator("xpath=..").locator(".niceeval-table-hierarchy-row");
           await attemptRow
             .getByRole("link", { name: scoreLocators.get(`verdict-scores/${name}`)!, exact: true })
             .click();
           const scoreDialog = page.getByRole("dialog");
-          await expect(scoreDialog.locator(".niceeval-verdict-pill").first()).toHaveText("failed");
+          await expect(scoreDialog.locator(".niceeval-verdict-pill").first()).toHaveText("scored");
           const scoreKpi = scoreDialog.locator(".niceeval-kpi").filter({
             has: page.getByText("Score", { exact: true }),
           });
