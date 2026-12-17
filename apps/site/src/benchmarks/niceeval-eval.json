@@ -9,14 +9,14 @@
     "en": "End-to-end benchmark measuring whether coding agents can install NiceEval into real open-source repos and operate the full eval workflow using only the shipped CLI, types, INIT.md, and bundled docs.",
     "zh": "端到端评估 Coding Agent 能否仅依靠发布的 CLI、类型声明、INIT.md 与随包文档，在真实开源项目中完成 NiceEval 接入并驾驭完整的评估工作流。"
   },
-  "exportedAt": "2026-12-17T00:38:01.786Z",
+  "exportedAt": "2026-12-17T01:00:45.688Z",
   "source": {
     "kind": "project-record",
     "sdk": "niceeval/inspection/host",
     "protocol": "niceeval/inspection",
     "publicationCutoff": {
-      "storeGeneration": "dd6ddd49-b78e-4ca8-8dbc-e7e63a422af4",
-      "revision": 125
+      "storeGeneration": "5a635eca-b6ef-4814-991d-86311f14aab1",
+      "revision": 128
     }
   },
   "evalCatalog": {
@@ -1711,6 +1711,106 @@
             "failed": 7,
             "gateFailed": 0,
             "rationaleCount": 18
+          }
+        }
+      ]
+    },
+    {
+      "runId": "eea7de9b-cd37-4b4c-b228-79cf955f0e19",
+      "experimentId": "install/codex",
+      "family": "install",
+      "label": {
+        "en": "Codex · gpt-6.3-astra (0.23.0 · LLM X retry · 6-Agent Judges)",
+        "zh": "Codex · gpt-6.3-astra（0.23.0 · LLM X 补跑 · 6-Agent 评审）"
+      },
+      "agent": "Codex CLI",
+      "model": "gpt-6.3-astra",
+      "reasoningEffort": "medium",
+      "candidateVersion": "0.23.0",
+      "tags": [
+        "codex",
+        "0.23.0",
+        "init-5f6a389",
+        "6-agent-judges",
+        "llm-x-retry"
+      ],
+      "state": "completed",
+      "startedAt": "2026-12-17T00:39:41.751Z",
+      "completedAt": "2026-12-17T00:59:58.700Z",
+      "denominator": {
+        "expected": 1,
+        "published": 1,
+        "missing": 0
+      },
+      "coverage": {
+        "state": "complete",
+        "observed": 1,
+        "expected": 1
+      },
+      "verdicts": {
+        "passed": 0,
+        "failed": 0,
+        "scored": 1,
+        "errored": 0,
+        "skipped": 0,
+        "missing": 0
+      },
+      "score": {
+        "earned": 44,
+        "rawEarned": 44,
+        "possible": 66,
+        "ratio": 0.6667,
+        "rawRatio": 0.6667,
+        "zeroedByGateCount": 0
+      },
+      "costUSD": 3.1428,
+      "tokens": {
+        "input": 237036,
+        "output": 9813,
+        "requests": 54
+      },
+      "totalDurationMs": 1169630,
+      "domainScores": [
+        {
+          "domain": "install",
+          "evalCount": 1,
+          "passed": 0,
+          "scored": 1,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 0,
+          "earned": 44,
+          "rawEarned": 44,
+          "possible": 66,
+          "costUSD": 3.1428
+        }
+      ],
+      "cells": [
+        {
+          "evalId": "install/llm-x",
+          "domain": "install",
+          "locator": "@1Y7B5J99D7XVS",
+          "detailFile": "/niceeval-eval/attempts/1Y7B5J99D7XVS.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 44,
+          "rawScoreEarned": 44,
+          "zeroedByGate": false,
+          "scoreMax": 66,
+          "costUSD": 3.142804,
+          "durationMs": 1169630,
+          "inputTokens": 237036,
+          "outputTokens": 9813,
+          "requests": 54,
+          "turnCount": 2,
+          "diffFileCount": 24,
+          "assertionSummary": {
+            "total": 57,
+            "matched": 53,
+            "failed": 4,
+            "gateFailed": 0,
+            "rationaleCount": 20
           }
         }
       ]
