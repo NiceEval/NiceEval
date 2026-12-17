@@ -31,13 +31,13 @@ jobs:
           cache: true
           install: false
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Smoke packed NiceEval in an empty project
+      - name: Verify packed NiceEval in an empty project
         run: |
           set -euo pipefail
           candidate="${RUNNER_TEMP}/niceeval-ci-candidate.tgz"
           pnpm -C packages/niceeval --silent pack --out "$candidate"
           version="$(node -p 'require("./packages/niceeval/package.json").version')"
-          bash .github/scripts/smoke-package.sh "$candidate" "$version"
+          node .github/scripts/verify-package-tarball.ts "$candidate" "$version"
 
   unit:
     name: Unit tests

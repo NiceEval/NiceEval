@@ -179,10 +179,10 @@ jobs:
           echo "candidate_sha256=$candidate_sha256" >> "$GITHUB_OUTPUT"
           echo "[release] candidate sha256=$candidate_sha256"
 
-      - name: Smoke exact tarball in an empty pnpm project
+      - name: Verify exact tarball in an empty pnpm project
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: bash .github/scripts/smoke-package.sh "${RUNNER_TEMP}/niceeval-release-candidate/niceeval-candidate.tgz" "$VERSION"
+        run: node .github/scripts/verify-package-tarball.ts "${RUNNER_TEMP}/niceeval-release-candidate/niceeval-candidate.tgz" "$VERSION"
 
       - name: Upload exact release candidate
         uses: actions/upload-artifact@v7
