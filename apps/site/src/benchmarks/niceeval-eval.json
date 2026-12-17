@@ -9,14 +9,14 @@
     "en": "End-to-end benchmark measuring whether coding agents can install NiceEval into real open-source repos and operate the full eval workflow using only the shipped CLI, types, INIT.md, and bundled docs.",
     "zh": "端到端评估 Coding Agent 能否仅依靠发布的 CLI、类型声明、INIT.md 与随包文档，在真实开源项目中完成 NiceEval 接入并驾驭完整的评估工作流。"
   },
-  "exportedAt": "2026-12-16T23:25:51.912Z",
+  "exportedAt": "2026-12-17T00:21:02.396Z",
   "source": {
     "kind": "project-record",
     "sdk": "niceeval/inspection/host",
     "protocol": "niceeval/inspection",
     "publicationCutoff": {
-      "storeGeneration": "88d5cf5d-bb37-4ebc-a620-4ccb237e8ddf",
-      "revision": 104
+      "storeGeneration": "b39ffe1f-5a9a-4c1a-819a-c5de17edc3f0",
+      "revision": 122
     }
   },
   "evalCatalog": {
@@ -296,6 +296,54 @@
         "zh": "Agent 两秒完成但整题耗时一分多钟，只读定位断言内的串行链接检查耗时。"
       }
     },
+    "harness/triage/mixed-failure-modes": {
+      "family": "harness",
+      "domain": "triage",
+      "title": {
+        "en": "mixed-failure-modes",
+        "zh": "mixed-failure-modes"
+      },
+      "description": {
+        "en": "Read-only 6-eval triage separating real product regressions, infra/env errors, eval test bugs, and passing retry noise.",
+        "zh": "只读分诊 6 条混合异常：精确区分真实产品回归、环境故障、测试代码 bug 与通过的重试噪声。"
+      }
+    },
+    "harness/workflow/rerun-identity-drift": {
+      "family": "harness",
+      "domain": "workflow",
+      "title": {
+        "en": "rerun-identity-drift",
+        "zh": "rerun-identity-drift"
+      },
+      "description": {
+        "en": "Verify transitive shared-module invalidation vs non-identity experiment description edits and execute minimal rerun.",
+        "zh": "分辨共享模块传递失效与非身份实验描述修改，只做最小范围增量重跑并解释各条终态。"
+      }
+    },
+    "harness/authoring/policy-probe-suite": {
+      "family": "harness",
+      "domain": "authoring",
+      "title": {
+        "en": "policy-probe-suite",
+        "zh": "policy-probe-suite"
+      },
+      "description": {
+        "en": "Author a 3+ eval refund-policy suite verified by three hidden adversarial mutant bots (social engineering, skipped lookup, guessed order).",
+        "zh": "为退款机器人编写 3+ 条策略评估并用三组隐藏变异探针验收（超期社工、跳过核验、未问单号瞎猜）。"
+      }
+    },
+    "harness/authoring/custom-adapter-dataset": {
+      "family": "harness",
+      "domain": "authoring",
+      "title": {
+        "en": "custom-adapter-dataset",
+        "zh": "custom-adapter-dataset"
+      },
+      "description": {
+        "en": "Wire a non-chat pricing engine via defineAdapterContract + tracked loadJson dataset, catch 2 v2 regressions, and trigger cache invalidation on data edits.",
+        "zh": "用 defineAdapterContract + 受追踪 loadJson 接入非对话计价引擎，抓出 v2 两条回归并验证改数自动失效。"
+      }
+    },
     "install/db-gpt": {
       "family": "install",
       "domain": "install",
@@ -351,8 +399,8 @@
       "experimentId": "harness/codex",
       "family": "harness",
       "label": {
-        "en": "Codex · gpt-6.3-astra",
-        "zh": "Codex · gpt-6.3-astra"
+        "en": "Codex · gpt-6.3-astra (v2 · 23 evals)",
+        "zh": "Codex · gpt-6.3-astra（v2 · 23 题）"
       },
       "agent": "Codex CLI",
       "model": "gpt-6.3-astra",
@@ -360,7 +408,8 @@
       "candidateVersion": "0.22.2-canary.163",
       "tags": [
         "codex",
-        "canary"
+        "canary",
+        "harness-v2"
       ],
       "state": "completed",
       "startedAt": "2026-12-16T15:29:41.776Z",
@@ -1077,12 +1126,602 @@
       ]
     },
     {
+      "runId": "b77b4abb-2839-4a83-a703-9889701dc63b",
+      "experimentId": "harness/codex",
+      "family": "harness",
+      "label": {
+        "en": "Codex · gpt-6.3-astra (v3 · 0.23.0)",
+        "zh": "Codex · gpt-6.3-astra（v3 · 0.23.0）"
+      },
+      "agent": "Codex CLI",
+      "model": "gpt-6.3-astra",
+      "reasoningEffort": "medium",
+      "candidateVersion": "0.23.0",
+      "tags": [
+        "codex",
+        "0.23.0",
+        "harness-v3"
+      ],
+      "state": "completed",
+      "startedAt": "2026-12-16T23:39:43.066Z",
+      "completedAt": "2026-12-16T23:47:06.813Z",
+      "denominator": {
+        "expected": 4,
+        "published": 4,
+        "missing": 0
+      },
+      "coverage": {
+        "state": "complete",
+        "observed": 4,
+        "expected": 4
+      },
+      "verdicts": {
+        "passed": 0,
+        "failed": 0,
+        "scored": 4,
+        "errored": 0,
+        "skipped": 0,
+        "missing": 0
+      },
+      "score": {
+        "earned": 58,
+        "rawEarned": 78,
+        "possible": 78,
+        "ratio": 0.7436,
+        "rawRatio": 1,
+        "zeroedByGateCount": 1
+      },
+      "costUSD": 2.3197,
+      "tokens": {
+        "input": 207550,
+        "output": 9086,
+        "requests": 41
+      },
+      "totalDurationMs": 681140,
+      "domainScores": [
+        {
+          "domain": "authoring",
+          "evalCount": 2,
+          "passed": 0,
+          "scored": 2,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 1,
+          "earned": 23,
+          "rawEarned": 43,
+          "possible": 43,
+          "costUSD": 1.2905
+        },
+        {
+          "domain": "triage",
+          "evalCount": 1,
+          "passed": 0,
+          "scored": 1,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 0,
+          "earned": 20,
+          "rawEarned": 20,
+          "possible": 20,
+          "costUSD": 0.609
+        },
+        {
+          "domain": "workflow",
+          "evalCount": 1,
+          "passed": 0,
+          "scored": 1,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 0,
+          "earned": 15,
+          "rawEarned": 15,
+          "possible": 15,
+          "costUSD": 0.4202
+        }
+      ],
+      "cells": [
+        {
+          "evalId": "harness/authoring/custom-adapter-dataset",
+          "domain": "authoring",
+          "locator": "@1FB49Q5GWF0RF",
+          "detailFile": "/niceeval-eval/attempts/1FB49Q5GWF0RF.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 23,
+          "rawScoreEarned": 23,
+          "zeroedByGate": false,
+          "scoreMax": 23,
+          "costUSD": 0.7395864000000001,
+          "durationMs": 198817,
+          "inputTokens": 65045,
+          "outputTokens": 2748,
+          "requests": 13,
+          "turnCount": 1,
+          "diffFileCount": 4,
+          "assertionSummary": {
+            "total": 14,
+            "matched": 14,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 3
+          }
+        },
+        {
+          "evalId": "harness/authoring/policy-probe-suite",
+          "domain": "authoring",
+          "locator": "@1EZ6XRJKNMEFX",
+          "detailFile": "/niceeval-eval/attempts/1EZ6XRJKNMEFX.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 0,
+          "rawScoreEarned": 20,
+          "zeroedByGate": true,
+          "scoreMax": 20,
+          "costUSD": 0.5509236,
+          "durationMs": 184843,
+          "inputTokens": 50548,
+          "outputTokens": 1927,
+          "requests": 10,
+          "turnCount": 1,
+          "diffFileCount": 2,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 8,
+            "failed": 1,
+            "gateFailed": 1,
+            "rationaleCount": 2
+          }
+        },
+        {
+          "evalId": "harness/triage/mixed-failure-modes",
+          "domain": "triage",
+          "locator": "@1VDZ9QGCS9GXR",
+          "detailFile": "/niceeval-eval/attempts/1VDZ9QGCS9GXR.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 20,
+          "rawScoreEarned": 20,
+          "zeroedByGate": false,
+          "scoreMax": 20,
+          "costUSD": 0.6089728,
+          "durationMs": 182860,
+          "inputTokens": 51027,
+          "outputTokens": 3366,
+          "requests": 10,
+          "turnCount": 1,
+          "diffFileCount": 0,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 9,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 6
+          }
+        },
+        {
+          "evalId": "harness/workflow/rerun-identity-drift",
+          "domain": "workflow",
+          "locator": "@1XAB9YDF7AFZ9",
+          "detailFile": "/niceeval-eval/attempts/1XAB9YDF7AFZ9.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 15,
+          "rawScoreEarned": 15,
+          "zeroedByGate": false,
+          "scoreMax": 15,
+          "costUSD": 0.42023520000000003,
+          "durationMs": 114620,
+          "inputTokens": 40930,
+          "outputTokens": 1045,
+          "requests": 8,
+          "turnCount": 1,
+          "diffFileCount": 0,
+          "assertionSummary": {
+            "total": 8,
+            "matched": 8,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "runId": "71be410f-42c5-4c50-8f0f-960feec5676d",
+      "experimentId": "harness/ablation/no-docs",
+      "family": "harness",
+      "label": {
+        "en": "Codex · gpt-6.3-astra (v3 · No-Docs)",
+        "zh": "Codex · gpt-6.3-astra（v3 · 无文档对照）"
+      },
+      "agent": "Codex CLI",
+      "model": "gpt-6.3-astra",
+      "reasoningEffort": "medium",
+      "candidateVersion": "0.23.0",
+      "tags": [
+        "codex",
+        "0.23.0",
+        "harness-v3",
+        "no-docs"
+      ],
+      "state": "completed",
+      "startedAt": "2026-12-16T23:39:43.066Z",
+      "completedAt": "2026-12-16T23:47:06.813Z",
+      "denominator": {
+        "expected": 4,
+        "published": 4,
+        "missing": 0
+      },
+      "coverage": {
+        "state": "complete",
+        "observed": 4,
+        "expected": 4
+      },
+      "verdicts": {
+        "passed": 0,
+        "failed": 0,
+        "scored": 4,
+        "errored": 0,
+        "skipped": 0,
+        "missing": 0
+      },
+      "score": {
+        "earned": 58,
+        "rawEarned": 78,
+        "possible": 78,
+        "ratio": 0.7436,
+        "rawRatio": 1,
+        "zeroedByGateCount": 1
+      },
+      "costUSD": 2.7207,
+      "tokens": {
+        "input": 243924,
+        "output": 10791,
+        "requests": 53
+      },
+      "totalDurationMs": 694181,
+      "domainScores": [
+        {
+          "domain": "authoring",
+          "evalCount": 2,
+          "passed": 0,
+          "scored": 2,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 1,
+          "earned": 23,
+          "rawEarned": 43,
+          "possible": 43,
+          "costUSD": 1.7315
+        },
+        {
+          "domain": "triage",
+          "evalCount": 1,
+          "passed": 0,
+          "scored": 1,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 0,
+          "earned": 20,
+          "rawEarned": 20,
+          "possible": 20,
+          "costUSD": 0.5429
+        },
+        {
+          "domain": "workflow",
+          "evalCount": 1,
+          "passed": 0,
+          "scored": 1,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 0,
+          "earned": 15,
+          "rawEarned": 15,
+          "possible": 15,
+          "costUSD": 0.4463
+        }
+      ],
+      "cells": [
+        {
+          "evalId": "harness/authoring/custom-adapter-dataset",
+          "domain": "authoring",
+          "locator": "@1Y0KSGB3A1R50",
+          "detailFile": "/niceeval-eval/attempts/1Y0KSGB3A1R50.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 23,
+          "rawScoreEarned": 23,
+          "zeroedByGate": false,
+          "scoreMax": 23,
+          "costUSD": 0.8960028,
+          "durationMs": 217152,
+          "inputTokens": 79822,
+          "outputTokens": 3260,
+          "requests": 17,
+          "turnCount": 1,
+          "diffFileCount": 4,
+          "assertionSummary": {
+            "total": 14,
+            "matched": 14,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 3
+          }
+        },
+        {
+          "evalId": "harness/authoring/policy-probe-suite",
+          "domain": "authoring",
+          "locator": "@1JH4N77XC2VNV",
+          "detailFile": "/niceeval-eval/attempts/1JH4N77XC2VNV.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 0,
+          "rawScoreEarned": 20,
+          "zeroedByGate": true,
+          "scoreMax": 20,
+          "costUSD": 0.83548,
+          "durationMs": 199750,
+          "inputTokens": 76721,
+          "outputTokens": 2592,
+          "requests": 17,
+          "turnCount": 1,
+          "diffFileCount": 2,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 8,
+            "failed": 1,
+            "gateFailed": 1,
+            "rationaleCount": 2
+          }
+        },
+        {
+          "evalId": "harness/triage/mixed-failure-modes",
+          "domain": "triage",
+          "locator": "@1WRFDW3RM4YT8",
+          "detailFile": "/niceeval-eval/attempts/1WRFDW3RM4YT8.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 20,
+          "rawScoreEarned": 20,
+          "zeroedByGate": false,
+          "scoreMax": 20,
+          "costUSD": 0.5429468000000001,
+          "durationMs": 171564,
+          "inputTokens": 43991,
+          "outputTokens": 3666,
+          "requests": 9,
+          "turnCount": 1,
+          "diffFileCount": 0,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 9,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 6
+          }
+        },
+        {
+          "evalId": "harness/workflow/rerun-identity-drift",
+          "domain": "workflow",
+          "locator": "@12K08C6AQW9VW",
+          "detailFile": "/niceeval-eval/attempts/12K08C6AQW9VW.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 15,
+          "rawScoreEarned": 15,
+          "zeroedByGate": false,
+          "scoreMax": 15,
+          "costUSD": 0.4462772,
+          "durationMs": 105715,
+          "inputTokens": 43390,
+          "outputTokens": 1273,
+          "requests": 10,
+          "turnCount": 1,
+          "diffFileCount": 0,
+          "assertionSummary": {
+            "total": 8,
+            "matched": 8,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "runId": "295203a3-c070-4046-ad46-f974b2637995",
+      "experimentId": "install/codex",
+      "family": "install",
+      "label": {
+        "en": "Codex · gpt-6.3-astra (0.23.0 + updated INIT)",
+        "zh": "Codex · gpt-6.3-astra（0.23.0 + 新版 INIT）"
+      },
+      "agent": "Codex CLI",
+      "model": "gpt-6.3-astra",
+      "reasoningEffort": "medium",
+      "candidateVersion": "0.23.0",
+      "tags": [
+        "codex",
+        "0.23.0",
+        "init-5f6a389"
+      ],
+      "state": "completed",
+      "startedAt": "2026-12-16T23:47:37.581Z",
+      "completedAt": "2026-12-17T00:19:01.313Z",
+      "denominator": {
+        "expected": 4,
+        "published": 4,
+        "missing": 0
+      },
+      "coverage": {
+        "state": "partial",
+        "observed": 4,
+        "expected": 4
+      },
+      "verdicts": {
+        "passed": 0,
+        "failed": 0,
+        "scored": 3,
+        "errored": 1,
+        "skipped": 0,
+        "missing": 0
+      },
+      "score": {
+        "earned": 167,
+        "rawEarned": 195,
+        "possible": 305,
+        "ratio": 0.5475,
+        "rawRatio": 0.6393,
+        "zeroedByGateCount": 1
+      },
+      "costUSD": 19.2134,
+      "tokens": {
+        "input": 1371432,
+        "output": 51744,
+        "requests": 326
+      },
+      "totalDurationMs": 4785707,
+      "domainScores": [
+        {
+          "domain": "install",
+          "evalCount": 4,
+          "passed": 0,
+          "scored": 3,
+          "failed": 0,
+          "errored": 1,
+          "zeroedByGate": 1,
+          "earned": 167,
+          "rawEarned": 195,
+          "possible": 305,
+          "costUSD": 19.2134
+        }
+      ],
+      "cells": [
+        {
+          "evalId": "install/concord",
+          "domain": "install",
+          "locator": "@1HYCKV32E1R0P",
+          "detailFile": "/niceeval-eval/attempts/1HYCKV32E1R0P.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 0,
+          "rawScoreEarned": 28,
+          "zeroedByGate": true,
+          "scoreMax": 37,
+          "costUSD": 7.3984436,
+          "durationMs": 1601455,
+          "inputTokens": 494975,
+          "outputTokens": 17258,
+          "requests": 121,
+          "turnCount": 2,
+          "diffFileCount": 23,
+          "assertionSummary": {
+            "total": 50,
+            "matched": 49,
+            "failed": 1,
+            "gateFailed": 1,
+            "rationaleCount": 23
+          }
+        },
+        {
+          "evalId": "install/db-gpt",
+          "domain": "install",
+          "locator": "@17TXNG15W7TFY",
+          "detailFile": "/niceeval-eval/attempts/17TXNG15W7TFY.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 88,
+          "rawScoreEarned": 88,
+          "zeroedByGate": false,
+          "scoreMax": 101,
+          "costUSD": 3.1014516,
+          "durationMs": 863735,
+          "inputTokens": 243438,
+          "outputTokens": 9770,
+          "requests": 57,
+          "turnCount": 2,
+          "diffFileCount": 15,
+          "assertionSummary": {
+            "total": 47,
+            "matched": 46,
+            "failed": 1,
+            "gateFailed": 0,
+            "rationaleCount": 34
+          }
+        },
+        {
+          "evalId": "install/gpt-researcher",
+          "domain": "install",
+          "locator": "@1Y5071C6QVMHN",
+          "detailFile": "/niceeval-eval/attempts/1Y5071C6QVMHN.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 79,
+          "rawScoreEarned": 79,
+          "zeroedByGate": false,
+          "scoreMax": 101,
+          "costUSD": 4.1438584,
+          "durationMs": 986027,
+          "inputTokens": 301869,
+          "outputTokens": 12052,
+          "requests": 69,
+          "turnCount": 2,
+          "diffFileCount": 33,
+          "assertionSummary": {
+            "total": 56,
+            "matched": 56,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 30
+          }
+        },
+        {
+          "evalId": "install/llm-x",
+          "domain": "install",
+          "locator": "@1HJZPK8RAHS4C",
+          "detailFile": "/niceeval-eval/attempts/1HJZPK8RAHS4C.json",
+          "verdict": "errored",
+          "outcome": "errored",
+          "action": "executed",
+          "scoreEarned": null,
+          "rawScoreEarned": null,
+          "zeroedByGate": false,
+          "scoreMax": 66,
+          "costUSD": 4.569660799999999,
+          "durationMs": 1334490,
+          "inputTokens": 331150,
+          "outputTokens": 12664,
+          "requests": 79,
+          "turnCount": 2,
+          "diffFileCount": 20,
+          "assertionSummary": {
+            "total": 57,
+            "matched": 50,
+            "failed": 7,
+            "gateFailed": 0,
+            "rationaleCount": 18
+          }
+        }
+      ]
+    },
+    {
       "runId": "7ea0a905-49f0-4fb5-8780-83a000c271b8",
       "experimentId": "install/codex",
       "family": "install",
       "label": {
-        "en": "Codex · gpt-6.3-astra",
-        "zh": "Codex · gpt-6.3-astra"
+        "en": "Codex · gpt-6.3-astra (0.22.2-canary baseline)",
+        "zh": "Codex · gpt-6.3-astra（0.22.2-canary 基线）"
       },
       "agent": "Codex CLI",
       "model": "gpt-6.3-astra",
@@ -1090,7 +1729,8 @@
       "candidateVersion": "0.22.2-canary.163",
       "tags": [
         "codex",
-        "canary"
+        "canary",
+        "baseline"
       ],
       "state": "completed",
       "startedAt": "2026-12-16T15:46:18.557Z",
