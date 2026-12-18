@@ -624,11 +624,22 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   orphans: "检查已终止运行遗留的未登记 Sandbox 实例。",
   force: "同时清理未验证的孤儿候选项。",
   "src/cli/program.ts#APPLICATION_CLI_OPTIONS#help": "打印根命令索引。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#all": "销毁全部留存 Sandbox。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#json": "以 JSON 输出 Incus artifact 库存或回收结果。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#all": "清理当前账号域下全部无活跃 hold 的 ready 远端 snapshot。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#json": "以 JSON 输出 Sandbox 维护与缓存结果。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#apply": "按计划 ID 执行已预览的 Incus artifact 回收。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#unused-for":
     "预览超过指定时长未使用的 Incus artifact，例如 30d。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#provider":
+    "按远端 snapshot Provider 筛选（instabox、e2b、opensandbox）。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#state":
+    "按账本状态筛选远端 snapshot 库存（ready、deleting、preparing、deleted、all）。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#older-than":
+    "清理时纳入早于指定时长的 ready 远端 snapshot，例如 7d 或 24h。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#remote": "同时只读核对 Instabox 账号中的 niceeval-* 快照。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#untracked":
+    "清理当前账本未登记的远端 niceeval-* 快照（须配合 --older-than 或 --all）。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#dry":
+    "仅预览远端 snapshot 清理候选与跳过原因，不修改账本或远端资源。",
   "src/experiment/host/cli/contribution.ts#EXP_RENAME_CLI_OPTIONS#run":
     "选择要采用到目标 Experiment 的一个精确 Run；重复传入会被拒绝。",
   "src/experiment/host/cli/contribution.ts#EXP_RENAME_CLI_OPTIONS#dry": "预览显式 Experiment 重命名。",
@@ -712,20 +723,16 @@ const CLI_OPTION_COMMAND_OWNERSHIP: Readonly<Record<string, Readonly<Record<stri
       yes: Object.freeze(["run recover", "run delete"]),
     }),
     "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS": Object.freeze({
-      all: Object.freeze(["sandbox stop"]),
-      window: Object.freeze(["sandbox diff"]),
-      path: Object.freeze(["sandbox diff"]),
-      "leave-running": Object.freeze(["sandbox enter"]),
-      "record-root": Object.freeze([
-        "sandbox list",
-        "sandbox enter",
-        "sandbox history",
-        "sandbox diff",
-        "sandbox stop",
-        "sandbox prune",
-      ]),
-      orphans: Object.freeze(["sandbox list"]),
-      force: Object.freeze(["sandbox prune"]),
+      development: Object.freeze(["sandbox provider doctor", "sandbox provider inventory", "sandbox provider gc"]),
+      apply: Object.freeze(["sandbox provider gc"]),
+      "unused-for": Object.freeze(["sandbox provider gc"]),
+      provider: Object.freeze(["sandbox cache ls", "sandbox cache prune"]),
+      state: Object.freeze(["sandbox cache ls"]),
+      remote: Object.freeze(["sandbox cache ls"]),
+      "older-than": Object.freeze(["sandbox cache prune"]),
+      all: Object.freeze(["sandbox cache prune"]),
+      untracked: Object.freeze(["sandbox cache prune"]),
+      dry: Object.freeze(["sandbox cache prune"]),
     }),
     "src/docker/cli/contribution.ts#DOCKER_OPTIONS": Object.freeze({
       json: Object.freeze(["docker cache inventory", "docker cache gc"]),

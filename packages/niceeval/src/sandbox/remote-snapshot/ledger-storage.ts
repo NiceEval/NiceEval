@@ -37,7 +37,7 @@ function insertRunHold(database: DatabaseSync, row: SnapshotLedgerEntry, holdId:
 
 function current(
   database: DatabaseSync,
-  request: BeforeCacheSnapshotRepositoryRequest,
+  domain: { readonly provider: string; readonly executionDomainId: string },
   artifactId: string,
 ): SnapshotLedgerEntry | undefined {
   return entry(
@@ -45,8 +45,8 @@ function current(
     `SELECT * FROM before_cache_snapshots
     WHERE artifact_id = ? AND provider = ? AND execution_domain_id = ?`,
     artifactId,
-    request.provider,
-    request.executionDomainId,
+    domain.provider,
+    domain.executionDomainId,
   );
 }
 
@@ -141,7 +141,7 @@ function lookupReserve(
       request.declarationJson,
       request.replacementScope,
       generation,
-      `niceeval-${request.artifactId}`,
+      request.snapshotName ?? `niceeval-${request.artifactId}`,
       request.token,
       now + SNAPSHOT_LEASE_MS,
       now,
@@ -149,7 +149,59 @@ function lookupReserve(
   return { _tag: "Reserved", entry: current(database, request, request.artifactId)! };
 }
 
+function listEntries(
+  database: DatabaseSync,
+  request: Extract<BeforeCacheSnapshotRepositoryRequest, { operation: "list" }>,
+): SnapshotLedgerResult {
+  const where: string[] = [];
+  const params: SQLInputValue[] = [];
+  if (request.provider !== undefined) {
+    where.push("s.provider = ?");
+    params.push(request.provider);
+  }
+  if (request.executionDomainId !== undefined) {
+    where.push("s.execution_domain_id = ?");
+    params.push(request.executionDomainId);
+  }
+  if (request.includeDeleted !== true) {
+    where.push("s.state != 'deleted'");
+  }
+  const whereSql = where.length === 0 ? "" : `WHERE ${where.join(" AND ")}`;
+  const rows = database
+    .prepare(
+      `SELECT s.*,
+        (SELECT COUNT(*) FROM before_cache_snapshot_holds h
+         WHERE h.artifact_id = s.artifact_id AND h.holder = 'run' AND h.expires_at >= ?) AS active_run_holds,
+        (SELECT COUNT(*) FROM before_cache_snapshot_holds h
+         WHERE h.artifact_id = s.artifact_id AND h.holder = 'sandbox') AS sandbox_holds
+       FROM before_cache_snapshots s
+       ${whereSql}
+       ORDER BY s.generation DESC`,
+    )
+    .all(request.now, ...params);
+  const decodeInventoryRow = Schema.decodeUnknownSync(
+    Schema.Struct({
+      ...SnapshotLedgerEntry.fields,
+      active_run_holds: Schema.Number,
+      sandbox_holds: Schema.Number,
+    }),
+  );
+  return {
+    _tag: "Listed",
+    entries: rows.map((raw) => {
+      const decoded = decodeInventoryRow(raw);
+      const { active_run_holds, sandbox_holds, ...snapshotRow } = decoded;
+      return {
+        entry: snapshotRow,
+        activeRunHolds: active_run_holds,
+        sandboxHolds: sandbox_holds,
+      };
+    }),
+  };
+}
+
 function dispatchInside(database: DatabaseSync, request: BeforeCacheSnapshotRepositoryRequest): SnapshotLedgerResult {
+  if (request.operation === "list") return listEntries(database, request);
   const { provider, executionDomainId, now } = request;
   switch (request.operation) {
     case "lookup-reserve":
@@ -283,6 +335,22 @@ function dispatchInside(database: DatabaseSync, request: BeforeCacheSnapshotRepo
         .prepare("UPDATE before_cache_snapshots SET lease_token = ?, lease_until = ? WHERE artifact_id = ?")
         .run(request.token, now + SNAPSHOT_LEASE_MS, row.artifact_id);
       return { _tag: "Claimed", entry: current(database, request, row.artifact_id)! };
+    }
+    case "retire-ready": {
+      database.prepare("DELETE FROM before_cache_snapshot_holds WHERE holder = 'run' AND expires_at < ?").run(now);
+      const retired: string[] = [];
+      const skipped: string[] = [];
+      const update = database.prepare(`UPDATE before_cache_snapshots
+        SET state = 'deleting', lease_token = NULL, lease_until = NULL
+        WHERE provider = ? AND execution_domain_id = ? AND artifact_id = ? AND state = 'ready'
+          AND NOT EXISTS (SELECT 1 FROM before_cache_snapshot_holds h WHERE h.artifact_id = before_cache_snapshots.artifact_id
+            AND (h.holder = 'sandbox' OR h.expires_at >= ?))`);
+      for (const artifactId of request.artifactIds) {
+        const changed = update.run(provider, executionDomainId, artifactId, now);
+        if (Number(changed.changes) === 1) retired.push(artifactId);
+        else skipped.push(artifactId);
+      }
+      return { _tag: "Retired", artifactIds: retired, skippedArtifactIds: skipped };
     }
     case "settle-delete": {
       const changed = database

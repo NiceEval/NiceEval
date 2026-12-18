@@ -41,6 +41,7 @@ const Reserve = Schema.Struct({
   declarationJson: Schema.String,
   replacementScope: Schema.String,
   artifactId: Schema.String,
+  snapshotName: Schema.optionalKey(Schema.String),
   token: Schema.String,
   holdId: Schema.String,
 });
@@ -91,6 +92,19 @@ const Settle = Schema.Struct({
   ...Ownership,
   deleted: Schema.Boolean,
 });
+const List = Schema.Struct({
+  repository: Schema.Literal(BEFORE_CACHE_SNAPSHOTS_REPOSITORY),
+  operation: Schema.Literal("list"),
+  provider: Schema.optionalKey(Schema.String),
+  executionDomainId: Schema.optionalKey(Schema.String),
+  includeDeleted: Schema.optionalKey(Schema.Boolean),
+  now: Integer,
+});
+const RetireReady = Schema.Struct({
+  ...Request,
+  operation: Schema.Literal("retire-ready"),
+  artifactIds: Schema.Array(Schema.String),
+});
 export const SnapshotRepositoryRequest = Schema.Union([
   Reserve,
   Renew,
@@ -104,14 +118,29 @@ export const SnapshotRepositoryRequest = Schema.Union([
   Invalidate,
   Claim,
   Settle,
+  List,
+  RetireReady,
 ]);
 export type BeforeCacheSnapshotRepositoryRequest = typeof SnapshotRepositoryRequest.Type;
 export const isBeforeCacheSnapshotRepositoryRequest = Schema.is(SnapshotRepositoryRequest);
+
+export const SnapshotLedgerInventoryEntry = Schema.Struct({
+  entry: SnapshotLedgerEntry,
+  activeRunHolds: Integer,
+  sandboxHolds: Integer,
+});
+export type SnapshotLedgerInventoryEntry = typeof SnapshotLedgerInventoryEntry.Type;
 
 const ResultValue = Schema.Union([
   Schema.Struct({ _tag: Schema.Literal("Hit"), entry: SnapshotLedgerEntry, holdId: Schema.String }),
   Schema.Struct({ _tag: Schema.Literals(["Reserved", "TakenOver", "Busy", "Claimed"]), entry: SnapshotLedgerEntry }),
   Schema.Struct({ _tag: Schema.Literal("Published"), entry: SnapshotLedgerEntry, holdId: Schema.String }),
+  Schema.Struct({ _tag: Schema.Literal("Listed"), entries: Schema.Array(SnapshotLedgerInventoryEntry) }),
+  Schema.Struct({
+    _tag: Schema.Literal("Retired"),
+    artifactIds: Schema.Array(Schema.String),
+    skippedArtifactIds: Schema.Array(Schema.String),
+  }),
   Schema.Struct({ _tag: Schema.Literals(["Updated", "LeaseLost", "Superseded", "Unavailable", "Empty"]) }),
 ]);
 export const SnapshotRepositoryResult = Schema.Struct({

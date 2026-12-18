@@ -58,11 +58,12 @@ interface BeforeCacheSnapshotDriver<Plan> {
     snapshotId: string,
     context: SandboxRuntimeMaterializeContext,
   ) => Effect.Effect<MaterializedSandboxCase, BeforeCacheSnapshotError, Scope.Scope>;
-  /** 以给定名称发起 snapshot 并等待 Ready。 */
+  /** 以给定名称和可选展示元数据发起 snapshot 并等待 Ready。 */
   readonly createSnapshot: (
     plan: Plan,
     source: MaterializedSandboxCase,
     name: string,
+    metadata?: BeforeCacheSnapshotMetadata,
   ) => Effect.Effect<BeforeCacheSnapshotCreated, BeforeCacheSnapshotError>;
   /** 按名称精确查询，不按前缀扫描。 */
   readonly findSnapshot: (
@@ -128,7 +129,7 @@ lookup miss
   -> 执行本节点的一个 before action
   -> 本节点不是发布点：不写标记、不 snapshot，把 staging 直接交给唯一子节点
   -> 写 artifact 标记 -> 挂载与敏感字节检查 -> quiesce
-  -> createSnapshot(name = niceeval-<artifactId>)
+  -> createSnapshot(name = niceeval-<owner>-<step>-<shortId>, metadata)
   -> publish：ready 行 + Run 持有的 hold
   -> 有一个子节点要继续时交给它，否则删除 staging
 ```
@@ -237,7 +238,7 @@ type BeforeCacheStart =
 - **位置**：配对的准备链（[core 的捕获步骤](#core-的捕获步骤)）之后追加一个节点，父节点是链上最后一个 eligible 节点；链为空时父节点是 Base。链在第一个 opaque action 处截断，派生节点接在截断点之前，不接在 opaque action 之后。
 - **条件**：配对的每条 install 声明都配到 installer，installer 是 `staged` 模式并带内部 cache-safe 标记；其中任一条不满足时不追加派生节点，配对照常在 Attempt 内安装。第三方 installer 与 `verify-only` 模式不参与。
 - **身份**：`AgentDerivedKey = hash(父节点 BeforeCacheKey 或 Base 身份, 计划 target platform/libc, 按声明顺序的 install identity 与 installer identity/revision/installMode, 当前缓存格式)`。它不读取 before 之后的 opaque action、credential value 或 Agent runtime before；它不进入任何 Attempt、config 或 input identity。
-- **准备**：在父节点的 staging 上（可连续推进时沿用，否则从父 snapshot 新建）按声明顺序执行与 `agent.install` 相同的 install 循环：探测、未命中时用 Run 级已准备的 staged payload 安装、复检。复检通过后照常写 artifact 标记、做挂载与敏感字节检查、quiesce 并发布 `niceeval-<artifactId>`。
+- **准备**：在父节点的 staging 上（可连续推进时沿用，否则从父 snapshot 新建）按声明顺序执行与 `agent.install` 相同的 install 循环：探测、未命中时用 Run 级已准备的 staged payload 安装、复检。复检通过后照常写 artifact 标记、做挂载与敏感字节检查、quiesce 并发布可读名称 `niceeval-<owner>-<step>-<shortId>`。
 - **结算**：派生节点没有 author action，安装或复检失败都只结算为 `degraded`，原因 `agent-install-failed`，配对消费父节点，Attempt 内的安装循环按原样报告真实失败。不会因派生节点失败而让配对在派发前失败。
 - **消费**：目标配对消费派生节点时，opaque action 及其后的 before 照常在 Attempt 内真实执行；`agent.install` 仍执行完整循环，探测命中，`niceeval.agent-install` 写入的安装事件注明命中来自派生节点（[T-31](../../../taste.md#t-31)）。opaque action 改动了 Agent 目录时，探测不命中，循环照常安装。
 - **复用与回收**：派生节点与链上节点共用同一账本、hold、lease 与回收规则；`satisfiedActionCount` 不计入派生节点。
@@ -275,7 +276,9 @@ replacement scope = hash(provider, execution domain, baseReference,
 
 `declaringOwner` 是这一层 action 所在的 layer owner（`experiment:<id>`、`eval-group:<id>`、`eval:<id>` 或 `agent:<id>`）。同一个声明方修改某一步的命令、输入或 fingerprint 后，同一位置发布的新 artifact 取代旧的，旧的及其所有后代层都进入删除；template 以同名重建时同样取代旧 build 上的 snapshot。不同声明方即使用了同名 action、内容又不同，也各在自己的替换线上，互不取代。
 
-BeforeCacheKey 不含声明方，内容相同的层仍共享同一份 artifact。共享 artifact 登记在首个发布它的声明方的替换线上：该声明方改了内容时会取代它，另一方下一次运行按 key 未命中，重新准备一次并登记在自己的线上，之后各自独立。声明方改名或删除后，它的旧替换线不再被取代，对应 snapshot 会留在账号里；这是为了不按年龄或名称猜测垃圾而接受的代价。
+BeforeCacheKey 不含声明方，内容相同的层仍共享同一份 artifact。共享 artifact 登记在首个发布它的声明方的替换线上：该声明方改了内容时会取代它，另一方下一次运行按 key 未命中，重新准备一次并登记在自己的线上，之后各自独立。声明方改名或删除后，它的旧替换线不再被取代，自动流程不会按年龄或名称猜测垃圾；用户可通过 [`niceeval sandbox cache ls` 与 `niceeval sandbox cache prune`](../cli.md#远端-snapshot-before-cache-库存与清理) 显式核对账本与回收陈旧或待删快照。
+
+**可读名称与元数据。** `snapshot_name` 保持唯一与 ASCII 安全（`niceeval-<owner-slug>-<step-slug>-<shortId>`，小写字母、数字与连字符，总长不超过 63 字符，兼容 E2B、OpenSandbox 与 Instabox 的命名约束），只由公开的 `declaringOwner`、终端 step id 与 `artifact_id` 前缀派生成，绝不含 secret 或命令正文。支持描述字段的 Provider（如 Instabox）同时写入结构化 `description`（含声明方、步骤、Base 引用与短 key）。名称和描述只用于运维可辨识与不确定请求的精确对账，不参与 BeforeCacheKey、replacement scope 或任何身份计算。
 
 replacement scope 使用声明位置与声明方的实际内容摘要，不附算法编码版本。
 账本只接受当前缓存格式；旧格式在 lookup 或发布之前明确拒绝，不尝试解释旧替换线。
@@ -284,7 +287,7 @@ replacement scope 使用声明位置与声明方的实际内容摘要，不附�
 
 ### 结果不确定的请求
 
-core 在发出 snapshot 请求之前，以当前 lease 写入 `requested_at`。`createSnapshot` 返回错误时，远端可能已经创建、或稍后才创建一份名为 `niceeval-<artifactId>` 的 snapshot。core 在同一事务把该行改为 `deleting`、`snapshot_id` 留空，节点结算为 `degraded(snapshot-uncertain)`。这份登记让它不会变成来历不明的快照（OPS-7）：回收时按名称查询再删除。
+core 在发出 snapshot 请求之前，以当前 lease 写入 `requested_at`。`createSnapshot` 返回错误时，远端可能已经创建、或稍后才创建一份以账本 `snapshot_name` 命名的 snapshot。core 在同一事务把该行改为 `deleting`、`snapshot_id` 留空，节点结算为 `degraded(snapshot-uncertain)`。这份登记让它不会变成来历不明的快照（OPS-7）：回收时按名称查询再删除。
 
 该节点的执行诊断保留 Provider 提供的安全原因，例如创建请求是否受理、最后观察到的状态与失败的查询步骤。
 

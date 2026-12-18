@@ -19,14 +19,23 @@ const Snapshot = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   status: Schema.Literals(["pending", "ready", "failed"]),
+  description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  createdAt: Schema.optionalKey(Schema.String),
 });
 const SnapshotList = Schema.Struct({ snapshots: Schema.Array(Snapshot) });
+export type InstaboxRemoteSnapshotSummary = typeof Snapshot.Type;
 const fail = (operation: string) =>
   new BeforeCacheSnapshotError({ operation, reason: "Instabox snapshot operation failed" });
 const snapshotSettleMs = 300_000;
 const snapshotReadyLimitMs = 20 * 60_000;
 const publicationReadRetry = { schedule: Schedule.spaced("5 seconds"), while: isRetryableInstaboxReadError };
 export const instaboxSnapshotSourceExpirations = new WeakMap<MaterializedSandboxCase["group"], number>();
+export function instaboxExecutionDomainId(key: string): string {
+  const credentialHash = createHash("sha256").update(key).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify(["https://api.instabox.sh", credentialHash]))
+    .digest("hex");
+}
 const api = () => {
   const key = process.env.INSTABOX_API_KEY;
   if (!key) throw new Error("INSTABOX_API_KEY is required for Instabox");
@@ -34,6 +43,29 @@ const api = () => {
 };
 const boundary = <A>(operation: string, run: (signal: AbortSignal) => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: () => fail(operation) });
+
+export const listInstaboxSnapshots = Effect.fn("instaboxSnapshotDriver.listSnapshots")(function* () {
+  const client = yield* Effect.try({ try: api, catch: () => fail("list") });
+  const result = yield* instaboxReadRequest((signal) => client.json(SnapshotList, "/snapshots", { signal })).pipe(
+    Effect.mapError(() => fail("list")),
+  );
+  return result.snapshots;
+});
+
+export const deleteInstaboxSnapshotById = (snapshotId: string) =>
+  boundary("delete", async (signal) => {
+    try {
+      await api().request(`/snapshots/${encodeURIComponent(snapshotId)}`, {
+        method: "DELETE",
+        signal,
+        headers: { "Idempotency-Key": `delete-${snapshotId}`, "X-Confirm-Delete": snapshotId },
+      });
+      return "deleted" as const;
+    } catch (cause) {
+      if (cause instanceof InstaboxApiError && cause.status === 404) return "absent" as const;
+      throw cause;
+    }
+  });
 
 const findByName = Effect.fnUntraced(function* (
   client: InstaboxApi,
@@ -72,10 +104,7 @@ export const instaboxSnapshotDriver: BeforeCacheSnapshotDriver<InstaboxProviderP
         };
     }
     const baseIdentity = plan.source._tag === "Snapshot" ? plan.source.id : `template:${plan.source.id}`;
-    const credentialHash = createHash("sha256").update(key).digest("hex");
-    const executionDomainId = createHash("sha256")
-      .update(JSON.stringify(["https://api.instabox.sh", credentialHash]))
-      .digest("hex");
+    const executionDomainId = instaboxExecutionDomainId(key);
     return {
       _tag: "Resolved" as const,
       executionDomainId,
@@ -103,7 +132,7 @@ export const instaboxSnapshotDriver: BeforeCacheSnapshotDriver<InstaboxProviderP
         ),
       ),
     ),
-  createSnapshot: Effect.fn("instaboxSnapshotDriver.createSnapshot")(function* (_plan, source, name) {
+  createSnapshot: Effect.fn("instaboxSnapshotDriver.createSnapshot")(function* (_plan, source, name, metadata) {
     const client = yield* Effect.try({ try: api, catch: () => fail("create") });
     const now = yield* Clock.currentTimeMillis;
     const expiresAt = instaboxSnapshotSourceExpirations.get(source.group) ?? now;
@@ -133,7 +162,11 @@ export const instaboxSnapshotDriver: BeforeCacheSnapshotDriver<InstaboxProviderP
                     method: "POST",
                     signal,
                     headers: { "Idempotency-Key": name },
-                    body: JSON.stringify({ name, rootOnly: false }),
+                    body: JSON.stringify({
+                      name,
+                      rootOnly: false,
+                      ...(metadata?.description === undefined ? {} : { description: metadata.description }),
+                    }),
                   },
                 ),
               };
@@ -210,18 +243,5 @@ export const instaboxSnapshotDriver: BeforeCacheSnapshotDriver<InstaboxProviderP
     if (snapshot.status === "failed") return { _tag: "Failed" as const, snapshotId: snapshot.id };
     return { _tag: "Ready" as const, snapshotId: snapshot.id };
   }),
-  deleteSnapshot: (_plan, snapshotId) =>
-    boundary("delete", async (signal) => {
-      try {
-        await api().request(`/snapshots/${encodeURIComponent(snapshotId)}`, {
-          method: "DELETE",
-          signal,
-          headers: { "Idempotency-Key": `delete-${snapshotId}`, "X-Confirm-Delete": snapshotId },
-        });
-        return "deleted" as const;
-      } catch (cause) {
-        if (cause instanceof InstaboxApiError && cause.status === 404) return "absent" as const;
-        throw cause;
-      }
-    }),
+  deleteSnapshot: (_plan, snapshotId) => deleteInstaboxSnapshotById(snapshotId),
 };

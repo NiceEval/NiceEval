@@ -230,7 +230,13 @@ test("a takeover that sees Pending then Failed retires the old request and publi
           return yield* Fiber.join(takeover);
         }).pipe(Effect.provide(TestClock.layer()));
         yield* Fiber.interrupt(old);
-        expect(result).toMatchObject({ _tag: "Published", artifact: { locator: { artifactId: posted[1]?.slice(9) } } });
+        expect(result).toMatchObject({ _tag: "Published" });
+        if (result._tag !== "Published") throw new Error("Expected Published result");
+        const locator = result.artifact.locator;
+        if (typeof locator !== "object" || locator === null || Array.isArray(locator) || typeof locator.artifactId !== "string")
+          throw new Error("Expected snapshot artifactId locator");
+        const shortId = locator.artifactId.replace(/-/gu, "").slice(0, 10).toLowerCase();
+        expect(posted[1]).toBe(`niceeval-fixture-prepare-${shortId}`);
         expect(new Set(posted).size).toBe(2);
         expect(deleted).toEqual(["old-snapshot"]);
       }),

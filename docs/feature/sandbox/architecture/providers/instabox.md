@@ -62,7 +62,7 @@ stdin 同样按偏移交付。supervisor 把已经写进目标进程管道的 st
 - **driver**：`preserves = { disks: ["/", "/data"], memory: false }`（默认 workdir 在 `/data/home/workspace`）；`sourceUsableAfterSnapshot = true`。retention 与 Nested Docker 仍为 Unsupported，不支持 Sandbox 复用。
 - **Base 身份**：声明的 `snapshotId`（`sn_` 开头）或 `templateId`（别名 `template`，省略时默认为 `universal`）；Instabox snapshot 的内容按 ID 不可变。
 - **execution domain**：`hash("https://api.instabox.sh", sha256(API key))`。
-- **createSnapshot**：对 staging Machine 只发一次包含 root 与 `/data` 的 snapshot 保存请求。回执不明时按登记的唯一名称只读对账。获得 ID 后按 ID 轮询，校验返回的 ID 与名称，只有 `ready` 能发布。`failed` 结束等待。GET 每次读取按[只读查询原地重试](#provisioning-对账与重试)处理瞬态故障。单次读取重试耗尽且故障仍为瞬态时，间隔 5 秒继续查询，受等待预算约束。服务明确拒绝时返回 `Rejected`。
+- **createSnapshot**：对 staging Machine 只发一次包含 root 与 `/data` 的 snapshot 保存请求，传入账本登记的唯一语义名称 `name` 及可选的结构化 `description`（不含 secret 或命令正文）。回执不明时按登记的唯一名称只读对账。获得 ID 后按 ID 轮询，校验返回的 ID 与名称，只有 `ready` 能发布。`failed` 结束等待。GET 每次读取按[只读查询原地重试](#provisioning-对账与重试)处理瞬态故障。单次读取重试耗尽且故障仍为瞬态时，间隔 5 秒继续查询，受等待预算约束。服务明确拒绝时返回 `Rejected`。
 - **等待预算**：从发出保存请求起最多 20 分钟，并为源 Machine 的声明删除期限预留 3 分钟回收时间。连续推进沿用同一 Machine 的期限。Run 取消会中止轮询并归还 staging，Adapter cleanup 与 Machine 回收继续使用各自的预算。5 分钟只用于按名称查不到对象时的收账窗口。历史成功样本缺少上传时长，20 分钟为慢上传留出有界等待，服务尚无完成时限承诺。
 - **发布诊断**：失败时记录阶段与最后观测状态。诊断只使用分类值，省略服务响应正文。
 - **一致性**：Instabox 的 live snapshot 等同于断电时的磁盘内容；两个盘是否在同一时刻捕获没有服务端证据。quiesce 保证 snapshot 期间没有 NiceEval 发起的写入，因此 core 不依赖跨盘原子性。

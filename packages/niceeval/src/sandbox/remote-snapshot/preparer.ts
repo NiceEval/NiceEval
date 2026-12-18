@@ -6,6 +6,7 @@ import { userDatabaseHost, type UserDatabase } from "../../user-database/index.t
 import { BeforeCacheLookupError, type BeforeCacheError, type BeforeCacheStep } from "../backend.ts";
 import type { MaterializedSandboxCase } from "../case-types.ts";
 import { beforeCacheFailureDetail, decodeSnapshotLocator } from "./failure.ts";
+import { buildRemoteSnapshotDescription, buildRemoteSnapshotName } from "./naming.ts";
 import { beforeCacheReplacementScope } from "../before-cache-replacement.ts";
 import type {
   BeforeCacheArtifact,
@@ -395,9 +396,15 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
           ),
         };
         while (true) {
-          const token = randomUUID(),
+          const artifactId = randomUUID(),
+            token = randomUUID(),
             holdId = randomUUID();
-          const result = yield* timedRequest(state, { ...input, artifactId: randomUUID(), token, holdId });
+          const snapshotName = buildRemoteSnapshotName({
+            artifactId,
+            declaringOwner: step.declaringOwner,
+            positions: step.positions,
+          });
+          const result = yield* timedRequest(state, { ...input, artifactId, snapshotName, token, holdId });
           if (result._tag === "Hit") {
             if (state.unavailable.has(result.entry.artifact_id)) {
               yield* timedRequest(state, { operation: "release-run-holds", holdIds: [result.holdId] });
@@ -770,7 +777,15 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
         reservation.lost = true;
         return degraded("lease-lost", "Snapshot request lease was lost");
       }
-      const created = yield* Effect.result(driver.createSnapshot(plan, staging, reservation.entry.snapshot_name));
+      const description = buildRemoteSnapshotDescription({
+        declaringOwner: step.declaringOwner,
+        positions: step.positions,
+        baseReference: target.baseReference,
+        beforeCacheKey: step.declaration.beforeCacheKey,
+      });
+      const created = yield* Effect.result(
+        driver.createSnapshot(plan, staging, reservation.entry.snapshot_name, { description }),
+      );
       if (reservation.lost) return degraded("lease-lost", "Snapshot publication lease was lost");
       const outcome =
         created._tag === "Failure"

@@ -64,9 +64,15 @@ for (const { status, code } of statuses) {
             });
           case "DELETE /v1/machines/fixture-machine":
             return Response.json({ id: "delete", machineId: "fixture-machine", state: "succeeded", error: null });
-          case "POST /v1/machines/fixture-machine/snapshots":
-            snapshotName = JSON.parse(String(init?.body)).name;
+          case "POST /v1/machines/fixture-machine/snapshots": {
+            const body = JSON.parse(String(init?.body));
+            snapshotName = body.name;
+            expect(snapshotName).toMatch(/^niceeval-lifecycle-fixture-prefix-[a-z0-9]{10}$/u);
+            expect(body.description).toContain("niceeval before-cache |");
+            expect(body.description).toContain("step=fixture-prefix");
+            expect(body.description).not.toContain(secret);
             return Response.json({ id: "sn_fixture", name: snapshotName, status: "pending" }, { status: 202 });
+          }
           case "GET /v1/snapshots/sn_fixture":
             statusReads++;
             return Response.json(

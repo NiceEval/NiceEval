@@ -40,6 +40,10 @@ export type BeforeCacheSnapshotFound =
   | { readonly _tag: "Pending" }
   | { readonly _tag: "Absent" };
 
+export interface BeforeCacheSnapshotMetadata {
+  readonly description?: string;
+}
+
 /** Snapshot primitives only: the module binding owns Provider identity. */
 export interface BeforeCacheSnapshotDriver<Plan> {
   readonly preserves: {
@@ -61,6 +65,7 @@ export interface BeforeCacheSnapshotDriver<Plan> {
     plan: Plan,
     source: MaterializedSandboxCase,
     name: string,
+    metadata?: BeforeCacheSnapshotMetadata,
   ) => Effect.Effect<BeforeCacheSnapshotCreated, BeforeCacheSnapshotError>;
   readonly findSnapshot: (
     plan: Plan,

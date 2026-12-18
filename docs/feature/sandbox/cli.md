@@ -167,3 +167,21 @@ Human 使用普通英文：两类缓存写成 `build image` 与 `prepared Sandbo
 正在使用写成 `in use`；lease 与 hold 数分别写成 `users` 与 `protected uses`。原始 kind 和 state 只留在 JSON。
 
 Before cache 进入 inventory 只授予可见性，不把它纳入 `docker cache gc`：现有 preview/apply 仍只产生和回收 `task-build` 候选。共享 BuildKit 仍是独立的 `unverified` Provider observation。
+
+## 远端 snapshot Before cache 库存与清理
+
+远端 snapshot（Instabox、E2B、OpenSandbox）在 Run 结束时会自动结算当前账号域中已进入 `deleting` 状态的快照（包括被新 generation 取代或发布结果不确定的条目），但不会在普通运行中按年龄或前缀猜测删除其它替换线的 `ready` 快照。要显式查看或回收这些快照，使用 `niceeval sandbox cache`：
+
+```bash
+niceeval sandbox cache ls [--provider <instabox|e2b|opensandbox>] [--state <ready|deleting|preparing|deleted|all>] [--remote] [--json]
+niceeval sandbox cache prune [--provider <instabox|e2b|opensandbox>] [--older-than <duration>] [--all] [--untracked] [--dry] [--json]
+```
+
+- `ls` 默认只读列出当前 `NICEEVAL_HOME` 账本中的活跃条目（`ready` / `preparing` / `deleting`），展示可读快照名、Provider、状态、远端 snapshot ID、活跃 hold 计数与创建时间；传 `--state all` 或 `--state deleted` 包含历史已删记录；传 `--remote` 时同时只读核对 Instabox 账号域的远端 `niceeval-*` 快照，区分当前账本已登记条目与未登记条目（`untracked`）。
+- `prune` 始终尊重 OPS-7 安全边界：
+  - 永不删除存在活跃 `sandbox` hold 或未过期 `run` hold 的条目；
+  - 永不删除非 `niceeval-*` 命名的用户自建或 Base 快照；
+  - 默认只结算账本中已标记 `deleting` 且无 hold 的待删条目；传 `--older-than <duration>`（如 `7d`、`24h`）或 `--all` 时，把满足条件且无 hold 的 `ready` 条目原子转为 `deleting` 后再按当前账号凭据执行远端删除与结账；
+  - 属于其它账号域（`execution_domain_id` 与当前凭据不匹配）的账本条目会被跳过并明确标注，不会误删；
+  - `--untracked` 为显式 opt-in（须同时指定 `--older-than` 或 `--all`），用于在确认没有其它机器或其它 `NICEEVAL_HOME` 共享同一账号后，清理当前账本未登记的远端 `niceeval-*` 快照；
+  - `--dry` 只预览候选与跳过原因，不修改账本也不发起远端删除。

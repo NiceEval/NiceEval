@@ -20,7 +20,7 @@
 | declaration_json | TEXT NOT NULL | 严格编码的完整累计声明（`BeforeCacheDeclaration`）；不含 secret |
 | replacement_scope | TEXT NOT NULL | 按声明方与位置计算的摘要，算法见[替换按声明方与位置](architecture/remote-snapshot-cache.md#发布与竞争) |
 | generation | INTEGER UNIQUE NOT NULL CHECK > 0 | 全库单调分配，取值为已分配的最大值 + 1 |
-| snapshot_name | TEXT UNIQUE NOT NULL | `niceeval-<artifact_id>`，用于结果不确定时的精确查询 |
+| snapshot_name | TEXT UNIQUE NOT NULL | `niceeval-<owner>-<step>-<shortId>`（未提供时回退 `niceeval-<artifact_id>`），唯一且用于运维辨识与结果不确定时的精确查询 |
 | snapshot_id | TEXT NULL | Provider 返回的 locator；Ready 之前为空 |
 | requested_at | INTEGER NULL | 发出 snapshot 请求之前写入，Unix 毫秒；判断查不到是否可信 |
 | state | TEXT NOT NULL CHECK IN ('preparing', 'ready', 'deleting', 'deleted') | 生命周期 |
@@ -66,6 +66,8 @@
 | 请求前 | 以当前 lease 写入 `requested_at` |
 | 请求结果不确定 | 以当前 lease 把 `preparing` 改为 `deleting`，`snapshot_id` 留空，清空 lease |
 | 交接 | 插入 `sandbox` hold；依赖该 artifact 的 Planned attempts 都已交接时删除对应 `run` hold |
+| 列出库存 | 只读查询账本行及每个 artifact 当前存活的 `sandbox` hold 与未过期 `run` hold 计数 |
+| 退休就绪项 | 清理已过期 `run` hold；对目标 `ready` 行在确认无 `sandbox` hold 且无未过期 `run` hold 后原子改为 `deleting`（清空 lease） |
 | 删除领取 | `state = 'deleting'`，lease 为空或已过期，且没有 `sandbox` hold 与未过期的 `run` hold，写入新 token 与 lease |
 | 删除结算 | 以领取 token 改为 `deleted` 并清空 lease；失败、`Pending`，或没有 `snapshot_id` 且未过 `requested_at + snapshotSettleMs` 时只清空 lease |
 
