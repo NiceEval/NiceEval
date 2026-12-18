@@ -7,6 +7,7 @@ import {
   formatCost,
   formatDuration,
   formatPct,
+  formatScore,
   formatTokens,
   pickLocalized,
   type BenchmarkCell,
@@ -394,7 +395,7 @@ export default function BenchmarkClient({
                           <div className="bench-lb-score">
                             <span className="bench-lb-pct">{formatPct(run.score.ratio)}</span>
                             <span className="bench-lb-pts">
-                              {run.score.earned}/{run.score.possible}
+                              {formatScore(run.score.earned)}/{formatScore(run.score.possible)}
                             </span>
                             <div className="bench-lb-bar" aria-hidden="true">
                               <div className="bench-lb-bar-fill" style={{ width: `${Math.min(100, ratio * 100)}%` }} />
@@ -518,8 +519,9 @@ export default function BenchmarkClient({
                       {hoveredPoint.run.model} ({hoveredPoint.run.agent}) · v{hoveredPoint.run.candidateVersion}
                     </strong>
                     <span>
-                      {formatPct(hoveredPoint.ratio)} ({hoveredPoint.run.score.earned}/{hoveredPoint.run.score.possible}
-                      ) · {formatCost(hoveredPoint.run.costUSD)} · {formatTokens(getRunTotalTokens(hoveredPoint.run))}
+                      {formatPct(hoveredPoint.ratio)} ({formatScore(hoveredPoint.run.score.earned)}/
+                      {formatScore(hoveredPoint.run.score.possible)}) · {formatCost(hoveredPoint.run.costUSD)} ·{" "}
+                      {formatTokens(getRunTotalTokens(hoveredPoint.run))}
                     </span>
                   </>
                 ) : activeRun ? (
@@ -528,8 +530,9 @@ export default function BenchmarkClient({
                       {activeRun.model} ({activeRun.agent}) · v{activeRun.candidateVersion}
                     </strong>
                     <span>
-                      {formatPct(activeRun.score.ratio)} ({activeRun.score.earned}/{activeRun.score.possible}) ·{" "}
-                      {formatCost(activeRun.costUSD)} · {formatTokens(getRunTotalTokens(activeRun))}
+                      {formatPct(activeRun.score.ratio)} ({formatScore(activeRun.score.earned)}/
+                      {formatScore(activeRun.score.possible)}) · {formatCost(activeRun.costUSD)} ·{" "}
+                      {formatTokens(getRunTotalTokens(activeRun))}
                     </span>
                   </>
                 ) : null}
@@ -563,7 +566,8 @@ export default function BenchmarkClient({
                     <span>{activeRun.agent}</span>
                     <code>v{activeRun.candidateVersion}</code>
                     <code className="bench-run-pill-score">
-                      {formatPct(activeRun.score.ratio)} ({activeRun.score.earned}/{activeRun.score.possible})
+                      {formatPct(activeRun.score.ratio)} ({formatScore(activeRun.score.earned)}/
+                      {formatScore(activeRun.score.possible)})
                     </code>
                   </div>
                 )}
@@ -586,7 +590,7 @@ export default function BenchmarkClient({
                       >
                         <span>{d.domain}</span>
                         <code>
-                          {d.earned}/{d.possible}
+                          {formatScore(d.earned)}/{formatScore(d.possible)}
                         </code>
                       </button>
                     ))}
@@ -667,7 +671,7 @@ export default function BenchmarkClient({
                           <td className="is-num">
                             <div className="bench-cell-score">
                               <strong className={isBad ? "tone-bad" : ""}>
-                                {earned !== null && max !== null ? `${earned}/${max}` : "—"}
+                                {earned !== null && max !== null ? `${formatScore(earned)}/${formatScore(max)}` : "—"}
                               </strong>
                               <div className="bench-lb-bar is-sm" aria-hidden="true">
                                 <div

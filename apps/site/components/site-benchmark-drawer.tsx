@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   formatCost,
   formatDuration,
+  formatScore,
   formatTokens,
   type AttemptAssertion,
   type AttemptDetail,
@@ -276,10 +277,12 @@ export default function BenchmarkDrawer({
                 <div className="bench-drawer-metric">
                   <span>Score</span>
                   <strong className={isScoreZeroedOrErr ? "is-bad" : ""}>
-                    {cell.scoreEarned !== null && cell.scoreMax !== null ? `${cell.scoreEarned}/${cell.scoreMax}` : "—"}
+                    {cell.scoreEarned !== null && cell.scoreMax !== null
+                      ? `${formatScore(cell.scoreEarned)}/${formatScore(cell.scoreMax)}`
+                      : "—"}
                   </strong>
                   {cell.zeroedByGate && cell.rawScoreEarned !== null && (
-                    <em title={t.rawScoreNote}>(raw {cell.rawScoreEarned})</em>
+                    <em title={t.rawScoreNote}>(raw {formatScore(cell.rawScoreEarned)})</em>
                   )}
                 </div>
                 <div className="bench-drawer-metric">
@@ -437,7 +440,7 @@ export default function BenchmarkDrawer({
                                         <span className="bench-check-val">
                                           {a.points !== null && a.earned !== null ? (
                                             <code>
-                                              {a.earned}/{a.points}
+                                              {formatScore(a.earned)}/{formatScore(a.points)}
                                             </code>
                                           ) : (
                                             <code>{a.result === "matched" ? "pass" : a.result}</code>

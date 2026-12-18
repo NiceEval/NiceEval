@@ -255,6 +255,13 @@ export function formatPct(ratio: number | null): string {
   return `${(ratio * 100).toFixed(1)}%`;
 }
 
+export function formatScore(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  const rounded = Math.round(value * 10) / 10;
+  const normalized = Object.is(rounded, -0) ? 0 : rounded;
+  return Number.isInteger(normalized) ? String(normalized) : normalized.toFixed(1);
+}
+
 export function formatCost(costUSD: number | null): string {
   if (costUSD === null || !Number.isFinite(costUSD)) return "—";
   return costUSD < 0.01 ? `$${costUSD.toFixed(4)}` : `$${costUSD.toFixed(2)}`;
