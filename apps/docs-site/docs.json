@@ -731,6 +731,7 @@
                 "pages": [
                   "zh/tutorials/viewing-results",
                   "zh/tutorials/compare-runs",
+                  "zh/tutorials/readme-badges",
                   "zh/tutorials/rerun-and-cache",
                   "zh/tutorials/accept-results",
                   "zh/tutorials/agent-feedback-loop"

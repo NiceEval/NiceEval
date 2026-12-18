@@ -1,0 +1,155 @@
+---
+title: "在 GitHub README 中添加徽章与评估结果"
+sidebarTitle: "README 徽章与展示"
+description: "给仓库 README 添加 Powered by NiceEval 与评估成绩徽章，对照 Shields.io 五种样式，并用 NiceEval SDK 或动态 Endpoint 自动同步结果。"
+---
+
+跑完一轮评估后，把结果放进仓库 `README.md`，能让访客一眼看到项目经过持续验证。
+
+常见的 README 展示由三部分组成：顶部的徽章（Badge）、正文里的精简对比表，以及单独维护的明细页（例如 `evals/RESULTS.md`）。
+
+## 添加 Powered by NiceEval 徽章
+
+GitHub README 里的徽章通常使用 [Shields.io](https://shields.io) 生成。推荐优先使用查询参数接口 `https://img.shields.io/static/v1`，避免文案里的 `-`、`_` 或空格在路径写法里被误转义。
+
+直接复制下面任意一行，粘贴到 `README.md` 顶部标题下方即可：
+
+```markdown
+<!-- 扁平直角（适合顶部一行多徽章） -->
+[![Powered by NiceEval](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&labelColor=848c8e&style=flat-square)](https://niceeval.com)
+
+<!-- 醒目大块（for-the-badge，适合居中横幅区） -->
+[![Powered by NiceEval](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&labelColor=555555&style=for-the-badge)](https://niceeval.com)
+
+<!-- 强调「由 NiceEval 评估」语义 -->
+[![Evaluated with NiceEval](https://img.shields.io/static/v1?label=Evaluated%20with&message=NiceEval&color=6366f1&style=flat-square)](https://niceeval.com)
+```
+
+多个徽章放在一起时，可以用居中块排版成两行，视觉上接近常见开源项目的头部布局：
+
+```html
+<p align="center">
+  <a href="https://niceeval.com">
+    <img src="https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=for-the-badge" alt="Powered by NiceEval" />
+  </a>
+  <a href="#ai-agent-benchmarks">
+    <img src="https://img.shields.io/static/v1?label=AI%20Eval&message=100%25%20(10%2F10)&color=brightgreen&style=for-the-badge" alt="AI Eval" />
+  </a>
+</p>
+```
+
+## 对照 Shields.io 五种内置样式
+
+Shields.io 通过 `style` 参数切换五种内置外观，同一条链接只需修改 `style=` 值：
+
+| `style` 参数 | 预览 | 外观与适用场景 |
+| --- | --- | --- |
+| `flat` | ![flat](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=flat) | 默认样式，圆角扁平、高度紧凑，适合正文标题下方单行排列 |
+| `flat-square` | ![flat-square](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=flat-square) | 直角扁平，视觉利落，适合多枚状态徽章并排展示 |
+| `plastic` | ![plastic](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=plastic) | 带轻微高光渐变，贴近传统 CI 状态标风格 |
+| `for-the-badge` | ![for-the-badge](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=for-the-badge) | 大号全大写粗体色块，辨识度最高，适合居中展示区 |
+| `social` | ![social](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=social) | 浅灰底色带细边框，风格接近 GitHub Star 按钮 |
+
+常用附加参数：
+
+- `labelColor`：左半边标签底色（十六进制不带 `#`，如 `labelColor=11161e`）。
+- `color`：右半边数值底色（支持 `brightgreen`、`blue`、`2563eb`、`11161e` 等）。
+- `logo` 与 `logoColor`：左侧图标与颜色，支持 Simple Icons 图标名或自定义 Base64 SVG。
+
+## 添加评估成绩与收益徽章
+
+除了标识工具，还可以放 1 到 3 枚结果徽章，把点击链接指向 README 内的评估小节锚点或详细成绩单文件：
+
+```markdown
+[![AI Eval](https://img.shields.io/static/v1?label=AI%20Eval&message=100.0%25%20(v2.4.0)&color=brightgreen&style=flat-square)](#ai-agent-benchmarks)
+[![Skill Efficiency](https://img.shields.io/static/v1?label=Skill%20Efficiency&message=-35%25%20reqs%20%C2%B7%20-55%25%20tokens&color=2563eb&style=flat-square)](#ai-agent-benchmarks)
+[![Evaluated with NiceEval](https://img.shields.io/static/v1?label=Evaluated%20with&message=NiceEval&color=6366f1&style=flat-square)](https://niceeval.com)
+```
+
+在正文里建议按“摘要进 README，明细放独立文档”分层：
+
+- **README 顶部**：放 2 到 4 枚高信息量徽章，控制在一行之内。
+- **README 正文**：放精简 Markdown 汇总表（例如 Baseline vs With-Skill 对照、不同版本演进），列数不超过 5 列。
+- **独立明细页（如 `evals/RESULTS.md`）**：放逐题矩阵、Run ID 与本地复现命令（`niceeval view run:<id> ...`）。
+
+## 用 NiceEval SDK 自动同步 README
+
+不要手工抄写分数，也不要直接读取 `.niceeval/` 里的底层文件。通过 `niceeval/inspection/host` 提供的 `withInspectionReader` 读取已发布的 Experiment 快照，再写回 README 中的标记区间。
+
+先在 `README.md` 放好起止注释标记：
+
+```markdown
+<!-- BEGIN:eval-badges -->
+<!-- END:eval-badges -->
+
+<!-- BEGIN:eval-showcase -->
+<!-- END:eval-showcase -->
+```
+
+再新增一个同步脚本（例如 `scripts/sync-readme-eval.mts`）：
+
+```ts
+import { readFileSync, writeFileSync } from "node:fs";
+import { withInspectionReader } from "niceeval/inspection/host";
+
+function badge(label: string, message: string, color: string, style = "flat-square"): string {
+  const qs = new URLSearchParams({ label, message, color, style });
+  return `https://img.shields.io/static/v1?${qs.toString()}`;
+}
+
+function replaceBlock(content: string, tag: string, body: string): string {
+  const start = `<!-- BEGIN:${tag} -->`;
+  const end = `<!-- END:${tag} -->`;
+  const pattern = new RegExp(`${start}[\\s\\S]*?${end}`);
+  return content.replace(pattern, `${start}\n${body}\n${end}`);
+}
+
+await withInspectionReader({ cwd: process.cwd() }, async (reader) => {
+  const snap = await reader.readExperimentSnapshot("my-agent");
+  const pct = snap.score.ratio === null ? "N/A" : `${(snap.score.ratio * 100).toFixed(1)}%`;
+  const scoreText = `${snap.score.earned}/${snap.score.possible} (${pct})`;
+
+  const badges = [
+    `[![AI Eval](${badge("AI Eval", pct, "brightgreen")})](#ai-agent-benchmarks)`,
+    `[![Powered by NiceEval](${badge("Powered by", "NiceEval", "11161e")})](https://niceeval.com)`,
+  ].join(" ");
+
+  const table = [
+    "### AI Agent Benchmarks",
+    "",
+    "| Experiment | Score | Requests | Tokens |",
+    "| --- | --- | --- | --- |",
+    `| \`${snap.experimentId}\` | **${scoreText}** | ${snap.tokens.requests} | ${snap.tokens.input + snap.tokens.output} |`,
+  ].join("\n");
+
+  let readme = readFileSync("README.md", "utf8");
+  readme = replaceBlock(readme, "eval-badges", badges);
+  readme = replaceBlock(readme, "eval-showcase", table);
+  writeFileSync("README.md", readme);
+});
+```
+
+在 `package.json` 里加一条脚本命令（例如 `"eval:sync-readme": "node scripts/sync-readme-eval.mts"`）。每次跑完正式评估后执行一次，再随提交更新 `README.md`，就能保证数字与 Record 一致。
+
+## 用动态 Endpoint 徽章自动刷新（可选）
+
+如果评估在 CI 里定时运行，而你不想每次都往主分支提交 `README.md` 变更，可以使用 Shields.io 的 Endpoint 徽章。
+
+让同步脚本额外输出一份 JSON 文件（例如发布到独立分支 `badges` 或公开对象存储）：
+
+```json
+{
+  "schemaVersion": 1,
+  "label": "AI Eval",
+  "message": "100.0% (10/10)",
+  "color": "brightgreen"
+}
+```
+
+在 `README.md` 里只写一次固定链接，之后每次 CI 刷新该 JSON，徽章会自动更新：
+
+```markdown
+[![AI Eval](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2F<owner>%2F<repo>%2Fbadges%2Feval-badge.json&style=flat-square)](#ai-agent-benchmarks)
+```
+
+需要结合 GitHub Actions 自动运行评估时，继续阅读[CI 集成](/zh/tutorials/ci-integration)。
