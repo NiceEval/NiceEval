@@ -278,7 +278,9 @@ replacement scope = hash(provider, execution domain, baseReference,
 
 BeforeCacheKey 不含声明方，内容相同的层仍共享同一份 artifact。共享 artifact 登记在首个发布它的声明方的替换线上：该声明方改了内容时会取代它，另一方下一次运行按 key 未命中，重新准备一次并登记在自己的线上，之后各自独立。声明方改名或删除后，它的旧替换线不再被取代，自动流程不会按年龄或名称猜测垃圾；用户可通过 [`niceeval sandbox cache ls` 与 `niceeval sandbox cache prune`](../cli.md#远端-snapshot-before-cache-库存与清理) 显式核对账本与回收陈旧或待删快照。
 
-**可读名称与元数据。** `snapshot_name` 保持唯一与 ASCII 安全（`niceeval-<owner-slug>-<step-slug>-<shortId>`，小写字母、数字与连字符，总长不超过 63 字符，兼容 E2B、OpenSandbox 与 Instabox 的命名约束），只由公开的 `declaringOwner`、终端 step id 与 `artifact_id` 前缀派生成，绝不含 secret 或命令正文。支持描述字段的 Provider（如 Instabox）同时写入结构化 `description`（含声明方、步骤、Base 引用与短 key）。名称和描述只用于运维可辨识与不确定请求的精确对账，不参与 BeforeCacheKey、replacement scope 或任何身份计算。
+**可读名称与元数据。** `snapshot_name` 保持唯一与 ASCII 安全，只用小写字母、数字与连字符且不超过 63 字符，兼容 E2B、OpenSandbox 与 Instabox。有项目上下文时格式为 `niceeval-<project>-<owner>-<step>-<short8>`，省略时回退 `niceeval-<owner>-<step>-<short10>`。名称只由项目名（`package.json` 名称去 scope 或根目录名）、`declaringOwner`、终端 step id 与 `artifact_id` 前缀派生，绝不含 secret 或命令正文。
+
+同项目快照按前缀自然归组；公共层按 Experiment 名区分，题级与派生层按 Eval 名区分。支持描述字段的 Provider（如 Instabox）同时写入结构化 `description`（含项目、声明方、步骤、Base 引用与短 key）。名称和描述只用于运维辨识与精确对账，不参与任何身份计算。
 
 replacement scope 使用声明位置与声明方的实际内容摘要，不附算法编码版本。
 账本只接受当前缓存格式；旧格式在 lookup 或发布之前明确拒绝，不尝试解释旧替换线。

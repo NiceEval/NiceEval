@@ -134,6 +134,7 @@
   "cli-flags/sandbox provider gc/--apply": "Apply an immutable Incus GC preview by plan id.",
   "cli-flags/sandbox provider gc/--unused-for": "Preview Incus artifacts unused for a duration such as 30d.",
   "cli-flags/sandbox cache ls,sandbox cache prune/--provider": "Filter remote snapshot cache entries by provider (instabox, e2b, opensandbox).",
+  "cli-flags/sandbox cache ls,sandbox cache prune/--project": "Filter remote snapshot cache entries by project name.",
   "cli-flags/sandbox cache ls/--state": "Filter remote snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all).",
   "cli-flags/sandbox cache prune/--older-than": "Include ready snapshots older than a duration such as 7d or 24h when pruning.",
   "cli-flags/sandbox cache prune/--all": "Include all unheld ready snapshots in the current execution domain when pruning.",

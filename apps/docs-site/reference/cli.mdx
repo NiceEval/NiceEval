@@ -251,6 +251,7 @@ The table below is generated from each command's own option definitions. Flags n
 | `--apply` | `niceeval sandbox provider gc` | string | Apply an immutable Incus GC preview by plan id. |
 | `--unused-for` | `niceeval sandbox provider gc` | string | Preview Incus artifacts unused for a duration such as 30d. |
 | `--provider` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter remote snapshot cache entries by provider (instabox, e2b, opensandbox). |
+| `--project` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter remote snapshot cache entries by project name. |
 | `--state` | `niceeval sandbox cache ls` | string[] | Filter remote snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all). |
 | `--older-than` | `niceeval sandbox cache prune` | string | Include ready snapshots older than a duration such as 7d or 24h when pruning. |
 | `--all` | `niceeval sandbox cache prune` | boolean | Include all unheld ready snapshots in the current execution domain when pruning. |

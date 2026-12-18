@@ -631,6 +631,7 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
     "预览超过指定时长未使用的 Incus artifact，例如 30d。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#provider":
     "按远端 snapshot Provider 筛选（instabox、e2b、opensandbox）。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#project": "按项目名筛选远端 snapshot 缓存条目。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#state":
     "按账本状态筛选远端 snapshot 库存（ready、deleting、preparing、deleted、all）。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#older-than":
@@ -727,6 +728,7 @@ const CLI_OPTION_COMMAND_OWNERSHIP: Readonly<Record<string, Readonly<Record<stri
       apply: Object.freeze(["sandbox provider gc"]),
       "unused-for": Object.freeze(["sandbox provider gc"]),
       provider: Object.freeze(["sandbox cache ls", "sandbox cache prune"]),
+      project: Object.freeze(["sandbox cache ls", "sandbox cache prune"]),
       state: Object.freeze(["sandbox cache ls"]),
       remote: Object.freeze(["sandbox cache ls"]),
       "older-than": Object.freeze(["sandbox cache prune"]),

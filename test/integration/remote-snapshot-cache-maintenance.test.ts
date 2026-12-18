@@ -11,6 +11,8 @@ import { runSandboxCacheMaintenance } from "../../packages/niceeval/src/sandbox/
 import {
   buildRemoteSnapshotDescription,
   buildRemoteSnapshotName,
+  buildSandboxInstanceName,
+  snapshotMatchesProject,
 } from "../../packages/niceeval/src/sandbox/remote-snapshot/naming.ts";
 
 test("semantic snapshot names are readable, unique, ASCII-safe, and bounded to 63 chars", () => {
@@ -47,17 +49,69 @@ test("semantic snapshot names are readable, unique, ASCII-safe, and bounded to 6
   expect(longName.length).toBeLessThanOrEqual(63);
   expect(longName).toMatch(/^niceeval-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u);
   expect(longName.endsWith("-829cbcd1d7")).toBe(true);
+
+  // Project-first grouping deduplicates redundant leading `niceeval-` and stays <= 63 chars.
+  const evalProjectSnap = buildRemoteSnapshotName({
+    artifactId: id,
+    projectName: "niceeval-eval",
+    declaringOwner: "experiment:harness/versions/v0.23.0",
+    positions: ["base-tools", "niceeval-candidate-0.23.0"],
+  });
+  expect(evalProjectSnap).toBe("niceeval-eval-versions-v0-23-0-candidate-0-23-0-829cbcd1");
+  expect(evalProjectSnap.length).toBeLessThanOrEqual(63);
+  expect(snapshotMatchesProject({ snapshotName: evalProjectSnap }, "niceeval-eval")).toBe(true);
+  expect(snapshotMatchesProject({ snapshotName: evalProjectSnap }, "memorybench")).toBe(false);
+
+  const memBenchSnap = buildRemoteSnapshotName({
+    artifactId: id,
+    projectName: "memorybench",
+    declaringOwner: "eval:recall/multi-hop>agent:codex",
+    positions: ["niceeval.agent-install"],
+  });
+  expect(memBenchSnap).toBe("niceeval-memorybench-multi-hop-codex-agent-install-829cbcd1");
+  expect(snapshotMatchesProject({ snapshotName: memBenchSnap }, "memorybench")).toBe(true);
+});
+
+test("runtime sandbox instance names group by project and respect run-only privacy", () => {
+  const key = "03a5c332-6dc9-4cae-a4c3-f3f64b9e496f";
+  expect(
+    buildSandboxInstanceName({
+      idempotencyKey: key,
+      projectName: "niceeval-eval",
+      evalId: "harness/authoring/concord-rsi",
+      purpose: "attempt",
+    }),
+  ).toBe("niceeval-eval-concord-rsi-03a5c332");
+
+  expect(
+    buildSandboxInstanceName({
+      idempotencyKey: key,
+      projectName: "terminal-bench",
+      evalId: "tasks/git-rebase",
+      purpose: "staging",
+    }),
+  ).toBe("niceeval-terminal-bench-prep-git-rebase-03a5c332");
+
+  const runOnly = buildSandboxInstanceName({
+    idempotencyKey: key,
+    projectName: "memorybench",
+    evalId: "secret-eval-id",
+    purpose: "run-only",
+  });
+  expect(runOnly).toBe("niceeval-memorybench-run-03a5c332");
+  expect(runOnly).not.toContain("secret");
 });
 
 test("snapshot description formats concise single-line metadata without control characters", () => {
   const desc = buildRemoteSnapshotDescription({
+    projectName: "niceeval-eval",
     declaringOwner: "eval:harness/authoring/concord-rsi\n>agent:codex",
     positions: ["setup", "niceeval.agent-install"],
     baseReference: "minimal",
     beforeCacheKey: "agent-derived:0123456789abcdef9999999999",
   });
   expect(desc).toBe(
-    "niceeval before-cache | owner=eval:harness/authoring/concord-rsi >agent:codex | step=niceeval.agent-install (depth=2) | base=minimal | key=agent-derived:0123456789ab",
+    "niceeval before-cache | project=niceeval-eval | owner=eval:harness/authoring/concord-rsi >agent:codex | step=niceeval.agent-install (depth=2) | base=minimal | key=agent-derived:0123456789ab",
   );
   expect(desc.length).toBeLessThanOrEqual(240);
   expect(/[\r\n]/u.test(desc)).toBe(false);
@@ -301,6 +355,25 @@ describe("sandbox cache maintenance lifecycle", () => {
     expect(lsDoc.summary).toMatchObject({ total: 5, ready: 4, deleting: 1, held: 1 });
     expect(lsDoc.remote).toMatchObject({ total: 5, tracked: 4, untracked: 1 });
     expect(lsDoc.remote.snapshots.map((s: { id: string }) => s.id)).not.toContain("sn_user_base");
+
+    const projectFiltered = await Effect.runPromise(
+      runSandboxCacheMaintenance({
+        action: "ls",
+        provider: "instabox",
+        project: "v0-21-0",
+        states: [],
+        olderThan: undefined,
+        all: false,
+        remote: true,
+        untracked: false,
+        dry: false,
+        json: true,
+      }),
+    );
+    expect(projectFiltered.exitCode, projectFiltered.stderr).toBe(0);
+    const filteredDoc = JSON.parse(projectFiltered.stdout);
+    expect(filteredDoc.entries.map((e: { snapshotId: string }) => e.snapshotId)).toEqual(["sn_old_ready"]);
+    expect(filteredDoc.remote.snapshots.map((s: { id: string }) => s.id)).toEqual(["sn_old_ready"]);
   });
 
   test("prune --dry previews candidates without mutating the ledger or remote snapshots", async () => {

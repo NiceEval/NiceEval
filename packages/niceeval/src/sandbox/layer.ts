@@ -506,6 +506,7 @@ export type BeforeCacheSource =
 export interface BeforeCachePreparationContext {
   readonly providerId: string;
   readonly runId: string;
+  readonly projectName?: string | undefined;
   readonly materializeBase: (
     materialize: SandboxRuntimeMaterializeContext,
   ) => Effect.Effect<MaterializedSandboxCase, SandboxRuntimeMaterializationError, Scope.Scope>;

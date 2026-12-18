@@ -10,6 +10,8 @@ Instabox snapshot Provider 的实现。公开用法见 [Instabox](../../library/
 
 `materialize` 先验证 snapshot 的具体 ID 与 ready 状态，再以唯一幂等键创建 Machine。请求禁止自动 Vault 或 Org Secrets 注入，明确设置 delete deadline、资源与禁用自动暂停。收费计划必须允许这些设置；拒绝不能降级为可能暂停的机器。创建返回 operation 后，立刻登记资源回收，再等待 operation succeeded 与运行就绪。创建响应失联时只用相同幂等键重取受理结果，不发起第二次逻辑创建。无法取得身份时报告无法确认回收，服务端 delete deadline 是最后上界。
 
+Machine 名称采用 1–63 字符的可读 ASCII 标识，按项目与 Eval 归组（如 `niceeval-<project>-<eval>-<short8>`，staging 标为 `-prep-`）。声明 `sandboxLabels: "run-only"` 时省略 Eval 标识。`metadata` 附加 `niceeval.project` 与非 `run-only` 下的 `niceeval.experiment`；名称与元数据均不参与 identity。
+
 每个 Machine 的 Scope 拥有一次删除职责。失败、取消与正常退出均调用 DELETE，附带确认 ID 和稳定删除幂等键，等待 operation succeeded。已有 operation 冲突时等待其终态后再删除；404 表示资源已不存在。删除失败保持未回收状态并传播错误，不能先标记成功。Snapshot 不由 Attempt Scope 拥有。
 
 HTTPS 错误和 `operation.error` 共用白名单。可保留实际状态码、`code`、`requestId`、`retryable`、`retryAfterSeconds` 和已知限流 `reason`。operation 查询成功的 HTTP 200 不作为失败状态码。消息仅保留长度受限、去掉控制字符后可确认安全的首行。其余消息用固定的阶段和分类表示。诊断不带原始响应、请求头、凭据、stack 或命令输出。

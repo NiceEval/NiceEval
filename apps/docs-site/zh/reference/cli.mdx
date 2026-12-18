@@ -259,6 +259,7 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--apply` | `niceeval sandbox provider gc` | string | 按计划 ID 执行已预览的 Incus artifact 回收。 |
 | `--unused-for` | `niceeval sandbox provider gc` | string | 预览超过指定时长未使用的 Incus artifact，例如 30d。 |
 | `--provider` | `niceeval sandbox cache ls`、`niceeval sandbox cache prune` | string | 按远端 snapshot Provider 筛选（instabox、e2b、opensandbox）。 |
+| `--project` | `niceeval sandbox cache ls`、`niceeval sandbox cache prune` | string | 按项目名筛选远端 snapshot 缓存条目。 |
 | `--state` | `niceeval sandbox cache ls` | string[] | 按账本状态筛选远端 snapshot 库存（ready、deleting、preparing、deleted、all）。 |
 | `--older-than` | `niceeval sandbox cache prune` | string | 清理时纳入早于指定时长的 ready 远端 snapshot，例如 7d 或 24h。 |
 | `--all` | `niceeval sandbox cache prune` | boolean | 清理当前账号域下全部无活跃 hold 的 ready 远端 snapshot。 |

@@ -45,6 +45,13 @@ export const SANDBOX_CLI_OPTIONS = Object.freeze({
       visibility: "public",
     }),
   }),
+  project: Object.freeze({
+    type: "string",
+    help: Object.freeze({
+      summary: "Filter remote snapshot cache entries by project name.",
+      visibility: "public",
+    }),
+  }),
   state: Object.freeze({
     type: "string",
     multiple: true,
@@ -104,8 +111,8 @@ Usage:
   niceeval sandbox provider inventory incus [--development] [--json]
   niceeval sandbox provider gc incus [--development] [--unused-for <duration>] [--json]
   niceeval sandbox provider gc incus [--development] --apply <plan-id> [--json]
-  niceeval sandbox cache ls [--provider <provider>] [--state <state>] [--remote] [--json]
-  niceeval sandbox cache prune [--provider <provider>] [--older-than <duration> | --all] [--untracked] [--dry] [--json]
+  niceeval sandbox cache ls [--provider <provider>] [--project <name>] [--state <state>] [--remote] [--json]
+  niceeval sandbox cache prune [--provider <provider>] [--project <name>] [--older-than <duration> | --all] [--untracked] [--dry] [--json]
 
 Native Debugging & Management:
   NiceEval delegates direct interaction and resource inspection to native provider CLIs:
@@ -120,8 +127,8 @@ Commands:
 const CACHE_HELP = `niceeval sandbox cache — inspect and prune remote snapshot before-cache entries
 
 Usage:
-  niceeval sandbox cache ls [--provider <instabox|e2b|opensandbox>] [--state <ready|deleting|preparing|deleted|all>] [--remote] [--json]
-  niceeval sandbox cache prune [--provider <instabox|e2b|opensandbox>] [--older-than <duration>] [--all] [--untracked] [--dry] [--json]
+  niceeval sandbox cache ls [--provider <instabox|e2b|opensandbox>] [--project <name>] [--state <ready|deleting|preparing|deleted|all>] [--remote] [--json]
+  niceeval sandbox cache prune [--provider <instabox|e2b|opensandbox>] [--project <name>] [--older-than <duration>] [--all] [--untracked] [--dry] [--json]
 
 Safety:
   - Never deletes snapshots with active run or sandbox holds.
@@ -156,6 +163,7 @@ interface ParsedSandboxArgs {
   readonly apply: string | undefined;
   readonly unusedFor: string | undefined;
   readonly provider: string | undefined;
+  readonly project: string | undefined;
   readonly states: readonly string[];
   readonly olderThan: string | undefined;
   readonly all: boolean;
@@ -193,6 +201,7 @@ function parseSandboxArgs(
     apply: typeof parsed.values.apply === "string" ? parsed.values.apply : undefined,
     unusedFor: typeof parsed.values["unused-for"] === "string" ? parsed.values["unused-for"] : undefined,
     provider: typeof parsed.values.provider === "string" ? parsed.values.provider : undefined,
+    project: typeof parsed.values.project === "string" ? parsed.values.project : undefined,
     states: Array.isArray(parsed.values.state)
       ? parsed.values.state.filter((value): value is string => typeof value === "string")
       : typeof parsed.values.state === "string"
@@ -208,7 +217,7 @@ function parseSandboxArgs(
 
 const SANDBOX_SUBCOMMAND_OPTIONS: Readonly<Record<SandboxSubcommand, readonly string[]>> = {
   provider: ["development", "help", "json", "apply", "unused-for"],
-  cache: ["help", "json", "provider", "state", "older-than", "all", "remote", "untracked", "dry"],
+  cache: ["help", "json", "provider", "project", "state", "older-than", "all", "remote", "untracked", "dry"],
 };
 
 function write(channel: "stdout" | "stderr", text: string): Effect.Effect<void, SandboxCliError, CliOutput> {
@@ -321,6 +330,7 @@ function runCacheMaintenance(
     const result = yield* runSandboxCacheMaintenance({
       action,
       provider: parsed.provider,
+      project: parsed.project,
       states: parsed.states,
       olderThan: parsed.olderThan,
       all: parsed.all,

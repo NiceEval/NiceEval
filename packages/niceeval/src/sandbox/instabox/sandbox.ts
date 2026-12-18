@@ -1,4 +1,5 @@
 import { sandboxCreationMetadata } from "../cloud-lifetime.ts";
+import { buildSandboxInstanceName } from "../remote-snapshot/naming.ts";
 import { Effect } from "effect";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -130,12 +131,19 @@ export class InstaboxBackend implements SandboxProviderBackend {
     runId?: string,
     diagnostic?: (input: DiagnosticInput) => void,
     creationLabels?: Readonly<Record<string, string>>,
+    naming?: {
+      readonly projectName?: string | undefined;
+      readonly evalId?: string | undefined;
+      readonly purpose: "attempt" | "staging" | "run-only";
+    },
   ): Promise<InstaboxBackend> {
     const idempotencyKey = randomUUID();
+    const machineName =
+      naming === undefined ? `niceeval-${idempotencyKey}` : buildSandboxInstanceName({ idempotencyKey, ...naming });
     const body = JSON.stringify({
       ...(options.source._tag === "Snapshot" ? { snapshotId: options.source.id } : { templateId: options.source.id }),
       ...(allocation.failFast ? { failFast: true } : {}),
-      name: `niceeval-${idempotencyKey}`,
+      name: machineName,
       ...options.resources,
       deleteAfterSeconds: Math.ceil(options.lifetimeMs / 1000),
       autoSuspendAfterSeconds: 0,
@@ -203,7 +211,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
       }
     }
     const backend = new InstaboxBackend(api, options, operation, deadlineAt, diagnostic);
-    backend.instanceName = `niceeval-${idempotencyKey}`;
+    backend.instanceName = machineName;
     return backend;
   }
 

@@ -401,6 +401,7 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
             holdId = randomUUID();
           const snapshotName = buildRemoteSnapshotName({
             artifactId,
+            projectName: context.projectName,
             declaringOwner: step.declaringOwner,
             positions: step.positions,
           });
@@ -778,6 +779,7 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
         return degraded("lease-lost", "Snapshot request lease was lost");
       }
       const description = buildRemoteSnapshotDescription({
+        projectName: context.projectName,
         declaringOwner: step.declaringOwner,
         positions: step.positions,
         baseReference: target.baseReference,

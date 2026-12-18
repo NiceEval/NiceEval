@@ -5,6 +5,7 @@ import { isTraceSource, type TraceSource } from "../o11y/telemetry/source.ts";
 import type { ExecutionTraceLimitation } from "../adapter-execution-trace.ts";
 import { randomUUID } from "node:crypto";
 import { beforeCacheFailureDetail, snapshotRestoreDiagnostic } from "../sandbox/remote-snapshot/failure.ts";
+import { resolveProjectDisplayName } from "../sandbox/project-name.ts";
 import { pauseOnFailure } from "./pause-on-failure.ts";
 import { retainAttemptNotes } from "./attempt-notes.ts";
 import { retainAgentInstallFacts } from "./agent-install-facts.ts";
@@ -1322,6 +1323,8 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                         runId: runId,
                         attemptId: a.attemptId,
                         sandboxLabels: run.sandboxLabels,
+                        projectName:
+                          preparedBeforeCache?.context.projectName ?? resolveProjectDisplayName(opts.projectRoot),
                         plan: sandboxPlan,
                         evalId: evalDef.id,
                         creationEvalId: evalDef.id,

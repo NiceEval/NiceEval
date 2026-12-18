@@ -88,6 +88,7 @@ export interface SandboxRuntimeMaterializeInput {
   readonly attemptId: string | undefined;
   readonly creationEvalId: string | undefined;
   readonly sandboxLabels: "run-only" | undefined;
+  readonly projectName?: string | undefined;
   readonly runId: string | undefined;
   readonly plan: Extract<LinkedRunPlan, { readonly _tag: "Sandbox" }>;
   readonly evalId: string;
@@ -1198,6 +1199,7 @@ export function acquireSandboxRunPlan(
     attemptId: input.attemptId,
     creationEvalId: input.creationEvalId,
     sandboxLabels: input.sandboxLabels,
+    projectName: input.projectName,
     plan: input.plan,
     evalId: input.evalId,
     deadline: input.deadline,
@@ -1278,6 +1280,7 @@ export function prepareMaterializedSandboxRunPlan(
     attemptId: input.attemptId,
     creationEvalId: input.creationEvalId,
     sandboxLabels: input.sandboxLabels,
+    projectName: input.projectName,
     plan: input.plan,
     evalId: input.evalId,
     deadline: input.deadline,

@@ -43,7 +43,14 @@ export const materializeInstabox = Effect.fn("materializeInstabox")(
     const api = new InstaboxApi(key);
     const owner = yield* Effect.scope;
     const facts = plan.source._tag === "Snapshot" ? { snapshotId: plan.source.id } : { templateId: plan.source.id };
-    const labels = sandboxCreationLabels({ ...context, evalId: context.creationEvalId ?? context.evalId });
+    const projectName = context.projectName ?? context.beforeCachePreparationContext?.projectName;
+    const purpose =
+      context.sandboxLabels === "run-only" ? "run-only" : context.attemptId === undefined ? "staging" : "attempt";
+    const labels: Record<string, string> = {
+      ...sandboxCreationLabels({ ...context, evalId: context.creationEvalId ?? context.evalId }),
+      ...(projectName === undefined ? {} : { "niceeval.project": projectName }),
+      ...(context.sandboxLabels === "run-only" ? {} : { "niceeval.experiment": context.plan.pair.experimentId }),
+    };
     const now = Date.now();
     const stopAt = Math.min(now + lifetimeMs, deadlineAt ?? Infinity);
     const limit = stopAt - now;
@@ -87,6 +94,11 @@ export const materializeInstabox = Effect.fn("materializeInstabox")(
             context.runId,
             context.feedback.diagnostic,
             labels,
+            {
+              projectName,
+              evalId: context.creationEvalId ?? context.evalId,
+              purpose,
+            },
           ),
         ),
         (backend) =>

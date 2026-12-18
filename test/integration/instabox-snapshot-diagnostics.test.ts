@@ -41,11 +41,16 @@ for (const { status, code } of statuses) {
         const url = new URL(String(input));
         expect(url.origin).toBe("https://api.instabox.sh");
         switch (`${init?.method ?? "GET"} ${url.pathname}`) {
-          case "POST /v1/machines":
+          case "POST /v1/machines": {
+            const machineBody = JSON.parse(String(init?.body));
+            expect(machineBody.name).toMatch(/^niceeval-[a-z0-9-]+-[a-z0-9]{8}$/u);
+            expect(machineBody.name.length).toBeLessThanOrEqual(63);
+            expect(machineBody.metadata?.["niceeval.project"]).toEqual(expect.any(String));
             return Response.json(
               { id: "create", machineId: "fixture-machine", state: "succeeded", error: null },
               { status: 202 },
             );
+          }
           case "GET /v1/machines/fixture-machine":
             return Response.json({
               id: "fixture-machine",
@@ -67,8 +72,10 @@ for (const { status, code } of statuses) {
           case "POST /v1/machines/fixture-machine/snapshots": {
             const body = JSON.parse(String(init?.body));
             snapshotName = body.name;
-            expect(snapshotName).toMatch(/^niceeval-lifecycle-fixture-prefix-[a-z0-9]{10}$/u);
+            expect(snapshotName).toMatch(/^niceeval-[a-z0-9-]+-lifecycle-fixture-prefix-[a-z0-9]{8}$/u);
+            expect(snapshotName.length).toBeLessThanOrEqual(63);
             expect(body.description).toContain("niceeval before-cache |");
+            expect(body.description).toContain("project=");
             expect(body.description).toContain("step=fixture-prefix");
             expect(body.description).not.toContain(secret);
             return Response.json({ id: "sn_fixture", name: snapshotName, status: "pending" }, { status: 202 });

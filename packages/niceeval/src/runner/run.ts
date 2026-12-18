@@ -101,6 +101,7 @@ import {
 import { openRunnerRecordCoordinator, prepareRunnerRecordReuse, type RunnerRecordAttempt } from "./record.ts";
 import { bindRunnerRunObservabilityDiagnostics } from "./source-receipts/runtime.ts";
 import { sandboxReusePoolDescriptor } from "./sandbox-reuse.ts";
+import { resolveProjectDisplayName } from "../sandbox/project-name.ts";
 import { checkBeforeCacheUserDatabase } from "./before-cache-preflight.ts";
 import {
   prepareBeforeCaches,
@@ -602,11 +603,13 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         summary: { total: 0, hit: 0, prepared: 0, degraded: 0, failed: 0 },
         diagnostics: [],
       };
+      const projectName = resolveProjectDisplayName(opts.projectRoot);
       const beforeCacheFiber = yield* Effect.forkScoped(
         prepareBeforeCaches(
           attempts.filter((a) => !targetPlan.stateByPair.has(cacheKey(a.run, a.evalDef.id))),
           {
             runIds,
+            projectName,
             artifactPrepare,
             signal: opts.signal,
             onWarning: (warning) => {

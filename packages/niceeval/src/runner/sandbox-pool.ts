@@ -430,6 +430,7 @@ export class ReusableSandboxPool {
         attemptId: provenance?.attemptId,
         evalId: this.materializationOwnerId,
         sandboxLabels: provenance?.sandboxLabels,
+        projectName: this.preparedBeforeCache?.context.projectName,
         creationEvalId: provenance?.evalId,
         plan: this.plan,
         deadline,

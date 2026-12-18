@@ -114,6 +114,7 @@ export type BeforeCachePreparationActivityEvent =
 
 export interface PrepareBeforeCachesOptions {
   readonly runIds: ReadonlyMap<string, string>;
+  readonly projectName?: string | undefined;
   readonly onWarning: (warning: ReturnType<typeof beforeCacheReplacementWarnings>[number]) => void;
   readonly signal: AbortSignal | undefined;
   readonly onActivity: (event: BeforeCachePreparationActivityEvent) => void;
@@ -284,6 +285,7 @@ function materializePreparationNode(
             attemptId: undefined,
             creationEvalId: undefined,
             sandboxLabels: node.representative.run.sandboxLabels,
+            projectName: node.context.projectName,
             plan: node.plan,
             evalId: node.representative.evalDef.id,
             deadline: { _tag: "Unlimited" },
@@ -466,6 +468,7 @@ export const prepareBeforeCaches = Effect.fnUntraced(function* (
       const context = Object.freeze({
         providerId: binding.moduleId,
         runId: preparationId,
+        ...(options.projectName === undefined ? {} : { projectName: options.projectName }),
         materializeBase: binding.materialize,
       });
       contextsByPair.set(pairKey, context);

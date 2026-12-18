@@ -13,6 +13,7 @@ import {
 } from "../instabox/snapshot-driver.ts";
 import type { BeforeCacheSnapshotError, BeforeCacheSnapshotFound } from "./driver.ts";
 import { snapshotLedgerRequest, type SnapshotLedgerEntry, type SnapshotLedgerInventoryEntry } from "./ledger.ts";
+import { snapshotMatchesProject } from "./naming.ts";
 
 export const REMOTE_SNAPSHOT_PROVIDERS = ["instabox", "e2b", "opensandbox"] as const;
 export type RemoteSnapshotProvider = (typeof REMOTE_SNAPSHOT_PROVIDERS)[number];
@@ -44,6 +45,7 @@ export type RemoteSnapshotStateFilter = (typeof REMOTE_SNAPSHOT_STATES)[number];
 export interface SandboxCacheMaintenanceOptions {
   readonly action: "ls" | "prune";
   readonly provider: string | undefined;
+  readonly project?: string | undefined;
   readonly states: readonly string[];
   readonly olderThan: string | undefined;
   readonly all: boolean;
@@ -366,8 +368,15 @@ const runLs = Effect.fn("sandboxCache.ls")(function* (database: UserDatabase, op
   const normalizedProvider = options.provider === undefined ? undefined : normalizeProvider(options.provider);
   const includeDeleted = stateSet.has("all") || stateSet.has("deleted");
   const allItems = yield* listLedger(database, normalizedProvider?.moduleId, includeDeleted, now);
+  const projectFilter = options.project?.trim() ? options.project.trim() : undefined;
+  const projectMatchedItems =
+    projectFilter === undefined
+      ? allItems
+      : allItems.filter((item) => snapshotMatchesProject({ snapshotName: item.entry.snapshot_name }, projectFilter));
   const filteredItems =
-    stateSet.size === 0 || stateSet.has("all") ? allItems : allItems.filter((item) => stateSet.has(item.entry.state));
+    stateSet.size === 0 || stateSet.has("all")
+      ? projectMatchedItems
+      : projectMatchedItems.filter((item) => stateSet.has(item.entry.state));
   const entries = filteredItems.map(toPublicEntry);
 
   const byProvider: Record<string, number> = {};
@@ -410,7 +419,12 @@ const runLs = Effect.fn("sandboxCache.ls")(function* (database: UserDatabase, op
       if (item.entry.snapshot_id !== null) byId.set(item.entry.snapshot_id, item.entry);
       byName.set(item.entry.snapshot_name, item.entry);
     }
-    const managed = remoteAll.filter((snap) => snap.name.startsWith("niceeval-"));
+    const managed = remoteAll.filter(
+      (snap) =>
+        snap.name.startsWith("niceeval-") &&
+        (projectFilter === undefined ||
+          snapshotMatchesProject({ snapshotName: snap.name, description: snap.description }, projectFilter)),
+    );
     const snapshots = managed.map((snap) => {
       const matched = byId.get(snap.id) ?? byName.get(snap.name);
       const tracked = matched !== undefined && matched.state !== "deleted";
@@ -469,7 +483,12 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
   const now = yield* Clock.currentTimeMillis;
 
   const activeItems = yield* listLedger(database, normalizedProvider?.moduleId, false, now);
-  const providersToResolve = new Set<string>(activeItems.map((item) => item.entry.provider));
+  const projectFilter = options.project?.trim() ? options.project.trim() : undefined;
+  const scopedItems =
+    projectFilter === undefined
+      ? activeItems
+      : activeItems.filter((item) => snapshotMatchesProject({ snapshotName: item.entry.snapshot_name }, projectFilter));
+  const providersToResolve = new Set<string>(scopedItems.map((item) => item.entry.provider));
   if (options.untracked) providersToResolve.add(REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS.instabox);
   if (normalizedProvider !== undefined) providersToResolve.add(normalizedProvider.moduleId);
 
@@ -486,7 +505,7 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
   const candidates: PruneCandidate[] = [];
   const outcomes: PruneItemOutcome[] = [];
 
-  for (const item of activeItems) {
+  for (const item of scopedItems) {
     const { entry, activeRunHolds, sandboxHolds } = item;
     const inUse = activeRunHolds > 0 || sandboxHolds > 0;
     const refTime = entry.published_at ?? entry.created_at;
@@ -552,7 +571,7 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
       .pipe(Effect.mapError((error) => new CacheMaintenanceFailure(4, error.reason)));
     const trackedIds = new Set<string>();
     const trackedNames = new Set<string>();
-    for (const item of activeItems) {
+    for (const item of scopedItems) {
       if (item.entry.provider !== instabox.moduleId || item.entry.execution_domain_id !== instabox.executionDomainId)
         continue;
       if (item.entry.snapshot_id !== null) trackedIds.add(item.entry.snapshot_id);
@@ -560,6 +579,11 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
     }
     for (const snap of remoteAll) {
       if (!snap.name.startsWith("niceeval-")) continue;
+      if (
+        projectFilter !== undefined &&
+        !snapshotMatchesProject({ snapshotName: snap.name, description: snap.description }, projectFilter)
+      )
+        continue;
       if (trackedIds.has(snap.id) || trackedNames.has(snap.name)) continue;
       const createdMs = snap.createdAt !== undefined ? Date.parse(snap.createdAt) : Number.NaN;
       const ageMs = Number.isFinite(createdMs) ? Math.max(0, now - createdMs) : null;
@@ -637,6 +661,7 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
     };
     const nextFlags = [
       options.provider === undefined ? undefined : `--provider ${options.provider}`,
+      projectFilter === undefined ? undefined : `--project ${projectFilter}`,
       options.olderThan === undefined ? undefined : `--older-than ${options.olderThan}`,
       options.all ? "--all" : undefined,
       options.untracked ? "--untracked" : undefined,
