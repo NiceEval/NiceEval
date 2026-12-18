@@ -1,12 +1,12 @@
 ---
 title: "在 GitHub README 中添加徽章与评估结果"
 sidebarTitle: "README 徽章与展示"
-description: "给仓库 README 添加 Powered by NiceEval 与评估成绩徽章，对照 Shields.io 五种样式，并用 NiceEval SDK 或动态 Endpoint 自动同步结果。"
+description: "给仓库 README 添加 Powered by NiceEval 与评估提升徽章，对照 Shields.io 五种样式，并用 NiceEval SDK 同步 A/B 对比表、版本演进表与 CI 增量摘要。"
 ---
 
-跑完一轮评估后，把结果放进仓库 `README.md`，能让访客一眼看到项目经过持续验证。
+跑完一轮评估后，把结果和改前改后的提升放进仓库 `README.md`，能让访客一眼看到项目经过持续验证。
 
-常见的 README 展示由三部分组成：顶部的徽章（Badge）、正文里的精简对比表，以及单独维护的明细页（例如 `evals/RESULTS.md`）。
+有效的 README 展示通常按三层展开：顶部徽章在三秒内给出结论，正文一屏交代实验条件与核心对比表，逐题明细与复现命令放到折叠区或独立结果页（例如 `evals/RESULTS.md`）。
 
 ## 添加 Powered by NiceEval 徽章
 
@@ -25,7 +25,7 @@ GitHub README 里的徽章通常使用 [Shields.io](https://shields.io) 生成�
 [![Evaluated with NiceEval](https://img.shields.io/static/v1?label=Evaluated%20with&message=NiceEval&color=6366f1&style=flat-square)](https://niceeval.com)
 ```
 
-多个徽章放在一起时，可以用居中块排版成两行，视觉上接近常见开源项目的头部布局：
+多个徽章放在一起时，可以用居中块排版成一行或两行，适合仓库头部居中布局：
 
 ```html
 <p align="center">
@@ -56,25 +56,80 @@ Shields.io 通过 `style` 参数切换五种内置外观，同一条链接只需
 - `color`：右半边数值底色（支持 `brightgreen`、`blue`、`2563eb`、`11161e` 等）。
 - `logo` 与 `logoColor`：左侧图标与颜色，支持 Simple Icons 图标名或自定义 Base64 SVG。
 
-## 添加评估成绩与收益徽章
+## 展示评估成绩与改前改后的提升
 
-除了标识工具，还可以放 1 到 3 枚结果徽章，把点击链接指向 README 内的评估小节锚点或详细成绩单文件：
+孤立的 `100%` 很难让读者判断题目难度。对于 Skill、Plugin、Prompt、Memory 或框架迭代类项目，把 **改前到改后的增量** 直接写进徽章和对比表，比单个总分更有说服力。
+
+### 顶部成绩与增量徽章
+
+按展示重点挑选 2 到 4 枚徽章，点击后跳转到正文锚点 `#ai-agent-benchmarks`：
+
+| 用途 | 预览 | 写法要点 |
+| --- | --- | --- |
+| 准确率提升 | ![With Skill](https://img.shields.io/static/v1?label=With%20Skill&message=94.0%25%20%E2%86%92%20100.0%25&color=brightgreen&style=flat-square) | 直接给出基线到优化后的变化，一眼看清增益 |
+| 降本提速 | ![Skill Efficiency](https://img.shields.io/static/v1?label=Skill%20Efficiency&message=-35%25%20reqs%20%C2%B7%20-55%25%20tokens&color=2563eb&style=flat-square) | 标出请求数和 Token 降幅，体现执行效率 |
+| 版本收益 | ![Release Gain](https://img.shields.io/static/v1?label=v1.11%20%E2%86%92%20v2.4&message=%2B39%20pts%20(100%25)&color=16a34a&style=flat-square) | 固定模型与 Harness，突出版本迭代带来的得分变化 |
+| 工具背书 | ![Evaluated with NiceEval](https://img.shields.io/static/v1?label=Evaluated%20with&message=NiceEval&color=6366f1&style=flat-square) | 指向 NiceEval 或公开结果页，说明评估可复现 |
 
 ```markdown
-[![AI Eval](https://img.shields.io/static/v1?label=AI%20Eval&message=100.0%25%20(v2.4.0)&color=brightgreen&style=flat-square)](#ai-agent-benchmarks)
+[![With Skill](https://img.shields.io/static/v1?label=With%20Skill&message=94.0%25%20%E2%86%92%20100.0%25&color=brightgreen&style=flat-square)](#ai-agent-benchmarks)
 [![Skill Efficiency](https://img.shields.io/static/v1?label=Skill%20Efficiency&message=-35%25%20reqs%20%C2%B7%20-55%25%20tokens&color=2563eb&style=flat-square)](#ai-agent-benchmarks)
 [![Evaluated with NiceEval](https://img.shields.io/static/v1?label=Evaluated%20with&message=NiceEval&color=6366f1&style=flat-square)](https://niceeval.com)
 ```
 
-在正文里建议按“摘要进 README，明细放独立文档”分层：
+### 正文对比表与可信度要素
 
-- **README 顶部**：放 2 到 4 枚高信息量徽章，控制在一行之内。
-- **README 正文**：放精简 Markdown 汇总表（例如 Baseline vs With-Skill 对照、不同版本演进），列数不超过 5 列。
-- **独立明细页（如 `evals/RESULTS.md`）**：放逐题矩阵、Run ID 与本地复现命令（`niceeval view run:<id> ...`）。
+README 正文里的评估小节建议控制在 1 屏以内，包含三项内容：
+
+1. **一句话交代实验条件**：写明评估用例数量、测试环境规模，以及固定了哪些变量（模型、Agent 与参数）。
+2. **选一张对应的汇总表**（列数不超过 5 列）：A/B 对照突出增量，版本演进突出每个涨分点对应的具体改动。
+3. **补充 2 到 3 条具体改观**：点出无优化时 Agent 具体在哪里出错、优化后如何避免，并诚实标注超时或异常项（例如用 `†` 说明）。
+
+**模板 A：A/B 提升对照表（适合 Skill、Plugin、Prompt 或 Memory）**
+
+```markdown
+### AI Agent Benchmarks
+
+在 100+ 笔记的真实仓库上运行 10 道综合评估用例（固定 Codex CLI）。挂载配套 Skill 后，Agent 不再绕过 CLI 手改文件，得分与请求效率同步提升：
+
+| Model | Baseline | With Skill | Requests (Base → Skill) | Tokens (Base → Skill) |
+| --- | --- | --- | --- | --- |
+| Model A | 949/1010 (94.0%) | **1010/1010 (100.0%)** | 84 → 71 (-15%) | 414k → 393k (-5%) |
+| Model B | 947/1010 (93.8%) | **910/910† (100.0%)** | 234 → 151 (-35%) | 1.18M → 529k (-55%) |
+
+> † 1 条用例触发 600s 超时，其余完成项全部满分。
+```
+
+**模板 B：同配置跨版本演进表（适合 CLI、SDK 或 Agent 框架）**
+
+```markdown
+| Release | Score | Requests | Tokens | Milestone |
+| --- | --- | --- | --- | --- |
+| `v1.11.0` | 971/1010 (96.1%) | 77 | 418k | 改版前基线 |
+| `v2.3.0` | 999/1010 (98.9%) | 83 | 441k | 新增持久 ID 与乐观锁（+28 分） |
+| `v2.4.0` | **1010/1010 (100.0%)** | **71** | **393k** | 修复父子任务继承（+11 分，成本最低） |
+```
+
+### 折叠明细、双主题图与独立展示页
+
+为了让 README 保持紧凑，同时保留完整证据，可以按需要选用三种扩展方式：
+
+- **原地折叠逐题明细**：用 HTML `<details>` 把逐题得分矩阵折在汇总表下方，不拉长首页，读者需要时一键展开。
+- **独立成绩单页（`evals/RESULTS.md`）**：存放逐题明细、Run ID，以及一行 `niceeval view run:<id> ...` 复现命令，从 README 底部链接过去。
+- **双主题对比图（SVG）**：对比组数较多或需要展示得分与 Token 双变化时，用脚本导出浅色与深色两份 SVG，借助 `<picture>` 自动适配 GitHub 亮暗主题：
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/eval-comparison-dark.svg" />
+  <img alt="Eval comparison" src="assets/eval-comparison-light.svg" />
+</picture>
+```
+
+如果需要向外部访客公开每次 Attempt 的完整对话、工具调用和文件改动，可以用 `withInspectionReader` 搭配 `niceeval/inspection` 的脱敏工具导出静态 JSON，交给项目自己的展示站渲染，再从 README 表格链接过去。
 
 ## 用 NiceEval SDK 自动同步 README
 
-不要手工抄写分数，也不要直接读取 `.niceeval/` 里的底层文件。通过 `niceeval/inspection/host` 提供的 `withInspectionReader` 读取已发布的 Experiment 快照，再写回 README 中的标记区间。
+不要手工抄写分数，也不要直接读取 `.niceeval/` 里的底层文件。通过 `niceeval/inspection/host` 提供的 `withInspectionReader` 读取已发布的 Experiment 快照，自动计算改前改后的增量，再写回 README 中的标记区间。
 
 先在 `README.md` 放好起止注释标记：
 
@@ -86,7 +141,7 @@ Shields.io 通过 `style` 参数切换五种内置外观，同一条链接只需
 <!-- END:eval-showcase -->
 ```
 
-再新增一个同步脚本（例如 `scripts/sync-readme-eval.mts`）：
+再新增一个同步脚本（例如 `scripts/sync-readme-eval.mts`），读取基线与优化后两个 Experiment 并计算变化幅度：
 
 ```ts
 import { readFileSync, writeFileSync } from "node:fs";
@@ -97,6 +152,16 @@ function badge(label: string, message: string, color: string, style = "flat-squa
   return `https://img.shields.io/static/v1?${qs.toString()}`;
 }
 
+function pct(ratio: number | null): string {
+  return ratio === null ? "N/A" : `${(ratio * 100).toFixed(1)}%`;
+}
+
+function deltaPct(base: number, next: number): string {
+  if (base <= 0) return "0%";
+  const diff = Math.round(((next - base) / base) * 100);
+  return `${diff > 0 ? "+" : ""}${diff}%`;
+}
+
 function replaceBlock(content: string, tag: string, body: string): string {
   const start = `<!-- BEGIN:${tag} -->`;
   const end = `<!-- END:${tag} -->`;
@@ -105,21 +170,26 @@ function replaceBlock(content: string, tag: string, body: string): string {
 }
 
 await withInspectionReader({ cwd: process.cwd() }, async (reader) => {
-  const snap = await reader.readExperimentSnapshot("my-agent");
-  const pct = snap.score.ratio === null ? "N/A" : `${(snap.score.ratio * 100).toFixed(1)}%`;
-  const scoreText = `${snap.score.earned}/${snap.score.possible} (${pct})`;
+  const base = await reader.readExperimentSnapshot("skill-ab/baseline");
+  const skill = await reader.readExperimentSnapshot("skill-ab/with-skill");
+
+  const baseTokens = base.tokens.input + base.tokens.output;
+  const skillTokens = skill.tokens.input + skill.tokens.output;
+  const reqDelta = deltaPct(base.tokens.requests, skill.tokens.requests);
+  const tokDelta = deltaPct(baseTokens, skillTokens);
 
   const badges = [
-    `[![AI Eval](${badge("AI Eval", pct, "brightgreen")})](#ai-agent-benchmarks)`,
+    `[![With Skill](${badge("With Skill", `${pct(base.score.ratio)} → ${pct(skill.score.ratio)}`, "brightgreen")})](#ai-agent-benchmarks)`,
+    `[![Efficiency](${badge("Efficiency", `${reqDelta} reqs · ${tokDelta} tokens`, "2563eb")})](#ai-agent-benchmarks)`,
     `[![Powered by NiceEval](${badge("Powered by", "NiceEval", "11161e")})](https://niceeval.com)`,
   ].join(" ");
 
   const table = [
     "### AI Agent Benchmarks",
     "",
-    "| Experiment | Score | Requests | Tokens |",
+    "| Baseline | With Skill | Requests (Base → Skill) | Tokens (Base → Skill) |",
     "| --- | --- | --- | --- |",
-    `| \`${snap.experimentId}\` | **${scoreText}** | ${snap.tokens.requests} | ${snap.tokens.input + snap.tokens.output} |`,
+    `| ${base.score.earned}/${base.score.possible} (${pct(base.score.ratio)}) | **${skill.score.earned}/${skill.score.possible} (${pct(skill.score.ratio)})** | ${base.tokens.requests} → ${skill.tokens.requests} (${reqDelta}) | ${baseTokens} → ${skillTokens} (${tokDelta}) |`,
   ].join("\n");
 
   let readme = readFileSync("README.md", "utf8");
@@ -129,19 +199,21 @@ await withInspectionReader({ cwd: process.cwd() }, async (reader) => {
 });
 ```
 
-在 `package.json` 里加一条脚本命令（例如 `"eval:sync-readme": "node scripts/sync-readme-eval.mts"`）。每次跑完正式评估后执行一次，再随提交更新 `README.md`，就能保证数字与 Record 一致。
+在 `package.json` 里加一条命令（例如 `"eval:sync-readme": "node scripts/sync-readme-eval.mts"`）。每次跑完正式评估后执行一次，再随发版提交更新 `README.md` 和 `evals/RESULTS.md`，就能保证所有数字与 Record 一致。
 
-## 用动态 Endpoint 徽章自动刷新（可选）
+## 在 CI 中自动刷新徽章与输出增量摘要
+
+### 用动态 Endpoint 徽章自动刷新（可选）
 
 如果评估在 CI 里定时运行，而你不想每次都往主分支提交 `README.md` 变更，可以使用 Shields.io 的 Endpoint 徽章。
 
-让同步脚本额外输出一份 JSON 文件（例如发布到独立分支 `badges` 或公开对象存储）：
+让同步脚本额外输出一份 JSON 文件，发布到独立分支 `badges` 或公开对象存储：
 
 ```json
 {
   "schemaVersion": 1,
-  "label": "AI Eval",
-  "message": "100.0% (10/10)",
+  "label": "With Skill",
+  "message": "94.0% → 100.0%",
   "color": "brightgreen"
 }
 ```
@@ -149,7 +221,17 @@ await withInspectionReader({ cwd: process.cwd() }, async (reader) => {
 在 `README.md` 里只写一次固定链接，之后每次 CI 刷新该 JSON，徽章会自动更新：
 
 ```markdown
-[![AI Eval](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2F<owner>%2F<repo>%2Fbadges%2Feval-badge.json&style=flat-square)](#ai-agent-benchmarks)
+[![With Skill](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2F<owner>%2F<repo>%2Fbadges%2Feval-badge.json&style=flat-square)](#ai-agent-benchmarks)
 ```
 
-需要结合 GitHub Actions 自动运行评估时，继续阅读[CI 集成](/zh/tutorials/ci-integration)。
+### 在 PR 里输出 GitHub Job Summary 增量报告（可选）
+
+对于日常 PR 回归，把 `withInspectionReader` 读出的 Markdown 对比表直接追加到 `$GITHUB_STEP_SUMMARY`，审核人打开 Actions 页面就能看到本次改动相对基线的涨跌：
+
+```yaml
+- name: 输出评估增量摘要
+  if: always()
+  run: node scripts/print-eval-summary.mts >> "$GITHUB_STEP_SUMMARY"
+```
+
+完整的 GitHub Actions 运行与门禁配置见[CI 集成](/zh/tutorials/ci-integration)。
