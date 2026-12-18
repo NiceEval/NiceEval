@@ -68,6 +68,18 @@ const nextConfig: NextConfig = {
     ]);
     return [
       { source: "/:path*", headers: [{ key: "Document-Policy", value: "js-profiling" }] },
+      {
+        source: "/((?!docs(?:/|$)).*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+      {
+        source: "/sitemap-pages.xml",
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
+      },
       ...htmlRoutes.map((source) => ({
         source,
         missing: [{ type: "header" as const, key: "rsc" }],
