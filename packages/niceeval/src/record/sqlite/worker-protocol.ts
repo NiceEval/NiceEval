@@ -114,6 +114,7 @@ export type RunCommand =
   | {
       readonly _tag: "run-export";
       readonly runIds: readonly string[];
+      readonly experimentPrefixes?: readonly string[];
       readonly path: string;
       readonly deadlineEpochMs: number;
     }

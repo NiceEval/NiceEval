@@ -7,6 +7,14 @@ import { decodeInspectionOperation, type InspectionQuery } from "./query.ts";
 import { InspectionOperationError, selectInspectionOperation } from "./select.ts";
 import { externalInspectionSource, openInspectionSource, operationalInspectionSource } from "./source.ts";
 
+export {
+  collectEnvRedactionSecrets,
+  withInspectionReader,
+  type CollectEnvRedactionSecretsOptions,
+  type InspectionReaderRedactionConfig,
+  type WithInspectionReaderInput,
+} from "./reader.ts";
+
 /** Runs fixed Inspection operations against one pinned Node.js reader and closes it when the callback settles. */
 export function withInspectionQuery<A>(
   input: { readonly cwd: string; readonly recordPath?: string },

@@ -46,6 +46,7 @@ import {
   SlotIdSchema,
   UtcMillisSchema,
 } from "../record/codec/identifiers.ts";
+import type { EvalPresentationAttachment } from "../record/family/eval-presentation/schema.ts";
 import type { AttemptOutcome, RecordSlotIdentity } from "../record/model/core.ts";
 import { canonicalizeRunContext, type RunContext } from "../record/model/run-context.ts";
 import type {
@@ -204,6 +205,7 @@ export interface CurrentAdoptionSlot {
 
 export interface CurrentAdoptionTarget {
   readonly identityManifests: IdentityManifestsAttachment | undefined;
+  readonly evalPresentation?: EvalPresentationAttachment | undefined;
   readonly experimentId: string;
   /** Current discovery display value; written as the new Run's presentation snapshot. */
   readonly displayName: string;
@@ -683,6 +685,23 @@ export function prepareCurrentAdoptionTarget(input: {
             if (a.evalId < b.evalId) return -1;
             return a.evalId > b.evalId ? 1 : 0;
           }),
+      },
+      evalPresentation: {
+        entries: [
+          ...new Map(
+            plannedPairs.map((pair) => [
+              pair.pair.evalDef.id,
+              {
+                evalId: Schema.decodeUnknownSync(EvalIdSchema)(pair.pair.evalDef.id),
+                ...(pair.pair.evalDef.description === undefined ? {} : { description: pair.pair.evalDef.description }),
+                tags: [...pair.pair.evalDef.tags],
+              },
+            ]),
+          ).values(),
+        ].sort(function compareEvalPresentationIds(a, b) {
+          if (a.evalId < b.evalId) return -1;
+          return a.evalId > b.evalId ? 1 : 0;
+        }),
       },
       experimentId: experiment.id,
       displayName: experiment.displayName,
@@ -1239,6 +1258,8 @@ export function commitExplicitAdoptionRunPlans(
           experimentId,
           displayName: plan.target.displayName,
         });
+        if (plan.target.evalPresentation !== undefined)
+          yield* writer.attach(NiceEvalRecordAttachments.evalPresentation, plan.target.evalPresentation);
         if (plan.target.identityManifests !== undefined)
           yield* writer.attach(NiceEvalRecordAttachments.identityManifests, plan.target.identityManifests);
         for (const member of plan.members) {
@@ -1407,6 +1428,10 @@ export function selectAdoptionTargetSlots(
       target.identityManifests === undefined
         ? undefined
         : { entries: target.identityManifests.entries.filter((entry) => selectedEvalIds.has(entry.evalId)) },
+    evalPresentation:
+      target.evalPresentation === undefined
+        ? undefined
+        : { entries: target.evalPresentation.entries.filter((entry) => selectedEvalIds.has(entry.evalId)) },
     slots,
     expectedSlots,
     slotFor: (evalId: string, attempt: number) => byKey.get(slotKey(evalId, attempt)),

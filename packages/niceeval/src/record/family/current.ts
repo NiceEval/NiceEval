@@ -1,5 +1,6 @@
 import { identityManifestsRecordAttachment } from "./identity-manifests/definition.ts";
 import { experimentPresentationRecordAttachment } from "./experiment-presentation/definition.ts";
+import { evalPresentationRecordAttachment } from "./eval-presentation/definition.ts";
 import { attemptNotesRecordAttachment } from "./attempt-note/definition.ts";
 import { judgeUsageRecordAttachment } from "./judge-usage/definition.ts";
 import { agentInstallRecordAttachment } from "./agent-install/definition.ts";
@@ -47,6 +48,7 @@ export const NiceEvalRecordAttachments = Object.freeze({
   executionTraceIndex: executionTraceIndexRecordCollection,
   identityManifests: identityManifestsRecordAttachment,
   experimentPresentation: experimentPresentationRecordAttachment,
+  evalPresentation: evalPresentationRecordAttachment,
   sources: sourcesRecordAttachment,
   artifacts: Object.freeze({
     attempt: attemptArtifactsRecordAttachment,
@@ -80,6 +82,7 @@ export const NiceEvalCurrentRecordAttachments = Object.freeze({
   executionTraceIndex: current(executionTraceIndexRecordCollection),
   identityManifests: current(identityManifestsRecordAttachment),
   experimentPresentation: current(experimentPresentationRecordAttachment),
+  evalPresentation: current(evalPresentationRecordAttachment),
   sources: current(sourcesRecordAttachment),
   artifacts: Object.freeze({
     attempt: current(attemptArtifactsRecordAttachment),

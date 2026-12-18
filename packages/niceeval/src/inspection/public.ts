@@ -52,3 +52,32 @@ export {
   type AgentJudgeTrace,
 } from "../assertions/agent-judge-audit.ts";
 export { decodeSimulatedUserActivity, type SimulatedUserActivity } from "../simulated-user/audit.ts";
+export {
+  DEFAULT_SECRET_KEY_PATTERN,
+  PublicRedactionError,
+  assertNoUnredactedSecrets,
+  redactPublicText,
+  redactPublicValue,
+  type PublicRedactionOptions,
+  type PublicRedactionPattern,
+  type PublicRedactionSecret,
+} from "./redaction.ts";
+export type {
+  InspectionAdapterSummary,
+  InspectionAttemptAssertion,
+  InspectionAttemptDetail,
+  InspectionAttemptDetailOptions,
+  InspectionAttemptDiffFile,
+  InspectionAttemptTimingActivity,
+  InspectionAttemptTraceItem,
+  InspectionCellSnapshot,
+  InspectionEvalMeta,
+  InspectionExperimentSnapshot,
+  InspectionReader,
+  InspectionRunFilter,
+  InspectionRunHeader,
+  InspectionRunSnapshot,
+  InspectionScoreSummary,
+  InspectionTokenTotals,
+  InspectionVerdictCounts,
+} from "./reader-types.ts";

@@ -9,7 +9,7 @@ niceeval run delete <run-id> [--yes] [--json]
 niceeval run recover <run-id> [--yes] [--json]
 niceeval run recover --orphaned [--yes] [--json]
 niceeval run import <record-file> [--json]
-niceeval run export --run <run-id> [--run <run-id>...] --out <file> [--json]
+niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--json]
 niceeval invocation list [--all] [<experiment-prefix>] [--json]
 niceeval invocation show <invocation-id> [--json]
 ```
@@ -131,8 +131,11 @@ interface RunRecoverOrphanedDocument {
 它只导入完整封口的已发布 Run。目标项目已存在相同 Run ID 且散列一致时幂等跳过；Run ID 冲突但内容不一致时完整拒绝且零写入。
 导入成功后更新项目发布时钟，新汇入的 Run 立即对 Inspection 与后续沿用可见。
 
-`run export` 将一个或多个选定 Run 及其传递依赖的 Attempt、family 事实与 Content chunk 导出为自洽的单文件 portable Record。
-导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。输出文件自动完成只读完整性验证，可直接用于离线审计交付或跨机汇合。
+`run export` 将选定 Run 及其传递依赖的 Attempt、family 事实与 Content chunk 导出为自洽的单文件 portable Record。
+选定范围支持可重复的 `--run <run-id>` 与 `--experiment <id-prefix>`，至少提供一项，两者可同时传入。
+`--experiment <id-prefix>` 按 Experiment ID 路径前缀匹配已封口 Run，为每个匹配的 Experiment 导出覆盖其最新已发布单元格所需的 Run 集合与最新 Run 本身。
+导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。输出文件自动完成只读完整性验证，可直接用于离线审计交付、跨机汇合或下游通过 Inspection SDK 读取。
+`--json` 返回 `{ operation: "run.export", outcome: "exported", runIds, experimentIds }`。
 
 canonical Record 固定为项目内 `.niceeval/record.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建
 只读验证通过后才成功。portable gate 仅由正在收尾的 Invocation 发起，且任何 active work 都会完整拒绝；该文件本身即可直接复制或归档。

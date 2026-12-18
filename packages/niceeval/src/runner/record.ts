@@ -557,10 +557,28 @@ export function openRunnerRecordCoordinator<E>(input: {
     const byRecordRunId = new Map<RunId, RunnerRecordRun>();
     const runIdsByExperiment = new Map<string, string>();
     for (const { plan, session, target, writerGeneration } of openedRuns) {
-      // Run-owned presentation snapshot; it never enters identity, reuse or the source barrier.
+      // Run-owned presentation snapshots; they never enter identity, reuse or the source barrier.
       yield* session.attach(NiceEvalRecordAttachments.experimentPresentation, {
         experimentId: plan.experimentId,
         displayName: plan.run.displayName,
+      });
+      yield* session.attach(NiceEvalRecordAttachments.evalPresentation, {
+        entries: [
+          ...new Map(
+            plan.slotEntries.map((entry) => [
+              entry.evalDef.id,
+              {
+                evalId: entry.slot.evalId,
+                ...(entry.evalDef.description === undefined ? {} : { description: entry.evalDef.description }),
+                tags: [...entry.evalDef.tags],
+              },
+            ]),
+          ).values(),
+        ].sort(function compareEvalPresentationIds(a, b) {
+          if (a.evalId < b.evalId) return -1;
+          if (a.evalId > b.evalId) return 1;
+          return 0;
+        }),
       });
       yield* session.attach(NiceEvalRecordAttachments.identityManifests, {
         entries: [

@@ -45,7 +45,12 @@ export const importRuns = Effect.fn("run.import")(function* (cwd: string, path: 
   );
 });
 
-export const exportRuns = Effect.fn("run.export")(function* (cwd: string, runIds: readonly string[], out: string) {
+export const exportRuns = Effect.fn("run.export")(function* (
+  cwd: string,
+  runIds: readonly string[],
+  out: string,
+  experimentPrefixes: readonly string[] = [],
+) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const path = resolve(cwd, out);
@@ -58,10 +63,11 @@ export const exportRuns = Effect.fn("run.export")(function* (cwd: string, runIds
       const temporaryPath = join(root, "record.sqlite");
       const receipt = yield* Effect.tryPromise({
         try: () =>
-          facets.run.execute<{ runIds: readonly string[] }>({
+          facets.run.execute<{ runIds: readonly string[]; experimentIds: readonly string[] }>({
             _tag: "run-export",
             path: temporaryPath,
             runIds,
+            ...(experimentPrefixes.length === 0 ? {} : { experimentPrefixes }),
             deadlineEpochMs: Date.now() + 60_000,
           }),
         catch: transferFailure,

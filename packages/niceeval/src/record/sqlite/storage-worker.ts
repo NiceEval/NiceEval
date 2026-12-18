@@ -264,7 +264,13 @@ function executeRun(connection: RecordDatabase, command: RunCommand): StorageWor
     case "run-import":
       return importRunsOnConnection(connection, command.path, command.deadlineEpochMs);
     case "run-export":
-      return exportRunsOnConnection(connection, command.runIds, command.path, command.deadlineEpochMs);
+      return exportRunsOnConnection(
+        connection,
+        command.runIds,
+        command.path,
+        command.deadlineEpochMs,
+        command.experimentPrefixes,
+      );
     case "run-cutoff":
       return currentPublicationCutoffOnConnection(connection);
     case "run-create":

@@ -1,0 +1,291 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough, Readable } from "node:stream";
+import fc from "fast-check";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { Effect } from "effect";
+import { experimentHost } from "niceeval/experiment/host";
+import {
+  PublicRedactionError,
+  assertNoUnredactedSecrets,
+  redactPublicText,
+  redactPublicValue,
+} from "niceeval/inspection";
+import { collectEnvRedactionSecrets, withInspectionReader } from "niceeval/inspection/host";
+import { runCliInProcess } from "../../packages/niceeval/src/cli/in-process.ts";
+import { exportRuns } from "../../packages/niceeval/src/run/host/transfer.ts";
+import { ProjectStateDatabaseLive } from "../../packages/niceeval/src/record/sqlite/project-state-database.ts";
+
+async function runProjectExperiment(
+  cwd: string,
+  experimentSelector: string,
+  options: {
+    readonly rerun?: "all" | "failed";
+    readonly evalSelectors?: readonly string[];
+  } = {},
+) {
+  const planned = await Effect.runPromise(
+    experimentHost.invocation.plan({
+      cwd,
+      experimentSelector,
+      ...(options.evalSelectors === undefined ? {} : { evalSelectors: [...options.evalSelectors] }),
+      config: { maxConcurrency: 1 },
+      overrides: { rerun: options.rerun ?? "all" },
+    }),
+  );
+  if (planned.status !== "ready") throw new Error(`Could not plan ${experimentSelector}: ${JSON.stringify(planned)}`);
+  return Effect.runPromise(experimentHost.invocation.run({ plan: planned.plan }));
+}
+
+describe("Inspection SDK reader, eval presentation, redaction, and experiment export", () => {
+  let cwd = "";
+  let fullRunId = "";
+  let partialRunId = "";
+  let otherRunId = "";
+  let exportedPath = "";
+
+  beforeAll(async () => {
+    cwd = await mkdtemp(join(tmpdir(), "niceeval-sdk-reader-"));
+    await mkdir(join(cwd, "evals"), { recursive: true });
+    await mkdir(join(cwd, "experiments", "study"), { recursive: true });
+    await mkdir(join(cwd, "experiments", "other"), { recursive: true });
+
+    await writeFile(
+      join(cwd, "niceeval.config.ts"),
+      `import { defineConfig } from "niceeval";
+export default defineConfig({ maxConcurrency: 1 });
+`,
+    );
+
+    await writeFile(
+      join(cwd, ".env"),
+      `CUSTOM_API_KEY=super-secret-value-987654321
+PLAIN_NAME=not-a-secret-value
+`,
+    );
+
+    await writeFile(
+      join(cwd, "agent.ts"),
+      `import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+export const echoAgent = defineAgent({
+  name: "echo-agent",
+  evidenceCoverage: completeEvidenceCoverage,
+  async send(input) {
+    return {
+      status: "completed",
+      data: "Reply for " + input.text + " with key super-secret-value-987654321 at /home/alice/project",
+      events: [
+        {
+          type: "message",
+          role: "assistant",
+          text: "Reply for " + input.text + " with key super-secret-value-987654321 at /home/alice/project",
+        },
+      ],
+    };
+  },
+});
+`,
+    );
+
+    await writeFile(
+      join(cwd, "evals", "alpha.eval.ts"),
+      `import { defineScoreEval } from "niceeval";
+import { includes } from "niceeval/expect";
+
+export default defineScoreEval({
+  description: "Checks alpha reply behavior",
+  tags: ["core", "fast"],
+  async test(t) {
+    const turn = await t.send("alpha");
+    t.check(turn.reply, includes("alpha")).score(5).label("contains alpha");
+  },
+});
+`,
+    );
+
+    await writeFile(
+      join(cwd, "evals", "beta.eval.ts"),
+      `import { defineScoreEval } from "niceeval";
+import { includes } from "niceeval/expect";
+
+export default defineScoreEval({
+  description: "Checks beta score projection",
+  tags: ["score", "regression"],
+  async test(t) {
+    const turn = await t.send("beta");
+    t.check(turn.reply, includes("beta")).score(10).label("contains beta");
+  },
+});
+`,
+    );
+
+    await writeFile(
+      join(cwd, "experiments", "study", "alpha-exp.ts"),
+      `import { defineExperiment } from "niceeval";
+import { echoAgent } from "../../agent.ts";
+
+export default defineExperiment({
+  displayName: "Study Alpha Experiment",
+  adapter: echoAgent,
+  model: "mock-model-v1",
+  flags: { variant: "with-skill" },
+  labels: { study: "skill-ab", track: "main" },
+});
+`,
+    );
+
+    await writeFile(
+      join(cwd, "experiments", "other", "unrelated.ts"),
+      `import { defineExperiment } from "niceeval";
+import { echoAgent } from "../../agent.ts";
+
+export default defineExperiment({
+  displayName: "Unrelated Experiment",
+  adapter: echoAgent,
+  model: "mock-model-v0",
+  flags: { variant: "baseline" },
+  labels: { study: "other" },
+});
+`,
+    );
+
+    const fullResult = await runProjectExperiment(cwd, "study/alpha-exp");
+    fullRunId = fullResult.receipt.createdRunIds[0]!;
+
+    const partialResult = await runProjectExperiment(cwd, "study/alpha-exp", {
+      evalSelectors: ["beta"],
+      rerun: "all",
+    });
+    partialRunId = partialResult.receipt.createdRunIds[0]!;
+
+    const otherResult = await runProjectExperiment(cwd, "other/unrelated");
+    otherRunId = otherResult.receipt.createdRunIds[0]!;
+
+    exportedPath = join(cwd, "exported-study.sqlite");
+    await Effect.runPromise(
+      Effect.scoped(exportRuns(cwd, [], exportedPath, ["study"]).pipe(Effect.provide(ProjectStateDatabaseLive))),
+    );
+  }, 60_000);
+
+  afterAll(async () => {
+    if (cwd) await rm(cwd, { recursive: true, force: true });
+  });
+
+  test("run export CLI accepts --experiment prefix and returns exported runIds and experimentIds", async () => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    const cliOut = join(cwd, "cli-exported-study.sqlite");
+    const code = await runCliInProcess({
+      argv: ["run", "export", "--experiment", "study/", "--out", cliOut, "--json"],
+      cwd,
+      env: { NO_COLOR: "1" },
+      stdin: Readable.from([]),
+      stdout,
+      stderr,
+    });
+    expect(code).toBe(0);
+    const payload = JSON.parse(stdout.read()?.toString() ?? "{}") as {
+      operation: string;
+      outcome: string;
+      runIds: string[];
+      experimentIds: string[];
+    };
+    expect(payload.operation).toBe("run.export");
+    expect(payload.outcome).toBe("exported");
+    expect(payload.experimentIds).toEqual(["study/alpha-exp"]);
+    expect(payload.runIds).toContain(fullRunId);
+    expect(payload.runIds).toContain(partialRunId);
+    expect(payload.runIds).not.toContain(otherRunId);
+  });
+
+  test("withInspectionReader merges latest experiment cells, exposes eval presentation, and redacts secrets", async () => {
+    const sdkResult = await withInspectionReader(
+      {
+        cwd,
+        recordPath: exportedPath,
+        redaction: { envFile: ".env", includeProcessEnv: false },
+      },
+      async (reader) => {
+        const runs = await reader.listRuns({ experimentPrefix: "study", labels: { study: "skill-ab" } });
+        const exp = await reader.readExperimentSnapshot("study/alpha-exp");
+        const alphaCell = exp.cells.find((c) => c.evalId === "alpha");
+        const betaCell = exp.cells.find((c) => c.evalId === "beta");
+        const alphaDetail = alphaCell?.locator ? await reader.readAttemptDetail(alphaCell.locator) : null;
+        return { runs, exp, alphaCell, betaCell, alphaDetail, cutoff: reader.publicationCutoff };
+      },
+    );
+
+    expect(sdkResult.cutoff).not.toBeNull();
+    expect(sdkResult.runs.map((r) => r.runId).sort()).toEqual([fullRunId, partialRunId].sort());
+    expect(sdkResult.runs[0]?.displayName).toBe("Study Alpha Experiment");
+    expect(sdkResult.runs[0]?.labels).toEqual({ study: "skill-ab", track: "main" });
+
+    expect(sdkResult.exp.experimentId).toBe("study/alpha-exp");
+    expect(sdkResult.exp.displayName).toBe("Study Alpha Experiment");
+    expect(sdkResult.exp.latestRunId).toBe(partialRunId);
+    expect(sdkResult.exp.sourceRunIds).toContain(fullRunId);
+    expect(sdkResult.exp.sourceRunIds).toContain(partialRunId);
+    expect(sdkResult.alphaCell?.originRunId).toBe(fullRunId);
+    expect(sdkResult.betaCell?.originRunId).toBe(partialRunId);
+    expect(sdkResult.betaCell?.scoreEarned).toBe(10);
+    expect(sdkResult.betaCell?.scoreMax).toBe(10);
+
+    expect(sdkResult.exp.evals["alpha"]).toEqual({
+      evalId: "alpha",
+      description: "Checks alpha reply behavior",
+      tags: ["core", "fast"],
+    });
+    expect(sdkResult.exp.evals["beta"]).toEqual({
+      evalId: "beta",
+      description: "Checks beta score projection",
+      tags: ["score", "regression"],
+    });
+
+    expect(sdkResult.alphaDetail).not.toBeNull();
+    const serializedDetail = JSON.stringify(sdkResult.alphaDetail);
+    expect(serializedDetail).not.toContain("super-secret-value-987654321");
+    expect(serializedDetail).not.toContain("/home/alice/");
+    expect(serializedDetail).toContain("[redacted-custom_api_key]");
+    expect(serializedDetail).toContain("/home/[user]/");
+  });
+
+  test("collectEnvRedactionSecrets and fail-closed redaction property hold for arbitrary secrets", () => {
+    const collected = collectEnvRedactionSecrets({
+      cwd,
+      envFile: ".env",
+      includeProcessEnv: false,
+    });
+    expect(collected).toEqual([{ key: "CUSTOM_API_KEY", value: "super-secret-value-987654321" }]);
+
+    expect(() =>
+      assertNoUnredactedSecrets("leaked super-secret-value-987654321 here", collected, "summary.json"),
+    ).toThrow(PublicRedactionError);
+
+    expect(
+      redactPublicText("Bearer tok_abcdefgh12345 sk-testkey123456 /Users/bob/work/repo"),
+    ).toBe("Bearer [redacted] [redacted-key] /Users/[user]/work/repo");
+
+    fc.assert(
+      fc.property(
+        fc.string({ minLength: 10, maxLength: 32 }).filter((s) => /^[A-Za-z0-9_-]+$/.test(s)),
+        fc.string({ minLength: 2, maxLength: 16 }).filter((s) => /^[a-z][a-z0-9_-]*$/.test(s)),
+        (secretVal, username) => {
+          const secrets = [{ key: "TEST_API_KEY", value: secretVal }];
+          const payload = {
+            nested: {
+              message: `token=${secretVal} path=/home/${username}/secret.txt`,
+              items: [secretVal, `/Users/${username}/file.ts`],
+            },
+          };
+          const redacted = redactPublicValue(payload, { secrets });
+          const serialized = JSON.stringify(redacted);
+          assertNoUnredactedSecrets(serialized, secrets, "property-test");
+          expect(serialized).not.toContain(`/home/${username}/`);
+          expect(serialized).not.toContain(`/Users/${username}/`);
+        },
+      ),
+      { numRuns: 50 },
+    );
+  });
+});

@@ -423,17 +423,116 @@ export function importRunsOnConnection(target: RecordDatabase, path: string, dea
   }
 }
 
+function normalizeExperimentPrefix(prefix: string): string {
+  return prefix.replace(/\/+$/, "");
+}
+
+function matchesExperimentPrefix(experimentId: string, prefix: string): boolean {
+  return experimentId === prefix || experimentId.startsWith(`${prefix}/`);
+}
+
+function selectExperimentExportRuns(
+  source: RecordDatabase,
+  experimentPrefixes: readonly string[],
+  deadline: number,
+): { readonly runIds: readonly string[]; readonly experimentIds: readonly string[] } {
+  const normalizedPrefixes = [...new Set(experimentPrefixes.map(normalizeExperimentPrefix))];
+  for (const prefix of normalizedPrefixes) {
+    if (prefix.length === 0) {
+      throw new RunStorageError("run-not-found", "Experiment prefix for export cannot be empty");
+    }
+  }
+  const allSealed = recordStatement(
+    source,
+    `SELECT r.run_id, r.experiment_id, r.started_at, rr.close_revision
+     FROM ne19_runs r
+     JOIN ne19_run_resources rr USING(run_id)
+     LEFT JOIN ne19_run_deletion_tombstones d USING(run_id)
+     WHERE r.status='sealed' AND rr.terminal_state IS NOT NULL AND d.run_id IS NULL
+     ORDER BY rr.close_revision DESC, r.started_at DESC, r.run_id ASC`,
+  ).all() as Row[];
+
+  const byExperiment = new Map<string, string[]>();
+  for (const prefix of normalizedPrefixes) {
+    let matchedAny = false;
+    for (const row of allSealed) {
+      checkDeadline(deadline);
+      const experimentId = String(row.experiment_id);
+      if (!matchesExperimentPrefix(experimentId, prefix)) continue;
+      matchedAny = true;
+      const list = byExperiment.get(experimentId) ?? [];
+      const runId = String(row.run_id);
+      if (!list.includes(runId)) list.push(runId);
+      byExperiment.set(experimentId, list);
+    }
+    if (!matchedAny) {
+      throw new RunStorageError("run-not-found", `No sealed Runs match experiment prefix "${prefix}"`);
+    }
+  }
+
+  const selectedRunIds = new Set<string>();
+  const bindingsStmt = recordStatement(
+    source,
+    `SELECT e.eval_id, e.attempt_ordinal
+     FROM ne19_run_slot_bindings b
+     JOIN ne19_run_expected_slots e ON e.run_id=b.target_run_id AND e.slot_id=b.slot_id
+     WHERE b.target_run_id=?`,
+  );
+
+  for (const [, runIds] of byExperiment) {
+    const coveredCells = new Set<string>();
+    for (let index = 0; index < runIds.length; index++) {
+      checkDeadline(deadline);
+      const runId = runIds[index]!;
+      const bindings = bindingsStmt.all(runId) as Row[];
+      let addsCoverage = index === 0;
+      for (const binding of bindings) {
+        const cellKey = `${String(binding.eval_id)}\u0000${String(binding.attempt_ordinal)}`;
+        if (!coveredCells.has(cellKey)) {
+          coveredCells.add(cellKey);
+          addsCoverage = true;
+        }
+      }
+      if (addsCoverage) selectedRunIds.add(runId);
+    }
+  }
+
+  return {
+    runIds: [...selectedRunIds],
+    experimentIds: [...byExperiment.keys()].sort(),
+  };
+}
+
 export function exportRunsOnConnection(
   source: RecordDatabase,
   selected: readonly string[],
   path: string,
   deadline: number,
+  experimentPrefixes: readonly string[] = [],
 ) {
+  let effectiveSelected: readonly string[] = [];
+  let exportedExperimentIds: readonly string[] = [];
   const target = openRecordWriter(path);
   try {
     source.db.exec("BEGIN");
     try {
-      merge(source, target, selected, deadline);
+      const fromExperiments =
+        experimentPrefixes.length > 0
+          ? selectExperimentExportRuns(source, experimentPrefixes, deadline)
+          : { runIds: [], experimentIds: [] };
+      effectiveSelected = [...new Set([...selected, ...fromExperiments.runIds])];
+      if (effectiveSelected.length === 0) {
+        throw new RunStorageError("run-not-found", "Export requires at least one matching Run");
+      }
+      const closure = selectedClosure(source, effectiveSelected, deadline);
+      merge(source, target, effectiveSelected, deadline);
+      const expSet = new Set<string>(fromExperiments.experimentIds);
+      const expStmt = recordStatement(source, "SELECT experiment_id FROM ne19_runs WHERE run_id=?");
+      for (const runId of closure) {
+        const row = expStmt.get(runId) as Row | undefined;
+        if (row !== undefined) expSet.add(String(row.experiment_id));
+      }
+      exportedExperimentIds = [...expSet].sort();
     } finally {
       source.db.exec("ROLLBACK");
     }
@@ -448,5 +547,5 @@ export function exportRunsOnConnection(
   } finally {
     closeRecordDatabase(reader);
   }
-  return { runIds: [...new Set(selected)] };
+  return { runIds: [...effectiveSelected], experimentIds: exportedExperimentIds };
 }

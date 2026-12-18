@@ -1,0 +1,147 @@
+/** Pure, browser-safe public redaction utilities for Inspection SDK consumers. */
+
+/** Explicit secret value paired with its environment variable or label name for public redaction. */
+export interface PublicRedactionSecret {
+  readonly key: string;
+  readonly value: string;
+}
+
+/** Custom regular-expression replacement rule applied during public text redaction. */
+export interface PublicRedactionPattern {
+  readonly pattern: RegExp;
+  readonly replacement: string;
+}
+
+/** Options controlling public text and value redaction for external consumers. */
+export interface PublicRedactionOptions {
+  readonly secrets?: readonly PublicRedactionSecret[];
+  /** Replace `/home/<user>/` and `/Users/<user>/` with `/home/[user]/` and `/Users/[user]/`. Defaults to `true`. */
+  readonly redactHomePaths?: boolean;
+  readonly extraPatterns?: readonly PublicRedactionPattern[];
+}
+
+/** Fail-closed error raised when a configured secret survives public serialization. */
+export class PublicRedactionError extends Error {
+  readonly _tag = "PublicRedactionError";
+  readonly code = "unredacted-secret-detected" as const;
+  readonly secretKey: string;
+  readonly targetLabel: string | undefined;
+
+  constructor(secretKey: string, targetLabel?: string) {
+    super(
+      targetLabel === undefined
+        ? `Refusing to deliver public data: detected unredacted secret (${secretKey}).`
+        : `Refusing to deliver ${targetLabel}: detected unredacted secret (${secretKey}).`,
+    );
+    this.name = "PublicRedactionError";
+    this.secretKey = secretKey;
+    this.targetLabel = targetLabel;
+  }
+}
+
+/** Default environment variable name matcher used to select secret values for redaction. */
+export const DEFAULT_SECRET_KEY_PATTERN = /(KEY|SECRET|TOKEN|PASSWORD|CLIENT_ID)/i;
+
+const BUILTIN_CREDENTIAL_PATTERNS: readonly PublicRedactionPattern[] = Object.freeze([
+  { pattern: /https?:\/\/[^/\s:@]+:[^/\s@]+@/gi, replacement: "https://[redacted]@" },
+  { pattern: /\bBearer\s+[A-Za-z0-9._-]{8,}\b/gi, replacement: "Bearer [redacted]" },
+  { pattern: /\b(?:sk|pk)-[A-Za-z0-9_-]{8,}\b/g, replacement: "[redacted-key]" },
+  { pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b/g, replacement: "[redacted-key]" },
+  { pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, replacement: "[redacted-key]" },
+  { pattern: /\bAIza[0-9A-Za-z_-]{20,}\b/g, replacement: "[redacted-key]" },
+  { pattern: /\b[0-9a-f]{32}\.access\b/gi, replacement: "[redacted-cf-access-id]" },
+  {
+    pattern: /(CF-Access-Client-(?:Id|Secret))(["']?\s*[:=]\s*["']?)[^\s"'`,;}\\]+/gi,
+    replacement: "$1$2[redacted]",
+  },
+  {
+    pattern:
+      /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|ACCESS_CLIENT_ID|ACCESS_CLIENT_SECRET))(["']?\s*[:=]\s*["']?)[^\s"'`,;}\\]+/g,
+    replacement: "$1$2[redacted]",
+  },
+]);
+
+const HOME_PATH_PATTERNS: readonly PublicRedactionPattern[] = Object.freeze([
+  { pattern: /\/home\/[A-Za-z0-9._-]+\//g, replacement: "/home/[user]/" },
+  { pattern: /\/Users\/[A-Za-z0-9._-]+\//g, replacement: "/Users/[user]/" },
+]);
+
+function normalizeSecrets(secrets: readonly PublicRedactionSecret[] | undefined): readonly PublicRedactionSecret[] {
+  if (secrets === undefined || secrets.length === 0) return [];
+  const seen = new Map<string, string>();
+  for (const entry of secrets) {
+    const value = entry.value.trim();
+    if (value.length === 0) continue;
+    if (!seen.has(value)) seen.set(value, entry.key);
+  }
+  return [...seen.entries()]
+    .sort((left, right) => right[0].length - left[0].length)
+    .map(([value, key]) => ({ key, value }));
+}
+
+function applyPattern(input: string, entry: PublicRedactionPattern): string {
+  const flags = entry.pattern.flags.includes("g") ? entry.pattern.flags : `${entry.pattern.flags}g`;
+  const regex = new RegExp(entry.pattern.source, flags);
+  return input.replaceAll(regex, entry.replacement);
+}
+
+/** Redacts credential patterns, host home paths, and explicit secrets from public text. */
+export function redactPublicText(input: string, options?: PublicRedactionOptions): string {
+  let out = input;
+  for (const entry of BUILTIN_CREDENTIAL_PATTERNS) {
+    out = applyPattern(out, entry);
+  }
+  if (options?.redactHomePaths !== false) {
+    for (const entry of HOME_PATH_PATTERNS) {
+      out = applyPattern(out, entry);
+    }
+  }
+  if (options?.extraPatterns !== undefined) {
+    for (const entry of options.extraPatterns) {
+      out = applyPattern(out, entry);
+    }
+  }
+  for (const secret of normalizeSecrets(options?.secrets)) {
+    if (out.includes(secret.value)) {
+      out = out.replaceAll(secret.value, `[redacted-${secret.key.toLowerCase()}]`);
+    }
+  }
+  return out;
+}
+
+/** Recursively redacts all string leaves inside plain JSON-like values without mutating the input. */
+export function redactPublicValue<T>(value: T, options?: PublicRedactionOptions): T {
+  const normalizedOptions =
+    options === undefined
+      ? undefined
+      : {
+          ...options,
+          secrets: normalizeSecrets(options.secrets),
+        };
+  const visit = (current: unknown): unknown => {
+    if (typeof current === "string") return redactPublicText(current, normalizedOptions);
+    if (Array.isArray(current)) return current.map(visit);
+    if (current !== null && typeof current === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [key, entry] of Object.entries(current)) {
+        out[key] = visit(entry);
+      }
+      return out;
+    }
+    return current;
+  };
+  return visit(value) as T;
+}
+
+/** Fail-closed check ensuring none of the configured secret values remain in serialized public output. */
+export function assertNoUnredactedSecrets(
+  serialized: string,
+  secrets: readonly PublicRedactionSecret[],
+  targetLabel?: string,
+): void {
+  for (const secret of normalizeSecrets(secrets)) {
+    if (serialized.includes(secret.value)) {
+      throw new PublicRedactionError(secret.key, targetLabel);
+    }
+  }
+}

@@ -30,7 +30,11 @@ export const RUN_CLI_OPTIONS = Object.freeze({
       "Filter by Run state; repeat to include several states (active, recovering, completed, interrupted, failed).",
     ),
   }),
-  experiment: option({ type: "string", multiple: true, help: help("Filter Runs by one Experiment ID path prefix.") }),
+  experiment: option({
+    type: "string",
+    multiple: true,
+    help: help("Filter or export Runs by Experiment ID path prefix; repeat for export."),
+  }),
   limit: option({ type: "string", help: help("Show only the newest n matching Runs; requires a positive integer.") }),
   record: option({
     type: "string",
@@ -203,7 +207,7 @@ Usage:
   niceeval run recover <run-id> [--yes] [--json]
   niceeval run recover --orphaned [--yes] [--json]
   niceeval run import <record-file> [--json]
-  niceeval run export --run <run-id> [--run <run-id>...] --out <file> [--json]
+  niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--json]
 `,
       );
       return 0;
@@ -219,7 +223,10 @@ Usage:
     const json = parsed.values.json === true;
 
     if (action === "import" || action === "export") {
-      const unsupported = unsupportedOption(parsed, action === "import" ? ["json"] : ["json", "run", "out"]);
+      const unsupported = unsupportedOption(
+        parsed,
+        action === "import" ? ["json"] : ["json", "run", "experiment", "out"],
+      );
       if (unsupported !== undefined) return yield* usage(`--${unsupported} is not valid with niceeval run ${action}.`);
       if (action === "import") {
         if (parsed.positionals.length !== 2 || parsed.positionals[1]!.length === 0) {
@@ -240,19 +247,24 @@ Usage:
             `Imported ${receipt.imported.length} Runs; already-present ${receipt.alreadyPresent.length}.\n`,
           );
       } else {
-        const runIds = parsed.values.run;
+        const rawRunIds = parsed.values.run;
+        const rawExperiments = parsed.values.experiment;
+        const runIds = Array.isArray(rawRunIds) ? rawRunIds : [];
+        const experimentPrefixes = Array.isArray(rawExperiments) ? rawExperiments : [];
         const out = parsed.values.out;
         if (
           parsed.positionals.length !== 1 ||
-          !Array.isArray(runIds) ||
-          runIds.length === 0 ||
+          (runIds.length === 0 && experimentPrefixes.length === 0) ||
           runIds.some((id) => id.length === 0) ||
+          experimentPrefixes.some((prefix) => prefix.replace(/\/+$/, "").length === 0) ||
           typeof out !== "string" ||
           out.length === 0
         ) {
-          return yield* usage("niceeval run export requires --run <run-id> and --out <file>.");
+          return yield* usage(
+            "niceeval run export requires --out <file> and at least one --run <run-id> or --experiment <id-prefix>.",
+          );
         }
-        const receipt = yield* exportRuns(facts.cwd, runIds, out).pipe(
+        const receipt = yield* exportRuns(facts.cwd, runIds, out, experimentPrefixes).pipe(
           Effect.mapError((cause) => failure("export", cause, json)),
         );
         if (json) yield* writeJson({ operation: "run.export", outcome: "exported", ...receipt });
