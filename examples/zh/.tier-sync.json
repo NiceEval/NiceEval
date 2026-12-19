@@ -52,7 +52,7 @@
       "from": "examples/zh/tier2/ai-sdk-v7",
       "to": "examples/zh/tier3/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "d87caf23830c65df1d953cbb06fdf47bc5ff01f6"
+      "baseTree": "6f84a18ad71b7340a1c55f0c322e2e793d07cf36"
     },
     {
       "from": "examples/zh/tier2/codex-sdk",
