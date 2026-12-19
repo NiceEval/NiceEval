@@ -1,6 +1,29 @@
+import * as Result from "effect/Result";
 import { NiceEvalCurrentRecordAttachments } from "../record/family/current.ts";
+import { InspectionSha256 } from "./bytes.ts";
+import { canonicalJsonValue } from "./canonical.ts";
 import { runAttachment, type LoadedInspectionRun } from "./facts.ts";
 import { readCurrentAttachment } from "./trace.ts";
+
+/** Compare sealed question definitions without treating a model change as a question change. */
+export function inspectRunEvalDefinitionDigests(run: LoadedInspectionRun | undefined): ReadonlyMap<string, string> {
+  const result = new Map<string, string>();
+  if (!run) return result;
+  const persistence = NiceEvalCurrentRecordAttachments.identityManifests;
+  const attachment = runAttachment(run, persistence.attachment.family);
+  if (!attachment) return result;
+  const read = readCurrentAttachment(persistence, attachment);
+  if (read.state !== "available") return result;
+  for (const { evalId, niceeval, source, data } of read.value.entries) {
+    const evalSource = Object.fromEntries(Object.entries(source).filter(([path]) => !path.startsWith("experiments/")));
+    if (Object.keys(evalSource).length === 0) continue;
+    const encoded = canonicalJsonValue({ evalId, niceeval, source: evalSource, data });
+    if (Result.isSuccess(encoded)) {
+      result.set(evalId, new InspectionSha256().update(new TextEncoder().encode(encoded.success)).digestHex());
+    }
+  }
+  return result;
+}
 
 export interface InspectionEvalPresentationEntry {
   readonly evalId: string;

@@ -58,6 +58,11 @@ facts reader。每次读取先确定 selection 和 exact `PublicationCutoff`，�
 
 ## 性质
 
+### 默认快照与历史读取 {#latest-recorded-results}
+
+观察 SDK 的 Run 列表与 Experiment 快照。每个 Experiment 默认只呈现最新计划中的位置和分数。
+更早的 Run 只能经显式历史读取或精确身份访问。动作包括重跑、缩小题集、筛选、导出与切换历史读取。
+
 ### 精确读回与比较 {#exact-read-and-comparison}
 
 观察机器文档、查询、终端 show 和比较结果。同一身份始终指向同一目标，各模式遵守自己的分母与匹配规则，缺失成本或 partial coverage 仍可见。动作包括切换 Run、Experiment、Eval、Attempt 与比较模式。

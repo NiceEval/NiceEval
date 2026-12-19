@@ -73,6 +73,7 @@ export type {
   InspectionCellSnapshot,
   InspectionEvalMeta,
   InspectionExperimentSnapshot,
+  InspectionHistoryOptions,
   InspectionReader,
   InspectionRunFilter,
   InspectionRunHeader,

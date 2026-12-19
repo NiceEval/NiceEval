@@ -5,7 +5,8 @@ import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
-import { inspectRunEvalPresentations } from "./eval-presentation.ts";
+import type { RunSummary } from "../run/protocol.ts";
+import { inspectRunEvalDefinitionDigests, inspectRunEvalPresentations } from "./eval-presentation.ts";
 import { loadSelectedInspectionRuns } from "./facts.ts";
 import type { InspectionOperationFor, InspectionOperationId, InspectionSuccessDocumentFor } from "./protocol.ts";
 import { decodeInspectionOperation, type InspectionQuery } from "./query.ts";
@@ -20,6 +21,7 @@ import type {
   InspectionCellSnapshot,
   InspectionEvalMeta,
   InspectionExperimentSnapshot,
+  InspectionHistoryOptions,
   InspectionReader,
   InspectionRunFilter,
   InspectionRunHeader,
@@ -522,14 +524,16 @@ export function withInspectionReader<A>(
             }),
           );
 
+          const definitions = inspectRunEvalDefinitionDigests(loadedRun);
           const evals: Record<string, InspectionEvalMeta> = {};
-          for (const [evalId, meta] of evalPresentations) {
-            evals[evalId] = meta;
-          }
-          for (const cell of cells) {
-            if (evals[cell.evalId] === undefined) {
-              evals[cell.evalId] = { evalId: cell.evalId, description: null, tags: [] };
-            }
+          for (const { evalId } of cells) {
+            const meta = evalPresentations.get(evalId);
+            evals[evalId] = {
+              evalId,
+              description: meta?.description ?? null,
+              tags: meta?.tags ?? [],
+              definitionDigest: definitions.get(evalId) ?? null,
+            };
           }
 
           const aggregates = aggregateCells(cells);
@@ -570,37 +574,27 @@ export function withInspectionReader<A>(
           };
         }
 
-        async function listAllRawRunSummaries(): Promise<
-          readonly {
-            readonly runId: string;
-            readonly experimentId: string;
-            readonly state: string;
-            readonly startedAt: string;
-          }[]
-        > {
-          const all: {
-            readonly runId: string;
-            readonly experimentId: string;
-            readonly state: string;
-            readonly startedAt: string;
-          }[] = [];
+        async function listRawRunSummaries(options?: InspectionHistoryOptions): Promise<readonly RunSummary[]> {
+          const all: RunSummary[] = [];
           let continuation: string | undefined;
           do {
             const page = await runOperation<"run.list">({
               kind: "run.list",
               ...(continuation === undefined ? {} : { continuation }),
             });
-            for (const run of page.runs) {
-              all.push({
-                runId: run.runId,
-                experimentId: run.experimentId,
-                state: run.state,
-                startedAt: run.startedAt,
-              });
-            }
+            all.push(...page.runs);
             continuation = page.continuation;
           } while (continuation !== undefined);
-          return all;
+
+          // Record pages are keyed by Run ID. A newer plan can occur on any page.
+          all.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.runId.localeCompare(b.runId));
+          if (options?.includeHistory === true) return all;
+          const seen = new Set<string>();
+          return all.filter(({ experimentId }) => {
+            if (seen.has(experimentId)) return false;
+            seen.add(experimentId);
+            return true;
+          });
         }
 
         const reader: InspectionReader = {
@@ -608,7 +602,7 @@ export function withInspectionReader<A>(
           publicationCutoff,
 
           async listRuns(filter?: InspectionRunFilter): Promise<readonly InspectionRunHeader[]> {
-            const summaries = await listAllRawRunSummaries();
+            const summaries = await listRawRunSummaries(filter);
             const runIdFilter = filter?.runIds === undefined ? undefined : new Set(filter.runIds);
             const expIdFilter = filter?.experimentIds === undefined ? undefined : new Set(filter.experimentIds);
             const stateFilter = filter?.states === undefined ? undefined : new Set(filter.states);
@@ -643,12 +637,11 @@ export function withInspectionReader<A>(
             return finalizePublicOutput(snapshot, redaction, `run:${runId}`);
           },
 
-          async readExperimentSnapshot(experimentId: string): Promise<InspectionExperimentSnapshot> {
-            const allRuns = (await listAllRawRunSummaries())
-              .filter((run) => run.experimentId === experimentId)
-              .sort(
-                (left, right) => right.startedAt.localeCompare(left.startedAt) || left.runId.localeCompare(right.runId),
-              );
+          async readExperimentSnapshot(
+            experimentId: string,
+            options?: InspectionHistoryOptions,
+          ): Promise<InspectionExperimentSnapshot> {
+            const allRuns = (await listRawRunSummaries(options)).filter((run) => run.experimentId === experimentId);
 
             if (allRuns.length === 0) {
               throw new InspectionOperationError({

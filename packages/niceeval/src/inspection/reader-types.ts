@@ -5,6 +5,8 @@ import type { InspectionQuery } from "./query.ts";
 export interface InspectionEvalMeta {
   readonly evalId: string;
   readonly description: string | null;
+  /** Sealed Eval definition across experiments, or null without an identity manifest. */
+  readonly definitionDigest: string | null;
   readonly tags: readonly string[];
 }
 
@@ -105,7 +107,7 @@ export interface InspectionRunSnapshot extends InspectionRunHeader {
   readonly cells: readonly InspectionCellSnapshot[];
 }
 
-/** Latest merged snapshot of one Experiment across its published Runs, preserving per-cell origin provenance. */
+/** Latest recorded Experiment plan with per-cell origin provenance. History is opt-in. */
 export interface InspectionExperimentSnapshot {
   readonly experimentId: string;
   readonly displayName: string;
@@ -251,8 +253,14 @@ export interface InspectionAttemptDetailOptions {
   readonly ignoreLockfiles?: boolean;
 }
 
-/** Filter predicates accepted by `InspectionReader.listRuns`. */
-export interface InspectionRunFilter {
+/** By default only the latest recorded plan of each Experiment participates. */
+export interface InspectionHistoryOptions {
+  /** Include superseded Runs, even when their Evals or attempt counts no longer apply. */
+  readonly includeHistory?: boolean;
+}
+
+/** Filters are applied after selecting the latest Run per Experiment, unless history is requested. */
+export interface InspectionRunFilter extends InspectionHistoryOptions {
   readonly experimentPrefix?: string;
   readonly experimentIds?: readonly string[];
   readonly runIds?: readonly string[];
@@ -266,6 +274,9 @@ export interface InspectionReader {
   readonly publicationCutoff: { readonly revision: number; readonly storeGeneration: string } | null;
   listRuns(filter?: InspectionRunFilter): Promise<readonly InspectionRunHeader[]>;
   readRunSnapshot(runId: string): Promise<InspectionRunSnapshot>;
-  readExperimentSnapshot(experimentId: string): Promise<InspectionExperimentSnapshot>;
+  readExperimentSnapshot(
+    experimentId: string,
+    options?: InspectionHistoryOptions,
+  ): Promise<InspectionExperimentSnapshot>;
   readAttemptDetail(locator: string, options?: InspectionAttemptDetailOptions): Promise<InspectionAttemptDetail>;
 }

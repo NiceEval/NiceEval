@@ -159,6 +159,8 @@ export default defineExperiment({
     });
     partialRunId = partialResult.receipt.createdRunIds[0]!;
 
+    const alphaPath = join(cwd, "evals", "alpha.eval.ts");
+    await writeFile(alphaPath, (await readFile(alphaPath, "utf8")).replace('t.send("alpha")', 't.send("alpha revised")'));
     const otherResult = await runProjectExperiment(cwd, "other/unrelated");
     otherRunId = otherResult.receipt.createdRunIds[0]!;
 
@@ -199,7 +201,77 @@ export default defineExperiment({
     expect(payload.runIds).not.toContain(otherRunId);
   });
 
-  test("withInspectionReader merges latest experiment cells, exposes eval presentation, and redacts secrets", async () => {
+  // @feature docs/feature/inspection/README.md#latest-recorded-results
+  test("default Run discovery never reintroduces superseded plans through a filter", async () => {
+    await withInspectionReader({ cwd }, async (reader) => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.record(
+            {
+              includeHistory: fc.boolean(),
+              runIds: fc.subarray([fullRunId, partialRunId, otherRunId]),
+              experimentPrefix: fc.constantFrom("study", "other"),
+            },
+            { requiredKeys: [] },
+          ),
+          async (filter) => {
+            const candidates: [string, string][] = [
+              [partialRunId, "study"],
+              [otherRunId, "other"],
+            ];
+            if (filter.includeHistory) candidates.push([fullRunId, "study"]);
+            const expected = candidates
+              .filter(([, prefix]) => filter.experimentPrefix === undefined || prefix === filter.experimentPrefix)
+              .filter(([id]) => filter.runIds === undefined || filter.runIds.includes(id))
+              .map(([id]) => id);
+            const runs = await reader.listRuns(filter);
+            expect(runs.map((run) => run.runId).sort()).toEqual(expected.sort());
+          },
+        ),
+        {
+          numRuns: 8,
+          examples: [
+            [{}],
+            [{ includeHistory: false, runIds: [fullRunId], experimentPrefix: "study" }],
+            [{ includeHistory: true, runIds: [fullRunId], experimentPrefix: "study" }],
+          ],
+        },
+      );
+    });
+  });
+
+  // @feature docs/feature/inspection/README.md#latest-recorded-results
+  test("an export with an older full Run defaults to just the latest plan, with exact history still readable", async () => {
+    await withInspectionReader({ cwd, recordPath: exportedPath }, async (reader) => {
+      const current = await reader.readExperimentSnapshot("study/alpha-exp");
+      expect(current.cells.map((cell) => cell.evalId)).toEqual(["beta"]);
+      expect(Object.keys(current.evals)).toEqual(["beta"]);
+      expect(current.sourceRunIds).toEqual([partialRunId]);
+      expect([current.score.earned, current.score.possible]).toEqual([10, 10]);
+      expect((await reader.listRuns()).map((run) => run.runId)).toEqual([partialRunId]);
+      expect((await reader.readRunSnapshot(fullRunId)).score.possible).toBe(15);
+    });
+  });
+
+  // @feature docs/feature/inspection/library.md#high-level-reader
+  test("definition digests distinguish a changed question from a changed experiment", async () => {
+    await withInspectionReader({ cwd }, async (reader) => {
+      const full = await reader.readRunSnapshot(fullRunId);
+      const other = await reader.readRunSnapshot(otherRunId);
+      fc.assert(
+        fc.property(fc.constantFrom("alpha", "beta"), (evalId) => {
+          const original = full.evals[evalId]?.definitionDigest;
+          const revised = other.evals[evalId]?.definitionDigest;
+          expect(original).toMatch(/^[a-f0-9]{64}$/);
+          expect(revised).toMatch(/^[a-f0-9]{64}$/);
+          expect(original === revised).toBe(evalId === "beta");
+        }),
+        { examples: [["beta"], ["alpha"]] },
+      );
+    });
+  });
+
+  test("explicit history merges experiment cells, exposes eval presentation, and redacts secrets", async () => {
     const sdkResult = await withInspectionReader(
       {
         cwd,
@@ -207,8 +279,8 @@ export default defineExperiment({
         redaction: { envFile: ".env", includeProcessEnv: false },
       },
       async (reader) => {
-        const runs = await reader.listRuns({ experimentPrefix: "study", labels: { study: "skill-ab" } });
-        const exp = await reader.readExperimentSnapshot("study/alpha-exp");
+        const runs = await reader.listRuns({ experimentPrefix: "study", labels: { study: "skill-ab" }, includeHistory: true });
+        const exp = await reader.readExperimentSnapshot("study/alpha-exp", { includeHistory: true });
         const alphaCell = exp.cells.find((c) => c.evalId === "alpha");
         const betaCell = exp.cells.find((c) => c.evalId === "beta");
         const alphaDetail = alphaCell?.locator ? await reader.readAttemptDetail(alphaCell.locator) : null;
@@ -234,11 +306,13 @@ export default defineExperiment({
     expect(sdkResult.exp.evals["alpha"]).toEqual({
       evalId: "alpha",
       description: "Checks alpha reply behavior",
+      definitionDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
       tags: ["core", "fast"],
     });
     expect(sdkResult.exp.evals["beta"]).toEqual({
       evalId: "beta",
       description: "Checks beta score projection",
+      definitionDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
       tags: ["score", "regression"],
     });
 
@@ -278,7 +352,7 @@ export default defineExperiment({
     expect(rawPublicBytes).not.toContain("/home/alice/");
 
     const publicSdk = await withInspectionReader({ cwd, recordPath: publicOut }, async (reader) => {
-      const exp = await reader.readExperimentSnapshot("study/alpha-exp");
+      const exp = await reader.readExperimentSnapshot("study/alpha-exp", { includeHistory: true });
       const alphaCell = exp.cells.find((c) => c.evalId === "alpha");
       const alphaDetail = alphaCell?.locator ? await reader.readAttemptDetail(alphaCell.locator) : null;
       return { exp, alphaDetail };

@@ -129,7 +129,10 @@ README 正文里的评估小节建议控制在 1 屏以内，包含三项内容�
 
 ## 用 NiceEval SDK 自动同步 README
 
-不要手工抄写分数，也不要直接读取 `.niceeval/` 里的底层文件。通过 `niceeval/inspection/host` 提供的 `withInspectionReader` 读取已发布的 Experiment 快照，自动计算改前改后的增量，再写回 README 中的标记区间。
+用 `niceeval/inspection/host` 提供的 `withInspectionReader` 读取实验快照，计算改前改后的增量，再写回 README 中的标记区间。
+
+`listRuns()` 和 `readExperimentSnapshot(id)` 默认只读每个实验最新一次运行。只跑了部分题时，先确认两边的题目和满分一致。
+要追溯旧成绩，用 `listRuns({ includeHistory: true })` 找到运行 ID，再用 `readRunSnapshot(runId)` 单独查看。
 
 先在 `README.md` 放好起止注释标记：
 
