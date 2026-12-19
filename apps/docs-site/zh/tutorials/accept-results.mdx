@@ -54,6 +54,13 @@ pnpm exec niceeval accept @1K1P0VJAPVJ12
 pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13
 ```
 
+如果 Experiment 同时改了名，而且其中只有部分评估用例没受源码改动影响（整批 `niceeval exp rename` 因此被拒），用 `--to <new-experiment-id>` 只采用未变更的 locator：
+
+```sh
+pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing --dry
+pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing
+```
+
 想先看会发生什么、不真正写入时，加 `--dry`。
 
 NiceEval 会先检查全部输入。任何一个 locator 无效、不符合条件或和另一个输入冲突时，整条命令都不会写入任何结果，不会只接受一半。
@@ -80,5 +87,6 @@ pnpm exec niceeval show run:<accepted-run-id>
 | `locator-not-found` | 确认在产生这个 locator 的同一个项目里运行命令，并从 `--dry` 或 `show` 的输出原样复制。 |
 | `accept-ineligible` | 按提示检查判定、timeout、配置变化或耗时记录。不能证明旧结果仍然成立时，重新运行。 |
 | `duplicate-accept-member` | 同一个位置只保留一个 locator，去掉重复或冲突的输入。 |
+| `adoption-target-experiment-not-found` | 原 Experiment 已改名或删除；若已改名，传入 `--to <new-experiment-id>` 选择性采用未变更的 locator，或用 `niceeval exp rename <new-id> --run <source-run-id>` 整批采用。 |
 
 自动沿用和强制重跑怎样选择，见[修改后只重跑受影响的评估](/zh/tutorials/rerun-and-cache)。

@@ -25,7 +25,7 @@ niceeval exp rename compare/new --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --jso
 每个 source Planned attempt 必须有唯一且合格的已发布 Attempt，且在目标中恰好对应一次。
 
 source 中存在已移除位置、重复、缺失、悬空或不合格成员时阻断整批，预检失败零业务写入。
-不会通过排除源 Run 中的坏成员或只取交集来成功完成采用。
+不会通过排除源 Run 中的坏成员或只取交集来成功完成采用。若只需将未变更的部分 Attempt 采用到改名后的 Experiment，可改用 `niceeval accept @<locator>... --to <new-id>` 按相同 `experiment-rename/v1` 规则逐个验证采用。
 发布的新 Run 只包含本次采用的 source 位置，不为目标其余未涉及位置写入空白屏障，保留它们各自的当前结果。
 source Run 可以仍为 active，只要 cutoff 下所选成员已完整发布。
 
@@ -79,7 +79,7 @@ source Run 与 origin Run 分别校验：选中的 Member 可能引用更早的 
 | 动作 | Experiment identity | 采用条件 | Core relation / action |
 |---|---|---|---|
 | carry | 不变 | 当前 identity 与证据资格满足 | `reference / carried` |
-| accept | 不变 | 人明确选择合格 Attempt 或完整 Run | `reference / accepted` |
+| accept | 不变，或加 `--to <new-id>` 改名 | 人明确选择合格 Attempt 或完整 Run；跨改名按 `experiment-rename/v1` 逐项验证 | `reference / accepted` |
 | rename | 改变 | 人明确选择完整或局部切片 source Run 与当前目标 | `reference / accepted` |
 
 使用路径见[审阅后采用历史结果](../use-case/cache-adopt-migrated-config.md)。

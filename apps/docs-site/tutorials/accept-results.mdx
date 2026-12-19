@@ -52,6 +52,13 @@ When the same Experiment has several results to accept, put all the locators in 
 pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13
 ```
 
+If the Experiment was also renamed while only a subset of its Evals remained unchanged (causing whole-Run `niceeval exp rename` to reject the changed slots), pass `--to <new-experiment-id>` to selectively adopt the unchanged locators under `experiment-rename/v1`:
+
+```sh
+pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing --dry
+pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing
+```
+
 To see what would happen without writing anything, add `--dry`.
 
 NiceEval checks every input first. If any locator is invalid, ineligible, or conflicts with another input, the command writes no results at all. It never accepts half of them.
@@ -78,5 +85,6 @@ Each `accept` creates a new Run. It does not modify or merge an earlier acceptan
 | `locator-not-found` | Make sure you run the command in the same project that produced the locator, and copy it exactly from the `--dry` or `show` output. |
 | `accept-ineligible` | Follow the hint to check the verdict, timeout, configuration change, or duration record. When you cannot prove the old result still holds, run it again. |
 | `duplicate-accept-member` | Keep only one locator per position and remove duplicate or conflicting inputs. |
+| `adoption-target-experiment-not-found` | The original Experiment was renamed or removed; pass `--to <new-experiment-id>` to adopt unchanged locators into the renamed Experiment, or use `niceeval exp rename <new-id> --run <source-run-id>` for an entire unchanged Run. |
 
 To choose between automatic reuse and a forced rerun, see [Rerun Only the Evals Affected by a Change](/tutorials/rerun-and-cache).

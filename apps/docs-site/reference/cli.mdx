@@ -202,7 +202,8 @@ The table below is generated from each command's own option definitions. Flags n
 | `--confirm-remote-quiesced` | `niceeval exp --after` | boolean | Confirm that the remote shared state is quiescent. |
 | `--json` | `niceeval debug` | boolean | Write this command's machine document or event stream. |
 | `--run` | `niceeval accept` | string[] | Adopt one published exact Run; repeating it is rejected. |
-| `--dry` | `niceeval accept` | boolean | Complete the whole-Run adoption preflight without publishing a new Run. |
+| `--to` | `niceeval accept` | string | Adopt unchanged locators into a renamed target Experiment under experiment-rename/v1. |
+| `--dry` | `niceeval accept` | boolean | Complete adoption preflight without publishing a new Run. |
 | `--all` | `niceeval invocation` | boolean | Include status entries for completed Invocations. |
 | `--json` | `niceeval invocation` | boolean | Write this command's machine document or event stream. |
 | `--state` | `niceeval run list` | string[] | Filter by Run state; repeat to match any of the selected states. |

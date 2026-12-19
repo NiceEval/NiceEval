@@ -487,16 +487,17 @@ export function prepareCurrentAdoptionTarget(input: {
   readonly project: AdoptionProject;
   readonly experimentId: string;
   readonly startedAt: UtcMillis;
+  readonly hintRenamedTarget?: boolean | undefined;
 }): Effect.Effect<CurrentAdoptionTarget, ExplicitAdoptionError> {
   return Effect.gen(function* () {
     const experiment = input.project.experiments.find((candidate) => candidate.id === input.experimentId);
     if (experiment === undefined) {
-      return yield* Effect.fail(
-        adoptionError(
-          "adoption-target-experiment-not-found",
-          `Current discovery does not contain Experiment "${input.experimentId}".`,
-        ),
-      );
+      const base = `Current discovery does not contain Experiment "${input.experimentId}".`;
+      const detail =
+        input.hintRenamedTarget === true
+          ? `${base} If this Experiment was renamed, pass --to <target-experiment-id> to adopt unchanged locators into the renamed Experiment, or use niceeval exp rename <new-id> --run <source-run-id> for a whole Run.`
+          : base;
+      return yield* Effect.fail(adoptionError("adoption-target-experiment-not-found", detail));
     }
     const selection = yield* Effect.try({
       try: () =>
@@ -1050,6 +1051,9 @@ export function prepareExplicitAdoptionMember(input: {
       hasProvenNoExperimentHooks(input.source.originContext) &&
       executionDigestForManifestOrigin(target, input.source.originExperimentId, historicalManifest) ===
         input.source.executionIdentityDigest;
+    if (pureRename) {
+      explanation = { kind: "match", via: ["experiment-rename/v1"] };
+    }
     if (!samePosition || (!sameIdentity && !pureRename)) {
       return yield* Effect.fail(
         new ExplicitAdoptionError(
@@ -1080,6 +1084,14 @@ export function prepareExplicitAdoptionMember(input: {
         adoptionError(
           "adoption-source-verdict-ineligible",
           `Source locator "${input.source.locator.text}" has Verdict "${verdict}" and cannot be explicitly adopted.`,
+        ),
+      );
+    }
+    if (target.evaluationKind === "score" && !facts.scoreComplete) {
+      return yield* Effect.fail(
+        adoptionError(
+          "adoption-source-verdict-ineligible",
+          `Source locator "${input.source.locator.text}" has incomplete score.`,
         ),
       );
     }
@@ -1528,10 +1540,11 @@ export function prepareWholeRunAdoptionMembers(input: {
               : explanation?.kind === "unexplained"
                 ? explanation.diagnostic.summary
                 : undefined;
+          const guidance = `To adopt only the unchanged Attempts into "${input.target.experimentId}", pass their locators to niceeval accept @<locator>... --to ${input.target.experimentId}.`;
           const detail =
             summary !== undefined
-              ? `Source locator ${source.locator.text} has changed or unprovable execution identity (${summary}); rename cannot adopt it.`
-              : `Source locator ${source.locator.text} has changed or unprovable execution identity; rename cannot adopt it.`;
+              ? `Source locator ${source.locator.text} has changed or unprovable execution identity (${summary}); rename cannot adopt it. ${guidance}`
+              : `Source locator ${source.locator.text} has changed or unprovable execution identity; rename cannot adopt it. ${guidance}`;
           return yield* Effect.fail(
             new ExplicitAdoptionError("rename-identity-mismatch", detail, [
               executionIdentityComparison({

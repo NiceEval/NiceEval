@@ -147,6 +147,7 @@ export const DEBUG_CLI_OPTIONS = Object.freeze({
 
 export const ACCEPT_CLI_OPTIONS = Object.freeze({
   run: option("string", "Accept every member of one exact source Run.", true),
+  to: option("string", "Adopt locators into a renamed target Experiment using experiment-rename/v1."),
   dry: option("boolean", "Preview acceptance without publishing a Run."),
   help: HELP_OPTION,
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
@@ -222,13 +223,14 @@ Options:
 `;
 
 const ACCEPT_HELP = `Accept exact historical Attempt locators:
-  niceeval accept @<locator>...
+  niceeval accept @<locator>... [--to <experiment-id>] [--dry]
   niceeval accept --run <exact-run-id> [--dry]
 
 Options:
-  --run <run-id>   accept one exact source Run
-  --dry            preview a whole-Run acceptance without writing
-  -h, --help       show this help
+  --to <experiment-id>  adopt unchanged locators into a renamed Experiment
+  --run <run-id>        accept one exact source Run
+  --dry                 preview acceptance without writing
+  -h, --help            show this help
 `;
 
 const INVOCATION_HELP = `Inspect project-local ephemeral Invocation status:
@@ -1358,15 +1360,24 @@ const acceptCommand: CliCommandContribution<ExperimentCliRequirements, Experimen
       if (input.values.help === true) return yield* write("stdout", ACCEPT_HELP).pipe(Effect.as(0));
       const sourceRunIds = Array.isArray(input.values.run) ? input.values.run : [];
       const sourceRunId = sourceRunIds.length === 1 ? sourceRunIds[0] : undefined;
+      const targetExperimentId =
+        typeof input.values.to === "string" && input.values.to.trim().length > 0 ? input.values.to.trim() : undefined;
+      if (input.values.to !== undefined && targetExperimentId === undefined)
+        return yield* write("stderr", "niceeval accept --to requires a non-empty Experiment ID.\n").pipe(Effect.as(1));
       if (sourceRunIds.length > 1)
         return yield* write("stderr", "niceeval accept --run requires one exact Run ID.\n").pipe(Effect.as(1));
+      if (sourceRunId !== undefined && targetExperimentId !== undefined)
+        return yield* write(
+          "stderr",
+          `Use niceeval exp rename ${targetExperimentId} --run ${sourceRunId} to adopt a whole Run into a renamed Experiment, or niceeval accept @<locator>... --to ${targetExperimentId} for specific locators.\n`,
+        ).pipe(Effect.as(1));
       if (
         (sourceRunId === undefined && input.positionals.length === 0) ||
         (sourceRunId !== undefined && input.positionals.length > 0)
       ) {
         return yield* write(
           "stderr",
-          "usage: niceeval accept @<locator>... | niceeval accept --run <exact-run-id> [--dry]\n",
+          "usage: niceeval accept @<locator>... [--to <experiment-id>] [--dry] | niceeval accept --run <exact-run-id> [--dry]\n",
         ).pipe(Effect.as(1));
       }
       const { invocation, config } = yield* factsAndConfig();
@@ -1389,12 +1400,18 @@ const acceptCommand: CliCommandContribution<ExperimentCliRequirements, Experimen
           cwd: invocation.cwd,
           config,
           locators: input.positionals,
+          ...(targetExperimentId !== undefined ? { targetExperimentId } : {}),
         }).pipe(Effect.mapError(acceptFailure));
         yield* write("stdout", `Accept preview\n${acceptMembersText(members)}`);
         return 0;
       }
       const result = yield* experimentHost
-        .accept({ cwd: invocation.cwd, config, locators: input.positionals })
+        .accept({
+          cwd: invocation.cwd,
+          config,
+          locators: input.positionals,
+          ...(targetExperimentId !== undefined ? { targetExperimentId } : {}),
+        })
         .pipe(Effect.mapError(acceptFailure));
       yield* write("stdout", acceptText(result));
       return 0;

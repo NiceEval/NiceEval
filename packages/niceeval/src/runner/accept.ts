@@ -56,6 +56,7 @@ export class AcceptError extends Error {
 export interface AcceptLocatorOptions {
   readonly cwd: string;
   readonly locator: string;
+  readonly targetExperimentId?: string | undefined;
   readonly recordRoot?: string | undefined;
   readonly config?: Config | undefined;
   readonly evals?: readonly DiscoveredEval[] | undefined;
@@ -70,7 +71,7 @@ export interface AcceptLocatorsOptions extends Omit<AcceptLocatorOptions, "locat
   readonly locators: readonly string[];
 }
 
-export interface AcceptRunOptions extends Omit<AcceptLocatorsOptions, "locators"> {
+export interface AcceptRunOptions extends Omit<AcceptLocatorsOptions, "locators" | "targetExperimentId"> {
   readonly runId: string;
 }
 
@@ -172,6 +173,7 @@ function prepareAcceptPreflight(input: {
   readonly reader: Parameters<typeof resolveExplicitAttemptLocator>[0];
   readonly project: AdoptionProject;
   readonly locators: readonly string[];
+  readonly targetExperimentId?: string | undefined;
   readonly startedAt: Parameters<typeof prepareCurrentAdoptionTarget>[0]["startedAt"];
   readonly operatorReason: string | undefined;
 }): Effect.Effect<AcceptPreflight, ExplicitAdoptionReadError> {
@@ -182,14 +184,19 @@ function prepareAcceptPreflight(input: {
       (locator) => resolveExplicitAttemptLocator(input.reader, locator),
       { concurrency: 1 },
     );
+    const sourceGroups: readonly AcceptSourceGroup[] =
+      input.targetExperimentId !== undefined
+        ? [{ experimentId: input.targetExperimentId, sources }]
+        : groupAcceptSources(sources);
     const groups = yield* Effect.forEach(
-      groupAcceptSources(sources),
+      sourceGroups,
       (sourceGroup) =>
         Effect.gen(function* () {
           const target = yield* prepareCurrentAdoptionTarget({
             project: input.project,
             experimentId: sourceGroup.experimentId,
             startedAt: input.startedAt,
+            hintRenamedTarget: input.targetExperimentId === undefined,
           });
           const members = yield* Effect.forEach(
             sourceGroup.sources,
@@ -459,6 +466,7 @@ export function planAcceptLocators(input: AcceptLocatorsOptions) {
           reader,
           project,
           locators: input.locators,
+          targetExperimentId: input.targetExperimentId,
           startedAt,
           operatorReason: input.operatorReason,
         }),
@@ -484,6 +492,7 @@ export function acceptLocators(input: AcceptLocatorsOptions) {
           reader,
           project,
           locators: input.locators,
+          targetExperimentId: input.targetExperimentId,
           startedAt,
           operatorReason: input.operatorReason,
         }),

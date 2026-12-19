@@ -508,6 +508,8 @@ export type ExperimentHostRenameResult =
 export interface ExperimentHostAcceptRequest {
   readonly cwd: string;
   readonly locators: readonly string[];
+  /** Optional renamed target Experiment ID verified under experiment-rename/v1 when different from the source locator's origin Experiment. */
+  readonly targetExperimentId?: string | undefined;
   readonly config?: Config | undefined;
   readonly operatorReason?: string | undefined;
 }
@@ -523,7 +525,8 @@ export interface ExperimentHostAcceptedAttempt {
 }
 
 /** Selects one exact source Run for adoption; its ID is not an Experiment prefix selector. */
-export interface ExperimentHostAcceptRunRequest extends Omit<ExperimentHostAcceptRequest, "locators"> {
+export interface ExperimentHostAcceptRunRequest
+  extends Omit<ExperimentHostAcceptRequest, "locators" | "targetExperimentId"> {
   readonly runId: string;
 }
 
