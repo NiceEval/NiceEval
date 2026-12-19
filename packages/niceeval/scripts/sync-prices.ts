@@ -6,6 +6,23 @@ const LITELLM_PRICES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const MODELS_DEV_URL = "https://models.dev/api.json";
 const PRICE_KEYS = ["gpt-5.6-luna"];
+const LITELLM_FIRST_PARTY_PROVIDERS = new Set([
+  "anthropic",
+  "openai",
+  "gemini",
+  "vertex_ai",
+  "vertex_ai-language-models",
+  "deepseek",
+  "xai",
+  "mistral",
+  "cohere_chat",
+]);
+// Official list prices for models not yet published by models.dev or LiteLLM.
+// Automatically superseded as soon as an upstream catalog adds the model key.
+const MANUAL_FALLBACK_PRICES = {
+  // Cognition / Devin SWE-2.1 standard list pricing (docs.devin.ai): $2 in / $10 out / $0.20 cache read per MTok
+  "swe-2-1": { in: 2, out: 10, cacheRead: 0.2 },
+};
 const PROVIDER_PRIORITY = [
   "anthropic",
   "openai",
@@ -121,12 +138,38 @@ for (const provider of providers) {
   }
 }
 
+for (const [key, source] of Object.entries(upstream)) {
+  if (key === "sample_spec" || key.startsWith("ft:") || !catalogRecord(source)) continue;
+  if (source.mode !== "chat" && source.mode !== "responses") continue;
+  if (!LITELLM_FIRST_PARTY_PROVIDERS.has(source.litellm_provider)) continue;
+  const bare = key.slice(key.lastIndexOf("/") + 1);
+  if (!bare || Object.hasOwn(prices, key) || Object.hasOwn(prices, bare)) continue;
+  if (!validRate(source.input_cost_per_token) || !validRate(source.output_cost_per_token)) continue;
+  if (!(source.input_cost_per_token > 0 || source.output_cost_per_token > 0)) continue;
+  prices[bare] = {
+    in: perMillion(source.input_cost_per_token, "input_cost_per_token", key),
+    out: perMillion(source.output_cost_per_token, "output_cost_per_token", key),
+    ...(validRate(source.cache_read_input_token_cost)
+      ? { cacheRead: perMillion(source.cache_read_input_token_cost, "cache_read_input_token_cost", key) }
+      : {}),
+    ...(validRate(source.cache_creation_input_token_cost)
+      ? { cacheWrite: perMillion(source.cache_creation_input_token_cost, "cache_creation_input_token_cost", key) }
+      : {}),
+  };
+}
+
 for (const model of PRICE_KEYS) {
   const source = upstream[model];
   if (source?.litellm_provider !== "openai") {
     throw new Error(`LiteLLM is missing the canonical OpenAI price entry ${model}`);
   }
   prices[model] = niceEvalPrice(model, source);
+}
+
+for (const [model, price] of Object.entries(MANUAL_FALLBACK_PRICES)) {
+  if (!Object.hasOwn(prices, model)) {
+    prices[model] = price;
+  }
 }
 catalog.prices = Object.fromEntries(
   Object.entries(prices).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),

@@ -47,6 +47,16 @@ const KNOWN_CASES = [
     base: "claude-sonnet-4-5",
     expectedUSD: expectedPerMillionPairUSD("claude-sonnet-4-5"),
   },
+  {
+    model: "google-vertex-global/gemini-helium",
+    base: "gemini-helium",
+    expectedUSD: expectedPerMillionPairUSD("gemini-helium"),
+  },
+  {
+    model: "devin/swe-2-1",
+    base: "swe-2-1",
+    expectedUSD: expectedPerMillionPairUSD("swe-2-1"),
+  },
 ] as const;
 
 const UNKNOWN_MODELS = ["unknown-model", "gateway/unknown-model-20990101", "toString", "__proto__"] as const;

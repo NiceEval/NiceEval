@@ -21,6 +21,7 @@ import {
   type ResolvedInspectionAttempt,
 } from "./facts.ts";
 import type { InspectionFactSource } from "./source.ts";
+import { estimateCost } from "../o11y/cost.ts";
 import {
   projectAdapterUsageTokens,
   projectAttemptTiming,
@@ -760,29 +761,61 @@ function costUSDOf(resolved: ResolvedInspectionAttempt): AttemptAnalysis["costUS
     };
   }
   const attachment = attemptAttachment(resolved, NiceEvalRecordAttachments.attemptCost.family);
-  if (
-    attachment === undefined ||
-    attachment.physical.familyRevision !== NiceEvalCurrentRecordAttachments.attemptCost.revision
-  )
-    return unavailableAttemptCost();
-  const raw = attachment.value;
-  if (!Predicate.isObject(raw)) return unavailableAttemptCost();
-  const decode = Schema.decodeUnknownResult(NiceEvalRecordAttachments.attemptCost.schema, {
-    errors: "all",
-    onExcessProperty: "error",
-  });
-  const observed = Reflect.has(raw, "observed") ? decode({ observed: Reflect.get(raw, "observed") }) : undefined;
-  if (observed !== undefined && Result.isFailure(observed)) return unavailableAttemptCost();
-  const estimated = Reflect.has(raw, "estimated") ? decode({ estimated: Reflect.get(raw, "estimated") }) : undefined;
-  if (estimated !== undefined && Result.isFailure(estimated)) return unavailableAttemptCost();
-  const reportedValue = observed?.success.observed?.amountUSD;
-  if (reportedValue !== undefined) {
-    return { value: reportedValue, state: "available", source: "reported" };
+  if (attachment !== undefined) {
+    if (attachment.physical.familyRevision !== NiceEvalCurrentRecordAttachments.attemptCost.revision)
+      return unavailableAttemptCost();
+    const raw = attachment.value;
+    if (!Predicate.isObject(raw)) return unavailableAttemptCost();
+    const decode = Schema.decodeUnknownResult(NiceEvalRecordAttachments.attemptCost.schema, {
+      errors: "all",
+      onExcessProperty: "error",
+    });
+    const observed = Reflect.has(raw, "observed") ? decode({ observed: Reflect.get(raw, "observed") }) : undefined;
+    if (observed !== undefined && Result.isFailure(observed)) return unavailableAttemptCost();
+    const estimated = Reflect.has(raw, "estimated") ? decode({ estimated: Reflect.get(raw, "estimated") }) : undefined;
+    if (estimated !== undefined && Result.isFailure(estimated)) return unavailableAttemptCost();
+    const reportedValue = observed?.success.observed?.amountUSD;
+    if (reportedValue !== undefined) {
+      return { value: reportedValue, state: "available", source: "reported" };
+    }
+    const estimatedValue = estimated?.success.estimated?.amountUSD;
+    if (estimatedValue !== undefined) {
+      return { value: estimatedValue, state: "available", source: "estimated" };
+    }
   }
-  const estimatedValue = estimated?.success.estimated?.amountUSD;
-  return estimatedValue === undefined
+  return fallbackBuiltinCostUSD(resolved);
+}
+
+function fallbackBuiltinCostUSD(resolved: ResolvedInspectionAttempt): AttemptAnalysis["costUSD"] {
+  const model = resolved.origin.run.context.execution.model;
+  if (!model) return unavailableAttemptCost();
+  const agentTurns = attemptAttachment(resolved, NiceEvalRecordAttachments.agentTurns.family);
+  if (agentTurns === undefined) return unavailableAttemptCost();
+  const projected = projectApplicationUsage({ adapterUsage: undefined, agentTurns }, undefined);
+  const { totals } = projected;
+  const num = (metric: { readonly state: string; readonly value: number | null } | undefined): number | undefined =>
+    metric !== undefined && metric.state !== "unavailable" && metric.value !== null ? metric.value : undefined;
+  const inputTokens = num(totals.inputTokens);
+  const outputTokens = num(totals.outputTokens);
+  const cacheReadTokens = num(totals.cacheReadTokens);
+  const cacheCreationTokens = num(totals.cacheWriteTokens);
+  if (
+    inputTokens === undefined &&
+    outputTokens === undefined &&
+    cacheReadTokens === undefined &&
+    cacheCreationTokens === undefined
+  ) {
+    return unavailableAttemptCost();
+  }
+  const estimated = estimateCost(model, {
+    ...(inputTokens === undefined ? {} : { inputTokens }),
+    ...(outputTokens === undefined ? {} : { outputTokens }),
+    ...(cacheReadTokens === undefined ? {} : { cacheReadTokens }),
+    ...(cacheCreationTokens === undefined ? {} : { cacheCreationTokens }),
+  });
+  return estimated === undefined
     ? unavailableAttemptCost()
-    : { value: estimatedValue, state: "available", source: "estimated" };
+    : { value: estimated, state: "available", source: "estimated" };
 }
 
 function unavailableAttemptCost(): AttemptAnalysis["costUSD"] {
