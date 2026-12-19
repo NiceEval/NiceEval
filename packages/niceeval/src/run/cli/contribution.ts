@@ -50,6 +50,16 @@ export const RUN_CLI_OPTIONS = Object.freeze({
     help: help("Select an exact Run ID for export; repeat to select multiple Runs."),
   }),
   out: option({ type: "string", help: help("Write the exported single-file Record to this path.") }),
+  public: option({
+    type: "boolean",
+    help: help(
+      "Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record.",
+    ),
+  }),
+  "env-file": option({
+    type: "string",
+    help: help("Path to an env file whose secret values are redacted during --public export (defaults to .env)."),
+  }),
   invocation: option({
     type: "string",
     help: help("Filter Run discovery by one exact Invocation ID."),
@@ -207,7 +217,7 @@ Usage:
   niceeval run recover <run-id> [--yes] [--json]
   niceeval run recover --orphaned [--yes] [--json]
   niceeval run import <record-file> [--json]
-  niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--json]
+  niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--public] [--env-file <file>] [--json]
 `,
       );
       return 0;
@@ -225,7 +235,7 @@ Usage:
     if (action === "import" || action === "export") {
       const unsupported = unsupportedOption(
         parsed,
-        action === "import" ? ["json"] : ["json", "run", "experiment", "out"],
+        action === "import" ? ["json"] : ["json", "run", "experiment", "out", "public", "env-file"],
       );
       if (unsupported !== undefined) return yield* usage(`--${unsupported} is not valid with niceeval run ${action}.`);
       if (action === "import") {
@@ -264,9 +274,15 @@ Usage:
             "niceeval run export requires --out <file> and at least one --run <run-id> or --experiment <id-prefix>.",
           );
         }
-        const receipt = yield* exportRuns(facts.cwd, runIds, out, experimentPrefixes).pipe(
-          Effect.mapError((cause) => failure("export", cause, json)),
-        );
+        const isPublic = parsed.values.public === true;
+        const envFile = typeof parsed.values["env-file"] === "string" ? parsed.values["env-file"] : undefined;
+        if (envFile !== undefined && !isPublic) {
+          return yield* usage("--env-file requires --public on niceeval run export.");
+        }
+        const receipt = yield* exportRuns(facts.cwd, runIds, out, experimentPrefixes, {
+          public: isPublic,
+          ...(envFile === undefined ? {} : { envFile }),
+        }).pipe(Effect.mapError((cause) => failure("export", cause, json)));
         if (json) yield* writeJson({ operation: "run.export", outcome: "exported", ...receipt });
         else yield* write("stdout", `Exported ${receipt.runIds.length} Runs to ${out}.\n`);
       }

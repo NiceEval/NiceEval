@@ -270,6 +270,7 @@ function executeRun(connection: RecordDatabase, command: RunCommand): StorageWor
         command.path,
         command.deadlineEpochMs,
         command.experimentPrefixes,
+        command.publicExport,
       );
     case "run-cutoff":
       return currentPublicationCutoffOnConnection(connection);

@@ -393,6 +393,8 @@
   "cli-flags/run export/--run": "Select exact Run IDs to export; repeat to select multiple Runs.",
   "cli-flags/run export/--out": "Write the exported single-file Record to this path.",
   "cli-flags/run delete,run export,run import,run list,run recover/--json": "Print Run results as JSON.",
+  "cli-flags/run delete,run export,run import,run list,run recover/--public": "Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record.",
+  "cli-flags/run delete,run export,run import,run list,run recover/--env-file": "Path to an env file whose secret values are redacted during --public export (defaults to .env).",
   "cli-flags/run delete,run recover/--yes": "Confirm Run recovery or deletion.",
   "cli-flags/run delete,run export,run import,run list,run recover/--help": "Print Run command help.",
   "turn-handle/evaluationKind": "Evaluation kind of the enclosing Eval (\"pass\" or \"score\").",

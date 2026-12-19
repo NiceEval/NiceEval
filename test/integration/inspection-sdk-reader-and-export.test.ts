@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -248,6 +248,49 @@ export default defineExperiment({
     expect(serializedDetail).not.toContain("/home/alice/");
     expect(serializedDetail).toContain("[redacted-custom_api_key]");
     expect(serializedDetail).toContain("/home/[user]/");
+  });
+
+  test("run export --public produces a redacted, validly sealed portable Record readable by withInspectionReader", async () => {
+    const publicOut = join(cwd, "public-study.sqlite");
+    const pubStdout = new PassThrough();
+    const pubStderr = new PassThrough();
+    const pubCode = await runCliInProcess({
+      argv: ["run", "export", "--experiment", "study", "--public", "--out", publicOut, "--json"],
+      cwd,
+      env: { NO_COLOR: "1" },
+      stdin: Readable.from([]),
+      stdout: pubStdout,
+      stderr: pubStderr,
+    });
+    expect(pubCode, pubStderr.read()?.toString() ?? "").toBe(0);
+    const publicReceipt = JSON.parse(pubStdout.read()?.toString() ?? "{}") as {
+      operation: string;
+      outcome: string;
+      runIds: string[];
+      experimentIds: string[];
+    };
+    expect(publicReceipt.operation).toBe("run.export");
+    expect(publicReceipt.outcome).toBe("exported");
+    expect(publicReceipt.experimentIds).toEqual(["study/alpha-exp"]);
+
+    const rawPublicBytes = await readFile(publicOut, "latin1");
+    expect(rawPublicBytes).not.toContain("super-secret-value-987654321");
+    expect(rawPublicBytes).not.toContain("/home/alice/");
+
+    const publicSdk = await withInspectionReader({ cwd, recordPath: publicOut }, async (reader) => {
+      const exp = await reader.readExperimentSnapshot("study/alpha-exp");
+      const alphaCell = exp.cells.find((c) => c.evalId === "alpha");
+      const alphaDetail = alphaCell?.locator ? await reader.readAttemptDetail(alphaCell.locator) : null;
+      return { exp, alphaDetail };
+    });
+    expect(publicSdk.exp.experimentId).toBe("study/alpha-exp");
+    expect(publicSdk.exp.score.earned).toBe(15);
+    expect(publicSdk.exp.score.possible).toBe(15);
+    expect(publicSdk.exp.evals["alpha"]?.description).toBe("Checks alpha reply behavior");
+    expect(publicSdk.alphaDetail).not.toBeNull();
+    const publicDetailJson = JSON.stringify(publicSdk.alphaDetail);
+    expect(publicDetailJson).toContain("[redacted-custom_api_key]");
+    expect(publicDetailJson).toContain("/home/[user]/");
   });
 
   test("collectEnvRedactionSecrets and fail-closed redaction property hold for arbitrary secrets", () => {

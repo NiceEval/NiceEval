@@ -19,6 +19,9 @@ import { exactLogicalSealIdentityFromOrdered, recordSealEntry } from "../../reco
 import { readRunValue } from "../../record/sqlite/storage.ts";
 import type { SealEntry } from "../../record/sqlite/types.ts";
 import { RunStorageError } from "./errors.ts";
+import { copyPublicAttachments, sealExportedRuns, type PublicExportConfig } from "./public-export.ts";
+
+export type { PublicExportConfig } from "./public-export.ts";
 
 type Row = Record<string, SQLOutputValue>;
 
@@ -249,7 +252,13 @@ function validatePublication(source: RecordDatabase, runId: string, deadline: nu
 }
 
 /** Source is an already validated private generation, or a pinned local read transaction. */
-function merge(source: RecordDatabase, target: RecordDatabase, selected: readonly string[], deadline: number) {
+function merge(
+  source: RecordDatabase,
+  target: RecordDatabase,
+  selected: readonly string[],
+  deadline: number,
+  publicExport?: PublicExportConfig,
+) {
   const closure = selectedClosure(source, selected, deadline);
   for (const runId of closure) validatePublication(source, runId, deadline);
   return withImmediateTransaction(target, deadline, "import-runs", () => {
@@ -337,18 +346,24 @@ function merge(source: RecordDatabase, target: RecordDatabase, selected: readonl
     }));
     copy("slots");
     copy("attempts", (row) => ({ ...row, publication_state: "staging" }));
-    for (const table of [
-      "members",
-      "attachments",
-      "attachment_references",
-      "collection_items",
-      "contents",
-      "content_chunks",
-      "run_resources",
-      "run_expected_slots",
-      "attempt_publications",
-    ] as const)
-      copy(table);
+    if (publicExport !== undefined) {
+      for (const table of ["members", "run_resources", "run_expected_slots", "attempt_publications"] as const)
+        copy(table);
+      copyPublicAttachments(source, target, imported, publicExport, () => checkDeadline(deadline));
+    } else {
+      for (const table of [
+        "members",
+        "attachments",
+        "attachment_references",
+        "collection_items",
+        "contents",
+        "content_chunks",
+        "run_resources",
+        "run_expected_slots",
+        "attempt_publications",
+      ] as const)
+        copy(table);
+    }
     copy("run_slot_bindings", (row) => {
       const publication = recordStatement(
         target,
@@ -358,43 +373,47 @@ function merge(source: RecordDatabase, target: RecordDatabase, selected: readonl
     });
     copy("run_slot_absences");
     copy("run_recoveries");
-    for (const runId of imported) {
-      recordStatement(target, "UPDATE ne19_attempts SET publication_state='published' WHERE origin_run_id=?").run(
-        runId,
-      );
-      const run = [...rows(source, "runs", runId)][0]!;
-      // The immutable Run facts survive a change of Record envelope. Only the
-      // record entry and the derived envelope Seal identity are regenerated.
-      const envelopeEntry = recordSealEntry(recordDigest);
-      function* sealEntries(): Iterable<SealEntry> {
+    if (publicExport !== undefined) {
+      sealExportedRuns(target, imported, () => checkDeadline(deadline));
+    } else {
+      for (const runId of imported) {
+        recordStatement(target, "UPDATE ne19_attempts SET publication_state='published' WHERE origin_run_id=?").run(
+          runId,
+        );
+        const run = [...rows(source, "runs", runId)][0]!;
+        // The immutable Run facts survive a change of Record envelope. Only the
+        // record entry and the derived envelope Seal identity are regenerated.
+        const envelopeEntry = recordSealEntry(recordDigest);
+        function* sealEntries(): Iterable<SealEntry> {
+          for (const row of rows(source, "run_seal_entries", runId)) {
+            checkDeadline(deadline);
+            yield row.entry_kind === "record"
+              ? envelopeEntry
+              : {
+                  kind: row.entry_kind as SealEntry["kind"],
+                  logicalIdentity: String(row.logical_identity),
+                  digest: String(row.digest),
+                };
+          }
+        }
+        const identity = exactLogicalSealIdentityFromOrdered(sealEntries(), Number(run.candidate_seal_entry_count));
+        recordStatement(
+          target,
+          `UPDATE ne19_runs SET status='sealing',candidate_seal_identity=?,candidate_seal_entry_count=?,candidate_seal_staged_count=? WHERE run_id=?`,
+        ).run(identity, run.candidate_seal_entry_count!, run.candidate_seal_staged_count!, runId);
         for (const row of rows(source, "run_seal_entries", runId)) {
           checkDeadline(deadline);
-          yield row.entry_kind === "record"
-            ? envelopeEntry
-            : {
-                kind: row.entry_kind as SealEntry["kind"],
-                logicalIdentity: String(row.logical_identity),
-                digest: String(row.digest),
-              };
+          insert(
+            target,
+            "run_seal_entries",
+            row.entry_kind === "record" ? { ...row, digest: envelopeEntry.digest } : row,
+          );
         }
-      }
-      const identity = exactLogicalSealIdentityFromOrdered(sealEntries(), Number(run.candidate_seal_entry_count));
-      recordStatement(
-        target,
-        `UPDATE ne19_runs SET status='sealing',candidate_seal_identity=?,candidate_seal_entry_count=?,candidate_seal_staged_count=? WHERE run_id=?`,
-      ).run(identity, run.candidate_seal_entry_count!, run.candidate_seal_staged_count!, runId);
-      for (const row of rows(source, "run_seal_entries", runId)) {
-        checkDeadline(deadline);
-        insert(
-          target,
-          "run_seal_entries",
-          row.entry_kind === "record" ? { ...row, digest: envelopeEntry.digest } : row,
+        recordStatement(target, "UPDATE ne19_runs SET status='sealed',logical_seal_identity=? WHERE run_id=?").run(
+          identity,
+          runId,
         );
       }
-      recordStatement(target, "UPDATE ne19_runs SET status='sealed',logical_seal_identity=? WHERE run_id=?").run(
-        identity,
-        runId,
-      );
     }
     recordStatement(target, "UPDATE ne19_run_publication_clock SET revision=? WHERE singleton=1").run(
       offset + BigInt(sourceClock.revision as bigint),
@@ -509,6 +528,7 @@ export function exportRunsOnConnection(
   path: string,
   deadline: number,
   experimentPrefixes: readonly string[] = [],
+  publicExport?: PublicExportConfig,
 ) {
   let effectiveSelected: readonly string[] = [];
   let exportedExperimentIds: readonly string[] = [];
@@ -525,7 +545,7 @@ export function exportRunsOnConnection(
         throw new RunStorageError("run-not-found", "Export requires at least one matching Run");
       }
       const closure = selectedClosure(source, effectiveSelected, deadline);
-      merge(source, target, effectiveSelected, deadline);
+      merge(source, target, effectiveSelected, deadline, publicExport);
       const expSet = new Set<string>(fromExperiments.experimentIds);
       const expStmt = recordStatement(source, "SELECT experiment_id FROM ne19_runs WHERE run_id=?");
       for (const runId of closure) {

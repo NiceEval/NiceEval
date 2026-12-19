@@ -9,7 +9,7 @@ niceeval run delete <run-id> [--yes] [--json]
 niceeval run recover <run-id> [--yes] [--json]
 niceeval run recover --orphaned [--yes] [--json]
 niceeval run import <record-file> [--json]
-niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--json]
+niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--public] [--env-file <file>] [--json]
 niceeval invocation list [--all] [<experiment-prefix>] [--json]
 niceeval invocation show <invocation-id> [--json]
 ```
@@ -134,7 +134,12 @@ interface RunRecoverOrphanedDocument {
 `run export` 将选定 Run 及其传递依赖的 Attempt、family 事实与 Content chunk 导出为自洽的单文件 portable Record。
 选定范围支持可重复的 `--run <run-id>` 与 `--experiment <id-prefix>`，至少提供一项，两者可同时传入。
 `--experiment <id-prefix>` 按 Experiment ID 路径前缀匹配已封口 Run，为每个匹配的 Experiment 导出覆盖其最新已发布单元格所需的 Run 集合与最新 Run 本身。
-导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。输出文件自动完成只读完整性验证，可直接用于离线审计交付、跨机汇合或下游通过 Inspection SDK 读取。
+
+导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。
+加上 `--public` 时，进一步裁剪重型内部附件族、原始断言大块 material 与锁文件或超大文件 diff。
+同时对保留载荷与源码正文做密钥与宿主机路径脱敏（默认采集 `.env`，可用 `--env-file <file>` 覆盖）并执行 fail-closed 泄漏检查。
+导出器重算全部 digest、inventory 与 Run seal；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 Inspection SDK 无差别打开。
+输出文件自动完成只读完整性验证，可直接用于离线审计交付、跨机汇合或公开站点构建。
 `--json` 返回 `{ operation: "run.export", outcome: "exported", runIds, experimentIds }`。
 
 canonical Record 固定为项目内 `.niceeval/record.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建

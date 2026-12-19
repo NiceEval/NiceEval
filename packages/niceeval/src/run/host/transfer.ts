@@ -3,9 +3,16 @@
 import { link, mkdtemp, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Effect } from "effect";
+import { collectEnvRedactionSecrets } from "../../inspection/reader.ts";
 import { startExternalRecordImport } from "../../record/sqlite/external-record-import.ts";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
+import type { PublicExportConfig } from "../storage/transfer.ts";
+
+export interface ExportRunsOptions {
+  readonly public?: boolean;
+  readonly envFile?: string;
+}
 
 function transferFailure(cause: unknown): SqliteRecordError {
   return cause instanceof SqliteRecordError
@@ -50,6 +57,7 @@ export const exportRuns = Effect.fn("run.export")(function* (
   runIds: readonly string[],
   out: string,
   experimentPrefixes: readonly string[] = [],
+  options: ExportRunsOptions = {},
 ) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
@@ -61,6 +69,15 @@ export const exportRuns = Effect.fn("run.export")(function* (
       const service = yield* ProjectStateDatabase;
       const facets = yield* service.bind(resolve(cwd, ".niceeval"));
       const temporaryPath = join(root, "record.sqlite");
+      const publicExport: PublicExportConfig | undefined =
+        options.public === true
+          ? {
+              secrets: collectEnvRedactionSecrets({
+                cwd,
+                envFile: options.envFile ?? ".env",
+              }),
+            }
+          : undefined;
       const receipt = yield* Effect.tryPromise({
         try: () =>
           facets.run.execute<{ runIds: readonly string[]; experimentIds: readonly string[] }>({
@@ -68,7 +85,8 @@ export const exportRuns = Effect.fn("run.export")(function* (
             path: temporaryPath,
             runIds,
             ...(experimentPrefixes.length === 0 ? {} : { experimentPrefixes }),
-            deadlineEpochMs: Date.now() + 60_000,
+            ...(publicExport === undefined ? {} : { publicExport }),
+            deadlineEpochMs: Date.now() + 5 * 60_000,
           }),
         catch: transferFailure,
       });
