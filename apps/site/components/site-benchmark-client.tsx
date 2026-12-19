@@ -8,6 +8,7 @@ import {
   formatDuration,
   formatPct,
   formatScore,
+  formatTokenBreakdown,
   formatTokens,
   pickLocalized,
   type BenchmarkCell,
@@ -35,7 +36,7 @@ function getRunMeanDuration(run: BenchmarkRun): number | null {
 }
 
 function getRunTotalTokens(run: BenchmarkRun): number {
-  return run.tokens.input + run.tokens.output;
+  return run.tokens.total ?? run.tokens.input + run.tokens.output;
 }
 
 export default function BenchmarkClient({
@@ -402,7 +403,9 @@ export default function BenchmarkClient({
                             </div>
                           </div>
                         </td>
-                        <td className="is-num col-mono">{formatTokens(totalTokens)}</td>
+                        <td className="is-num col-mono" title={formatTokenBreakdown(run.tokens, locale)}>
+                          {formatTokens(totalTokens)}
+                        </td>
                         <td className="is-num col-mono">{formatCost(run.costUSD)}</td>
                         <td className="is-num col-mono">{formatDuration(meanDuration)}</td>
                       </tr>

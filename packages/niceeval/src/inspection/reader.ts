@@ -344,6 +344,9 @@ function aggregateCells(cells: readonly InspectionCellSnapshot[]): {
   let totalCostUSD = 0;
   let costSamples = 0;
   let input = 0;
+  let uncachedInput = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
   let output = 0;
   let requests = 0;
   let totalDurationMs = 0;
@@ -378,6 +381,9 @@ function aggregateCells(cells: readonly InspectionCellSnapshot[]): {
       costSamples += 1;
     }
     if (cell.inputTokens !== null) input += cell.inputTokens;
+    if (cell.uncachedInputTokens != null) uncachedInput += cell.uncachedInputTokens;
+    if (cell.cacheReadTokens != null) cacheRead += cell.cacheReadTokens;
+    if (cell.cacheWriteTokens != null) cacheWrite += cell.cacheWriteTokens;
     if (cell.outputTokens !== null) output += cell.outputTokens;
     if (cell.requests !== null) requests += cell.requests;
     if (cell.durationMs !== null) totalDurationMs += cell.durationMs;
@@ -394,7 +400,7 @@ function aggregateCells(cells: readonly InspectionCellSnapshot[]): {
       zeroedByGateCount,
     },
     costUSD: costSamples > 0 ? Number(totalCostUSD.toFixed(4)) : null,
-    tokens: { input, output, requests },
+    tokens: { input, uncachedInput, cacheRead, cacheWrite, output, requests },
     totalDurationMs,
   };
 }
@@ -506,7 +512,11 @@ export function withInspectionReader<A>(
                 scoreMax,
                 costUSD: extractAvailableNumber(planned.costUSD),
                 durationMs: extractAvailableNumber(planned.durationMs),
-                inputTokens: extractAvailableNumber(totals.inputTokens),
+                inputTokens:
+                  extractAvailableNumber(totals.inputTotalTokens) ?? extractAvailableNumber(totals.inputTokens),
+                uncachedInputTokens: extractAvailableNumber(totals.inputTokens),
+                cacheReadTokens: extractAvailableNumber(totals.cacheReadTokens),
+                cacheWriteTokens: extractAvailableNumber(totals.cacheWriteTokens),
                 outputTokens: extractAvailableNumber(totals.outputTokens),
                 requests: extractAvailableNumber(totals.requests),
                 turnCount: isPlainRecord(summary) && typeof summary.turnCount === "number" ? summary.turnCount : 0,
@@ -953,7 +963,12 @@ export function withInspectionReader<A>(
               costUSD,
               durationMs: totalDurationMs,
               tokens: {
-                input: extractAvailableNumber(usageTotals.inputTokens),
+                input:
+                  extractAvailableNumber(usageTotals.inputTotalTokens) ??
+                  extractAvailableNumber(usageTotals.inputTokens),
+                uncachedInput: extractAvailableNumber(usageTotals.inputTokens),
+                cacheRead: extractAvailableNumber(usageTotals.cacheReadTokens),
+                cacheWrite: extractAvailableNumber(usageTotals.cacheWriteTokens),
                 output: extractAvailableNumber(usageTotals.outputTokens),
                 requests: extractAvailableNumber(usageTotals.requests),
               },

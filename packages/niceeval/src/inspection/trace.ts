@@ -1360,21 +1360,40 @@ export function projectApplicationUsage(
       };
     const all = read.value.calls;
     const calls = effectiveUsageCalls(read.value);
-    const numeric = (key: "inputTokens" | "inputTotalTokens" | "outputTokens") => {
-      const known = all.flatMap((call) => (call[key] === null ? [] : [call[key]]));
+    const numeric = (
+      key: "inputTokens" | "inputTotalTokens" | "cacheReadTokens" | "cacheWriteTokens" | "outputTokens",
+    ) => {
+      const known = all.flatMap((call) => {
+        if (key === "inputTotalTokens") {
+          if (call.inputTotalTokens !== null) return [call.inputTotalTokens];
+          const parts = [call.inputTokens, call.cacheReadTokens, call.cacheWriteTokens].filter(
+            (value): value is number => value !== null,
+          );
+          return parts.length === 0 ? [] : [parts.reduce((sum, value) => sum + value, 0)];
+        }
+        return call[key] === null ? [] : [call[key]];
+      });
       const sum = known.reduce((total, value) => total + value, 0);
       if (known.length === 0 || !Number.isSafeInteger(sum))
         return { state: "unavailable" as const, value: null, observationCount: known.length };
+      const allComplete =
+        key === "inputTotalTokens"
+          ? all.every(
+              (call) =>
+                call.inputTotalTokens !== null ||
+                [call.inputTokens, call.cacheReadTokens, call.cacheWriteTokens].every((value) => value !== null),
+            )
+          : known.length === all.length;
       return {
         state:
-          known.length === all.length && read.value.collection.state === "complete"
-            ? ("available" as const)
-            : ("partial" as const),
+          allComplete && read.value.collection.state === "complete" ? ("available" as const) : ("partial" as const),
         value: sum,
         observationCount: known.length,
       };
     };
     const inputTokens = numeric("inputTokens");
+    const cacheReadTokens = numeric("cacheReadTokens");
+    const cacheWriteTokens = numeric("cacheWriteTokens");
     const outputTokens = numeric("outputTokens");
     const complete =
       all.length > 0 &&
@@ -1425,6 +1444,8 @@ export function projectApplicationUsage(
       totals: {
         ...empty.totals,
         inputTokens,
+        cacheReadTokens,
+        cacheWriteTokens,
         outputTokens,
         inputTotalTokens: numeric("inputTotalTokens"),
         requests: {
@@ -1623,18 +1644,24 @@ export function combineInspectionUsageTotals(
   incomplete: boolean,
 ): InspectionAttemptUsageResult["totals"] {
   const numeric = (
-    key: "inputTokens" | "outputTokens" | "requests",
-  ): InspectionAttemptUsageResult["totals"][typeof key] => {
+    key: "inputTotalTokens" | "inputTokens" | "cacheReadTokens" | "cacheWriteTokens" | "outputTokens" | "requests",
+  ): InspectionAttemptUsageResult["totals"]["inputTokens"] => {
+    const pick = (totals: InspectionAttemptUsageResult["totals"]) =>
+      key === "inputTotalTokens" ? (totals.inputTotalTokens ?? totals.inputTokens) : totals[key];
     const available = usages.flatMap(({ totals }) => {
-      const value = totals[key];
-      return value.value === null ? [] : [value];
+      const entry = pick(totals);
+      return entry === undefined || entry.value === null ? [] : [entry];
     });
     if (available.length === 0) {
       return { state: "unavailable", value: null, observationCount: 0 };
     }
     return {
       state:
-        incomplete || usages.some(({ totals }) => totals[key].state !== "available")
+        incomplete ||
+        usages.some(({ totals }) => {
+          const entry = pick(totals);
+          return entry === undefined || entry.state !== "available";
+        })
           ? ("partial" as const)
           : ("available" as const),
       value: available.reduce((total, entry) => total + entry.value!, 0),
@@ -1686,8 +1713,14 @@ export function combineInspectionUsageTotals(
   const totalCalls = adapterCosts.reduce((sum, value) => sum + value.totalCalls, 0);
   const reportedCalls = [...effectiveCosts.values()].reduce((sum, value) => sum + value.reportedCalls, 0);
   const estimatedCalls = [...effectiveCosts.values()].reduce((sum, value) => sum + value.estimatedCalls, 0);
+  const inputTotalTokens = numeric("inputTotalTokens");
+  const cacheReadTokens = numeric("cacheReadTokens");
+  const cacheWriteTokens = numeric("cacheWriteTokens");
   return {
+    ...(inputTotalTokens.state === "unavailable" ? {} : { inputTotalTokens }),
     inputTokens: numeric("inputTokens"),
+    ...(cacheReadTokens.state === "unavailable" ? {} : { cacheReadTokens }),
+    ...(cacheWriteTokens.state === "unavailable" ? {} : { cacheWriteTokens }),
     outputTokens: numeric("outputTokens"),
     requests: numeric("requests"),
     ...(costs.size === 0 && adapterCosts.length > 0
@@ -1749,6 +1782,18 @@ function usageTotals(
   const inputTokens = observations.flatMap((observation) =>
     observation.kind === "token-bucket" && observation.bucket === "input" ? [observation.tokens] : [],
   );
+  const cacheReadTokens = observations.flatMap((observation) =>
+    observation.kind === "token-bucket" && observation.bucket === "cache-read" ? [observation.tokens] : [],
+  );
+  const cacheWriteTokens = observations.flatMap((observation) =>
+    observation.kind === "token-bucket" && observation.bucket === "cache-write" ? [observation.tokens] : [],
+  );
+  const inputTotalTokens = observations.flatMap((observation) =>
+    observation.kind === "token-bucket" &&
+    (observation.bucket === "input" || observation.bucket === "cache-read" || observation.bucket === "cache-write")
+      ? [observation.tokens]
+      : [],
+  );
   const outputTokens = observations.flatMap((observation) =>
     observation.kind === "token-bucket" && observation.bucket === "output" ? [observation.tokens] : [],
   );
@@ -1762,8 +1807,14 @@ function usageTotals(
       count: (current?.count ?? 0) + 1,
     });
   }
+  const inputTotal = numeric(inputTotalTokens);
+  const cacheRead = numeric(cacheReadTokens);
+  const cacheWrite = numeric(cacheWriteTokens);
   return {
+    ...(inputTotal.state === "unavailable" ? {} : { inputTotalTokens: inputTotal }),
     inputTokens: numeric(inputTokens),
+    ...(cacheRead.state === "unavailable" ? {} : { cacheReadTokens: cacheRead }),
+    ...(cacheWrite.state === "unavailable" ? {} : { cacheWriteTokens: cacheWrite }),
     outputTokens: numeric(outputTokens),
     requests: numeric(requests.map(() => 1)),
     providerCosts:

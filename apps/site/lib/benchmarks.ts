@@ -44,6 +44,9 @@ export interface BenchmarkCell {
   costUSD: number | null;
   durationMs: number | null;
   inputTokens: number | null;
+  uncachedInputTokens?: number | null;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
   outputTokens: number | null;
   requests: number | null;
   turnCount: number;
@@ -98,7 +101,11 @@ export interface BenchmarkRun {
   };
   costUSD: number | null;
   tokens: {
+    total?: number;
     input: number;
+    uncachedInput?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
     output: number;
     requests: number;
   };
@@ -201,7 +208,11 @@ export interface AttemptDetail {
   costUSD: number | null;
   durationMs: number | null;
   tokens: {
+    total?: number | null;
     input: number | null;
+    uncachedInput?: number | null;
+    cacheRead?: number | null;
+    cacheWrite?: number | null;
     output: number | null;
     requests: number | null;
   };
@@ -272,6 +283,49 @@ export function formatTokens(tokens: number | null): string {
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(2)}M`;
   if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
   return String(Math.round(tokens));
+}
+
+export function formatTokenBreakdown(
+  tokens: {
+    input?: number | null;
+    uncachedInput?: number | null;
+    cacheRead?: number | null;
+    cacheWrite?: number | null;
+    output?: number | null;
+  },
+  locale: Locale,
+): string | undefined {
+  const input = tokens.input ?? null;
+  const output = tokens.output ?? null;
+  if (input === null && output === null) return undefined;
+
+  const isZh = locale === "zh";
+  const inputParts: string[] = [];
+  if (typeof tokens.uncachedInput === "number" && Number.isFinite(tokens.uncachedInput)) {
+    inputParts.push(`${isZh ? "未命中" : "uncached"} ${formatTokens(tokens.uncachedInput)}`);
+  }
+  if (typeof tokens.cacheWrite === "number" && Number.isFinite(tokens.cacheWrite) && tokens.cacheWrite > 0) {
+    inputParts.push(`${isZh ? "缓存写" : "cache write"} ${formatTokens(tokens.cacheWrite)}`);
+  }
+  if (typeof tokens.cacheRead === "number" && Number.isFinite(tokens.cacheRead) && tokens.cacheRead > 0) {
+    inputParts.push(`${isZh ? "缓存读" : "cache read"} ${formatTokens(tokens.cacheRead)}`);
+  }
+
+  const segments: string[] = [];
+  if (input !== null) {
+    const inputLabel = `${isZh ? "输入" : "Input"} ${formatTokens(input)}`;
+    segments.push(
+      inputParts.length > 0
+        ? isZh
+          ? `${inputLabel}（${inputParts.join(" · ")}）`
+          : `${inputLabel} (${inputParts.join(" · ")})`
+        : inputLabel,
+    );
+  }
+  if (output !== null) {
+    segments.push(`${isZh ? "输出" : "Output"} ${formatTokens(output)}`);
+  }
+  return segments.join(" · ");
 }
 
 export function formatDuration(ms: number | null): string {

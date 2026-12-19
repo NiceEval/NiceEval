@@ -7,6 +7,7 @@ import {
   formatCost,
   formatDuration,
   formatScore,
+  formatTokenBreakdown,
   formatTokens,
   type AttemptAssertion,
   type AttemptDetail,
@@ -293,7 +294,19 @@ export default function BenchmarkDrawer({
                   <span>Time</span>
                   <strong>{formatDuration(cell.durationMs)}</strong>
                 </div>
-                <div className="bench-drawer-metric">
+                <div
+                  className="bench-drawer-metric"
+                  title={formatTokenBreakdown(
+                    {
+                      input: cell.inputTokens,
+                      uncachedInput: cell.uncachedInputTokens,
+                      cacheRead: cell.cacheReadTokens,
+                      cacheWrite: cell.cacheWriteTokens,
+                      output: cell.outputTokens,
+                    },
+                    locale,
+                  )}
+                >
                   <span>Tokens</span>
                   <strong>{formatTokens(totalTokens)}</strong>
                 </div>

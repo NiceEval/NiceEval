@@ -600,17 +600,15 @@ function attemptOperationalMetrics(
     attemptCost: undefined,
     judgeUsage: undefined,
   });
-  const input = usage.totals.inputTokens.value;
-  const output = usage.totals.outputTokens.value;
+  const inputTotal = usage.totals.inputTotalTokens ?? usage.totals.inputTokens;
+  const outputTotal = usage.totals.outputTokens;
+  const input = inputTotal.value;
+  const output = outputTotal.value;
   const tokenValues = [input, output].filter((value): value is number => value !== null);
   function tokenState(): OperationalMetric["state"] {
     if (usage.state === "invalid") return "failed";
     if (tokenValues.length === 0) return "unavailable";
-    if (
-      usage.state === "complete" &&
-      usage.totals.inputTokens.state === "available" &&
-      usage.totals.outputTokens.state === "available"
-    )
+    if (usage.state === "complete" && inputTotal.state === "available" && outputTotal.state === "available")
       return "available";
     return "partial";
   }

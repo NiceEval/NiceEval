@@ -28,9 +28,12 @@ export interface InspectionScoreSummary {
   readonly zeroedByGateCount: number;
 }
 
-/** Aggregated token and request counts across cells. */
+/** Aggregated token and request counts across cells. `input` is total input across mutually exclusive input buckets. */
 export interface InspectionTokenTotals {
   readonly input: number;
+  readonly uncachedInput?: number;
+  readonly cacheRead?: number;
+  readonly cacheWrite?: number;
   readonly output: number;
   readonly requests: number;
 }
@@ -88,6 +91,9 @@ export interface InspectionCellSnapshot {
   readonly costUSD: number | null;
   readonly durationMs: number | null;
   readonly inputTokens: number | null;
+  readonly uncachedInputTokens?: number | null;
+  readonly cacheReadTokens?: number | null;
+  readonly cacheWriteTokens?: number | null;
   readonly outputTokens: number | null;
   readonly requests: number | null;
   readonly turnCount: number;
@@ -197,6 +203,9 @@ export interface InspectionAttemptDetail {
   readonly durationMs: number | null;
   readonly tokens: {
     readonly input: number | null;
+    readonly uncachedInput?: number | null;
+    readonly cacheRead?: number | null;
+    readonly cacheWrite?: number | null;
     readonly output: number | null;
     readonly requests: number | null;
   };

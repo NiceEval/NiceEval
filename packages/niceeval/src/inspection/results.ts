@@ -1438,6 +1438,8 @@ export type JudgeUsage = Schema.Schema.Type<typeof JudgeUsageSchema>;
 const UsageTotalsSchema = Schema.Struct({
   inputTotalTokens: Schema.optional(UsageNumericTotalSchema),
   inputTokens: UsageNumericTotalSchema,
+  cacheReadTokens: Schema.optional(UsageNumericTotalSchema),
+  cacheWriteTokens: Schema.optional(UsageNumericTotalSchema),
   outputTokens: UsageNumericTotalSchema,
   requests: UsageNumericTotalSchema,
   providerCosts: Schema.optional(
