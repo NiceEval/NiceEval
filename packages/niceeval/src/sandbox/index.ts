@@ -32,6 +32,7 @@ export type {
 } from "./instabox.ts";
 export type { OpenSandboxOptions } from "./opensandbox.ts";
 export { command, shell, defineSandboxCommand } from "./commands.ts";
+export { shellQuote } from "./shell.ts";
 export {
   actionRef,
   changeFrequency,

@@ -14,6 +14,7 @@ import {
 import { captureAssertionFeedback } from "./feedback/assertions.ts";
 import { Effect, Cause, Data, Deferred, Result, Exit, Option, Scope, Semaphore, Latch, Fiber } from "effect";
 import { adapterIdentity } from "../adapter.ts";
+import { agentHostServicesOf } from "../agents/host-services.ts";
 import { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts";
 import { exportRuns } from "../run/host/transfer.ts";
 import type { SealedAttemptAssertions } from "../assertions/api.ts";
@@ -214,6 +215,53 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
     Effect.gen(function* () {
       const projectStateDatabase = yield* ProjectStateDatabase;
       const invocationScope = yield* Effect.scope;
+      const hostServices = new Map<string, Deferred.Deferred<void, unknown>>();
+      const hostServiceMutex = yield* Semaphore.make(1);
+      const acquireHostServices = (
+        agent: AgentRun["agent"],
+        ctx: ExperimentHookContext,
+      ): Effect.Effect<void, unknown> => {
+        const services = agentHostServicesOf(agent);
+        if (services === undefined || services.length === 0) return Effect.void;
+        return Effect.forEach(
+          services,
+          (service) =>
+            Effect.uninterruptibleMask((restore) =>
+              Effect.gen(function* () {
+                const decision = yield* hostServiceMutex.withPermits(1)(
+                  Effect.gen(function* () {
+                    const existing = hostServices.get(service.key);
+                    if (existing !== undefined) return { _tag: "await" as const, done: existing };
+                    const fresh = yield* Deferred.make<void, unknown>();
+                    hostServices.set(service.key, fresh);
+                    return { _tag: "start" as const, done: fresh };
+                  }),
+                );
+                if (decision._tag === "await") {
+                  return yield* restore(Deferred.await(decision.done));
+                }
+                const serviceScope = yield* Scope.fork(invocationScope);
+                const exit = yield* restore(
+                  service
+                    .start({ signal: ctx.signal, progress: ctx.progress })
+                    .pipe(Scope.provide(serviceScope), Effect.exit),
+                );
+                if (Exit.isFailure(exit)) {
+                  yield* Scope.close(serviceScope, exit).pipe(Effect.catch(() => Effect.void));
+                  yield* hostServiceMutex.withPermits(1)(
+                    Effect.sync(() => {
+                      if (hostServices.get(service.key) === decision.done) hostServices.delete(service.key);
+                    }),
+                  );
+                  yield* Deferred.done(decision.done, exit);
+                  return yield* Effect.failCause(exit.cause);
+                }
+                yield* Deferred.done(decision.done, exit);
+              }),
+            ),
+          { concurrency: 1 },
+        ).pipe(Effect.asVoid);
+      };
       const startedAtMs = Date.now();
       const startedAt = new Date(startedAtMs).toISOString();
       const t0 = startedAtMs;
@@ -1193,8 +1241,9 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         run.sharedState !== undefined ||
         (run.stateLeaseKeys?.length ?? 0) > 0 ||
         targetPlan.stateKeysByExperiment.has(run.experimentId);
+      const hasAgentHostServices = (run: AgentRun) => (agentHostServicesOf(run.agent)?.length ?? 0) > 0;
       for (const a of attempts) {
-        if (!a.run.setup && !a.run.teardown && !hasLease(a.run)) continue;
+        if (!a.run.setup && !a.run.teardown && !hasLease(a.run) && !hasAgentHostServices(a.run)) continue;
         const cell = expLifecycles.get(a.run);
         if (cell) {
           if (cell.state._tag !== "Dormant") throw new Error("Experiment lifecycle initialized after dispatch.");
@@ -2074,7 +2123,8 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                           ),
                         );
                       }
-                      if (!run.setup) return;
+                      const hasHostServices = (agentHostServicesOf(run.agent)?.length ?? 0) > 0;
+                      if (!run.setup && !hasHostServices) return;
                       setupStartedAt = Date.now();
                       reportExperimentHook({
                         experimentId,
@@ -2085,20 +2135,23 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                         recovery: undefined,
                       });
                       const ctx = makeExperimentHookContext(run, "experiment.setup");
-                      const value = yield* Effect.tryPromise({
-                        try: () => Promise.resolve().then(() => run.setup!(ctx)),
-                        catch: (error) => error,
-                      });
-                      const returned = value as unknown;
-                      if (typeof returned === "function") {
-                        // tsx 旧式 setup cleanup 只在 author callback 边界适配；主错误说明迁移方向。
-                        yield* cleanupCallback(returned as () => unknown).pipe(Effect.catch(() => Effect.void));
-                        return yield* Effect.fail(
-                          new Error(
-                            `${`ExperimentDef.setup (${experimentId})`} returned a function. setup does not carry cleanup and the returned value will not be executed — put the cleanup in the paired teardown of the same layer (${"ExperimentDef.teardown"}); see the experiments tutorial on docs-site or docs/runner.md.
+                      yield* acquireHostServices(run.agent, ctx);
+                      if (run.setup) {
+                        const value = yield* Effect.tryPromise({
+                          try: () => Promise.resolve().then(() => run.setup!(ctx)),
+                          catch: (error) => error,
+                        });
+                        const returned = value as unknown;
+                        if (typeof returned === "function") {
+                          // tsx 旧式 setup cleanup 只在 author callback 边界适配；主错误说明迁移方向。
+                          yield* cleanupCallback(returned as () => unknown).pipe(Effect.catch(() => Effect.void));
+                          return yield* Effect.fail(
+                            new Error(
+                              `${`ExperimentDef.setup (${experimentId})`} returned a function. setup does not carry cleanup and the returned value will not be executed — put the cleanup in the paired teardown of the same layer (${"ExperimentDef.teardown"}); see the experiments tutorial on docs-site or docs/runner.md.
 `.trimEnd(),
-                          ),
-                        );
+                            ),
+                          );
+                        }
                       }
                       reportExperimentHook({
                         experimentId,
@@ -3592,7 +3645,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                   if (!proceed) return { kind: "done" } as const;
                   authorizedReuseAttempts.add(a);
                 }
-                if (!hasLease(a.run) && (a.run.setup || a.run.teardown)) {
+                if (!hasLease(a.run) && (a.run.setup || a.run.teardown || hasAgentHostServices(a.run))) {
                   // 实验级 setup:第一个通过派发许可的 attempt 真正执行,其余等同一个 memoized
                   // Effect completion（作者 setup 失败收进 lc.setupFailed，由 body 合成 errored 结果）。
                   // 等它的时候让出全局并发位(docs/runner.md「调度:有界并发」——内部等待一律让位,
@@ -3668,7 +3721,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
           // 在中断路径同样执行，重复 finalizer 也不会让状态下溢。
           const settleOwnedLifecycles = Effect.gen(function* () {
             yield* settleGroupLaneAttempt(a);
-            if (a.run.setup || a.run.teardown || hasLease(a.run)) {
+            if (a.run.setup || a.run.teardown || hasLease(a.run) || hasAgentHostServices(a.run)) {
               yield* settleExperimentAttempt(a).pipe(Effect.orDie);
             }
           });

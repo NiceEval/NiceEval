@@ -1,5 +1,9 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "vitest";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { Effect } from "effect";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   ampAgent,
   type AgentContext,
@@ -9,7 +13,9 @@ import {
 } from "../../packages/niceeval/src/agents/index.ts";
 import { ampPlatformPackage, parseAmpVersion } from "../../packages/niceeval/src/agents/amp.ts";
 import { DEFAULT_AMP_CLI_VERSION } from "../../packages/niceeval/src/agents/coding-cli-versions.ts";
-import type { CommandOptions, CommandResult, Sandbox } from "../../packages/niceeval/src/sandbox/index.ts";
+import { agentHostServicesOf } from "../../packages/niceeval/src/agents/host-services.ts";
+import { shellQuote, type CommandOptions, type CommandResult, type Sandbox } from "../../packages/niceeval/src/sandbox/index.ts";
+import { HOST_SANDBOX_SOURCE, createJudgeProject, experimentHost } from "./fixtures/judge-harness/harness.ts";
 
 type SendContext = Parameters<ReturnType<typeof ampAgent>["send"]>[1];
 
@@ -95,6 +101,7 @@ async function withAmpAgent(
       throw new Error(`Unexpected Sandbox command ${bin}`);
     },
     runCommand: async (bin, args = [], options) => {
+      if (bin === "curl") return await run([bin, ...args], options);
       if (bin !== "/usr/local/bin/amp") throw new Error(`Unexpected Sandbox command ${bin}`);
       return await run(args, options);
     },
@@ -383,10 +390,168 @@ test("surfaces error results with upstream failure diagnostics and reports unrec
 });
 
 // @feature docs/feature/adapters/library/sdk/amp/README.md
-test("rejects reserved env keys and empty mode at construction", () => {
+test("rejects reserved env keys, empty mode, and invalid localRelay at construction", () => {
   expect(() => ampAgent({ env: { AMP_API_KEY: "x" } })).toThrow(TypeError);
   expect(() => ampAgent({ env: { PATH: "/tmp/bin" } })).toThrow(TypeError);
   expect(() => ampAgent({ mode: "   " })).toThrow(TypeError);
+  expect(() => ampAgent({ localRelay: { runnerId: "   " } })).toThrow(TypeError);
+  expect(() => ampAgent({ localRelay: { timeoutMs: 0 } })).toThrow(TypeError);
+  expect(() => ampAgent({ localRelay: "yes" as never })).toThrow(TypeError);
+  expect(shellQuote("a'b")).toBe("'a'\\''b'");
+});
+
+// @feature docs/feature/adapters/library/sdk/amp/README.md
+test("falls back to local amp login secrets.json and supports checkEndpoint", async () => {
+  const xdgDir = await mkdtemp(join(tmpdir(), "niceeval-amp-xdg-"));
+  try {
+    await mkdir(join(xdgDir, "amp"), { recursive: true });
+    await writeFile(
+      join(xdgDir, "amp", "secrets.json"),
+      JSON.stringify({ "apiKey@https://ampcode.com/": "amp-secrets-json-token-123" }),
+      "utf8",
+    );
+    vi.stubEnv("AMP_API_KEY", "");
+    vi.stubEnv("AMP_URL", "");
+    vi.stubEnv("XDG_DATA_HOME", xdgDir);
+
+    const observedEnv: (string | undefined)[] = [];
+    const curlUrls: string[] = [];
+    await withAmpAgent(
+      (args, options) => {
+        if (args[0] === "curl") {
+          curlUrls.push(args.at(-1) ?? "");
+          return { stdout: "200", stderr: "", exitCode: 0 };
+        }
+        observedEnv.push(options?.env?.AMP_API_KEY);
+        return { stdout: EXECUTE_FIXTURE, stderr: "", exitCode: 0 };
+      },
+      async ({ send }) => {
+        await send("hello");
+      },
+      { checkEndpoint: true },
+    );
+
+    expect(observedEnv).toEqual(["amp-secrets-json-token-123"]);
+    expect(curlUrls).toEqual(["https://ampcode.com/"]);
+
+    await expect(
+      withAmpAgent(
+        (args) => {
+          if (args[0] === "curl") return { stdout: "503", stderr: "", exitCode: 0 };
+          return { stdout: EXECUTE_FIXTURE, stderr: "", exitCode: 0 };
+        },
+        async () => {},
+        { checkEndpoint: true },
+      ),
+    ).rejects.toThrow("Amp endpoint is unreachable");
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(xdgDir, { recursive: true, force: true });
+  }
+});
+
+// @feature docs/feature/adapters/library/sdk/amp/README.md
+describe("ampAgent localRelay Invocation lifecycle", () => {
+  let binDir: string;
+  let cwd: string | undefined;
+  let completion: string | undefined;
+  let startedPids: string[] = [];
+  let stoppedPids: string[] = [];
+
+  beforeAll(async () => {
+    binDir = await mkdtemp(join(tmpdir(), "niceeval-amp-relay-bin-"));
+    const startsFile = join(binDir, "starts.log");
+    const stopsFile = join(binDir, "stops.log");
+    const stubAmp = join(binDir, "amp");
+    await writeFile(
+      stubAmp,
+      [
+        "#!/usr/bin/env node",
+        'const fs = require("node:fs");',
+        `const starts = ${JSON.stringify(startsFile)};`,
+        `const stops = ${JSON.stringify(stopsFile)};`,
+        'if (process.argv.includes("--version")) {',
+        `  process.stdout.write(${JSON.stringify(`${DEFAULT_AMP_CLI_VERSION} (released 2026-12-18)\\n`)});`,
+        "  process.exit(0);",
+        "}",
+        'if (process.argv.includes("--no-tui")) {',
+        '  fs.appendFileSync(starts, `${process.pid}\\n`);',
+        '  process.stdout.write("Registered as fixture-relay\\n");',
+        '  process.on("SIGTERM", () => { fs.appendFileSync(stops, `${process.pid}\\n`); process.exit(0); });',
+        "  setInterval(() => {}, 1000);",
+        "} else {",
+        '  process.stdout.write(\'{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"ok","usage":{"input_tokens":1,"output_tokens":1},"session_id":"T-relay"}\\n\');',
+        "  process.exit(0);",
+        "}",
+      ].join("\n"),
+      "utf8",
+    );
+    await chmod(stubAmp, 0o755);
+
+    vi.stubEnv("PATH", `${binDir}${delimiter}${process.env.PATH ?? ""}`);
+    vi.stubEnv("AMP_API_KEY", "relay-fixture-key-123");
+
+    cwd = await createJudgeProject("niceeval-amp-relay-inv-", {
+      agent: `
+        import { ampAgent } from "niceeval/adapter";
+        export default ampAgent({ localRelay: { runnerId: "fixture-relay", timeoutMs: 10_000 } });
+      `,
+      sandbox: HOST_SANDBOX_SOURCE,
+      evals: {
+        "ping.eval.ts": `
+          import { defineEval } from "niceeval";
+          import { equals } from "niceeval/expect";
+          export default defineEval({
+            async test(t) {
+              const turn = await t.send("ping");
+              t.check(turn.reply, equals("ok"));
+            },
+          });
+        `,
+      },
+      experiments: {
+        "exp-a.ts": `
+          import { defineExperiment } from "niceeval";
+          import agent from "../agent.ts";
+          import sandbox from "../sandbox.ts";
+          export default defineExperiment({ adapter: agent, sandbox, evals: ["ping"], attempts: 1 });
+        `,
+        "exp-b.ts": `
+          import { defineExperiment } from "niceeval";
+          import agent from "../agent.ts";
+          import sandbox from "../sandbox.ts";
+          export default defineExperiment({ adapter: agent, sandbox, evals: ["ping"], attempts: 1 });
+        `,
+      },
+    });
+
+    const planned = await Effect.runPromise(
+      experimentHost.invocation.plan({
+        cwd,
+        experimentIds: ["exp-a", "exp-b"],
+        config: { maxConcurrency: 2 },
+        overrides: { rerun: "all", earlyExit: false },
+      }),
+    );
+    if (planned.status !== "ready") throw new Error("Expected ready plan for localRelay experiments");
+    const { receipt } = await Effect.runPromise(experimentHost.invocation.run({ plan: planned.plan }));
+    completion = receipt.completion;
+    startedPids = (await readFile(startsFile, "utf8")).trim().split("\n").filter(Boolean);
+    stoppedPids = (await readFile(stopsFile, "utf8")).trim().split("\n").filter(Boolean);
+  }, 30_000);
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    if (cwd) await rm(cwd, { recursive: true, force: true });
+    if (binDir) await rm(binDir, { recursive: true, force: true });
+  });
+
+  test("starts localRelay once per Invocation across concurrent Experiments and stops it on exit", () => {
+    expect(agentHostServicesOf(ampAgent({ localRelay: true }))?.[0]?.key).toBe("amp:local-relay:niceeval-amp-relay");
+    expect(completion).toBe("completed");
+    expect(startedPids).toHaveLength(1);
+    expect(stoppedPids).toEqual(startedPids);
+  });
 });
 
 // @feature docs/feature/adapters/library/sdk/amp/README.md

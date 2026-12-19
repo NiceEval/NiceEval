@@ -30,7 +30,7 @@ export const DEFAULT_BUN_VERSION = "1.4.5";
 export const DEFAULT_DEEPSEEK_HARNESS_CLI_VERSION = "0.2.2-rc.5";
 
 /** Amp CLI (npm `@ampcode/cli`) release used by its staged installer. */
-export const DEFAULT_AMP_CLI_VERSION = "0.0.1797379264-g36b874";
+export const DEFAULT_AMP_CLI_VERSION = "0.0.1797422445-g4c8a6f";
 
 const FLOATING_VERSION_TAGS = new Set(["latest", "next", "canary", "nightly", "beta", "alpha", "stable"]);
 const NON_EXACT_VERSION_CHARS = /[\s*^~><=|]/u;

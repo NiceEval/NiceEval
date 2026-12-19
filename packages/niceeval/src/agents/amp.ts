@@ -1,5 +1,11 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { CurrentAttemptCredentials } from "../context/attempt-sensitive-values.ts";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import { completeEvidenceCoverage } from "../assertions/coverage.ts";
 import { makeSendFailure, normalizeSendFailure } from "../context/send-failures.ts";
@@ -8,9 +14,10 @@ import { unclassifiedToolActionsCoverage } from "../o11y/command-projection.ts";
 import { jsonCommandSensitiveValues, knownSensitiveValues, redactSensitiveEvidence } from "../sandbox/redaction.ts";
 import type { SandboxCommand } from "../sandbox/commands.ts";
 import type { AgentInstallationManifest, McpServer, SandboxAgent, SkillSpec, TurnEvidenceCoverage } from "../types.ts";
-import { getEnv, requireEnv } from "../util.ts";
+import { getEnv } from "../util.ts";
 import { createAmpProgressTracker, parseAmpStream } from "./amp-stream.ts";
 import { DEFAULT_AMP_CLI_VERSION, resolveExactCliVersion } from "./coding-cli-versions.ts";
+import { registerAgentHostServices, type AgentHostService } from "./host-services.ts";
 import { assertMcpServers, isHttpMcp, mcpManifestEntries } from "./mcp.ts";
 import {
   assertJsonNativeConfig,
@@ -40,6 +47,9 @@ import { reportUpstreamFailure, upstreamHttpFailureStatus } from "./upstream-fai
 
 const AMP_API_KEY_ENV = "AMP_API_KEY";
 const AMP_URL_ENV = "AMP_URL";
+const DEFAULT_AMP_URL = "https://ampcode.com/";
+const DEFAULT_LOCAL_RELAY_RUNNER_ID = "niceeval-amp-relay";
+const DEFAULT_LOCAL_RELAY_TIMEOUT_MS = 20_000;
 
 /** Amp 原生扫描的工作区 Skill 目录。 */
 const SKILL_DIR = ".agents/skills";
@@ -47,12 +57,30 @@ const SKILL_DIR = ".agents/skills";
 /** `settingsFile` 保留键：MCP 与自更新策略由 Adapter 管理。 */
 const RESERVED_SETTINGS_KEYS = ["amp.mcpServers", "amp.updates.mode"] as const;
 
+/** 配置宿主机 `amp --no-tui` 本地转发（Google AI Ultra 等需要本机已登录 Amp CLI 转发的模型）。 */
+export interface AmpLocalRelayOptions {
+  /** 传给 `amp --no-tui --runner-id` 的标识；省略时使用 `"niceeval-amp-relay"`。 */
+  readonly runnerId?: string | undefined;
+  /** 等待 relay 输出 `"Registered as "` 的超时毫秒数；默认 20000。 */
+  readonly timeoutMs?: number | undefined;
+}
+
 /** 配置 {@link ampAgent} 在 Sandbox 中使用的 Amp CLI 版本、鉴权、模式与扩展。模型与推理档位由 Experiment 指定。 */
 export interface AmpConfig {
-  /** Amp API key，对应 `AMP_API_KEY`。省略时读取宿主 `AMP_API_KEY`。 */
-  apiKey?: string | undefined;
-  /** 自定义 Amp 服务地址，对应 `AMP_URL`。省略时读取宿主 `AMP_URL`，两者都没有则使用官方端点 `https://ampcode.com/`。 */
-  baseUrl?: string | undefined;
+  /**
+   * Amp API key，支持字符串或运行期懒求值函数 `() => string`。
+   * 省略时依次读取宿主 `AMP_API_KEY` 与本机 `amp login` 保存的 `$XDG_DATA_HOME/amp/secrets.json`。
+   */
+  apiKey?: string | (() => string) | undefined;
+  /** 自定义 Amp 服务地址，对应 `AMP_URL`，支持字符串或懒求值函数。省略时读取宿主 `AMP_URL`，两者都没有则使用官方端点 `https://ampcode.com/`。 */
+  baseUrl?: string | (() => string | undefined) | undefined;
+  /**
+   * 启用宿主机 `amp --no-tui` 本地转发服务（例如路由到本机 Google AI Ultra Plan 账号）。
+   * 仅在本次 Invocation 有实际待执行 Attempt 时启动，跨并发 Experiment 共享并在结束或中断时自动回收。
+   */
+  localRelay?: boolean | AmpLocalRelayOptions | undefined;
+  /** 在每次 Attempt 启动前从沙箱探测 Amp 端点可达性，不可达时提前失败而不破坏 Sandbox before 缓存链。 */
+  checkEndpoint?: boolean | undefined;
   /**
    * 钉 npm `@ampcode/cli` 的精确版本；省略时用 NiceEval 默认版本。
    * 不接受 `latest` 或范围表达式，确保执行身份与结果沿用可复现。
@@ -141,6 +169,183 @@ function turnCoverage(parsed: ReturnType<typeof parseAmpStream>): TurnEvidenceCo
   return unclassifiedToolActionsCoverage(parsed.events) ?? {};
 }
 
+function normalizeAmpUrl(raw: string | undefined): string {
+  const trimmed = raw?.trim();
+  if (!trimmed) return DEFAULT_AMP_URL;
+  return trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
+}
+
+function readLocalAmpApiKey(ampUrl: string): string | undefined {
+  const xdgDataHome = process.env.XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share");
+  const secretsPath = join(xdgDataHome, "amp", "secrets.json");
+  if (!existsSync(secretsPath)) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(secretsPath, "utf8"));
+    if (!Predicate.isObject(parsed) || Array.isArray(parsed)) return undefined;
+    const value = Reflect.get(parsed, `apiKey@${ampUrl}`);
+    return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface NormalizedLocalRelay {
+  readonly runnerId: string;
+  readonly timeoutMs: number;
+}
+
+function normalizeLocalRelay(value: AmpConfig["localRelay"]): NormalizedLocalRelay | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) {
+    return { runnerId: DEFAULT_LOCAL_RELAY_RUNNER_ID, timeoutMs: DEFAULT_LOCAL_RELAY_TIMEOUT_MS };
+  }
+  if (!Predicate.isObject(value) || Array.isArray(value)) {
+    throw new TypeError("ampAgent localRelay must be a boolean or an options object.");
+  }
+  const rawRunnerId: unknown = value.runnerId;
+  if (rawRunnerId !== undefined && typeof rawRunnerId !== "string") {
+    throw new TypeError("ampAgent localRelay.runnerId must be a non-empty, control-free string.");
+  }
+  const runnerId = rawRunnerId === undefined ? DEFAULT_LOCAL_RELAY_RUNNER_ID : rawRunnerId.trim();
+  if (runnerId.length === 0 || /\p{Cc}/u.test(runnerId)) {
+    throw new TypeError("ampAgent localRelay.runnerId must be a non-empty, control-free string.");
+  }
+  const timeoutMs: unknown = value.timeoutMs === undefined ? DEFAULT_LOCAL_RELAY_TIMEOUT_MS : value.timeoutMs;
+  if (typeof timeoutMs !== "number" || !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
+    throw new TypeError("ampAgent localRelay.timeoutMs must be a positive safe integer.");
+  }
+  return { runnerId, timeoutMs };
+}
+
+function stopRelayProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.killed) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const forceKill = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {}
+      resolve();
+    }, 3_000);
+    child.once("exit", () => {
+      clearTimeout(forceKill);
+      resolve();
+    });
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      clearTimeout(forceKill);
+      resolve();
+    }
+  });
+}
+
+function ampLocalRelayService(relay: NormalizedLocalRelay): AgentHostService {
+  return {
+    key: `amp:local-relay:${relay.runnerId}`,
+    start: (context) =>
+      Effect.gen(function* () {
+        context.progress({ message: `starting host amp --no-tui relay (${relay.runnerId})` });
+        const acquired = yield* Effect.acquireRelease(
+          Effect.tryPromise({
+            try: async () => {
+              const dir = await mkdtemp(join(tmpdir(), "niceeval-amp-relay-"));
+              const child = spawn("amp", ["--no-tui", "--runner-id", relay.runnerId], {
+                cwd: dir,
+                stdio: ["ignore", "pipe", "pipe"],
+              });
+              return { dir, child };
+            },
+            catch: (cause) =>
+              new Error(
+                `Failed to start host amp --no-tui relay: ${cause instanceof Error ? cause.message : String(cause)}`,
+              ),
+          }),
+          ({ dir, child }) =>
+            Effect.promise(async () => {
+              await stopRelayProcess(child);
+              await rm(dir, { recursive: true, force: true });
+            }),
+        );
+
+        yield* Effect.tryPromise({
+          try: () =>
+            new Promise<void>((resolve, reject) => {
+              let settled = false;
+              let output = "";
+              const { child } = acquired;
+
+              const cleanupListeners = () => {
+                clearTimeout(timer);
+                context.signal.removeEventListener("abort", onAbort);
+                child.stdout?.off("data", onChunk);
+                child.stderr?.off("data", onChunk);
+                child.off("error", onError);
+                child.off("exit", onExit);
+              };
+
+              const fail = (error: Error) => {
+                if (settled) return;
+                settled = true;
+                cleanupListeners();
+                reject(error);
+              };
+
+              const succeed = () => {
+                if (settled) return;
+                settled = true;
+                cleanupListeners();
+                resolve();
+              };
+
+              const onChunk = (chunk: Buffer) => {
+                output += chunk.toString("utf8");
+                if (output.includes("Registered as ")) succeed();
+              };
+
+              const onError = (error: Error) => {
+                fail(
+                  new Error(
+                    `Failed to start host amp --no-tui relay (local logged-in Amp CLI is required): ${error.message}`,
+                  ),
+                );
+              };
+
+              const onExit = (code: number | null, sig: NodeJS.Signals | null) => {
+                fail(
+                  new Error(
+                    `Host amp --no-tui relay exited early (code=${code}, signal=${sig}): ${output.trim() || "(no output)"}`,
+                  ),
+                );
+              };
+
+              const onAbort = () => {
+                fail(new Error("Starting host amp --no-tui relay was interrupted."));
+              };
+
+              const timer = setTimeout(() => {
+                fail(
+                  new Error(
+                    `Timed out waiting ${relay.timeoutMs}ms for host amp --no-tui relay to register: ${output.trim() || "(no output)"}`,
+                  ),
+                );
+              }, relay.timeoutMs);
+
+              if (context.signal.aborted) {
+                onAbort();
+                return;
+              }
+              context.signal.addEventListener("abort", onAbort, { once: true });
+              child.stdout?.on("data", onChunk);
+              child.stderr?.on("data", onChunk);
+              child.once("error", onError);
+              child.once("exit", onExit);
+            }),
+          catch: (cause) => cause,
+        });
+      }),
+  };
+}
+
 /** 在 Sandbox 内安装并运行 Amp CLI（`@ampcode/cli`）。 */
 // @concord-code
 // @concord-implements docs/feature/adapters/README.md
@@ -161,6 +366,8 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
   if (config?.mode !== undefined && !configuredMode) {
     throw new TypeError("ampAgent mode must be a non-empty string when provided.");
   }
+  const localRelay = normalizeLocalRelay(config?.localRelay);
+  const checkEndpoint = config?.checkEndpoint === true;
 
   const { install, installer } = createNpmCliInstaller({
     identity: {
@@ -181,7 +388,7 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
 
   const attempts = new Map<string, AttemptState>();
 
-  return registerAgentLifecycleHookCommands(
+  const agent = registerAgentLifecycleHookCommands(
     makeSandboxAgent({
       name: "amp",
       evidenceCoverage: completeEvidenceCoverage,
@@ -191,15 +398,56 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
       before: (sandbox, ctx) =>
         Effect.flatMap(CurrentAttemptCredentials, (remember) =>
           Effect.gen(function* () {
+            const baseUrl =
+              (typeof config?.baseUrl === "function" ? config.baseUrl() : config?.baseUrl) ?? getEnv(AMP_URL_ENV);
+            const normalizedUrl = normalizeAmpUrl(baseUrl);
             const apiKey = yield* Effect.try({
               try: () => {
-                const resolved = config?.apiKey ?? requireEnv(AMP_API_KEY_ENV);
-                if (!resolved) throw new Error("Amp requires a non-empty AMP_API_KEY.");
+                const configuredKey = typeof config?.apiKey === "function" ? config.apiKey() : config?.apiKey;
+                const resolved =
+                  configuredKey?.trim() || getEnv(AMP_API_KEY_ENV)?.trim() || readLocalAmpApiKey(normalizedUrl);
+                if (!resolved) {
+                  throw new Error(
+                    `Missing required Amp credential: set ${AMP_API_KEY_ENV} (or run \`amp login\` so secrets.json has an entry for ${normalizedUrl}).`,
+                  );
+                }
                 return resolved;
               },
               catch: (cause) => cause,
             });
-            const baseUrl = config?.baseUrl ?? getEnv(AMP_URL_ENV);
+            if (checkEndpoint) {
+              yield* Effect.tryPromise({
+                try: async (signal) => {
+                  ctx.progress({ message: `checking Amp endpoint (${normalizedUrl})` });
+                  const probe = await sandbox.runCommand(
+                    "curl",
+                    [
+                      "--proto",
+                      "=http,=https",
+                      "--connect-timeout",
+                      "5",
+                      "--max-time",
+                      "15",
+                      "--silent",
+                      "--show-error",
+                      "--output",
+                      "/dev/null",
+                      "--write-out",
+                      "%{http_code}",
+                      normalizedUrl,
+                    ],
+                    { signal },
+                  );
+                  const status = Number(probe.stdout.trim());
+                  if (probe.exitCode !== 0 || !Number.isFinite(status) || status < 200 || status >= 500) {
+                    throw new Error(
+                      `Amp endpoint is unreachable (${normalizedUrl}): curl exit=${probe.exitCode} http=${probe.stdout.trim() || "none"}`,
+                    );
+                  }
+                },
+                catch: (cause) => cause,
+              });
+            }
             const servers = config?.mcpServers ?? [];
             yield* Effect.try({
               try: () => {
@@ -473,6 +721,7 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
     config?.before,
     config?.after,
   );
+  return localRelay === undefined ? agent : registerAgentHostServices(agent, [ampLocalRelayService(localRelay)]);
 }
 
 export default ampAgent();

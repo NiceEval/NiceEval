@@ -14,7 +14,9 @@ const agent = ampAgent({
 });
 ```
 
-接入字段：`apiKey` 对应 `AMP_API_KEY`，省略时读宿主 `AMP_API_KEY`。`baseUrl` 是自定义 Amp 端点，对应 `AMP_URL`，省略时读宿主 `AMP_URL`，两者都没有则使用官方端点 `https://ampcode.com/`。
+接入字段：`apiKey` 对应 `AMP_API_KEY`，支持字符串或懒求值函数；省略时先读宿主 `AMP_API_KEY`，缺失时回退本机 `amp login` 保存的 `$XDG_DATA_HOME/amp/secrets.json`（按目标端点查找 `apiKey@<url>`）。`baseUrl` 是自定义 Amp 端点，对应 `AMP_URL`，省略时读宿主 `AMP_URL`，两者都没有则使用官方端点 `https://ampcode.com/`。
+
+需要本机已登录 Amp CLI 转发（如 Google AI Ultra 账号）时设置 `localRelay: true`（或 `{ runnerId, timeoutMs }`）。Runner 仅在存在待执行 Attempt 时启动一次宿主 `amp --no-tui`，同一次 Invocation 内多个 Experiment 共享该进程并在结束或中断时自动回收。设置 `checkEndpoint: true` 可在 Attempt 启动前从沙箱探测 Amp 端点可达性，不破坏 Sandbox before 缓存链。
 
 `version` 钉 npm `@ampcode/cli` 的精确版本；省略时用 NiceEval 钉的默认版本。不接受 `latest` 或版本范围表达式，确保执行身份与结果沿用可复现。
 

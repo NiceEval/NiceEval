@@ -120,6 +120,8 @@ export interface CodexConfig {
    * 当 base_url 存在时写入 `[model_providers.s2a.env_http_headers]` 并把对应变量透传进沙箱进程并脱敏。
    */
   headersEnv?: Readonly<globalThis.Record<string, string>> | undefined;
+  /** 在每次 Attempt 启动前从沙箱探测 Codex 模型网关可达性（附带已配置的请求头与 CF Access 凭据并脱敏），不破坏 Sandbox before 缓存链。 */
+  checkEndpoint?: boolean | undefined;
   /**
    * 注入每次 Codex CLI 进程的额外环境变量。首轮 `codex exec` 与续轮 `codex exec resume`
    * 使用同一份声明；Codex 启动的 lifecycle Hook、MCP 动态 header 与命令子进程都会继承。
@@ -458,6 +460,58 @@ export function codexAgent(config?: CodexConfig): Agent {
               ...Object.values(base ? resolvedHeaders : {}),
               ...Object.values(envHeaders.env),
             );
+
+            if (config?.checkEndpoint === true) {
+              const probeBase = (base ?? "https://api.openai.com/v1").replace(/\/+$/u, "");
+              const headerFlags: string[] = [];
+              if (base) {
+                for (const [k, v] of Object.entries(resolvedHeaders)) {
+                  headerFlags.push("-H", `${k}: ${v}`);
+                }
+                for (const [headerName, envName] of Object.entries(envHeaders.envHttpHeaders)) {
+                  const val = envHeaders.env[envName];
+                  if (val !== undefined) headerFlags.push("-H", `${headerName}: ${val}`);
+                }
+              }
+              yield* Effect.tryPromise({
+                try: async (signal) => {
+                  ctx.progress({ message: "checking Codex model endpoint" });
+                  const probe = await sb.runCommand(
+                    "curl",
+                    [
+                      "--proto",
+                      "=http,=https",
+                      "--connect-timeout",
+                      "5",
+                      "--max-time",
+                      "15",
+                      "--silent",
+                      "--show-error",
+                      ...headerFlags,
+                      "--output",
+                      "/dev/null",
+                      "--write-out",
+                      "%{http_code}",
+                      `${probeBase}/models`,
+                    ],
+                    { signal, sensitiveValues: providerSensitiveValues },
+                  );
+                  const status = Number(probe.stdout.trim());
+                  if (
+                    probe.exitCode !== 0 ||
+                    !Number.isFinite(status) ||
+                    status < 200 ||
+                    status >= 500 ||
+                    status === 403
+                  ) {
+                    throw new Error(
+                      `Codex model endpoint is unreachable: curl exit=${probe.exitCode} http=${probe.stdout.trim() || "none"}`,
+                    );
+                  }
+                },
+                catch: (cause) => cause,
+              });
+            }
 
             const topLevel = base ? modelLine + `model_provider = "s2a"\n` + effortLine : modelLine + effortLine;
             let providerTable = "";
