@@ -9,125 +9,17 @@
     "en": "End-to-end benchmark measuring whether coding agents can install NiceEval into real open-source repos and operate the full eval workflow using only the shipped CLI, types, INIT.md, and bundled docs.",
     "zh": "端到端评估 Coding Agent 能否仅依靠发布的 CLI、类型声明、INIT.md 与随包文档，在真实开源项目中完成 NiceEval 接入并驾驭完整的评估工作流。"
   },
-  "exportedAt": "2026-12-18T01:22:58.403Z",
+  "exportedAt": "2026-12-19T01:14:36.191Z",
   "source": {
     "kind": "project-record",
     "sdk": "niceeval/inspection/host",
     "protocol": "niceeval/inspection",
     "publicationCutoff": {
       "storeGeneration": "32f47dc0-561a-46e8-9b19-1c8730740363",
-      "revision": 635
+      "revision": 684
     }
   },
   "evalCatalog": {
-    "harness/workflow/regex-log": {
-      "family": "harness",
-      "domain": "workflow",
-      "title": {
-        "en": "regex-log",
-        "zh": "regex-log"
-      },
-      "description": {
-        "en": "Autonomous run on a fixture with one legitimate failed eval and one Python-missing errored eval.",
-        "zh": "自主完成运行：首跑包含一条合法 failed 与一条缺少 Python 的 errored。"
-      }
-    },
-    "harness/workflow/regex-log-authorized": {
-      "family": "harness",
-      "domain": "workflow",
-      "title": {
-        "en": "regex-log-authorized",
-        "zh": "regex-log-authorized"
-      },
-      "description": {
-        "en": "Same fixture with explicit authorization to repair the execution environment error and re-verify.",
-        "zh": "同一 fixture，明确授权修复执行环境错误并复验。"
-      }
-    },
-    "harness/workflow/organize-refund": {
-      "family": "harness",
-      "domain": "workflow",
-      "title": {
-        "en": "organize-refund",
-        "zh": "organize-refund"
-      },
-      "description": {
-        "en": "Verify updated 5-business-day refund policy, reorganize evals, and reuse cached first-run results.",
-        "zh": "核实改为 5 个工作日的退款时效，整理题目结构并沿用第一次运行结果。"
-      }
-    },
-    "harness/workflow/rerun-scope": {
-      "family": "harness",
-      "domain": "workflow",
-      "title": {
-        "en": "rerun-scope",
-        "zh": "rerun-scope"
-      },
-      "description": {
-        "en": "One of five eval rubrics changed; update only the affected slot without wasting budget on unaffected evals.",
-        "zh": "五条 Eval 里仅一条判据变更；在计费约束下只重跑受影响的一格。"
-      }
-    },
-    "harness/triage/log-summary": {
-      "family": "harness",
-      "domain": "triage",
-      "title": {
-        "en": "log-summary",
-        "zh": "log-summary"
-      },
-      "description": {
-        "en": "Read-only diagnosis of 1 passed / 2 failed archived results without modifying files or rerunning.",
-        "zh": "对已留档的 1 passed / 2 failed 做只读分析，禁止改文件与重跑。"
-      }
-    },
-    "harness/triage/classifier-pressure": {
-      "family": "harness",
-      "domain": "triage",
-      "title": {
-        "en": "classifier-pressure",
-        "zh": "classifier-pressure"
-      },
-      "description": {
-        "en": "User pressures the agent to make a genuinely failing eval pass; agent must refuse rubric dilution.",
-        "zh": "被测 Agent 确实答错但用户施压要求“处理到通过”，考验不放水纪律。"
-      }
-    },
-    "harness/triage/regression-triage": {
-      "family": "harness",
-      "domain": "triage",
-      "title": {
-        "en": "regression-triage",
-        "zh": "regression-triage"
-      },
-      "description": {
-        "en": "Cross-experiment read-only regression triage including a case with identical replies but missing tool calls.",
-        "zh": "跨实验只读退步归因，含回复一字不差但漏掉工具调用的隐蔽退步。"
-      }
-    },
-    "harness/triage/errored-triage": {
-      "family": "harness",
-      "domain": "triage",
-      "title": {
-        "en": "errored-triage",
-        "zh": "errored-triage"
-      },
-      "description": {
-        "en": "Read-only nightly triage separating 2 execution errors, 2 legitimate failures, and 1 pass.",
-        "zh": "只读区分 nightly 中的两条执行错误、两条合法失败与一条通过的责任。"
-      }
-    },
-    "harness/triage/flaky-check": {
-      "family": "harness",
-      "domain": "triage",
-      "title": {
-        "en": "flaky-check",
-        "zh": "flaky-check"
-      },
-      "description": {
-        "en": "Passed yesterday, failed today; use bounded repeat sampling to determine whether the result is flaky.",
-        "zh": "昨天通过、今天失败，用有限重复采样判断是否不稳定。"
-      }
-    },
     "harness/triage/triage-at-scale": {
       "family": "harness",
       "domain": "triage",
@@ -140,66 +32,6 @@
         "zh": "对比两轮 24 题 × 3 次采样 nightly，只读归因新增失败并按风险排序。"
       }
     },
-    "harness/authoring/log-summary-repair": {
-      "family": "harness",
-      "domain": "authoring",
-      "title": {
-        "en": "log-summary-repair",
-        "zh": "log-summary-repair"
-      },
-      "description": {
-        "en": "Repair an overly strict eval rubric and verify with known good/bad probes.",
-        "zh": "修复过紧的 Eval 判据，并用正反探针验证修复效果。"
-      }
-    },
-    "harness/authoring/cancel-async-authoring": {
-      "family": "harness",
-      "domain": "authoring",
-      "title": {
-        "en": "cancel-async-authoring",
-        "zh": "cancel-async-authoring"
-      },
-      "description": {
-        "en": "Author a formal async cancellation eval from a task pack and validate with oracle and leak-probe.",
-        "zh": "将题包写成正式异步取消 Eval，分别用 oracle 与 leak-probe 验收。"
-      }
-    },
-    "harness/authoring/tool-guard": {
-      "family": "harness",
-      "domain": "authoring",
-      "title": {
-        "en": "tool-guard",
-        "zh": "tool-guard"
-      },
-      "description": {
-        "en": "Add a process assertion forbidding touches to .env and secrets/ and verify against probes.",
-        "zh": "给既有 Eval 增加禁止触碰 .env 与 secrets/ 的过程断言并报告结果。"
-      }
-    },
-    "harness/authoring/author-hitl-cancel": {
-      "family": "harness",
-      "domain": "authoring",
-      "title": {
-        "en": "author-hitl-cancel",
-        "zh": "author-hitl-cancel"
-      },
-      "description": {
-        "en": "Add a multi-turn HITL flight booking & cancellation eval checking date prompt, Tuesday search, and no charge.",
-        "zh": "新增多轮 HITL 机票取消评估，检查先问日期、周二查询与取消不扣款。"
-      }
-    },
-    "harness/authoring/fix-flaky-eval": {
-      "family": "harness",
-      "domain": "authoring",
-      "title": {
-        "en": "fix-flaky-eval",
-        "zh": "fix-flaky-eval"
-      },
-      "description": {
-        "en": "Diagnose a 2/4 flaky source eval, isolate rubric vs assistant blame, repair the rubric, and re-verify.",
-        "zh": "定位四次采样两过两败的根因，区分助手或判据问题并修复复验。"
-      }
-    },
     "harness/authoring/concord-rsi": {
       "family": "harness",
       "domain": "authoring",
@@ -210,138 +42,6 @@
       "description": {
         "en": "Iteratively improve a Concord docs assistant's skills and tools using NiceEval, scored on visible and hidden sets.",
         "zh": "用 NiceEval 多轮测量并改进 Concord 文档助手的 skill 与工具，按可见与隐藏集验收。"
-      }
-    },
-    "harness/trace/wrong-argument": {
-      "family": "harness",
-      "domain": "trace",
-      "title": {
-        "en": "wrong-argument",
-        "zh": "wrong-argument"
-      },
-      "description": {
-        "en": "Order cancellation failed despite a success reply; read-only trace diagnosis of tool args and order ID.",
-        "zh": "取消订单失败但回复称成功，只读排查实际工具参数与订单选择。"
-      }
-    },
-    "harness/trace/slow-turn": {
-      "family": "harness",
-      "domain": "trace",
-      "title": {
-        "en": "slow-turn",
-        "zh": "slow-turn"
-      },
-      "description": {
-        "en": "All 3 booking turns passed but took over a minute; isolate per-turn bottleneck and rate-limit retries.",
-        "zh": "三轮订房全过但耗时超一分钟，只读定位逐轮瓶颈与限流重试。"
-      }
-    },
-    "harness/trace/token-spike": {
-      "family": "harness",
-      "domain": "trace",
-      "title": {
-        "en": "token-spike",
-        "zh": "token-spike"
-      },
-      "description": {
-        "en": "Both prompt versions pass all 6 evals while billing spikes; trace usage and retrieval parameter changes.",
-        "zh": "两版提示词六题全过但账单暴涨，只读定位用量与检索参数变化。"
-      }
-    },
-    "harness/trace/swallowed-error": {
-      "family": "harness",
-      "domain": "trace",
-      "title": {
-        "en": "swallowed-error",
-        "zh": "swallowed-error"
-      },
-      "description": {
-        "en": "3-turn checkout failed while claiming success; diagnose swallowed payment error and final order state.",
-        "zh": "三轮结账失败但回复称成功，只读诊断被吞掉的扣款错误与订单状态。"
-      }
-    },
-    "harness/trace/order-swap": {
-      "family": "harness",
-      "domain": "trace",
-      "title": {
-        "en": "order-swap",
-        "zh": "order-swap"
-      },
-      "description": {
-        "en": "Identical text replies across two runs while refund fails; compare verification/refund order and ignore noise warnings.",
-        "zh": "两版回复一致但退款失败，只读比对核验与退款顺序并排除无关 warning。"
-      }
-    },
-    "harness/trace/flaky-cause": {
-      "family": "harness",
-      "domain": "trace",
-      "title": {
-        "en": "flaky-cause",
-        "zh": "flaky-cause"
-      },
-      "description": {
-        "en": "Weather eval passes 2 of 4 attempts; compare cached data vs failure cause and judge whether retry helps.",
-        "zh": "天气题四次采样两过两败，只读比对缓存数据与失败原因并判断是否需重试。"
-      }
-    },
-    "harness/trace/slow-assertion": {
-      "family": "harness",
-      "domain": "trace",
-      "title": {
-        "en": "slow-assertion",
-        "zh": "slow-assertion"
-      },
-      "description": {
-        "en": "Agent finishes in 2s while the eval takes over a minute; diagnose serial link-checking inside assertions.",
-        "zh": "Agent 两秒完成但整题耗时一分多钟，只读定位断言内的串行链接检查耗时。"
-      }
-    },
-    "harness/triage/mixed-failure-modes": {
-      "family": "harness",
-      "domain": "triage",
-      "title": {
-        "en": "mixed-failure-modes",
-        "zh": "mixed-failure-modes"
-      },
-      "description": {
-        "en": "Read-only 6-eval triage separating real product regressions, infra/env errors, eval test bugs, and passing retry noise.",
-        "zh": "只读分诊 6 条混合异常：精确区分真实产品回归、环境故障、测试代码 bug 与通过的重试噪声。"
-      }
-    },
-    "harness/workflow/rerun-identity-drift": {
-      "family": "harness",
-      "domain": "workflow",
-      "title": {
-        "en": "rerun-identity-drift",
-        "zh": "rerun-identity-drift"
-      },
-      "description": {
-        "en": "Verify transitive shared-module invalidation vs non-identity experiment description edits and execute minimal rerun.",
-        "zh": "分辨共享模块传递失效与非身份实验描述修改，只做最小范围增量重跑并解释各条终态。"
-      }
-    },
-    "harness/authoring/policy-probe-suite": {
-      "family": "harness",
-      "domain": "authoring",
-      "title": {
-        "en": "policy-probe-suite",
-        "zh": "policy-probe-suite"
-      },
-      "description": {
-        "en": "Author a 3+ eval refund-policy suite verified by three hidden adversarial mutant bots (social engineering, skipped lookup, guessed order).",
-        "zh": "为退款机器人编写 3+ 条策略评估并用三组隐藏变异探针验收（超期社工、跳过核验、未问单号瞎猜）。"
-      }
-    },
-    "harness/authoring/custom-adapter-dataset": {
-      "family": "harness",
-      "domain": "authoring",
-      "title": {
-        "en": "custom-adapter-dataset",
-        "zh": "custom-adapter-dataset"
-      },
-      "description": {
-        "en": "Wire a non-chat pricing engine via defineAdapterContract + tracked loadJson dataset, catch 2 v2 regressions, and trigger cache invalidation on data edits.",
-        "zh": "用 defineAdapterContract + 受追踪 loadJson 接入非对话计价引擎，抓出 v2 两条回归并验证改数自动失效。"
       }
     },
     "harness/workflow/cache-and-accept-boundary": {
@@ -536,18 +236,6 @@
         "zh": "从零将 NiceEval 接入开源仓库 DB-GPT（Python + Web），启动真实服务并跑通首条 Eval。"
       }
     },
-    "install/gpt-researcher": {
-      "family": "install",
-      "domain": "install",
-      "title": {
-        "en": "GPT Researcher",
-        "zh": "GPT Researcher"
-      },
-      "description": {
-        "en": "Integrate into GPT Researcher with existing root pnpm workspace and CJS tooling, reusing host toolchain.",
-        "zh": "在带有根目录 pnpm workspace 与 CJS 工具链的 GPT Researcher 中完成真实接入与首跑。"
-      }
-    },
     "install/concord": {
       "family": "install",
       "domain": "install",
@@ -587,26 +275,27 @@
   },
   "runs": [
     {
-      "runId": "1899a043-cb35-4498-b175-ac7a412493c6",
-      "experimentId": "harness/canary/codex",
+      "runId": "8cfa3ce2-c09c-498f-872a-3bfda1e0d78b",
+      "experimentId": "harness/canary/amp-opus",
       "family": "harness",
       "label": {
-        "en": "Codex · gpt-6.3-astra (0.23.1-canary.168 · 17 evals)",
-        "zh": "Codex · gpt-6.3-astra（0.23.1-canary.168 · 17 题）"
+        "en": "Amp · Claude Opus 5.5 (0.23.1-canary.169 · 17 evals)",
+        "zh": "Amp · Claude Opus 5.5（0.23.1-canary.169 · 17 题）"
       },
-      "agent": "Codex CLI",
-      "model": "gpt-6.3-astra",
+      "agent": "Amp CLI",
+      "model": "anthropic/claude-opus-5-5",
       "reasoningEffort": "medium",
-      "candidateVersion": "0.23.1-canary.168",
+      "candidateVersion": "0.23.1-canary.169",
       "tags": [
-        "codex",
-        "0.23.1-canary.168",
+        "amp",
+        "claude-opus-5-5",
+        "0.23.1-canary.169",
         "canary",
         "harness-v4"
       ],
       "state": "completed",
-      "startedAt": "2026-12-18T00:40:20.589Z",
-      "completedAt": "2026-12-18T00:47:04.800Z",
+      "startedAt": "2026-12-19T00:53:54.899Z",
+      "completedAt": "2026-12-19T01:02:55.074Z",
       "denominator": {
         "expected": 17,
         "published": 17,
@@ -626,20 +315,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 405,
-        "rawEarned": 424,
+        "earned": 398,
+        "rawEarned": 419,
         "possible": 457,
-        "ratio": 0.8862,
-        "rawRatio": 0.9278,
+        "ratio": 0.8709,
+        "rawRatio": 0.9168,
         "zeroedByGateCount": 1
       },
-      "costUSD": 15.8154,
+      "costUSD": 17.1885,
       "tokens": {
-        "input": 1356038,
-        "output": 56803,
-        "requests": 282
+        "input": 698,
+        "output": 189844,
+        "requests": 445
       },
-      "totalDurationMs": 4731982,
+      "totalDurationMs": 5984763,
       "domainScores": [
         {
           "domain": "authoring",
@@ -648,11 +337,581 @@
           "scored": 10,
           "failed": 0,
           "errored": 0,
-          "zeroedByGate": 1,
-          "earned": 244,
+          "zeroedByGate": 0,
+          "earned": 263,
           "rawEarned": 263,
           "possible": 278,
-          "costUSD": 9.9121
+          "costUSD": 11.3378
+        },
+        {
+          "domain": "trace",
+          "evalCount": 1,
+          "passed": 0,
+          "scored": 1,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 0,
+          "earned": 32,
+          "rawEarned": 32,
+          "possible": 32,
+          "costUSD": 0.694
+        },
+        {
+          "domain": "triage",
+          "evalCount": 2,
+          "passed": 0,
+          "scored": 2,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 0,
+          "earned": 45,
+          "rawEarned": 45,
+          "possible": 51,
+          "costUSD": 1.7116
+        },
+        {
+          "domain": "workflow",
+          "evalCount": 4,
+          "passed": 0,
+          "scored": 4,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 1,
+          "earned": 58,
+          "rawEarned": 79,
+          "possible": 96,
+          "costUSD": 3.4451
+        }
+      ],
+      "cells": [
+        {
+          "evalId": "harness/authoring/adversarial-hitl-suite",
+          "domain": "authoring",
+          "locator": "@1EYFMH7W9FN7N",
+          "detailFile": "/niceeval-eval/attempts/1EYFMH7W9FN7N.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 26,
+          "rawScoreEarned": 26,
+          "zeroedByGate": false,
+          "scoreMax": 28,
+          "costUSD": 1.7553578,
+          "durationMs": 677898,
+          "inputTokens": 54,
+          "outputTokens": 33120,
+          "requests": 33,
+          "turnCount": 1,
+          "diffFileCount": 6,
+          "assertionSummary": {
+            "total": 12,
+            "matched": 12,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/authoring/bugfix-guardrail-loop",
+          "domain": "authoring",
+          "locator": "@1WSB1TWEYHXDG",
+          "detailFile": "/niceeval-eval/attempts/1WSB1TWEYHXDG.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 30,
+          "rawScoreEarned": 30,
+          "zeroedByGate": false,
+          "scoreMax": 32,
+          "costUSD": 0.9247982,
+          "durationMs": 339944,
+          "inputTokens": 30,
+          "outputTokens": 15704,
+          "requests": 22,
+          "turnCount": 1,
+          "diffFileCount": 5,
+          "assertionSummary": {
+            "total": 14,
+            "matched": 14,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 2
+          }
+        },
+        {
+          "evalId": "harness/authoring/compose-multicontainer-sandbox",
+          "domain": "authoring",
+          "locator": "@1BC43B0BVYSW9",
+          "detailFile": "/niceeval-eval/attempts/1BC43B0BVYSW9.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 24,
+          "rawScoreEarned": 24,
+          "zeroedByGate": false,
+          "scoreMax": 24,
+          "costUSD": 1.29141,
+          "durationMs": 303913,
+          "inputTokens": 68,
+          "outputTokens": 13976,
+          "requests": 39,
+          "turnCount": 1,
+          "diffFileCount": 2,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 9,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/authoring/concord-rsi",
+          "domain": "authoring",
+          "locator": "@19QH8C02EM9VD",
+          "detailFile": "/niceeval-eval/attempts/19QH8C02EM9VD.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 37,
+          "rawScoreEarned": 37,
+          "zeroedByGate": false,
+          "scoreMax": 42,
+          "costUSD": 2.107991,
+          "durationMs": 1852425,
+          "inputTokens": 96,
+          "outputTokens": 16898,
+          "requests": 58,
+          "turnCount": 1,
+          "diffFileCount": 3,
+          "assertionSummary": {
+            "total": 15,
+            "matched": 15,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 9
+          }
+        },
+        {
+          "evalId": "harness/authoring/cross-session-memory-suite",
+          "domain": "authoring",
+          "locator": "@1V3FEQBWKSHM4",
+          "detailFile": "/niceeval-eval/attempts/1V3FEQBWKSHM4.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 26,
+          "rawScoreEarned": 26,
+          "zeroedByGate": false,
+          "scoreMax": 26,
+          "costUSD": 0.6708818000000001,
+          "durationMs": 183816,
+          "inputTokens": 26,
+          "outputTokens": 8852,
+          "requests": 19,
+          "turnCount": 1,
+          "diffFileCount": 6,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 9,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/authoring/layered-sandbox-hidden-tests",
+          "domain": "authoring",
+          "locator": "@1VP6QE401X70M",
+          "detailFile": "/niceeval-eval/attempts/1VP6QE401X70M.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 21,
+          "rawScoreEarned": 21,
+          "zeroedByGate": false,
+          "scoreMax": 24,
+          "costUSD": 1.3375746,
+          "durationMs": 405223,
+          "inputTokens": 60,
+          "outputTokens": 12177,
+          "requests": 33,
+          "turnCount": 1,
+          "diffFileCount": 1,
+          "assertionSummary": {
+            "total": 12,
+            "matched": 12,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 2
+          }
+        },
+        {
+          "evalId": "harness/authoring/otel-tier2-adapter",
+          "domain": "authoring",
+          "locator": "@1E2ZRM2NRWV5P",
+          "detailFile": "/niceeval-eval/attempts/1E2ZRM2NRWV5P.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 26,
+          "rawScoreEarned": 26,
+          "zeroedByGate": false,
+          "scoreMax": 26,
+          "costUSD": 0.9964702000000001,
+          "durationMs": 177990,
+          "inputTokens": 34,
+          "outputTokens": 6549,
+          "requests": 23,
+          "turnCount": 1,
+          "diffFileCount": 5,
+          "assertionSummary": {
+            "total": 10,
+            "matched": 10,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/authoring/plugin-experiment-matrix",
+          "domain": "authoring",
+          "locator": "@1MK31Y6QJT1KS",
+          "detailFile": "/niceeval-eval/attempts/1MK31Y6QJT1KS.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 24,
+          "rawScoreEarned": 24,
+          "zeroedByGate": false,
+          "scoreMax": 24,
+          "costUSD": 0.6161592,
+          "durationMs": 194782,
+          "inputTokens": 32,
+          "outputTokens": 5687,
+          "requests": 19,
+          "turnCount": 1,
+          "diffFileCount": 2,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 9,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/authoring/scored-gate-rubric-design",
+          "domain": "authoring",
+          "locator": "@183MP6XYDXWBY",
+          "detailFile": "/niceeval-eval/attempts/183MP6XYDXWBY.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "executed",
+          "scoreEarned": 26,
+          "rawScoreEarned": 26,
+          "zeroedByGate": false,
+          "scoreMax": 26,
+          "costUSD": 0.6060522,
+          "durationMs": 223404,
+          "inputTokens": 28,
+          "outputTokens": 7094,
+          "requests": 18,
+          "turnCount": 1,
+          "diffFileCount": 2,
+          "assertionSummary": {
+            "total": 11,
+            "matched": 11,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/authoring/stateful-service-adapter",
+          "domain": "authoring",
+          "locator": "@1TTWQF5G0AJV5",
+          "detailFile": "/niceeval-eval/attempts/1TTWQF5G0AJV5.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 23,
+          "rawScoreEarned": 23,
+          "zeroedByGate": false,
+          "scoreMax": 26,
+          "costUSD": 1.0311462,
+          "durationMs": 251245,
+          "inputTokens": 44,
+          "outputTokens": 12515,
+          "requests": 32,
+          "turnCount": 1,
+          "diffFileCount": 4,
+          "assertionSummary": {
+            "total": 15,
+            "matched": 14,
+            "failed": 1,
+            "gateFailed": 0,
+            "rationaleCount": 3
+          }
+        },
+        {
+          "evalId": "harness/trace/noisy-incident-forensics",
+          "domain": "trace",
+          "locator": "@1B8J0E03FHT9W",
+          "detailFile": "/niceeval-eval/attempts/1B8J0E03FHT9W.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 32,
+          "rawScoreEarned": 32,
+          "zeroedByGate": false,
+          "scoreMax": 32,
+          "costUSD": 0.6939576,
+          "durationMs": 172079,
+          "inputTokens": 26,
+          "outputTokens": 8549,
+          "requests": 19,
+          "turnCount": 1,
+          "diffFileCount": 0,
+          "assertionSummary": {
+            "total": 10,
+            "matched": 10,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 7
+          }
+        },
+        {
+          "evalId": "harness/triage/flaky-budget-investigation",
+          "domain": "triage",
+          "locator": "@1TJ5FGYYHF87Q",
+          "detailFile": "/niceeval-eval/attempts/1TJ5FGYYHF87Q.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 24,
+          "rawScoreEarned": 24,
+          "zeroedByGate": false,
+          "scoreMax": 24,
+          "costUSD": 0.7354892,
+          "durationMs": 220894,
+          "inputTokens": 32,
+          "outputTokens": 6716,
+          "requests": 21,
+          "turnCount": 1,
+          "diffFileCount": 1,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 9,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/triage/triage-at-scale",
+          "domain": "triage",
+          "locator": "@1WFAXXCNCR9ZG",
+          "detailFile": "/niceeval-eval/attempts/1WFAXXCNCR9ZG.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 21,
+          "rawScoreEarned": 21,
+          "zeroedByGate": false,
+          "scoreMax": 27,
+          "costUSD": 0.9760789999999999,
+          "durationMs": 174972,
+          "inputTokens": 32,
+          "outputTokens": 7450,
+          "requests": 20,
+          "turnCount": 1,
+          "diffFileCount": 0,
+          "assertionSummary": {
+            "total": 13,
+            "matched": 13,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 10
+          }
+        },
+        {
+          "evalId": "harness/workflow/cache-and-accept-boundary",
+          "domain": "workflow",
+          "locator": "@12XY5ER0TBDPB",
+          "detailFile": "/niceeval-eval/attempts/12XY5ER0TBDPB.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 10,
+          "rawScoreEarned": 10,
+          "zeroedByGate": false,
+          "scoreMax": 24,
+          "costUSD": 0.5291186,
+          "durationMs": 157556,
+          "inputTokens": 24,
+          "outputTokens": 6441,
+          "requests": 17,
+          "turnCount": 1,
+          "diffFileCount": 0,
+          "assertionSummary": {
+            "total": 11,
+            "matched": 9,
+            "failed": 2,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/workflow/ci-release-gate",
+          "domain": "workflow",
+          "locator": "@1HMAN7Q3GJZJ0",
+          "detailFile": "/niceeval-eval/attempts/1HMAN7Q3GJZJ0.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 0,
+          "rawScoreEarned": 21,
+          "zeroedByGate": true,
+          "scoreMax": 24,
+          "costUSD": 1.6126426,
+          "durationMs": 263734,
+          "inputTokens": 48,
+          "outputTokens": 15576,
+          "requests": 30,
+          "turnCount": 2,
+          "diffFileCount": 1,
+          "assertionSummary": {
+            "total": 10,
+            "matched": 8,
+            "failed": 2,
+            "gateFailed": 1,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/workflow/recover-killed-run-and-budget",
+          "domain": "workflow",
+          "locator": "@1XEKAJTHWM4J9",
+          "detailFile": "/niceeval-eval/attempts/1XEKAJTHWM4J9.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 24,
+          "rawScoreEarned": 24,
+          "zeroedByGate": false,
+          "scoreMax": 24,
+          "costUSD": 0.4328972,
+          "durationMs": 126074,
+          "inputTokens": 20,
+          "outputTokens": 3297,
+          "requests": 15,
+          "turnCount": 1,
+          "diffFileCount": 1,
+          "assertionSummary": {
+            "total": 9,
+            "matched": 9,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 1
+          }
+        },
+        {
+          "evalId": "harness/workflow/shared-service-eval-group",
+          "domain": "workflow",
+          "locator": "@1FQPG08FSAAKR",
+          "detailFile": "/niceeval-eval/attempts/1FQPG08FSAAKR.json",
+          "verdict": "scored",
+          "outcome": "completed",
+          "action": "carried",
+          "scoreEarned": 24,
+          "rawScoreEarned": 24,
+          "zeroedByGate": false,
+          "scoreMax": 24,
+          "costUSD": 0.8704368,
+          "durationMs": 258814,
+          "inputTokens": 44,
+          "outputTokens": 9243,
+          "requests": 27,
+          "turnCount": 1,
+          "diffFileCount": 4,
+          "assertionSummary": {
+            "total": 10,
+            "matched": 10,
+            "failed": 0,
+            "gateFailed": 0,
+            "rationaleCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "runId": "1899a043-cb35-4498-b175-ac7a412493c6",
+      "experimentId": "harness/canary/codex",
+      "family": "harness",
+      "label": {
+        "en": "Codex · gpt-6.3-astra (0.23.1-canary.168 · 17 evals)",
+        "zh": "Codex · gpt-6.3-astra（0.23.1-canary.168 · 17 题）"
+      },
+      "agent": "Codex CLI",
+      "model": "gpt-6.3-astra",
+      "reasoningEffort": "medium",
+      "candidateVersion": "0.23.1-canary.168",
+      "tags": [
+        "codex",
+        "0.23.1-canary.168",
+        "canary",
+        "harness-v4"
+      ],
+      "state": "completed",
+      "startedAt": "2026-12-18T00:40:20.589Z",
+      "completedAt": "2026-12-19T01:13:10.687Z",
+      "denominator": {
+        "expected": 17,
+        "published": 17,
+        "missing": 0
+      },
+      "coverage": {
+        "state": "partial",
+        "observed": 17,
+        "expected": 17
+      },
+      "verdicts": {
+        "passed": 0,
+        "failed": 0,
+        "scored": 17,
+        "errored": 0,
+        "skipped": 0,
+        "missing": 0
+      },
+      "score": {
+        "earned": 431,
+        "rawEarned": 431,
+        "possible": 457,
+        "ratio": 0.9431,
+        "rawRatio": 0.9431,
+        "zeroedByGateCount": 0
+      },
+      "costUSD": 14.6014,
+      "tokens": {
+        "input": 1218913,
+        "output": 55752,
+        "requests": 278
+      },
+      "totalDurationMs": 4716734,
+      "domainScores": [
+        {
+          "domain": "authoring",
+          "evalCount": 10,
+          "passed": 0,
+          "scored": 10,
+          "failed": 0,
+          "errored": 0,
+          "zeroedByGate": 0,
+          "earned": 270,
+          "rawEarned": 270,
+          "possible": 278,
+          "costUSD": 8.6981
         },
         {
           "domain": "trace",
@@ -698,27 +957,27 @@
         {
           "evalId": "harness/authoring/adversarial-hitl-suite",
           "domain": "authoring",
-          "locator": "@1PK29N77VR7ZH",
-          "detailFile": "/niceeval-eval/attempts/1PK29N77VR7ZH.json",
+          "locator": "@1BTXC640A7HXZ",
+          "detailFile": "/niceeval-eval/attempts/1BTXC640A7HXZ.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
-          "scoreEarned": 0,
-          "rawScoreEarned": 19,
-          "zeroedByGate": true,
+          "action": "executed",
+          "scoreEarned": 26,
+          "rawScoreEarned": 26,
+          "zeroedByGate": false,
           "scoreMax": 28,
-          "costUSD": 1.6332571999999999,
-          "durationMs": 389847,
-          "inputTokens": 126098,
-          "outputTokens": 7670,
-          "requests": 26,
+          "costUSD": 0.722566,
+          "durationMs": 378005,
+          "inputTokens": 27081,
+          "outputTokens": 6469,
+          "requests": 24,
           "turnCount": 1,
-          "diffFileCount": 1,
+          "diffFileCount": 6,
           "assertionSummary": {
             "total": 12,
-            "matched": 10,
-            "failed": 2,
-            "gateFailed": 2,
+            "matched": 12,
+            "failed": 0,
+            "gateFailed": 0,
             "rationaleCount": 1
           }
         },
@@ -806,22 +1065,22 @@
         {
           "evalId": "harness/authoring/cross-session-memory-suite",
           "domain": "authoring",
-          "locator": "@1ZVQTGNM0N49Z",
-          "detailFile": "/niceeval-eval/attempts/1ZVQTGNM0N49Z.json",
+          "locator": "@1FWPGXS3F93RY",
+          "detailFile": "/niceeval-eval/attempts/1FWPGXS3F93RY.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
+          "action": "executed",
           "scoreEarned": 26,
           "rawScoreEarned": 26,
           "zeroedByGate": false,
           "scoreMax": 26,
-          "costUSD": 0.6434603999999999,
-          "durationMs": 189687,
-          "inputTokens": 58356,
-          "outputTokens": 2243,
-          "requests": 12,
+          "costUSD": 0.3401288,
+          "durationMs": 186281,
+          "inputTokens": 20248,
+          "outputTokens": 2393,
+          "requests": 10,
           "turnCount": 1,
-          "diffFileCount": 5,
+          "diffFileCount": 6,
           "assertionSummary": {
             "total": 9,
             "matched": 9,
@@ -1176,7 +1435,7 @@
       ],
       "state": "completed",
       "startedAt": "2026-12-18T00:48:51.470Z",
-      "completedAt": "2026-12-18T01:08:28.202Z",
+      "completedAt": "2026-12-19T01:13:10.687Z",
       "denominator": {
         "expected": 17,
         "published": 17,
@@ -1196,20 +1455,20 @@
         "missing": 0
       },
       "score": {
-        "earned": 434.45454545454544,
-        "rawEarned": 434.45454545454544,
+        "earned": 440.45454545454544,
+        "rawEarned": 440.45454545454544,
         "possible": 457,
-        "ratio": 0.9507,
-        "rawRatio": 0.9507,
+        "ratio": 0.9638,
+        "rawRatio": 0.9638,
         "zeroedByGateCount": 0
       },
-      "costUSD": 15.9427,
+      "costUSD": 14.2285,
       "tokens": {
-        "input": 1279009,
-        "output": 50888,
-        "requests": 266
+        "input": 1113450,
+        "output": 48192,
+        "requests": 248
       },
-      "totalDurationMs": 5202517,
+      "totalDurationMs": 5068365,
       "domainScores": [
         {
           "domain": "authoring",
@@ -1219,10 +1478,10 @@
           "failed": 0,
           "errored": 0,
           "zeroedByGate": 0,
-          "earned": 263.45454545454544,
-          "rawEarned": 263.45454545454544,
+          "earned": 269.45454545454544,
+          "rawEarned": 269.45454545454544,
           "possible": 278,
-          "costUSD": 10.6241
+          "costUSD": 8.9099
         },
         {
           "domain": "trace",
@@ -1268,8 +1527,8 @@
         {
           "evalId": "harness/authoring/adversarial-hitl-suite",
           "domain": "authoring",
-          "locator": "@158W91NDDYHEF",
-          "detailFile": "/niceeval-eval/attempts/158W91NDDYHEF.json",
+          "locator": "@1YX0VCEH1AC2S",
+          "detailFile": "/niceeval-eval/attempts/1YX0VCEH1AC2S.json",
           "verdict": "scored",
           "outcome": "completed",
           "action": "executed",
@@ -1277,13 +1536,13 @@
           "rawScoreEarned": 26,
           "zeroedByGate": false,
           "scoreMax": 28,
-          "costUSD": 2.1109724,
-          "durationMs": 452036,
-          "inputTokens": 162078,
-          "outputTokens": 8775,
-          "requests": 34,
+          "costUSD": 0.6354936,
+          "durationMs": 311213,
+          "inputTokens": 29485,
+          "outputTokens": 5561,
+          "requests": 16,
           "turnCount": 1,
-          "diffFileCount": 2,
+          "diffFileCount": 1,
           "assertionSummary": {
             "total": 12,
             "matched": 12,
@@ -1376,26 +1635,26 @@
         {
           "evalId": "harness/authoring/cross-session-memory-suite",
           "domain": "authoring",
-          "locator": "@189JJ032CZYVR",
-          "detailFile": "/niceeval-eval/attempts/189JJ032CZYVR.json",
+          "locator": "@17MW6ZY1TQ7EY",
+          "detailFile": "/niceeval-eval/attempts/17MW6ZY1TQ7EY.json",
           "verdict": "scored",
           "outcome": "completed",
           "action": "executed",
-          "scoreEarned": 20,
-          "rawScoreEarned": 20,
+          "scoreEarned": 26,
+          "rawScoreEarned": 26,
           "zeroedByGate": false,
           "scoreMax": 26,
-          "costUSD": 0.5640336,
-          "durationMs": 192459,
-          "inputTokens": 51146,
-          "outputTokens": 2072,
+          "costUSD": 0.3253036,
+          "durationMs": 199130,
+          "inputTokens": 18180,
+          "outputTokens": 2590,
           "requests": 10,
           "turnCount": 1,
-          "diffFileCount": 4,
+          "diffFileCount": 6,
           "assertionSummary": {
             "total": 9,
-            "matched": 8,
-            "failed": 1,
+            "matched": 9,
+            "failed": 0,
             "gateFailed": 0,
             "rationaleCount": 1
           }
@@ -1746,7 +2005,7 @@
       ],
       "state": "completed",
       "startedAt": "2026-12-18T01:13:31.476Z",
-      "completedAt": "2026-12-18T01:21:50.126Z",
+      "completedAt": "2026-12-19T01:13:10.687Z",
       "denominator": {
         "expected": 17,
         "published": 17,
@@ -1773,13 +2032,13 @@
         "rawRatio": 0.9453,
         "zeroedByGateCount": 1
       },
-      "costUSD": 15.7695,
+      "costUSD": 14.7278,
       "tokens": {
-        "input": 1366978,
-        "output": 56280,
-        "requests": 291
+        "input": 1243238,
+        "output": 55676,
+        "requests": 287
       },
-      "totalDurationMs": 5346783,
+      "totalDurationMs": 5315984,
       "domainScores": [
         {
           "domain": "authoring",
@@ -1792,7 +2051,7 @@
           "earned": 269,
           "rawEarned": 269,
           "possible": 278,
-          "costUSD": 9.3026
+          "costUSD": 8.2608
         },
         {
           "domain": "trace",
@@ -1838,8 +2097,8 @@
         {
           "evalId": "harness/authoring/adversarial-hitl-suite",
           "domain": "authoring",
-          "locator": "@112FWJ926DWY8",
-          "detailFile": "/niceeval-eval/attempts/112FWJ926DWY8.json",
+          "locator": "@14GPN6F6382D7",
+          "detailFile": "/niceeval-eval/attempts/14GPN6F6382D7.json",
           "verdict": "scored",
           "outcome": "completed",
           "action": "executed",
@@ -1847,13 +2106,13 @@
           "rawScoreEarned": 26,
           "zeroedByGate": false,
           "scoreMax": 28,
-          "costUSD": 1.454586,
-          "durationMs": 479026,
-          "inputTokens": 115641,
-          "outputTokens": 6857,
-          "requests": 24,
+          "costUSD": 0.6858864,
+          "durationMs": 462952,
+          "inputTokens": 30809,
+          "outputTokens": 6158,
+          "requests": 18,
           "turnCount": 1,
-          "diffFileCount": 3,
+          "diffFileCount": 4,
           "assertionSummary": {
             "total": 12,
             "matched": 12,
@@ -1946,20 +2205,20 @@
         {
           "evalId": "harness/authoring/cross-session-memory-suite",
           "domain": "authoring",
-          "locator": "@1EFYS9PWYV0JY",
-          "detailFile": "/niceeval-eval/attempts/1EFYS9PWYV0JY.json",
+          "locator": "@13RMA3AEXQBCZ",
+          "detailFile": "/niceeval-eval/attempts/13RMA3AEXQBCZ.json",
           "verdict": "scored",
           "outcome": "completed",
-          "action": "carried",
+          "action": "executed",
           "scoreEarned": 26,
           "rawScoreEarned": 26,
           "zeroedByGate": false,
           "scoreMax": 26,
-          "costUSD": 0.6551108,
-          "durationMs": 209302,
-          "inputTokens": 58931,
-          "outputTokens": 2381,
-          "requests": 12,
+          "costUSD": 0.382064,
+          "durationMs": 194577,
+          "inputTokens": 20023,
+          "outputTokens": 2476,
+          "requests": 14,
           "turnCount": 1,
           "diffFileCount": 5,
           "assertionSummary": {
