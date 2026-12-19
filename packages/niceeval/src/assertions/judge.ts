@@ -5,7 +5,8 @@
 // @concord-implements docs/feature/judge/use-case/binary-criteria.md
 // @concord-implements docs/feature/eval/use-case/judge-quality.md
 import { defineBuiltinScoreMatch } from "./builtin-score-match.ts";
-import { binaryJudgeRubric, CHECKLIST_RUBRIC } from "./judge-presets.prompt.ts";
+import { binaryJudgeRubric } from "./judge-presets.prompt.ts";
+import { CHECKLIST_RUBRIC } from "./judge-checklist.prompt.ts";
 import * as Effect from "effect/Effect";
 import { type ScoreMatch } from "./match.ts";
 import type { JudgeMaterial } from "../judge/image.ts";
