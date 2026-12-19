@@ -42,14 +42,17 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
   readonly recordPath?: string;
   readonly freshImport?: boolean;
   readonly experimentIds?: readonly string[];
+  readonly recordedExperimentsOnly?: boolean;
 }) {
   const experimentIds = input.experimentIds === undefined ? undefined : new Set(input.experimentIds);
-  const target = yield* prepareCurrentTarget({
-    cwd: input.cwd,
-    config: input.config,
-    freshImport: input.freshImport,
-    exactExperimentIds: experimentIds,
-  });
+  const prepareTarget = (ids?: ReadonlySet<string>) =>
+    prepareCurrentTarget({
+      cwd: input.cwd,
+      config: input.config,
+      freshImport: input.freshImport,
+      exactExperimentIds: ids,
+    });
+  const prepared = input.recordedExperimentsOnly ? undefined : yield* prepareTarget(experimentIds);
   const root = resolve(input.cwd, ".niceeval");
   const recordPath = input.recordPath;
   let source: InspectionFactSource;
@@ -102,6 +105,9 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
       }
     }
   }
+  // Run discovery must not plan unrelated Sandboxes. Read the IDs at the same
+  // cutoff as the list, then discover only those still declared by the project.
+  const target = prepared ?? (yield* prepareTarget(new Set(resources.map((run) => run.experimentId))));
   const runs = yield* Effect.try({
     try: () => {
       if (experimentIds === undefined) return loadInspectionRuns(source);

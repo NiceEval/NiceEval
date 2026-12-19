@@ -17,14 +17,14 @@ afterAll(async () => {
 });
 
 // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-test("reads a selected Experiment without evaluating an unrelated Experiment module", async () => {
+test.each(["exp:more", "runs"])("show %s does not evaluate an unrelated, unrecorded Experiment", async (target) => {
   const unrelated = join(batch.cwd, "experiments", "unrelated.ts");
   await writeFile(unrelated, 'throw new Error("Unrelated Experiment was evaluated");\n');
   try {
     const stdout = new PassThrough();
     const stderr = new PassThrough();
     const code = await runCliInProcess({
-      argv: ["show", "exp:more"],
+      argv: target === "runs" ? ["show", "runs", "--json"] : ["show", target],
       cwd: batch.cwd,
       env: { NO_COLOR: "1" },
       stdin: Readable.from([]),
@@ -33,8 +33,14 @@ test("reads a selected Experiment without evaluating an unrelated Experiment mod
     });
     expect(code, stderr.read()?.toString()).toBe(0);
     const output = stdout.read()?.toString() ?? "";
-    expect(output).toContain(batch.locators.get("more/second"));
-    expect(output).not.toContain(batch.locators.get("more/first"));
+    if (target === "runs") {
+      const page = JSON.parse(output);
+      expect(page.operation).toBe("run.list");
+      expect(page.runs.map((run: { experimentId: string }) => run.experimentId).sort()).toEqual(["more", "runs"]);
+    } else {
+      expect(output).toContain(batch.locators.get("more/second"));
+      expect(output).not.toContain(batch.locators.get("more/first"));
+    }
   } finally {
     await rm(unrelated);
   }

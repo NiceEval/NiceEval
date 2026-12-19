@@ -155,10 +155,14 @@ const failure = (operation: string, cause: unknown, exitCode = 1): Error => {
   });
 };
 
+function currentTargetUnavailable(reason: string): string {
+  return `current-target-unavailable: ${reason}\nList recorded Runs with niceeval show runs --include-history\nOpen one Run with niceeval show run:<run-id>`;
+}
+
 function showFailureDetail(cause: InspectionCliCause): string | undefined {
   switch (cause._tag) {
     case "CurrentTargetUnavailable":
-      return `current-target-unavailable: ${cause.reason}\nRead fixed history: niceeval show run:<run-id>`;
+      return currentTargetUnavailable(cause.reason);
     case "InspectionSourceError": {
       const detail = inspectionSourceFailureDetail(cause);
       return `${detail.code}: ${detail.reason}`;
@@ -169,7 +173,7 @@ function showFailureDetail(cause: InspectionCliCause): string | undefined {
       const failure = cause.failure;
       switch (failure._tag) {
         case "current-target-unavailable":
-          return `current-target-unavailable: ${cause.reason}\nRead fixed history: niceeval show run:<run-id>`;
+          return currentTargetUnavailable(cause.reason);
         case "inspection-record-integrity-failure": {
           const identity = cause.identity;
           return `Record integrity failure${identity === undefined ? "" : ` for sealed Run ${identity.runId}`}.`;
@@ -394,6 +398,7 @@ function runShow(
                   cwd: facts.cwd,
                   config,
                   ...(currentExperimentRead ? { experimentIds } : {}),
+                  recordedExperimentsOnly: runs,
                 });
               })
             : openInspectionSource(inspectionSource);

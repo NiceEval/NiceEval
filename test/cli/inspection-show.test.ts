@@ -1182,6 +1182,24 @@ describe("CLI show after changing one Eval in a Run", () => {
   });
 
   // @feature docs/feature/inspection/README.md#latest-recorded-results
+  test("only explicit history lists a recorded Experiment whose project environment is unavailable", async () => {
+    const path = join(cwd, "experiments", "runs.ts");
+    const declaration = await readFile(path, "utf8");
+    try {
+      await writeFile(path, 'throw new Error("Provider unavailable");\n');
+      const current = await runCli(cwd, ["show", "runs"]);
+      expect(current.code).not.toBe(0);
+      expect(current.stdout).not.toContain(runId);
+      expect(current.stderr).toContain("niceeval show runs --include-history");
+      const history = await runCli(cwd, ["show", "runs", "--include-history", "--json"]);
+      expect(history.code, history.stderr).toBe(0);
+      expect(decodeNdjson(history.stdout)).toMatchObject([{ outcome: "success", operation: "run.list", runs: [{ runId }] }]);
+    } finally {
+      await writeFile(path, declaration);
+    }
+  });
+
+  // @feature docs/feature/inspection/README.md#latest-recorded-results
   test("show drops only superseded results and keeps current execution errors distinct from missing results", async () => {
     const result = await runCli(cwd, ["show", "exp:runs", "--json"]);
     expect(result.code, result.stderr).toBe(0);

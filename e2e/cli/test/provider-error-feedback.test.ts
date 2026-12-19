@@ -93,7 +93,8 @@ test.concurrent("provider 与 sandbox 错误只展示真实问题并给出所属
       expect(result.stdout).not.toContain("vercel-cause-secret-must-not-reach-human");
       expect(result.stdout).not.toMatch(/shared failure:|\bBuildKey\b|\btiming node\b|\bfailureId\b|\bcause:|\bfix:/u);
 
-      const listed = await niceeval.run(["show", "runs", "--json"]);
+      // Audit all failed Runs after leaving the simulated provider environment.
+      const listed = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(listed.exitCode, listed.diagnostic()).toBe(0);
       const runIds = listed.runsList().selection.selectedRunIds;
       expect(runIds).toHaveLength(7);
