@@ -274,11 +274,30 @@ class UserDatabaseRuntime implements UserDatabase {
   }
 }
 
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch (cause) {
+    if (typeof cause === "object" && cause !== null && Reflect.get(cause, "code") === "ENOENT") return false;
+    throw cause;
+  }
+}
+
 export const userDatabaseHost = Object.freeze({
   checkFormat: (): Effect.Effect<void, UserDatabaseUnsupported> =>
     Effect.tryPromise({
       try: async () => {
         const paths = userDatabasePaths();
+        if (await pathExists(paths.legacy)) {
+          throw new UserDatabaseUnsupported({
+            code: "user-database-unsupported",
+            message: `Legacy user database ${paths.legacy} was written by an older NiceEval. Stop its consumers, reconcile retained provider artifacts and holds, then remove ${paths.legacy} and rerun before opening ${paths.database}. The database has not been migrated or cleared.`,
+            repository: "global",
+            databasePath: paths.legacy,
+            cause: undefined,
+          });
+        }
         await access(paths.database);
         const worker = await UserDatabaseWorkerClient.open({
           databasePath: paths.database,

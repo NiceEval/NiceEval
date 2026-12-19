@@ -168,6 +168,8 @@ interface Scenario {
   readonly name: string;
   readonly baseUrl: string | undefined;
   readonly headers: Readonly<Record<string, string>> | undefined;
+  readonly headersEnv?: Readonly<Record<string, string>> | undefined;
+  readonly extraEnv?: Readonly<Record<string, string>> | undefined;
   readonly cfEnv: { readonly id: string; readonly secret: string } | undefined;
 }
 
@@ -177,6 +179,14 @@ const SCENARIOS: readonly Scenario[] = [
     name: "custom-headers",
     baseUrl: "https://s2a.example.com/v1",
     headers: { "X-Custom-Token": "secret-token-123", "X-Organization": "org-456" },
+    cfEnv: undefined,
+  },
+  {
+    name: "headers-env",
+    baseUrl: "https://s2a.example.com/v1",
+    headers: undefined,
+    headersEnv: { "X-Gateway-Token": "NICEEVAL_CODEX_GATEWAY_TOKEN" },
+    extraEnv: { NICEEVAL_CODEX_GATEWAY_TOKEN: "gateway-env-secret-999" },
     cfEnv: undefined,
   },
   {
@@ -216,10 +226,12 @@ describe("codexAgent headers and Cloudflare Access config generation and redacti
       vi.stubEnv("CODEX_BASE_URL", undefined);
       vi.stubEnv("CF_ACCESS_CLIENT_ID", scenario.cfEnv?.id);
       vi.stubEnv("CF_ACCESS_CLIENT_SECRET", scenario.cfEnv?.secret);
+      vi.stubEnv("NICEEVAL_CODEX_GATEWAY_TOKEN", scenario.extraEnv?.NICEEVAL_CODEX_GATEWAY_TOKEN);
 
       const agentOpts = {
         ...(scenario.baseUrl === undefined ? {} : { baseUrl: scenario.baseUrl }),
         ...(scenario.headers === undefined ? {} : { headers: scenario.headers }),
+        ...(scenario.headersEnv === undefined ? {} : { headersEnv: scenario.headersEnv }),
       };
 
       const cwd = await createJudgeProject(`niceeval-codex-headers-${scenario.name}-`, {
@@ -395,7 +407,15 @@ describe("codexAgent headers and Cloudflare Access config generation and redacti
             ["cf-access-client-id", "cf-access-client-secret"].includes(k.toLowerCase()),
           );
 
-        if (scenario.cfEnv !== undefined && !hasExplicitCf) {
+        if (scenario.headersEnv !== undefined) {
+          expect(res.configToml).toContain("[model_providers.s2a.env_http_headers]");
+          for (const [headerName, envName] of Object.entries(scenario.headersEnv)) {
+            expect(res.configToml).toContain(`"${headerName}" = "${envName}"`);
+          }
+          for (const secretValue of Object.values(scenario.extraEnv ?? {})) {
+            expect(res.commandsText).not.toContain(secretValue);
+          }
+        } else if (scenario.cfEnv !== undefined && !hasExplicitCf) {
           expect(res.configToml).toContain("[model_providers.s2a.env_http_headers]");
           expect(res.configToml).toContain('"CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID"');
           expect(res.configToml).toContain('"CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET"');

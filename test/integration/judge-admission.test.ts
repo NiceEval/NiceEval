@@ -57,6 +57,7 @@ describe("Judge admission and validation", () => {
               maxResponseBytes: 8_192,
               maxConcurrency,
               headers: { "X-Tenant": "tenant-1" },
+              headersEnv: { "X-Gateway-Token": "NICEEVAL_TEST_GATEWAY_TOKEN" },
             });
             expect(Object.isFrozen(provider)).toBe(true);
             expect(Object.keys(provider)).toEqual([]);
@@ -89,6 +90,19 @@ describe("Judge admission and validation", () => {
             expect(() => factory({ model, headers: { "X-Bad\n": "val" } })).toThrow("non-empty and control-free");
             expect(() => factory({ model, headers: { "X-Key": "" } })).toThrow("non-empty and control-free string");
             expect(() => factory({ model, headers: { "X-Key": "a\nb" } })).toThrow("non-empty and control-free string");
+
+            // headersEnv validation
+            expect(() => factory({ model, headersEnv: "bad" } as never)).toThrow("headersEnv must be an object");
+            expect(() => factory({ model, headersEnv: ["a"] } as never)).toThrow("headersEnv must be an object");
+            expect(() => factory({ model, headersEnv: { "X-Key": "123_BAD" } })).toThrow("environment variable name");
+            expect(() => factory({ model, headersEnv: { "   ": "GOOD_ENV" } })).toThrow("non-empty and control-free");
+            expect(() =>
+              factory({
+                model,
+                headers: { "X-Tenant": "tenant-1" },
+                headersEnv: { "x-tenant": "TENANT_ENV" },
+              }),
+            ).toThrow("duplicates a header");
           },
         ),
         { numRuns: 16 },

@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import type { ResolvedJudgeConfig } from "../assertions/types.ts";
 import type { AgentSession, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { PiFailure, piDefect, piUsageFailure } from "./pi-failure.ts";
+import { resolveJudgeHeaders } from "./provider.ts";
 import { normalizeExternalCause } from "../shared/external-cause.ts";
 import * as Predicate from "effect/Predicate";
 import type { JudgePromptCache } from "./prompt-cache.ts";
@@ -233,9 +234,17 @@ export async function createManagedPiSession(input: {
       lastHttp === undefined
         ? ""
         : `HTTP ${lastHttp.status ?? "status unknown"}${lastHttp.retryAfterMs === null ? "" : `; Retry-After ${lastHttp.retryAfterMs} ms`}: `;
+    const headersResult = resolveJudgeHeaders(profile);
+    if (!headersResult.ok) {
+      throw new PiFailure({
+        kind: "credential",
+        message: headersResult.message,
+        cause: undefined,
+      });
+    }
     modelRuntime.registerProvider("niceeval-managed", {
       baseUrl: profile.baseUrl,
-      headers: { ...profile.headers },
+      headers: { ...headersResult.headers },
       apiKey: input.apiKey,
       api: "openai-completions",
       models: [

@@ -293,13 +293,57 @@ export default defineExperiment({
     expect(publicDetailJson).toContain("/home/[user]/");
   });
 
-  test("collectEnvRedactionSecrets and fail-closed redaction property hold for arbitrary secrets", () => {
+  test("collectEnvRedactionSecrets and fail-closed redaction property hold for arbitrary secrets", async () => {
     const collected = collectEnvRedactionSecrets({
       cwd,
       envFile: ".env",
       includeProcessEnv: false,
     });
     expect(collected).toEqual([{ key: "CUSTOM_API_KEY", value: "super-secret-value-987654321" }]);
+
+    // Node util.parseEnv handles export syntax and inline comments consistently across CLI and redaction.
+    const { mkdtemp, rm, writeFile: writeFileFs } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { Effect } = await import("effect");
+    const { ProjectCredentials, projectCredentialsLayer } = await import(
+      "../../packages/niceeval/src/cli/project-configuration.ts"
+    );
+    const dotenvDir = await mkdtemp(join(tmpdir(), "niceeval-dotenv-parse-"));
+    try {
+      await writeFileFs(
+        join(dotenvDir, ".env"),
+        [
+          "# comment",
+          "export EXPORTED_API_KEY=\"exported-secret-123456\" # inline comment",
+          "PLAIN_TOKEN='plain-secret-654321'",
+          "PREEXISTING_TOKEN=from-file-ignored",
+        ].join("\n"),
+      );
+      const redactedFromExport = collectEnvRedactionSecrets({
+        cwd: dotenvDir,
+        envFile: ".env",
+        includeProcessEnv: false,
+      });
+      expect(redactedFromExport).toEqual(
+        expect.arrayContaining([
+          { key: "EXPORTED_API_KEY", value: "exported-secret-123456" },
+          { key: "PLAIN_TOKEN", value: "plain-secret-654321" },
+        ]),
+      );
+
+      const targetEnv: NodeJS.ProcessEnv = { PREEXISTING_TOKEN: "from-process" };
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const creds = yield* ProjectCredentials;
+          yield* creds.prepare(dotenvDir);
+        }).pipe(Effect.provide(projectCredentialsLayer(targetEnv))),
+      );
+      expect(targetEnv.EXPORTED_API_KEY).toBe("exported-secret-123456");
+      expect(targetEnv.PLAIN_TOKEN).toBe("plain-secret-654321");
+      expect(targetEnv.PREEXISTING_TOKEN).toBe("from-process");
+    } finally {
+      await rm(dotenvDir, { recursive: true, force: true });
+    }
 
     expect(() =>
       assertNoUnredactedSecrets("leaked super-secret-value-987654321 here", collected, "summary.json"),

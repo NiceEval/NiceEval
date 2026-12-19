@@ -29,7 +29,7 @@ import type {
 import type { ResolvedJudgeConfig } from "./types.ts";
 import { builtinContextWindow } from "../o11y/builtin-models.ts";
 import { CurrentAttemptCredentials } from "../context/attempt-sensitive-values.ts";
-import { resolveJudgeCredential } from "../judge/provider.ts";
+import { resolveJudgeCredential, resolveJudgeHeaders } from "../judge/provider.ts";
 import { readJudgeImage, type JudgeImage, type JudgeMaterial } from "../judge/image.ts";
 import {
   chunkUtf8,
@@ -772,6 +772,11 @@ export function prepareManagedScoreMatch(input: {
           failure("unavailable", "judge-key-unresolved", `${profile.provider} Judge credential${source} is unresolved`),
         );
       }
+      const resolvedHeadersResult = resolveJudgeHeaders(profile);
+      if (!resolvedHeadersResult.ok) {
+        return reject(failure("unavailable", "judge-key-unresolved", resolvedHeadersResult.message));
+      }
+      const resolvedHeaders = resolvedHeadersResult.headers;
       const index = calls.length;
       const attempts: ScoreMatchAuditAttempt[] = [];
       let callResult: Extract<ScoreMatchAuditCall, { state: "admitted" }>["result"] = { state: "interrupted" };
@@ -794,7 +799,7 @@ export function prepareManagedScoreMatch(input: {
       busy = true;
       const execute = Effect.gen(function* () {
         const remember = yield* CurrentAttemptCredentials;
-        remember(apiKey, ...Object.values(profile.headers ?? {}));
+        remember(apiKey, ...Object.values(resolvedHeaders ?? {}));
         const timing = yield* CurrentJudgeTiming;
         for (let attempt = 1; attempt <= 3; attempt += 1) {
           let received: Awaited<ReturnType<typeof requestScoreMatchProvider>>;
@@ -825,7 +830,7 @@ export function prepareManagedScoreMatch(input: {
                 baseUrl: profile.baseUrl,
                 endpoint: profile.protocol.kind === "chat-completions" ? "chat/completions" : "systemone",
                 apiKey,
-                headers: profile.headers,
+                headers: resolvedHeaders,
                 body: omitCacheKey ? bodyWithoutCacheKey! : prepared.request,
                 maxBytes: responseCap,
                 signal,

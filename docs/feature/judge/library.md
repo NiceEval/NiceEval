@@ -433,6 +433,7 @@ interface JudgeProviderSettings {
   readonly timeoutMs?: number;
   readonly maxResponseBytes?: number;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly headersEnv?: Readonly<Record<string, string>>;
 }
 type ChatJudgeProviderOptions = JudgeProviderSettings & JudgeCredentials & {
   readonly maxOutputTokens?: number;
@@ -480,10 +481,11 @@ interface ExperimentJudgeSettings {
 | `maxOutputTokens` | 仅聊天服务工厂接受的正安全整数，传给服务端的输出 token 上限 | `1_024` |
 | `contextWindow` | 仅聊天服务工厂接受的正安全整数，所选模型可接收的最大上下文 token 数。只供 Agent Judge 与模拟用户的 pi coding agent 会话决定何时自动压缩；普通 Judge 不使用。未写时按模型名查 NiceEval 内置模型目录（与估价同一份 models.dev + LiteLLM 快照、同一套名字归一规则）；目录也没有该模型时不按阈值主动压缩，只在模型报告溢出时由 pi 压缩后重试。只有显式写出时才进入 Provider 身份，目录取得的值写入审计 | 显式值 → 内置目录 → 仅溢出时压缩 |
 | `headers` | 随每次请求发送的额外 HTTP 头映射；键名大小写保留，值逐字发出并脱敏 | 无 |
+| `headersEnv` | 请求头名到合法进程变量名的映射；每次调用前读取对应变量并脱敏，不与 `headers` 重复 | 无 |
 | `maxConcurrency` | 正安全整数，最多 32；单个 Attempt 内判分调度的并发上限（见 [执行顺序](#执行顺序)）。只影响调度，不进入 Provider 或 Eval 身份；模型字符串替换继承它，整体替换 Provider 时使用新工厂的值 | `4` |
 
 未知字段、accessor 和非法选项在构造时拒绝。TypeSafe 不接受 `maxOutputTokens`，因为它的协议没有这一限制。
-若宿主进程变量存在 `CF_ACCESS_CLIENT_ID` 与 `CF_ACCESS_CLIENT_SECRET`，Provider 在未显式声明同名头时自动追加对应 Cloudflare Access 服务头。
+若宿主进程变量存在 `CF_ACCESS_CLIENT_ID` 与 `CF_ACCESS_CLIENT_SECRET`，Provider 在未显式声明同名头时自动追加对应 Cloudflare Access 服务头；两个变量只配置其一时拒绝请求。
 响应字节限制不等价于服务端生成量或费用限制。
 
 ### 模型与 Provider 替换

@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 export interface UserDatabasePaths {
   readonly home: string;
@@ -16,7 +16,7 @@ export function userDatabaseHome(
   const candidate = configured.trim();
   if (candidate === "~") return osHome;
   if (candidate.startsWith("~/") || candidate.startsWith("~\\")) return resolve(osHome, candidate.slice(2));
-  return isAbsolute(candidate) ? resolve(candidate) : resolve(osHome, candidate);
+  return resolve(candidate);
 }
 
 export function userDatabasePaths(

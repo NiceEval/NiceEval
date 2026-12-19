@@ -319,13 +319,11 @@ function runCacheMaintenance(
       yield* write("stderr", `niceeval sandbox cache prune does not accept --state or --remote.\n${CACHE_HELP}`);
       return 2;
     }
-    if (action === "prune" || parsed.remote) {
-      const invocationFacts = yield* CliInvocationFacts;
-      const invocation = yield* invocationFacts.facts.pipe(Effect.catch(() => Effect.succeed(undefined)));
-      if (invocation !== undefined) {
-        const configuration = yield* ProjectConfiguration;
-        yield* configuration.prepare(invocation.cwd).pipe(Effect.catch(() => Effect.void));
-      }
+    const invocationFacts = yield* CliInvocationFacts;
+    const invocation = yield* invocationFacts.facts.pipe(Effect.catch(() => Effect.succeed(undefined)));
+    if (invocation !== undefined) {
+      const configuration = yield* ProjectConfiguration;
+      yield* configuration.prepare(invocation.cwd).pipe(Effect.catch(() => Effect.void));
     }
     const result = yield* runSandboxCacheMaintenance({
       action,

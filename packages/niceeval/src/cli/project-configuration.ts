@@ -7,6 +7,7 @@ import { Context, Data, Deferred, Effect, Layer, Semaphore } from "effect";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { parseEnv } from "node:util";
 import { loadConfigModuleOnce, rebuildConfigModule } from "../load-config.ts";
 import { summarizeUnknownError } from "../error-assistance/index.ts";
 import type { Config } from "../runner/types.ts";
@@ -47,18 +48,8 @@ function normalizedCwd(cwd: string): string {
 }
 
 function applyMissingEnvironment(raw: string, env: NodeJS.ProcessEnv): void {
-  for (const line of raw.split("\n")) {
-    const entry = line.trim();
-    if (entry.length === 0 || entry.startsWith("#")) continue;
-    const equals = entry.indexOf("=");
-    if (equals < 0) continue;
-    const key = entry.slice(0, equals).trim();
-    if (key.length === 0 || env[key] !== undefined) continue;
-    let value = entry.slice(equals + 1).trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    env[key] = value;
+  for (const [key, value] of Object.entries(parseEnv(raw))) {
+    if (key.length > 0 && env[key] === undefined) env[key] = value;
   }
 }
 

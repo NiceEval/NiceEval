@@ -5,7 +5,7 @@ import { Data, Schema } from "effect";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { ResolvedJudgeConfig } from "../assertions/types.ts";
 import type { RememberAttemptCredentials } from "../context/attempt-sensitive-values.ts";
-import { resolveJudgeCredential } from "./provider.ts";
+import { resolveJudgeCredential, resolveJudgeHeaders } from "./provider.ts";
 import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
 
 /** Provenance at the SDK boundary; messages are evidence, never classifiers. */
@@ -52,7 +52,14 @@ export function managedPiCredential(
       message: "Judge Provider credential is unresolved",
       cause: undefined,
     });
-  remember?.(credential, ...Object.values(profile.headers ?? {}));
+  const headersResult = resolveJudgeHeaders(profile);
+  if (!headersResult.ok)
+    throw new PiFailure({
+      kind: "credential",
+      message: headersResult.message,
+      cause: undefined,
+    });
+  remember?.(credential, ...Object.values(headersResult.headers ?? {}));
   return credential;
 }
 
@@ -81,12 +88,20 @@ export function piUsageFailure(usage: Usage): PiFailure | undefined {
 
 /** Removes configured secrets and echoed endpoint or header text without bounding the length. */
 function redactPiText(text: string, profile?: ResolvedJudgeConfig, endpoints = true): string {
-  const secrets = [profile?.baseUrl, ...Object.values(profile?.headers ?? {})];
+  const secrets: (string | undefined)[] = [profile?.baseUrl, ...Object.values(profile?.headers ?? {})];
   if (profile !== undefined) {
     try {
       secrets.push(resolveJudgeCredential(profile));
     } catch {
       /* No credential is available. */
+    }
+    try {
+      const resolvedHeaders = resolveJudgeHeaders(profile);
+      if (resolvedHeaders.ok && resolvedHeaders.headers !== undefined) {
+        secrets.push(...Object.values(resolvedHeaders.headers));
+      }
+    } catch {
+      /* No header credentials are available. */
     }
   }
   for (const secret of secrets) if (secret) text = text.split(secret).join("[redacted]");

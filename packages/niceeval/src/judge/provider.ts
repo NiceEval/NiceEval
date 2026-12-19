@@ -1,4 +1,10 @@
 import { Predicate } from "effect";
+import {
+  CF_ACCESS_CLIENT_ID_HEADER,
+  CF_ACCESS_CLIENT_SECRET_HEADER,
+  hasHeaderCaseInsensitive,
+  resolveCloudflareAccessCredentials,
+} from "../shared/cloudflare-access.ts";
 import { omitUndefined } from "../shared/omit-undefined.ts";
 
 const judgeProviderBrand: unique symbol = Symbol("niceeval.judge.provider");
@@ -25,6 +31,8 @@ export interface JudgeProviderSettings {
   /** Per-Attempt Judge scheduling limit; excluded from Provider identity. */
   readonly maxConcurrency?: number | undefined;
   readonly headers?: Readonly<Record<string, string>> | undefined;
+  /** Header-to-environment-variable mapping resolved lazily before each request. */
+  readonly headersEnv?: Readonly<Record<string, string>> | undefined;
 }
 
 /** Configures a managed Chat Completions Judge; image support requires explicit opt-in and a model that supports images and forced tool output. */
@@ -51,15 +59,21 @@ export interface JudgeProviderIdentity {
   readonly supportsImages?: boolean;
   readonly contextWindow?: number;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly headersEnv?: Readonly<Record<string, string>>;
   readonly protocol:
     | { readonly kind: "chat-completions"; readonly maxOutputTokens: number }
     | { readonly kind: "typesafe-system-one" };
 }
 
+export type ResolvedJudgeHeaders =
+  | { readonly ok: true; readonly headers: Readonly<Record<string, string>> | undefined }
+  | { readonly ok: false; readonly message: string };
+
 interface ProviderPrivate {
   readonly maxConcurrency: number;
   readonly identity: JudgeProviderIdentity;
   readonly credential: () => string | undefined;
+  readonly headers: () => ResolvedJudgeHeaders;
 }
 
 const providerPrivate = new WeakMap<object, ProviderPrivate>();
@@ -159,12 +173,41 @@ function normalizeHeaders(value: unknown, label: string): Record<string, string>
   return headers;
 }
 
+function normalizeHeadersEnv(
+  value: unknown,
+  label: string,
+  staticHeaders: Readonly<Record<string, string>> | undefined,
+): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  if (!Predicate.isObject(value) || Array.isArray(value)) throw new TypeError(`${label} must be an object`);
+  const headersEnv: Record<string, string> = {};
+  const seenLower = new Set<string>(Object.keys(staticHeaders ?? {}).map((key) => key.toLowerCase()));
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string") throw new TypeError(`${label} keys must be strings`);
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+    if (descriptor === undefined || !descriptor.enumerable || !("value" in descriptor)) {
+      throw new TypeError(`${label}.${key} must be an enumerable data property`);
+    }
+    if (key.trim() === "" || /\p{Cc}/u.test(key)) {
+      throw new TypeError(`${label} keys must be non-empty and control-free`);
+    }
+    const lower = key.toLowerCase();
+    if (seenLower.has(lower)) {
+      throw new TypeError(`${label}.${key} duplicates a header already declared in headers or headersEnv`);
+    }
+    seenLower.add(lower);
+    headersEnv[key] = environmentName(descriptor.value, "", `${label}.${key}`);
+  }
+  return Object.keys(headersEnv).length > 0 ? headersEnv : undefined;
+}
+
 function freezeIdentity(identity: JudgeProviderIdentity): JudgeProviderIdentity {
   return Object.freeze({
     ...identity,
     credential: Object.freeze({ ...identity.credential }),
     protocol: Object.freeze({ ...identity.protocol }),
     ...(identity.headers === undefined ? {} : { headers: Object.freeze({ ...identity.headers }) }),
+    ...(identity.headersEnv === undefined ? {} : { headersEnv: Object.freeze({ ...identity.headersEnv }) }),
   });
 }
 
@@ -200,8 +243,19 @@ function createProvider(
           "contextWindow",
           "supportsImages",
           "headers",
+          "headersEnv",
         ]
-      : ["model", "baseUrl", "apiKey", "apiKeyEnv", "timeoutMs", "maxResponseBytes", "maxConcurrency", "headers"];
+      : [
+          "model",
+          "baseUrl",
+          "apiKey",
+          "apiKeyEnv",
+          "timeoutMs",
+          "maxResponseBytes",
+          "maxConcurrency",
+          "headers",
+          "headersEnv",
+        ];
   const input = exactOptions(raw, label, allowed);
   const maxConcurrency = positiveInteger(input.maxConcurrency, 4, `${label}.maxConcurrency`, 32);
   const model = boundedText(input.model, `${label}.model`);
@@ -214,16 +268,41 @@ function createProvider(
     throw new TypeError(`${label}.apiKey and apiKeyEnv are mutually exclusive`);
 
   const parsedHeaders = normalizeHeaders(input.headers, `${label}.headers`);
-  const effectiveHeaders: Record<string, string> = { ...(parsedHeaders ?? {}) };
-  const cfId = process.env.CF_ACCESS_CLIENT_ID;
-  const cfSecret = process.env.CF_ACCESS_CLIENT_SECRET;
-  if (cfId && cfSecret) {
-    const hasClientId = Object.keys(effectiveHeaders).some((k) => k.toLowerCase() === "cf-access-client-id");
-    const hasClientSecret = Object.keys(effectiveHeaders).some((k) => k.toLowerCase() === "cf-access-client-secret");
-    if (!hasClientId) effectiveHeaders["CF-Access-Client-Id"] = cfId;
-    if (!hasClientSecret) effectiveHeaders["CF-Access-Client-Secret"] = cfSecret;
-  }
-  const headers = Object.keys(effectiveHeaders).length > 0 ? Object.freeze(effectiveHeaders) : undefined;
+  const parsedHeadersEnv = normalizeHeadersEnv(input.headersEnv, `${label}.headersEnv`, parsedHeaders);
+  const staticHeaders =
+    parsedHeaders !== undefined && Object.keys(parsedHeaders).length > 0
+      ? Object.freeze({ ...parsedHeaders })
+      : undefined;
+  const headersEnv = parsedHeadersEnv === undefined ? undefined : Object.freeze({ ...parsedHeadersEnv });
+  const resolveHeaders = (): ResolvedJudgeHeaders => {
+    const effectiveHeaders: Record<string, string> = { ...(staticHeaders ?? {}) };
+    if (headersEnv !== undefined) {
+      for (const [headerName, envName] of Object.entries(headersEnv)) {
+        const value = process.env[envName]?.trim() ?? "";
+        if (value.length === 0 || /\p{Cc}/u.test(value)) {
+          return {
+            ok: false,
+            message: `${provider} Judge header ${headerName} environment ${envName} is unresolved`,
+          };
+        }
+        effectiveHeaders[headerName] = value;
+      }
+    }
+    const hasClientId = hasHeaderCaseInsensitive(effectiveHeaders, CF_ACCESS_CLIENT_ID_HEADER);
+    const hasClientSecret = hasHeaderCaseInsensitive(effectiveHeaders, CF_ACCESS_CLIENT_SECRET_HEADER);
+    if (!hasClientId || !hasClientSecret) {
+      const cf = resolveCloudflareAccessCredentials(process.env);
+      if (cf.state === "incomplete") return { ok: false, message: cf.message };
+      if (cf.state === "configured") {
+        if (!hasClientId) effectiveHeaders[CF_ACCESS_CLIENT_ID_HEADER] = cf.credentials.clientId;
+        if (!hasClientSecret) effectiveHeaders[CF_ACCESS_CLIENT_SECRET_HEADER] = cf.credentials.clientSecret;
+      }
+    }
+    return {
+      ok: true,
+      headers: Object.keys(effectiveHeaders).length > 0 ? Object.freeze(effectiveHeaders) : undefined,
+    };
+  };
 
   let credential: JudgeProviderIdentity["credential"];
   let resolveCredential: () => string | undefined;
@@ -260,7 +339,8 @@ function createProvider(
       timeoutMs,
       maxResponseBytes,
       protocol,
-      headers,
+      headers: staticHeaders,
+      headersEnv,
       contextWindow:
         input.contextWindow === undefined
           ? undefined
@@ -276,7 +356,7 @@ function createProvider(
     configurable: false,
   });
   const frozen = Object.freeze(value) as unknown as JudgeProvider;
-  providerPrivate.set(frozen, { identity, credential: resolveCredential, maxConcurrency });
+  providerPrivate.set(frozen, { identity, credential: resolveCredential, headers: resolveHeaders, maxConcurrency });
   return frozen;
 }
 
@@ -320,6 +400,13 @@ export function resolveJudgeProvider(provider: JudgeProvider, model?: string): J
 /** @internal Resolves a credential only immediately before an admitted network call. */
 export function resolveJudgeCredential(identity: JudgeProviderIdentity): string | undefined {
   return resolvedPrivate.get(identity as object)?.credential();
+}
+
+/** @internal Resolves static, env-backed, and Cloudflare Access headers immediately before an admitted network call. */
+export function resolveJudgeHeaders(identity: JudgeProviderIdentity): ResolvedJudgeHeaders {
+  const resolver = resolvedPrivate.get(identity as object)?.headers;
+  if (resolver !== undefined) return resolver();
+  return { ok: true, headers: identity.headers };
 }
 
 /** @internal Runtime-only scheduling settings follow the resolved Provider, never its identity material. */

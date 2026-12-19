@@ -34,6 +34,14 @@ import type { SandboxCommand } from "../sandbox/commands.ts";
 import type { AgentArtifactPlatform } from "./types.ts";
 import { sendAcceptanceFromEvents, sendFailureText, type SendFailure } from "../context/send-failures.ts";
 import { normalizeExternalCause } from "../shared/external-cause.ts";
+import {
+  CF_ACCESS_CLIENT_ID_ENV,
+  CF_ACCESS_CLIENT_ID_HEADER,
+  CF_ACCESS_CLIENT_SECRET_ENV,
+  CF_ACCESS_CLIENT_SECRET_HEADER,
+  hasHeaderCaseInsensitive,
+  resolveCloudflareAccessCredentials,
+} from "../shared/cloudflare-access.ts";
 import type { FailureClass } from "../shared/failure-class.ts";
 import { requireManagedProcessCapability } from "../sandbox/backend.ts";
 import { attemptResources } from "../context/attempt-resources.ts";
@@ -107,6 +115,11 @@ export interface CodexConfig {
     | Readonly<globalThis.Record<string, string>>
     | (() => Readonly<globalThis.Record<string, string>>)
     | undefined;
+  /**
+   * 从宿主环境变量按名称映射的 HTTP 请求头（如 `{ "X-Gateway-Token": "GATEWAY_TOKEN" }`），
+   * 当 base_url 存在时写入 `[model_providers.s2a.env_http_headers]` 并把对应变量透传进沙箱进程并脱敏。
+   */
+  headersEnv?: Readonly<globalThis.Record<string, string>> | undefined;
   /**
    * 注入每次 Codex CLI 进程的额外环境变量。首轮 `codex exec` 与续轮 `codex exec resume`
    * 使用同一份声明；Codex 启动的 lifecycle Hook、MCP 动态 header 与命令子进程都会继承。
@@ -302,14 +315,56 @@ export function codexAgent(config?: CodexConfig): Agent {
     if (typeof config?.headers === "function") return config.headers();
     return config?.headers ?? {};
   };
-  const cloudflareEnv = (resolvedHeaders?: Readonly<globalThis.Record<string, string>>): Record<string, string> => {
-    const id = process.env.CF_ACCESS_CLIENT_ID;
-    const secret = process.env.CF_ACCESS_CLIENT_SECRET;
+  const normalizedHeadersEnv: Readonly<globalThis.Record<string, string>> = (() => {
+    const raw = config?.headersEnv;
+    if (raw === undefined) return {};
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      throw new TypeError("codexAgent config.headersEnv must be an object");
+    }
+    const result: Record<string, string> = {};
+    const seen = new Set<string>();
+    for (const [headerName, envName] of Object.entries(raw)) {
+      if (headerName.trim() === "" || /\p{Cc}/u.test(headerName)) {
+        throw new TypeError("codexAgent config.headersEnv keys must be non-empty and control-free");
+      }
+      if (typeof envName !== "string" || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(envName)) {
+        throw new TypeError(`codexAgent config.headersEnv.${headerName} must be an environment variable name`);
+      }
+      const lower = headerName.toLowerCase();
+      if (seen.has(lower)) {
+        throw new TypeError(`codexAgent config.headersEnv.${headerName} duplicates an existing header`);
+      }
+      seen.add(lower);
+      result[headerName] = envName;
+    }
+    return Object.freeze(result);
+  })();
+  const resolveEnvHeaders = (
+    resolvedHeaders?: Readonly<globalThis.Record<string, string>>,
+  ): { readonly envHttpHeaders: Record<string, string>; readonly env: Record<string, string> } => {
     const headers = resolvedHeaders ?? getHeaders();
-    const overridden = Object.keys(headers).some((name) =>
-      ["cf-access-client-id", "cf-access-client-secret"].includes(name.toLowerCase()),
-    );
-    return id && secret && !overridden ? { CF_ACCESS_CLIENT_ID: id, CF_ACCESS_CLIENT_SECRET: secret } : {};
+    const envHttpHeaders: Record<string, string> = {};
+    const env: Record<string, string> = {};
+    for (const [headerName, envName] of Object.entries(normalizedHeadersEnv)) {
+      envHttpHeaders[headerName] = envName;
+      env[envName] = requireEnv(envName);
+    }
+    const overridden =
+      hasHeaderCaseInsensitive(headers, CF_ACCESS_CLIENT_ID_HEADER) ||
+      hasHeaderCaseInsensitive(headers, CF_ACCESS_CLIENT_SECRET_HEADER) ||
+      hasHeaderCaseInsensitive(envHttpHeaders, CF_ACCESS_CLIENT_ID_HEADER) ||
+      hasHeaderCaseInsensitive(envHttpHeaders, CF_ACCESS_CLIENT_SECRET_HEADER);
+    if (!overridden) {
+      const cf = resolveCloudflareAccessCredentials(process.env);
+      if (cf.state === "incomplete") throw new Error(cf.message);
+      if (cf.state === "configured") {
+        envHttpHeaders[CF_ACCESS_CLIENT_ID_HEADER] = CF_ACCESS_CLIENT_ID_ENV;
+        envHttpHeaders[CF_ACCESS_CLIENT_SECRET_HEADER] = CF_ACCESS_CLIENT_SECRET_ENV;
+        env[CF_ACCESS_CLIENT_ID_ENV] = cf.credentials.clientId;
+        env[CF_ACCESS_CLIENT_SECRET_ENV] = cf.credentials.clientSecret;
+      }
+    }
+    return { envHttpHeaders, env };
   };
   // PATH 是 Sandbox 受管变量,在 factory 构造时(link/配置校验期)同步拒绝,不留到 setup()
   // 才炸,也不静默丢弃——被覆盖的 PATH 会让 hooks / 子进程读到错误的可执行文件而零报错
@@ -397,11 +452,11 @@ export function codexAgent(config?: CodexConfig): Agent {
             // 自定义 endpoint 常从项目的私有环境注入。它仍是 Codex 的真实运行配置，但不能因
             // Adapter 用 heredoc 写 config.toml 而进入 command/timing/error 证据；一旦在这里登记，
             // Attempt 最终封口也会清掉随后 hook 或 CLI 错误里回显的同一值。
-            const cfEnv = cloudflareEnv(resolvedHeaders);
+            const envHeaders = base ? resolveEnvHeaders(resolvedHeaders) : { envHttpHeaders: {}, env: {} };
             const providerSensitiveValues = knownSensitiveValues(
               base,
               ...Object.values(base ? resolvedHeaders : {}),
-              ...Object.values(cfEnv),
+              ...Object.values(envHeaders.env),
             );
 
             const topLevel = base ? modelLine + `model_provider = "s2a"\n` + effortLine : modelLine + effortLine;
@@ -420,10 +475,11 @@ export function codexAgent(config?: CodexConfig): Agent {
                   lines.push(`"${k}" = "${v}"`);
                 }
               }
-              if (cfEnv.CF_ACCESS_CLIENT_ID !== undefined) {
+              if (Object.keys(envHeaders.envHttpHeaders).length > 0) {
                 lines.push(`[model_providers.s2a.env_http_headers]`);
-                lines.push(`"CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID"`);
-                lines.push(`"CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET"`);
+                for (const [headerName, envName] of Object.entries(envHeaders.envHttpHeaders)) {
+                  lines.push(`"${headerName}" = "${envName}"`);
+                }
               }
               providerTable = lines.join("\n") + "\n";
             }
@@ -575,7 +631,8 @@ export function codexAgent(config?: CodexConfig): Agent {
           Effect.flatMap(CurrentAttemptCredentials, (remember) =>
             Effect.tryPromise({
               try: () => {
-                const configuredEnv = { ...cloudflareEnv(), ...agentEnv, CODEX_API_KEY: getApiKey() };
+                const envHeaders = getBaseUrl() ? resolveEnvHeaders().env : {};
+                const configuredEnv = { ...envHeaders, ...agentEnv, CODEX_API_KEY: getApiKey() };
                 const env: Record<string, string> = { ...configuredEnv, ...ctx.telemetry?.env };
                 remember(...Object.keys(configuredEnv).map((key) => env[key]));
                 return sendCodexAppServer(input, ctx, env, (raw, events, nativeText) => {

@@ -213,7 +213,7 @@ function initializeDatabase(database: DatabaseSync): void {
 
 function assertSupportedFormat(database: DatabaseSync, path: string): void {
   try {
-    assertHostFormat(database, HostFormatIdentity, CreateHostFormat);
+    assertCurrentDatabase(database);
   } catch (cause) {
     if (!(cause instanceof UserDatabaseInvalid)) throw cause;
     throw new UserDatabaseUnsupported({
@@ -224,7 +224,6 @@ function assertSupportedFormat(database: DatabaseSync, path: string): void {
       cause: normalizeExternalCause(cause),
     });
   }
-  assertCurrentDatabase(database);
 }
 
 function openStorageDatabase(path: string, busyTimeoutMs: number, readOnly = false): DatabaseSync {

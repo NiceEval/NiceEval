@@ -2,6 +2,7 @@
 // @concord-implements docs/feature/inspection/library.md
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseEnv } from "node:util";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { inspectRunEvalPresentations } from "./eval-presentation.ts";
@@ -108,11 +109,8 @@ export function collectEnvRedactionSecrets(
   if (options.envFile !== undefined) {
     const filePath = resolve(options.cwd ?? process.cwd(), options.envFile);
     if (existsSync(filePath)) {
-      for (const line of readFileSync(filePath, "utf8").split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
-        const match = trimmed.match(/^([A-Z0-9_]+)=(.+)$/);
-        if (match !== null) add(match[1]!, match[2]!);
+      for (const [key, value] of Object.entries(parseEnv(readFileSync(filePath, "utf8")))) {
+        add(key, value);
       }
     }
   }

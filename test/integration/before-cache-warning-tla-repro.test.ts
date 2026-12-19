@@ -787,3 +787,53 @@ export default defineExperiment({ adapter: agent, sandbox, evals: "*" });`,
     expect(carryBytes).toEqual(originalDatabase);
   });
 });
+
+// @feature docs/feature/sandbox/data-model.md#user-database-preflight
+describe("UserDatabase preflight catches schema drift and legacy state.sqlite", () => {
+  test("rejects a database carrying current format_id with drifted tables and a legacy state.sqlite file", async () => {
+    const { mkdtemp, rm, writeFile: writeFileFs } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { resolve: resolvePath } = await import("node:path");
+    const { userDatabaseHost } = await import("../../packages/niceeval/src/user-database/index.ts");
+    const { userDatabaseHome } = await import("../../packages/niceeval/src/user-database/path.ts");
+
+    expect(userDatabaseHome({ env: { NICEEVAL_HOME: ".niceeval-local/homes/current" } })).toBe(
+      resolvePath(".niceeval-local/homes/current"),
+    );
+
+    const driftedHome = await mkdtemp(join(tmpdir(), "niceeval-drifted-db-"));
+    const legacyHome = await mkdtemp(join(tmpdir(), "niceeval-legacy-db-"));
+    try {
+      const driftedDb = new DatabaseSync(join(driftedHome, "niceeval.sqlite"));
+      try {
+        driftedDb.exec(
+          "CREATE TABLE __niceeval_user_database_format (format_id TEXT PRIMARY KEY CHECK(format_id = 'niceeval-user-database/current')) STRICT",
+        );
+        driftedDb.exec(
+          "INSERT INTO __niceeval_user_database_format(format_id) VALUES ('niceeval-user-database/current')",
+        );
+        driftedDb.exec("CREATE TABLE legacy_extra_table (id TEXT PRIMARY KEY)");
+      } finally {
+        driftedDb.close();
+      }
+      vi.stubEnv("NICEEVAL_HOME", driftedHome);
+      const driftedExit = await Effect.runPromise(Effect.result(userDatabaseHost.checkFormat()));
+      expect(Result.isFailure(driftedExit)).toBe(true);
+      if (Result.isFailure(driftedExit)) {
+        expect(driftedExit.failure._tag).toBe("UserDatabaseUnsupported");
+      }
+
+      await writeFileFs(join(legacyHome, "state.sqlite"), "");
+      vi.stubEnv("NICEEVAL_HOME", legacyHome);
+      const legacyExit = await Effect.runPromise(Effect.result(userDatabaseHost.checkFormat()));
+      expect(Result.isFailure(legacyExit)).toBe(true);
+      if (Result.isFailure(legacyExit)) {
+        expect(legacyExit.failure._tag).toBe("UserDatabaseUnsupported");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(driftedHome, { recursive: true, force: true });
+      await rm(legacyHome, { recursive: true, force: true });
+    }
+  });
+});

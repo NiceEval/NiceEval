@@ -54,6 +54,7 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
   beforeAll(async () => {
     process.env.CF_ACCESS_CLIENT_ID = "cf-env-id";
     process.env.CF_ACCESS_CLIENT_SECRET = "cf-env-secret";
+    process.env.NICEEVAL_TEST_JUDGE_HEADER_TOKEN = "header-env-secret-123";
 
     server = await startHttpServer((req, body, res) => {
       capturedRequests.push({ url: req.url ?? "", headers: req.headers, body });
@@ -148,6 +149,7 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
             baseUrl: ${JSON.stringify(server.baseUrl)},
             apiKey: "secret-should-not-leak",
             headers: { "X-Custom": "custom-val", "cf-access-client-id": "explicit-cf-id" },
+            headersEnv: { "X-Env-Token": "NICEEVAL_TEST_JUDGE_HEADER_TOKEN" },
             maxOutputTokens: 256,
           }),
         });
@@ -222,6 +224,7 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
           baseUrl: server.baseUrl,
           apiKey: "secret-should-not-leak",
           headers: { "X-Custom": "custom-val", "cf-access-client-id": "explicit-cf-id" },
+          headersEnv: { "X-Env-Token": "NICEEVAL_TEST_JUDGE_HEADER_TOKEN" },
           maxOutputTokens: 256,
         }),
       },
@@ -339,6 +342,7 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
     for (const req of chatReqs) {
       expect(JSON.parse(req.body).model).toBe("overridden-model");
       expect(req.headers["x-custom"]).toBe("custom-val");
+      expect(req.headers["x-env-token"]).toBe("header-env-secret-123");
       expect(req.headers["cf-access-client-id"]).toBe("explicit-cf-id");
       expect(req.headers["cf-access-client-secret"]).toBe("cf-env-secret");
       expect(req.body).not.toContain("MUTATED_AFTER_REGISTRATION");
@@ -349,6 +353,77 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
     const rubricDetail = await readAssertionDetail(presetCwd, presetLocator, entries[0]!.entryId);
     expect(JSON.stringify(rubricDetail)).toContain("ORIGINAL_SNAPSHOT");
     expect(JSON.stringify(rubricDetail)).not.toContain("secret-should-not-leak");
+    expect(JSON.stringify(rubricDetail)).not.toContain("header-env-secret-123");
+  });
+
+  // @feature docs/feature/judge/README.md#score-audit
+  test("rejects half-configured Cloudflare Access credentials before transport", async () => {
+    const prevId = process.env.CF_ACCESS_CLIENT_ID;
+    const prevSecret = process.env.CF_ACCESS_CLIENT_SECRET;
+    const partialCwd = await createJudgeProject("niceeval-judge-partial-cf-", {
+      config: `
+        import { defineConfig } from "niceeval";
+        import { OpenAIProvider } from "niceeval/judge";
+        export default defineConfig({
+          judgeProvider: OpenAIProvider({
+            model: "partial-cf-model",
+            baseUrl: ${JSON.stringify(server.baseUrl)},
+            apiKey: "partial-cf-key",
+          }),
+        });
+      `,
+      agent: `
+        import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+        export default defineAgent({ name: "partial-cf-agent", evidenceCoverage: completeEvidenceCoverage, send: async () => ({ status: "completed", events: [] }) });
+      `,
+      evals: {
+        "partial.eval.ts": `
+          import { defineScoreEval } from "niceeval";
+          import { binaryJudge } from "niceeval/expect";
+          export default defineScoreEval({
+            async test(t) {
+              await t.send("run");
+              t.judge({ ans: "ok" }, binaryJudge({ rubric: "Satisfied" })).score(1).label("partial-cf");
+            },
+          });
+        `,
+      },
+      experiments: {
+        "run.ts": `
+          import { defineExperiment } from "niceeval";
+          import agent from "../agent.ts";
+          export default defineExperiment({ adapter: agent, evals: ["partial"], attempts: 1 });
+        `,
+      },
+    });
+    projects.push(partialCwd);
+    const beforeCount = capturedRequests.length;
+    try {
+      process.env.CF_ACCESS_CLIENT_ID = "only-id-set";
+      delete process.env.CF_ACCESS_CLIENT_SECRET;
+      const run = await planAndRunExperiment(partialCwd, "run", {
+        rerun: "all",
+        config: {
+          judgeProvider: OpenAIProvider({
+            model: "partial-cf-model",
+            baseUrl: server.baseUrl,
+            apiKey: "partial-cf-key",
+          }),
+        },
+      });
+      const slot = run.run?.slots[0];
+      if (slot?.publication.state !== "published") throw new Error("Expected published slot");
+      const entries = await readAssertionsList(partialCwd, slot.publication.attemptLocator);
+      expect(entries[0]?.entry.decision.result).toBe("unavailable");
+      const detail = await readAssertionDetail(partialCwd, slot.publication.attemptLocator, entries[0]!.entryId);
+      expect(JSON.stringify(detail)).toContain("CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET must both be set");
+      expect(capturedRequests.length).toBe(beforeCount);
+    } finally {
+      if (prevId === undefined) delete process.env.CF_ACCESS_CLIENT_ID;
+      else process.env.CF_ACCESS_CLIENT_ID = prevId;
+      if (prevSecret === undefined) delete process.env.CF_ACCESS_CLIENT_SECRET;
+      else process.env.CF_ACCESS_CLIENT_SECRET = prevSecret;
+    }
   });
 
   // @feature docs/feature/judge/README.md#score-audit
