@@ -108,6 +108,7 @@
   "cli-flags/debug/--json": "Write this command's machine document or event stream.",
   "cli-flags/accept/--run": "Adopt one published exact Run; repeating it is rejected.",
   "cli-flags/accept/--to": "Adopt unchanged locators into a renamed target Experiment under experiment-rename/v1.",
+  "cli-flags/accept/--confirm-source": "Confirm equivalent behavior with the digest from the reviewed source preview.",
   "cli-flags/accept/--dry": "Complete adoption preflight without publishing a new Run.",
   "cli-flags/invocation/--all": "Include status entries for completed Invocations.",
   "cli-flags/invocation/--json": "Write this command's machine document or event stream.",

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { isSourceOnlyChange } from "./manifest.ts";
 import type { ExecutionComparison } from "./reuse-plan.ts";
 /**
  * Explicit acceptance is a Record v1 reference-only producer. It deliberately
@@ -55,6 +57,7 @@ export class AcceptError extends Error {
 
 export interface AcceptLocatorOptions {
   readonly cwd: string;
+  readonly confirmSource?: string | undefined;
   readonly locator: string;
   readonly targetExperimentId?: string | undefined;
   readonly recordRoot?: string | undefined;
@@ -202,6 +205,7 @@ function prepareAcceptPreflight(input: {
             sourceGroup.sources,
             (source) =>
               prepareExplicitAdoptionMember({
+                intent: "accept",
                 reader: input.reader,
                 target,
                 source,
@@ -228,6 +232,39 @@ function prepareAcceptPreflight(input: {
     );
     return { groups };
   });
+}
+
+// Bind the entire selection, including unchanged members, to the reviewed origin and target.
+// The display uses shortened hashes. Authorization always uses the full execution digests.
+function sourceConfirmation(preflight: AcceptPreflight, runId?: string): string | undefined {
+  const members = preflight.groups.flatMap((group) => group.members);
+  if (!members.some((member) => member.comparisons.some((c) => isSourceOnlyChange(c.explanation)))) return undefined;
+  const selected = members
+    .map(({ source, target }) =>
+      JSON.stringify([
+        source.origin.runId,
+        source.attempt.attemptId,
+        source.executionIdentityDigest,
+        target.experimentId,
+        target.evalId,
+        target.attempt,
+        target.executionIdentityDigest,
+      ]),
+    )
+    .sort();
+  return createHash("sha256")
+    .update(JSON.stringify(["source-review/v1", runId ?? null, selected]))
+    .digest("hex");
+}
+
+function checkSourceConfirmation(preflight: AcceptPreflight, supplied: string | undefined, runId?: string) {
+  if (sourceConfirmation(preflight, runId) === supplied) return Effect.void;
+  return Effect.fail(
+    explicitError(
+      "accept-ineligible",
+      "Source review is missing or stale. Preview this selection with --dry and verify equivalent behavior before confirming.",
+    ),
+  );
 }
 
 function projectAcceptPreview(preflight: AcceptPreflight): readonly AcceptedAttemptPreview[] {
@@ -418,7 +455,11 @@ export function planAcceptRun(input: AcceptRunOptions) {
           operatorReason: input.operatorReason,
         }),
     });
-    return { sourceRunId: input.runId, members: projectAcceptPreview(preflight) };
+    return {
+      sourceRunId: input.runId,
+      members: projectAcceptPreview(preflight),
+      sourceConfirmation: sourceConfirmation(preflight, input.runId),
+    };
   });
 }
 
@@ -439,6 +480,7 @@ export function acceptRun(input: AcceptRunOptions) {
           operatorReason: input.operatorReason,
         }),
     });
+    yield* checkSourceConfirmation(preflight, input.confirmSource, input.runId);
     const invocationId = yield* createExplicitAdoptionInvocationId();
     const receipts = yield* commitExplicitAdoptionRunPlans(
       root,
@@ -471,7 +513,7 @@ export function planAcceptLocators(input: AcceptLocatorsOptions) {
           operatorReason: input.operatorReason,
         }),
     });
-    return projectAcceptPreview(preflight);
+    return { members: projectAcceptPreview(preflight), sourceConfirmation: sourceConfirmation(preflight) };
   });
 }
 
@@ -498,6 +540,7 @@ export function acceptLocators(input: AcceptLocatorsOptions) {
         }),
     });
 
+    yield* checkSourceConfirmation(preflight, input.confirmSource);
     const invocationId = yield* createExplicitAdoptionInvocationId();
     const receipts = yield* commitExplicitAdoptionRunPlans(
       root,

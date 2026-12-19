@@ -6,12 +6,13 @@ description: "When configuration changes and NiceEval will not reuse old results
 
 You moved your company's base image from an old registry to a new one. The image content did not change by a single byte; only the image address in the Experiment changed. NiceEval sees that the configuration changed, so it does not reuse the last results automatically, and `--dry` shows that the whole batch must run again. You know the change does not affect any task, but rerunning the whole batch costs real money.
 
-In this case, use `niceeval accept` to accept those old results explicitly. NiceEval does not let them through on your word alone. It verifies on its own that the change really does not affect the results. Only two kinds of change pass that check:
+Use `niceeval accept` to preview the following changes.
 
 - The Experiment was renamed and nothing else changed. You can also rename directly with `niceeval exp rename`; see the [CLI reference](/reference/cli).
 - The image reference of the official `dockerSandbox` changed address, but both the old and new references spell out the same `@sha256:` digest and a complete platform. Tag-only images do not qualify, because the content a tag points to may have changed.
+- Only source files changed for the same experiment, evaluation, and attempt number. Review the code yourself before confirming equivalent behavior.
 
-Any change to the model, flags, Judge, task, assertions, or scores is rejected with `accept-ineligible`. Those changes can really change the result, so you should rerun.
+Changes to the model, flags, Judge configuration, or managed data block source confirmation. Rerun if the task, assertions, or scoring changed in code. NiceEval cannot determine semantic equivalence for you.
 
 ## Find acceptable old results in the run plan
 
@@ -38,6 +39,22 @@ Check the verdict, assertions, usage, duration, and evidence, and confirm this i
 ```sh
 pnpm exec niceeval show run:<source-run-id>
 pnpm exec niceeval view run:<source-run-id>
+```
+
+## Review a source refactor
+
+Preview a complete Run or replace `--run <run-id>` with the exact locators you need.
+
+```sh
+pnpm exec niceeval accept --run <run-id> --dry
+```
+
+When the preview says `requires source review`, compare every listed file with the original. An experiment digest includes imported modules. For example, have the adapter import a standalone command parser so that edits to the application command catalog stay outside the evaluation.
+
+Confirm with the preview digest only if inputs, execution behavior, and scoring are equivalent. A change to the selection or target requires a fresh preview.
+
+```sh
+pnpm exec niceeval accept --run <run-id> --confirm-source <digest>
 ```
 
 ## Accept the results you need
@@ -73,7 +90,7 @@ The success output shows the new Run ID. Open it to confirm the results:
 pnpm exec niceeval show run:<accepted-run-id>
 ```
 
-The denominator of this Run is still every Attempt the current Experiment plans to run. Positions you accepted show as `accepted`, and positions you did not accept show as `not-dispatched`. If you accepted only some of them, the report shows honestly that the results are incomplete.
+The new Run includes just the selected positions, marked `accepted`. Accepting a subset makes that subset the latest recorded plan.
 
 Each `accept` creates a new Run. It does not modify or merge an earlier acceptance. To get a batch of results into the same Run, put them in the same command.
 

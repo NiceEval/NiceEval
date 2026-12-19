@@ -1182,6 +1182,7 @@ export function planRunAccept(
     planAcceptRun(input).pipe(
       Effect.map((plan) => ({
         sourceRunId: plan.sourceRunId,
+        sourceConfirmation: plan.sourceConfirmation,
         members: plan.members.map((member) => ({
           locator: member.locator,
           experimentId: member.experimentId,

@@ -182,6 +182,9 @@ labels 按原值类型保存字符串或有限数值；数值 `0` 与字符串 `
 | 未发布 collector 的第三方运行时值 | 调用中或调用后 | 无通用持久化 API | 不自动持久化或查询 |
 
 carry、accept 与 rename 引用历史 Attempt 时，不复制其事实。之后读取仍沿引用取得 origin Run 中已经封存的同一份 Attempt。
+`planAccept` 和 `acceptRun.plan` 对仅源码变化的批次返回 `sourceConfirmation`。审阅原始来源与目标后，
+向 `acceptRun.apply` 或 `accept` 传入对应批次的 `confirmSource`。预览和写入之间的输入变化会令确认失效。
+
 `accept` 的有限资格与相同目标后续沿用由[采用规则](../architecture/cache.md#显式采用的资格)定义。
 操作者采用不是对未来任意输入变化的许可，也不能把旧分数重新解释为新判据的分数。
 

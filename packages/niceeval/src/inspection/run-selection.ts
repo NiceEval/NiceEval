@@ -60,9 +60,7 @@ function currentPlans(source: InspectionFactSource) {
   const input = projectInput(source);
   if (input === undefined) return latestPlans(resources(source));
   const positions = new Set(
-    input.assessments
-      .filter((slot) => !isSuperseded(slot))
-      .map((slot) => positionKey(slot.experimentId, slot.evalId, slot.attempt)),
+    input.target.slots.map((slot) => positionKey(slot.experimentId, slot.evalId, slot.attempt)),
   );
   return latestPlans(input.resources).filter((run) =>
     run.slots.some((slot) => positions.has(positionKey(run.experimentId, slot.evalId, slot.attemptOrdinal))),

@@ -4,7 +4,12 @@
 // @concord-implements docs/feature/experiments/use-case/rerun-all.md
 
 import type { IdentityManifestEntry } from "../record/family/identity-manifests/schema.ts";
-import { executionDigestForManifestOrigin, explainIdentityMismatch, type IdentityExplanation } from "./manifest.ts";
+import {
+  executionDigestForManifestOrigin,
+  explainIdentityMismatch,
+  isSourceOnlyChange,
+  type IdentityExplanation,
+} from "./manifest.ts";
 import { readIdentityExplanation, type HistoricalIdentityComparison } from "./identity-explanation-read.ts";
 import { Effect, Result, Schema } from "effect";
 import { RecordIntegrityFailure } from "../record/reader/errors.ts";
@@ -834,14 +839,19 @@ export function assessCurrentTargetSlot<
       const originIdentity = yield* compareRun(originRun!);
       const explanation = originIdentity.explanation;
       const mismatch = identityMismatchComparison(explanation);
+      const samePosition =
+        originExpected.evalId === input.target.evalId && originExpected.attemptOrdinal === input.target.attempt;
+      const reviewedSource =
+        samePosition &&
+        originRun!.document.experimentId === input.target.experimentId &&
+        isSourceOnlyChange(explanation);
       const pureRename =
-        originExpected.evalId === input.target.evalId &&
-        originExpected.attemptOrdinal === input.target.attempt &&
+        samePosition &&
         executionDigestForManifestOrigin(input.target, originRun!.document.experimentId, originIdentity.historical) ===
           originExpected.executionIdentityDigest;
       const domainBlocked =
         explanation.kind === "unexplained" && explanation.diagnostic.code === "niceeval-identity-changed";
-      if (!pureRename)
+      if (!pureRename && !reviewedSource)
         return gapSlot(input.target, {
           reason: domainBlocked ? "identity-mismatch" : "adoption-unproven",
           scope: "slot",
@@ -851,10 +861,11 @@ export function assessCurrentTargetSlot<
           comparisons: [mismatch],
         });
       if (
-        sourceRun.document.context === undefined ||
-        originRun!.document.context === undefined ||
-        !hasProvenNoExperimentHooks(sourceRun.document.context) ||
-        !hasProvenNoExperimentHooks(originRun!.document.context)
+        pureRename &&
+        (sourceRun.document.context === undefined ||
+          originRun!.document.context === undefined ||
+          !hasProvenNoExperimentHooks(sourceRun.document.context) ||
+          !hasProvenNoExperimentHooks(originRun!.document.context))
       )
         return gapSlot(input.target, {
           reason: "adoption-unproven",
@@ -898,7 +909,9 @@ export function assessCurrentTargetSlot<
           candidate,
           comparisons: [mismatch],
         });
-      identityComparison = mismatch;
+      identityComparison = reviewedSource
+        ? { ...identityComparison, explanation: { kind: "match", via: ["source-review/v1"] } }
+        : mismatch;
     }
     const explainedIdentity = identityComparison.explanation === undefined ? [] : [identityComparison];
     const assertions = yield* input.readAssertions(readAttempt.value);

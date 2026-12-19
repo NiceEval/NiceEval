@@ -202,6 +202,11 @@ export function explainIdentityMismatch(input: {
   );
 }
 
+/** Review is scoped to one logical position. Missing manifests yield an unexplained difference. */
+export function isSourceOnlyChange(explanation: IdentityExplanation | undefined): boolean {
+  return explanation?.kind === "changed" && explanation.deltas.every((delta) => delta.selector.startsWith("source:"));
+}
+
 /** Finite rename proof uses only the current frozen fingerprint recipe. */
 export function executionDigestForManifestOrigin(
   target: RenameIdentityTarget & { readonly identityManifest: IdentityManifestEntry | undefined },

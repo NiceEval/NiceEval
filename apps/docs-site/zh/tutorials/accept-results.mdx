@@ -6,12 +6,13 @@ description: "配置变了、NiceEval 不敢沿用旧结果，而你确认它不
 
 你把公司的基础镜像从旧仓库迁到了新仓库，镜像内容一字节没变，只是 Experiment 里的镜像地址换了。NiceEval 看到配置变了，不会自动沿用上次的结果，`--dry` 显示整批都要重跑。可你知道这次改动不影响任何一道题，整批重跑却要花真钱。
 
-这时用 `niceeval accept` 明确接受那些旧结果。NiceEval 不会仅凭你的确认就放行，它会自己验证这次变化确实不影响结果。只有两种变化能通过验证：
+用 `niceeval accept` 可以为以下变化预检旧结果。
 
 - Experiment 改了名，其它都没变。改名还可以直接用 `niceeval exp rename`，见 [CLI 参考](/zh/reference/cli)。
 - 官方 `dockerSandbox` 的镜像引用换了地址，但新旧两个引用都写明了同一个 `@sha256:` digest 和完整的 platform。只写 tag 的镜像不行，因为 tag 指向的内容可能已经变了。
+- 同一个实验、评估用例和 Attempt 序号只有源码差异。你需要亲自审阅代码并确认行为等价。
 
-模型、flags、Judge、任务、断言或分值的任何变化都会被拒绝，返回 `accept-ineligible`。这些变化可能真的改变结果，应该重跑。
+模型、flags、Judge 配置或数据变化会阻止源码确认。题目、断言和分值也可能写在代码里，工具无法自动判定这些修改的含义。它们改变时应重新运行。
 
 升级 NiceEval 引起的差异不用 `accept`：能验证输入没变的，NiceEval 会直接沿用；新版本改变了执行内容的，`accept` 同样拒绝。见[升级 NiceEval 之后](/zh/tutorials/rerun-and-cache#升级-niceeval-之后)。
 
@@ -40,6 +41,23 @@ pnpm exec niceeval show @1K1P0VJAPVJ12
 ```sh
 pnpm exec niceeval show run:<source-run-id>
 pnpm exec niceeval view run:<source-run-id>
+```
+
+## 采用等价重构之前的结果
+
+先预览一个完整 Run，或把 `--run <run-id>` 换成需要采用的 locator 列表。
+
+```sh
+pnpm exec niceeval accept --run <run-id> --dry
+```
+
+看到 `requires source review` 时，逐项核对列出的文件与原始版本。实验入口的摘要也包括它导入的模块。
+例如，适配器只用到命令解析函数时，应让它直接导入独立的协议模块，避免把整个应用的命令目录带入评估。
+
+只有确定输入、执行行为和判分都相同时，才用预览给出的摘要确认。选择范围或目标变化后需要重新预览。
+
+```sh
+pnpm exec niceeval accept --run <run-id> --confirm-source <digest>
 ```
 
 ## 接受需要的结果
@@ -75,7 +93,7 @@ NiceEval 会先检查全部输入。任何一个 locator 无效、不符合条�
 pnpm exec niceeval show run:<accepted-run-id>
 ```
 
-这个 Run 的分母仍是当前 Experiment 计划要跑的全部 Attempt。你接受的位置显示为 `accepted`，没有接受的位置显示为 `not-dispatched`。只接受了一部分时，报告会如实显示结果不全。
+这个 Run 只包含明确选择的位置，显示为 `accepted`。只接受部分题目时，最新计划只显示这些题目。
 
 每次 `accept` 都新建一个 Run，不会修改或合并上一次的接受。想让一批结果出现在同一个 Run 里，就把它们写进同一条命令。
 

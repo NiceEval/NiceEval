@@ -506,6 +506,8 @@ export type ExperimentHostRenameResult =
 
 /** Requests explicit adoption of exact Attempt locators into the current target; accepting a result does not rerun or rewrite its origin evidence. */
 export interface ExperimentHostAcceptRequest {
+  /** Exact source review returned by the matching preview, only for equivalent source changes. */
+  readonly confirmSource?: string | undefined;
   readonly cwd: string;
   readonly locators: readonly string[];
   /** Optional renamed target Experiment ID verified under experiment-rename/v1 when different from the source locator's origin Experiment. */
@@ -531,8 +533,13 @@ export interface ExperimentHostAcceptRunRequest
 }
 
 /** Lists source Run members and identity comparisons proposed for adoption; inspect the plan before applying an explicit acceptance. */
-export interface ExperimentHostAcceptRunPlan {
+export interface ExperimentHostAcceptRunPlan extends ExperimentHostAcceptPlan {
   readonly sourceRunId: string;
+}
+
+/** A source confirmation is bound to the exact batch and current targets. */
+export interface ExperimentHostAcceptPlan {
+  readonly sourceConfirmation: string | undefined;
   readonly members: readonly {
     readonly locator: string;
     readonly experimentId: string;
@@ -685,6 +692,9 @@ export interface ExperimentHostHighLevelSDK {
     ) => Effect.Effect<ExperimentHostAfterInspection, ExperimentHostError>;
     readonly run: (input: ExperimentHostAfterRequest) => Effect.Effect<ExperimentHostAfterResult, ExperimentHostError>;
   };
+  readonly planAccept: (
+    input: ExperimentHostAcceptRequest,
+  ) => Effect.Effect<ExperimentHostAcceptPlan, ExperimentHostError>;
   readonly accept: (
     input: ExperimentHostAcceptRequest,
   ) => Effect.Effect<readonly ExperimentHostAcceptedAttempt[], ExperimentHostError>;

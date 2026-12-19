@@ -1266,7 +1266,7 @@ describe("CLI show current project and historical deltas", () => {
     expect(overview.stdout).not.toContain("Earlier results for these");
     expect(overview.stdout).not.toContain("7/8");
     const listed = await runCli(cwd, ["show", "runs", "--json"]);
-    expect(decodeNdjson(listed.stdout)[0]).toMatchObject({ outcome: "success", operation: "run.list", runs: [] });
+    expect(decodeNdjson(listed.stdout)[0]).toMatchObject({ outcome: "success", operation: "run.list", runs: [{ experimentId: "group-a" }] });
     expect(overview.stdout).not.toMatch(/\bgaps?\b/iu);
 
     const expView = await runCli(cwd, ["show", "exp:group-a"]);

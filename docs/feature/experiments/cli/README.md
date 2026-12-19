@@ -162,7 +162,9 @@ accept 对完整授权范围与当前 target 做一次原子预检：它使用 C
 Assertions 的 Verdict 折叠，以及 Observability 的完整 timing。任一项失败都零业务写入，不能降级成 execution gap。
 通过后为关联 Experiment 建立 Run，以 Core reference Member 引用源 Attempt，并以 Core `accepted` action 持久复核路径；执行事实不复制。
 
-跨 identity 只接受[有限规则](../architecture/cache.md#显式采用的资格)证明的变化；任务、判据、分值及任意 flags 变化不能仅靠确认放行。
+跨 identity 遵守[有限规则](../architecture/cache.md#显式采用的资格)。只有源码差异时，`--dry` 列出差异和本次确认摘要。
+核实改动仅为等价重构后，在相同的 locator 或 Run 选择上去掉 `--dry` 并传入 `--confirm-source <摘要>`。
+题意、评分或实验行为改变时应重跑。其他输入变化无法用这个参数确认。
 相同目标下后续运行重验 adopted Member 的见证并持续沿用；当前目标再变时重新判断。
 
 | 错误 | 反馈 |

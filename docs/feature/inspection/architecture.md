@@ -99,6 +99,7 @@ issues 与 locators。
 
 `run.list`、`overview.get`、`experiment.get` 和 `experiments.assertions` 默认在同一 cutoff 先选出每个 Experiment 最新的 Run。
 按 `startedAt` 降序、`runId` 升序选第一项，再做分页或聚合。最新计划尚无可读取的 Core 时，不回退到旧计划。
+本机 Run 列表按当前声明的位置与最新计划取交集，保留尚未确认源码等价的 Run 入口。成绩是否计入当前项目由 `project.get` 单独判定。
 沿用的 origin 只用于还原选中的成员，不扩展选择范围和 Evidence。续读凭据绑定历史选项。
 
 显式 `includeHistory: true` 或给出 Run 列表时，才在选中集合中按 `experimentId + evalId + attemptOrdinal` 选择各位置的最新 occurrence。

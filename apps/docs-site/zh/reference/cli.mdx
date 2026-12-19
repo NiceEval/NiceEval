@@ -212,6 +212,7 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--run` | `niceeval accept` | string[] | 采用一个已发布的精确 Run；重复传入会被拒绝。 |
 | `--to` | `niceeval accept` | string | 按 experiment-rename/v1 将未变更的 locator 选择性采用到改名后的目标 Experiment。 |
 | `--dry` | `niceeval accept` | boolean | 完成采用预检，但不发布新 Run。 |
+| `--confirm-source` | `niceeval accept` | string | 审阅源码差异后，用预览摘要确认本批行为等价。 |
 | `--all` | `niceeval invocation` | boolean | 包含已经完成的 Invocation 状态条目。 |
 | `--json` | `niceeval invocation` | boolean | 写出该命令的机器文档或事件流。 |
 | `--state` | `niceeval run list` | string[] | 按 Run 状态筛选；可重复传入，任一状态匹配即可。 |

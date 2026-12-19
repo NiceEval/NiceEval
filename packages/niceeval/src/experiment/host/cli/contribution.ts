@@ -149,6 +149,7 @@ export const ACCEPT_CLI_OPTIONS = Object.freeze({
   run: option("string", "Accept every member of one exact source Run.", true),
   to: option("string", "Adopt locators into a renamed target Experiment using experiment-rename/v1."),
   dry: option("boolean", "Preview acceptance without publishing a Run."),
+  "confirm-source": option("string", "Confirm the exact source-only changes reviewed in --dry."),
   help: HELP_OPTION,
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 
@@ -230,6 +231,7 @@ Options:
   --to <experiment-id>  adopt unchanged locators into a renamed Experiment
   --run <run-id>        accept one exact source Run
   --dry                 preview acceptance without writing
+  --confirm-source <digest>  confirm equivalent behavior after reviewing source changes
   -h, --help            show this help
 `;
 
@@ -456,8 +458,16 @@ function identityExplanationLines(comparisons: readonly ExperimentHostDryCompari
   return comparisons.flatMap(function comparisonExplanation(comparison) {
     if (comparison.recordedClaim !== "execution-identity" || comparison.explanation === undefined) return [];
     if (comparison.explanation.kind === "unexplained") return [comparison.explanation.diagnostic.summary];
+    if (comparison.explanation.kind === "changed")
+      return comparison.explanation.deltas.flatMap((delta) =>
+        formatIdentityExplanation({ kind: "changed", deltas: [delta] }),
+      );
     return formatIdentityExplanation(comparison.explanation);
   });
+}
+
+function sourceReviewText(digest: string): string {
+  return `Review every source change. Only confirm if task, scoring and execution behavior are equivalent.\nRepeat the same selection without --dry and add --confirm-source ${digest}\n`;
 }
 
 function acceptMembersText(
@@ -472,7 +482,7 @@ function acceptMembersText(
     members
       .map((member) =>
         [
-          `  ${member.evalId} #${String(member.attempt)} ${member.locator} eligible`,
+          `  ${member.evalId} #${String(member.attempt)} ${member.locator} ${member.comparisons.some((c) => c.explanation?.kind === "changed") ? "requires source review" : "eligible"}`,
           ...identityExplanationLines(member.comparisons).map((line) => `    ${line}`),
         ].join("\n"),
       )
@@ -483,7 +493,10 @@ function acceptMembersText(
 function acceptRunPlanText(plan: {
   readonly sourceRunId: string;
   readonly members: Parameters<typeof acceptMembersText>[0];
+  readonly sourceConfirmation: string | undefined;
 }): string {
+  if (plan.sourceConfirmation)
+    return `Accept source Run ${plan.sourceRunId}\n${acceptMembersText(plan.members)}${sourceReviewText(plan.sourceConfirmation)}`;
   return `Accept source Run ${plan.sourceRunId}\n${acceptMembersText(plan.members)}${String(plan.members.length)} members eligible\nApply: niceeval accept --run ${plan.sourceRunId}\n`;
 }
 
@@ -1358,6 +1371,12 @@ const acceptCommand: CliCommandContribution<ExperimentCliRequirements, Experimen
     Effect.gen(function* () {
       const input = yield* parsed(argv, ACCEPT_CLI_OPTIONS);
       if (input.values.help === true) return yield* write("stdout", ACCEPT_HELP).pipe(Effect.as(0));
+      const confirmSource =
+        typeof input.values["confirm-source"] === "string" ? input.values["confirm-source"] : undefined;
+      if (confirmSource !== undefined && input.values.dry === true)
+        return yield* write("stderr", "Use --confirm-source only when applying a reviewed preview.\n").pipe(
+          Effect.as(1),
+        );
       const sourceRunIds = Array.isArray(input.values.run) ? input.values.run : [];
       const sourceRunId = sourceRunIds.length === 1 ? sourceRunIds[0] : undefined;
       const targetExperimentId =
@@ -1390,23 +1409,27 @@ const acceptCommand: CliCommandContribution<ExperimentCliRequirements, Experimen
           return 0;
         }
         const accepted = yield* experimentHost.acceptRun
-          .apply({ cwd: invocation.cwd, config, runId: sourceRunId })
+          .apply({ cwd: invocation.cwd, config, runId: sourceRunId, confirmSource })
           .pipe(Effect.mapError(acceptFailure));
         yield* write("stdout", acceptedRunText(sourceRunId, accepted));
         return 0;
       }
       if (input.values.dry === true) {
-        const members = yield* planLocatorAccept({
+        const { members, sourceConfirmation } = yield* planLocatorAccept({
           cwd: invocation.cwd,
           config,
           locators: input.positionals,
           ...(targetExperimentId !== undefined ? { targetExperimentId } : {}),
         }).pipe(Effect.mapError(acceptFailure));
-        yield* write("stdout", `Accept preview\n${acceptMembersText(members)}`);
+        yield* write(
+          "stdout",
+          `Accept preview\n${acceptMembersText(members)}${sourceConfirmation ? sourceReviewText(sourceConfirmation) : ""}`,
+        );
         return 0;
       }
       const result = yield* experimentHost
         .accept({
+          confirmSource,
           cwd: invocation.cwd,
           config,
           locators: input.positionals,

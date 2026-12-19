@@ -38,6 +38,7 @@ export const experimentHost: ExperimentHostSDK = Object.freeze({
     run: withNode(rawExperimentHost.after.run),
   }),
   debug: rawExperimentHost.debug,
+  planAccept: withNode(rawExperimentHost.planAccept),
   accept: withNode(rawExperimentHost.accept),
   acceptRun: Object.freeze({
     plan: withNode(rawExperimentHost.acceptRun.plan),

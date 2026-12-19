@@ -22,6 +22,7 @@ import {
   operationError,
   planInvocation,
   planRename,
+  planLocatorAccept,
   planRunAccept,
   runInvocation,
   showInvocationStatus,
@@ -274,5 +275,6 @@ export const rawExperimentHost = Object.freeze({
   after: Object.freeze({ inspect: inspectTeardown, run: runTeardown }),
   debug,
   accept,
+  planAccept: planLocatorAccept,
   acceptRun: Object.freeze({ plan: planRunAccept, apply: applyRunAccept }),
 });

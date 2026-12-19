@@ -647,6 +647,8 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   "src/experiment/host/cli/contribution.ts#ACCEPT_CLI_OPTIONS#run": "采用一个已发布的精确 Run；重复传入会被拒绝。",
   "src/experiment/host/cli/contribution.ts#ACCEPT_CLI_OPTIONS#to":
     "按 experiment-rename/v1 将未变更的 locator 选择性采用到改名后的目标 Experiment。",
+  "src/experiment/host/cli/contribution.ts#ACCEPT_CLI_OPTIONS#confirm-source":
+    "审阅源码差异后，用预览摘要确认本批行为等价。",
   "src/experiment/host/cli/contribution.ts#ACCEPT_CLI_OPTIONS#dry": "完成采用预检，但不发布新 Run。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#help": "打印 Run 命令的帮助。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#json": "以 JSON 输出 Run 结果。",

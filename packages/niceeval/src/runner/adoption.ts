@@ -5,7 +5,8 @@
 import { getExperimentExecutionSource } from "./experiment-modules.ts";
 import { readIdentityExplanation } from "./identity-explanation-read.ts";
 import { formatIdentityExplanation } from "./feedback/identity-explanation.ts";
-import { executionDigestForManifestOrigin, type IdentityExplanation } from "./manifest.ts";
+import { moduleReuseEligibility } from "./module-graph.ts";
+import { executionDigestForManifestOrigin, isSourceOnlyChange, type IdentityExplanation } from "./manifest.ts";
 import type { ExecutionComparison } from "./reuse-plan.ts";
 import { identityManifestEntry } from "./identity-manifests.ts";
 import type { IdentityManifestEntry, IdentityManifestsAttachment } from "../record/family/identity-manifests/schema.ts";
@@ -188,6 +189,7 @@ export interface ResolvedAdoptionAttempt {
 
 export interface CurrentAdoptionSlot {
   readonly stateful?: boolean;
+  readonly sourceReviewable: boolean;
   readonly identityManifest: IdentityManifestEntry | undefined;
   readonly evaluationKind: "pass" | "score";
   readonly renameFingerprint: (experimentId: string) => string | undefined;
@@ -649,6 +651,9 @@ export function prepareCurrentAdoptionTarget(input: {
         seenSlots.add(identity.slotId);
         const targetSlot = {
           stateful: projectPlan.stateByPair.has(planned.pair.key),
+          sourceReviewable:
+            moduleReuseEligibility(evalDef, run.experimentExecutionSource?.unresolved).kind === "eligible" &&
+            (run.adapter?.kind !== "custom" || run.adapter.behaviorRevision !== undefined),
           evaluationKind: planned.pair.evalDef.evaluationKind,
           identityManifest: planned.identityManifest,
           renameFingerprint: planned.renameFingerprint,
@@ -993,8 +998,8 @@ function durationComparison(input: { readonly source: DurationLimit; readonly ta
 }
 
 /**
- * Builds one accepted reference intent only when its immutable origin can be
- * reused at the target. Operator confirmation cannot prove changed behavior.
+ * Build a candidate. A source-only difference remains a mismatch until the
+ * operator confirms the complete preflight, before the writer is opened.
  */
 // @concord-code
 // @concord-implements docs/feature/experiments/architecture/cache.md
@@ -1002,6 +1007,7 @@ export function prepareExplicitAdoptionMember(input: {
   readonly reader: RecordReadSession;
   readonly target: CurrentAdoptionTarget;
   readonly source: ResolvedAdoptionAttempt;
+  readonly intent: ExplicitAdoptionIntent;
   readonly evalId: string;
   readonly attempt: number;
   readonly operatorReason: string | undefined;
@@ -1054,7 +1060,12 @@ export function prepareExplicitAdoptionMember(input: {
     if (pureRename) {
       explanation = { kind: "match", via: ["experiment-rename/v1"] };
     }
-    if (!samePosition || (!sameIdentity && !pureRename)) {
+    const sourceReview =
+      input.intent === "accept" &&
+      input.source.originExperimentId === target.experimentId &&
+      target.sourceReviewable &&
+      isSourceOnlyChange(explanation);
+    if (!samePosition || (!sameIdentity && !pureRename && !sourceReview)) {
       return yield* Effect.fail(
         new ExplicitAdoptionError(
           "accept-ineligible",
@@ -1567,6 +1578,7 @@ export function prepareWholeRunAdoptionMembers(input: {
           );
       }
       const member = yield* prepareExplicitAdoptionMember({
+        intent: input.intent,
         reader: input.reader,
         target: input.target,
         source,
