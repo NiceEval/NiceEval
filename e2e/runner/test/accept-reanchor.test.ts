@@ -85,7 +85,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       expect(changedTarget!.readbacks[0]!.source.locator).toBe(oldLocator);
       expect(changedTarget!.readbacks[0]!.verdict).toMatchObject({ state: "available", value: "passed" });
 
-      const beforeRejected = await niceeval.run(["show", "runs", "--json"]);
+      const beforeRejected = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(beforeRejected.exitCode, beforeRejected.diagnostic()).toBe(0);
       const rejectedDry = await niceeval.run(["accept", oldLocator, "--dry"]);
       appendFileSync(join(root, "human-output.txt"), `\naccept --dry (rejected)\n${rejectedDry.stderr}`, "utf8");
@@ -108,7 +108,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       expect(rejected.stderr).toContain("error: could not accept result: accept-ineligible:");
       expect(rejected.stderr).toContain("\n  source:evals/accept/accept-target.eval.ts");
       expect(rejected.stderr).not.toMatch(/[{}]|"comparisons"|"explanation"/u);
-      const afterRejected = await niceeval.run(["show", "runs", "--json"]);
+      const afterRejected = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(afterRejected.exitCode, afterRejected.diagnostic()).toBe(0);
       expect(afterRejected.runsList().runs).toEqual(beforeRejected.runsList().runs);
       // A changed task is not made equivalent by operator confirmation. Restore

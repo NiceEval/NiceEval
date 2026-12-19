@@ -32,7 +32,9 @@ test("reads a selected Experiment without evaluating an unrelated Experiment mod
       stderr,
     });
     expect(code, stderr.read()?.toString()).toBe(0);
-    expect(stdout.read()?.toString()).toContain(batch.locators.get("more/first"));
+    const output = stdout.read()?.toString() ?? "";
+    expect(output).toContain(batch.locators.get("more/second"));
+    expect(output).not.toContain(batch.locators.get("more/first"));
   } finally {
     await rm(unrelated);
   }
@@ -44,12 +46,12 @@ test.each([["more"], ["runs", "more"]].map((ids) => ({ ids })))(
   async ({ ids }) => {
     const size = ids.length;
     await fc.assert(
-      fc.asyncProperty(fc.shuffledSubarray(["runs", "more"], { minLength: size, maxLength: size }), async (experimentIds) => {
+      fc.asyncProperty(fc.shuffledSubarray(["runs", "more"], { minLength: size, maxLength: size }), fc.boolean(), async (experimentIds, includeHistory) => {
         const stdout = new PassThrough();
         const stderr = new PassThrough();
         const code = await withSlowAttachmentReads(() =>
           runCliInProcess({
-            argv: ["show", ...experimentIds.map((id) => `exp:${id}`)],
+            argv: ["show", ...experimentIds.map((id) => `exp:${id}`), ...(includeHistory ? ["--include-history"] : [])],
             cwd: batch.cwd,
             env: { NO_COLOR: "1" },
             stdin: Readable.from([]),
@@ -60,10 +62,11 @@ test.each([["more"], ["runs", "more"]].map((ids) => ({ ids })))(
         expect(code, stderr.read()?.toString()).toBe(0);
         const output = stdout.read()?.toString() ?? "";
         for (const [position, locator] of batch.locators) {
-          expect(output.includes(locator)).toBe(experimentIds.some((id) => position.startsWith(`${id}/`)));
+          const requested = experimentIds.some((id) => position.startsWith(`${id}/`));
+          expect(output.includes(locator)).toBe(requested && (includeHistory || position.endsWith("/second")));
         }
       }),
-      { numRuns: 1, seed: 7398, examples: [[ids]] },
+      { numRuns: 2, seed: 7398, examples: [[ids, false], [ids, true]] },
     );
   },
 );

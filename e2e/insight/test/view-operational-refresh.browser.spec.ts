@@ -205,7 +205,7 @@ test("project view 在确认刷新前保留 last-good hierarchy，确认后原�
 });
 
 // @use-case docs/feature/insight/use-case/insight-create-accessible-page.md
-test("当前 Results 在仅修改评估用例后刷新为缺口，并链接上次结果", async ({ page }) => {
+test("当前 Results 在仅修改评估用例后刷新为缺口，显式展开历史才链接上次结果", async ({ page }) => {
   await insightE2E.case(
     "view-current-results",
     { artifacts: insightCaseArtifacts() },
@@ -253,7 +253,16 @@ test("当前 Results 在仅修改评估用例后刷新为缺口，并链接上�
         const experiment = page.getByRole("region", { name: "main" });
         await expect(experiment.getByText("Gap: identity-mismatch")).toBeVisible();
         await expect(experiment.getByRole("button", { name: "niceeval exp main --dry" })).toBeVisible();
-        await experiment.getByRole("link", { name: "Previous result" }).click();
+        const showHistory = page.getByRole("checkbox", { name: "Show history" });
+        const previous = experiment.getByRole("link", { name: "Previous result" });
+        await expect(showHistory).not.toBeChecked();
+        await expect(previous).toHaveCount(0);
+        await showHistory.check();
+        await expect(previous).toBeVisible();
+        await showHistory.uncheck();
+        await expect(previous).toHaveCount(0);
+        await showHistory.check();
+        await previous.click();
         await expect(page.getByRole("dialog").locator(".niceeval-attempt-summary-locator")).toHaveText(locator);
       } finally {
         if (!view.settledExit) view.signal("SIGTERM");

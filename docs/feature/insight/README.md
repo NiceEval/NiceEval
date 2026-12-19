@@ -2,7 +2,7 @@
 
 Insight 是本机开发者审阅持续可读 Run 的第一方 debugger。`niceeval view` 启动 React SPA；浏览器在一次读取开始时
 固定 `PublicationCutoff`，通过 Inspection 的固定 operation 呈现当时已经发布的 Run 与 Attempt 事实。
-默认本机 Results 同时绑定当前 target identity，使用 `project.get` 显示当前结果可用性、缺口和历史入口；
+默认本机 Results 同时绑定当前 target identity，使用 `project.get` 显示当前结果可用性和缺口。用户主动展开历史后才读取参照，
 固定 Run 与 Attempt 详情始终只读取历史事实。
 
 ```text

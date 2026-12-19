@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { resolveInspectionMemberAttempt } from "./facts.ts";
+import { isSuperseded, positionKey as logicalKey } from "./run-selection.ts";
 import { aggregateInspectionCurrentSlots, selectInspectionOverview } from "./overview.ts";
 import type { FrozenProjectInput } from "./project-input.ts";
 import { InspectionProjectResultSchema, type InspectionProjectResult } from "./project-result.ts";
@@ -8,14 +9,13 @@ import type { ExecutionGapReason } from "../runner/reuse-plan.ts";
 export function selectInspectionProject(
   input: FrozenProjectInput,
   experimentIds?: readonly string[],
+  includeHistory = false,
 ): InspectionProjectResult {
   const selectedIds = new Set(experimentIds ?? input.target.experiments.map((experiment) => experiment.experimentId));
   const assessments = input.assessments.filter((slot) => selectedIds.has(slot.experimentId));
-  const logicalKey = (experimentId: string, evalId: string, ordinal: number) =>
-    JSON.stringify([experimentId, evalId, ordinal]);
   // Select historical entrances before aggregation; they never contribute quality.
   const previous = new Map<string, InspectionProjectResult["history"][number]>();
-  const historical = [...input.runs].sort(
+  const historical = (includeHistory ? [...input.runs] : []).sort(
     (left, right) =>
       (left.physical.createdRevision ?? 0) - (right.physical.createdRevision ?? 0) ||
       compare(left.run.runId, right.run.runId),
@@ -33,7 +33,9 @@ export function selectInspectionProject(
       });
     }
   // A newer Run with no published Core is still the latest history occurrence.
-  const unpublished = input.resources.filter((resource) => !input.runs.some((run) => run.run.runId === resource.runId));
+  const unpublished = includeHistory
+    ? input.resources.filter((resource) => !input.runs.some((run) => run.run.runId === resource.runId))
+    : [];
   for (const resource of unpublished.sort(
     (left, right) => left.createdRevision - right.createdRevision || compare(left.runId, right.runId),
   )) {
@@ -101,7 +103,7 @@ export function selectInspectionProject(
       ...position,
       state: "gap" as const,
       reason,
-      sourceRunId: slot.sourceBarrier?.runId ?? null,
+      sourceRunId: !includeHistory && isSuperseded(slot) ? null : (slot.sourceBarrier?.runId ?? null),
       previous: publishedPrevious,
       ...(explanation === undefined ? {} : { explanation }),
       issues: [
@@ -110,21 +112,60 @@ export function selectInspectionProject(
       ],
     };
   });
+  const overview = aggregateProjectPositions(input, selectedIds, assessments);
+  const covered = plannedAttempts.filter((slot) => slot.state === "reuse").length;
+  const history = [...previous.values()]
+    .filter(
+      (slot) =>
+        !currentPositions.has(logicalKey(slot.experimentId, slot.evalId, slot.attemptOrdinal)) &&
+        (experimentIds === undefined || selectedIds.has(slot.experimentId)),
+    )
+    .sort(
+      (left, right) =>
+        compare(left.experimentId, right.experimentId) ||
+        compare(left.evalId, right.evalId) ||
+        left.attemptOrdinal - right.attemptOrdinal,
+    );
+  return Schema.decodeUnknownSync(InspectionProjectResultSchema)({
+    targetIdentity: input.target.identity,
+    coverage: { expected: plannedAttempts.length, covered, gaps: plannedAttempts.length - covered },
+    plannedAttempts,
+    totals: overview.totals,
+    experiments: overview.experiments,
+    cells: overview.cells,
+    history,
+  });
+}
+
+// Current coverage counts reusable results. Recorded plans also retain published
+// errors and skips so that changing another Eval cannot turn them into gaps.
+export function aggregateProjectPositions(
+  input: FrozenProjectInput,
+  selectedIds: ReadonlySet<string>,
+  assessments: FrozenProjectInput["assessments"],
+  recordedPlans?: FrozenProjectInput["runs"],
+) {
+  function targetFor(slot: FrozenProjectInput["assessments"][number]) {
+    if (recordedPlans !== undefined) {
+      if (isSuperseded(slot)) return undefined;
+      return recordedPlans.find((run) => run.run.experimentId === slot.experimentId);
+    }
+    if (slot.state !== "reuse") return undefined;
+    return input.runs.find((run) => run.run.runId === slot.source.sourceRunId);
+  }
   const overview = aggregateInspectionCurrentSlots(
     assessments.map((slot) => {
       const experiment = input.target.experiments.find((experiment) => experiment.experimentId === slot.experimentId)!;
+      const target = targetFor(slot);
+      const expected = target?.run.expectedSlots.find(
+        (expected) => expected.evalId === slot.evalId && expected.attemptOrdinal === slot.attempt,
+      );
+      const member = target?.members.find((member) => member.slotId === expected?.slotId);
+      const resolved = target && member ? resolveInspectionMemberAttempt(input.runs, target, member) : undefined;
       const recorded =
-        slot.state !== "reuse"
-          ? undefined
-          : (() => {
-              const target = input.runs.find((run) => run.run.runId === slot.source.sourceRunId)!;
-              const expected = target.run.expectedSlots.find(
-                (expected) => expected.evalId === slot.evalId && expected.attemptOrdinal === slot.attempt,
-              )!;
-              const member = target.members.find((member) => member.slotId === expected.slotId)!;
-              const resolved = resolveInspectionMemberAttempt(input.runs, target, member)!;
-              return { target, slot: expected, member, resolved };
-            })();
+        target && expected && member && resolved ? { target, slot: expected, member, resolved } : undefined;
+      if (recordedPlans === undefined && slot.state === "reuse" && !recorded)
+        throw new Error("Current result is missing its assessed Attempt");
       return {
         experimentId: slot.experimentId,
         evalId: slot.evalId,
@@ -151,31 +192,11 @@ export function selectInspectionProject(
               ? { state: "unavailable" as const }
               : { state: "available" as const, value: experiment.model },
           labels: {},
+          plugins: [],
           groups: [],
         },
     );
-  const covered = plannedAttempts.filter((slot) => slot.state === "reuse").length;
-  const history = [...previous.values()]
-    .filter(
-      (slot) =>
-        !currentPositions.has(logicalKey(slot.experimentId, slot.evalId, slot.attemptOrdinal)) &&
-        (experimentIds === undefined || selectedIds.has(slot.experimentId)),
-    )
-    .sort(
-      (left, right) =>
-        compare(left.experimentId, right.experimentId) ||
-        compare(left.evalId, right.evalId) ||
-        left.attemptOrdinal - right.attemptOrdinal,
-    );
-  return Schema.decodeUnknownSync(InspectionProjectResultSchema)({
-    targetIdentity: input.target.identity,
-    coverage: { expected: plannedAttempts.length, covered, gaps: plannedAttempts.length - covered },
-    plannedAttempts,
-    totals: overview.totals,
-    experiments,
-    cells: overview.cells,
-    history,
-  });
+  return { ...overview, experiments };
 }
 
 function gapReason(

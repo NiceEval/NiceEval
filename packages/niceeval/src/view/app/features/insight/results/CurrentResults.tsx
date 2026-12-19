@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { InspectionSuccessDocumentFor } from "../../../../../inspection/public.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
@@ -25,14 +25,15 @@ function attemptHref(locator: string): string {
 
 export function CurrentResults({
   project,
-  history,
+  children,
   locale,
 }: {
   readonly project: Project;
-  readonly history: Project["history"];
+  readonly children: ReactNode;
   readonly locale: Locale;
 }): ReactElement {
   const { t } = useTranslation();
+  const history = project.history;
   const verdicts = project.totals.verdict.tally;
   const experiments = currentExperimentRows(project);
   const quality = project.totals.evaluationKind === "pass" ? project.totals.verdict.passRate : project.totals.score;
@@ -41,6 +42,7 @@ export function CurrentResults({
       <header className="niceeval-report niceeval-hero">
         <h1 className="niceeval-hero-title">{t("insight.title")}</h1>
         <p>{t("current.title")}</p>
+        {children}
       </header>
       <section className="niceeval-report niceeval-section" aria-label={t("current.summary")}>
         <h2 className="niceeval-section-title">{t("current.summary")}</h2>

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Effect } from "effect";
 import { experimentHost } from "niceeval/experiment/host";
 import {
+  type InspectionOperationFor,
   PublicRedactionError,
   assertNoUnredactedSecrets,
   redactPublicText,
@@ -250,6 +251,41 @@ export default defineExperiment({
       expect([current.score.earned, current.score.possible]).toEqual([10, 10]);
       expect((await reader.listRuns()).map((run) => run.runId)).toEqual([partialRunId]);
       expect((await reader.readRunSnapshot(fullRunId)).score.possible).toBe(15);
+    });
+  });
+
+  // @feature docs/feature/inspection/README.md#latest-recorded-results
+  test("the list, overview, Experiment and assertions use exactly the latest plan unless history is requested", async () => {
+    await withInspectionReader({ cwd, recordPath: exportedPath }, async ({ query, readRunSnapshot }) => {
+      const experimentId = "study/alpha-exp" as InspectionOperationFor<"experiment.get">["experimentId"];
+      const full = await readRunSnapshot(fullRunId);
+      const removed = full.cells.find((cell) => cell.evalId === "alpha")!.locator!;
+      await fc.assert(
+        fc.asyncProperty(fc.option(fc.boolean(), { nil: undefined }), async (includeHistory) => {
+          const options = includeHistory === undefined ? {} : { includeHistory };
+          const ids = (includeHistory ? [fullRunId, partialRunId] : [partialRunId]).sort();
+          const evalIds = includeHistory ? ["alpha", "beta"] : ["beta"];
+          const runs = await query.inspect({ kind: "run.list", ...options });
+          expect(runs.runs.map(({ runId }) => runId).sort()).toEqual(ids);
+          const all = await query.inspect({ kind: "overview.get", ...options });
+          const exact = await query.inspect({ kind: "experiment.get", experimentId, ...options });
+          const matrix = await query.inspect({ kind: "experiments.assertions", experimentIds: [experimentId], ...options });
+          for (const document of [all, exact, matrix]) {
+            expect([...document.selection.selectedRunIds].sort()).toEqual(ids);
+            expect(document.evidence.refs.includes(removed)).toBe(Boolean(includeHistory));
+            expect(document.links.some(({ command }) => command.includes(removed))).toBe(Boolean(includeHistory));
+          }
+          expect(all.overview.cells.map(({ evalId }) => evalId)).toEqual(evalIds);
+          expect(exact.experiment.cells.map(({ evalId }) => evalId)).toEqual(evalIds);
+          expect(exact.experiment.costSummary.coverage.plannedAttemptCount).toBe(evalIds.length);
+          expect(matrix.matrix.evals.map(({ evalId }) => evalId)).toEqual(evalIds);
+        }),
+        { examples: [[undefined], [false], [true]], numRuns: 3 },
+      );
+      const runIds = [fullRunId as InspectionOperationFor<"run.get">["runId"]];
+      const historical = await query.inspect({ kind: "overview.get", runIds });
+      expect(historical.selection.selectedRunIds).toEqual([fullRunId]);
+      expect(historical.overview.cells.map(({ evalId }) => evalId)).toEqual(["alpha", "beta"]);
     });
   });
 

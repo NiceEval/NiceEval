@@ -78,8 +78,9 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
       cutoff: () => cutoff,
       findExperimentRunIds: session.findExperimentRunIds,
       readRunResource: session.readRunResource,
-      readRunResourcePage: (afterRunId = "", pageSize = 100) =>
+      readRunResourcePage: (afterRunId = "", pageSize = 100, experimentId) =>
         session.listRunResources({
+          ...(experimentId === undefined ? {} : { experimentId }),
           afterRunId,
           pageSize,
           cutoff: undefined,

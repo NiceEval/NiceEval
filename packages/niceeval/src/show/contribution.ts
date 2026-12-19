@@ -2,6 +2,7 @@
 // @concord-implements docs/feature/inspection/cli.md
 import { inspectionByteOffset } from "../inspection/continuation.ts";
 import { inspectionShellWord } from "../inspection/addressing.ts";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { InspectionRepricingInputSchema } from "../inspection/repricing.ts";
@@ -91,6 +92,10 @@ export const SHOW_CLI_OPTIONS = Object.freeze({
   record: option({ type: "string", help: help("Read an external Record.") }),
   all: option({ type: "boolean", help: help("Show Attempts hidden by the compact Results view.") }),
   reference: option({ type: "boolean", help: help("Show earlier results for current targets that need a run.") }),
+  "include-history": option({
+    type: "boolean",
+    help: help("Include earlier Runs in the Run list, Experiment results, or an external Record overview."),
+  }),
   continuation: option({ type: "string", help: help("Read the next page with the same selection and filters.") }),
   trace: option({ type: "string", help: help("Select an execution trace by author or persisted ID.") }),
   from: option({ type: "string", help: help("Start execution at a stable event ID within the selected trace.") }),
@@ -122,6 +127,9 @@ Usage:
   niceeval show @<locator> ae_<id> image <image-id> --output <file>
   niceeval show [<address>] [--record <file>] [--json] [--explain]
   niceeval show --reference
+  niceeval show runs [--include-history]
+  niceeval show exp:<id> [assertions] [--include-history]
+  niceeval show --record <file> [--include-history]
 
 Attempt aspects: assertions, source, execution, timing, usage, diff, artifacts.
 Stable IDs may replace the aspect: ae_, fc_, art_, and execution IDs.
@@ -256,6 +264,8 @@ function runShow(
     const unmet = parsed.values.unmet === true;
     const compact = parsed.values.compact === true;
     const reference = parsed.values.reference === true;
+    const includeHistory = parsed.values["include-history"] === true;
+    const history = includeHistory || reference ? { includeHistory: true } : {};
     const artifactId = artifacts ? address.id : undefined;
     const imageId = address.imageId;
     const imageOutput = typeof parsed.values.output === "string" ? parsed.values.output : undefined;
@@ -331,6 +341,14 @@ function runShow(
         parsed.values.record !== undefined)
     )
       return yield* usage("--reference requires the current project without a result address or --record.");
+    if (
+      includeHistory &&
+      (reference ||
+        locator !== undefined ||
+        runIds.length > 0 ||
+        (!runs && experimentIds.length === 0 && parsed.values.record === undefined))
+    )
+      return yield* usage("--include-history requires runs, exp:<id>, or an external Record overview.");
     const compare = comparison !== undefined;
     const leftRunIds = comparison?.leftRunIds ?? [];
     const rightRunIds = comparison?.rightRunIds ?? [];
@@ -352,10 +370,14 @@ function runShow(
           runIds.length === 0 &&
           experimentIds.length === 0 &&
           typeof parsed.values.record !== "string";
-        const currentExperimentRead =
-          experimentIds.length > 0 && !json && !explain && !matrix && typeof parsed.values.record !== "string";
+        const localSelection =
+          (runs || experimentIds.length > 0) &&
+          !includeHistory &&
+          typeof parsed.values.record !== "string" &&
+          existsSync(resolve(facts.cwd, "niceeval.config.ts"));
+        const currentExperimentRead = localSelection && experimentIds.length > 0;
         const prepare =
-          current || currentExperimentRead
+          current || localSelection
             ? Effect.gen(function* () {
                 const project = yield* ProjectConfiguration;
                 const config = yield* project.load(facts.cwd).pipe(
@@ -561,7 +583,7 @@ function runShow(
                   selector: inspectionTraceSelector(expand, byteOffset),
                 }),
               ];
-            if (runs) return [{ kind: "run.list", ...(continuation === undefined ? {} : { continuation }) }];
+            if (runs) return [{ kind: "run.list", ...history, ...continuationInput }];
             if (artifacts)
               return [
                 {
@@ -577,10 +599,10 @@ function runShow(
             if (typeof experimentIds !== "string" && experimentIds.length > 0)
               return showOperations(
                 address.aspect === "assertions"
-                  ? { kind: "assertion-matrix", experimentIds, evalIdPrefix, continuation }
-                  : { kind: "experiments", experimentIds, continuation },
+                  ? { kind: "assertion-matrix", experimentIds, evalIdPrefix, continuation, ...history }
+                  : { kind: "experiments", experimentIds, continuation, ...history },
               );
-            if (selectedLocator === undefined) return showOperations({ kind: "overview", current });
+            if (selectedLocator === undefined) return showOperations({ kind: "overview", current, ...history });
             switch (address.aspect) {
               case "assertions":
                 return showOperations({
@@ -683,7 +705,7 @@ function runShow(
             return 0;
           }
           function* additionalOperation() {
-            if (runs) return { kind: "run.list" as const, ...(continuation === undefined ? {} : { continuation }) };
+            if (runs) return { kind: "run.list" as const, ...history, ...continuationInput };
             if (artifacts) {
               if (artifactId === undefined)
                 return {
@@ -724,6 +746,7 @@ function runShow(
           const document = yield* select("experiments.assertions", () =>
             selectInspectionOperation(opened, {
               kind: "experiments.assertions",
+              ...history,
               experimentIds,
               ...(evalIdPrefix === undefined ? {} : { evalIdPrefix }),
               ...continuationInput,
@@ -743,8 +766,9 @@ function runShow(
           }
           const selectedOperations = () => {
             if (runIds.length > 0) return showOperations({ kind: "runs", runIds });
-            if (experimentIds.length > 0) return showOperations({ kind: "experiments", experimentIds, continuation });
-            if (selectedLocator === undefined) return showOperations({ kind: "overview", current });
+            if (experimentIds.length > 0)
+              return showOperations({ kind: "experiments", experimentIds, continuation, ...history });
+            if (selectedLocator === undefined) return showOperations({ kind: "overview", current, ...history });
             if (assertions)
               return showOperations({
                 kind: "attempt",
@@ -917,18 +941,16 @@ function runShow(
         if (decodedLocator === undefined && runIds.length === 0 && experimentIds.length === 0) {
           if (current) {
             const document = yield* select("project.get", () =>
-              selectInspectionOperation(opened, { kind: "project.get" }),
+              selectInspectionOperation(opened, { kind: "project.get", ...history }),
             );
-            const references = new Map<string, InspectionSuccessDocumentFor<"attempt.get">["attempt"]>();
-            for (const slot of document.project.plannedAttempts) {
-              if (slot.state !== "gap" || slot.previous === null || references.has(slot.previous.locator)) continue;
-              const previous = slot.previous;
-              const attempt = yield* select("attempt.get", () =>
-                selectInspectionOperation(opened, { kind: "attempt.get", locator: previous.locator }),
-              );
-              references.set(previous.locator, attempt.attempt);
-            }
             if (reference) {
+              const references = new Map<string, ReturnType<typeof selectInspectionAttemptSummary>>();
+              for (const slot of document.project.plannedAttempts) {
+                if (slot.state !== "gap" || slot.previous === null || references.has(slot.previous.locator)) continue;
+                const locator = slot.previous.locator;
+                const attempt = yield* select("attempt.get", () => selectInspectionAttemptSummary(opened, locator));
+                references.set(locator, attempt);
+              }
               yield* writeText(renderReferences(document.project, references));
               return 0;
             }
@@ -940,14 +962,14 @@ function runShow(
             const navigation = next.length === 0 ? "" : `\nNext\n${next.map((command) => `  ${command}`).join("\n")}\n`;
             yield* write(
               "stdout",
-              renderOverview(view, { all, source: { kind: "current", project: document.project, references } }) +
+              renderOverview(view, { all, source: { kind: "current", project: document.project } }) +
                 "\nOpen: niceeval view\n" +
                 navigation,
             );
             return 0;
           }
           const document = yield* select("overview.get", () =>
-            selectInspectionOperation(opened, { kind: "overview.get" }),
+            selectInspectionOperation(opened, { kind: "overview.get", ...history }),
           );
           yield* writeText(
             renderOverview(yield* project("overview.get", () => projectOverview(document)), {
@@ -977,6 +999,7 @@ function runShow(
             const document = yield* select("experiment.get", () =>
               selectInspectionOperation(opened, {
                 kind: "experiment.get",
+                ...history,
                 experimentId,
                 ...continuationInput,
               }),
@@ -987,14 +1010,7 @@ function runShow(
             const document = yield* select("project.get", () =>
               selectInspectionOperation(opened, { kind: "project.get", experimentIds }),
             );
-            const references = new Map<string, ReturnType<typeof selectInspectionAttemptSummary>>();
-            for (const slot of document.project.plannedAttempts) {
-              if (slot.state !== "gap" || slot.previous === null || references.has(slot.previous.locator)) continue;
-              const locator = slot.previous.locator;
-              const attempt = yield* select("attempt.get", () => selectInspectionAttemptSummary(opened, locator));
-              references.set(locator, attempt);
-            }
-            rendered.push(renderCurrentExperimentNeedsRun(document.project, references));
+            rendered.push(renderCurrentExperimentNeedsRun(document.project));
           }
           yield* writeText(rendered.join(""));
           return 0;
@@ -1248,16 +1264,18 @@ export function comparisonGateExitCode(regressed: number, maximum: number | unde
 }
 
 export type ShowOperationsInput =
-  | { readonly kind: "overview"; readonly current: boolean }
+  | { readonly kind: "overview"; readonly current: boolean; readonly includeHistory?: boolean }
   | { readonly kind: "runs"; readonly runIds: readonly InspectionOperationFor<"run.get">["runId"][] }
   | {
       readonly kind: "experiments";
       readonly experimentIds: readonly InspectionOperationFor<"experiment.get">["experimentId"][];
+      readonly includeHistory?: boolean;
       readonly continuation?: string | undefined;
     }
   | {
       readonly kind: "assertion-matrix";
       readonly experimentIds: readonly InspectionOperationFor<"experiment.get">["experimentId"][];
+      readonly includeHistory?: boolean;
       readonly continuation?: string | undefined;
       readonly evalIdPrefix: string | undefined;
     }
@@ -1295,6 +1313,7 @@ export type ShowOperationsInput =
 
 /** Fixed document order for the resource-oriented JSON Lines view. */
 export function showOperations(input: ShowOperationsInput): readonly InspectionOperation[] {
+  const history = "includeHistory" in input && input.includeHistory ? { includeHistory: true } : {};
   const continuation =
     "continuation" in input && input.continuation !== undefined ? { continuation: input.continuation } : {};
   if (input.kind === "runs") return input.runIds.map((runId) => ({ kind: "run.get", runId }));
@@ -1302,14 +1321,20 @@ export function showOperations(input: ShowOperationsInput): readonly InspectionO
     return [
       {
         kind: "experiments.assertions",
+        ...history,
         experimentIds: [...new Set(input.experimentIds)].sort(),
         ...(input.evalIdPrefix === undefined ? {} : { evalIdPrefix: input.evalIdPrefix }),
         ...continuation,
       },
     ];
   if (input.kind === "experiments")
-    return input.experimentIds.map((experimentId) => ({ kind: "experiment.get", experimentId, ...continuation }));
-  if (input.kind === "overview") return [{ kind: input.current ? "project.get" : "overview.get" }];
+    return input.experimentIds.map((experimentId) => ({
+      kind: "experiment.get",
+      experimentId,
+      ...history,
+      ...continuation,
+    }));
+  if (input.kind === "overview") return [{ kind: input.current ? "project.get" : "overview.get", ...history }];
   const locator = input.locator;
   switch (input.slice) {
     case "assertions":

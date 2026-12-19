@@ -23,12 +23,6 @@
      Up to date   0/24
      Need a run   24
 
-   Earlier results for these
-     Previous attempts  24 of 24
-     Verdicts           21 passed; 3 failed; 0 errored; 0 skipped
-     Score              612/768
-     Notice             Prior configuration; rerun required to update target
-
    Need a run
      harness/canary   6 · agentInstalls
      harness/stable  18 · agentInstalls
@@ -37,13 +31,14 @@
          niceeval exp harness/canary --dry
    ```
 
-   预期结果：当前结果如实显示需要重跑，旧结果不计入当前分数；参照区给出上一次的判定分布与得分。
+   预期结果：当前结果显示需要重跑的数量与原因，默认隐藏旧成绩。
    每个需要重跑的 Experiment 只占一行，写出数量和变化项，不逐个列出位置。
 
 2. 看某个 Experiment 的变化与旧结果。 {#gaps}
 
    ```sh
    niceeval show exp:harness/canary
+   niceeval show --reference
    ```
 
    ```text
@@ -51,11 +46,17 @@
      Needs rerun: agentInstalls changed (codex 0.144.1 → codex 0.171.0) · all 6
 
      Eval tool-guard
-     Previous result @1SXQTBZCQCNV7 (passed, 21/21)
+
+   Historical reference results
+   Earlier results for these
+     Previous attempts  24 of 24
+     Verdicts           21 scored; 3 errored; 0 skipped
+     Score              612/768
+     harness/canary · tool-guard · 0 · Previous result @1SXQTBZCQCNV7 (scored, 21/21)
    ```
 
    预期结果：变的是哪一项、从什么变成什么，全部位置原因相同时只写一次。
-   每个位置下面有一行 `Previous result`，可以直接复制 locator 下钻。
+   第二条命令才显示历史成绩。每个有参照的位置给出 `Previous result`，可复制 locator 下钻。
 
 3. 看重跑的规模。 {#dry}
 

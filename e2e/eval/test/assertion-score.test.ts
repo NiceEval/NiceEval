@@ -188,7 +188,10 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
       expect(human.stdout).toContain("0 score · 2/2 scored (2 zeroed by gate)");
       const shown = await niceeval.run(["show", `exp:${"assertion-score"}`]);
       expect(shown.exitCode, shown.diagnostic()).toBe(0);
-      expect(shown.stdout).toMatch(/Verdicts\s+8 scored; 2 errored; 2 skipped/u);
+      expect(shown.stdout).toMatch(/Verdicts\s+2 scored/u);
+      const history = await niceeval.run(["show", "exp:assertion-score", "--include-history"]);
+      expect(history.exitCode, history.diagnostic()).toBe(0);
+      expect(history.stdout).toMatch(/Verdicts\s+8 scored; 2 errored; 2 skipped/u);
 
       const overview = await niceeval.run(["show", "--record", ".niceeval/record.sqlite", "--json"]);
       expect(overview.exitCode, overview.diagnostic()).toBe(0);

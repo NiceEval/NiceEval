@@ -46,6 +46,7 @@
     "current.previousResult": "上次结果",
     "current.next": "下一步：",
     "current.history": "历史",
+    "current.showHistory": "显示历史结果",
     "current.historicalResults": "历史结果",
     "current.unavailable": "当前结果不可用",
     "current.unavailableDetail": "无法求值当前项目目标。可查看已有历史结果，或重新刷新。",

@@ -60,7 +60,11 @@ test("强制重跑追加 identity，carry run 不在 history 复制旧 attempt",
       expect(carriedReceipt).toMatchObject({ completion: "completed" });
       expect(carriedReceipt.createdRunIds).toHaveLength(1);
 
-      const listed = await niceeval.run(["show", "runs", "--json"]);
+      const latest = await niceeval.run(["show", "runs", "--json"]);
+      expect(latest.exitCode, latest.diagnostic()).toBe(0);
+      expect(latest.runsList().selection.selectedRunIds).toEqual(carriedReceipt.createdRunIds);
+
+      const listed = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(listed.exitCode, listed.diagnostic()).toBe(0);
       const listDocument = listed.runsList();
       expect(listDocument.operation).toBe("run.list");

@@ -93,7 +93,7 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
       expect(widerRan.exitCode, widerRan.diagnostic()).toBe(0);
       const widerFullRunId = only(widerRan.expReceipt().createdRunIds, () => true, widerRan.diagnostic());
 
-      const beforeRejected = await niceeval.run(["show", "runs", "--json"]);
+      const beforeRejected = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(beforeRejected.exitCode, beforeRejected.diagnostic()).toBe(0);
       await writeFile(targetPath, definition);
       await rename(targetPath, join(paths.projectRoot, "experiments", "narrower.ts"));
@@ -112,7 +112,7 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
       const changedPlan = await niceeval.run(["exp", "renamed", "--dry", "--json"]);
       expect(changedPlan.exitCode, changedPlan.diagnostic()).toBe(0);
       expect(decodeExpPlanDocument(changedPlan.json())).toMatchObject({ total: 1, reused: 0 });
-      const afterRejected = await niceeval.run(["show", "runs", "--json"]);
+      const afterRejected = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(afterRejected.exitCode, afterRejected.diagnostic()).toBe(0);
       expect(afterRejected.runsList().runs).toEqual(beforeRejected.runsList().runs);
 

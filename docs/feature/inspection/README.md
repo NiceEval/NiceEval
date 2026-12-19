@@ -60,7 +60,8 @@ facts reader。每次读取先确定 selection 和 exact `PublicationCutoff`，�
 
 ### 默认快照与历史读取 {#latest-recorded-results}
 
-观察 SDK 的 Run 列表与 Experiment 快照。每个 Experiment 默认只呈现最新计划中的位置和分数。
+观察 SDK、Show 和 View 的 Run 列表、Experiment 快照、总览和断言矩阵。每个 Experiment 的已记录结果默认只呈现最新计划中的位置和分数。
+本机项目按当前声明显示缺口与可沿用成绩，缺口的历史成绩不随默认结果交付。
 更早的 Run 只能经显式历史读取或精确身份访问。动作包括重跑、缩小题集、筛选、导出与切换历史读取。
 
 ### 精确读回与比较 {#exact-read-and-comparison}

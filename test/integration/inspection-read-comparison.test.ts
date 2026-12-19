@@ -1124,6 +1124,7 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
       delete process.env.NICEEVAL_TEST_COST_PHASE;
       await withOperational(cwd, (facts) => {
         expCostReplacementTotal = selectInspectionOperation(facts, {
+          includeHistory: true,
           kind: "experiment.get",
           experimentId: "exp-cost" as ExperimentId,
         }).experiment.costSummary.totalCosts.values[0]!.value;
@@ -1341,10 +1342,18 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
       // Experiment costSummary exact decimal totals across >64 Attempts and partial rerun replacement.
       expect(expCostInitialTotal).toBe("10.500000105");
       expect(expCostReplacementTotal).toBe("17.500000175");
-      const experimentRequest = { kind: "experiment.get", experimentId: "exp-cost" as ExperimentId } as const;
+      const experimentRequest = { kind: "experiment.get", experimentId: "exp-cost" as ExperimentId, includeHistory: true } as const;
+      const latest = selectInspectionOperation(facts, { ...experimentRequest, includeHistory: false }).experiment;
+      expect(latest.costSummary.totalCosts.values[0]!.value).toBe("10.500000105");
+      expect(latest.modelUsage.totalAttemptCount).toBe(35);
+      expect(latest.cells.map((entry) => entry.evalId)).toEqual(["exp-cost-paid"]);
       const expFirstPage = selectInspectionOperation(facts, experimentRequest).experiment;
       expect(expFirstPage.modelUsage).toMatchObject({ totalAttemptCount: 70, omittedAttemptCount: 6 });
       const continuation = expFirstPage.modelUsage.continuation!;
+      expectOperationCode(
+        () => selectInspectionOperation(facts, { ...experimentRequest, includeHistory: false, continuation }),
+        "restart-required",
+      );
       const expLastPage = selectInspectionOperation(facts, { ...experimentRequest, continuation }).experiment;
       expect(expLastPage.modelUsage).toMatchObject({ totalAttemptCount: 70, omittedAttemptCount: 0 });
       expect(expLastPage.modelUsage.continuation).toBeUndefined();
@@ -1684,7 +1693,16 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
           experimentIds: ["current-pass" as ExperimentId],
         }).project;
         const changedSlot = passProj.plannedAttempts.find((slot) => slot.evalId === "changed")!;
-        expect(changedSlot).toMatchObject({ state: "gap", reason: "identity-mismatch" });
+        expect(changedSlot).toMatchObject({ state: "gap", reason: "identity-mismatch", previous: null });
+        const reference = selectInspectionOperation(facts, {
+          kind: "project.get",
+          experimentIds: ["current-pass" as ExperimentId],
+          includeHistory: true,
+        }).project;
+        expect(reference.plannedAttempts.find((slot) => slot.evalId === "changed")).toMatchObject({
+          state: "gap", previous: { locator: expect.stringMatching(/^@/u) },
+        });
+        expect(reference.totals).toEqual(passProj.totals);
       });
     });
 
@@ -1693,9 +1711,16 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
       await rm(join(cwd, "experiments"), { recursive: true, force: true });
       await mkdir(join(cwd, "experiments"));
       await withCurrentProject(cwd, (facts) => {
-        const emptyProj = selectInspectionOperation(facts, { kind: "project.get" }).project;
-        expect(emptyProj.coverage).toEqual({ expected: 0, covered: 0, gaps: 0 });
-        expect(emptyProj.history.length).toBeGreaterThan(0);
+        const empty = selectInspectionOperation(facts, { kind: "project.get" });
+        expect(empty.project.coverage).toEqual({ expected: 0, covered: 0, gaps: 0 });
+        expect(empty.project.history).toEqual([]);
+        expect(empty.selection.selectedRunIds).toEqual([]);
+        expect(empty.evidence.refs).toEqual([]);
+        expect(selectInspectionOperation(facts, { kind: "run.list" }).runs).toEqual([]);
+        expect(selectInspectionOperation(facts, { kind: "run.list", includeHistory: true }).runs.length).toBeGreaterThan(0);
+        const historical = selectInspectionOperation(facts, { kind: "project.get", includeHistory: true });
+        expect(historical.project.history.length).toBeGreaterThan(0);
+        expect(historical.project.coverage).toEqual(empty.project.coverage);
       });
     });
   });

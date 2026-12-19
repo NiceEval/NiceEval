@@ -57,7 +57,7 @@ export interface InspectionFactSource {
   readonly cutoff: () => PublicationCutoff & { readonly identity: string };
   readonly findExperimentRunIds: (experimentId: string) => readonly string[];
   readonly readRunResource: (runId: string) => ReadableRunResource | undefined;
-  readonly readRunResourcePage: (afterRunId?: string, pageSize?: number) => RunResourcePage;
+  readonly readRunResourcePage: (afterRunId?: string, pageSize?: number, experimentId?: string) => RunResourcePage;
   readonly readSealedRunSummaryPage: (
     afterRunId?: string,
     pageSize?: number,
@@ -208,8 +208,9 @@ function sessionFacts(session: PinnedRecordReadSession, kind: InspectionSource["
     findExperimentRunIds: session.findExperimentRunIds,
     readRunResource: (runId: string) => session.readRunResource(runId),
     readAttemptState: session.readAttemptState,
-    readRunResourcePage: (afterRunId = "", pageSize = 100) =>
+    readRunResourcePage: (afterRunId = "", pageSize = 100, experimentId) =>
       session.listRunResources({
+        ...(experimentId === undefined ? {} : { experimentId }),
         afterRunId,
         pageSize,
         cutoff: undefined,

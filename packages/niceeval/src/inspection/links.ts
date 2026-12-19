@@ -18,6 +18,7 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
     seen.add(command);
     links.push({ rel, command });
   };
+  const history = "includeHistory" in operation && operation.includeHistory === true ? ["--include-history"] : [];
   const locator = "locator" in operation ? operation.locator : undefined;
   if (locator !== undefined && operation.kind === "attempt.get") {
     for (const rel of ["execution", "diff", "source", "timing", "usage"] as const) add(rel, [locator, rel]);
@@ -43,7 +44,7 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
       if (typeof child === "string" && child.length > 0) {
         if (["locator", "attemptLocator"].includes(key) && child.startsWith("@")) add("attempt", [child]);
         if (["runId", "originRunId", "sourceRunId"].includes(key)) add("run", [`run:${child}`]);
-        if (key === "experimentId") add("experiment", [`exp:${child}`]);
+        if (key === "experimentId") add("experiment", [`exp:${child}`, ...history]);
         if (locator !== undefined) {
           if (
             key === "entryId" &&
@@ -95,11 +96,12 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
     } else if (operation.kind === "attempt.usage") {
       nextPage(Reflect.get(document, "usage"), [operation.locator, "usage"]);
     } else if (operation.kind === "experiment.get") {
-      nextPage(Reflect.get(document, "experiment")?.modelUsage, [`exp:${operation.experimentId}`]);
+      nextPage(Reflect.get(document, "experiment")?.modelUsage, [`exp:${operation.experimentId}`, ...history]);
     } else if (operation.kind === "experiments.assertions") {
       nextPage(Reflect.get(document, "matrix"), [
         ...[...new Set(operation.experimentIds)].sort().map((id) => `exp:${id}`),
         "assertions",
+        ...history,
         ...(operation.evalIdPrefix === undefined ? [] : ["--eval", operation.evalIdPrefix]),
       ]);
     }
@@ -122,7 +124,7 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
     if (typeof continuation === "string")
       add("next-page", [
         ...(operation.kind === "run.list"
-          ? ["runs"]
+          ? ["runs", ...history]
           : [locator!, operation.kind === "attempt.timing" ? "timing" : "execution"]),
         ...(operation.kind === "attempt.trace" && operation.traceId !== undefined
           ? option("--trace", operation.traceId)

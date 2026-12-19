@@ -402,7 +402,7 @@ function changedSelectorSummary(gaps: readonly ProjectGap[]): string {
   return visible.join(", ");
 }
 
-function gapReasonSummary(gap: ProjectGap, references: ReferenceAttempts, changes: string): string {
+function gapReasonSummary(gap: ProjectGap, changes: string): string {
   const reason: string = gap.reason;
   switch (reason) {
     case "no-result":
@@ -413,10 +413,8 @@ function gapReasonSummary(gap: ProjectGap, references: ReferenceAttempts, change
       return "Run did not finish";
     case "identity-mismatch":
       return `Needs rerun: ${changes || "inputs changed"}`;
-    case "outcome-ineligible": {
-      const previous = gap.previous === null ? undefined : references.get(gap.previous.locator);
-      return `Needs rerun: last attempt ${previous?.verdict ?? "unavailable"}`;
-    }
+    case "outcome-ineligible":
+      return "Needs rerun: last attempt was ineligible";
     case "score-incomplete":
       return "Needs rerun: score incomplete";
     case "timeout-exceeded":
@@ -432,9 +430,9 @@ function gapReasonSummary(gap: ProjectGap, references: ReferenceAttempts, change
   }
 }
 
-function experimentGapSummary(gaps: readonly ProjectGap[], references: ReferenceAttempts): string {
+function experimentGapSummary(gaps: readonly ProjectGap[]): string {
   const changes = changedSelectorSummary(gaps);
-  const reasons = [...new Set(gaps.map((gap) => gapReasonSummary(gap, references, changes)))];
+  const reasons = [...new Set(gaps.map((gap) => gapReasonSummary(gap, changes)))];
   return [...reasons.slice(0, 3), ...(reasons.length > 3 ? [`+${reasons.length - 3} more`] : [])].join("; ");
 }
 
@@ -459,22 +457,9 @@ export function currentProjectNextCommands(project: InspectionProjectResult): re
 }
 
 /** Current availability supplements the exact Experiment's recorded cost and result view. */
-export function renderCurrentExperimentNeedsRun(
-  project: InspectionProjectResult,
-  references: ReferenceAttempts,
-): string {
+export function renderCurrentExperimentNeedsRun(project: InspectionProjectResult): string {
   const blocks: TerminalBlock[] = [];
   if (project.coverage.gaps === 0) return "";
-  const earlier = referenceSummary(project, references);
-  if (earlier.length > 0)
-    blocks.push({
-      meta: undefined,
-      footerCommand: undefined,
-      capWidth: true,
-      kind: "panel",
-      title: "Earlier results",
-      blocks: earlier,
-    });
   for (const experiment of project.experiments) {
     const gaps = projectGaps(project, experiment.experimentId);
     if (gaps.length === 0) continue;
@@ -493,7 +478,7 @@ export function renderCurrentExperimentNeedsRun(
               {
                 meta: undefined,
                 kind: "divider" as const,
-                title: experimentGapSummary(gaps, references),
+                title: experimentGapSummary(gaps),
                 attachNext: true,
               },
               ...gapExplanation(first.explanation, gaps.length),
@@ -507,20 +492,10 @@ export function renderCurrentExperimentNeedsRun(
                 {
                   meta: undefined,
                   kind: "divider" as const,
-                  title: gapReasonSummary(gap, references, changedSelectorSummary([gap])),
+                  title: gapReasonSummary(gap, changedSelectorSummary([gap])),
                   attachNext: true,
                 },
                 ...gapExplanation(gap.explanation),
-              ]),
-          ...(gap.previous === null
-            ? []
-            : [
-                {
-                  meta: undefined,
-                  attachNext: false,
-                  kind: "divider" as const,
-                  title: previousResultText(gap.previous.locator, references),
-                },
               ]),
         ]),
       ],
@@ -534,7 +509,7 @@ export function renderOverview(
   options: {
     readonly all: boolean;
     readonly source:
-      | { readonly kind: "current"; readonly project: InspectionProjectResult; readonly references: ReferenceAttempts }
+      | { readonly kind: "current"; readonly project: InspectionProjectResult }
       | { readonly kind: "recorded" | "default" };
   } = { all: false, source: { kind: "default" } },
 ): string {
@@ -542,7 +517,6 @@ export function renderOverview(
   const displayNames = sharedExperimentDisplayNames(selectedRuns);
   const all = options.all;
   const current = options.source.kind === "current" ? options.source.project : undefined;
-  const references = options.source.kind === "current" ? options.source.references : new Map();
   function resultsTitle(): string {
     if (current !== undefined) return "Current results";
     return options.source.kind === "recorded" ? "Recorded results" : "NiceEval results";
@@ -575,7 +549,6 @@ export function renderOverview(
                   : [{ key: "Score", value: metric(value.totals.score) }]),
               ],
             },
-        ...(current === undefined ? [] : referenceSummary(current, references)),
       ],
     },
   ];
@@ -654,7 +627,7 @@ export function renderOverview(
               meta: undefined,
               attachNext: false,
               kind: "divider",
-              title: `${experiment.experimentId}  ${gaps.length} need a run · ${experimentGapSummary(gaps, references)}`,
+              title: `${experiment.experimentId}  ${gaps.length} need a run · ${experimentGapSummary(gaps)}`,
             },
           ];
         }),
@@ -674,32 +647,6 @@ export function renderOverview(
             true,
           ),
         });
-    if (current.history.length > 0)
-      blocks.push({
-        meta: undefined,
-        footerCommand: undefined,
-        capWidth: true,
-        kind: "panel",
-        title: "History",
-        blocks: [
-          {
-            overflow: "truncate",
-            kind: "table",
-            columns: [
-              { maxWidth: 40, header: "Experiment" },
-              { maxWidth: 40, header: "Eval" },
-              { maxWidth: 40, header: "Attempt" },
-              { maxWidth: 40, header: "Previous result" },
-            ],
-            rows: current.history.map((slot) => [
-              slot.experimentId,
-              slot.evalId,
-              String(slot.attemptOrdinal),
-              slot.locator ?? slot.sourceRunId,
-            ]),
-          },
-        ],
-      });
     return terminal(blocks);
   }
   if (value.cells.length > 0) {

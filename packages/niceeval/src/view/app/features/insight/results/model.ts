@@ -85,7 +85,6 @@ export type ResultsPageModel = ResultsPageBase &
     | {
         readonly targetMode: "current";
         readonly current: InspectionSuccessDocumentFor<"project.get">["project"];
-        readonly currentHistory: InspectionSuccessDocumentFor<"project.get">["project"]["history"];
       }
     | {
         readonly targetMode: "history";
@@ -110,7 +109,9 @@ export function currentExperimentRows(project: CurrentProject) {
   });
 }
 
-export function closeOverview(document: InspectionSuccessDocumentFor<"overview.get">): ClosedOverview {
+export function closeOverview(
+  document: Pick<InspectionSuccessDocumentFor<"overview.get">, "selection" | "overview">,
+): ClosedOverview {
   const cells = document.overview.cells.map((cell) => ({
     experimentId: cell.experimentId,
     evalId: cell.evalId,

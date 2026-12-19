@@ -50,10 +50,7 @@ export function resultsQueryOptions(
             ),
           )
         ).project;
-        const currentHistory = (
-          await generation.queryClient.fetchQuery(inspectionQueryOptions(generation, projectOperation()))
-        ).project.history;
-        return { ...base, targetMode, current, currentHistory };
+        return { ...base, targetMode, current };
       }
       return targetMode === "history"
         ? { ...base, targetMode, costSummary: { state: "not-requested" } }
@@ -81,15 +78,11 @@ export function experimentQueryOptions(
             inspectionQueryOptions(generation, projectOperation(selectedExperiments)),
           )
         ).project;
-        const currentHistory = (
-          await generation.queryClient.fetchQuery(inspectionQueryOptions(generation, projectOperation()))
-        ).project.history;
         return {
           overview,
           selectedExperiments,
           selectionTitle: experimentId,
           current,
-          currentHistory,
           targetMode,
         };
       }

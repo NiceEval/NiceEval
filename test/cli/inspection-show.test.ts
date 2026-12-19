@@ -478,7 +478,9 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
       const unsealedRun = await runProjectExperiment(cwd, "unsealed");
       unsealedLocator = (await publishedSlotLocators(cwd, unsealedRun.receipt.createdRunIds[0]!)).get("unsealed")!;
 
-      await runProjectExperiment(cwd, "notes-unitless");
+      // Exercise the same local configuration (including timeout) that show will assess.
+      const notes = await runCli(cwd, ["exp", "notes-unitless", "--json"]);
+      expect(notes.code, notes.stderr).toBe(0);
       await runProjectExperiment(cwd, "cmp-exp");
       await writeFile(
         join(cwd, "evals", "cmp-pass.eval.ts"),
@@ -607,12 +609,20 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-  test("show --json covers operational resource operations, --explain, and reprice", async () => {
+  test.each([
+    { argv: ["exp:show"], operation: "experiment.get" },
+    { argv: ["exp:show", "assertions"], operation: "experiments.assertions" },
+  ])("show --json resolves the current project for $operation", async ({ argv, operation }) => {
+    const result = await runCli(cwd, ["show", ...argv, "--json"]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(decodeNdjson(result.stdout).map((doc) => doc.operation)).toEqual([operation]);
+  });
+
+  // @feature docs/feature/inspection/README.md#exact-read-and-comparison
+  test("show --json resolves exact resources, --explain, and reprice", async () => {
     const cases: readonly { readonly argv: readonly string[]; readonly ops: readonly string[] }[] = [
-      { argv: ["runs"], ops: ["run.list"] },
+      { argv: ["runs", "--include-history"], ops: ["run.list"] },
       { argv: [`run:${mainRunId}`], ops: ["run.get"] },
-      { argv: ["exp:show"], ops: ["experiment.get"] },
-      { argv: ["exp:show", "assertions"], ops: ["experiments.assertions"] },
       { argv: [populatedLocator], ops: ["attempt.get", "attempt.usage"] },
       { argv: [populatedLocator, artifactId], ops: ["attempt.artifact"] },
       { argv: [judgeQaLocator, "usage", "--reprice", pricingFile], ops: ["attempt.reprice"] },
@@ -881,6 +891,9 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
       ["--all", "--json"],
       ["--all", "-o", "json"],
       ["--reference", "runs"],
+      ["--include-history", `run:${mainRunId}`],
+      ["--include-history", populatedLocator],
+      ["--include-history"],
       ["--reference", "--record", "record.sqlite"],
       ["-o", "csv"],
       ["--json", "-o", "text"],
@@ -1096,7 +1109,12 @@ describe("CLI Run discovery across pages", () => {
   // @use-case docs/feature/inspection/use-case/inspection-check-completeness.md
   test("show signals more Runs and links exactly once to every Run across pages", async () => {
     const listedIds: string[] = [];
-    let argv = ["show", "runs"];
+    const latest = await runCli(cwd, ["show", "runs", "--json"]);
+    const [current] = decodeNdjson(latest.stdout);
+    if (current?.outcome !== "success" || current.operation !== "run.list") throw new Error("Missing latest Run");
+    expect(current.runs).toHaveLength(1);
+    expect(current.selection.truncated).toBe(false);
+    let argv = ["show", "runs", "--include-history"];
     for (let pageNumber = 0; pageNumber < 2; pageNumber += 1) {
       const output = await runCli(cwd, [...argv, "--json"]);
       expect(output.code, output.stderr).toBe(0);
@@ -1112,7 +1130,9 @@ describe("CLI Run discovery across pages", () => {
       if (pageNumber === 0) {
         expect(page.selection.truncated).toBe(true);
         expect(page.continuation).toBeTruthy();
-        expect(next?.command).toBe(`niceeval show runs --continuation ${page.continuation}`);
+        expect(next?.command).toBe(`niceeval show runs --include-history --continuation ${page.continuation}`);
+        const changed = await runCli(cwd, ["show", "runs", "--continuation", page.continuation!, "--json"]);
+        expect(changed.code).not.toBe(0);
         expect(human.stdout).toContain(next!.command);
         expect(human.stdout.includes("More Runs are available")).toBe(true);
         argv = next!.command.split(" ").slice(1);
@@ -1127,6 +1147,51 @@ describe("CLI Run discovery across pages", () => {
       }
     }
     expect(listedIds).toEqual([...runIds].sort());
+  });
+});
+
+describe("CLI show after changing one Eval in a Run", () => {
+  let cwd: string;
+  let runId: string;
+  let locators: Map<string, string>;
+
+  beforeAll(async () => {
+    cwd = await createRecordProject("niceeval-show-partial-change-", { held: false });
+    const experiment = join(cwd, "experiments", "runs.ts");
+    const first = join(cwd, "evals", "first.eval.ts");
+    const original = await readFile(first, "utf8");
+    await writeFile(join(cwd, "niceeval.config.ts"), "export default { maxConcurrency: 1 };\n");
+    await writeFile(experiment, (await readFile(experiment, "utf8")).replace('["first"]', '["first", "second", "error"]'));
+    await writeFile(join(cwd, "evals", "second.eval.ts"), original);
+    await writeFile(join(cwd, "evals", "error.eval.ts"), original.replace("t.ready();", 'throw new Error("unavailable");'));
+    const run = await runProjectExperiment(cwd, "runs");
+    runId = run.receipt.createdRunIds[0]!;
+    locators = await publishedSlotLocators(cwd, runId);
+    await writeFile(first, original.replace("t.ready();", "t.ready(); t.ready();"));
+  });
+
+  afterAll(async () => {
+    if (cwd !== undefined) await rm(cwd, { recursive: true, force: true });
+  });
+
+  // @feature docs/feature/inspection/README.md#latest-recorded-results
+  test("show --json retains the latest plan when some positions remain current", async () => {
+    const result = await runCli(cwd, ["show", "runs", "--json"]);
+    expect(result.code, result.stderr).toBe(0);
+    expect(decodeNdjson(result.stdout)).toMatchObject([{ outcome: "success", operation: "run.list", runs: [{ runId }] }]);
+  });
+
+  // @feature docs/feature/inspection/README.md#latest-recorded-results
+  test("show drops only superseded results and keeps current execution errors distinct from missing results", async () => {
+    const result = await runCli(cwd, ["show", "exp:runs", "--json"]);
+    expect(result.code, result.stderr).toBe(0);
+    const [doc] = decodeNdjson(result.stdout);
+    if (doc?.outcome !== "success" || doc.operation !== "experiment.get") throw new Error("Missing Experiment");
+    expect(doc.experiment.experiment.verdict.tally).toMatchObject({ passed: 1, errored: 1 });
+    expect(doc.experiment.experiment.denominator).toMatchObject({ expected: 3, observed: 2, missing: 1 });
+    expect(result.stdout).not.toContain(locators.get("first")!);
+    expect(result.stdout).toContain(locators.get("second")!);
+    expect(result.stdout).toContain(locators.get("error")!);
   });
 });
 
@@ -1176,36 +1241,60 @@ describe("CLI show current project and historical deltas", () => {
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-  test("show renders Current results with Earlier results summary and merged Experiment deltas", async () => {
+  test("show renders current gaps and merged Experiment deltas without stale scores", async () => {
     const overview = await runCli(cwd, ["show"]);
     expect(overview.code, overview.stderr).toBe(0);
     expect(overview.stdout).toContain("Current results");
-    expect(overview.stdout).toContain("Earlier results for these");
+    expect(overview.stdout).not.toContain("Earlier results for these");
+    expect(overview.stdout).not.toContain("7/8");
+    const listed = await runCli(cwd, ["show", "runs", "--json"]);
+    expect(decodeNdjson(listed.stdout)[0]).toMatchObject({ outcome: "success", operation: "run.list", runs: [] });
     expect(overview.stdout).not.toMatch(/\bgaps?\b/iu);
 
     const expView = await runCli(cwd, ["show", "exp:group-a"]);
     expect(expView.code, expView.stderr).toBe(0);
     expect(expView.stdout).toMatch(/Changed\s+config:flags.added \(new; added\) · all 2 attempts/u);
-    expect(expView.stdout).toContain("Previous result @");
+    expect(expView.stdout).not.toContain("Previous result @");
+    expect(expView.stdout).not.toContain("7 (scored)");
+    const current = await runCli(cwd, ["show", "exp:group-a", "--json"]);
+    const [doc] = decodeNdjson(current.stdout);
+    if (doc?.outcome !== "success" || doc.operation !== "experiment.get") throw new Error("Missing Experiment");
+    expect(doc.selection.selectedRunIds).toEqual([]);
+    expect(doc.evidence.refs).toEqual([]);
+    expect(doc.experiment.experiment.denominator).toMatchObject({ expected: 2, observed: 0 });
+    expect(doc.experiment.experiment.score.value).toBeNull();
+    expect(doc.experiment.modelUsage.totalAttemptCount).toBe(0);
+    const matrix = await runCli(cwd, ["show", "exp:group-a", "assertions", "--json"]);
+    expect(decodeNdjson(matrix.stdout)[0]).toMatchObject({ outcome: "success", operation: "experiments.assertions", matrix: { evals: [] } });
+    const historical = await runCli(cwd, ["show", "exp:group-a", "--include-history"]);
+    expect(historical.code, historical.stderr).toBe(0);
+    expect(historical.stdout).toContain("7 (scored)");
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison
   // @use-case docs/feature/inspection/use-case/inspection-results-after-identity-change.md#overview
   // @issue docs/issues/show-overview-hides-previous-results-on-identity-gap.md
-  test("show summarizes the same prior scores from the current overview and --reference", async () => {
+  test("show returns prior scores and locators only on explicit --reference", async () => {
     await fc.assert(
       fc.asyncProperty(fc.boolean(), async (focusReference) => {
         const result = await runCli(cwd, focusReference ? ["show", "--reference"] : ["show"]);
         expect(result.code, result.stderr).toBe(0);
         const [current, earlier] = result.stdout.split("Earlier results for these");
-        expect(earlier).toMatch(/Previous attempts\s+2 of 2 needing a run/u);
-        expect(earlier).toMatch(/Verdicts\s+2 scored; 0 errored; 0 skipped/u);
-        expect(earlier).toMatch(/Score\s+7\/8/u);
+        const json = await runCli(cwd, ["show", "--json", ...(focusReference ? ["--reference"] : [])]);
+        const [doc] = decodeNdjson(json.stdout);
+        if (doc?.outcome !== "success" || doc.operation !== "project.get") throw new Error("Missing project");
+        expect(doc.project.plannedAttempts.every((slot) => slot.state === "gap" && (slot.previous !== null) === focusReference)).toBe(true);
+        expect(doc.selection.selectedRunIds).toHaveLength(focusReference ? 1 : 0);
+        expect(doc.evidence.refs).toHaveLength(focusReference ? 2 : 0);
         if (focusReference) {
+          expect(earlier).toMatch(/Previous attempts\s+2 of 2 needing a run/u);
+          expect(earlier).toMatch(/Verdicts\s+2 scored; 0 errored; 0 skipped/u);
+          expect(earlier).toMatch(/Score\s+7\/8/u);
           expect(current).toContain("Historical reference results");
           expect(earlier).toMatch(/Previous result @\w+ \(scored, 7\/7\)/u);
         } else {
           expect(current).toMatch(/Up to date\s+0\/2/u);
+          expect(earlier).toBeUndefined();
         }
       }),
       { examples: [[true], [false]], numRuns: 2 },

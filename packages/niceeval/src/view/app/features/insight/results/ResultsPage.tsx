@@ -1,7 +1,8 @@
 import { useLocation } from "react-router-dom";
 import { Result } from "effect";
 import { decodeInspectionOperation } from "@niceeval/inspection/public.ts";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
+import { projectOperation } from "../data/operations.ts";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ExperimentResults } from "./experiment-table/index.tsx";
@@ -29,10 +30,11 @@ export function ResultsPage({
   const { t } = useTranslation();
   if (model.targetMode === "current") {
     return (
-      <>
-        <CurrentResults project={model.current} history={model.currentHistory} locale={locale} />
-        <RunLinks runs={model.overview.catalog.runExperiments} />
-      </>
+      <CurrentResultsPage
+        key={JSON.stringify([model.current.targetIdentity, model.selectedExperiments])}
+        model={model}
+        locale={locale}
+      />
     );
   }
   if (model.targetMode === "unavailable") {
@@ -84,6 +86,43 @@ export function ResultsPage({
           locale={locale}
         />
       </div>
+    </>
+  );
+}
+
+function CurrentResultsPage({
+  model,
+  locale,
+}: {
+  readonly model: Extract<ResultsPageModel, { readonly targetMode: "current" }>;
+  readonly locale: Locale;
+}) {
+  const { t } = useTranslation();
+  const [showHistory, setShowHistory] = useState(false);
+  const references = useInspectionQuery<"project.get">(
+    showHistory
+      ? {
+          ...projectOperation(model.selectedExperiments.length ? model.selectedExperiments : undefined),
+          includeHistory: true,
+        }
+      : undefined,
+  );
+  const historical = showHistory ? references.data : undefined;
+  return (
+    <>
+      <CurrentResults project={historical?.project ?? model.current} locale={locale}>
+        <label>
+          <input
+            type="checkbox"
+            checked={showHistory}
+            onChange={(event) => setShowHistory(event.currentTarget.checked)}
+          />{" "}
+          {t("current.showHistory")}
+        </label>
+        {showHistory && references.isPending ? <p role="status">{t("report.loadingDetails")}</p> : null}
+        {showHistory && references.isError ? <p role="alert">{t("report.unableToLoadDetails")}</p> : null}
+      </CurrentResults>
+      <RunLinks runs={historical?.selection.selectedRuns ?? []} />
     </>
   );
 }

@@ -28,36 +28,32 @@ The default overview answers "which results is the current project still missing
 Current results
   Totals
 
-  Covered    11/12
-  Gaps       1
-  Verdicts   8 passed; 3 failed; 0 errored; 0 skipped
-  Pass rate  72.73% (partial)
+  Up to date  11/12
+  Need a run  1
+  Verdicts    8 passed; 3 failed; 0 errored; 0 skipped
+  Pass rate   72.73% (partial)
 
 Experiments
-  Experiment  Covered  Gaps  Pass rate
-  ----------  -------  ----  -----------------
-  my-agent    11/12    1     72.73% (partial)
+  Experiment  Up to date  Need a run  Pass rate
+  ----------  ----------  ----------  -----------------
+  my-agent    11/12       1           72.73% (partial)
 
-Attempts · my-agent
-  Eval refund-policy
-  Gap identity-mismatch
-  Previous result @1K1P0VJAPVJ12
+Need a run
+  my-agent  1 need a run · Needs rerun: inputs changed
 
-  8 passed Attempts hidden
-  See more  niceeval show exp:my-agent
-
-Next: niceeval exp my-agent --dry
+Next
+  niceeval exp my-agent --dry
 ```
 
 A few numbers worth looking at first:
 
-- `Covered` is the number of positions that currently have a usable result, out of the planned number. When `Gaps` is not 0, some positions have no result yet, or the old result no longer applies, for example because you changed this eval. Under each gap is the reason and an entry to the last result; old scores are not counted in the current pass rate, and the pass rate is followed by `(partial)` to remind you it is based only on available results.
+- `Up to date` shows how many planned positions have usable results. `Need a run` counts the rest. After you change an eval, the overview hides the earlier score and explains the gap. The `(partial)` label means the pass rate uses only available results.
 - When `errored` is not 0, handle those first. `errored` means the run itself did not complete, for example the application was not running or the interface returned an error, so those Attempts reached no conclusion.
 - Scored evals show `Score` instead of a pass rate; see [Pass/Fail and Scored Evals](/tutorials/evaluation-kinds) for how to read it.
 
 To fill the gaps, run the suggested `niceeval exp <id> --dry` on the last line to see what would run, then drop `--dry` to run for real.
 
-When you see `Attempts hidden`, narrow the scope with the suggested command; to show every Attempt, add `--all`.
+To check an earlier score, run `niceeval show --reference` or select **Show history** in `niceeval view`. Earlier scores stay out of current metrics. To see every current Attempt, run `niceeval show --all`.
 
 ## Narrow to one Experiment or one run
 
@@ -66,7 +62,7 @@ pnpm exec niceeval show exp:my-agent
 pnpm exec niceeval show run:<run-id>
 ```
 
-`exp:<id>` shows the result of each eval under one Experiment. `run:<id>` shows one run; the Run ID is in the `NEXT` panel when `exp` finishes. Both can be passed several times.
+`exp:<id>` shows the latest Run for that Experiment. If you reran only a subset of evals, the result contains only that subset. Add `--include-history` to merge results by position across Runs. `run:<id>` shows one run; the Run ID is in the `NEXT` panel when `exp` finishes. Both can be passed several times.
 
 You can also look while a run is still going: finished Attempts appear, and unfinished ones show as `pending`.
 
@@ -171,7 +167,7 @@ In the detail, contribution is how many points this item earned, evaluation is t
 pnpm --silent exec niceeval show runs --json
 ```
 
-`show runs --json` lists Runs; `show run:<run-id> --json` reads one Run. See the [CLI reference](/reference/cli) for other selectors.
+`show runs --json` lists the latest Run for each Experiment. Use `show runs --include-history --json` to list every Run, or `show run:<run-id> --json` to read a specific Run. See the [CLI reference](/reference/cli) for other selectors.
 
 In pnpm projects, add `--silent`; otherwise pnpm's own output gets mixed into the JSON.
 

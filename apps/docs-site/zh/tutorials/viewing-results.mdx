@@ -28,36 +28,33 @@ pnpm exec niceeval show
 Current results
   Totals
 
-  Covered    11/12
-  Gaps       1
-  Verdicts   8 passed; 3 failed; 0 errored; 0 skipped
-  Pass rate  72.73% (partial)
+  Up to date  11/12
+  Need a run  1
+  Verdicts    8 passed; 3 failed; 0 errored; 0 skipped
+  Pass rate   72.73% (partial)
 
 Experiments
-  Experiment  Covered  Gaps  Pass rate
-  ----------  -------  ----  -----------------
-  my-agent    11/12    1     72.73% (partial)
+  Experiment  Up to date  Need a run  Pass rate
+  ----------  ----------  ----------  -----------------
+  my-agent    11/12       1           72.73% (partial)
 
-Attempts · my-agent
-  Eval refund-policy
-  Gap identity-mismatch
-  Previous result @1K1P0VJAPVJ12
+Need a run
+  my-agent  1 need a run · Needs rerun: inputs changed
 
-  8 passed Attempts hidden
-  See more  niceeval show exp:my-agent
-
-Next: niceeval exp my-agent --dry
+Next
+  niceeval exp my-agent --dry
 ```
 
 几个值得先看的数：
 
-- `Covered` 是当前有可用结果的位置数和计划数。`Gaps` 不为 0 时，说明有些位置还没有结果，或者旧结果已经不适用，例如你改了这条评估用例。缺口下面会写原因和上次的结果入口，旧分数不会被算进当前通过率；这时通过率后面会带 `(partial)`，提醒你它只基于已有结果。
+- `Up to date` 显示当前可用的位置数和计划数。`Need a run` 表示还需运行的位置数。改动评估用例后，旧成绩默认隐藏，缺口会说明变化原因。通过率旁的 `(partial)` 表示只计算可用结果。
 - `errored` 不为 0 时，先处理它们。`errored` 说明运行本身没跑成，例如应用没启动或接口报错，这些 Attempt 没有得出结论。
 - 计分制评估显示 `Score` 而不是通过率，读法见[通过制与计分制](/zh/tutorials/evaluation-kinds)。
 
 要补齐缺口，运行最后一行建议的 `niceeval exp <id> --dry` 看看会跑哪些，再去掉 `--dry` 正式运行。
 
-看到 `Attempts hidden` 时，用它建议的命令缩小范围。`--all` 只用于不带 selector 的 Results 查看：`niceeval show --all`。
+要查看改动前的成绩，请运行 `niceeval show --reference`，或在 `niceeval view` 中勾选“显示历史结果”。旧成绩不参与当前指标。
+用 `niceeval show --all` 展开当前的 Attempt。
 不要把它与 `exp:<id>`、`run:<id>` 或 Attempt locator 组合；这些入口直接使用各自的选择参数。
 
 ## 缩小到一个 Experiment 或一次运行
@@ -67,7 +64,7 @@ pnpm exec niceeval show exp:my-agent
 pnpm exec niceeval show run:<run-id>
 ```
 
-`exp:<id>` 显示一个 Experiment 下每条评估用例的结果。`run:<id>` 显示某一次运行，Run ID 在 `exp` 结束时的 `NEXT` 面板里。两者都可以重复传入多个。
+`exp:<id>` 默认显示该实验最近一次运行的计划。只重跑了一部分评估用例时，结果只包含这一部分。要按位置合并多轮结果，可加 `--include-history`。`run:<id>` 显示某一次运行，Run ID 在 `exp` 结束时的 `NEXT` 面板里。两者都可以重复传入多个。
 
 运行还没结束时也可以看：已经完成的 Attempt 会出现，还没完成的显示为 `pending`。
 
@@ -172,7 +169,7 @@ pnpm --silent exec niceeval show @1K1P0VJAPVJ12 assertions <entry-id> --json
 pnpm --silent exec niceeval show runs --json
 ```
 
-`show runs --json` 列出 Run；`show run:<run-id> --json` 读取一条 Run。其它参数见 [CLI 参考](/zh/reference/cli)。
+`show runs --json` 默认列出各实验最新的 Run。`show runs --include-history --json` 列出所有轮次。`show run:<run-id> --json` 读取指定的 Run。其它参数见 [CLI 参考](/zh/reference/cli)。
 
 ### 本次运行的结果
 

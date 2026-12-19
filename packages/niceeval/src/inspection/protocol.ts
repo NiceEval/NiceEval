@@ -177,17 +177,24 @@ const spec = <
 /** The sole protocol catalog owner. Every request, result and descriptor projection is derived from this registry. */
 export const inspectionProtocolRegistry = Object.freeze({
   "project.get": spec({
-    request: operation("project.get", { experimentIds: Schema.optional(ProjectExperimentIdsSchema) }),
+    request: operation("project.get", {
+      experimentIds: Schema.optional(ProjectExperimentIdsSchema),
+      includeHistory: Schema.optional(Schema.Boolean),
+    }),
     result: { project: InspectionProjectResultSchema },
     factKinds: ["current-project", "core", "assertions", "attempt-cost"],
   }),
   "overview.get": spec({
-    request: operation("overview.get", { runIds: Schema.optional(RunIdsSchema) }),
+    request: operation("overview.get", {
+      runIds: Schema.optional(RunIdsSchema),
+      includeHistory: Schema.optional(Schema.Boolean),
+    }),
     result: { overview: InspectionOverviewResultSchema },
     factKinds: ["core", "assertions", "attempt-cost"],
   }),
   "experiments.assertions": spec({
     request: operation("experiments.assertions", {
+      includeHistory: Schema.optional(Schema.Boolean),
       experimentIds: Schema.Array(ExperimentIdSchema).check(Schema.makeFilter((ids) => ids.length > 0)),
       evalIdPrefix: Schema.optional(Schema.String),
       continuation: Schema.optional(Schema.String),
@@ -197,6 +204,7 @@ export const inspectionProtocolRegistry = Object.freeze({
   }),
   "experiment.get": spec({
     request: operation("experiment.get", {
+      includeHistory: Schema.optional(Schema.Boolean),
       experimentId: ExperimentIdSchema,
       continuation: Schema.optional(Schema.String),
     }),
@@ -204,7 +212,10 @@ export const inspectionProtocolRegistry = Object.freeze({
     factKinds: ["core", "attempt-note", "assertions", "attempt-cost", "agent-turns", "adapter-usage", "judge-usage"],
   }),
   "run.list": spec({
-    request: operation("run.list", { continuation: Schema.optional(Schema.String) }),
+    request: operation("run.list", {
+      continuation: Schema.optional(Schema.String),
+      includeHistory: Schema.optional(Schema.Boolean),
+    }),
     result: { runs: InspectionRunListResultSchema, continuation: Schema.optional(Schema.String) },
     factKinds: ["core"],
   }),

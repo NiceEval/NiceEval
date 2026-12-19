@@ -46,6 +46,7 @@
     "current.previousResult": "Previous result",
     "current.next": "Next:",
     "current.history": "History",
+    "current.showHistory": "Show history",
     "current.historicalResults": "Historical results",
     "current.unavailable": "Current results are unavailable",
     "current.unavailableDetail": "The current project target could not be evaluated. Review recorded results or retry refresh.",

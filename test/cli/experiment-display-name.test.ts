@@ -71,6 +71,7 @@ let secondDry: ReturnType<typeof decodeExpPlanDocument>;
 let secondText: string;
 let exactShow: string;
 let defaultShow: string;
+let referenceShow: string;
 let historicalShow: string;
 let historicalCwd: string;
 let historicalRun: { runId: string; experimentId: string };
@@ -126,6 +127,7 @@ beforeAll(async () => {
   secondLocator = await publishedLocator(secondRunId);
   exactShow = success(await cli(["show", `run:${firstRunId}`, `run:${secondRunId}`, "--json"]));
   defaultShow = success(await cli(["show", "--json"]));
+  referenceShow = success(await cli(["show", "--reference", "--json"]));
 
   const shared = join(nested, "shared.ts");
   const observations = [];
@@ -211,7 +213,9 @@ test("uses the current title in Preview and execution while preserving history a
     { runId: secondRunId, experimentId, displayName: renamed, displayNameState: "recorded" },
   ].sort((left, right) => left.runId.localeCompare(right.runId));
   expect(selectedRuns(exactShow)).toEqual(expected);
-  expect(selectedRuns(defaultShow)).toEqual(expected);
+  expect(selectedRuns(defaultShow)).toEqual(expected.filter((run) => run.runId === secondRunId));
+  expect(selectedRuns(referenceShow)).toEqual(expected);
+  expect(JSON.parse(defaultShow).evidence.refs).toEqual([firstLocator]);
 });
 
 // @feature docs/feature/experiment-authoring-display-names/README.md#presentation-snapshot

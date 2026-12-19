@@ -46,6 +46,14 @@ type AgentInstallRead =
 `not-recorded` 表示 Record 缺少该 attachment。无法解码已保存的 attachment 时返回 `invalid`。
 封存规则见 [Attempt 安装事实](../adapters/architecture/agent-install.md#attempt-install-facts)。
 
+## 选择记录
+
+`query.inspect` 的 `run.list`、`overview.get`、`experiment.get` 和 `experiments.assertions` 默认按每个 Experiment 最新一次 Run 读取。
+显式传入 `includeHistory: true` 时，列表返回全部 Run，汇总按位置合并所选历史计划。
+`overview.get` 的非空 `runIds` 始终只选择指定的 Run。精确 Run 与 Attempt 仍可直接读取。
+
+`project.get` 默认只返回当前声明对应的可用成绩与缺口。传入 `includeHistory: true` 后附带旧位置和缺口的历史参照，当前指标保持不变。
+
 ## 续读
 
 Library 与 `show --json` 使用相同的 operation 和 continuation。

@@ -97,8 +97,13 @@ Host 不把已聚合的历史 Overview 过滤成当前结果，也不将任意 c
 历史 Results 由 `overview.get` 一次关闭 totals、Experiment aggregates、Eval cells、members、MetricValue、coverage、
 issues 与 locators。
 
-`overview.get` 在 canonical Record 中按 `experimentId + evalId + attemptOrdinal` 选择每个逻辑 Planned attempt
-的最新 sealed occurrence。当前工作树、当前安装的候选与 execution identity 不参与这个 Record selection；
+`run.list`、`overview.get`、`experiment.get` 和 `experiments.assertions` 默认在同一 cutoff 先选出每个 Experiment 最新的 Run。
+按 `startedAt` 降序、`runId` 升序选第一项，再做分页或聚合。最新计划尚无可读取的 Core 时，不回退到旧计划。
+沿用的 origin 只用于还原选中的成员，不扩展选择范围和 Evidence。续读凭据绑定历史选项。
+
+显式 `includeHistory: true` 或给出 Run 列表时，才在选中集合中按 `experimentId + evalId + attemptOrdinal` 选择各位置的最新 occurrence。
+`project.get` 独立按当前目标判定可用性，显式请求历史时才补充旧位置与参照入口。
+当前工作树、当前安装的候选与 execution identity 不参与 Record selection，
 它们不影响历史读取。Node 文本、`show --json` 与 browser View 在相同 operation 输入及
 `PublicationCutoff` 上得到同一个结果；当前 operation 还必须绑定相同 target identity。
 

@@ -33,7 +33,7 @@ Run debugger。页面组件不另写 SQL，不重算成员、分母、成本或�
 
 - Summary cards 先显示 `Covered N/M` 与 `Gaps K`，再显示 Verdicts、通过率或分数；有缺口时通过率带 `partial` 标记。
 - Experiment 比较表在每个 Experiment 行显示 Covered 与 Gaps。
-- 层级 table 中的缺口行显示具名原因；有上次结果时附 `Previous result` 链接，打开那条历史 Attempt debugger。旧分数不进入当前指标。
+- 层级 table 中的缺口行显示原因。勾选 `Show history` 后才读取历史位置与 `Previous result` 链接，可以打开对应的 Attempt debugger。关闭后隐藏参照，当前指标始终保持不变。
 - 有缺口的 Experiment 显示可复制的 `niceeval exp <experimentId> --dry`。
 - 已删除的 Experiment 只出现在 History 区域，不计入当前分母。
 

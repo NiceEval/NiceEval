@@ -20,15 +20,17 @@ export function inspectViewGeneration(generation: ViewGeneration, input: unknown
     return Effect.scoped(
       Effect.gen(function* () {
         const opened = yield* openHostOwnedInspectionSource(generation.recordPath);
-        const facts =
-          decoded.success.operation.kind === "project.get" && generation.target.kind === "current"
-            ? { ...opened, kind: "project-record" as const }
-            : opened;
+        const { operation } = decoded.success;
+        const current =
+          generation.target.kind === "current" &&
+          (operation.kind === "project.get" ||
+            (operation.kind === "experiments.assertions" && !operation.includeHistory));
+        const facts = current ? { ...opened, kind: "project-record" as const } : opened;
         const cutoff = facts.cutoff();
         if (cutoff.identity !== generation.sourceCutoffIdentity) {
           return yield* Effect.fail(new Error("Pinned generation cutoff did not match its descriptor"));
         }
-        if (decoded.success.operation.kind === "project.get" && generation.target.kind === "current") {
+        if (current) {
           if (
             generation.target.input.cutoffIdentity !== cutoff.identity ||
             generation.target.input.target.identity !== generation.target.identity

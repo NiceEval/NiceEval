@@ -580,21 +580,15 @@ export function withInspectionReader<A>(
           do {
             const page = await runOperation<"run.list">({
               kind: "run.list",
+              ...(options?.includeHistory === true ? { includeHistory: true } : {}),
               ...(continuation === undefined ? {} : { continuation }),
             });
             all.push(...page.runs);
             continuation = page.continuation;
           } while (continuation !== undefined);
 
-          // Record pages are keyed by Run ID. A newer plan can occur on any page.
-          all.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.runId.localeCompare(b.runId));
-          if (options?.includeHistory === true) return all;
-          const seen = new Set<string>();
-          return all.filter(({ experimentId }) => {
-            if (seen.has(experimentId)) return false;
-            seen.add(experimentId);
-            return true;
-          });
+          // The fixed list has already selected the plan before paging and filtering.
+          return all.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.runId.localeCompare(b.runId));
         }
 
         const reader: InspectionReader = {

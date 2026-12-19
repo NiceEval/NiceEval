@@ -61,16 +61,7 @@ export async function createViewRouter(unmountRoot: () => void) {
   let manifest: ViewManifest;
   let overview: ClosedOverview;
   try {
-    overview = closeOverview(await prepared.lease.inspect(overviewOperation(selectedRunIds)));
-    if (initialDescriptor.targetMode === "current") {
-      const project = await prepared.lease.inspect(projectOperation());
-      overview = withCurrentCatalog(
-        overview,
-        project.project.experiments.map((entry) => entry.experimentId),
-      );
-    } else if (initialDescriptor.targetMode === "unavailable") {
-      overview = withCurrentCatalog(overview, []);
-    }
+    overview = await loadOverview(prepared.lease, initialDescriptor.targetMode, selectedRunIds);
     manifest = viewManifest(overview.catalog, selectedRunIds);
     const initialLocation = decodeInitialHashLocation(manifest.defaultRoute);
     const preparedLocation =
@@ -155,16 +146,9 @@ export async function createViewRouter(unmountRoot: () => void) {
               let lockOpen = false;
               let hostCommitted = false;
               try {
-                let nextOverview = closeOverview(await candidate.lease.inspect(overviewOperation(selectedRunIds)));
-                if (descriptor.targetMode === "current") {
-                  const project = await candidate.lease.inspect(projectOperation());
-                  nextOverview = withCurrentCatalog(
-                    nextOverview,
-                    project.project.experiments.map((entry) => entry.experimentId),
-                  );
-                } else if (descriptor.targetMode === "unavailable") {
+                if (descriptor.targetMode === "unavailable")
                   throw new GenerationPrepareError("Current project target is unavailable.");
-                }
+                const nextOverview = await loadOverview(candidate.lease, descriptor.targetMode, selectedRunIds);
                 const nextManifest = viewManifest(nextOverview.catalog, selectedRunIds);
                 const selection = refreshSelection(
                   generations.current!.snapshot.overview,
@@ -491,6 +475,24 @@ function generationSnapshot(
   return targetMode === "unavailable"
     ? { ...base, targetMode, targetFailureReason: targetFailureReason ?? undefined }
     : { ...base, targetMode };
+}
+
+async function loadOverview(
+  lease: GenerationLease,
+  mode: InsightRuntimeSnapshot["targetMode"],
+  runIds: readonly string[],
+): Promise<ClosedOverview> {
+  if (mode === "current") {
+    const { project, selection } = await lease.inspect(projectOperation());
+    if (runIds.length === 0) return closeOverview({ overview: project, selection });
+    const requested = closeOverview(await lease.inspect(overviewOperation(runIds)));
+    return withCurrentCatalog(
+      requested,
+      project.experiments.map((entry) => entry.experimentId),
+    );
+  }
+  const recorded = closeOverview(await lease.inspect(overviewOperation(runIds)));
+  return mode === "unavailable" ? withCurrentCatalog(recorded, []) : recorded;
 }
 
 function withCurrentCatalog(overview: ClosedOverview, experiments: readonly string[]): ClosedOverview {

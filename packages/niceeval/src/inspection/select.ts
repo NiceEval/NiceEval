@@ -15,7 +15,7 @@ import { readAttemptNotes, aggregateAttemptNotes } from "./notes.ts";
 import { Data, Result, Schema } from "effect";
 import { projectAttemptArtifact } from "./artifacts.ts";
 import { projectInput, type FrozenProjectInput } from "./project-input.ts";
-import { selectInspectionProject } from "./project.ts";
+import { aggregateProjectPositions, selectInspectionProject } from "./project.ts";
 import { InspectionProjectResultSchema } from "./project-result.ts";
 import { projectArtifactsListing } from "./artifact-list.ts";
 import { combineTotalUsageCosts, summarizeJudgeUsage } from "../o11y/judge-usage-projection.ts";
@@ -26,7 +26,7 @@ import { attemptVerdict, attemptVerdictCauses } from "./verdict.ts";
 import type { AssertionCoverage, AssertionLimitation } from "../assertions/record/model.ts";
 import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../record/family/current.ts";
 import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
-import type { RunResourcePage } from "../run/storage/types.ts";
+import { isSuperseded, latestPlans, listRecordedPlans, loadRecordedPlans, positionKey } from "./run-selection.ts";
 import type { RunSummary } from "../run/index.ts";
 import { decodeBase64UrlUtf8, encodeBase64UrlUtf8, InspectionSha256, utf8ByteLength } from "./bytes.ts";
 import {
@@ -61,7 +61,6 @@ import {
   InspectionUnsupportedFormatError,
   attemptAttachment,
   loadInspectionRunResource,
-  loadInspectionRuns,
   loadSelectedInspectionRuns,
   readInspectionAssertions,
   resolveInspectionAttempt,
@@ -181,7 +180,6 @@ export class InspectionOperationError extends Data.TaggedError("InspectionOperat
   }
 }
 
-const RUN_LIST_PAGE_SIZE = 100;
 const ATTACHMENT_CONTENT_METADATA_LIMIT = 64;
 
 /** Pure fixed-operation selector shared by Node CLI and browser View adapters. */
@@ -275,52 +273,89 @@ function withinReadDeadline<A>(facts: InspectionFactSource, operation: Inspectio
   return result;
 }
 
+function currentSelection(source: InspectionFactSource, operation: InspectionOperationFor<"project.get">) {
+  const input = requireCurrentProject(source, operation.experimentIds);
+  const project = selectInspectionProject(input, operation.experimentIds, operation.includeHistory);
+  const covered = project.plannedAttempts.filter((slot) => slot.state === "reuse");
+  const ids = new Set<string>(covered.map((slot) => slot.sourceRunId));
+  const latest = new Set(latestPlans(input.resources).map((run) => run.runId));
+  const selected = input.runs.filter(({ run }) =>
+    operation.includeHistory
+      ? operation.experimentIds === undefined || operation.experimentIds.includes(run.experimentId)
+      : ids.has(run.runId) && latest.has(run.runId),
+  );
+  const refs = operation.includeHistory ? locators(selected) : covered.map((slot) => slot.locator);
+  return { selected, project, refs };
+}
+
+function overviewSelection(source: InspectionFactSource, operation: InspectionOperationFor<"overview.get">) {
+  const requested = operation.runIds ?? [];
+  return requested.length === 0
+    ? { selected: loadRecordedPlans(source, undefined, operation.includeHistory), missing: [] as readonly string[] }
+    : selectRuns(loadSelectedInspectionRuns(source, requested), requested);
+}
+
+// A local Experiment can have changed since its latest recorded plan.
+// Use the Host assessment for changed positions, keeping a partial rerun partial.
+function experimentResults(source: InspectionFactSource, ids: readonly string[], includeHistory = false) {
+  const current = includeHistory ? undefined : projectInput(source);
+  const matching = loadRecordedPlans(source, ids, includeHistory);
+  const selected = current?.runs ?? loadReferencedOrigins(source, matching);
+  if (current !== undefined) {
+    const positions = new Set(
+      matching.flatMap(({ run }) =>
+        run.expectedSlots.map((slot) => positionKey(run.experimentId, slot.evalId, slot.attemptOrdinal)),
+      ),
+    );
+    const assessments = current.assessments.filter((slot) =>
+      positions.has(positionKey(slot.experimentId, slot.evalId, slot.attempt)),
+    );
+    if (assessments.length !== positions.size || assessments.some(isSuperseded)) {
+      const overview = aggregateProjectPositions(current, new Set(ids), assessments, matching);
+      const retained = new Set(assessments.filter((slot) => !isSuperseded(slot)).map((slot) => slot.experimentId));
+      return { matching: matching.filter(({ run }) => retained.has(run.experimentId)), selected, overview };
+    }
+  }
+  return { matching, selected, overview: selectInspectionOverview(matching, selected) };
+}
+
+function publishedLocators(cells: ReturnType<typeof selectInspectionOverview>["cells"]) {
+  return cells.flatMap((cell) =>
+    cell.members.flatMap(({ publication }) => (publication.state === "published" ? [publication.attemptLocator] : [])),
+  );
+}
+
 function selectOperation(source: InspectionFactSource, operation: InspectionOperation): unknown {
   switch (operation.kind) {
     case "project.get": {
-      const input = requireCurrentProject(source, operation.experimentIds);
+      const { selected, project, refs } = currentSelection(source, operation);
       return {
-        ...resultMetadata(source, operation.kind, input.runs, [], [], locators(input.runs)),
-        project: decodeRequiredResult(
-          operation.kind,
-          InspectionProjectResultSchema,
-          selectInspectionProject(input, operation.experimentIds),
-        ),
+        ...resultMetadata(source, operation.kind, selected, [], [], refs),
+        project: decodeRequiredResult(operation.kind, InspectionProjectResultSchema, project),
       };
     }
     case "overview.get": {
-      const requested = operation.runIds ?? [];
-      const selection =
-        requested.length === 0
-          ? { selected: loadInspectionRuns(source), missing: [] as readonly string[] }
-          : selectRuns(loadSelectedInspectionRuns(source, requested), requested);
+      const selection = overviewSelection(source, operation);
       const supporting = loadReferencedOrigins(source, selection.selected);
+      const overview = selectInspectionOverview(selection.selected, supporting);
       return {
         ...resultMetadata(
           source,
           operation.kind,
           selection.selected,
-          requested,
+          operation.runIds ?? [],
           selection.missing,
-          locators(supporting),
+          publishedLocators(overview.cells),
         ),
-        overview: decodeRequiredResult(
-          operation.kind,
-          InspectionOverviewResultSchema,
-          selectInspectionOverview(selection.selected, supporting),
-        ),
+        overview: decodeRequiredResult(operation.kind, InspectionOverviewResultSchema, overview),
       };
     }
     case "experiments.assertions": {
       const experimentIds = [...new Set(operation.experimentIds)].sort();
       const evalIdPrefix = operation.evalIdPrefix?.replace(/\/$/u, "");
-      const page = inspectionPage(source, operation, [experimentIds, evalIdPrefix]);
+      const page = inspectionPage(source, operation, [experimentIds, evalIdPrefix, operation.includeHistory ?? false]);
       const input: MatrixInput[] = [];
-      const matching = loadSelectedInspectionRuns(source, [
-        ...new Set(experimentIds.flatMap((id) => source.findExperimentRunIds(id))),
-      ]);
-      const selected = loadReferencedOrigins(source, matching);
-      const overview = selectInspectionOverview(matching, selected);
+      const { matching, overview } = experimentResults(source, experimentIds, operation.includeHistory);
       for (const experimentId of experimentIds) {
         if (!overview.experiments.some((item) => item.experimentId === experimentId))
           throw selectionMissing(operation.kind, `Experiment ${experimentId} was not found`);
@@ -354,23 +389,31 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         }
       }
       return {
-        ...resultMetadata(source, operation.kind, selected, [], [], locators(selected)),
+        ...resultMetadata(
+          source,
+          operation.kind,
+          matching,
+          [],
+          [],
+          input.flatMap(({ column }) => (column.locator === null ? [] : [column.locator])),
+        ),
         matrix: projectAssertionMatrix(experimentIds, input, page),
       };
     }
     case "experiment.get": {
-      const page = inspectionPage(source, operation, [operation.experimentId]);
-      const matching = loadSelectedInspectionRuns(source, source.findExperimentRunIds(operation.experimentId));
-      const selected = loadReferencedOrigins(source, matching);
-      const overview = selectInspectionOverview(matching, selected);
+      const page = inspectionPage(source, operation, [operation.experimentId, operation.includeHistory ?? false]);
+      const { matching, selected, overview } = experimentResults(
+        source,
+        [operation.experimentId],
+        operation.includeHistory,
+      );
       const experiment = overview.experiments.find(({ experimentId }) => experimentId === operation.experimentId);
       if (experiment === undefined) {
         throw selectionMissing(operation.kind, `Experiment ${operation.experimentId} was not found`);
       }
       const experimentCells = overview.cells.filter(({ experimentId }) => experimentId === operation.experimentId);
       const usageAttempts = new Map<string, ResolvedInspectionAttempt>();
-      let unresolvedAttemptCount = 0;
-      let plannedAttemptCount = 0;
+      const plannedAttemptCount = experiment.denominator.expected;
       let recordedAttemptCount = 0;
       const origins = new Map<
         string,
@@ -389,19 +432,12 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
       );
       for (const cell of experimentCells) {
         for (const member of cell.members) {
-          plannedAttemptCount++;
-          if (member.publication.state !== "published") {
-            unresolvedAttemptCount++;
-            continue;
-          }
+          if (member.publication.state !== "published") continue;
           const identity = member.publication;
           const indexed = origins.get(identity.originRunId);
           const origin = indexed?.origin;
           const attempt = indexed?.attempts.get(identity.attemptId);
-          if (origin === undefined || attempt === undefined) {
-            unresolvedAttemptCount++;
-            continue;
-          }
+          if (origin === undefined || attempt === undefined) continue;
           const resolved: ResolvedInspectionAttempt = {
             origin,
             attempt,
@@ -412,12 +448,20 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
           usageAttempts.set(`${resolved.attempt.originRunId}\u0000${resolved.attempt.attemptId}`, resolved);
         }
       }
+      const unresolvedAttemptCount = plannedAttemptCount - recordedAttemptCount;
       const orderedUsageAttempts = [...usageAttempts.values()].sort(
         (left, right) =>
           left.attempt.originRunId.localeCompare(right.attempt.originRunId) ||
           left.locator.localeCompare(right.locator),
       );
-      const metadata = resultMetadata(source, operation.kind, matching, [], [], locators(selected));
+      const metadata = resultMetadata(
+        source,
+        operation.kind,
+        matching,
+        [],
+        [],
+        orderedUsageAttempts.map(({ locator }) => locator),
+      );
       const allAttempts = orderedUsageAttempts.map((resolved) => {
         const { state, configuredModels, modelGroups, judgeUsage, totalCosts, totals } = projectAttemptUsage(
           traceAttachments(resolved),
@@ -996,7 +1040,7 @@ function runsListExplanation(
   source: InspectionFactSource,
   operation: Extract<InspectionOperation, { readonly kind: "run.list" }>,
 ): unknown {
-  const page = runSummaryPage(source, operation.continuation);
+  const page = runSummaryPage(source, operation);
   return {
     ...runsListBase(source, source.cutoff(), page.items, page.truncated),
     outcome: "explanation" as const,
@@ -1009,7 +1053,7 @@ function runsListDocument(
   source: InspectionFactSource,
   operation: Extract<InspectionOperation, { readonly kind: "run.list" }>,
 ): unknown {
-  const page = runSummaryPage(source, operation.continuation);
+  const page = runSummaryPage(source, operation);
   return {
     ...runsListBase(source, source.cutoff(), page.items, page.truncated),
     runs: closeJson(page.items),
@@ -1017,14 +1061,21 @@ function runsListDocument(
   };
 }
 
-function runSummaryPage(source: InspectionFactSource, continuation: string | undefined) {
-  const binding = continuation === undefined ? undefined : decodeContinuation(continuation);
+function runSummaryPage(source: InspectionFactSource, operation: InspectionOperationFor<"run.list">) {
+  const includeHistory = operation.includeHistory ?? false;
   const cutoff = source.cutoff();
-  let page: RunResourcePage;
+  const binding =
+    operation.continuation === undefined ? undefined : decodeContinuation(operation.continuation, includeHistory);
   try {
     if (binding !== undefined && binding.cutoffIdentity !== cutoff.identity)
       throw new Error("Publication cutoff changed");
-    page = source.readRunResourcePage(binding?.afterRunId ?? "", RUN_LIST_PAGE_SIZE);
+    const { items, next } = listRecordedPlans(source, binding?.afterRunId ?? "", includeHistory);
+    return {
+      cutoff,
+      items,
+      truncated: next !== null,
+      continuation: next === null ? undefined : encodeContinuation(next, cutoff.identity, includeHistory),
+    };
   } catch (cause) {
     throw operationFailure(
       "run.list",
@@ -1032,22 +1083,6 @@ function runSummaryPage(source: InspectionFactSource, continuation: string | und
       cause,
     );
   }
-  return {
-    cutoff,
-    items: page.runs.map(
-      (run): RunSummary => ({
-        runId: run.runId,
-        invocationId: run.invocationId,
-        experimentId: run.experimentId,
-        state: run.state,
-        startedAt: run.startedAt,
-        ...("completedAt" in run ? { completedAt: run.completedAt } : {}),
-        coverage: { expected: run.expected, published: run.published, missing: run.missing },
-      }),
-    ),
-    truncated: page.nextAfterRunId !== null,
-    continuation: page.nextAfterRunId === null ? undefined : encodeContinuation(page.nextAfterRunId, cutoff.identity),
-  };
 }
 
 function runsListBase(
@@ -1076,11 +1111,14 @@ function runsListBase(
   };
 }
 
-function encodeContinuation(afterRunId: string, cutoffIdentity: string): string {
-  return encodeBase64UrlUtf8(JSON.stringify(["run.list", cutoffIdentity, afterRunId]));
+function encodeContinuation(afterRunId: string, cutoffIdentity: string, includeHistory: boolean): string {
+  return encodeBase64UrlUtf8(JSON.stringify(["run.list", cutoffIdentity, afterRunId, includeHistory]));
 }
 
-function decodeContinuation(token: string): {
+function decodeContinuation(
+  token: string,
+  includeHistory: boolean,
+): {
   readonly cutoffIdentity: string;
   readonly afterRunId: string;
 } {
@@ -1088,8 +1126,9 @@ function decodeContinuation(token: string): {
     const decoded = JSON.parse(decodeBase64UrlUtf8(token)) as unknown;
     if (
       !Array.isArray(decoded) ||
-      decoded.length !== 3 ||
+      decoded.length !== 4 ||
       decoded[0] !== "run.list" ||
+      decoded[3] !== includeHistory ||
       typeof decoded[1] !== "string" ||
       typeof decoded[2] !== "string"
     ) {
@@ -1111,43 +1150,26 @@ function loadForOperation(
 } {
   if (operation.kind === "project.get")
     return {
-      selected: requireCurrentProject(source, operation.experimentIds).runs,
+      selected: currentSelection(source, operation).selected,
       requestedRunIds: [],
       missingRunIds: [],
     };
   if (operation.kind === "overview.get") {
-    const requested = operation.runIds ?? [];
-    if (requested.length === 0) return { selected: loadInspectionRuns(source), requestedRunIds: [], missingRunIds: [] };
-    const selection = selectRuns(loadSelectedInspectionRuns(source, requested), requested);
+    const selection = overviewSelection(source, operation);
     return {
-      selected: loadReferencedOrigins(source, selection.selected),
-      requestedRunIds: requested,
+      selected: selection.selected,
+      requestedRunIds: operation.runIds ?? [],
       missingRunIds: selection.missing,
     };
   }
-  if (operation.kind === "experiments.assertions") {
-    const ids = [...new Set(operation.experimentIds)].sort();
+  if (operation.kind === "experiments.assertions" || operation.kind === "experiment.get") {
+    const ids =
+      operation.kind === "experiment.get" ? [operation.experimentId] : [...new Set(operation.experimentIds)].sort();
+    const { matching: selected, overview } = experimentResults(source, ids, operation.includeHistory);
     for (const id of ids)
-      if (source.findExperimentRunIds(id).length === 0)
+      if (!overview.experiments.some((experiment) => experiment.experimentId === id))
         throw selectionMissing(operation.kind, `Experiment ${id} was not found`);
-    return {
-      selected: loadReferencedOrigins(
-        source,
-        loadSelectedInspectionRuns(source, [...new Set(ids.flatMap((id) => source.findExperimentRunIds(id)))]),
-      ),
-      requestedRunIds: [],
-      missingRunIds: [],
-    };
-  }
-  if (operation.kind === "experiment.get") {
-    return {
-      selected: loadReferencedOrigins(
-        source,
-        loadSelectedInspectionRuns(source, source.findExperimentRunIds(operation.experimentId)),
-      ),
-      requestedRunIds: [],
-      missingRunIds: [],
-    };
+    return { selected, requestedRunIds: [], missingRunIds: [] };
   }
   if (operation.kind === "run.list") return { selected: [], requestedRunIds: [], missingRunIds: [] };
   if (operation.kind === "runs.compare") {

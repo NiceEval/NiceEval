@@ -58,7 +58,7 @@ Run、Run 列表与当前结果没有方面。
 
 默认 `niceeval show` 与本机 View 回答“当前项目还缺哪些结果”，二者都调用固定的 `project.get`。
 
-operation request 只包含 `kind` 和可选的非空、去重 `experimentIds: readonly string[]`。ID 必须精确命中当前项目；
+operation request 包含 `kind`、可选的 `includeHistory: boolean` 和可选的非空、去重 `experimentIds: readonly string[]`。ID 必须精确命中当前项目，
 任一 ID 未命中时整次请求失败，不输出部分结果。省略时选择当前发现的全部 Experiment。
 
 Experiment Host 一次求值当前目标，并在固定 cutoff 形成[当前适用性判断](../experiments/architecture/cache.md#当前结果可用性与执行选择)。
@@ -71,7 +71,7 @@ Inspection 消费这个冻结输入并关闭当前指标；终端与浏览器不
 | `coverage` | `expected`、`covered`、`gaps`，三个非负整数，`covered + gaps = expected`。 |
 | `plannedAttempts` | 每个当前 `(experimentId, evalId, attemptOrdinal)` 恰好一项，按该元组稳定排序。 |
 | `totals`、`experiments`、`cells` | 使用既有 aggregate 与 MetricValue 语义，只计当前可用成员；每层保留当前目标分母。 |
-| `history` | 未被当前目标选择的位置数组；每项含 `experimentId`、`evalId`、`attemptOrdinal`、`sourceRunId` 与可空的 `locator`，只取各位置最新 occurrence。 |
+| `history` | 默认空数组，`includeHistory: true` 时列出未被当前目标选择的位置。每项含 `experimentId`、`evalId`、`attemptOrdinal`、`sourceRunId` 与可空的 `locator`，只取各位置最新 occurrence。 |
 
 每个 Planned attempt 包含 `experimentId`、`evalId`、`attemptOrdinal`，以及下列互斥内容：
 
@@ -98,7 +98,7 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 | `pending` | `Running` |
 | `not-published` | `Run did not finish` |
 | `identity-mismatch` | `Needs rerun: <变化摘要>` |
-| `outcome-ineligible` | `Needs rerun: last attempt <Verdict>` |
+| `outcome-ineligible` | `Needs rerun: last attempt was ineligible` |
 | `score-incomplete` | `Needs rerun: score incomplete` |
 | `evidence-unavailable` | `Needs rerun: evidence missing` |
 | `timeout-exceeded` | `Needs rerun: timed out` |
@@ -112,7 +112,7 @@ State 位置在 `project.get` 中是 `gap`，reason 为 `stateful-input`；没�
 这不修改固定历史 Run 的 Verdict；`exp --dry` 说明本轮执行，不能把历史 saved 当作下一次起点等价证明。
 
 底层 reader 或 planning 的具名原因及其作用域保留在 `issues`，不能把损坏或不支持折成 `no-result`。
-`previous` 只提供已发布 Attempt 的查看入口；即使它来自更旧 Run，也不能替代当前 source barrier。
+`previous` 默认为 `null`，`includeHistory: true` 时提供已发布 Attempt 的查看入口。即使它来自更旧 Run，也不能替代当前 source barrier。
 
 `gap` 不是 Attempt outcome。历史 Attempt 仍可查看，但其旧分数不能填入缺口。只有部分计分结果可用时，
 Score 显示已有贡献及 `partial` 和样本分母；缺口不计零分，也不外推完整总分。没有贡献时不生成数字。
@@ -132,8 +132,8 @@ early exit 或预算导致的执行完成度从 Run/Invocation 读取，不能�
 AI 要回答“已发布 Record 里有哪些 Experiment、各 Eval 的通过率／分数怎样、哪条 Attempt 值得下钻”时，只运行
 一个 `overview.get`，不先枚举 Run 再自行聚合。省略对象并带 `--record <file>` 的 `show` 调用它。
 
-`overview` 先按 `experimentId + evalId + attemptOrdinal` 对齐逻辑 Planned attempt，再在固定 publication cutoff 内选择
-每个 Planned attempt 的最新 published occurrence。publication revision、`completedAt`、`startedAt` 与 `runId` 依次打破平局。
+`overview`、Experiment 与断言矩阵默认只使用每个 Experiment 最近一次 Run 的计划，包括其中缺失的位置。
+只有 `--include-history` 或指定一组 Run 才跨轮按 `experimentId + evalId + attemptOrdinal` 对齐，选择各位置最新的 occurrence。
 origin Run 是否 active 不影响已经原子发布的 Attempt 可见性。
 
 旧 occurrence 仍可由 Run operation 读取，但不重复进入历史 Overview 分母。结果保留 experiment、Eval 路径 group、
@@ -488,11 +488,11 @@ explanation 与 failure document 不带 `links`；failure 的下一步由 correc
 
 ```sh
 niceeval show [--reference] [--all] [--json]
-niceeval show --record <file> [--json]
-niceeval show exp:<experiment-id>... [--record <file>] [--json]
-niceeval show exp:<experiment-id>... assertions [--eval <eval-id-prefix>] [--json]
+niceeval show --record <file> [--include-history] [--json]
+niceeval show exp:<experiment-id>... [--record <file>] [--include-history] [--json]
+niceeval show exp:<experiment-id>... assertions [--eval <eval-id-prefix>] [--include-history] [--json]
 niceeval show run:<run-id>... [--record <file>] [--json]
-niceeval show runs [--continuation <token>] [--json]
+niceeval show runs [--include-history] [--continuation <token>] [--json]
 niceeval show @<locator> [--json]
 niceeval show @<locator> assertions [--json]
 niceeval show @<locator> ae_<id> [--full] [--json]
@@ -547,16 +547,14 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
   仍由具名 operation 保留，可在 Run/Attempt 下钻中查看。
 
   标题为 `Current results`，先显示 `Up to date N/M` 与 `Need a run K`。
-  分母来自当前目标；缺口显示具名原因、可用的旧 locator 与下一步。已删除的 Experiment 只出现在 `History`，不计当前分数。
-  不用 `Observed` 把历史发布数量暗示成当前结果可用性；目标求值失败显示错误与历史读取命令。
-  当当前目标因配置或身份变更产生缺口，且存在对应历史 Attempt 时，当前状态仍忠实显示缺口，不将旧结果计入当前分数（[T-11](../../../taste.md#t-11)）。
-  总览另呈现独立的 `Earlier results for these` 摘要，汇总对应历史 Attempt 的判定分布与参考得分。
-  调用方亦可使用 `niceeval show --reference` 聚焦并展开这批历史已发布参照结果。
+  分母来自当前目标。缺口显示原因与下一步，已删除的位置和过期分数默认隐藏。
+  `niceeval show --reference` 显式读取旧位置与缺口的历史 Attempt，单独展示 `Earlier results for these` 摘要。
+  加上 `--json` 时，同一请求返回历史入口。旧结果不会影响当前指标（[T-11](../../../taste.md#t-11)）。
 
   默认 `show` 是概览，不逐个列出缺口：每个有缺口的 Experiment 只写一行 `<experimentId>  <K> need a run · <原因摘要>`。
   原因摘要列出该 Experiment 缺口里出现的变化项 selector（最多三个，按出现的缺口数降序，其余合成 `+N more`），不写 from/to。
 
-  逐个缺口的 `Changed` 明细与 `Previous result` 只在 `show exp:<id>` 与 `exp <id> --dry` 中出现；已覆盖的 Attempt 在默认概览中也不展开。
+  逐个缺口的 `Changed` 明细在 `show exp:<id>` 与 `exp <id> --dry` 中出现。`Previous result` 需显式请求参照。已覆盖的 Attempt 在默认概览中也不展开。
   `Next` 最多三行：有缺口时优先给出 `niceeval exp <experimentId> --dry`（缺口数最多的 Experiment 在前），其余用 `+N more: niceeval show exp:<id>` 合并；没有缺口时省略 `Next`。
   完整形态见下文[当前 Results 示例](#当前-results-示例)。
 - `Earlier results for these` 摘要汇总每个带有历史 Attempt 的缺口，并写出 `Previous attempts N of K needing a run`；没有历史 Attempt 的缺口不计入摘要。
@@ -564,7 +562,10 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
   缺口明细里的每条 `Previous result` 在 locator 后写出该 Attempt 的 Verdict；score 制再写出它的得分。
 - 一个或多个 `exp:<id>` 逐个读取 exact `experiment.get`；任一 ID 未命中时整次失败。
   首先显示官方 costSummary 的实验总费用或已知小计、完整度和数量，再显示各评估结果与 Attempt 明细。
-  范围是各计划 Attempt 最新已发布结果，明确标注 Latest recorded attempts；不表示全部历史支出或当前源码中的目标集合。
+  默认只汇总该 Experiment 最新计划的成本和成员。本机已知身份失配时，显示缺口与变化原因，不显示失效成绩。
+  某一题失效只排除该位置的旧结果。其余位置已记录的执行错误、跳过与实得零分仍各自保留。
+  使用 `--include-history` 可显式读取跨轮汇总，不代表历史累计支出。
+  本机存在 `niceeval.config.ts` 时按所选 Experiment 核对当前声明。仅有 Record 且无配置时只读已记录计划。
 - 显式 `--record <file>` 省略对象时使用历史 `overview.get`，标题为 `Recorded results`；与 `exp:` 搭配时使用 exact `experiment.get`。
   这些路径不发现或求值当前项目。`run:` 与 Attempt locator 也始终读取固定历史事实。
 - 一个或多个 `run:<id>` 逐个调用 exact `run.get`，并且只消费这一份闭合 result。
@@ -618,7 +619,7 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
 - `@<locator> ae_<id> image <image-id> --output <file>` 调用 `attempt.assertion.image`，把图片字节写入 `--output` 指定的文件；
   `image` 必须跟在一条断言之后并与 `--output` 同用，不向终端写二进制。
 - `@<locator> usage --reprice <pricing-file>` 调用 `attempt.reprice`，`<pricing-file>` 是下文[只读重计价](#只读重计价历史成本)的 `pricing` 对象。
-- `runs` 调用 `run.list` 分页列出 Run。JSON 为每个条目提供 `run` link。
+- `runs` 调用 `run.list` 分页列出每个 Experiment 最新的 Run。本机有当前声明时，隐藏已移除的 Experiment 和已整体失效的计划。`runs --include-history` 分页列出全部 Run。JSON 为每个条目提供 `run` link。
   还有下一页时 `selection.truncated` 为 true，JSON 提供 `next-page` link，文本提示还有 Run 并在 `Next` 给出同一续读命令。
 
 ### 输出格式
@@ -705,6 +706,7 @@ Events 的全部人读字符串按码点去掉控制字符与双向格式控制�
 | `--output <file>` | 断言图片 `image <image-id>` |
 | `--continuation <token>` | 任何带 `next-page` link 的输出，原样交给 operation |
 | `--reference` | 省略对象的当前结果 |
+| `--include-history` | `runs`、`exp:`、`exp:` 的 `assertions` 或省略对象的外部 Record。续读保留相同选项。 |
 | `--all` | 省略对象的当前结果，且不与 `--json` 同用 |
 
 `execution` 的下一页必须保留同一筛选；trace 稳定 ID 定位一项详情，不接受列表筛选，详情正文超出一页时同样用 `--continuation` 续读。
@@ -813,7 +815,7 @@ Next
 
 ### 全缺口与参照结果示例
 
-当前目标因配置变动导致全部成员产生缺口，且存在可用历史 Attempt 时，总览呈现独立的 `Earlier results for these` 参照区，并在末尾给出补跑规划指引。
+配置变动导致全部位置出现缺口时，总览给出补跑规划指引。使用 `--reference` 查看历史 Attempt。
 score 制的参照 Attempt 写成 `Previous result @1FH9Y2RVQFPWN (failed, 34/72)`，参照区相应显示 `Score 61/144`：
 
 ```text
@@ -826,11 +828,6 @@ Current results
   Verdicts    0 passed; 0 failed; 0 errored; 0 skipped
   Pass rate   unavailable
 
-Earlier results for these
-  Previous attempts  14 of 14 needing a run
-  Verdicts           12 passed; 2 failed; 0 errored; 0 skipped
-  Pass rate          85.71%
-  Notice             Prior configuration; rerun required to update target
 
 Need a run
   classic/baseline  12 need a run · Needs rerun: config:flags.candidateVersion
@@ -843,7 +840,7 @@ Next
   niceeval exp install/canary --dry
 ```
 
-查看单个 Experiment 才展开变化说明和旧结果：
+查看单个 Experiment 展开变化说明。历史成绩单独请求。
 
 ```text
 $ niceeval show exp:install/canary
@@ -852,11 +849,17 @@ Attempts · install/canary
 
   Eval db-gpt
   Needs rerun: config:agentInstalls
-  Previous result @1Z2NDWH8SWVYJ (passed)
 
   Eval gpt-researcher
   Needs rerun: config:agentInstalls
-  Previous result @1EM9AT9SZYR96 (passed)
+
+$ niceeval show --reference
+Historical reference results
+Earlier results for these
+  Previous attempts  14 of 14 needing a run
+  Verdicts           12 passed; 2 failed; 0 errored; 0 skipped
+  Pass rate          85.71%
+  Notice             Prior configuration; rerun required to update target
 ```
 
 ### 固定 Record 的历史 Results 示例
