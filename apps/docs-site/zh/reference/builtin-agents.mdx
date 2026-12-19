@@ -247,6 +247,15 @@ headers?:
 支持对象或运行期懒求值函数（便于在无凭据环境下通过 `niceeval list` 与 `exp --dry`）。
 当 base_url 存在时写入 [model_providers.s2a.http_headers] 并脱敏。
 
+#### `headersEnv`
+
+```ts
+headersEnv?: Readonly<globalThis.Record<string, string>> | undefined;
+```
+
+从宿主环境变量按名称映射的 HTTP 请求头（如 `{ "X-Gateway-Token": "GATEWAY_TOKEN" }`），
+当 base_url 存在时写入 `[model_providers.s2a.env_http_headers]` 并把对应变量透传进沙箱进程并脱敏。
+
 #### `env`
 
 ```ts

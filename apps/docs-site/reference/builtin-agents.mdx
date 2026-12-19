@@ -223,6 +223,14 @@ headers?:
 
 Static HTTP headers to include with each request to a custom model provider, such as Cloudflare Access Service Token headers. Values are automatically redacted.
 
+#### `headersEnv`
+
+```ts
+headersEnv?: Readonly<globalThis.Record<string, string>> | undefined;
+```
+
+Maps HTTP header names to host environment variable names. When a base URL is set, NiceEval writes the mapping to `[model_providers.s2a.env_http_headers]`, forwards the variables to the Sandbox process, and redacts their values.
+
 #### `env`
 
 ```ts
