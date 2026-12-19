@@ -9,7 +9,16 @@ export type {
   JudgeAgentTarget,
 } from "../assertions/agent-judge-definition.ts";
 export type { JudgeAgentSessionOptions } from "../assertions/api.ts";
-export type { JudgeAnchor, JudgeDefinition, JudgeOptions, BinaryJudgeOptions } from "../assertions/judge.ts";
+export type {
+  JudgeAnchor,
+  JudgeAnchorScale,
+  JudgeAnchorsInput,
+  JudgeCriterion,
+  JudgeDefinition,
+  JudgeOptions,
+  ChecklistJudgeOptions,
+  BinaryJudgeOptions,
+} from "../assertions/judge.ts";
 
 export {
   and,

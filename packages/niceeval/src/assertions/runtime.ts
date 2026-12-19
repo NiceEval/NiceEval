@@ -1166,7 +1166,7 @@ class AssertionsRuntimeImplementation {
     const registerReviewEntry = (
       kind: "judge" | "grade",
       prompt: string,
-      options?: { readonly anchors: readonly import("./judge.ts").JudgeAnchor[] },
+      options?: { readonly anchors: import("./judge.ts").JudgeAnchorsInput },
     ) => {
       this.assertCanRegister();
       const index = this.entries.length;
@@ -1187,7 +1187,7 @@ class AssertionsRuntimeImplementation {
         session.chat(message);
       },
       judge: (prompt: string) => registerReviewEntry("judge", prompt),
-      grade: (prompt: string, options: { readonly anchors: readonly import("./judge.ts").JudgeAnchor[] }) =>
+      grade: (prompt: string, options: { readonly anchors: import("./judge.ts").JudgeAnchorsInput }) =>
         registerReviewEntry("grade", prompt, options),
     }) as unknown as JudgeAgentReview<AssertionEvaluationKind>;
   }

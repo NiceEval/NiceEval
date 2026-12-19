@@ -9,6 +9,11 @@ const DEFAULT_ANCHORS = [
   { measurement: 1, description: "Fully satisfies the rubric." },
 ];
 
+export interface NormalizedJudgeCriterion {
+  readonly point: string;
+  readonly weight: number;
+}
+
 export function exactDataObject(
   value: unknown,
   label: string,
@@ -46,6 +51,54 @@ export function positiveInteger(value: unknown, label: string): number {
     throw new TypeError(`${label} must be a positive safe integer`);
   return value;
 }
+function positiveFiniteNumber(value: unknown, label: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
+    throw new TypeError(`${label} must be a positive finite number`);
+  return value;
+}
+
+function parseAnchorScale(rawAnchors: object): readonly JudgeAnchor[] {
+  let ownKeys: readonly PropertyKey[];
+  try {
+    ownKeys = Reflect.ownKeys(rawAnchors);
+  } catch {
+    throw new TypeError("Judge anchors cannot be reflected");
+  }
+  if (ownKeys.length < 2) throw new TypeError("Judge anchors must contain at least 2 entries");
+  const seen = new Set<number>();
+  const anchors: JudgeAnchor[] = [];
+  for (const key of ownKeys) {
+    if (typeof key !== "string" || key.trim() !== key || key.length === 0) {
+      throw new TypeError("Judge anchors keys must be finite numbers in [0, 1]");
+    }
+    const measurement = Number(key);
+    const normalizedMeasurement = Object.is(measurement, -0) ? 0 : measurement;
+    if (!Number.isFinite(normalizedMeasurement) || normalizedMeasurement < 0 || normalizedMeasurement > 1) {
+      throw new TypeError("Judge anchors keys must be finite numbers in [0, 1]");
+    }
+    if (seen.has(normalizedMeasurement)) {
+      throw new TypeError(`Judge anchors has duplicate measurement ${normalizedMeasurement}`);
+    }
+    seen.add(normalizedMeasurement);
+    let descriptor: PropertyDescriptor | undefined;
+    try {
+      descriptor = Reflect.getOwnPropertyDescriptor(rawAnchors, key);
+    } catch {
+      throw new TypeError(`Judge anchors[${key}] cannot be reflected`);
+    }
+    if (descriptor === undefined || !("value" in descriptor)) {
+      throw new TypeError(`Judge anchors[${key}] must be a data property`);
+    }
+    anchors.push({
+      measurement: normalizedMeasurement,
+      description: requiredJudgeText(descriptor.value, `Judge anchors[${key}]`),
+    });
+  }
+  anchors.sort((a, b) => a.measurement - b.measurement);
+  if (anchors[0]?.measurement !== 0 || anchors.at(-1)?.measurement !== 1)
+    throw new TypeError("Judge anchors must include 0 and 1");
+  return anchors;
+}
 
 export function judgeRubricAndAnchors(
   rubricValue: unknown,
@@ -56,8 +109,13 @@ export function judgeRubricAndAnchors(
 } {
   const rubric = requiredJudgeText(rubricValue, "Judge rubric");
   const rawAnchors = anchorsValue ?? DEFAULT_ANCHORS;
-  if (!Array.isArray(rawAnchors) || rawAnchors.length < 2)
+  if (!Array.isArray(rawAnchors)) {
+    if (Predicate.isObject(rawAnchors)) {
+      return { rubric, anchors: parseAnchorScale(rawAnchors) };
+    }
     throw new TypeError("Judge anchors must contain at least 2 entries");
+  }
+  if (rawAnchors.length < 2) throw new TypeError("Judge anchors must contain at least 2 entries");
   let previous = -1;
   const anchors: JudgeAnchor[] = [];
   const anchorKeys = Reflect.ownKeys(rawAnchors);
@@ -94,6 +152,43 @@ export function judgeRubricAndAnchors(
   if (anchors[0]?.measurement !== 0 || anchors.at(-1)?.measurement !== 1)
     throw new TypeError("Judge anchors must include 0 and 1");
   return { rubric, anchors: anchors };
+}
+
+export function normalizeJudgeCriteria(criteriaValue: unknown): readonly NormalizedJudgeCriterion[] {
+  if (!Array.isArray(criteriaValue) || criteriaValue.length === 0) {
+    throw new TypeError("Judge criteria must be a non-empty array");
+  }
+  const keys = Reflect.ownKeys(criteriaValue);
+  if (
+    keys.some(
+      (key) =>
+        key !== "length" &&
+        !(typeof key === "string" && /^(?:0|[1-9][0-9]*)$/u.test(key) && Number(key) < criteriaValue.length),
+    )
+  ) {
+    throw new TypeError("Judge criteria cannot contain custom properties");
+  }
+  const normalized: NormalizedJudgeCriterion[] = [];
+  for (let index = 0; index < criteriaValue.length; index += 1) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(criteriaValue, String(index));
+    if (descriptor === undefined || !("value" in descriptor)) {
+      throw new TypeError(`Judge criteria[${index}] must be a data property`);
+    }
+    const raw = descriptor.value;
+    if (typeof raw === "string") {
+      normalized.push({
+        point: requiredJudgeText(raw, `Judge criteria[${index}]`),
+        weight: 1,
+      });
+      continue;
+    }
+    const entry = exactDataObject(raw, `Judge criteria[${index}]`, ["point", "weight"]);
+    const point = requiredJudgeText(entry.point, `Judge criteria[${index}].point`);
+    const weight =
+      entry.weight === undefined ? 1 : positiveFiniteNumber(entry.weight, `Judge criteria[${index}].weight`);
+    normalized.push({ point, weight });
+  }
+  return normalized;
 }
 
 export function judgeMaterialBudget(value: unknown): number | undefined {

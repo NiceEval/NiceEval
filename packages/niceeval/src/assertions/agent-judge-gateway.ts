@@ -25,7 +25,7 @@ import type { ResolvedJudgeConfig } from "./types.ts";
 import type { JudgeUsageEntry } from "../o11y/judge-usage.ts";
 import type { AssertionMaterial, MeasurementAssertionEvaluation, MeasurementAssertionRegistration } from "./api.ts";
 import { agentJudgeQuestion, type NormalizedAgentJudge } from "./agent-judge-definition.ts";
-import type { JudgeAnchor } from "./judge.ts";
+import type { JudgeAnchor, JudgeAnchorsInput } from "./judge.ts";
 import {
   AgentJudgeGradeSubmissionSchema,
   AgentJudgeBinarySubmissionSchema,
@@ -261,7 +261,7 @@ export class AgentJudgeSession {
     kind: "judge" | "grade",
     key: string,
     prompt: string,
-    options: { readonly anchors: readonly JudgeAnchor[] } | undefined,
+    options: { readonly anchors: JudgeAnchorsInput } | undefined,
     entryIndex: number,
   ): MeasurementAssertionRegistration {
     const question = agentJudgeQuestion(kind, prompt, options);

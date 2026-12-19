@@ -27,7 +27,15 @@ export type {
   UserHandle,
   UserOptions,
 } from "./simulated-user/definition.ts";
-export type { JudgeAnchor, JudgeDefinition, JudgeOptions } from "./assertions/judge.ts";
+export type {
+  JudgeAnchor,
+  JudgeAnchorScale,
+  JudgeAnchorsInput,
+  JudgeCriterion,
+  JudgeDefinition,
+  JudgeOptions,
+  ChecklistJudgeOptions,
+} from "./assertions/judge.ts";
 export type {
   ManagedScoreMatchOptions,
   ScoreMatch,
