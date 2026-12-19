@@ -125,6 +125,7 @@ import {
 import {
   binaryJudge,
   defineJudge,
+  type AnchorJudgeOptions,
   type BinaryJudgeOptions,
   type ChecklistJudgeOptions,
   type JudgeCriterion,
@@ -526,6 +527,10 @@ export type ScopedChecklistJudgeOptions = ChecklistJudgeOptions & {
   readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
 };
 
+export type ScopedAnchorJudgeOptions = AnchorJudgeOptions & {
+  readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
+};
+
 /** 二元判定（满足 1 / 不满足 0）；传入已构造的 ScoreMatch 时原样使用。 */
 export interface JudgeFunction<Kind extends RuntimeKind> {
   (value: AssertionSubject<unknown>, rubric: string, options?: JudgeRubricOptions): MeasurementAssertionHandle<Kind>;
@@ -535,6 +540,7 @@ export interface JudgeFunction<Kind extends RuntimeKind> {
 /** 连续打分（0 ~ 1，支持要点清单、部分分与 anchors）；传入已构造的 ScoreMatch 时原样使用。 */
 export interface GradeFunction<Kind extends RuntimeKind> {
   (value: AssertionSubject<unknown>, rubric: string, options?: GradeRubricOptions): MeasurementAssertionHandle<Kind>;
+  (value: AssertionSubject<unknown>, options: AnchorJudgeOptions): MeasurementAssertionHandle<Kind>;
   (
     value: AssertionSubject<unknown>,
     criteria: readonly JudgeCriterion[],
@@ -553,6 +559,7 @@ export interface ScopedJudgeFunction<Kind extends RuntimeKind> extends JudgeFunc
 
 export interface ScopedGradeFunction<Kind extends RuntimeKind> extends GradeFunction<Kind> {
   (rubric: string, options?: ScopedGradeRubricOptions): MeasurementAssertionHandle<Kind>;
+  (options: ScopedAnchorJudgeOptions): MeasurementAssertionHandle<Kind>;
   (criteria: readonly JudgeCriterion[], options?: ScopedChecklistJudgeOptions): MeasurementAssertionHandle<Kind>;
   (
     definition: ScoreMatch<unknown>,
@@ -1959,10 +1966,19 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
   // receiver through this check, independently of JavaScript's call-site `this`.
   const check = runtime.t.check;
   const require = createScopedAssertionRequire(check);
+  const isAnchorGradeOptions = (value: unknown): value is AnchorJudgeOptions =>
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    managedScoreMatchOf(value) === undefined &&
+    "anchors" in value;
   const makeRubricEvaluator =
     (
       label: "judge" | "grade",
-      buildDefinition: (rubricOrCriteria: string | readonly JudgeCriterion[], options: unknown) => ScoreMatch<unknown>,
+      buildDefinition: (
+        rubricOrCriteria: string | readonly JudgeCriterion[] | AnchorJudgeOptions,
+        options: unknown,
+      ) => ScoreMatch<unknown>,
     ) =>
     (subject: unknown, definitionOrRubric: unknown, options?: unknown, ...extra: readonly unknown[]) => {
       if (extra.length > 0) {
@@ -1970,6 +1986,16 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
       }
       runtime.assertAuthoringOpen();
       assertAssertionSubject(subject, label);
+      if (label === "grade" && isAnchorGradeOptions(definitionOrRubric)) {
+        if (options !== undefined) {
+          throw new TypeError("grade(subject, { anchors, ... }) accepts two arguments");
+        }
+        const definition = buildDefinition(definitionOrRubric, undefined);
+        return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
+          subject,
+          definition,
+        );
+      }
       const isInlineRubric =
         typeof definitionOrRubric === "string" || (label === "grade" && Array.isArray(definitionOrRubric));
       if (isInlineRubric) {
@@ -1986,7 +2012,7 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
       if (managedScoreMatchOf(definitionOrRubric) === undefined) {
         throw new TypeError(
           label === "grade"
-            ? `${label}() definition must be a rubric string, criteria array, or managed ScoreMatch`
+            ? `${label}() definition must be a rubric string, criteria array, anchor options, or managed ScoreMatch`
             : `${label}() definition must be a rubric string or managed ScoreMatch`,
         );
       }
@@ -2001,7 +2027,9 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
   const grade = makeRubricEvaluator("grade", (rubricOrCriteria, options) =>
     Array.isArray(rubricOrCriteria)
       ? defineJudge(rubricOrCriteria, options as ChecklistJudgeOptions | undefined)
-      : defineJudge(rubricOrCriteria as string, options as Omit<JudgeOptions, "rubric"> | undefined),
+      : typeof rubricOrCriteria === "string"
+        ? defineJudge(rubricOrCriteria, options as Omit<JudgeOptions, "rubric"> | undefined)
+        : defineJudge(rubricOrCriteria as AnchorJudgeOptions),
   ) as GradeFunction<RuntimeKind>;
   const state: AssertFirstCoreContextState = {
     assertions: runtime,
@@ -2213,11 +2241,17 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         );
       }
       const [first, second] = args;
+      const isAnchorOnly = (value: unknown): boolean =>
+        typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value) &&
+        managedScoreMatchOf(value) === undefined &&
+        "anchors" in value;
       const isExplicit =
         args.length === 3 ||
         (args.length === 2 &&
           (typeof second === "string" ||
-            (label === "grade" && Array.isArray(second)) ||
+            (label === "grade" && (Array.isArray(second) || isAnchorOnly(second))) ||
             managedScoreMatchOf(second) !== undefined));
       if (isExplicit) {
         return (baseFn as (...a: readonly unknown[]) => MeasurementAssertionHandle<Kind>)(...args);
@@ -2226,6 +2260,13 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         extraContext === undefined
           ? readDefaultMaterial()
           : { conversation: readDefaultMaterial(), context: extraContext };
+      if (label === "grade" && args.length === 1 && isAnchorOnly(first)) {
+        const { context: extraContext, ...rest } = first as globalThis.Record<string, unknown>;
+        return (baseFn as (s: unknown, o: unknown) => MeasurementAssertionHandle<Kind>)(
+          buildMaterial(extraContext),
+          rest,
+        );
+      }
       if (typeof first === "string" || (label === "grade" && Array.isArray(first))) {
         if (second === undefined) {
           return (baseFn as (s: unknown, r: unknown) => MeasurementAssertionHandle<Kind>)(readDefaultMaterial(), first);

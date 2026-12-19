@@ -121,7 +121,7 @@ describe("Checklist grading and compact score-keyed anchors", () => {
                 .score(40)
                 .label("weighted-checklist");
               turn
-                .grade("Overall clarity", {
+                .grade({
                   anchors: { 0: "unclear", 0.5: "mixed", 1: "clear" },
                 })
                 .score(40)
@@ -193,10 +193,10 @@ describe("Checklist grading and compact score-keyed anchors", () => {
     ).not.toThrow();
     expect(() =>
       defineJudge({
-        rubric: "Check quality",
-        anchors: { 1: "good", 0: "bad", 0.25: "weak" },
+        anchors: { 0: "bad", 0.5: "partial", 1: "good" },
       }),
     ).not.toThrow();
+    expect(() => defineJudge({} as never)).toThrow("Judge rubric must be non-empty");
 
     expect(() => defineJudge("r", { anchors: { 0: "bad" } })).toThrow("at least 2");
     expect(() => defineJudge("r", { anchors: { 0.2: "low", 1: "high" } })).toThrow("include 0 and 1");

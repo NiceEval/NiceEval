@@ -92,6 +92,11 @@ interface JudgeOptions {
   readonly maxCalls?: number;
   readonly maxMaterialBytes?: number;
 }
+interface AnchorJudgeOptions {
+  readonly anchors: JudgeAnchorsInput;
+  readonly maxCalls?: number;
+  readonly maxMaterialBytes?: number;
+}
 interface ChecklistJudgeOptions {
   readonly maxCalls?: number;
   readonly maxMaterialBytes?: number;
@@ -99,10 +104,10 @@ interface ChecklistJudgeOptions {
 type JudgeDefinition = ScoreMatch<unknown>;
 declare function defineJudge(rubric: string, options?: Omit<JudgeOptions, "rubric">): JudgeDefinition;
 declare function defineJudge(criteria: readonly JudgeCriterion[], options?: ChecklistJudgeOptions): JudgeDefinition;
-declare function defineJudge(options: JudgeOptions): JudgeDefinition;
+declare function defineJudge(options: JudgeOptions | AnchorJudgeOptions): JudgeDefinition;
 ```
 
-rubric 非空，长度不设领域上限，能否发送由所选模型的上下文决定。定义没有名字：判据由登记处的 groupPath 与 label 标识，审计也按 entry 读取。
+rubric 非空，长度不设领域上限，能否发送由所选模型的上下文决定。当显式传入 `anchors` 时，可在 `defineJudge({ anchors })`、`t.grade(material, { anchors })` 或 `turn.grade({ anchors })` 中省略 `rubric`，由框架使用中性分档说明。定义没有名字：判据由登记处的 groupPath 与 label 标识，审计也按 entry 读取。
 anchors 默认提供 0 与 1 的描述；显式 anchors 接受规范数组或分数键映射 `{ 0: "…", 0.5: "…", 1: "…" }`，至少 2 项，measurement 严格递增并包含 0 与 1，定义时归一为按 measurement 升序排列的 `JudgeAnchor[]`；某些 Provider 协议接纳的等级数更少，见 [TypeSafe 的测量能力](#typesafe-的测量能力)。每项 description 非空。模型可以输出 anchors 之间的连续值；它不是置信度。
 
 当要点彼此独立而不是单维度阶梯时，可以直接传入非空要点数组 `criteria`（字符串默认权重 1，或 `{ point, weight }` 指定正有限权重）。`defineJudge(criteria, options?)`、`t.grade(material, criteria, options?)` 与 `turn.grade(criteria, options?)` 使用受管 `batchClassify`（每批最多 32 项）逐项在 `satisfied` 与 `not-satisfied` 之间分类，在聊天服务与 TypeSafe（`/systemone`）上使用同一套协议，并由代码计算命中权重占总权重的比例作为 `[0, 1]` 测量值；清单模式不接受 `anchors`。选项在定义时有界校验并冻结，未知字段和 accessor 拒绝。

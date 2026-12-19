@@ -16,6 +16,7 @@ export type {
   JudgeCriterion,
   JudgeDefinition,
   JudgeOptions,
+  AnchorJudgeOptions,
   ChecklistJudgeOptions,
   BinaryJudgeOptions,
 } from "../assertions/judge.ts";

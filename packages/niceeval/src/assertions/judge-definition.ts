@@ -8,6 +8,7 @@ const DEFAULT_ANCHORS = [
   { measurement: 0, description: "Does not satisfy the rubric." },
   { measurement: 1, description: "Fully satisfies the rubric." },
 ];
+const DEFAULT_ANCHOR_ONLY_RUBRIC = "Score the material against the supplied anchors.";
 
 export interface NormalizedJudgeCriterion {
   readonly point: string;
@@ -107,7 +108,10 @@ export function judgeRubricAndAnchors(
   readonly rubric: string;
   readonly anchors: readonly JudgeAnchor[];
 } {
-  const rubric = requiredJudgeText(rubricValue, "Judge rubric");
+  const rubric =
+    rubricValue === undefined && anchorsValue !== undefined
+      ? DEFAULT_ANCHOR_ONLY_RUBRIC
+      : requiredJudgeText(rubricValue, "Judge rubric");
   const rawAnchors = anchorsValue ?? DEFAULT_ANCHORS;
   if (!Array.isArray(rawAnchors)) {
     if (Predicate.isObject(rawAnchors)) {

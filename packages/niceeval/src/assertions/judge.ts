@@ -44,6 +44,12 @@ export interface JudgeOptions {
   readonly maxMaterialBytes?: number | undefined;
   readonly maxCalls?: number | undefined;
 }
+/** Defines an anchor-only scoring scale without repeating a separate rubric prose line. */
+export interface AnchorJudgeOptions {
+  readonly anchors: JudgeAnchorsInput;
+  readonly maxMaterialBytes?: number | undefined;
+  readonly maxCalls?: number | undefined;
+}
 /** Configures resource budgets for checklist grading; anchors are not accepted because criteria are evaluated independently. */
 export interface ChecklistJudgeOptions {
   readonly maxMaterialBytes?: number | undefined;
@@ -141,9 +147,9 @@ function buildChecklistJudge(
 /** Defines one immutable scoring standard and returns the managed Match itself. */
 export function defineJudge(rubric: string, options?: Omit<JudgeOptions, "rubric">): JudgeDefinition;
 export function defineJudge(criteria: readonly JudgeCriterion[], options?: ChecklistJudgeOptions): JudgeDefinition;
-export function defineJudge(options: JudgeOptions): JudgeDefinition;
+export function defineJudge(options: JudgeOptions | AnchorJudgeOptions): JudgeDefinition;
 export function defineJudge(
-  rubricOrOptions: string | readonly JudgeCriterion[] | JudgeOptions,
+  rubricOrOptions: string | readonly JudgeCriterion[] | JudgeOptions | AnchorJudgeOptions,
   maybeOptions?: Omit<JudgeOptions, "rubric"> | ChecklistJudgeOptions,
   ...extra: readonly unknown[]
 ): JudgeDefinition {

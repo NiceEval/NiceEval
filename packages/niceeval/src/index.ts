@@ -34,6 +34,7 @@ export type {
   JudgeCriterion,
   JudgeDefinition,
   JudgeOptions,
+  AnchorJudgeOptions,
   ChecklistJudgeOptions,
 } from "./assertions/judge.ts";
 export type {
