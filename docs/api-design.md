@@ -461,7 +461,7 @@ config identity 中 `models: { version: 1, slots }` 的编码也保持原样，�
 保留：
 
 - NiceEval Plugin：保留并重构为可复用的实验条件，见[Plugin 是一个可复用的实验条件](#plugin-是一个可复用的实验条件)。
-- `Config.reporters` 与内建 Json、JUnit、Braintrust：这是 CI 与外部实验平台的项目级集成出口。
+- `Config.reporters` 与内建 Json、JUnit、Braintrust、Remote：这是 CI 与外部实验平台的项目级集成出口。
 - `Eval.diff` 与 `Eval.metadata`：terminal-bench 全部题目、MemoryBench 大部分题目在用；0.18 盘点漏扫了这两个使用方。
 - `maxBuildConcurrency`、`maxSetupPrefixConcurrency`：各自约束独立资源，删除后没有替代旋钮。
 - 旧 Record、RunContext 与 trace 的读取迁移链：下游已落盘的付费结果依赖它们保持可读。

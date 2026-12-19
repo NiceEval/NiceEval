@@ -1,5 +1,4 @@
-import { Context } from "effect";
-import { resolveCloudflareAccessCredentials, type CloudflareAccessCredentials } from "../shared/cloudflare-access.ts";
+import { Context, Predicate } from "effect";
 import { knownSensitiveValues, rememberSensitiveValues } from "../sandbox/redaction.ts";
 
 /** Options for {@link resolveEnvCredential}. */
@@ -8,6 +7,21 @@ export interface ResolveEnvCredentialOptions {
   readonly required?: boolean | undefined;
   /** Optional custom environment map; defaults to `process.env`. */
   readonly env?: NodeJS.ProcessEnv | undefined;
+}
+
+/** Options for {@link resolveEnvMap}. */
+export interface ResolveEnvMapOptions {
+  /** Require either every entry in the map to be set or none of them. Defaults to false. */
+  readonly allOrNone?: boolean | undefined;
+  /** Throw a descriptive error when any entry is unset. Defaults to false. */
+  readonly required?: boolean | undefined;
+  /** Optional custom environment map; defaults to `process.env`. */
+  readonly env?: NodeJS.ProcessEnv | undefined;
+}
+
+function formatCandidates(names: string | readonly string[]): string {
+  const candidates = typeof names === "string" ? [names] : names;
+  return candidates.length === 1 ? candidates[0]! : candidates.join(" or ");
 }
 
 /**
@@ -27,10 +41,49 @@ export function resolveEnvCredential(
     if (raw !== undefined && raw.length > 0) return raw;
   }
   if (options.required === true) {
-    const label = candidates.length === 1 ? candidates[0]! : candidates.join(" or ");
-    throw new Error(`Missing required credential environment variable ${label} (configure it in .env).`);
+    throw new Error(
+      `Missing required credential environment variable ${formatCandidates(candidates)} (configure it in .env).`,
+    );
   }
   return undefined;
+}
+
+/**
+ * Resolves a map of output keys (such as HTTP header names) from host environment variable names
+ * or fallback chains. Supports `allOrNone` validation for paired credentials and `required` mode.
+ */
+export function resolveEnvMap(
+  mapping: Readonly<Record<string, string | readonly string[]>>,
+  options: ResolveEnvMapOptions = {},
+): Readonly<Record<string, string>> {
+  if (!Predicate.isObject(mapping) || Array.isArray(mapping)) {
+    throw new TypeError("resolveEnvMap mapping must be an object.");
+  }
+  const resolved: Record<string, string> = {};
+  const presentLabels: string[] = [];
+  const missingLabels: string[] = [];
+
+  for (const [key, names] of Object.entries(mapping)) {
+    const value = resolveEnvCredential(names, { env: options.env });
+    if (value !== undefined) {
+      resolved[key] = value;
+      presentLabels.push(formatCandidates(names));
+    } else {
+      missingLabels.push(formatCandidates(names));
+    }
+  }
+
+  if (options.required === true && missingLabels.length > 0) {
+    throw new Error(
+      `Missing required credential environment variable(s): ${missingLabels.join(", ")} (configure them in .env).`,
+    );
+  }
+  if (options.allOrNone === true && presentLabels.length > 0 && missingLabels.length > 0) {
+    throw new Error(
+      `Incomplete credential group: ${presentLabels.join(", ")} set without ${missingLabels.join(", ")} (set all or none).`,
+    );
+  }
+  return resolved;
 }
 
 /**
@@ -46,8 +99,14 @@ export interface NiceEvalCredentialsHandle {
   register(...values: readonly (string | undefined)[]): void;
   /** Resolve an env var (or fallback chain) and register its value for redaction. */
   env(names: string | readonly string[], options?: { readonly required?: boolean | undefined }): string | undefined;
-  /** Resolve Cloudflare Access service-token credentials with paired validation and register both values. */
-  cloudflareAccess(): CloudflareAccessCredentials | undefined;
+  /**
+   * Resolve a map of keys from host env vars (or fallback chains) and register every resolved
+   * value for redaction. Supports `allOrNone` for paired tokens and `required` for mandatory sets.
+   */
+  envMap(
+    mapping: Readonly<Record<string, string | readonly string[]>>,
+    options?: { readonly allOrNone?: boolean | undefined; readonly required?: boolean | undefined },
+  ): Readonly<Record<string, string>>;
 }
 
 export interface NiceEvalCredentialsService extends NiceEvalCredentialsHandle {
@@ -77,17 +136,19 @@ export function createNiceEvalCredentials(target: Set<string> = new Set<string>(
     if (value !== undefined) register(value);
     return value;
   };
-  const cloudflareAccess = (): CloudflareAccessCredentials | undefined => {
-    const resolved = resolveCloudflareAccessCredentials(process.env);
-    if (resolved.state === "incomplete") throw new Error(resolved.message);
-    if (resolved.state === "absent") return undefined;
-    register(resolved.credentials.clientId, resolved.credentials.clientSecret);
-    return resolved.credentials;
+  const envMap = (
+    mapping: Readonly<Record<string, string | readonly string[]>>,
+    options?: { readonly allOrNone?: boolean | undefined; readonly required?: boolean | undefined },
+  ): Readonly<Record<string, string>> => {
+    const values = resolveEnvMap(mapping, options);
+    const resolvedValues = Object.values(values);
+    if (resolvedValues.length > 0) register(...resolvedValues);
+    return values;
   };
   return {
     register,
     env,
-    cloudflareAccess,
+    envMap,
     sensitiveValues: target,
     subscribe: (listener) => {
       listeners.add(listener);

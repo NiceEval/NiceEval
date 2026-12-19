@@ -17,6 +17,7 @@ import type { AgentInstallationManifest, McpServer, SandboxAgent, SkillSpec, Tur
 import { getEnv } from "../util.ts";
 import { createAmpProgressTracker, parseAmpStream } from "./amp-stream.ts";
 import { DEFAULT_AMP_CLI_VERSION, resolveExactCliVersion } from "./coding-cli-versions.ts";
+import { probeAgentHttpEndpoint } from "./endpoint-probe.ts";
 import { registerAgentHostServices, type AgentHostService } from "./host-services.ts";
 import { assertMcpServers, isHttpMcp, mcpManifestEntries } from "./mcp.ts";
 import {
@@ -416,36 +417,11 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
               catch: (cause) => cause,
             });
             if (checkEndpoint) {
-              yield* Effect.tryPromise({
-                try: async (signal) => {
-                  ctx.progress({ message: `checking Amp endpoint (${normalizedUrl})` });
-                  const probe = await sandbox.runCommand(
-                    "curl",
-                    [
-                      "--proto",
-                      "=http,=https",
-                      "--connect-timeout",
-                      "5",
-                      "--max-time",
-                      "15",
-                      "--silent",
-                      "--show-error",
-                      "--output",
-                      "/dev/null",
-                      "--write-out",
-                      "%{http_code}",
-                      normalizedUrl,
-                    ],
-                    { signal },
-                  );
-                  const status = Number(probe.stdout.trim());
-                  if (probe.exitCode !== 0 || !Number.isFinite(status) || status < 200 || status >= 500) {
-                    throw new Error(
-                      `Amp endpoint is unreachable (${normalizedUrl}): curl exit=${probe.exitCode} http=${probe.stdout.trim() || "none"}`,
-                    );
-                  }
-                },
-                catch: (cause) => cause,
+              yield* probeAgentHttpEndpoint({
+                sandbox,
+                label: "Amp endpoint",
+                url: normalizedUrl,
+                progress: ctx.progress,
               });
             }
             const servers = config?.mcpServers ?? [];

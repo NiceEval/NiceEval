@@ -927,8 +927,7 @@ export function runInvocation(
             required: false,
             target: undefined,
           })),
-          ...((process.env.NICEEVAL_REPORT_URL?.trim() || process.env.EVAL_CENTER_URL?.trim()) &&
-          !(state.config.reporters ?? []).some(isRemoteReporter)
+          ...(process.env.NICEEVAL_REPORT_URL?.trim() && !(state.config.reporters ?? []).some(isRemoteReporter)
             ? [
                 {
                   reporter: Remote(),

@@ -466,7 +466,7 @@ gracefully early, but it is not the only hard boundary: even if the adapter igno
 readonly credentials: NiceEvalCredentialsHandle;
 ```
 
-Unified credential handle backed by the `NiceEvalCredentials` service (`register`, `env`, `cloudflareAccess`). Every secret resolved or registered here enters the Attempt redaction scope (inheriting Invocation-level registrations) without entering execution fingerprints or BeforeCache snapshots.
+Unified credential handle backed by the `NiceEvalCredentials` service (`register`, `env`, `envMap`). Every secret resolved or registered here enters the Attempt redaction scope (inheriting Invocation-level registrations) without entering execution fingerprints or BeforeCache snapshots.
 
 #### `model`
 

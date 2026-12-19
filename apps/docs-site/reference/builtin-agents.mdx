@@ -237,7 +237,7 @@ Maps HTTP header names to host environment variable names. When a base URL is se
 checkEndpoint?: boolean | undefined;
 ```
 
-When `true`, runs a lightweight `/responses` reachability check inside the Sandbox during `before` so unreachable proxies or missing credentials fail fast as infrastructure errors instead of burning the Attempt.
+When `true`, runs a lightweight `/models` reachability check inside the Sandbox during `before` so unreachable proxies or gateway blocks fail fast as infrastructure errors instead of burning the Attempt.
 
 #### `env`
 

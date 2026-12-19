@@ -1,8 +1,8 @@
 import { rm } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createNiceEvalCredentials, resolveEnvCredential } from "niceeval";
+import { createNiceEvalCredentials, resolveEnvCredential, resolveEnvMap } from "niceeval";
 import { OpenAIProvider } from "niceeval/judge";
-import { probeOpenAIEndpoint, secretEnvFile } from "niceeval/sandbox";
+import { secretEnvFile } from "niceeval/sandbox";
 import { resolveJudgeCredential, resolveJudgeProvider } from "../../packages/niceeval/src/judge/provider.ts";
 import {
   createJudgeProject,
@@ -10,29 +10,20 @@ import {
   narrowInspectionSuccess,
   planAndRunExperiment,
   showJsonDocuments,
-  startHttpServer,
 } from "./fixtures/judge-harness/harness.ts";
 
-// @feature docs/feature/sandbox/library/prepare-commands.md#运行期凭据注入secretEnvFileprobeOpenAIEndpoint与credentials
-describe("NiceEvalCredentials, secretEnvFile, and probeOpenAIEndpoint", () => {
+// @feature docs/feature/sandbox/library/prepare-commands.md#运行期凭据注入secretEnvFile与credentials
+describe("NiceEvalCredentials and secretEnvFile", () => {
   const invocationSecret = "nv-inv-secret-99887766";
   const agentTokenSecret = "nv-agent-token-44556677";
   const appApiKey = "nv-app-key-11223344";
-  const cfId = "nv-cf-id-aa11bb22";
-  const cfSecret = "nv-cf-secret-cc33dd44";
+  const gatewayId = "nv-gw-id-aa11bb22";
+  const gatewaySecret = "nv-gw-secret-cc33dd44";
 
-  let okServer: Awaited<ReturnType<typeof startHttpServer>>;
-  let failServer: Awaited<ReturnType<typeof startHttpServer>>;
-  let okRequests: Array<{
-    readonly url: string | undefined;
-    readonly auth: string | undefined;
-    readonly cfId: string | undefined;
-    readonly body: unknown;
-  }> = [];
   let projectDir = "";
   let passedRecordText = "";
   let directRecordText = "";
-  let probeFailMessage = "";
+  let incompleteGroupErrorText = "";
   const savedEnv = new Map<string, string | undefined>();
 
   function setEnv(key: string, value: string | undefined) {
@@ -42,28 +33,13 @@ describe("NiceEvalCredentials, secretEnvFile, and probeOpenAIEndpoint", () => {
   }
 
   beforeAll(async () => {
-    okRequests = [];
-    okServer = await startHttpServer((req, body, res) => {
-      okRequests.push({
-        url: req.url,
-        auth: req.headers.authorization,
-        cfId: req.headers["cf-access-client-id"] as string | undefined,
-        body: JSON.parse(body),
-      });
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ id: "cmpl-1", choices: [{ message: { role: "assistant", content: "ok" } }] }));
-    });
-    failServer = await startHttpServer((_req, _body, res) => {
-      res.writeHead(503, "Service Unavailable", { "content-type": "application/json" });
-      res.end(JSON.stringify({ error: "overloaded" }));
-    });
-
     setEnv("TEST_PRIMARY_KEY", undefined);
     setEnv("TEST_FALLBACK_KEY", appApiKey);
-    setEnv("TEST_OPENAI_BASE_OK", okServer.baseUrl);
-    setEnv("TEST_OPENAI_BASE_FAIL", failServer.baseUrl);
-    setEnv("CF_ACCESS_CLIENT_ID", cfId);
-    setEnv("CF_ACCESS_CLIENT_SECRET", cfSecret);
+    setEnv("TEST_API_BASE_URL", "https://gateway.example.invalid/v1");
+    setEnv("TEST_GATEWAY_ID", gatewayId);
+    setEnv("TEST_GATEWAY_SECRET", gatewaySecret);
+    setEnv("TEST_PARTIAL_ID", "only-partial-id-secret");
+    setEnv("TEST_PARTIAL_SECRET", undefined);
 
     const complete = { status: "complete" };
     const evidenceCoverage = {
@@ -101,54 +77,63 @@ export const secretDirectAgent = defineAgent({
         "credentials-ok.eval.ts": `
 import { defineEval } from "niceeval";
 import { equals } from "niceeval/expect";
-import { probeOpenAIEndpoint, sandboxLayer, secretEnvFile } from "niceeval/sandbox";
+import { sandboxLayer, secretEnvFile } from "niceeval/sandbox";
 export default defineEval({
   name: "credentials-ok",
-  sandbox: sandboxLayer()
-    .before(secretEnvFile({
+  sandbox: sandboxLayer().before(
+    secretEnvFile({
       id: "write-app-env",
       path: "./.secrets/app.env",
       vars: {
-        OPENAI_BASE_URL: { fromEnv: "TEST_OPENAI_BASE_OK", validate: "http-url", sensitive: false },
-        OPENAI_API_KEY: { fromEnv: ["TEST_PRIMARY_KEY", "TEST_FALLBACK_KEY"] },
-        TARGET_APP_MODEL: { value: "gpt-test-1" },
+        API_BASE_URL: { fromEnv: "TEST_API_BASE_URL", validate: "https-url", sensitive: false },
+        API_KEY: { fromEnv: ["TEST_PRIMARY_KEY", "TEST_FALLBACK_KEY"] },
+        APP_MODEL: { value: "gpt-test-1" },
+        EXTRA_HEADERS: {
+          jsonFromEnv: {
+            "X-Gateway-Id": "TEST_GATEWAY_ID",
+            "X-Gateway-Secret": "TEST_GATEWAY_SECRET",
+          },
+          allOrNone: true,
+        },
       },
-      cloudflareAccessJsonVar: "OPENAI_EXTRA_HEADERS",
-    }))
-    .before(probeOpenAIEndpoint({
-      id: "probe-app-ok",
-      envFile: "./.secrets/app.env",
-    })),
+    }),
+  ),
   async test(t) {
     const mode = await t.sandbox.runShellOrThrow("stat -c %a ./.secrets/app.env 2>/dev/null || stat -f %Lp ./.secrets/app.env");
     t.check(mode.stdout.trim(), equals("600"));
+    const parsedHeaders = await t.sandbox.runShellOrThrow(
+      ". ./.secrets/app.env && export EXTRA_HEADERS && node -e 'console.log(JSON.stringify(Object.keys(JSON.parse(process.env.EXTRA_HEADERS)).sort()))'",
+    );
+    t.check(parsedHeaders.stdout.trim(), equals('["X-Gateway-Id","X-Gateway-Secret"]'));
     // Echo secrets into command stdout so we verify automatic redaction across Invocation + secretEnvFile.
-    const leaked = await t.sandbox.runShellOrThrow(". ./.secrets/app.env && printf '%s %s %s' \\"$OPENAI_API_KEY\\" \\"$OPENAI_EXTRA_HEADERS\\" " + ${JSON.stringify(invocationSecret)});
+    const leaked = await t.sandbox.runShellOrThrow(
+      ". ./.secrets/app.env && printf '%s %s %s' \\"$API_KEY\\" \\"$EXTRA_HEADERS\\" " + ${JSON.stringify(invocationSecret)},
+    );
     t.check(leaked.exitCode, equals(0));
     await t.send("hello");
   },
 });
 `,
-        "probe-fail.eval.ts": `
+        "incomplete-group.eval.ts": `
 import { defineEval } from "niceeval";
-import { probeOpenAIEndpoint, sandboxLayer, secretEnvFile } from "niceeval/sandbox";
+import { sandboxLayer, secretEnvFile } from "niceeval/sandbox";
 export default defineEval({
-  name: "probe-fail",
-  sandbox: sandboxLayer()
-    .before(secretEnvFile({
-      id: "write-fail-env",
-      path: "./.secrets/fail.env",
+  name: "incomplete-group",
+  sandbox: sandboxLayer().before(
+    secretEnvFile({
+      id: "write-incomplete-env",
+      path: "./.secrets/incomplete.env",
       vars: {
-        OPENAI_BASE_URL: { fromEnv: "TEST_OPENAI_BASE_FAIL", validate: "http-url", sensitive: false },
-        OPENAI_API_KEY: { fromEnv: "TEST_FALLBACK_KEY" },
-        TARGET_APP_MODEL: { value: "gpt-fail-503" },
+        EXTRA_HEADERS: {
+          jsonFromEnv: {
+            "X-Partial-Id": "TEST_PARTIAL_ID",
+            "X-Partial-Secret": "TEST_PARTIAL_SECRET",
+          },
+          allOrNone: true,
+        },
       },
-      cloudflareAccessJsonVar: "OPENAI_EXTRA_HEADERS",
-    }))
-    .before(probeOpenAIEndpoint({
-      id: "probe-app-fail",
-      envFile: "./.secrets/fail.env",
-    })),
+    }),
+  ),
   async test(t) {
     await t.send("unreachable");
   },
@@ -189,14 +174,14 @@ export default defineExperiment({
   },
 });
 `,
-        "exp-fail.ts": `
+        "exp-incomplete.ts": `
 import { defineExperiment } from "niceeval";
 import { defineSandboxAgent } from "niceeval/adapter";
 import { shell } from "niceeval/sandbox";
 import sandbox from "../sandbox.ts";
 export default defineExperiment({
-  name: "exp-fail",
-  evals: ["probe-fail"],
+  name: "exp-incomplete",
+  evals: ["incomplete-group"],
   sandbox,
   adapter: defineSandboxAgent({
     name: "echo-sandbox",
@@ -261,9 +246,9 @@ export default defineExperiment({
     }
     directRecordText = directAttempt.serialized;
 
-    const failAttempt = await readPublishedAttempt("exp-fail");
-    expect(failAttempt.verdict).toBe("errored");
-    probeFailMessage = failAttempt.serialized;
+    const incompleteAttempt = await readPublishedAttempt("exp-incomplete");
+    expect(incompleteAttempt.verdict).toBe("errored");
+    incompleteGroupErrorText = incompleteAttempt.serialized;
   }, 60_000);
 
   afterAll(async () => {
@@ -271,28 +256,16 @@ export default defineExperiment({
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await okServer?.close();
-    await failServer?.close();
     if (projectDir) await rm(projectDir, { recursive: true, force: true });
   });
 
-  test("secretEnvFile and probeOpenAIEndpoint send expected headers and redact all registered secrets", () => {
-    expect(okRequests).toHaveLength(1);
-    expect(okRequests[0]?.url).toBe("/v1/chat/completions");
-    expect(okRequests[0]?.auth).toBe(`Bearer ${appApiKey}`);
-    expect(okRequests[0]?.cfId).toBe(cfId);
-    expect(okRequests[0]?.body).toEqual({
-      model: "gpt-test-1",
-      messages: [{ role: "user", content: "ping" }],
-      max_tokens: 1,
-    });
-
+  test("secretEnvFile writes jsonFromEnv and redacts all registered secrets across scopes", () => {
     // Invocation-level, Agent-level, and secretEnvFile secrets must all be redacted from persisted records.
     expect(passedRecordText).not.toContain(invocationSecret);
     expect(passedRecordText).not.toContain(agentTokenSecret);
     expect(passedRecordText).not.toContain(appApiKey);
-    expect(passedRecordText).not.toContain(cfId);
-    expect(passedRecordText).not.toContain(cfSecret);
+    expect(passedRecordText).not.toContain(gatewayId);
+    expect(passedRecordText).not.toContain(gatewaySecret);
     expect(passedRecordText).toContain("<redacted>");
 
     // DirectAgent create/send + Invocation.before registrations must also redact persisted transcripts.
@@ -301,14 +274,13 @@ export default defineExperiment({
     expect(directRecordText).toContain("<redacted>");
   });
 
-  test("probeOpenAIEndpoint fails fast on HTTP 503 without leaking secrets", () => {
-    expect(probeFailMessage).toContain("503");
-    expect(probeFailMessage).toContain("gpt-fail-503");
-    expect(probeFailMessage).not.toContain(appApiKey);
-    expect(probeFailMessage).not.toContain(cfSecret);
+  test("secretEnvFile fails fast on incomplete allOrNone jsonFromEnv without leaking values", () => {
+    expect(incompleteGroupErrorText).toContain("TEST_PARTIAL_ID");
+    expect(incompleteGroupErrorText).toContain("TEST_PARTIAL_SECRET");
+    expect(incompleteGroupErrorText).not.toContain("only-partial-id-secret");
   });
 
-  test("resolveEnvCredential and NiceEvalCredentialsHandle support fallback chains and paired CF validation", () => {
+  test("resolveEnvCredential, resolveEnvMap, and NiceEvalCredentialsHandle support fallback chains and allOrNone groups", () => {
     const resolved = resolveEnvCredential(["MISSING_A", "PRESENT_B", "PRESENT_C"], {
       env: { PRESENT_B: "  value-b  ", PRESENT_C: "value-c" },
     });
@@ -317,22 +289,42 @@ export default defineExperiment({
       /MISSING_A or MISSING_B/,
     );
 
+    expect(
+      resolveEnvMap(
+        { "X-Id": "PAIR_ID", "X-Secret": ["PAIR_SECRET_PRIMARY", "PAIR_SECRET_FALLBACK"] },
+        { allOrNone: true, env: {} },
+      ),
+    ).toEqual({});
+
+    expect(() =>
+      resolveEnvMap(
+        { "X-Id": "PAIR_ID", "X-Secret": "PAIR_SECRET" },
+        { allOrNone: true, env: { PAIR_ID: "only-id" } },
+      ),
+    ).toThrow(/PAIR_ID.*PAIR_SECRET/u);
+
     const store = createNiceEvalCredentials();
-    const prevId = process.env.CF_ACCESS_CLIENT_ID;
-    const prevSecret = process.env.CF_ACCESS_CLIENT_SECRET;
+    const prevId = process.env.TEST_PAIR_ID_STORE;
+    const prevSecret = process.env.TEST_PAIR_SECRET_STORE;
     try {
-      process.env.CF_ACCESS_CLIENT_ID = "only-id-set";
-      delete process.env.CF_ACCESS_CLIENT_SECRET;
-      expect(() => store.cloudflareAccess()).toThrow(/CF_ACCESS_CLIENT_ID.*CF_ACCESS_CLIENT_SECRET/u);
+      process.env.TEST_PAIR_ID_STORE = "pair-id-val";
+      process.env.TEST_PAIR_SECRET_STORE = "pair-secret-val";
+      const headers = store.envMap(
+        { "X-Id": "TEST_PAIR_ID_STORE", "X-Secret": "TEST_PAIR_SECRET_STORE" },
+        { allOrNone: true },
+      );
+      expect(headers).toEqual({ "X-Id": "pair-id-val", "X-Secret": "pair-secret-val" });
+      expect(store.sensitiveValues.has("pair-id-val")).toBe(true);
+      expect(store.sensitiveValues.has("pair-secret-val")).toBe(true);
     } finally {
-      if (prevId === undefined) delete process.env.CF_ACCESS_CLIENT_ID;
-      else process.env.CF_ACCESS_CLIENT_ID = prevId;
-      if (prevSecret === undefined) delete process.env.CF_ACCESS_CLIENT_SECRET;
-      else process.env.CF_ACCESS_CLIENT_SECRET = prevSecret;
+      if (prevId === undefined) delete process.env.TEST_PAIR_ID_STORE;
+      else process.env.TEST_PAIR_ID_STORE = prevId;
+      if (prevSecret === undefined) delete process.env.TEST_PAIR_SECRET_STORE;
+      else process.env.TEST_PAIR_SECRET_STORE = prevSecret;
     }
   });
 
-  test("secretEnvFile and probeOpenAIEndpoint validate arguments", () => {
+  test("secretEnvFile validates arguments", () => {
     expect(() =>
       secretEnvFile({ id: "bad-mode", path: "/tmp/a.env", vars: { A: "B" }, mode: "invalid" }),
     ).toThrow(/octal/);
@@ -340,8 +332,12 @@ export default defineExperiment({
       secretEnvFile({ id: "bad-var", path: "/tmp/a.env", vars: { "1BAD": "B" } }),
     ).toThrow(/environment variable name/);
     expect(() =>
-      probeOpenAIEndpoint({ id: "bad-timeout", envFile: "/tmp/a.env", timeoutMs: 0 }),
-    ).toThrow(/positive safe integer/);
+      secretEnvFile({
+        id: "bad-json-env",
+        path: "/tmp/a.env",
+        vars: { EXTRA: { jsonFromEnv: { "X-Bad": "1INVALID" } } },
+      }),
+    ).toThrow(/environment variable name/);
   });
 });
 

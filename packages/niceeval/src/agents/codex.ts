@@ -20,6 +20,7 @@ import {
   AGENT_BASELINE_RECIPE_REVISION,
   resolveExactCliVersion,
 } from "./coding-cli-versions.ts";
+import { probeAgentHttpEndpoint } from "./endpoint-probe.ts";
 import { assertMcpServers, isHttpMcp, mcpManifestEntries } from "./mcp.ts";
 import {
   assertAgentLifecycleNames,
@@ -463,53 +464,23 @@ export function codexAgent(config?: CodexConfig): Agent {
 
             if (config?.checkEndpoint === true) {
               const probeBase = (base ?? "https://api.openai.com/v1").replace(/\/+$/u, "");
-              const headerFlags: string[] = [];
+              const probeHeaders: Record<string, string> = {};
               if (base) {
                 for (const [k, v] of Object.entries(resolvedHeaders)) {
-                  headerFlags.push("-H", `${k}: ${v}`);
+                  probeHeaders[k] = v;
                 }
                 for (const [headerName, envName] of Object.entries(envHeaders.envHttpHeaders)) {
                   const val = envHeaders.env[envName];
-                  if (val !== undefined) headerFlags.push("-H", `${headerName}: ${val}`);
+                  if (val !== undefined) probeHeaders[headerName] = val;
                 }
               }
-              yield* Effect.tryPromise({
-                try: async (signal) => {
-                  ctx.progress({ message: "checking Codex model endpoint" });
-                  const probe = await sb.runCommand(
-                    "curl",
-                    [
-                      "--proto",
-                      "=http,=https",
-                      "--connect-timeout",
-                      "5",
-                      "--max-time",
-                      "15",
-                      "--silent",
-                      "--show-error",
-                      ...headerFlags,
-                      "--output",
-                      "/dev/null",
-                      "--write-out",
-                      "%{http_code}",
-                      `${probeBase}/models`,
-                    ],
-                    { signal, sensitiveValues: providerSensitiveValues },
-                  );
-                  const status = Number(probe.stdout.trim());
-                  if (
-                    probe.exitCode !== 0 ||
-                    !Number.isFinite(status) ||
-                    status < 200 ||
-                    status >= 500 ||
-                    status === 403
-                  ) {
-                    throw new Error(
-                      `Codex model endpoint is unreachable: curl exit=${probe.exitCode} http=${probe.stdout.trim() || "none"}`,
-                    );
-                  }
-                },
-                catch: (cause) => cause,
+              yield* probeAgentHttpEndpoint({
+                sandbox: sb,
+                label: "Codex model endpoint",
+                url: `${probeBase}/models`,
+                headers: probeHeaders,
+                sensitiveValues: providerSensitiveValues,
+                progress: ctx.progress,
               });
             }
 

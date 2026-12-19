@@ -15,7 +15,7 @@ Adapter 知道目标 CLI 的精确版本、官方发行物、目标平台与复�
 ## 导出入口
 
 ```typescript
-import { gitCheckout, probeOpenAIEndpoint, secretEnvFile, shell } from "niceeval/sandbox";
+import { gitCheckout, secretEnvFile, shell } from "niceeval/sandbox";
 ```
 
 ## `gitCheckout()`:源码检出
@@ -116,14 +116,13 @@ template 预装只是让版本检查首测即成功的一种手段。
 
 安装进 workdir 的内容会成为 action artifact 的一部分；restore 后仍存在。Sandbox reuse reset 必须回到包含 physical prefix 的 verified baseline，不能只按旧 workdir 规则猜测安装是否存续。分摊判据见 [沙箱预置放哪](README.md#沙箱预置放哪)。
 
-## 运行期凭据注入：`secretEnvFile()`、`probeOpenAIEndpoint()` 与 `credentials`
+## 运行期凭据注入：`secretEnvFile()` 与 `credentials`
 
-需要把宿主机密钥或网关配置以 `.env` 形式带入 Sandbox 时，使用运行期 opaque command `secretEnvFile()`，并在需要前置连通性探活时串联 `probeOpenAIEndpoint()`。两者都不进入 BeforeCache 快照。
+需要把宿主机密钥或网关配置以 `.env` 形式带入 Sandbox 时，使用运行期 opaque command `secretEnvFile()`。它不进入 BeforeCache 快照。
 
-- `secretEnvFile({ id, path, vars, cloudflareAccessJsonVar?, mode? })` 在执行期从宿主机环境变量按 `vars` 顺序解析（支持 fallback chain 与 `https-url` / `http-url` 校验），通过 `context.credentials` 自动登记脱敏集合，写出 shell-quoted `.env` 并设置 `chmod 0600`。
-- `cloudflareAccessJsonVar` 通过 `context.credentials.cloudflareAccess()` 做 `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` 成对校验与脱敏，写出 JSON header 对象（未配置时写 `{}`）。
-- `probeOpenAIEndpoint({ id, envFile, baseUrlVar?, apiKeyVar?, modelVar?, extraHeadersJsonVar?, timeoutMs? })` 只从 `envFile` 读取凭据并发起最小 `POST /chat/completions`（`max_tokens: 1`），失败时立即抛出状态码与模型，不打印密钥。
-- `Experiment.before`、`SandboxCommandContext` 与 `AgentContext` 共享统一的 `credentials` 能力（`register` / `env` / `cloudflareAccess`），由 Effect `NiceEvalCredentials` 服务支撑；Invocation 级注册自动继承到该次 Invocation 内的全部 Attempt。
+- `secretEnvFile({ id, path, vars, mode? })` 在执行期从宿主机环境变量按 `vars` 顺序解析，通过 `context.credentials` 自动登记脱敏集合，写出 shell-quoted `.env` 并设置 `chmod 0600`。每个字段支持直接环境变量名、`{ fromEnv, required?, validate?, sensitive? }`、`{ jsonFromEnv, allOrNone?, required?, sensitive? }`（把一组映射成对校验并序列化为 JSON 对象字符串）或静态 `{ value, sensitive? }`。
+- `Experiment.before`、`SandboxCommandContext` 与 `AgentContext` 共享统一的 `credentials` 能力（`register` / `env` / `envMap`），由 Effect `NiceEvalCredentials` 服务支撑；Invocation 级注册自动继承到该次 Invocation 内的全部 Attempt。
+- 针对具体被测应用的业务探活或自定义健康检查属于下游题目逻辑，在下游使用 `defineSandboxCommand()` 与 `shellQuote()` 组合即可，不放进核心 Sandbox 导出。
 
 ## 缓存边界
 

@@ -49,10 +49,8 @@ export {
 export { checkout, installTool } from "./prepare-commands.ts";
 export {
   secretEnvFile,
-  probeOpenAIEndpoint,
   type SecretEnvFileOptions,
   type SecretEnvVarSource,
-  type ProbeOpenAIEndpointOptions,
 } from "./secret-env.ts";
 export { SandboxCommandExitError } from "./operations.ts";
 export { registerSandboxContent, sandboxContent } from "./content.ts";

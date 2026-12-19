@@ -21,8 +21,10 @@ export { defineAdapter, defineAdapterContract } from "./adapter.ts";
 export {
   createNiceEvalCredentials,
   resolveEnvCredential,
+  resolveEnvMap,
   type NiceEvalCredentialsHandle,
   type ResolveEnvCredentialOptions,
+  type ResolveEnvMapOptions,
 } from "./credentials/index.ts";
 export { defineState, type StateBinding, type StateDefinition, type StateInput } from "./state/definition.ts";
 export { defineUser } from "./simulated-user/definition.ts";

@@ -1,7 +1,6 @@
 import { posix } from "node:path";
 import { Predicate } from "effect";
-import { resolveEnvCredential } from "../credentials/index.ts";
-import { CF_ACCESS_CLIENT_ID_HEADER, CF_ACCESS_CLIENT_SECRET_HEADER } from "../shared/cloudflare-access.ts";
+import { resolveEnvCredential, resolveEnvMap } from "../credentials/index.ts";
 import { changeFrequency } from "./action.ts";
 import { defineSandboxCommand, type SandboxCommandIdentityValue, type StableSandboxCommand } from "./commands.ts";
 import { shellQuote } from "./shell.ts";
@@ -23,6 +22,19 @@ export type SecretEnvVarSource =
       readonly sensitive?: boolean | undefined;
     }
   | {
+      /**
+       * Map of JSON object keys (such as HTTP header names) to host env var names or fallback chains.
+       * Serialized as a JSON object string (or `"{}"` when all optional entries are unset).
+       */
+      readonly jsonFromEnv: Readonly<Record<string, string | readonly string[]>>;
+      /** Require either every mapped variable to be set or none of them. Defaults to false. */
+      readonly allOrNone?: boolean | undefined;
+      /** Throw when any mapped variable is unset. Defaults to false. */
+      readonly required?: boolean | undefined;
+      /** Register resolved values in `NiceEvalCredentials` for redaction. Defaults to true. */
+      readonly sensitive?: boolean | undefined;
+    }
+  | {
       /** Static value (non-secret by default unless `sensitive: true`). */
       readonly value: string;
       readonly sensitive?: boolean | undefined;
@@ -31,38 +43,14 @@ export type SecretEnvVarSource =
 /** Options for {@link secretEnvFile}. */
 export interface SecretEnvFileOptions {
   readonly id: string;
-  /** Target `.env` path inside the Sandbox (e.g. `"/opt/fixture-secrets/target-app.env"`). */
+  /** Target `.env` path inside the Sandbox (e.g. `"/opt/fixture-secrets/app.env"`). */
   readonly path: string;
   /** Map of target variable names inside the Sandbox `.env` file to host env or static sources. */
   readonly vars: Readonly<Record<string, SecretEnvVarSource>>;
-  /**
-   * Optional target variable name that receives a JSON object of Cloudflare Access headers
-   * (`{ "CF-Access-Client-Id": "...", "CF-Access-Client-Secret": "..." }`, or `{}` when unset),
-   * resolved via `context.credentials.cloudflareAccess()` with paired validation and automatic redaction.
-   */
-  readonly cloudflareAccessJsonVar?: string | undefined;
   /** Optional POSIX file mode applied after writing; defaults to `"0600"`. */
   readonly mode?: string | undefined;
   /** Additional non-secret identity inputs (for example, a resolved model name). */
   readonly identityInputs?: Readonly<Record<string, SandboxCommandIdentityValue>> | undefined;
-  readonly changeFrequency?: number | undefined;
-}
-
-/** Options for {@link probeOpenAIEndpoint}. */
-export interface ProbeOpenAIEndpointOptions {
-  readonly id: string;
-  /** Path to a `.env` file inside the Sandbox (for example, written by `secretEnvFile`). */
-  readonly envFile: string;
-  /** Variable name inside `envFile` for the OpenAI-compatible base URL. Defaults to `"OPENAI_BASE_URL"`. */
-  readonly baseUrlVar?: string | undefined;
-  /** Variable name inside `envFile` for the bearer API key. Defaults to `"OPENAI_API_KEY"`. */
-  readonly apiKeyVar?: string | undefined;
-  /** Variable name inside `envFile` for the model ID. Defaults to `"TARGET_APP_MODEL"`. */
-  readonly modelVar?: string | undefined;
-  /** Optional variable name inside `envFile` for JSON-encoded extra HTTP headers. Defaults to `"OPENAI_EXTRA_HEADERS"`. */
-  readonly extraHeadersJsonVar?: string | undefined;
-  /** Request timeout in milliseconds. Defaults to `20_000`. */
-  readonly timeoutMs?: number | undefined;
   readonly changeFrequency?: number | undefined;
 }
 
@@ -79,6 +67,14 @@ function assertEnvVarName(value: unknown, label: string): string {
     throw new TypeError(`${label} must be a valid environment variable name.`);
   }
   return name;
+}
+
+function normalizeEnvCandidates(value: string | readonly string[], label: string): readonly string[] {
+  const names = typeof value === "string" ? [value] : [...value];
+  if (names.length === 0) {
+    throw new TypeError(`${label} must not be empty.`);
+  }
+  return names.map((name) => assertEnvVarName(name, label));
 }
 
 function validateUrl(value: string, kind: "https-url" | "http-url", label: string): void {
@@ -114,10 +110,6 @@ export function secretEnvFile(options: SecretEnvFileOptions): StableSandboxComma
   if (!FILE_MODE.test(mode)) {
     throw new TypeError("secretEnvFile.mode must be an octal permission string such as '0600'.");
   }
-  const cfVar =
-    options.cloudflareAccessJsonVar === undefined
-      ? undefined
-      : assertEnvVarName(options.cloudflareAccessJsonVar, "secretEnvFile.cloudflareAccessJsonVar");
 
   const entries: readonly (readonly [string, SecretEnvVarSource])[] = Object.entries(options.vars).map(
     ([targetVar, source]) => {
@@ -129,17 +121,27 @@ export function secretEnvFile(options: SecretEnvFileOptions): StableSandboxComma
         throw new TypeError(`secretEnvFile.vars.${checkedVar} must be an env var name or descriptor.`);
       }
       if ("fromEnv" in source) {
-        const names = typeof source.fromEnv === "string" ? [source.fromEnv] : [...source.fromEnv];
-        if (names.length === 0) {
-          throw new TypeError(`secretEnvFile.vars.${checkedVar}.fromEnv must not be empty.`);
-        }
-        for (const name of names) assertEnvVarName(name, `secretEnvFile.vars.${checkedVar}.fromEnv`);
+        const names = normalizeEnvCandidates(source.fromEnv, `secretEnvFile.vars.${checkedVar}.fromEnv`);
         return [checkedVar, { ...source, fromEnv: names }] as const;
+      }
+      if ("jsonFromEnv" in source) {
+        if (!Predicate.isObject(source.jsonFromEnv) || Array.isArray(source.jsonFromEnv)) {
+          throw new TypeError(`secretEnvFile.vars.${checkedVar}.jsonFromEnv must be an object.`);
+        }
+        const normalizedMapping: Record<string, readonly string[]> = {};
+        for (const [jsonKey, envRef] of Object.entries(source.jsonFromEnv)) {
+          const checkedKey = assertNonEmptyText(jsonKey, `secretEnvFile.vars.${checkedVar}.jsonFromEnv key`);
+          normalizedMapping[checkedKey] = normalizeEnvCandidates(
+            envRef,
+            `secretEnvFile.vars.${checkedVar}.jsonFromEnv.${checkedKey}`,
+          );
+        }
+        return [checkedVar, { ...source, jsonFromEnv: normalizedMapping }] as const;
       }
       if ("value" in source && typeof source.value === "string") {
         return [checkedVar, source] as const;
       }
-      throw new TypeError(`secretEnvFile.vars.${checkedVar} must specify fromEnv or value.`);
+      throw new TypeError(`secretEnvFile.vars.${checkedVar} must specify fromEnv, jsonFromEnv, or value.`);
     },
   );
 
@@ -174,20 +176,22 @@ export function secretEnvFile(options: SecretEnvFileOptions): StableSandboxComma
           lines.push(`${targetVar}=${shellQuote(resolved)}`);
           continue;
         }
+        if ("jsonFromEnv" in source) {
+          const sensitive = source.sensitive !== false;
+          const resolved = sensitive
+            ? context.credentials.envMap(source.jsonFromEnv, {
+                allOrNone: source.allOrNone,
+                required: source.required,
+              })
+            : resolveEnvMap(source.jsonFromEnv, {
+                allOrNone: source.allOrNone,
+                required: source.required,
+              });
+          lines.push(`${targetVar}=${shellQuote(JSON.stringify(resolved))}`);
+          continue;
+        }
         if (source.sensitive === true) context.credentials.register(source.value);
         lines.push(`${targetVar}=${shellQuote(source.value)}`);
-      }
-
-      if (cfVar !== undefined) {
-        const cf = context.credentials.cloudflareAccess();
-        const headers =
-          cf === undefined
-            ? {}
-            : {
-                [CF_ACCESS_CLIENT_ID_HEADER]: cf.clientId,
-                [CF_ACCESS_CLIENT_SECRET_HEADER]: cf.clientSecret,
-              };
-        lines.push(`${cfVar}=${shellQuote(JSON.stringify(headers))}`);
       }
 
       const dir = posix.dirname(targetPath);
@@ -200,73 +204,6 @@ export function secretEnvFile(options: SecretEnvFileOptions): StableSandboxComma
       await sandbox.writeText(targetPath, `${lines.join("\n")}\n`);
       await sandbox.runCommandOrThrow("chmod", [mode, targetPath], { signal: context.signal });
       context.signal.throwIfAborted();
-    },
-  );
-}
-
-/**
- * Runtime-only Sandbox command that sends a minimal `POST /chat/completions` (`max_tokens: 1`)
- * from inside the Sandbox using credentials sourced strictly from `envFile` (never passing
- * secret values on the command line or printing them to stdout/stderr).
- */
-export function probeOpenAIEndpoint(options: ProbeOpenAIEndpointOptions): StableSandboxCommand {
-  if (!Predicate.isObject(options) || Array.isArray(options)) {
-    throw new TypeError("probeOpenAIEndpoint options must be an object.");
-  }
-  const id = assertNonEmptyText(options.id, "probeOpenAIEndpoint.id");
-  const envFile = assertNonEmptyText(options.envFile, "probeOpenAIEndpoint.envFile");
-  const baseUrlVar = assertEnvVarName(options.baseUrlVar ?? "OPENAI_BASE_URL", "probeOpenAIEndpoint.baseUrlVar");
-  const apiKeyVar = assertEnvVarName(options.apiKeyVar ?? "OPENAI_API_KEY", "probeOpenAIEndpoint.apiKeyVar");
-  const modelVar = assertEnvVarName(options.modelVar ?? "TARGET_APP_MODEL", "probeOpenAIEndpoint.modelVar");
-  const extraHeadersJsonVar =
-    options.extraHeadersJsonVar === undefined
-      ? "OPENAI_EXTRA_HEADERS"
-      : assertEnvVarName(options.extraHeadersJsonVar, "probeOpenAIEndpoint.extraHeadersJsonVar");
-  const timeoutMs = options.timeoutMs ?? 20_000;
-  if (typeof timeoutMs !== "number" || !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0) {
-    throw new TypeError("probeOpenAIEndpoint.timeoutMs must be a positive safe integer.");
-  }
-
-  return defineSandboxCommand(
-    {
-      id,
-      revision: "1",
-      inputs: { envFile, baseUrlVar, modelVar },
-      changeFrequency: options.changeFrequency ?? changeFrequency.frequent,
-    },
-    async (sandbox, context) => {
-      context.signal.throwIfAborted();
-      context.progress({ message: `probing OpenAI-compatible endpoint from ${envFile}` });
-      const nodeScript = `const base = (process.env[${JSON.stringify(baseUrlVar)}] || "").replace(/\\/+$/, "");
-if (!base) {
-  console.log(JSON.stringify({ ok: false, error: "missing " + ${JSON.stringify(baseUrlVar)} }));
-  process.exit(1);
-}
-const model = process.env[${JSON.stringify(modelVar)}] || "";
-const extra = JSON.parse(process.env[${JSON.stringify(extraHeadersJsonVar)}] || "{}");
-const headers = {
-  Authorization: \`Bearer \${process.env[${JSON.stringify(apiKeyVar)}] || ""}\`,
-  "Content-Type": "application/json",
-  ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [String(k), String(v)])),
-};
-const resp = await fetch(\`\${base}/chat/completions\`, {
-  method: "POST",
-  headers,
-  body: JSON.stringify({ model, messages: [{ role: "user", content: "ping" }], max_tokens: 1 }),
-  signal: AbortSignal.timeout(${timeoutMs}),
-});
-if (!resp.ok) {
-  console.log(JSON.stringify({ ok: false, status: resp.status, reason: resp.statusText, model }));
-  process.exit(1);
-}
-console.log(JSON.stringify({ ok: true, status: resp.status, model }));
-`;
-      const exported = [baseUrlVar, apiKeyVar, modelVar, extraHeadersJsonVar].join(" ");
-      const shellCmd = `. ${shellQuote(envFile)} && export ${exported} && node --input-type=module -e ${shellQuote(nodeScript)}`;
-      const result = await sandbox.runShell(shellCmd, { signal: context.signal });
-      if (result.exitCode !== 0) {
-        throw new Error(`OpenAI endpoint probe failed: ${(result.stdout || result.stderr).trim()}`);
-      }
     },
   );
 }

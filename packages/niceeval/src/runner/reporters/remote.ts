@@ -6,20 +6,30 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { Result, Schema } from "effect";
 import type { Reporter, ReporterEvent } from "../../types.ts";
 import { projectLifecyclePhase } from "../../inspection/lifecycle.ts";
 import { reportActivity } from "../feedback/sink.ts";
 import type { InvocationReceipt } from "../types.ts";
 
 const REMOTE_REPORTER_TAG = Symbol.for("niceeval.reporter.remote");
+export const REMOTE_PROJECT_NAME_HEADER = "X-NiceEval-Project-Name";
 
-/** Configuration for the built-in Remote HTTP reporter (compatible with Eval Center). */
+const RemoteUploadResponseSchema = Schema.Struct({
+  importedRunIds: Schema.optional(Schema.Array(Schema.String)),
+  updatedRunIds: Schema.optional(Schema.Array(Schema.String)),
+  url: Schema.optional(Schema.String),
+});
+
+const decodeUploadResponse = Schema.decodeUnknownResult(RemoteUploadResponseSchema);
+
+/** Configuration for the built-in Remote HTTP reporter. */
 export interface RemoteConfig {
-  /** Base URL of the remote receiver, e.g. "https://eval.350124.xyz". Defaults to NICEEVAL_REPORT_URL or EVAL_CENTER_URL. */
+  /** Base URL of the remote receiver, e.g. "https://eval-report.example.com". Defaults to NICEEVAL_REPORT_URL. */
   url?: string | undefined;
-  /** Project slug, e.g. "reader". Defaults to NICEEVAL_REPORT_PROJECT or the project directory name. */
+  /** Project slug, e.g. "my-project". Defaults to NICEEVAL_REPORT_PROJECT or the project directory name. */
   project?: string | undefined;
-  /** Optional display name used when auto-creating the project on the remote server. */
+  /** Optional display name sent to the receiver when creating or updating the project. */
   projectName?: string | undefined;
   /** Stream live progress events while the invocation runs. Defaults to true. */
   live?: boolean | undefined;
@@ -59,7 +69,7 @@ function sanitizeSlug(raw: string): string {
 }
 
 function isDisabledByEnv(): boolean {
-  const flag = process.env.NICEEVAL_REPORT_DISABLE ?? process.env.EVAL_CENTER_DISABLE;
+  const flag = process.env.NICEEVAL_REPORT_DISABLE;
   return flag === "1" || flag === "true";
 }
 
@@ -68,7 +78,7 @@ function isDisabledByEnv(): boolean {
  * uploads the sealed `.niceeval` record once the invocation publishes locally.
  */
 export function Remote(config: RemoteConfig = {}): Reporter {
-  const baseUrl = normalizeUrl(config.url ?? process.env.NICEEVAL_REPORT_URL ?? process.env.EVAL_CENTER_URL);
+  const baseUrl = normalizeUrl(config.url ?? process.env.NICEEVAL_REPORT_URL);
   const configuredProject = config.project ?? process.env.NICEEVAL_REPORT_PROJECT;
   const liveEnabled = config.live !== false;
   const uploadEnabled = config.uploadRecord !== false;
@@ -219,7 +229,7 @@ export function Remote(config: RemoteConfig = {}): Reporter {
                 ...config.headers,
               };
               if (config.projectName) {
-                headers["X-Eval-Center-Project-Name"] = encodeURIComponent(config.projectName);
+                headers[REMOTE_PROJECT_NAME_HEADER] = encodeURIComponent(config.projectName);
               }
               const res = await fetch(`${baseUrl}/api/projects/${encodeURIComponent(projectSlug)}/upload`, {
                 method: "POST",
@@ -231,13 +241,17 @@ export function Remote(config: RemoteConfig = {}): Reporter {
                 const body = await res.text().catch(() => "");
                 throw new Error(`HTTP ${res.status}: ${body.slice(0, 200)}`);
               }
-              const payload = (await res.json().catch(() => ({}))) as {
-                importedRunIds?: string[];
-                updatedRunIds?: string[];
-              };
+              const rawPayload: unknown = await res.json().catch(() => ({}));
+              const decoded = decodeUploadResponse(rawPayload);
+              const payload = Result.isSuccess(decoded) ? decoded.success : {};
               uploadedRunIds = [...(payload.importedRunIds ?? []), ...(payload.updatedRunIds ?? [])];
               uploaded = true;
-              reportActivity(`Remote report: ${baseUrl}/p/${encodeURIComponent(projectSlug)}`);
+              const reportUrl = payload.url?.trim();
+              reportActivity(
+                reportUrl
+                  ? `Remote report: ${reportUrl}`
+                  : `Remote report: uploaded ${String(uploadedRunIds.length)} run(s) to ${baseUrl}`,
+              );
             } finally {
               clearTimeout(timer);
             }

@@ -281,6 +281,16 @@ type ExperimentGroupIdentity =
 
 实验组不决定 Record 物理布局，也不改变 Inspection selection。它只能在已固定 selection 内形成单调收窄的实验比较范围。
 
+## 远程上报：`Remote` Reporter 与生命周期事件
+
+`Config.reporters` 接收项目级报告器。Runner 在执行期间发出 `attempt:phase`，并在本地 Record 封口落盘后发出 `invocation:saved`（携带 `receipt`、`projectRoot` 与 `exportRecord(outPath, options?)` 回调），供自定义或内建报告器推送实时进度并获取便携 Record。
+
+内建 `Remote(config?)`（导出自 `niceeval/reporters`）实现中立的 HTTP 上报协议，上报失败只作降级记录，不中断本地运行：
+
+- 通过 `config.url` 或环境变量 `NICEEVAL_REPORT_URL` 指定接收端地址，用 `config.project` 或 `NICEEVAL_REPORT_PROJECT` 指定项目标识（省略时取项目目录名），设置 `NICEEVAL_REPORT_DISABLE=1` 关闭。配置了 `NICEEVAL_REPORT_URL` 且未显式声明 `Remote()` 时，CLI 会自动挂载默认 `Remote()`。
+- 实时阶段与评测事件以 JSON `POST` 至 `${baseUrl}/api/projects/${slug}/live`；`invocation:saved` 时默认按 `--public` 脱敏导出便携 `.niceeval` 文件，并以二进制 `POST` 至 `${baseUrl}/api/projects/${slug}/upload`（可选显示名经请求头 `X-NiceEval-Project-Name` 传递）。
+- 接收端返回 JSON 中的 `url` 字段非空时，终端输出该地址作为报告入口；核心不硬编码特定平台域名或前端路由。
+
 ## 相关阅读
 
 - [README](../README.md) —— `defineExperiment` 的公开配置。

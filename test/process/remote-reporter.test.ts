@@ -54,14 +54,20 @@ async function startMockReceiver() {
 
     const uploadMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/upload$/);
     if (uploadMatch && req.method === "POST") {
-      const rawName = req.headers["x-eval-center-project-name"];
+      const rawName = req.headers["x-niceeval-project-name"];
       uploads.push({
         project: decodeURIComponent(uploadMatch[1]!),
         bytes: body,
         projectName: typeof rawName === "string" ? decodeURIComponent(rawName) : undefined,
       });
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ importedRunIds: ["uploaded"], updatedRunIds: [] }));
+      res.end(
+        JSON.stringify({
+          importedRunIds: ["uploaded"],
+          updatedRunIds: [],
+          url: `http://127.0.0.1:${port}/projects/${decodeURIComponent(uploadMatch[1]!)}`,
+        }),
+      );
       return;
     }
 
