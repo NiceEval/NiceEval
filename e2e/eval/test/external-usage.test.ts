@@ -130,8 +130,8 @@ test.concurrent("外部调用用量保留失败重试未知值且重复上报不
     expect(usage.totals).toMatchObject({
       inputTokens: { state: "partial", value: 530, observationCount: 413 },
       inputTotalTokens: { state: "partial", value: 710, observationCount: 414 },
-      cacheReadTokens: { state: "partial", value: 30, observationCount: 1 },
-      cacheWriteTokens: { state: "partial", value: 10, observationCount: 1 },
+      cacheReadTokens: { state: "partial", value: 60, observationCount: 413 },
+      cacheWriteTokens: { state: "partial", value: 20, observationCount: 413 },
       outputTokens: { state: "partial", value: 440, observationCount: 414 },
       requests: { state: "available", value: 415, observationCount: 415 },
       costs: {

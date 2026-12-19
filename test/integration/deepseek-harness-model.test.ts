@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { createNiceEvalCredentials } from "niceeval";
 import { deepSeekHarnessAgent, type SandboxAgent } from "niceeval/adapter";
 import type { Sandbox, SandboxCommandTarget } from "niceeval/sandbox";
-import { expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import { startHttpServer } from "./fixtures/judge-harness/harness.ts";
 
 const noop = () => {};
@@ -218,25 +218,29 @@ test("DeepSeek Harness uses the experiment model and projects the native Session
 });
 
 // @feature docs/feature/adapters/README.md#install-extensions-and-session
-test("DeepSeek Harness reports an incompatible plugin during installation", async () => {
-  const agent = deepSeekHarnessAgent({ plugins: ["niceeval-dsh-broken-bundle@1.0.0"] });
-  if (agent.kind !== "sandbox") throw new Error("Expected a Sandbox Agent");
+describe("DeepSeek Harness incompatible plugin installation", () => {
+  let installError: unknown;
+  let profileAccessError: unknown;
 
-  const home = await mkdtemp(join(tmpdir(), "niceeval-dsh-plugin-"));
-  try {
-    const name = "niceeval-dsh-broken-bundle";
-    const fixture = join(home, "fixture");
-    const pkg = join(fixture, "node_modules", name);
-    await mkdir(pkg, { recursive: true });
-    await writeFile(join(pkg, "package.json"), JSON.stringify({ name, version: "1.0.0", dsh: { bundle: {} } }));
-    await writeFile(
-      join(fixture, "package.json"),
-      JSON.stringify({ dependencies: { [name]: "1.0.0" }, dsh: { profile: { bundles: [name] } } }),
-    );
-    // Native schema inspection imports the fixture's module after installation and composition.
-    await writeFile(
-      join(home, "dsh"),
-      `#!/bin/sh
+  beforeAll(async () => {
+    const agent = deepSeekHarnessAgent({ plugins: ["niceeval-dsh-broken-bundle@1.0.0"] });
+    if (agent.kind !== "sandbox") throw new Error("Expected a Sandbox Agent");
+
+    const home = await mkdtemp(join(tmpdir(), "niceeval-dsh-plugin-"));
+    try {
+      const name = "niceeval-dsh-broken-bundle";
+      const fixture = join(home, "fixture");
+      const pkg = join(fixture, "node_modules", name);
+      await mkdir(pkg, { recursive: true });
+      await writeFile(join(pkg, "package.json"), JSON.stringify({ name, version: "1.0.0", dsh: { bundle: {} } }));
+      await writeFile(
+        join(fixture, "package.json"),
+        JSON.stringify({ dependencies: { [name]: "1.0.0" }, dsh: { profile: { bundles: [name] } } }),
+      );
+      // Native schema inspection imports the fixture's module after installation and composition.
+      await writeFile(
+        join(home, "dsh"),
+        `#!/bin/sh
 profile="$DSH_HOME/profiles/headless"
 case "$*" in
   'plugin --profile headless add niceeval-dsh-broken-bundle@1.0.0')
@@ -248,15 +252,28 @@ case "$*" in
   *) exit 2 ;;
 esac
 `,
-      { mode: 0o700 },
-    );
-    await expect(installFixturePlugins(agent, home)).rejects.toThrow("NiceEval fixture import failed");
-    await expect(access(join(home, ".niceeval-dsh", "profiles", "headless"))).rejects.toMatchObject({
-      code: "ENOENT",
-    });
-  } finally {
-    await rm(home, { recursive: true, force: true });
-  }
+        { mode: 0o700 },
+      );
+      try {
+        await installFixturePlugins(agent, home);
+      } catch (error) {
+        installError = error;
+      }
+      try {
+        await access(join(home, ".niceeval-dsh", "profiles", "headless"));
+      } catch (error) {
+        profileAccessError = error;
+      }
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  test("DeepSeek Harness reports an incompatible plugin during installation", () => {
+    expect(installError).toBeInstanceOf(Error);
+    expect((installError as Error).message).toContain("NiceEval fixture import failed");
+    expect(profileAccessError).toMatchObject({ code: "ENOENT" });
+  });
 });
 
 // @feature docs/feature/adapters/README.md#install-extensions-and-session
