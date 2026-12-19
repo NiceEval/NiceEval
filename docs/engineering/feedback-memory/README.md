@@ -24,7 +24,7 @@ concord feedback connection add --id niceeval-github --provider github --owner N
 
 ## Memory
 
-用 `concord memory search <query>` 检索，按 ID 用 `concord memory show <id>` 回读。用 `nmem m add --space-id default -l concord-niceeval --stdin` 写入脱敏后的经验。仓内 `memory/` 仅保留历史引用。在记录中注明对应的 Spec 路径。命中分段时，按段首的原文 ID 回读完整记录。Issue 关联使用原文的 `nmem:default:<id>`。
+用 `concord memory search <query>` 检索，按 ID 用 `concord memory show <id>` 回读。用 `nmem m add --space-id default -l concord-niceeval --stdin` 写入脱敏后的经验。在记录中注明对应的 Spec 路径。命中分段时，按段首的原文 ID 回读完整记录。Issue 关联使用原文的 `nmem:default:<id>`。
 
 ## 检查
 

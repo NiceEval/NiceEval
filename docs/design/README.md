@@ -4,7 +4,7 @@ Design 只保存尚未定下来的取舍：要决定什么、几种可行做法�
 没有实质分歧的问题直接修改对应 Spec。
 
 裁决后把采用的规则写进 [Feature](../feature/README.md)、[Roadmap](../roadmap/README.md) 或 [Engineering](../engineering/README.md)，并删除 Design。
-理由写入提交说明；排障经验与翻案写入 `memory/`。
+理由写入提交说明；排障经验与翻案写入 nmem。
 
 ## 当前决策主题
 

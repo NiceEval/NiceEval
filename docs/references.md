@@ -44,8 +44,8 @@ CLI(`bin.mjs`)把目录路径放入进程变量后 `spawn` 包内置的 `next st
 
 ### 这次新学到、值得抄的
 
-1. **`/compare`——挑两次运行对比。** playground 靠 `results/<experiment>/<ISO-timestamp>/` 天然分层的目录结构,能选任意两个时间戳的 run,对比整体通过率 / 平均耗时 / per-eval 通过率 delta。niceeval 调研时完全没有这个能力——当时的 `aggregateRows` 把所有历史 run 合并成一行,选不出"这次 vs 上次"。niceeval 将这份能力固定为 Inspection 的 [`runs.compare`](feature/inspection/architecture.md),由 Insight 呈现结果;不给 view 内建 Compare tab 的裁决见 [memory 条目](../memory/view-compare-tab-rejected.md)。
-2. **eval fixture 目录页(`/evals`)。** 独立于"跑过的结果",单纯浏览 `evals/` 目录下每个 fixture 的 `PROMPT.md` 和文件列表,不用先跑一次才能看"有哪些 eval、prompt 写的什么"。niceeval 的 `view` 是结果驱动的,没有这种纯浏览 eval 定义的入口——记在这里备查;不做该入口的裁决见 [memory 条目](../memory/view-compare-tab-rejected.md)。
+1. **`/compare`——挑两次运行对比。** playground 靠 `results/<experiment>/<ISO-timestamp>/` 天然分层的目录结构,能选任意两个时间戳的 run,对比整体通过率 / 平均耗时 / per-eval 通过率 delta。niceeval 调研时完全没有这个能力——当时的 `aggregateRows` 把所有历史 run 合并成一行,选不出"这次 vs 上次"。niceeval 将这份能力固定为 Inspection 的 [`runs.compare`](feature/inspection/architecture.md),由 Insight 呈现结果,不给 view 内建 Compare tab。
+2. **eval fixture 目录页(`/evals`)。** 独立于"跑过的结果",单纯浏览 `evals/` 目录下每个 fixture 的 `PROMPT.md` 和文件列表,不用先跑一次才能看"有哪些 eval、prompt 写的什么"。niceeval 的 `view` 是结果驱动的,不提供纯浏览 eval 定义的入口。
 3. **"每次 run 是独立时间戳 Run"这个数据原则。** playground 的 `getExperiment` 保留 `timestamps: string[]` 整个历史列表,`/compare` 就是靠这个地基做的。niceeval 要抄的是这个**原则**(不要在聚合时提前合并掉 Run 身份),不是照搬它的目录 / API 形状。
 
 ### 调研过、判断不值得抄的(及理由)

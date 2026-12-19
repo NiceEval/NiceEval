@@ -56,8 +56,8 @@ Roadmap 尚未定案 segment wire layout、边界算法与发布格式。
 
 ## 已观察到的真实失败
 
-[Assertion diagnostic tree 超出 Record](../../../../memory/assertion-diagnostic-tree-overflows-record.md) 证明一份正常诊断材料可以让整体 JSON 越过 4 MiB。
-[Assertion snapshot shape 需要 blob fallback](../../../../memory/assertion-snapshot-shape-needs-blob-fallback.md) 证明小字节但深层的 snapshot 也可能先触发 JSON shape limit。
+一份正常的 Assertion diagnostic tree 诊断材料就能让整体 JSON 越过 4 MiB。
+小字节但深层的 Assertion snapshot 也可能先触发 JSON shape limit，需要 blob fallback。
 
 这两条证据证明：
 

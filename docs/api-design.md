@@ -339,7 +339,7 @@ API 的扩张方向是交出更多私有事实，不是代替用户编排任务�
 
 评审时先问：让用户写样板代码的原因，是不是 niceeval 自己制造的。
 是，就先拆掉那个原因，不为它包一层官方 API。
-fixture 装载（`git clone`、拷贝、生成）因此不进公开 API：一行 shell 能表达、报错可读、形态发散（[裁决存档](../memory/no-official-fixture-loading-api.md)）。
+fixture 装载（`git clone`、拷贝、生成）因此不进公开 API：一行 shell 能表达、报错可读、形态发散。
 
 同一条判据的另一面：用户被迫 import Node 内置模块，是为了满足 niceeval 自己定的参数形态时，加宽参数形态，不转售那个内置模块。
 loader 收 `URL` 就是这条判据的结果——判据文件按 eval 相对路径定位是常规写法，`new URL(..., import.meta.url)` 全局可用， niceeval 因此不提供 `fileURLToPath` 的包装。

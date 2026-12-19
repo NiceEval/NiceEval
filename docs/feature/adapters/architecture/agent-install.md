@@ -194,8 +194,6 @@ Codex CLI 0.178.0 ready
 - **Direct Agent 不背安装。**
   install 只存在于 `SandboxAgentDef`,`Agent` 联合类型不为 direct 分支携带恒 undefined 的字段。
 
-裁决与曾选方案见 [memory 条目](../../../../memory/pure-adapter-official-installer.md)。
-
 ## 旧名 `ensure`
 
 0.20 及更早的版本把这份声明叫 `ensure`,相位叫 `agent.ensure`。已发布的第三方 Adapter 和跨版本运行同一份项目源码的仓库仍在用旧名,所以:

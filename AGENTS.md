@@ -17,7 +17,7 @@
 - 文档、示例与仓库初始化：分别从 [Docs Terminology](.agents/skills/docs-terminology/SKILL.md)、[Docs Reference](.agents/skills/docs-reference/SKILL.md)、[Docs Diff Code](.agents/skills/docs-diff-code/SKILL.md)、[Docs Development](.agents/skills/docs-development/SKILL.md)、[Examples Sync](.agents/skills/examples-sync/SKILL.md) 与 [Repository Setup](.agents/skills/repository-setup/SKILL.md) 继续；完整参数只看对应 pnpm 入口的 `--help`
 - 文档用词审查：先读 `.agents/skills/docs-terminology/SKILL.md`，用 `concord concepts` 与 `concord writing` 维护裁决并运行 `pnpm lint`；不手工搜索并维护另一份命中清单
 - 设计到源码的定位：[`docs/source-map.md`](docs/source-map.md)
-- 历史踩坑与设计裁决：用 `concord memory search <query>` 检索，按 ID 用 `concord memory show <id>` 回读。用 `nmem m add --space-id default -l concord-niceeval --stdin` 写入脱敏后的经验。仓内 `memory/` 仅保留历史引用。
+- 历史踩坑与设计裁决：用 `concord memory search <query>` 检索，按 ID 用 `concord memory show <id>` 回读。用 `nmem m add --space-id default -l concord-niceeval --stdin` 写入脱敏后的经验。
 - 公开文档站：[`apps/docs-site/AGENTS.md`](apps/docs-site/AGENTS.md)
 - 可运行示例：[`examples/README.md`](examples/README.md)
 - 产品站：[`apps/site/README.md`](apps/site/README.md)

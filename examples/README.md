@@ -1,6 +1,6 @@
 # niceeval Examples
 
-修改 tier 目录或同步机制前，先读 [Tier Sync 契约](../docs/engineering/example-tier-sync/README.md) 与 [`memory/tier-sync-merge-tree-pitfalls.md`](../memory/tier-sync-merge-tree-pitfalls.md)。先检查，只在需要同步时应用：
+修改 tier 目录或同步机制前，先读 [Tier Sync 契约](../docs/engineering/example-tier-sync/README.md)。先检查，只在需要同步时应用：
 
 ```sh
 pnpm examples:sync check

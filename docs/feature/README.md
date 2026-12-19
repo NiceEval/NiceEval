@@ -38,7 +38,7 @@ Roadmap 与 Design 候选也使用这套正文文件；Feature 与 Roadmap 的�
   每个目标使用一个中文子目录；目录 `README.md` 只做选择路径，把读者送到能力所属 Feature 的最小用例，不在这里复制缓存、Sandbox 或报告契约。
 - `reference/`：这个功能的形状从哪些外部系统学来——逐条记「是什么、学了什么、哪里有意没跟」。
   它承载的是**选型依据**，不是当前契约，所以不进 `README.md` / `library.md` / `architecture.md` 正文；正文只在需要交代出处时链过来。
-  被否决的**自家**历史方案仍归 `memory/`：`reference/` 写别人的做法，`memory/` 写我们自己的弯路。
+  被否决的**自家**历史方案仍归 nmem：`reference/` 写别人的做法，nmem 写我们自己的弯路。
 - `architecture.md`：实现应满足的模块边界、数据建模、数据流和不变量。
   数据建模先定实体关系，再给每个公开配置与结果类型的穷尽形状；未列出的字段即不存在。
 - `architecture/lifecycle.md`：跨 owner 展开运行起点选择、build / start / install、Fixture、复用与收尾。

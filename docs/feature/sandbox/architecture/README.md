@@ -344,7 +344,7 @@ Provisioning 的分类只涵盖"创建沙箱"这一步。沙箱创建成功后�
 
 包装或装饰 `Sandbox` 实例(路径归一化、日志代理这类中间层)时，只转发正式接口：`SandboxOperations`、宿主传输、`stop()` 与可选 `appendLog()`。留存不藏在 `Sandbox` 的动态成员上，而是 Case creation 单独返回 `SandboxRetention`；wrapper 因此不可能把 suspend/wake 能力静默吃掉。
 
-provider 原生 SDK 的其余未知方法不属于公共契约,不承诺透传——需要新能力时显式建模成接口成员或 case 能力句柄,不开 `sandbox.native` 逃生口(裁决见 [memory 条目](../../../../memory/sandbox-native-escape-hatch-rejected.md))。
+provider 原生 SDK 的其余未知方法不属于公共契约,不承诺透传——需要新能力时显式建模成接口成员或 case 能力句柄,不开 `sandbox.native` 逃生口。
 
 ## Before cache
 

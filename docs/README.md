@@ -78,7 +78,7 @@ Design 保存多方案比较与裁决存档，Research 只提供决策输入而�
 | 带日期的外部产品事实、竞品映射与产品启发 | `docs/research/` |
 | 仓库自身如何测试、维护、同步或 benchmark | `docs/engineering/` |
 | 用户如何完成任务 | `apps/docs-site/zh/` |
-| 设计翻案、被否决方案、踩坑与反直觉修法 | `memory/` |
+| 设计翻案、被否决方案、踩坑与反直觉修法 | nmem（`concord memory`） |
 | 本次修改了什么、为什么 | commit message |
 
 同一事实只在一个入口完整定义。
@@ -174,7 +174,7 @@ Design 文档的组织方式由 [`design/README.md`](design/README.md) 定义。
 2. 已定稿但尚未成为当前产品目标的方向写入 Roadmap。
 3. 产品采用该方向时，把完整契约并入 Feature，并删除被取代的 Feature 与 Roadmap 入口。
 4. 修改代码、验证与公开文档，使实现满足 Feature；偏差作为实现缺口处理。
-5. 按 [Source Map](source-map.md) 和对应功能入口验收；翻案或反直觉修法写入 `memory/`。
+5. 按 [Source Map](source-map.md) 和对应功能入口验收；翻案或反直觉修法写入 nmem（`concord memory`）。
 
 文档先于实现并不表示可以留下永久漂移。
 目标一旦定稿，后续工作应以完成实现和验证为终点。

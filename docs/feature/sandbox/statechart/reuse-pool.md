@@ -29,7 +29,7 @@ Provider 的操作最终完成或报错时，每条请求取得 Sandbox 或在�
 ```statechart spec="../tla/reuse-pool/Pool.tla" config="../tla/reuse-pool/pool-2.cfg" view="../tla/reuse-pool/view.ts" out="../tla/reuse-pool/out/pool-2" digest="sha256:97fbe01ca681785d7fe33115ef8d2f6d4be916da428b5eb8f07ec3cfc34a7a3b"
 ```
 
-两条 Attempt、容量一，覆盖先归还再借给另一条、寿命不足退休后重建、创建与中断交错。五条规则都成立。曾经的缺陷是退休实例仍占着容量，等待者既借不到也建不了替代（见 `memory/reuse-pool-retired-entries-deadlock.md`）；模型使用退休后释放名额的现行路径。
+两条 Attempt、容量一，覆盖先归还再借给另一条、寿命不足退休后重建、创建与中断交错。五条规则都成立。退休实例立即释放名额，避免占用容量导致等待者既借不到也建不了替代；模型使用退休后释放名额的现行路径。
 
 新实例的多次寿命检查、准备与创建收尾合并为一步；正常封口与取消后的清理合为一条箭头；所有 Attempt 结束后才到达的中断不画。两名等待者同时探查同一空闲实例需要更大的配置，不在这一块内。
 

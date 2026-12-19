@@ -7,11 +7,11 @@ sources: []
 本页整理 NiceEval 旧 Results Format 从 v1 到 v16 的格式演进，回答三个问题：每次为什么升版，哪些变化其实不需要升版，以及为什么一个全局整数最终无法支撑 Record → Report。
 
 这是 NiceEval 内部历史研究，不是外部产品页面，也不是当前 Record 契约。
-完整 commit 边界以 [`memory/results-schema-version-history.md`](../../../../memory/results-schema-version-history.md) 为准；本页把分散在多份 memory 的设计动因、真实故障和后续约束合在一起。
+本页汇总 v1–v16 各版本的设计动因、真实故障和后续约束。
 
 > 复核日期：2026-08-14
 >
-> 范围：v1–v16。v17–v18 也只存在于未合并的 `polish-assert` 分支，详见 memory 历史存档。
+> 范围：v1–v16。v17–v18 也只存在于未合并的 `polish-assert` 分支。
 
 ## 怎样判断一个版本是否存在
 
@@ -139,18 +139,3 @@ v4 删除 `summary.json` 后，E2E 的 `verify.mjs` 仍手写扫描旧文件名�
 - 用户不进入 `.niceeval/` 判断版本或手工修 JSON。CLI 无法解释时，应把它当作产品读取缺口。
 
 目标契约见 [Record Architecture](../../../feature/run/architecture/README.md)；本方向的门槛摘要见 [方向入口](../README.md#%E6%80%8E%E6%A0%B7%E9%98%B2%E6%AD%A2%E5%8A%9F%E8%83%BD%E6%BC%94%E8%BF%9B%E7%89%B5%E5%8A%A8-schema)。
-
-## 关联 memory
-
-- [Results schemaVersion 1–18 历史存档](../../../../memory/results-schema-version-history.md)：版本、commit 与分支边界的唯一历史依据。
-- 升 schemaVersion 会把存量语料整批打成不可携带：exact-version reader 对 carry 与重跑成本的影响。
-- [落盘单位改为 Snapshot](../../../../memory/results-per-snapshot.md) 与 [并行 Run 抹掉 summary](../../../../memory/parallel-runs-same-ms-summary-clobber.md)：v4 的真实数据丢失动因。
-- [Attempt locator 与 source 去重](../../../../memory/attempt-locator-and-source-dedup.md)：v5 的 identity 与引用布局。
-- [flags → params → flags](../../../../memory/experiment-flags-naming-reversal.md)：v2–v3 的字段命名翻案。
-- [LifecyclePhase 统一](../../../../memory/lifecycle-phase-vocabulary-unification.md)：开发中的 v7 变化为何最后并入 v8。
-- [Evidence registry](../../../../memory/results-evidence-registry-ruling.md)：v9 如何由业务 artifact 清单扩散成全局升版。
-- [Record identity 变更集](../../../../memory/record-identity-change-set.md)：v11 的 runId、目录编码与 locator 选择。
-- [Diff 导出预算](../../../../memory/diff-export-budget-counts-transferred-bytes.md)：v12 的 `elided` 判别变化。
-- [旧版本提示缺口](../../../../memory/show-skipped-version-hint-missing.md)、[开发树 producer 版本占位](../../../../memory/linked-dev-tree-producer-version-placeholder.md) 与 [E2E 格式漂移](../../../../memory/e2e-verify-results-format-drift.md)：全局不兼容在用户入口与测试边界造成的后果。
-- [大值截断](../../../../memory/oversized-tool-output-blows-up-artifacts.md)、[Turn 标签](../../../../memory/turn-label-plain-words.md) 与 [Experiment lifecycle hooks](../../../../memory/experiment-level-lifecycle-hooks.md)：正确不升版的反例。
-- [durable、local 与 cache 分离](../../../../memory/record-durable-local-boundary.md)：当前稳定 Core 与局部 Attachment 边界的最终裁决。

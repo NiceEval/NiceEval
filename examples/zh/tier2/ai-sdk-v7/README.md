@@ -22,8 +22,7 @@
 
 事件映射、HITL、会话续接全部还是 `uiMessageStreamAgent` 从协议帧直构(见 tier1 README),
 和有没有接 OTel 无关。span 晚到、缺失时也只是瀑布图缺尾巴,断言判决不受影响。一个已知
-gap:`@ai-sdk/otel` 对 `needsApproval` 工具的审批链路不产 `execute_tool` span(见
-`memory/ai-sdk-otel-needsapproval-no-execute-tool-span.md`)——断言不依赖 span,该 gap 只让
+gap:`@ai-sdk/otel` 对 `needsApproval` 工具的审批链路不产 `execute_tool` span——断言不依赖 span,该 gap 只让
 瀑布图少一条 span。
 
 ## 目录
