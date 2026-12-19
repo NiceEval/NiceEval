@@ -125,7 +125,7 @@ jobs:
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3
         with:
-          runtime: node@24
+          runtime: node@26.15.1
           cache: true
           install: false
 
@@ -203,7 +203,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26.15.1
           registry-url: "https://registry.npmjs.org"
           package-manager-cache: false
 
@@ -309,7 +309,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26.15.1
           package-manager-cache: false
       - name: Verify npm publication before promoting
         env:
@@ -381,7 +381,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26.15.1
           package-manager-cache: false
       - name: Verify live INIT.md or roll back on deployment failure
         env:

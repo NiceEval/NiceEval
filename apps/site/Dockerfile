@@ -1,17 +1,17 @@
 # syntax=docker/dockerfile:1
-FROM node:24-trixie-slim AS build
+FROM node:26.15.1-trixie-slim AS build
 WORKDIR /workspace
 ENV NEXT_TELEMETRY_DISABLED=1
 
 COPY . .
-RUN corepack enable && pnpm --filter @niceeval/site... install --frozen-lockfile --ignore-scripts
+RUN npm install -g pnpm@12.21.0 && pnpm --filter @niceeval/site... install --frozen-lockfile --ignore-scripts
 RUN pnpm run build:package
 
 ARG GIT_SHA
 RUN NICEEVAL_SITE_SELF_HOSTED=1 SENTRY_RELEASE="${GIT_SHA:+site@}${GIT_SHA}" \
     pnpm --filter @niceeval/site run build
 
-FROM node:24-trixie-slim AS runtime
+FROM node:26.15.1-trixie-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 

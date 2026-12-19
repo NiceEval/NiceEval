@@ -8,7 +8,7 @@
   included_files = [".netlify-functions/record.sqlite"]
 
 [build.environment]
-  NODE_VERSION = "24"
+  NODE_VERSION = "26.15.1"
   PNPM_VERSION = "11.18.0"
 
 # Preserve the exact bytes admitted by the repository Preview command.

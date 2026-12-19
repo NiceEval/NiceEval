@@ -41,7 +41,7 @@ jobs:
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3
         with:
-          runtime: node@24
+          runtime: node@26.15.1
           install: false
 
       - name: Refresh model catalog
@@ -100,7 +100,7 @@ jobs:
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3
         with:
-          runtime: node@24
+          runtime: node@26.15.1
           install: false
 
       - name: Check model catalog format

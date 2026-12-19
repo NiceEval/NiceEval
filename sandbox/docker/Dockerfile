@@ -21,7 +21,7 @@
 # /usr/local 工具链前缀对运行用户（node）可写。三条都在 base 里
 # 一次性落地，八个 target 全部继承，是发布前的构建自检项之一（见 ../../.github/workflows/docker-image.yml）。
 
-FROM node:26-slim AS base
+FROM node:26.15.1-slim AS base
 
 # 各 target 共用的系统依赖:git/curl(git+https 安装、uv 安装脚本)、ca-certificates、python3
 # （跨 provider 基线工具面统一，见上）。build-essential 仍只留给需要编译原生依赖的 target
@@ -30,7 +30,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl ca-certificates python3 \
  && rm -rf /var/lib/apt/lists/*
 
-# node:24-slim 自带 yarn 1.22(/usr/local/bin/{yarn,yarnpkg} 符号链接指向 /opt/yarn-v*)；
+# node:26.15.1-slim 自带 yarn 1.22(/usr/local/bin/{yarn,yarnpkg} 符号链接指向 /opt/yarn-v*)；
 # 官方基线的包管理器只保证 npm 与 corepack,要 yarn 的派生项目自己 corepack enable 或安装。
 # glob 匹配 /opt/yarn-v* 以容忍基础镜像升级后的版本号变化。
 RUN rm -rf /opt/yarn-v* /usr/local/bin/yarn /usr/local/bin/yarnpkg

@@ -20,7 +20,7 @@ jobs:
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3
         with:
-          runtime: node@24
+          runtime: node@26.15.1
           cache: true
           install: false
 
@@ -52,7 +52,7 @@ jobs:
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3
         with:
-          runtime: node@24
+          runtime: node@26.15.1
           cache: true
           install: false
 
@@ -80,7 +80,7 @@ jobs:
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3
         with:
-          runtime: node@24
+          runtime: node@26.15.1
           cache: true
           install: false
 
