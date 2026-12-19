@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { createNiceEvalCredentials } from "niceeval";
 import { openClawAgent, type SandboxAgent, type SessionKey } from "niceeval/adapter";
 import type { Sandbox, SandboxCommandTarget } from "niceeval/sandbox";
-import { expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 
 const unsupported = () => {
   throw new Error("Unexpected Sandbox operation");
@@ -338,18 +338,21 @@ export async function readSessionTranscriptRawDelta({ cursor }) {
 });
 
 // @feature docs/feature/adapters/README.md#install-extensions-and-session
-test("OpenClaw installs exact plugin declarations from its npm registry source", async () => {
+describe("OpenClaw npm registry plugin installation", () => {
   const plugin = "@openclaw/brave-plugin@2026.11.7";
-  const agent = openClawAgent({ plugins: [plugin] });
-  if (agent.kind !== "sandbox") throw new Error("Expected a Sandbox Agent");
-  const installer = agent.installers.find((candidate) => candidate.installMode === "sandbox-network");
-  if (!installer) throw new Error("Expected the OpenClaw plugin installer");
+  let installedPlugin = "";
 
-  const home = await mkdtemp(join(tmpdir(), "niceeval-openclaw-plugin-"));
-  try {
-    await writeFile(
-      join(home, "openclaw"),
-      `#!/bin/sh
+  beforeAll(async () => {
+    const agent = openClawAgent({ plugins: [plugin] });
+    if (agent.kind !== "sandbox") throw new Error("Expected a Sandbox Agent");
+    const installer = agent.installers.find((candidate) => candidate.installMode === "sandbox-network");
+    if (!installer) throw new Error("Expected the OpenClaw plugin installer");
+
+    const home = await mkdtemp(join(tmpdir(), "niceeval-openclaw-plugin-"));
+    try {
+      await writeFile(
+        join(home, "openclaw"),
+        `#!/bin/sh
 case "$*" in
   'plugins list --json') printf '%s\\n' '{"plugins":[]}' ;;
   'plugins install --force --pin npm:${plugin}') printf '%s' '${plugin}' > "$HOME/installed" ;;
@@ -357,34 +360,39 @@ case "$*" in
   *) exit 2 ;;
 esac
 `,
-      { mode: 0o700 },
-    );
-    const run = promisify(execFile);
-    const sandbox: SandboxCommandTarget = {
-      ...sandboxOperations,
-      sandboxId: "openclaw-plugin",
-      workdir: home,
-      runCommand: unsupported,
-      runShell: unsupported,
-      readText: unsupported,
-      copyPath: unsupported,
-      putContent: unsupported,
-      runShellOrThrow: async (script, options) => {
-        const result = await run("/bin/sh", ["-c", script], {
-          env: { HOME: home, PATH: `${home}${delimiter}${process.env.PATH}` },
-          signal: options?.signal,
-        });
-        return { ...result, exitCode: 0 };
-      },
-    };
-    await installer.install(sandbox, {
-      identity: installer.identity,
-      targetPlatform: { _tag: "Linux", os: "linux", arch: "x64", libc: "gnu" },
-      signal: new AbortController().signal,
-      progress: () => {},
-    });
-    await expect(readFile(join(home, "installed"), "utf8")).resolves.toBe(plugin);
-  } finally {
-    await rm(home, { recursive: true, force: true });
-  }
+        { mode: 0o700 },
+      );
+      const run = promisify(execFile);
+      const sandbox: SandboxCommandTarget = {
+        ...sandboxOperations,
+        sandboxId: "openclaw-plugin",
+        workdir: home,
+        runCommand: unsupported,
+        runShell: unsupported,
+        readText: unsupported,
+        copyPath: unsupported,
+        putContent: unsupported,
+        runShellOrThrow: async (script, options) => {
+          const result = await run("/bin/sh", ["-c", script], {
+            env: { HOME: home, PATH: `${home}${delimiter}${process.env.PATH}` },
+            signal: options?.signal,
+          });
+          return { ...result, exitCode: 0 };
+        },
+      };
+      await installer.install(sandbox, {
+        identity: installer.identity,
+        targetPlatform: { _tag: "Linux", os: "linux", arch: "x64", libc: "gnu" },
+        signal: new AbortController().signal,
+        progress: () => {},
+      });
+      installedPlugin = await readFile(join(home, "installed"), "utf8");
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  test("OpenClaw installs exact plugin declarations from its npm registry source", () => {
+    expect(installedPlugin).toBe(plugin);
+  });
 });

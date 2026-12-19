@@ -112,28 +112,31 @@ async function installFixturePlugins(agent: SandboxAgent, home: string) {
 }
 
 // @feature docs/feature/adapters/README.md#install-extensions-and-session
-test("DeepSeek Harness imports and prepares bundles in declared order after a native batch install", async () => {
+describe("DeepSeek Harness bundle order installation", () => {
   const declaredOrder = ["dsh-fixture-z", "dsh-fixture-a"];
-  const agent = deepSeekHarnessAgent({ plugins: declaredOrder.map((name) => `${name}@1.0.0`) });
-  if (agent.kind !== "sandbox") throw new Error("Expected a Sandbox Agent");
-  const home = await mkdtemp(join(tmpdir(), "niceeval-dsh-order-"));
-  try {
-    const fixture = join(home, "fixture");
-    for (const name of declaredOrder) {
-      const pkg = join(fixture, "node_modules", name);
-      await mkdir(pkg, { recursive: true });
-      await writeFile(join(pkg, "package.json"), JSON.stringify({ name, version: "1.0.0", dsh: { bundle: {} } }));
-    }
-    await writeFile(
-      join(fixture, "package.json"),
-      JSON.stringify({
-        dependencies: { "dsh-fixture-a": "1.0.0", "dsh-fixture-z": "1.0.0" },
-        dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", "dsh-fixture-a", "dsh-fixture-z"] } },
-      }),
-    );
-    await writeFile(
-      join(home, "dsh"),
-      `#!/bin/sh
+  let importedBundles: unknown;
+
+  beforeAll(async () => {
+    const agent = deepSeekHarnessAgent({ plugins: declaredOrder.map((name) => `${name}@1.0.0`) });
+    if (agent.kind !== "sandbox") throw new Error("Expected a Sandbox Agent");
+    const home = await mkdtemp(join(tmpdir(), "niceeval-dsh-order-"));
+    try {
+      const fixture = join(home, "fixture");
+      for (const name of declaredOrder) {
+        const pkg = join(fixture, "node_modules", name);
+        await mkdir(pkg, { recursive: true });
+        await writeFile(join(pkg, "package.json"), JSON.stringify({ name, version: "1.0.0", dsh: { bundle: {} } }));
+      }
+      await writeFile(
+        join(fixture, "package.json"),
+        JSON.stringify({
+          dependencies: { "dsh-fixture-a": "1.0.0", "dsh-fixture-z": "1.0.0" },
+          dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", "dsh-fixture-a", "dsh-fixture-z"] } },
+        }),
+      );
+      await writeFile(
+        join(home, "dsh"),
+        `#!/bin/sh
 profile="$DSH_HOME/profiles/headless"
 case "$*" in
   'plugin --profile headless add dsh-fixture-z@1.0.0 dsh-fixture-a@1.0.0')
@@ -142,14 +145,19 @@ case "$*" in
   *) exit 2 ;;
 esac
 `,
-      { mode: 0o700 },
-    );
-    await installFixturePlugins(agent, home);
-    const imported = JSON.parse(await readFile(join(home, "imported.json"), "utf8"));
-    expect(imported.dsh.profile.bundles).toEqual(["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", ...declaredOrder]);
-  } finally {
-    await rm(home, { recursive: true, force: true });
-  }
+        { mode: 0o700 },
+      );
+      await installFixturePlugins(agent, home);
+      const imported = JSON.parse(await readFile(join(home, "imported.json"), "utf8"));
+      importedBundles = imported.dsh.profile.bundles;
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  test("DeepSeek Harness imports and prepares bundles in declared order after a native batch install", () => {
+    expect(importedBundles).toEqual(["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-headless", ...declaredOrder]);
+  });
 });
 
 // @feature docs/feature/adapters/README.md#live-compatibility
