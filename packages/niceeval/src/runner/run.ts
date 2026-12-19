@@ -15,6 +15,7 @@ import { captureAssertionFeedback } from "./feedback/assertions.ts";
 import { Effect, Cause, Data, Deferred, Result, Exit, Option, Scope, Semaphore, Latch, Fiber } from "effect";
 import { adapterIdentity } from "../adapter.ts";
 import { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts";
+import { exportRuns } from "../run/host/transfer.ts";
 import type { SealedAttemptAssertions } from "../assertions/api.ts";
 import { cacheKey, planProjectTarget } from "./fingerprint.ts";
 import { SandboxStateFailure, type DurableGroupState, type StateFeedback } from "../state/execution.ts";
@@ -3325,6 +3326,22 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                       } satisfies EvalResult)
                     : yield* runAttemptEffect(recordedAttempt, attemptOptions, sandboxSem, {
                         onPhase: (phase) => {
+                          for (const reg of reporters) {
+                            if (!reg.reporter.onEvent) continue;
+                            try {
+                              void Promise.resolve(
+                                reg.reporter.onEvent({
+                                  type: "attempt:phase",
+                                  evalId: a.evalDef.id,
+                                  experimentId: a.run.experimentId,
+                                  attempt: a.attempt,
+                                  phase,
+                                }),
+                              ).catch(() => undefined);
+                            } catch {
+                              // Phase telemetry is best-effort and must never interrupt the attempt.
+                            }
+                          }
                           if (phase !== "agent.run" || enteredStateAgent || lease?.state === undefined) return;
                           enteredStateAgent = true;
                           lease.state.markAttemptEntered();
@@ -3945,6 +3962,25 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         beforeCachePreparation.summary,
       );
       yield* emitReporterEvent(reporters, { type: "invocation:summary", summary });
+      const exportRecord = async (
+        outPath: string,
+        options?: { public?: boolean; envFile?: string },
+      ): Promise<void> => {
+        await Effect.runPromise(
+          exportRuns(opts.projectRoot, receipt.createdRunIds, outPath, [], {
+            ...(options?.public === undefined ? {} : { public: options.public }),
+            ...(options?.envFile === undefined ? {} : { envFile: options.envFile }),
+            recordRoot: caseLockRoot,
+          }).pipe(Effect.provideService(ProjectStateDatabase, projectStateDatabase)),
+        );
+      };
+      yield* emitReporterEvent(reporters, {
+        type: "invocation:saved",
+        summary,
+        receipt,
+        projectRoot: opts.projectRoot,
+        exportRecord,
+      });
       for (const reg of reporters) {
         // required reporter(显式 --junit)在这一步失败,不能中断其它
         // reporter 的收尾——继续跑完剩下的循环,让每个 reporter 都拿到 onInvocationComplete 的机会;

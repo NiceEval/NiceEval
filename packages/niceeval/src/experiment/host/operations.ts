@@ -34,6 +34,7 @@ import { UserDatabaseUnsupported } from "../../user-database/errors.ts";
 import { readCaseLockEffect } from "../../runner/lock.ts";
 import { exactProcessState } from "../../runner/node-process-identity.ts";
 import { JUnit } from "../../runner/reporters/json.ts";
+import { Remote, isRemoteReporter } from "../../runner/reporters/remote.ts";
 import { listSessions, showSession, SessionTracker } from "../../runner/session.ts";
 import {
   linkRunSandboxes,
@@ -926,6 +927,17 @@ export function runInvocation(
             required: false,
             target: undefined,
           })),
+          ...((process.env.NICEEVAL_REPORT_URL?.trim() || process.env.EVAL_CENTER_URL?.trim()) &&
+          !(state.config.reporters ?? []).some(isRemoteReporter)
+            ? [
+                {
+                  reporter: Remote(),
+                  name: "env-remote-reporter",
+                  required: false,
+                  target: undefined,
+                },
+              ]
+            : []),
           {
             name: "experiment-host-summary",
             required: false,

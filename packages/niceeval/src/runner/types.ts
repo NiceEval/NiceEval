@@ -626,10 +626,23 @@ export type ReporterEvent =
       attempt: number;
       experimentId: string | undefined;
     }
+  | {
+      type: "attempt:phase";
+      evalId: string;
+      experimentId: string | undefined;
+      attempt: number;
+      phase: LifecyclePhase;
+    }
   | { type: "eval:complete"; result: EvalResult }
   | { type: "invocation:earlyExit"; evalId: string; experimentId: string | undefined }
   | { type: "invocation:budgetExceeded"; budget: number; spent: number }
-  | { type: "invocation:saved"; summary: InvocationSummary }
+  | {
+      type: "invocation:saved";
+      summary: InvocationSummary;
+      receipt: InvocationReceipt;
+      projectRoot: string;
+      exportRecord: (outPath: string, options?: { public?: boolean; envFile?: string }) => Promise<void>;
+    }
   | { type: "invocation:summary"; summary: InvocationSummary }
   | {
       /** 该 Experiment 的 after(若声明)完成之后、invocation:summary 之前触发。 */

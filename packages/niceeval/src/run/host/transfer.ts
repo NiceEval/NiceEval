@@ -12,6 +12,7 @@ import type { PublicExportConfig } from "../storage/transfer.ts";
 export interface ExportRunsOptions {
   readonly public?: boolean;
   readonly envFile?: string;
+  readonly recordRoot?: string;
 }
 
 function transferFailure(cause: unknown): SqliteRecordError {
@@ -67,7 +68,7 @@ export const exportRuns = Effect.fn("run.export")(function* (
         (temporary) => Effect.promise(() => rm(temporary, { recursive: true, force: true })),
       );
       const service = yield* ProjectStateDatabase;
-      const facets = yield* service.bind(resolve(cwd, ".niceeval"));
+      const facets = yield* service.bind(options.recordRoot ?? resolve(cwd, ".niceeval"));
       const temporaryPath = join(root, "record.sqlite");
       const publicExport: PublicExportConfig | undefined =
         options.public === true

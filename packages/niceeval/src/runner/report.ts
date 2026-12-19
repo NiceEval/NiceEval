@@ -107,6 +107,8 @@ export function scopeReporter(r: Reporter, ids: ReadonlySet<string>, shape?: Inv
           });
         case "eval:start":
           return ids.has(event.eval.id) ? r.onEvent!(event) : undefined;
+        case "attempt:phase":
+          return ids.has(event.evalId) ? r.onEvent!(event) : undefined;
         case "eval:complete":
           return ids.has(event.result.id) ? r.onEvent!(event) : undefined;
         case "invocation:earlyExit":
