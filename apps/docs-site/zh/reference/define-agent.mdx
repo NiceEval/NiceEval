@@ -461,6 +461,14 @@ readonly signal: AbortSignal;
 优雅退出,但这不是唯一的硬边界——即便 adapter 完全忽略它,运行器也会用
 `Effect.timeoutTo` 兜底强制收尾(停 Sandbox 容器)。
 
+#### `credentials`
+
+```ts
+readonly credentials: NiceEvalCredentialsHandle;
+```
+
+统一凭据解析与脱敏注册句柄（继承 Invocation 级凭据并作用于当前 Attempt 证据脱敏）。
+
 #### `model`
 
 ```ts

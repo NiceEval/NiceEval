@@ -460,6 +460,14 @@ Soft cancellation signal: combines the attempt timeout, run-level interruption (
 gracefully early, but it is not the only hard boundary: even if the adapter ignores it entirely, the runner uses
 `Effect.timeoutTo` as a backstop to force after (stopping the Sandbox container).
 
+#### `credentials`
+
+```ts
+readonly credentials: NiceEvalCredentialsHandle;
+```
+
+Unified credential handle backed by the `NiceEvalCredentials` service (`register`, `env`, `cloudflareAccess`). Every secret resolved or registered here enters the Attempt redaction scope (inheriting Invocation-level registrations) without entering execution fingerprints or BeforeCache snapshots.
+
 #### `model`
 
 ```ts

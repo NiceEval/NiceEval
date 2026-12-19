@@ -231,6 +231,14 @@ headersEnv?: Readonly<globalThis.Record<string, string>> | undefined;
 
 Maps HTTP header names to host environment variable names. When a base URL is set, NiceEval writes the mapping to `[model_providers.s2a.env_http_headers]`, forwards the variables to the Sandbox process, and redacts their values.
 
+#### `checkEndpoint`
+
+```ts
+checkEndpoint?: boolean | undefined;
+```
+
+When `true`, runs a lightweight `/responses` reachability check inside the Sandbox during `before` so unreachable proxies or missing credentials fail fast as infrastructure errors instead of burning the Attempt.
+
 #### `env`
 
 ```ts
@@ -404,7 +412,7 @@ Stdio and Streamable HTTP servers written to `.agents/mcp_config.json`. Stdio se
 #### `apiKey`
 
 ```ts
-apiKey?: string | undefined;
+apiKey?: string | (() => string) | undefined;
 ```
 
 The Amp API key, passed to Amp CLI as `AMP_API_KEY`. When omitted, read `AMP_API_KEY` from the host environment.
@@ -412,10 +420,26 @@ The Amp API key, passed to Amp CLI as `AMP_API_KEY`. When omitted, read `AMP_API
 #### `baseUrl`
 
 ```ts
-baseUrl?: string | undefined;
+baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
 A custom Amp service URL, passed as `AMP_URL`. When omitted, read `AMP_URL` from the host environment; when neither is set, Amp uses `https://ampcode.com/`.
+
+#### `localRelay`
+
+```ts
+localRelay?: boolean | AmpLocalRelayOptions | undefined;
+```
+
+Starts a local Invocation-scoped proxy/relay on the host so Sandboxes connect through the host network instead of reaching `ampcode.com` directly. Pass `true` for default settings or an options object (`target`, `host`, `port`, `sandboxHost`, `timeoutMs`).
+
+#### `checkEndpoint`
+
+```ts
+checkEndpoint?: boolean | undefined;
+```
+
+When `true`, runs a lightweight endpoint reachability check inside the Sandbox during `before` so unreachable proxies fail fast as infrastructure errors instead of burning the Attempt.
 
 #### `version`
 

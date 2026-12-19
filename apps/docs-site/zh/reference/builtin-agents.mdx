@@ -256,6 +256,14 @@ headersEnv?: Readonly<globalThis.Record<string, string>> | undefined;
 从宿主环境变量按名称映射的 HTTP 请求头（如 `{ "X-Gateway-Token": "GATEWAY_TOKEN" }`），
 当 base_url 存在时写入 `[model_providers.s2a.env_http_headers]` 并把对应变量透传进沙箱进程并脱敏。
 
+#### `checkEndpoint`
+
+```ts
+checkEndpoint?: boolean | undefined;
+```
+
+在每次 Attempt 启动前从沙箱探测 Codex 模型网关可达性（附带已配置的请求头与 CF Access 凭据并脱敏），不破坏 Sandbox before 缓存链。
+
 #### `env`
 
 ```ts
@@ -461,18 +469,36 @@ mcpServers?: readonly (McpHttpServer | (McpStdioServer & { cwd?: string | undefi
 #### `apiKey`
 
 ```ts
-apiKey?: string | undefined;
+apiKey?: string | (() => string) | undefined;
 ```
 
-Amp API key，对应 `AMP_API_KEY`。省略时读取宿主 `AMP_API_KEY`。
+Amp API key，支持字符串或运行期懒求值函数 `() => string`。
+省略时依次读取宿主 `AMP_API_KEY` 与本机 `amp login` 保存的 `$XDG_DATA_HOME/amp/secrets.json`。
 
 #### `baseUrl`
 
 ```ts
-baseUrl?: string | undefined;
+baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
-自定义 Amp 服务地址，对应 `AMP_URL`。省略时读取宿主 `AMP_URL`，两者都没有则使用官方端点 `https://ampcode.com/`。
+自定义 Amp 服务地址，对应 `AMP_URL`，支持字符串或懒求值函数。省略时读取宿主 `AMP_URL`，两者都没有则使用官方端点 `https://ampcode.com/`。
+
+#### `localRelay`
+
+```ts
+localRelay?: boolean | AmpLocalRelayOptions | undefined;
+```
+
+启用宿主机 `amp --no-tui` 本地转发服务（例如路由到本机 Google AI Ultra Plan 账号）。
+仅在本次 Invocation 有实际待执行 Attempt 时启动，跨并发 Experiment 共享并在结束或中断时自动回收。
+
+#### `checkEndpoint`
+
+```ts
+checkEndpoint?: boolean | undefined;
+```
+
+在每次 Attempt 启动前从沙箱探测 Amp 端点可达性，不可达时提前失败而不破坏 Sandbox before 缓存链。
 
 #### `version`
 
