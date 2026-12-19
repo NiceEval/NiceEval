@@ -2,17 +2,37 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough, Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { expect, test } from "vitest";
 import { Effect, Result } from "effect";
 import { experimentHost } from "niceeval/experiment/host";
 import { runHost } from "niceeval/run/host";
+import { runCliInProcess } from "../../packages/niceeval/src/cli/in-process.ts";
 
 const cli = fileURLToPath(new URL("../../packages/niceeval/bin/niceeval.js", import.meta.url));
 
 function runCli(cwd: string, argv: string[]) {
   return execa(process.execPath, [...process.execArgv, cli, ...argv], { cwd, reject: false });
+}
+
+async function runShowInProcess(cwd: string) {
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const exitCode = await runCliInProcess({
+    cwd,
+    argv: ["show"],
+    env: { NO_COLOR: "1" },
+    stdin: Readable.from([]),
+    stdout,
+    stderr,
+  });
+  return {
+    exitCode,
+    stdout: stdout.read()?.toString() ?? "",
+    stderr: stderr.read()?.toString() ?? "",
+  };
 }
 
 // @feature docs/feature/experiments/README.md#exact-adoption
@@ -83,10 +103,17 @@ test.each(["run", "locator"])("source review binds the selected %s and survives 
     const result = await runCli(cwd, ["accept", ...selection, "--confirm-source", reviewed]);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(await current()).toMatchObject({ state: "reuse", source: { action: "accepted", attemptLocator: locator } });
+    const shownAfterAccept = await runShowInProcess(cwd);
+    expect(shownAfterAccept.exitCode, shownAfterAccept.stderr).toBe(0);
+    expect(shownAfterAccept.stdout).toContain("Source-reviewed");
+    expect(shownAfterAccept.stdout).toContain("1 source-reviewed");
     const carry = await Effect.runPromise(experimentHost.invocation.plan({ cwd, experimentSelector: "read", config: {} }));
     if (carry.status !== "ready") throw new Error("Missing carry plan");
     await Effect.runPromise(experimentHost.invocation.run({ plan: carry.plan }));
     expect(await current()).toMatchObject({ state: "reuse", source: { action: "carried", attemptLocator: locator } });
+    const shownAfterCarry = await runShowInProcess(cwd);
+    expect(shownAfterCarry.exitCode, shownAfterCarry.stderr).toBe(0);
+    expect(shownAfterCarry.stdout).toContain("Source-reviewed");
     await writeFile(helper, "export const points = 8;");
     expect(await current()).toMatchObject({ state: "gap", reason: "identity-mismatch" });
   } finally {

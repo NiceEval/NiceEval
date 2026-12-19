@@ -125,6 +125,14 @@ baseUrl?: string | (() => string | undefined) | undefined;
 自定义 API base URL(代理 / 内网端点)，支持字符串或运行期懒求值函数。省略时读 ANTHROPIC_BASE_URL env;
 两者都没有则用 Anthropic 官方端点(claude CLI 默认行为)。
 
+#### `checkEndpoint`
+
+```ts
+checkEndpoint?: boolean | undefined;
+```
+
+在每次 Attempt 启动前从沙箱探测 Anthropic 模型端点可达性，不破坏 Sandbox before 缓存链。
+
 #### `env`
 
 ```ts
@@ -439,6 +447,14 @@ baseUrl?: string | undefined;
 ```
 
 Gemini 兼容端点，省略时读取 `GOOGLE_GEMINI_BASE_URL`。
+
+#### `checkEndpoint`
+
+```ts
+checkEndpoint?: boolean | undefined;
+```
+
+在每次 Attempt 启动前从沙箱探测 Gemini 端点可达性，不破坏 Sandbox before 缓存链。
 
 #### `version`
 

@@ -23,6 +23,12 @@ function attemptHref(locator: string): string {
   return `#/attempt/${encodeURIComponent(locator.startsWith("@") ? locator.slice(1) : locator)}`;
 }
 
+function isSourceReviewedSlot(slot: ProjectSlot): boolean {
+  return (
+    slot.state === "reuse" && slot.explanation?.kind === "match" && slot.explanation.via.includes("source-review/v1")
+  );
+}
+
 export function CurrentResults({
   project,
   children,
@@ -36,6 +42,7 @@ export function CurrentResults({
   const history = project.history;
   const verdicts = project.totals.verdict.tally;
   const experiments = currentExperimentRows(project);
+  const sourceReviewed = project.plannedAttempts.filter(isSourceReviewedSlot).length;
   const quality = project.totals.evaluationKind === "pass" ? project.totals.verdict.passRate : project.totals.score;
   return (
     <>
@@ -53,6 +60,12 @@ export function CurrentResults({
               {project.coverage.covered}/{project.coverage.expected}
             </span>
           </div>
+          {sourceReviewed > 0 ? (
+            <div className="niceeval-kpi">
+              <span className="niceeval-kpi-label">{t("current.sourceReviewed")}</span>
+              <span className="niceeval-kpi-value">{sourceReviewed}</span>
+            </div>
+          ) : null}
           <div className="niceeval-kpi">
             <span className="niceeval-kpi-label">{t("current.gaps")}</span>
             <span className="niceeval-kpi-value">{project.coverage.gaps}</span>
@@ -144,6 +157,12 @@ export function CurrentResults({
                         {slot.state === "reuse" ? (
                           <>
                             <span>{t("current.covered")}</span> <a href={attemptHref(slot.locator)}>{slot.locator}</a>
+                            {isSourceReviewedSlot(slot) ? (
+                              <>
+                                {" "}
+                                · <span>{t("current.sourceReviewedBadge")}</span>
+                              </>
+                            ) : null}
                           </>
                         ) : (
                           <>

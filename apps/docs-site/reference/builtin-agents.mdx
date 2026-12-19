@@ -122,6 +122,14 @@ baseUrl?: string | (() => string | undefined) | undefined;
 
 A custom API base URL, for a proxy or internal endpoint. When omitted, read `ANTHROPIC_BASE_URL` from the environment. When neither exists, use the Anthropic official endpoint, the claude CLI default behavior.
 
+#### `checkEndpoint`
+
+```ts
+checkEndpoint?: boolean | undefined;
+```
+
+When `true`, runs a lightweight `/v1/models` reachability check inside the Sandbox during `before` so unreachable proxies or gateway blocks fail fast without breaking BeforeCache.
+
 #### `env`
 
 ```ts
@@ -382,6 +390,14 @@ baseUrl?: string | undefined;
 ```
 
 A Gemini-compatible endpoint. When omitted, read `GOOGLE_GEMINI_BASE_URL` from the environment.
+
+#### `checkEndpoint`
+
+```ts
+checkEndpoint?: boolean | undefined;
+```
+
+When `true`, runs a lightweight reachability check against the Gemini endpoint inside the Sandbox during `before` so unreachable proxies or gateway blocks fail fast without breaking BeforeCache.
 
 #### `version`
 

@@ -17,6 +17,7 @@ import { getEnv, requireEnv } from "../util.ts";
 import { ANTIGRAVITY_VERSION_ENV, antigravityInstall } from "./antigravity-install.ts";
 import { parseAntigravityPrint } from "./antigravity-print.ts";
 import { DEFAULT_ANTIGRAVITY_CLI_VERSION } from "./coding-cli-versions.ts";
+import { probeAgentHttpEndpoint } from "./endpoint-probe.ts";
 import { assertMcpServers, isHttpMcp, mcpManifestEntries } from "./mcp.ts";
 import { resolveAgentBinEffect } from "./npm-staged.ts";
 import { shared } from "./shared.ts";
@@ -45,6 +46,8 @@ export interface AntigravityConfig {
   apiKey?: string | undefined;
   /** Gemini 兼容端点，省略时读取 `GOOGLE_GEMINI_BASE_URL`。 */
   baseUrl?: string | undefined;
+  /** 在每次 Attempt 启动前从沙箱探测 Gemini 端点可达性，不破坏 Sandbox before 缓存链。 */
+  checkEndpoint?: boolean | undefined;
   /** Antigravity CLI 的精确版本，默认为 `1.5.15`。 */
   version?: string | undefined;
   /** 安装到 `.agents/skills/<name>/` 的 Skills。 */
@@ -108,41 +111,67 @@ export function antigravityAgent(config?: AntigravityConfig): SandboxAgent {
     installers: [installer],
     before: (sandbox, ctx) =>
       Effect.flatMap(NiceEvalCredentials, (credentials) =>
-        Effect.tryPromise({
-          try: async (signal) => {
-            const apiKey = config?.apiKey ?? requireEnv("GEMINI_API_KEY");
-            if (!apiKey) throw new Error("Antigravity requires a non-empty Gemini API key.");
-            const baseUrl = config?.baseUrl ?? getEnv("GOOGLE_GEMINI_BASE_URL");
-            const servers = config?.mcpServers ?? [];
-            assertMcpServers(servers);
-            const sensitiveValues = knownSensitiveValues(
-              apiKey,
-              ...servers.flatMap((server) => Object.values((isHttpMcp(server) ? server.headers : server.env) ?? {})),
-            );
-            credentials.register(...sensitiveValues);
-            const created = await sandbox.runCommandOrThrow("mktemp", ["-d", "/tmp/niceeval-agy.XXXXXXXX"], { signal });
-            const home = created.stdout.trim();
-            const appData = `${home}/.gemini/antigravity-cli`;
-            attempts.set(ctx.attempt?.id ?? sandbox.sandboxId, {
-              home,
-              appData,
-              apiKey,
-              baseUrl,
-              unknownEvents: new UnrecognizedAgentEvents(),
-              sensitiveValues,
+        Effect.gen(function* () {
+          const { apiKey, baseUrl, servers, sensitiveValues } = yield* Effect.try({
+            try: () => {
+              const resolvedApiKey = config?.apiKey ?? requireEnv("GEMINI_API_KEY");
+              if (!resolvedApiKey) throw new Error("Antigravity requires a non-empty Gemini API key.");
+              const resolvedBaseUrl = config?.baseUrl ?? getEnv("GOOGLE_GEMINI_BASE_URL");
+              const resolvedServers = config?.mcpServers ?? [];
+              assertMcpServers(resolvedServers);
+              const resolvedSensitiveValues = knownSensitiveValues(
+                resolvedApiKey,
+                ...resolvedServers.flatMap((server) =>
+                  Object.values((isHttpMcp(server) ? server.headers : server.env) ?? {}),
+                ),
+              );
+              credentials.register(...resolvedSensitiveValues);
+              return {
+                apiKey: resolvedApiKey,
+                baseUrl: resolvedBaseUrl,
+                servers: resolvedServers,
+                sensitiveValues: resolvedSensitiveValues,
+              };
+            },
+            catch: (cause) => cause,
+          });
+          if (config?.checkEndpoint === true) {
+            const probeBase = (baseUrl ?? "https://generativelanguage.googleapis.com").replace(/\/+$/u, "");
+            yield* probeAgentHttpEndpoint({
+              sandbox,
+              label: "Antigravity Gemini endpoint",
+              url: probeBase,
+              progress: ctx.progress,
             });
-            await sandbox.writeText(`${appData}/settings.json`, JSON.stringify({ modelProvider: "gemini" }));
-            const manifest: AgentInstallationManifest = { skills: [] };
-            if (servers.length) {
-              await installMcp(sandbox, servers);
-              manifest.mcpServers = mcpManifestEntries(servers);
-            }
-            if (config?.skills?.length) {
-              manifest.skills = await installSkills(sandbox, config.skills, { dir: SKILL_DIR });
-            }
-            if (manifest.skills.length || manifest.mcpServers?.length) ctx.reportInstallation(manifest);
-          },
-          catch: (cause) => cause,
+          }
+          yield* Effect.tryPromise({
+            try: async (signal) => {
+              const created = await sandbox.runCommandOrThrow("mktemp", ["-d", "/tmp/niceeval-agy.XXXXXXXX"], {
+                signal,
+              });
+              const home = created.stdout.trim();
+              const appData = `${home}/.gemini/antigravity-cli`;
+              attempts.set(ctx.attempt?.id ?? sandbox.sandboxId, {
+                home,
+                appData,
+                apiKey,
+                baseUrl,
+                unknownEvents: new UnrecognizedAgentEvents(),
+                sensitiveValues,
+              });
+              await sandbox.writeText(`${appData}/settings.json`, JSON.stringify({ modelProvider: "gemini" }));
+              const manifest: AgentInstallationManifest = { skills: [] };
+              if (servers.length) {
+                await installMcp(sandbox, servers);
+                manifest.mcpServers = mcpManifestEntries(servers);
+              }
+              if (config?.skills?.length) {
+                manifest.skills = await installSkills(sandbox, config.skills, { dir: SKILL_DIR });
+              }
+              if (manifest.skills.length || manifest.mcpServers?.length) ctx.reportInstallation(manifest);
+            },
+            catch: (cause) => cause,
+          });
         }),
       ),
     after: (sandbox, ctx) =>

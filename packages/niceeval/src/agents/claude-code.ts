@@ -20,6 +20,7 @@ import {
   AGENT_BASELINE_RECIPE_REVISION,
   resolveExactCliVersion,
 } from "./coding-cli-versions.ts";
+import { probeAgentHttpEndpoint } from "./endpoint-probe.ts";
 import { assertMcpServers, isHttpMcp, mcpManifestEntries } from "./mcp.ts";
 import {
   assertAgentLifecycleNames,
@@ -91,6 +92,8 @@ export interface ClaudeCodeConfig {
    * 两者都没有则用 Anthropic 官方端点(claude CLI 默认行为)。
    */
   baseUrl?: string | (() => string | undefined) | undefined;
+  /** 在每次 Attempt 启动前从沙箱探测 Anthropic 模型端点可达性，不破坏 Sandbox before 缓存链。 */
+  checkEndpoint?: boolean | undefined;
   /**
    * Claude Code 进程的额外环境变量。值只保留在运行时，不进入结果沿用身份。
    * 会改变行为的非敏感值应同时写入 Experiment flags 或所属 Plugin 的身份。
@@ -228,6 +231,18 @@ export function claudeCodeAgent(config?: ClaudeCodeConfig): Agent {
               try: () => requireManagedProcessCapability(sb, "claude-code"),
               catch: (cause) => cause,
             });
+            if (config?.checkEndpoint === true) {
+              const probeBase = yield* Effect.try({
+                try: () => (getBaseUrl() ?? "https://api.anthropic.com").replace(/\/+$/u, ""),
+                catch: (cause) => cause,
+              });
+              yield* probeAgentHttpEndpoint({
+                sandbox: sb,
+                label: "Claude Code endpoint",
+                url: `${probeBase}/v1/models`,
+                progress: ctx.progress,
+              });
+            }
             // 原生配置文件最先落(安装顺序契约的第 1 步):本地读原始字节 → 验 JSON 语法与保留键
             // → 原样替换沙箱里原本为空的用户级 settings.json。字节 SHA-256 进 manifest 与安装
             // checkpoint key(见 native-config.ts 的 nativeConfigCheckpointItem)。

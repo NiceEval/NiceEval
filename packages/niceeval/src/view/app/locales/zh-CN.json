@@ -27,6 +27,8 @@
     "current.title": "当前结果",
     "current.summary": "概览",
     "current.covered": "已覆盖",
+    "current.sourceReviewed": "源码审阅沿用",
+    "current.sourceReviewedBadge": "源码审阅确认",
     "current.gaps": "缺口",
     "current.verdicts": "判定",
     "current.partial": "部分结果",

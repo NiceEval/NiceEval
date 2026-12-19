@@ -442,6 +442,18 @@ function projectGaps(project: InspectionProjectResult, experimentId: string): Pr
   );
 }
 
+function isSourceReviewedSlot(slot: InspectionProjectResult["plannedAttempts"][number]): boolean {
+  return (
+    slot.state === "reuse" && slot.explanation?.kind === "match" && slot.explanation.via.includes("source-review/v1")
+  );
+}
+
+function projectSourceReviewedCount(project: InspectionProjectResult, experimentId?: string): number {
+  return project.plannedAttempts.filter(
+    (slot) => isSourceReviewedSlot(slot) && (experimentId === undefined || slot.experimentId === experimentId),
+  ).length;
+}
+
 export function currentProjectNextCommands(project: InspectionProjectResult): readonly string[] {
   const experiments = project.experiments
     .filter((experiment) => experiment.denominator.missing > 0)
@@ -517,6 +529,7 @@ export function renderOverview(
   const displayNames = sharedExperimentDisplayNames(selectedRuns);
   const all = options.all;
   const current = options.source.kind === "current" ? options.source.project : undefined;
+  const sourceReviewedTotal = current === undefined ? 0 : projectSourceReviewedCount(current);
   function resultsTitle(): string {
     if (current !== undefined) return "Current results";
     return options.source.kind === "recorded" ? "Recorded results" : "NiceEval results";
@@ -536,6 +549,14 @@ export function renderOverview(
               kind: "keyValue",
               entries: [
                 { key: "Up to date", value: `${current.coverage.covered}/${current.coverage.expected}` },
+                ...(sourceReviewedTotal > 0
+                  ? [
+                      {
+                        key: "Source-reviewed",
+                        value: `${sourceReviewedTotal} (human-confirmed source refactor)`,
+                      },
+                    ]
+                  : []),
                 { key: "Need a run", value: String(current.coverage.gaps) },
                 {
                   key: "Verdicts",
@@ -592,20 +613,25 @@ export function renderOverview(
               ...(showPassRate ? [{ maxWidth: 40, header: "Pass rate" }] : []),
               ...(showScore ? [{ maxWidth: 40, header: "Score" }] : []),
             ],
-            rows: group.experiments.map((experiment) => [
-              experimentDisplayLabel(experimentOutputFields(experiment.experimentId, displayNames)),
-              `${experiment.aggregate.observed}/${experiment.aggregate.expected}`,
-              ...(current === undefined
-                ? [adapterValue(experiment.adapter), executionValue(experiment.model)]
-                : [
-                    String(
-                      current.experiments.find(({ experimentId }) => experimentId === experiment.experimentId)!
-                        .denominator.missing,
-                    ),
-                  ]),
-              ...(showPassRate ? [passRate(experiment.aggregate.passRate)] : []),
-              ...(showScore ? [metric(experiment.aggregate.score)] : []),
-            ]),
+            rows: group.experiments.map((experiment) => {
+              const reviewed = current === undefined ? 0 : projectSourceReviewedCount(current, experiment.experimentId);
+              return [
+                experimentDisplayLabel(experimentOutputFields(experiment.experimentId, displayNames)),
+                `${experiment.aggregate.observed}/${experiment.aggregate.expected}${
+                  reviewed > 0 ? ` (${reviewed} source-reviewed)` : ""
+                }`,
+                ...(current === undefined
+                  ? [adapterValue(experiment.adapter), executionValue(experiment.model)]
+                  : [
+                      String(
+                        current.experiments.find(({ experimentId }) => experimentId === experiment.experimentId)!
+                          .denominator.missing,
+                      ),
+                    ]),
+                ...(showPassRate ? [passRate(experiment.aggregate.passRate)] : []),
+                ...(showScore ? [metric(experiment.aggregate.score)] : []),
+              ];
+            }),
           },
         ];
       }),

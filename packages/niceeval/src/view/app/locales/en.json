@@ -27,6 +27,8 @@
     "current.title": "Current results",
     "current.summary": "Summary",
     "current.covered": "Covered",
+    "current.sourceReviewed": "Source-reviewed",
+    "current.sourceReviewedBadge": "source-reviewed",
     "current.gaps": "Gaps",
     "current.verdicts": "Verdicts",
     "current.partial": "partial",

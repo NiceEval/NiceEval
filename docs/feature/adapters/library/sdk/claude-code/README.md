@@ -44,7 +44,7 @@ token 与 key 都登记为 Attempt 敏感值，不进入任何身份、manifest 
 
 `version` 钉 npm `@anthropic-ai/claude-code` 的精确版本；省略时用 NiceEval 默认版本。不接受 `latest` 或范围表达式，不同精确版本拥有独立执行身份与 Sandbox 复用池，方便跨版本对比实验。
 
-`baseUrl` 是自定义 API 端点（代理 / 内网网关），省略时读 `ANTHROPIC_BASE_URL`，两者都没有则用 Anthropic 官方端点。它与两种鉴权都能组合，端点是否接受 OAuth token 由端点决定。
+`baseUrl` 是自定义 API 端点（代理 / 内网网关），省略时读 `ANTHROPIC_BASE_URL`，两者都没有则用 Anthropic 官方端点。它与两种鉴权都能组合，端点是否接受 OAuth token 由端点决定。设置 `checkEndpoint: true` 可在 Attempt 启动前从 Sandbox 探测模型端点可达性，不破坏 Sandbox before 缓存链。
 `maxTurns` 限制单次 send 最多跑几个 tool-use 轮次（透传 `--max-turns`），用于给 eval 成本设上限，省略时用 CLI 原生默认（无限制）。
 模型选择不在这里——它归 experiment 的 `model` 维度。
 
