@@ -62,7 +62,6 @@ const nextConfig: NextConfig = {
     const posts = getAllBlogPosts();
     const htmlRoutes = locales.flatMap((locale) => [
       withLocale(locale),
-      withLocale(locale, "niceeval-eval"),
       withLocale(locale, "blog"),
       ...posts.map(({ slug }) => withLocale(locale, `blog/${slug}`)),
     ]);
@@ -107,7 +106,7 @@ const nextConfig: NextConfig = {
     return [
       ...(selfHosted ? vercelConfig.rewrites : []),
       {
-        source: "/:path((?!_next|docs|showcase|zh|.*\\..*).*)",
+        source: "/:path((?!_next|docs|showcase|niceeval-eval|zh|.*\\..*).*)",
         destination: "/en/:path",
       },
     ];
