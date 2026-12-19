@@ -12,6 +12,7 @@ import type { SandboxLayer } from "../sandbox/layer.ts";
 import type { AttemptRef, MaybePromise, SandboxCommandTarget, StableSandboxCommand } from "../sandbox/commands.ts";
 import type { RegisteredSandboxContent } from "../sandbox/content.ts";
 import type { SendFailureClassifier } from "../context/send-failures.ts";
+import type { NiceEvalCredentialsHandle } from "../credentials/index.ts";
 import type { SessionKey } from "./session-key.ts";
 
 export type { SessionKey } from "./session-key.ts";
@@ -302,6 +303,8 @@ export interface AgentContext {
    * `Effect.timeoutTo` 兜底强制收尾(停 Sandbox 容器)。
    */
   readonly signal: AbortSignal;
+  /** 统一凭据解析与脱敏注册句柄（继承 Invocation 级凭据并作用于当前 Attempt 证据脱敏）。 */
+  readonly credentials: NiceEvalCredentialsHandle;
   /** 本次 attempt 用的模型名,透传自 experiment 的 `model` 字段。sandbox 型 agent 通常在 before 里用它写配置,direct 型通常在 send 里用它选模型。 */
   readonly model?: string | undefined;
   /** 模型推理努力程度;归属同 model——实验决定,省略时不覆盖 agent 原生默认。 */

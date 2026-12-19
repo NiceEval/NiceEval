@@ -71,6 +71,7 @@ function commandContext(
     owner: { kind: "agent", id: agentName },
     attempt: ctx.attempt ?? { id: ctx.evalId ?? "unknown", index: 0 },
     signal: ctx.signal,
+    credentials: ctx.credentials,
     progress: (update) => ctx.progress(update),
     diagnostic: (input) => ctx.diagnostic(input),
     onCleanup,
@@ -122,6 +123,7 @@ export async function runPreTeardownHooks(
     owner: { kind: "agent", id: agentName },
     attempt: hookCtx.attempt,
     signal: hookCtx.signal,
+    credentials: ctx.credentials,
     progress: hookCtx.progress,
     diagnostic: hookCtx.diagnostic,
   };

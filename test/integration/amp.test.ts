@@ -14,6 +14,7 @@ import {
 import { ampPlatformPackage, parseAmpVersion } from "../../packages/niceeval/src/agents/amp.ts";
 import { DEFAULT_AMP_CLI_VERSION } from "../../packages/niceeval/src/agents/coding-cli-versions.ts";
 import { agentHostServicesOf } from "../../packages/niceeval/src/agents/host-services.ts";
+import { createNiceEvalCredentials } from "../../packages/niceeval/src/credentials/index.ts";
 import { shellQuote, type CommandOptions, type CommandResult, type Sandbox } from "../../packages/niceeval/src/sandbox/index.ts";
 import { HOST_SANDBOX_SOURCE, createJudgeProject, experimentHost } from "./fixtures/judge-harness/harness.ts";
 
@@ -130,6 +131,7 @@ async function withAmpAgent(
     model: "anthropic/claude-opus-5-5",
     reasoningEffort: "high",
     session: baseSession,
+    credentials: createNiceEvalCredentials(),
     turnId: "amp-protocol-turn" as SendContext["turnId"],
     progress: noop,
     diagnostic: (input) => diagnostics.push(input),

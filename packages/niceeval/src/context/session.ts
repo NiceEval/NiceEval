@@ -55,6 +55,7 @@ import type { RetryAttemptRecord, TimingActivity } from "../runner/types.ts";
 import { formatTurnLabel } from "../shared/turn-label.ts";
 import { bindSendWindowToTurn } from "../assertions/workspace-diff.ts";
 import { bindAttemptResources } from "./attempt-resources.ts";
+import type { NiceEvalCredentialsHandle } from "../credentials/index.ts";
 import { withAgentCallbackContext } from "../agents/callback-context.ts";
 import { agentSendEffect, authorCallbackEffect } from "../agents/agent-effects.ts";
 
@@ -303,6 +304,8 @@ export interface SessionDeps {
   nextSourceOrder?: (() => number) | undefined;
   /** Attempt-owned source snapshot registry; Runner injects it explicitly. */
   sourceRegistry?: SourceRegistry | undefined;
+  /** Unified Attempt credential capability exposed on `AgentSendContext.credentials`. */
+  credentials: NiceEvalCredentialsHandle;
   resources: import("../types.ts").AttemptResourceRegistry;
 }
 
@@ -552,6 +555,7 @@ export class SessionManager {
           reasoningEffort: this.deps.reasoningEffort,
           flags: this.deps.flags,
           experimentId: this.deps.experimentId,
+          credentials: this.deps.credentials,
           session,
           telemetry: this.deps.telemetry,
           // Progress is intentionally transient. A direct SessionManager without

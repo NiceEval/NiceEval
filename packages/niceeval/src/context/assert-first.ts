@@ -1,5 +1,5 @@
 import { registerAttemptSensitiveValues, type RedactEvidenceText } from "../sandbox/redaction.ts";
-import { attemptCredentialRegistration } from "./attempt-sensitive-values.ts";
+import { createNiceEvalCredentials, type NiceEvalCredentialsHandle } from "../credentials/index.ts";
 import type { TestCleanupContext } from "../sandbox/commands.ts";
 import { bindConversationMaterial, projectConversation } from "../assertions/conversation-material.ts";
 import { AttemptNotesCollector } from "./notes.ts";
@@ -197,6 +197,7 @@ export interface AssertFirstCoreContextState {
 
 interface AttemptSensitiveValuesDeps {
   readonly sensitiveValues?: Set<string> | undefined;
+  readonly credentials?: NiceEvalCredentialsHandle | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;
 }
 
@@ -2190,6 +2191,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   readonly context: AssertFirstTestContext<RuntimeKind>;
   readonly state: AssertFirstContextState;
 } {
+  const credentials = deps.credentials ?? createNiceEvalCredentials(deps.sensitiveValues);
   const manager = new SessionManager({
     agent: deps.agent,
     agentApp: deps.agentApp,
@@ -2201,6 +2203,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     reasoningEffort: deps.reasoningEffort,
     flags: deps.flags,
     experimentId: deps.experimentId,
+    credentials,
     signal: deps.signal,
     requestEffect: deps.requestEffect,
     log: deps.log,
@@ -3052,7 +3055,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
                   deps.judgeTiming,
                   deps.judgePromptCache,
                   deps.redactEvidenceText,
-                  deps.sensitiveValues === undefined ? undefined : attemptCredentialRegistration(deps.sensitiveValues),
+                  credentials,
                 ),
               latchFailure: (error) => {
                 state.simulatedUserFailure ??= error;

@@ -1,5 +1,6 @@
 // @concord-file
 // @concord-implements docs/feature/adapters/library/sdk/codex-cli/README.md
+import { createNiceEvalCredentials } from "../credentials/index.ts";
 import { defineSandboxCommand } from "../sandbox/commands.ts";
 import { agentBin } from "./npm-staged.ts";
 import { shellQuote } from "../sandbox/shell.ts";
@@ -42,6 +43,7 @@ test -n "$codex_native" || fail 'native binary for the locked Codex version was 
       owner: { kind: "experiment", id: "codex.repair" },
       attempt: { id: "codex.repair", index: 0 },
       signal: context.signal,
+      credentials: createNiceEvalCredentials(),
       progress: context.progress,
       diagnostic: () => {},
       onCleanup: () => {},

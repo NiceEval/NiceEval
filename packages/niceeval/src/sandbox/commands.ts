@@ -6,6 +6,7 @@ import { Schema, SchemaGetter } from "effect";
 const decodeEnvironment = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)));
 const decodeArguments = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.mutable(Schema.Array(Schema.String))));
 import type { DiagnosticInput, JsonValue } from "../shared/types.ts";
+import type { NiceEvalCredentialsHandle } from "../credentials/index.ts";
 import type { SandboxOperations } from "./types.ts";
 import { omitUndefined } from "../shared/omit-undefined.ts";
 import { digestBytes, digestOf } from "./identity.ts";
@@ -147,6 +148,7 @@ export interface SandboxCommandContext {
     | { readonly kind: "agent"; readonly id: string };
   readonly attempt: AttemptRef;
   readonly signal: AbortSignal;
+  readonly credentials: NiceEvalCredentialsHandle;
   readonly progress: SandboxProgress;
   readonly diagnostic: SandboxDiagnosticSink;
   onCleanup(command: SandboxCleanupCommand): void;

@@ -8,6 +8,7 @@ import {
   type AgentSession,
   type AntigravityConfig,
 } from "../../packages/niceeval/src/agents/index.ts";
+import { createNiceEvalCredentials } from "../../packages/niceeval/src/credentials/index.ts";
 import type { CommandOptions, CommandResult, Sandbox } from "../../packages/niceeval/src/sandbox/index.ts";
 
 type SendContext = Parameters<ReturnType<typeof antigravityAgent>["send"]>[1];
@@ -94,6 +95,7 @@ async function withAgent(
     model: "gemini-3.8-flash-low",
     reasoningEffort: "low",
     session: session(),
+    credentials: createNiceEvalCredentials(),
     turnId: "agy-protocol-turn" as SendContext["turnId"],
     progress: noop,
     diagnostic: (input) => diagnostics.push(input),

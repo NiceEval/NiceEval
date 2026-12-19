@@ -1,4 +1,5 @@
 import { Predicate } from "effect";
+import { resolveEnvCredential } from "../credentials/index.ts";
 import {
   CF_ACCESS_CLIENT_ID_HEADER,
   CF_ACCESS_CLIENT_SECRET_HEADER,
@@ -17,9 +18,9 @@ export interface JudgeProvider {
 /** Overrides either the model string or the complete Provider; a string preserves the selected Provider's endpoint, credentials and limits. */
 export type JudgeSelection = string | JudgeProvider;
 
-/** Selects an inline key or one environment variable, never both; environment credentials are resolved only when a request is needed. */
+/** Selects an inline key or one/more fallback environment variables, never both; environment credentials are resolved only when a request is needed. */
 export type JudgeCredentials =
-  | { readonly apiKey?: never | undefined; readonly apiKeyEnv?: string | undefined }
+  | { readonly apiKey?: never | undefined; readonly apiKeyEnv?: string | readonly string[] | undefined }
   | { readonly apiKey: string; readonly apiKeyEnv?: never | undefined };
 
 /** Selects the Judge model, endpoint and bounded execution settings; timeoutMs is in milliseconds and maxResponseBytes caps bytes before JSON parsing. */
@@ -149,6 +150,23 @@ function environmentName(value: unknown, fallback: string, label: string): strin
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/u.test(candidate))
     throw new TypeError(`${label} must be an environment variable name`);
   return candidate;
+}
+
+function environmentNames(value: unknown, fallback: string, label: string): readonly string[] {
+  if (value === undefined) return [fallback];
+  if (typeof value === "string") return [environmentName(value, fallback, label)];
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new TypeError(`${label} must be an environment variable name or a non-empty array of names`);
+  }
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (let index = 0; index < value.length; index++) {
+    const name = environmentName(value[index], "", `${label}[${index}]`);
+    if (seen.has(name)) throw new TypeError(`${label} contains duplicate environment variable ${name}`);
+    seen.add(name);
+    names.push(name);
+  }
+  return names;
 }
 
 function normalizeHeaders(value: unknown, label: string): Record<string, string> | undefined {
@@ -313,9 +331,9 @@ function createProvider(
     credential = { kind: "inline" as const };
     resolveCredential = () => apiKey;
   } else {
-    const name = environmentName(input.apiKeyEnv, defaults[provider].apiKeyEnv, `${label}.apiKeyEnv`);
-    credential = { kind: "environment" as const, name };
-    resolveCredential = () => process.env[name];
+    const names = environmentNames(input.apiKeyEnv, defaults[provider].apiKeyEnv, `${label}.apiKeyEnv`);
+    credential = { kind: "environment" as const, name: names.join("|") };
+    resolveCredential = () => resolveEnvCredential(names);
   }
 
   const protocol =

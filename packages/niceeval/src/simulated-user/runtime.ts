@@ -1,4 +1,4 @@
-import type { RememberAttemptCredentials } from "../context/attempt-sensitive-values.ts";
+import type { NiceEvalCredentialsHandle } from "../credentials/index.ts";
 import {
   activeEvidenceRedactor,
   mapEvidenceText,
@@ -45,7 +45,7 @@ export function createSimulatedUserConversation(
   timing?: import("../runner/timing.ts").TimingRecorder,
   promptCache?: import("../judge/prompt-cache.ts").JudgePromptCache,
   redact?: RedactEvidenceText,
-  remember?: RememberAttemptCredentials,
+  credentials?: NiceEvalCredentialsHandle,
 ): SimulatedUserConversation {
   let session: AgentSession | undefined;
   let prompt: Awaited<ReturnType<typeof createManagedPiSession>>["prompt"] | undefined;
@@ -206,7 +206,7 @@ export function createSimulatedUserConversation(
       }
       let apiKey: string;
       try {
-        apiKey = managedPiCredential(profile, remember);
+        apiKey = managedPiCredential(profile, credentials);
       } catch (cause) {
         throw failPi(piDefect(cause));
       }

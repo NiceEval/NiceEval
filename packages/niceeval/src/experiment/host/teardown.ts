@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { operationError } from "./operations.ts";
 
+import { createNiceEvalCredentials } from "../../credentials/index.ts";
 import { Clock, Effect, Result } from "effect";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import type { StateLeaseSet } from "../../record/sqlite/state-lease-repository.ts";
@@ -169,6 +170,7 @@ function hookContext(input: {
     experimentId: input.experimentId,
     selectedEvalIds: input.selectedEvalIds,
     signal: input.signal ?? new AbortController().signal,
+    credentials: createNiceEvalCredentials(),
     progress: (progress) =>
       emit(input.observer, {
         type: "experiment-progress",

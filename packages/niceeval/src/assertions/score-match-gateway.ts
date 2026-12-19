@@ -28,7 +28,7 @@ import type {
 } from "./match.ts";
 import type { ResolvedJudgeConfig } from "./types.ts";
 import { builtinContextWindow } from "../o11y/builtin-models.ts";
-import { CurrentAttemptCredentials } from "../context/attempt-sensitive-values.ts";
+import { NiceEvalCredentials } from "../credentials/index.ts";
 import { resolveJudgeCredential, resolveJudgeHeaders } from "../judge/provider.ts";
 import { readJudgeImage, type JudgeImage, type JudgeMaterial } from "../judge/image.ts";
 import {
@@ -798,8 +798,8 @@ export function prepareManagedScoreMatch(input: {
       let bodyWithoutCacheKey: string | undefined;
       busy = true;
       const execute = Effect.gen(function* () {
-        const remember = yield* CurrentAttemptCredentials;
-        remember(apiKey, ...Object.values(resolvedHeaders ?? {}));
+        const credentials = yield* NiceEvalCredentials;
+        credentials.register(apiKey, ...Object.values(resolvedHeaders ?? {}));
         const timing = yield* CurrentJudgeTiming;
         for (let attempt = 1; attempt <= 3; attempt += 1) {
           let received: Awaited<ReturnType<typeof requestScoreMatchProvider>>;

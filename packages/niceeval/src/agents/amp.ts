@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { CurrentAttemptCredentials } from "../context/attempt-sensitive-values.ts";
+import { NiceEvalCredentials } from "../credentials/index.ts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
@@ -396,7 +396,7 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
       installers: [installer],
 
       before: (sandbox, ctx) =>
-        Effect.flatMap(CurrentAttemptCredentials, (remember) =>
+        Effect.flatMap(NiceEvalCredentials, (credentials) =>
           Effect.gen(function* () {
             const baseUrl =
               (typeof config?.baseUrl === "function" ? config.baseUrl() : config?.baseUrl) ?? getEnv(AMP_URL_ENV);
@@ -491,7 +491,7 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
               if (values) mcpSensitive.push(...Object.values(values));
             }
             const sensitiveValues = knownSensitiveValues(apiKey, ...Object.values(agentEnv), ...mcpSensitive);
-            remember(...sensitiveValues);
+            credentials.register(...sensitiveValues);
 
             attempts.set(ctx.attempt?.id ?? sandbox.sandboxId, {
               stateDir,

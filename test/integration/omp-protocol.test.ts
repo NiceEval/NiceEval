@@ -1,4 +1,5 @@
 import fc from "fast-check";
+import { createNiceEvalCredentials } from "niceeval";
 import { ompAgent, type SandboxAgent } from "niceeval/adapter";
 import type { CommandResult, Sandbox } from "niceeval/sandbox";
 import { expect, test } from "vitest";
@@ -43,6 +44,7 @@ async function send(result: CommandResult, diagnostic: Parameters<SandboxAgent["
     model: "fixture-model",
     flags: {},
     signal: new AbortController().signal,
+    credentials: createNiceEvalCredentials(),
     turnId: "omp-protocol-turn" as SendContext["turnId"],
     session: { capture: noop, get: () => undefined, set: noop, take: () => undefined },
     progress: noop,

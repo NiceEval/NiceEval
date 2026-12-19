@@ -50,6 +50,7 @@ import type { RecordRoot } from "../record/platform/root.ts";
 import type { CurrentReusedAttemptReadback } from "./reuse-readback.ts";
 import type { BeforeCachePreparationSummary } from "./before-cache-preparation.ts";
 import type { PluginInstance, PluginOnUnavailable } from "../plugin/contracts.ts";
+import type { NiceEvalCredentialsHandle } from "../credentials/index.ts";
 
 // ───────────────────────── 结果 / 报告 ─────────────────────────
 
@@ -954,6 +955,8 @@ export interface ExperimentHookContext extends ScopedFeedback {
   readonly selectedEvalIds: readonly string[];
   /** 用户中断(Ctrl+C / kill)时 abort;长启动的 before 应观察它提前退出。 */
   readonly signal: AbortSignal;
+  /** Invocation 级凭据解析与脱敏注册句柄；登记的凭据自动继承到本 Invocation 的全部 Attempt。 */
+  readonly credentials: NiceEvalCredentialsHandle;
 }
 
 /** Shared lifecycle callback shape for author and Experiment Plugin hooks. */

@@ -18,6 +18,12 @@ export {
   type ExperimentPresentationInput,
 } from "./experiment/presentation.ts";
 export { defineAdapter, defineAdapterContract } from "./adapter.ts";
+export {
+  createNiceEvalCredentials,
+  resolveEnvCredential,
+  type NiceEvalCredentialsHandle,
+  type ResolveEnvCredentialOptions,
+} from "./credentials/index.ts";
 export { defineState, type StateBinding, type StateDefinition, type StateInput } from "./state/definition.ts";
 export { defineUser } from "./simulated-user/definition.ts";
 export type {

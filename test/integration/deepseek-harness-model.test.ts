@@ -3,6 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
+import { createNiceEvalCredentials } from "niceeval";
 import { deepSeekHarnessAgent, type SandboxAgent } from "niceeval/adapter";
 import type { Sandbox, SandboxCommandTarget } from "niceeval/sandbox";
 import { expect, test } from "vitest";
@@ -77,6 +78,7 @@ function sendContext(sandbox: Sandbox): Parameters<SandboxAgent["send"]>[1] {
     model: "deepseek-v4.1-flash",
     flags: {},
     signal: new AbortController().signal,
+    credentials: createNiceEvalCredentials(),
     turnId: "dsh-loopback-turn" as SendContext["turnId"],
     session: { capture: noop, get: () => undefined, set: noop, take: () => undefined },
     progress: noop,

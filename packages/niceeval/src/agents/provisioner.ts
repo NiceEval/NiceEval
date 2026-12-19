@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { Data, Deferred, Effect, Exit, Option, Result, Schema } from "effect";
 import type { Sandbox, SandboxOperations } from "../sandbox/types.ts";
+import { createNiceEvalCredentials } from "../credentials/index.ts";
 import { createSandboxCommandTarget, SandboxCommandExitError } from "../sandbox/operations.ts";
 import { isRegisteredSandboxContent, prepareRegisteredSandboxContentFile } from "../sandbox/content.ts";
 import type { SandboxCommandContext, SandboxCommandTarget } from "../sandbox/commands.ts";
@@ -673,6 +674,7 @@ function probeMatches(
           owner: { kind: "experiment", id: `agent.install/${install.identity.agent}` },
           attempt: { id: "agent.install", index: 0 },
           signal: context.signal,
+          credentials: createNiceEvalCredentials(),
           progress: context.progress,
           diagnostic: () => {},
           onCleanup: () => {},

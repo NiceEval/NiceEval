@@ -15,6 +15,7 @@ import { captureAssertionFeedback } from "./feedback/assertions.ts";
 import { Effect, Cause, Data, Deferred, Result, Exit, Option, Scope, Semaphore, Latch, Fiber } from "effect";
 import { adapterIdentity } from "../adapter.ts";
 import { agentHostServicesOf } from "../agents/host-services.ts";
+import { createNiceEvalCredentials } from "../credentials/index.ts";
 import { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts";
 import { exportRuns } from "../run/host/transfer.ts";
 import type { SealedAttemptAssertions } from "../assertions/api.ts";
@@ -215,6 +216,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
     Effect.gen(function* () {
       const projectStateDatabase = yield* ProjectStateDatabase;
       const invocationScope = yield* Effect.scope;
+      const invocationCredentials = createNiceEvalCredentials();
       const hostServices = new Map<string, Deferred.Deferred<void, unknown>>();
       const hostServiceMutex = yield* Semaphore.make(1);
       const acquireHostServices = (
@@ -1582,6 +1584,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
           experimentId: run.experimentId,
           selectedEvalIds: run.selectedEvalIds,
           signal: opts.signal ?? new AbortController().signal,
+          credentials: invocationCredentials,
           // progress 是短命状态:只更新本实验运行级行的 detail,不属于任何 attempt 的 active 条目。
           progress: (u) => {
             const suffix = u.current !== undefined && u.total !== undefined ? ` (${u.current}/${u.total})` : "";
@@ -1946,6 +1949,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                 experimentId,
                 selectedEvalIds: entry.selectedEvalIds,
                 signal: opts.signal ?? new AbortController().signal,
+                credentials: invocationCredentials,
                 progress: (u) => {
                   const suffix = u.current !== undefined && u.total !== undefined ? ` (${u.current}/${u.total})` : "";
                   reportExperimentProgress({ experimentId, detail: `${u.message}${suffix}` });
@@ -3378,6 +3382,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                         error: blockedError,
                       } satisfies EvalResult)
                     : yield* runAttemptEffect(recordedAttempt, attemptOptions, sandboxSem, {
+                        invocationCredentials,
                         onPhase: (phase) => {
                           for (const reg of reporters) {
                             if (!reg.reporter.onEvent) continue;

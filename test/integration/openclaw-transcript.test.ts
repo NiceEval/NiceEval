@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
+import { createNiceEvalCredentials } from "niceeval";
 import { openClawAgent, type SandboxAgent, type SessionKey } from "niceeval/adapter";
 import type { Sandbox, SandboxCommandTarget } from "niceeval/sandbox";
 import { expect, test } from "vitest";
@@ -54,6 +55,7 @@ function sendContext(sandbox: Sandbox): SendContext {
     model: "compat/gpt-5.4",
     flags: {},
     signal: new AbortController().signal,
+    credentials: createNiceEvalCredentials(),
     turnId: "openclaw-fixture-turn" as SendContext["turnId"],
     session: {
       get id() {

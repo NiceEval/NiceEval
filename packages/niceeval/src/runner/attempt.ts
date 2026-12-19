@@ -61,7 +61,12 @@ import { buildScorePayload } from "../eval/record/score.ts";
 import { foldVerdict } from "../eval/record/verdict.ts";
 import { AdapterAttemptResources, adapterEvidenceUnavailable, ManagedAttemptResources } from "./attempt-resources.ts";
 import { bindAttemptResources } from "../context/attempt-resources.ts";
-import { attemptCredentialRegistration, CurrentAttemptCredentials } from "../context/attempt-sensitive-values.ts";
+import {
+  forkNiceEvalCredentials,
+  NiceEvalCredentials,
+  type NiceEvalCredentialsHandle,
+  type NiceEvalCredentialsStore,
+} from "../credentials/index.ts";
 import { resolveAttemptTimeout, type TimeoutSource } from "./timeout.ts";
 import { applyCommandDeadline, SandboxCommandTimeoutError } from "../sandbox/deadline.ts";
 import { ExperimentFatalError } from "../shared/failure-class.ts";
@@ -390,6 +395,8 @@ export interface RunAttemptEffectOptions<SealRequirements = never> {
   onSealedEvaluation: (sealed: SealedAttemptAssertions) => Effect.Effect<void, never, SealRequirements>;
   /** Publish a drained custom Attempt before restoring Invocation interruption. */
   onInterruptedResult: (result: EvalResult) => Effect.Effect<void, never, SealRequirements>;
+  /** Invocation-level credential store inherited by this Attempt for automatic redaction. */
+  invocationCredentials?: NiceEvalCredentialsStore | undefined;
   /** 由复用池独占借出的实例；池负责物理 Sandbox 生命周期与最终 stop。 */
   reusedSandbox:
     | {
@@ -432,6 +439,7 @@ export function runAttemptEffect<SealRequirements, AttachmentError, AttachmentRe
     onSandboxCleanupFailure,
     onSealedEvaluation: publishSealedEvaluation,
     onInterruptedResult,
+    invocationCredentials,
     reusedSandbox,
   }: RunAttemptEffectOptions<SealRequirements>,
 ) {
@@ -636,6 +644,10 @@ export function runAttemptEffect<SealRequirements, AttachmentError, AttachmentRe
       // Attempt 与命令登记的敏感值。值只供记录边界精确替换；最终
       // result 封口后集合随本次调用释放，不进入任何 artifact、指纹或 provider identity。
       const sensitiveValues = new Set<string>();
+      const { credentials: attemptCredentials, detach: detachAttemptCredentials } = forkNiceEvalCredentials(
+        sensitiveValues,
+        invocationCredentials,
+      );
       // Preserve the existing command normalization of evaluator inputs. Author
       // registrations apply only to evidence and never to matcher/model inputs.
       const commandValues = new Set<string>();
@@ -943,6 +955,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
             owner: { kind: "eval", id: evalDef.id },
             attempt: { id: `${a.run.experimentId}/${evalDef.id}`, index: a.attempt },
             signal,
+            credentials: attemptCredentials,
             progress: scopedFeedback.progress,
             diagnostic: scopedFeedback.diagnostic,
           },
@@ -1836,6 +1849,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                       commands,
                       recordAgentInstallFact: (fact) => agentInstallFacts.push(fact),
                       sensitiveValues,
+                      credentials: attemptCredentials,
                       commandValues,
                       observabilityRuntime,
                       materializedCase,
@@ -1857,6 +1871,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                             owner: { kind: "eval", id: evalDef.id },
                             attempt: { id: `${a.run.experimentId}/${evalDef.id}`, index: a.attempt },
                             signal,
+                            credentials: attemptCredentials,
                             progress: scopedFeedback.progress,
                             diagnostic: scopedFeedback.diagnostic,
                           },
@@ -2051,7 +2066,8 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
               }
               return bodyResult;
             }).pipe(
-              Effect.provideService(CurrentAttemptCredentials, attemptCredentialRegistration(sensitiveValues)),
+              Effect.provideService(NiceEvalCredentials, attemptCredentials),
+              Effect.ensuring(Effect.sync(detachAttemptCredentials)),
               applyAttemptDeadline,
               Effect.onExit((exit) =>
                 Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause) && !timedOut
@@ -2820,6 +2836,7 @@ interface AttemptResources {
   recordAgentInstallFact: (fact: AgentInstallFact) => void;
   /** Attempt-local union of author and command registrations. */
   sensitiveValues: Set<string>;
+  credentials: NiceEvalCredentialsHandle;
   commandValues: Set<string>;
   /** Private Observability capture; its final attachment facts are read only by the Record adapter. */
   observabilityRuntime: RunnerAttemptObservabilityRuntime;
@@ -3163,6 +3180,7 @@ async function runAttemptBody(
   const attemptCtx: AgentContext = bindAttemptResources(
     {
       signal,
+      credentials: res.credentials,
       evalId: evalDef.id,
       attempt: { id: evalDef.id, index: attempt },
       ...(run.model === undefined ? {} : { model: run.model }),
@@ -3228,6 +3246,7 @@ async function runAttemptBody(
     owner,
     attempt: { id: `${run.experimentId}/${evalDef.id}`, index: attempt },
     signal,
+    credentials: res.credentials,
     progress: feedback.progress,
     diagnostic: feedback.diagnostic,
   });
@@ -4123,6 +4142,7 @@ async function runAttemptBody(
       judgePromptCache: res.judgePromptCache,
       judgeTiming: recorder,
       sensitiveValues,
+      credentials: res.credentials,
       redactEvidenceText,
       // maxCost 断言的估算价目表;与 observed usage.costUSD 互不兜底。
       pricing: config.pricing,

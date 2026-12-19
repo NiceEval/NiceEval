@@ -4,7 +4,7 @@ import { REDACTED_SENSITIVE_VALUE, type RedactEvidenceText } from "../sandbox/re
 import { Data, Schema } from "effect";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { ResolvedJudgeConfig } from "../assertions/types.ts";
-import type { RememberAttemptCredentials } from "../context/attempt-sensitive-values.ts";
+import type { NiceEvalCredentialsHandle } from "../credentials/index.ts";
 import { resolveJudgeCredential, resolveJudgeHeaders } from "./provider.ts";
 import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
 
@@ -37,7 +37,7 @@ export function piDefect(cause: unknown): PiFailure {
 
 export function managedPiCredential(
   profile: ResolvedJudgeConfig | undefined,
-  remember?: RememberAttemptCredentials,
+  credentials?: NiceEvalCredentialsHandle,
 ): string {
   if (profile === undefined)
     throw new PiFailure({
@@ -59,7 +59,7 @@ export function managedPiCredential(
       message: headersResult.message,
       cause: undefined,
     });
-  remember?.(credential, ...Object.values(headersResult.headers ?? {}));
+  credentials?.register(credential, ...Object.values(headersResult.headers ?? {}));
   return credential;
 }
 

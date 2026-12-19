@@ -425,7 +425,7 @@ interface JudgeProvider {
 }
 type JudgeSelection = string | JudgeProvider;
 type JudgeCredentials =
-  | { readonly apiKey?: never; readonly apiKeyEnv?: string }
+  | { readonly apiKey?: never; readonly apiKeyEnv?: string | readonly string[] }
   | { readonly apiKey: string; readonly apiKeyEnv?: never };
 interface JudgeProviderSettings {
   readonly model: string;
@@ -474,7 +474,7 @@ interface ExperimentJudgeSettings {
 | --- | --- | --- |
 | `model` | 必填、非空、无控制字符；模型是否可用由实际调用验证 | 无 |
 | `baseUrl` | 绝对 `http(s)` URL，不含 userinfo、query 或 fragment；显式替换只影响本 Provider | 上表 |
-| `apiKeyEnv` | 合法进程变量名；与 `apiKey` 互斥 | 上表 |
+| `apiKeyEnv` | 合法进程变量名或按优先级回退的变量名数组；与 `apiKey` 互斥 | 上表 |
 | `apiKey` | 非空秘密字符串；仅在私有闭包保存，作者不得把字面秘密签入源码 | 从选定变量读取 |
 | `timeoutMs` | 正安全整数，约束整条 Assertion 的 callback、请求、重试与等待 | `180_000` |
 | `maxResponseBytes` | 正安全整数，最多 256 KiB；JSON parse 前的响应硬字节上限。它保护外部 Provider 响应的协议有效性并防止费用失控：答案 schema 是封闭的小对象，超长响应即协议失败，不是用户数据规模的上限 | `16_384` |

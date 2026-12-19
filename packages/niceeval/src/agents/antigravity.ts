@@ -1,4 +1,4 @@
-import { CurrentAttemptCredentials } from "../context/attempt-sensitive-values.ts";
+import { NiceEvalCredentials } from "../credentials/index.ts";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { makeSendFailure, normalizeSendFailure } from "../context/send-failures.ts";
@@ -107,7 +107,7 @@ export function antigravityAgent(config?: AntigravityConfig): SandboxAgent {
     install,
     installers: [installer],
     before: (sandbox, ctx) =>
-      Effect.flatMap(CurrentAttemptCredentials, (remember) =>
+      Effect.flatMap(NiceEvalCredentials, (credentials) =>
         Effect.tryPromise({
           try: async (signal) => {
             const apiKey = config?.apiKey ?? requireEnv("GEMINI_API_KEY");
@@ -119,7 +119,7 @@ export function antigravityAgent(config?: AntigravityConfig): SandboxAgent {
               apiKey,
               ...servers.flatMap((server) => Object.values((isHttpMcp(server) ? server.headers : server.env) ?? {})),
             );
-            remember(...sensitiveValues);
+            credentials.register(...sensitiveValues);
             const created = await sandbox.runCommandOrThrow("mktemp", ["-d", "/tmp/niceeval-agy.XXXXXXXX"], { signal });
             const home = created.stdout.trim();
             const appData = `${home}/.gemini/antigravity-cli`;

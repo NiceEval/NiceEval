@@ -1,4 +1,4 @@
-import { CurrentAttemptCredentials } from "../context/attempt-sensitive-values.ts";
+import { NiceEvalCredentials } from "../credentials/index.ts";
 import { knownSensitiveValues } from "../sandbox/redaction.ts";
 import { attachCodingAgentExtensions } from "./plugin-extensions.ts";
 import { completeEvidenceCoverage } from "../assertions/coverage.ts";
@@ -682,13 +682,13 @@ export function codexAgent(config?: CodexConfig): Agent {
         },
 
         send: (input, ctx) =>
-          Effect.flatMap(CurrentAttemptCredentials, (remember) =>
+          Effect.flatMap(NiceEvalCredentials, (credentials) =>
             Effect.tryPromise({
               try: () => {
                 const envHeaders = getBaseUrl() ? resolveEnvHeaders().env : {};
                 const configuredEnv = { ...envHeaders, ...agentEnv, CODEX_API_KEY: getApiKey() };
                 const env: Record<string, string> = { ...configuredEnv, ...ctx.telemetry?.env };
-                remember(...Object.keys(configuredEnv).map((key) => env[key]));
+                credentials.register(...Object.keys(configuredEnv).map((key) => env[key]));
                 return sendCodexAppServer(input, ctx, env, (raw, events, nativeText) => {
                   const code = codexCapacityCode(raw);
                   const acceptance = codexAcceptance(raw, events, nativeText);

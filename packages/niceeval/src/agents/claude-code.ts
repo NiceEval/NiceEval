@@ -1,4 +1,4 @@
-import { CurrentAttemptCredentials } from "../context/attempt-sensitive-values.ts";
+import { NiceEvalCredentials } from "../credentials/index.ts";
 import { jsonCommandSensitiveValues } from "../sandbox/redaction.ts";
 import { attachCodingAgentExtensions } from "./plugin-extensions.ts";
 import { completeEvidenceCoverage } from "../assertions/coverage.ts";
@@ -330,7 +330,7 @@ export function claudeCodeAgent(config?: ClaudeCodeConfig): Agent {
           }),
 
         send: (input, ctx) =>
-          Effect.flatMap(CurrentAttemptCredentials, (remember) =>
+          Effect.flatMap(NiceEvalCredentials, (credentials) =>
             Effect.tryPromise({
               try: () => {
                 const args: string[] = [];
@@ -347,7 +347,7 @@ export function claudeCodeAgent(config?: ClaudeCodeConfig): Agent {
                 };
                 const baseUrl = getBaseUrl();
                 if (baseUrl) env["ANTHROPIC_BASE_URL"] = baseUrl;
-                remember(authentication.value, ...Object.keys(agentEnv).map((key) => env[key]));
+                credentials.register(authentication.value, ...Object.keys(agentEnv).map((key) => env[key]));
                 return sendClaudeCodeNative(input, ctx, args, env, authentication);
               },
               catch: (cause) => cause,
