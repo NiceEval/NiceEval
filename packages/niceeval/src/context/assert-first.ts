@@ -2244,17 +2244,20 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         );
       }
       const [first, second] = args;
-      const isAnchorOnly = (value: unknown): boolean =>
+      const isAnchorOnly = (value: unknown): value is ScopedAnchorJudgeOptions =>
         typeof value === "object" &&
         value !== null &&
         !Array.isArray(value) &&
         managedScoreMatchOf(value) === undefined &&
         "anchors" in value;
+      // Only scoped grade options accept context. With anchors alone, the two-argument
+      // overload continues to treat the first argument as explicit material.
+      const explicitScale = isAnchorOnly(second) && !(typeof first === "string" && "context" in second);
       const isExplicit =
         args.length === 3 ||
         (args.length === 2 &&
           (typeof second === "string" ||
-            (label === "grade" && (Array.isArray(second) || isAnchorOnly(second))) ||
+            (label === "grade" && (Array.isArray(second) || explicitScale)) ||
             managedScoreMatchOf(second) !== undefined));
       if (isExplicit) {
         return (baseFn as (...a: readonly unknown[]) => MeasurementAssertionHandle<Kind>)(...args);
@@ -2264,7 +2267,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
           ? readDefaultMaterial()
           : { conversation: readDefaultMaterial(), context: extraContext };
       if (label === "grade" && args.length === 1 && isAnchorOnly(first)) {
-        const { context: extraContext, ...rest } = first as globalThis.Record<string, unknown>;
+        const { context: extraContext, ...rest } = first;
         return (baseFn as (s: unknown, o: unknown) => MeasurementAssertionHandle<Kind>)(
           buildMaterial(extraContext),
           rest,

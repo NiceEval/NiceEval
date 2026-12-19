@@ -1,4 +1,5 @@
 import { rm } from "node:fs/promises";
+import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   Effect,
@@ -18,6 +19,7 @@ describe("Checklist grading and compact score-keyed anchors", () => {
   let sharedCwd: string;
   let openaiLocator: string;
   let typesafeLocator: string;
+  let scopedLocator: string;
   const captured: Array<{ url: string; body: string }> = [];
 
   beforeAll(async () => {
@@ -101,12 +103,27 @@ describe("Checklist grading and compact score-keyed anchors", () => {
           evidenceCoverage: completeEvidenceCoverage,
           send: async () => ({
             status: "completed",
-            reply: "Explains point 1 and point 3.",
-            events: [],
+            events: [{ type: "message", role: "assistant", text: "Explains point 1 and point 3." }],
           }),
         });
       `,
       evals: {
+        "scoped.eval.ts": `
+          import { defineScoreEval } from "niceeval";
+          export default defineScoreEval({
+            async test(t) {
+              const turn = await t.send("Explain the concept.");
+              const session = t.newSession();
+              await session.send("Explain the concept again.");
+              const anchors = { 0: "missing", 1: "complete" };
+              for (const [name, scope] of Object.entries({ turn, session, t })) {
+                scope.grade("Scoped rubric [" + name + "]", { context: { topic: "Topic-[" + name + "]" }, anchors })
+                  .score(8).label(name);
+              }
+              t.grade("Explicit material", { anchors }).score(8).label("explicit");
+            },
+          });
+        `,
         "shared.eval.ts": `
           import { defineScoreEval } from "niceeval";
           export default defineScoreEval({
@@ -134,6 +151,11 @@ describe("Checklist grading and compact score-keyed anchors", () => {
         `,
       },
       experiments: {
+        "scoped.ts": `
+          import { defineExperiment } from "niceeval";
+          import agent from "../agent.ts";
+          export default defineExperiment({ adapter: agent, evals: ["scoped"], attempts: 1 });
+        `,
         "openai.ts": `
           import { defineExperiment } from "niceeval";
           import agent from "../agent.ts";
@@ -156,7 +178,7 @@ describe("Checklist grading and compact score-keyed anchors", () => {
     const planned = await Effect.runPromise(
       experimentHost.invocation.plan({
         cwd: sharedCwd,
-        experimentIds: ["openai", "typesafe"],
+        experimentIds: ["openai", "typesafe", "scoped"],
         config: {
           judgeProvider: OpenAIProvider({ model: "gpt-judge", baseUrl: server.baseUrl, apiKey: "k" }),
         },
@@ -177,11 +199,30 @@ describe("Checklist grading and compact score-keyed anchors", () => {
     );
     openaiLocator = locators.get("openai")!;
     typesafeLocator = locators.get("typesafe")!;
+    scopedLocator = locators.get("scoped")!;
   });
 
   afterAll(async () => {
     await server.close();
     if (sharedCwd) await rm(sharedCwd, { recursive: true, force: true });
+  });
+
+  // @feature docs/feature/judge/library.md
+  test("scoped grade keeps the rubric, conversation and context when anchors are supplied", async () => {
+    const entries = await readAssertionsList(sharedCwd, scopedLocator);
+    const earned = { state: "earned", points: 8, earned: 5 };
+    fc.assert(
+      fc.property(fc.constantFrom("turn", "session", "t"), (scope) => {
+        expect(entries.find((item) => item.display.label === scope)?.entry.contribution).toEqual(earned);
+        const scoped = captured.find(({ body }) => body.includes(`Scoped rubric [${scope}]`));
+        expect(scoped?.body).toContain(`Topic-[${scope}]`);
+        expect(scoped?.body).toContain("Explains point 1 and point 3.");
+        expect(scoped?.body).toContain(scope === "session" ? "Explain the concept again." : "Explain the concept.");
+      }),
+      { numRuns: 5, examples: [["turn"], ["session"], ["t"]] },
+    );
+    expect(entries.find((item) => item.display.label === "explicit")?.entry.contribution).toEqual(earned);
+    expect(captured.some(({ body }) => body.includes("Explicit material") && !body.includes("Topic-"))).toBe(true);
   });
 
   // @feature docs/feature/judge/library.md

@@ -112,6 +112,8 @@ anchors 默认提供 0 与 1 的描述；显式 anchors 接受规范数组或分
 
 当要点彼此独立而不是单维度阶梯时，可以直接传入非空要点数组 `criteria`（字符串默认权重 1，或 `{ point, weight }` 指定正有限权重）。`defineJudge(criteria, options?)`、`t.grade(material, criteria, options?)` 与 `turn.grade(criteria, options?)` 使用受管 `batchClassify`（每批最多 32 项）逐项在 `satisfied` 与 `not-satisfied` 之间分类，在聊天服务与 TypeSafe（`/systemone`）上使用同一套协议，并由代码计算命中权重占总权重的比例作为 `[0, 1]` 测量值；清单模式不接受 `anchors`。选项在定义时有界校验并冻结，未知字段和 accessor 拒绝。
 
+`turn.grade(rubric, { context, anchors })` 用当前轮对话和附加的 `context` 作为材料。`rubric` 与 `anchors` 一起定义评分标准。`context` 只属于材料。会话与根上下文的同形调用遵循相同规则。`t.grade(material, { anchors })` 仍直接评价显式材料。
+
 预算默认值与总账规则由 [Architecture](architecture.md#预算与生命周期) 拥有。
 定义中的 rubric、anchors、算法版本与预算参与身份，handle 的质量门和分值不改变 Judge 请求。
 
