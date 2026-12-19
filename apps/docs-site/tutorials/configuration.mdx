@@ -93,6 +93,8 @@ Put secrets in the environment variables below. These are all the environment va
 | `VERCEL_API_TOKEN` | `vercelSandbox()` | |
 | `VERCEL_TEAM_ID` | `vercelSandbox()` | |
 | `VERCEL_PROJECT_ID` | `vercelSandbox()` | |
+| `INSTABOX_API_KEY` | `instaboxSandbox()` | Used only on the host to talk to the Instabox API |
+| `NICEEVAL_REPORT_URL` / `NICEEVAL_REPORT_PROJECT` | `Remote()` reporter | Auto-attaches the built-in `Remote` reporter when set; disable with `NICEEVAL_REPORT_DISABLE=1` |
 | `NO_COLOR` | CLI output | When set, no colors or box lines are drawn |
 
 To have the Judge read its key from a different variable name, spell out the variable name in the config:
@@ -138,6 +140,32 @@ OPENAI_API_KEY=sk-...
   env:
     ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
+
+## Injecting runtime secrets into a Sandbox
+
+When an application under test inside a Sandbox needs host secrets (such as its own API key or gateway headers), never hardcode them in `shell()` or `writeText()` actions—those enter execution identity and BeforeCache snapshots. Use the runtime-only `secretEnvFile()` command from `niceeval/sandbox` instead:
+
+```ts
+import { secretEnvFile } from "niceeval/sandbox";
+
+const appSecrets = secretEnvFile({
+  id: "app-secrets",
+  path: "/opt/app-secrets/app.env",
+  vars: {
+    OPENAI_API_KEY: { fromEnv: ["APP_OPENAI_API_KEY", "OPENAI_API_KEY"] },
+    OPENAI_BASE_URL: { fromEnv: "APP_OPENAI_BASE_URL", validate: "https-url", sensitive: false },
+    EXTRA_HEADERS: {
+      jsonFromEnv: {
+        "X-Gateway-Id": "GATEWAY_CLIENT_ID",
+        "X-Gateway-Secret": "GATEWAY_CLIENT_SECRET",
+      },
+      allOrNone: true,
+    },
+  },
+});
+```
+
+`secretEnvFile()` writes a `0600` shell-quoted `.env` file at execution time, excludes itself from BeforeCache snapshots, and registers every sensitive value in `context.credentials` for automatic redaction across commands, errors, and persisted Records. In custom `Experiment.before`, `defineSandboxCommand`, or `defineAgent` callbacks, use `context.credentials.env()`, `context.credentials.envMap(mapping, { allOrNone: true })`, or `context.credentials.register(...)` directly; Invocation-level registrations automatically inherit into every Attempt in that Invocation.
 
 ## Which layer to write in when tuning these values
 

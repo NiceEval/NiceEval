@@ -126,6 +126,29 @@ Inspection reads only sealed proofs; it does not take mutable config as an opera
 
 {/* GENERATED:END config-fields */}
 
+## Built-in reporters
+
+Import built-in reporters from `niceeval/reporters`: `Json`, `JUnit`, `Braintrust`, and `Remote`.
+
+`Remote(config?)` streams live execution progress (`invocation:start`, `eval:start`, `attempt:phase`, `eval:complete`, `invocation:complete`) to `${url}/api/projects/${project}/live` and uploads a sealed portable `.niceeval` record (redacted with `--public` by default) to `${url}/api/projects/${project}/upload` after local publication:
+
+```ts
+import { defineConfig } from "niceeval";
+import { Remote } from "niceeval/reporters";
+
+export default defineConfig({
+  reporters: [
+    Remote({
+      url: "https://eval-report.example.com",
+      project: "my-project",
+      projectName: "My Project",
+    }),
+  ],
+});
+```
+
+You can also enable `Remote()` without modifying `niceeval.config.ts` by setting `NICEEVAL_REPORT_URL` (and optionally `NICEEVAL_REPORT_PROJECT`); set `NICEEVAL_REPORT_DISABLE=1` to disable it. Optional `projectName` is sent via `X-NiceEval-Project-Name`, and any `url` field returned by the upload endpoint is printed as the report link.
+
 > Cost boundary: this `pricing` only provides the Runner's Config/runtime price-table input. Whether or not `Usage.costUSD` already exists, the Runner independently produces `estimatedCostUSD` from the `model`, the reported token usage, and this table. The Experiment budget and `t.maxCost()` use that estimate; `Usage.costUSD` does not drive it. Reading results uses fixed Inspection operations, which do not turn runtime price configuration into another input.
 
 [NiceEval](https://niceeval.com/) keeps environment preparation in ordinary code: files an Eval needs go in `test(t)`, and an Agent's own preparation goes in the Adapter's setup. `Config` deliberately has no `sandbox` field and does not auto-detect a Provider. Declare a template-bearing `SandboxLayer` on the Eval or Experiment so link planning settles its owner and pairing result before creating any resources.
