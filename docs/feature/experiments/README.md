@@ -281,6 +281,8 @@ key 是会进入 Run 条目的稳定非密字符串，必须匹配 `[a-z0-9][a-z
 
 观察项目中的 Session 清单和单条状态。运行中可查到 active，完成后同一 ID 可查到终态，默认清单仅列活动项。动作包括保持 Attempt 运行、读状态、释放 Attempt，并切换清单范围。
 
+Remote 收到保存回执后，向接收端报告回执中的 `completed`、`interrupted` 或 `failed`。关闭 Record 上传、没有新增 Run 或上传失败时，终态仍以回执为准。
+
 ### Invocation 用量 {#invocation-usage}
 
 观察 Invocation 的输入和输出 token 总数。完整的 Adapter 调用按 Attempt 相加，缓存读取量不重复计入输入。若任一 Attempt 的调用记录不完整，则总数未知。动作包括改变 Attempt 的调用数、缓存读取量和记录完整性。

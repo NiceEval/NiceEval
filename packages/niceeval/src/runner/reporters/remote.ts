@@ -9,6 +9,7 @@ import { basename, join } from "node:path";
 import type { Reporter, ReporterEvent } from "../../types.ts";
 import { projectLifecyclePhase } from "../../inspection/lifecycle.ts";
 import { reportActivity } from "../feedback/sink.ts";
+import type { InvocationReceipt } from "../types.ts";
 
 const REMOTE_REPORTER_TAG = Symbol.for("niceeval.reporter.remote");
 
@@ -86,6 +87,7 @@ export function Remote(config: RemoteConfig = {}): Reporter {
   let projectSlug = sanitizeSlug(configuredProject ?? basename(process.cwd()));
   let heartbeatTimer: NodeJS.Timeout | undefined;
   let pendingLive: Promise<void> = Promise.resolve();
+  let completion: InvocationReceipt["completion"] = "completed";
   let uploaded = false;
   let uploadedRunIds: string[] = [];
 
@@ -125,6 +127,7 @@ export function Remote(config: RemoteConfig = {}): Reporter {
   return tagged({
     onInvocationStart(evals, shape) {
       invocationId = `inv_${randomUUID()}`;
+      completion = "completed";
       uploaded = false;
       uploadedRunIds = [];
       const runIds: globalThis.Record<string, string> = {};
@@ -193,6 +196,7 @@ export function Remote(config: RemoteConfig = {}): Reporter {
           return;
 
         case "invocation:saved": {
+          completion = event.receipt.completion;
           if (!configuredProject) {
             projectSlug = sanitizeSlug(basename(event.projectRoot));
           }
@@ -250,7 +254,7 @@ export function Remote(config: RemoteConfig = {}): Reporter {
       enqueueLive({
         type: "invocation:complete",
         invocationId,
-        status: "completed",
+        status: completion,
         completedAt: new Date().toISOString(),
         uploadedRunIds: uploaded ? uploadedRunIds : [],
       });

@@ -5,7 +5,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
+import fc from "fast-check";
+import type { InvocationSummary } from "niceeval";
 import { withInspectionReader } from "niceeval/inspection/host";
+import { Remote } from "niceeval/reporters";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { runCliInProcess } from "../../packages/niceeval/src/cli/in-process.ts";
 import { createRecordProject } from "../integration/fixtures/record-harness/project.ts";
@@ -146,6 +149,51 @@ test("Remote reporter streams live events and uploads sealed portable .niceeval 
   expect(runHeaders.length).toBe(1);
   expect(runHeaders[0]!.experimentId).toBe("runs");
   expect(runHeaders[0]!.state).toBe("completed");
+});
+
+// @feature docs/feature/experiments/README.md#invocation-session
+test("Remote reports the saved completion even when no record is uploaded", async () => {
+  const reporter = Remote({ url: receiver.url, project: "completion", uploadRecord: false });
+  const summary: InvocationSummary = {
+    name: undefined,
+    startedAt: "2026-01-01T00:00:00.000Z",
+    completedAt: "2026-01-01T00:00:01.000Z",
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    errored: 0,
+    durationMs: 1000,
+    usage: undefined,
+    estimatedCostUSD: undefined,
+    reusedAttempts: [],
+    results: [],
+    beforeCaches: { total: 0, hit: 0, prepared: 0, degraded: 0, failed: 0 },
+  };
+  await fc.assert(
+    fc.asyncProperty(fc.constantFrom("completed", "interrupted", "failed"), async (completion) => {
+      receiver.liveEvents.length = 0;
+      await reporter.onInvocationStart!([]);
+      await reporter.onEvent!({
+        type: "invocation:saved",
+        summary,
+        projectRoot: configProject,
+        receipt: {
+          invocationId: "inv_test",
+          startedAt: summary.startedAt,
+          completedAt: summary.completedAt,
+          publicationCutoff: "cutoff",
+          createdRunIds: [],
+          completion,
+        },
+        exportRecord: async () => {
+          throw new Error("Unexpected export");
+        },
+      });
+      await reporter.onInvocationComplete!(summary);
+      expect(receiver.liveEvents.at(-1)?.body).toMatchObject({ type: "invocation:complete", status: completion });
+    }),
+    { numRuns: 6, examples: [["failed"], ["interrupted"], ["completed"]] },
+  );
 });
 
 test("NICEEVAL_REPORT_URL auto-attaches Remote reporter without modifying niceeval.config.ts", async () => {
