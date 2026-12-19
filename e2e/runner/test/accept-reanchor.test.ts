@@ -87,12 +87,13 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
 
       const beforeRejected = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(beforeRejected.exitCode, beforeRejected.diagnostic()).toBe(0);
-      const rejectedDry = await niceeval.run(["accept", oldLocator, "--dry"]);
-      appendFileSync(join(root, "human-output.txt"), `\naccept --dry (rejected)\n${rejectedDry.stderr}`, "utf8");
-      expect(rejectedDry.exitCode, rejectedDry.diagnostic()).not.toBe(0);
-      expect(rejectedDry.stderr).toContain("error: could not accept result: accept-ineligible:");
-      expect(rejectedDry.stderr).toContain("\n  source:evals/accept/accept-target.eval.ts");
-      expect(rejectedDry.stderr).not.toMatch(/[{}]|"comparisons"|"explanation"/u);
+      const review = await niceeval.run(["accept", oldLocator, "--dry"]);
+      appendFileSync(join(root, "human-output.txt"), `\naccept --dry (review)\n${review.stdout}`, "utf8");
+      expect(review.exitCode, review.diagnostic()).toBe(0);
+      expect(review.stdout).toContain(`accept/accept-target #0 ${oldLocator} requires source review`);
+      expect(review.stdout).toContain("source:evals/accept/accept-target.eval.ts changed");
+      expect(review.stdout).toMatch(/--confirm-source [a-f0-9]{64}\b/u);
+      expect(review.stdout).not.toMatch(/[{}]|"comparisons"|"explanation"/u);
 
       const project = await niceeval.run(["show", "--json"]);
       expect(project.exitCode, project.diagnostic()).toBe(0);
@@ -106,13 +107,13 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       const rejected = await niceeval.run(["accept", oldLocator]);
       expect(rejected.exitCode, rejected.diagnostic()).not.toBe(0);
       expect(rejected.stderr).toContain("error: could not accept result: accept-ineligible:");
-      expect(rejected.stderr).toContain("\n  source:evals/accept/accept-target.eval.ts");
+      expect(rejected.stderr).toContain("Source review is missing or stale.");
       expect(rejected.stderr).not.toMatch(/[{}]|"comparisons"|"explanation"/u);
       const afterRejected = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(afterRejected.exitCode, afterRejected.diagnostic()).toBe(0);
       expect(afterRejected.runsList().runs).toEqual(beforeRejected.runsList().runs);
-      // A changed task is not made equivalent by operator confirmation. Restore
-      // the exact task before exercising explicit adoption and subsequent carry.
+      // The prompt really changed, so decline to confirm it. Restore the exact
+      // task before exercising explicit adoption and subsequent carry.
       writeFileSync(evalPath, evalSource, "utf8");
 
       // Timeout changes the combined identity without changing comparable manifest
