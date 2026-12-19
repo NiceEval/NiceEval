@@ -100,9 +100,7 @@ export function Remote(config: RemoteConfig = {}): Reporter {
           "Content-Type": "application/json",
           ...config.headers,
         },
-        body: JSON.stringify(
-          config.projectName ? { events: [payload], projectName: config.projectName } : payload,
-        ),
+        body: JSON.stringify(config.projectName ? { events: [payload], projectName: config.projectName } : payload),
         signal: controller.signal,
       });
     } catch {

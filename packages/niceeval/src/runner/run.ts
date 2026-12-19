@@ -3962,10 +3962,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         beforeCachePreparation.summary,
       );
       yield* emitReporterEvent(reporters, { type: "invocation:summary", summary });
-      const exportRecord = async (
-        outPath: string,
-        options?: { public?: boolean; envFile?: string },
-      ): Promise<void> => {
+      const exportRecord = async (outPath: string, options?: { public?: boolean; envFile?: string }): Promise<void> => {
         await Effect.runPromise(
           exportRuns(opts.projectRoot, receipt.createdRunIds, outPath, [], {
             ...(options?.public === undefined ? {} : { public: options.public }),
