@@ -169,6 +169,8 @@ test.concurrent("同一 Adapter 契约的不同实现执行原生动作并公开
           expect(usage.totals).toEqual({
             inputTokens: { state: "unavailable", value: null, observationCount: 0 },
             inputTotalTokens: { state: "unavailable", value: null, observationCount: 0 },
+            cacheReadTokens: { state: "unavailable", value: null, observationCount: 0 },
+            cacheWriteTokens: { state: "unavailable", value: null, observationCount: 0 },
             outputTokens: { state: "unavailable", value: null, observationCount: 0 },
             requests: { state: "partial", value: 0, observationCount: 0 },
             costs: { state: "unavailable", source: null, values: [], totalCalls: 0 },

@@ -21,6 +21,14 @@ let cwd: string;
 async function cli(argv: string[], root = cwd) {
   const stdout = new PassThrough();
   const stderr = new PassThrough();
+  let out = "";
+  let err = "";
+  stdout.on("data", (chunk) => {
+    out += chunk.toString();
+  });
+  stderr.on("data", (chunk) => {
+    err += chunk.toString();
+  });
   const code = await runCliInProcess({
     argv,
     cwd: root,
@@ -29,7 +37,7 @@ async function cli(argv: string[], root = cwd) {
     stdout,
     stderr,
   });
-  return { code, out: stdout.read()?.toString() ?? "", err: stderr.read()?.toString() ?? "" };
+  return { code, out, err };
 }
 
 function success(result: Awaited<ReturnType<typeof cli>>) {

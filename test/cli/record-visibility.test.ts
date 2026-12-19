@@ -65,8 +65,16 @@ afterAll(async () => {
 async function cli(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   const stdout = new PassThrough();
   const stderr = new PassThrough();
+  let out = "";
+  let err = "";
+  stdout.on("data", (chunk) => {
+    out += chunk.toString();
+  });
+  stderr.on("data", (chunk) => {
+    err += chunk.toString();
+  });
   const code = await runCliInProcess({ argv, cwd, env: { NO_COLOR: "1" }, stdin: Readable.from([]), stdout, stderr });
-  return { code, stdout: stdout.read()?.toString() ?? "", stderr: stderr.read()?.toString() ?? "" };
+  return { code, stdout: out, stderr: err };
 }
 
 // @feature docs/feature/run/README.md#publication-visibility
