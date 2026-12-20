@@ -26,6 +26,30 @@ const explainsRisk = defineJudge({ rubric: "Based on change, evaluate whether ex
 When `anchors` is omitted, NiceEval uses 0 and 1 as the two default endpoints. A measurement can be any finite value in `[0,1]`;
 the endpoints do not limit the output to two classes, and they are not model confidence.
 
+When score-level anchors speak for themselves and a separate `rubric` sentence would only repeat them, pass a compact score-keyed map:
+
+```ts
+const clarity = defineJudge({
+  anchors: {
+    0: "Off-topic or completely avoids the question",
+    0.5: "Covers the main point but omits a key step",
+    1: "Complete and clear actionable steps",
+  },
+});
+```
+
+When you have several independent criteria that should be weighted and aggregated, pass a checklist array (plain strings default to weight 1):
+
+```ts
+const releaseNoteChecklist = defineJudge([
+  "States the affected scope",
+  { point: "Includes rollback or migration steps", weight: 2 },
+  "Makes no unverified promises",
+]);
+```
+
+Checklist mode asks the Judge to classify each item as `satisfied` or `not-satisfied` and computes the weighted `[0, 1]` mean, making missed items immediately visible in the audit.
+
 ## Select evaluation material
 
 Pass the values needed for the decision directly to `t.judge`. The eval's `judge` only selects the model configuration for this eval:
@@ -116,7 +140,7 @@ export default defineEval({
   async test(t) {
     const answer = await t.send("What is the capital of France?");
     t.check(
-      { input: "What is the capital of France?", output: answer.message, expected: "Paris" },
+      { input: "What is the capital of France?", output: answer.reply, expected: "Paris" },
       factuality(),
     ).gate(1);
   },

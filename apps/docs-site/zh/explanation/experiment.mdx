@@ -14,7 +14,7 @@ Experiment 是 `experiments/` 下可签入的 TypeScript 文件，核心就几�
 // experiments/concise.ts
 export default defineExperiment({
   description: "简洁 prompt 变体",
-  agent: webAgent({ baseUrl: "https://staging.example.com" }),  // 已配置好的 agent 实例
+  adapter: webAgent({ baseUrl: "https://staging.example.com" }),  // 已配置好的 agent 实例
   model: "gpt-5.4",                    // 经 ctx.model 透传给 Adapter
   flags: { promptVariant: "concise" },  // 经 ctx.flags 透传;eval 里是 t.flags
   attempts: 3,                         // 每条 eval 跑几次(对抗随机性)

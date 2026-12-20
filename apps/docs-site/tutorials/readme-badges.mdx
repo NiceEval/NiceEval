@@ -1,0 +1,237 @@
+---
+title: "Add Badges and Eval Results to Your GitHub README"
+sidebarTitle: "README Badges & Showcase"
+description: "Add Powered by NiceEval and delta badges to your README, compare Shields.io styles, and sync A/B tables, release progression, and CI summaries with the NiceEval SDK."
+---
+
+Putting verified evaluation scores—and before/after improvements—in your repository `README.md` lets visitors see immediately that your agent, Skill, or CLI is backed by reproducible evidence.
+
+An effective README showcase follows three layers: top badges communicate the headline in three seconds, a single-screen section states the test setup and core comparison table, and per-eval details plus reproduction commands live in a collapsible block or dedicated `evals/RESULTS.md`.
+
+## Add a Powered by NiceEval badge
+
+GitHub README badges typically use [Shields.io](https://shields.io). Prefer the query-parameter endpoint `https://img.shields.io/static/v1` so spaces, hyphens, and underscores in labels do not get mis-escaped.
+
+Copy any of the snippets below directly under your README title:
+
+```markdown
+<!-- Flat square (clean for a single top row of badges) -->
+[![Powered by NiceEval](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&labelColor=848c8e&style=flat-square)](https://niceeval.com)
+
+<!-- Bold banner style (for-the-badge, ideal for centered headers) -->
+[![Powered by NiceEval](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&labelColor=555555&style=for-the-badge)](https://niceeval.com)
+
+<!-- Emphasize "Evaluated with NiceEval" -->
+[![Evaluated with NiceEval](https://img.shields.io/static/v1?label=Evaluated%20with&message=NiceEval&color=6366f1&style=flat-square)](https://niceeval.com)
+```
+
+For centered repository headers, wrap multiple badges in a centered `<p>` block:
+
+```html
+<p align="center">
+  <a href="https://niceeval.com">
+    <img src="https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=for-the-badge" alt="Powered by NiceEval" />
+  </a>
+  <a href="#ai-agent-benchmarks">
+    <img src="https://img.shields.io/static/v1?label=AI%20Eval&message=100%25%20(10%2F10)&color=brightgreen&style=for-the-badge" alt="AI Eval" />
+  </a>
+</p>
+```
+
+## Compare Shields.io styles
+
+Switch between Shields.io's five built-in styles by changing the `style=` query parameter:
+
+| `style` | Preview | Best for |
+| --- | --- | --- |
+| `flat` | ![flat](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=flat) | Default compact rounded badge below a heading |
+| `flat-square` | ![flat-square](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=flat-square) | Crisp square edges for multi-badge rows |
+| `plastic` | ![plastic](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=plastic) | Subtle glossy highlight matching classic CI badges |
+| `for-the-badge` | ![for-the-badge](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=for-the-badge) | Large uppercase high-contrast hero badges |
+| `social` | ![social](https://img.shields.io/static/v1?label=Powered%20by&message=NiceEval&color=11161e&style=social) | Light gray bordered badge matching GitHub star buttons |
+
+Common optional query parameters:
+
+- `labelColor`: left-side background hex without `#` (e.g. `labelColor=11161e`).
+- `color`: right-side background (`brightgreen`, `blue`, `2563eb`, `11161e`, etc.).
+- `logo` and `logoColor`: Simple Icons slug or custom Base64 SVG.
+
+## Showcase scores and before/after deltas
+
+An isolated `100%` rarely tells readers how hard the tasks were. For Skills, Plugins, prompts, memory systems, and CLI/framework releases, putting the **before → after delta** directly in badges and comparison tables is far more convincing.
+
+### Headline delta badges
+
+Pick 2 to 4 badges and link them to `#ai-agent-benchmarks`:
+
+| Purpose | Preview | Tip |
+| --- | --- | --- |
+| Accuracy gain | ![With Skill](https://img.shields.io/static/v1?label=With%20Skill&message=94.0%25%20%E2%86%92%20100.0%25&color=brightgreen&style=flat-square) | Show baseline → improved directly |
+| Efficiency gain | ![Skill Efficiency](https://img.shields.io/static/v1?label=Skill%20Efficiency&message=-35%25%20reqs%20%C2%B7%20-55%25%20tokens&color=2563eb&style=flat-square) | Highlight request and token savings |
+| Release gain | ![Release Gain](https://img.shields.io/static/v1?label=v1.11%20%E2%86%92%20v2.4&message=%2B39%20pts%20(100%25)&color=16a34a&style=flat-square) | Pin model & harness across releases |
+| Reproducibility | ![Evaluated with NiceEval](https://img.shields.io/static/v1?label=Evaluated%20with&message=NiceEval&color=6366f1&style=flat-square) | Link to NiceEval or your public scoreboard |
+
+```markdown
+[![With Skill](https://img.shields.io/static/v1?label=With%20Skill&message=94.0%25%20%E2%86%92%20100.0%25&color=brightgreen&style=flat-square)](#ai-agent-benchmarks)
+[![Skill Efficiency](https://img.shields.io/static/v1?label=Skill%20Efficiency&message=-35%25%20reqs%20%C2%B7%20-55%25%20tokens&color=2563eb&style=flat-square)](#ai-agent-benchmarks)
+[![Evaluated with NiceEval](https://img.shields.io/static/v1?label=Evaluated%20with&message=NiceEval&color=6366f1&style=flat-square)](https://niceeval.com)
+```
+
+### Compact tables and credibility essentials
+
+Keep the benchmark section under one screen and include three things:
+
+1. **One sentence on setup**: state task count, fixture scale, and which variables are held fixed (model, Agent, parameters).
+2. **One focused table** (at most 5 columns): use an A/B table for extensions/prompts, or a release-progression table for CLI/SDK milestones.
+3. **Two or three concrete observations**: explain what failed before, what improved after, and honestly footnote timeouts or exceptions (e.g. `†`).
+
+**Template A: A/B comparison (Skills, Plugins, prompts, memory)**
+
+```markdown
+### AI Agent Benchmarks
+
+10 end-to-end tasks on a 100+ note repository (fixed Codex CLI). With the companion Skill enabled, the Agent stops bypassing the CLI and improves both score and efficiency:
+
+| Model | Baseline | With Skill | Requests (Base → Skill) | Tokens (Base → Skill) |
+| --- | --- | --- | --- | --- |
+| Model A | 949/1010 (94.0%) | **1010/1010 (100.0%)** | 84 → 71 (-15%) | 414k → 393k (-5%) |
+| Model B | 947/1010 (93.8%) | **910/910† (100.0%)** | 234 → 151 (-35%) | 1.18M → 529k (-55%) |
+
+> † 1 eval hit the 600s timeout; all completed evals scored 100%.
+```
+
+**Template B: Release progression (CLI, SDK, Agent frameworks)**
+
+```markdown
+| Release | Score | Requests | Tokens | Milestone |
+| --- | --- | --- | --- | --- |
+| `v1.11.0` | 971/1010 (96.1%) | 77 | 418k | Pre-refactor baseline |
+| `v2.3.0` | 999/1010 (98.9%) | 83 | 441k | Persistent IDs & optimistic locking (+28 pts) |
+| `v2.4.0` | **1010/1010 (100.0%)** | **71** | **393k** | Fixed parent/child inheritance (+11 pts, lowest cost) |
+```
+
+### Collapsible details, dual-theme charts, and public evidence
+
+Keep your README compact while preserving full auditability:
+
+- **Inline collapsible breakdown**: wrap per-eval matrices inside `<details>` directly below the summary table.
+- **Dedicated scoreboard (`evals/RESULTS.md`)**: store per-eval scores, Run IDs, and a one-line `niceeval view run:<id> ...` command, linked from the README.
+- **Dual-theme SVG charts**: render light and dark SVGs and switch automatically with `<picture>`:
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/eval-comparison-dark.svg" />
+  <img alt="Eval comparison" src="assets/eval-comparison-light.svg" />
+</picture>
+```
+
+To let external visitors inspect full conversations, tool calls, and file diffs, export a redacted portable Record via `niceeval run export --public` or `withInspectionReader` and render it on your own static site.
+
+## Sync your README automatically with the NiceEval SDK
+
+Use `withInspectionReader` from `niceeval/inspection/host` to read Experiment snapshots, compute deltas, and update marker blocks in `README.md`.
+
+`listRuns()` and `readExperimentSnapshot(id)` read each Experiment's latest run by default. When only a subset of evals ran, confirm both arms share the same tasks and maximum score. To inspect historical runs, call `listRuns({ includeHistory: true })` and `readRunSnapshot(runId)`.
+
+Add comment markers to `README.md`:
+
+```markdown
+<!-- BEGIN:eval-badges -->
+<!-- END:eval-badges -->
+
+<!-- BEGIN:eval-showcase -->
+<!-- END:eval-showcase -->
+```
+
+Then create a sync script (for example `scripts/sync-readme-eval.mts`):
+
+```ts
+import { readFileSync, writeFileSync } from "node:fs";
+import { withInspectionReader } from "niceeval/inspection/host";
+
+function badge(label: string, message: string, color: string, style = "flat-square"): string {
+  const qs = new URLSearchParams({ label, message, color, style });
+  return `https://img.shields.io/static/v1?${qs.toString()}`;
+}
+
+function pct(ratio: number | null): string {
+  return ratio === null ? "N/A" : `${(ratio * 100).toFixed(1)}%`;
+}
+
+function deltaPct(base: number, next: number): string {
+  if (base <= 0) return "0%";
+  const diff = Math.round(((next - base) / base) * 100);
+  return `${diff > 0 ? "+" : ""}${diff}%`;
+}
+
+function replaceBlock(content: string, tag: string, body: string): string {
+  const start = `<!-- BEGIN:${tag} -->`;
+  const end = `<!-- END:${tag} -->`;
+  const pattern = new RegExp(`${start}[\\s\\S]*?${end}`);
+  return content.replace(pattern, `${start}\n${body}\n${end}`);
+}
+
+await withInspectionReader({ cwd: process.cwd() }, async (reader) => {
+  const base = await reader.readExperimentSnapshot("skill-ab/baseline");
+  const skill = await reader.readExperimentSnapshot("skill-ab/with-skill");
+
+  const baseTokens = base.tokens.input + base.tokens.output;
+  const skillTokens = skill.tokens.input + skill.tokens.output;
+  const reqDelta = deltaPct(base.tokens.requests, skill.tokens.requests);
+  const tokDelta = deltaPct(baseTokens, skillTokens);
+
+  const badges = [
+    `[![With Skill](${badge("With Skill", `${pct(base.score.ratio)} → ${pct(skill.score.ratio)}`, "brightgreen")})](#ai-agent-benchmarks)`,
+    `[![Efficiency](${badge("Efficiency", `${reqDelta} reqs · ${tokDelta} tokens`, "2563eb")})](#ai-agent-benchmarks)`,
+    `[![Powered by NiceEval](${badge("Powered by", "NiceEval", "11161e")})](https://niceeval.com)`,
+  ].join(" ");
+
+  const table = [
+    "### AI Agent Benchmarks",
+    "",
+    "| Baseline | With Skill | Requests (Base → Skill) | Tokens (Base → Skill) |",
+    "| --- | --- | --- | --- |",
+    `| ${base.score.earned}/${base.score.possible} (${pct(base.score.ratio)}) | **${skill.score.earned}/${skill.score.possible} (${pct(skill.score.ratio)})** | ${base.tokens.requests} → ${skill.tokens.requests} (${reqDelta}) | ${baseTokens} → ${skillTokens} (${tokDelta}) |`,
+  ].join("\n");
+
+  let readme = readFileSync("README.md", "utf8");
+  readme = replaceBlock(readme, "eval-badges", badges);
+  readme = replaceBlock(readme, "eval-showcase", table);
+  writeFileSync("README.md", readme);
+});
+```
+
+Add an npm script such as `"eval:sync-readme": "node scripts/sync-readme-eval.mts"` and run it after benchmark runs so published README numbers always match the Record.
+
+## Refresh badges and PR summaries in CI
+
+### Dynamic Shields.io endpoint badges (optional)
+
+If evals run on a CI schedule and you do not want to commit `README.md` updates to `main`, publish a small JSON payload to a `badges` branch or public bucket:
+
+```json
+{
+  "schemaVersion": 1,
+  "label": "With Skill",
+  "message": "94.0% → 100.0%",
+  "color": "brightgreen"
+}
+```
+
+Reference it once in `README.md`:
+
+```markdown
+[![With Skill](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2F<owner>%2F<repo>%2Fbadges%2Feval-badge.json&style=flat-square)](#ai-agent-benchmarks)
+```
+
+### GitHub Job Summary on pull requests (optional)
+
+Append the Markdown comparison table directly to `$GITHUB_STEP_SUMMARY` so reviewers see score deltas right in the Actions run:
+
+```yaml
+- name: Print eval delta summary
+  if: always()
+  run: node scripts/print-eval-summary.mts >> "$GITHUB_STEP_SUMMARY"
+```
+
+See [CI integration](/tutorials/ci-integration) for full GitHub Actions setup and gating.

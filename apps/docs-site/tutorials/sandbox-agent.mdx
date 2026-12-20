@@ -1,7 +1,7 @@
 ---
-title: "Sandbox Agent: Evaluate Claude Code, Codex, and bub"
+title: "Sandbox Agent: Evaluate Coding Agents"
 sidebarTitle: "Sandbox Agent"
-description: "Put Coding Agents such as Claude Code, Codex, and bub into a Docker or cloud Sandbox, give them a real repository and task, then score with file changes and project tests."
+description: "Put Coding Agents such as Claude Code, Codex, Amp, Antigravity, Bub, and OpenCode into a Docker or cloud Sandbox, give them a real repository and task, then score with file changes and project tests."
 ---
 
 You wrote a Skill for Claude Code and want to know whether the Agent really fixes bugs more accurately with it installed. This kind of eval cannot just look at a reply: the Agent reads code, edits files, and runs commands, and the result shows up in the repository.
@@ -10,17 +10,26 @@ Sandbox Agents are built for this. NiceEval first creates an isolated Sandbox, p
 
 ## Built-in Sandbox Agents
 
-These three Coding Agents work out of the box; you only need the matching API key:
+Common Coding Agents are exported directly from `niceeval/adapter` and only need the matching API key:
 
 <CardGroup cols={3}>
   <Card title="claude-code" icon="code">
-    Runs the Anthropic Claude Code CLI; requires `ANTHROPIC_API_KEY`.
+    Runs Anthropic Claude Code CLI; supports `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`.
   </Card>
   <Card title="codex" icon="terminal">
-    Runs the OpenAI Codex CLI; requires `CODEX_API_KEY`.
+    Runs OpenAI Codex CLI; requires `CODEX_API_KEY` (optional `CODEX_BASE_URL`).
+  </Card>
+  <Card title="amp" icon="bolt">
+    Runs Amp CLI with native Skills, MCP, and `localRelay`; requires `AMP_API_KEY`.
+  </Card>
+  <Card title="antigravity (agy)" icon="sparkles">
+    Runs Antigravity CLI with session continuation; requires `GEMINI_API_KEY`.
   </Card>
   <Card title="bub" icon="robot">
-    Runs the bub coding agent; requires `BUB_API_KEY` and `BUB_API_BASE`.
+    Runs Bub Coding Agent with Python plugins and OTel; requires `BUB_API_KEY` and `BUB_API_BASE`.
+  </Card>
+  <Card title="More built-in Agents" icon="grid-2" href="/reference/builtin-agents">
+    Also includes `openCodeAgent`, `hermesAgent`, `openClawAgent`, `ompAgent`, and `deepSeekHarnessAgent`. See the reference for full options.
   </Card>
 </CardGroup>
 
@@ -35,7 +44,7 @@ import { claudeCodeAgent } from "niceeval/adapter";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: claudeCodeAgent(),
+  adapter: claudeCodeAgent(),
   model: "claude-sonnet-4-6",
   sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }),
 });
@@ -62,7 +71,7 @@ import { e2bSandbox } from "niceeval/sandbox";
 import { NICEEVAL_CODEX_E2B_TEMPLATE } from "niceeval/sandbox/e2b-template";
 
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   model: "gpt-5.4",
   sandbox: e2bSandbox({ template: NICEEVAL_CODEX_E2B_TEMPLATE }),
 });
@@ -78,7 +87,7 @@ import { claudeCodeAgent } from "niceeval/adapter";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: claudeCodeAgent({
+  adapter: claudeCodeAgent({
     apiKey: process.env.ANTHROPIC_API_KEY,
     baseUrl: process.env.ANTHROPIC_BASE_URL,
     maxTurns: 8,
@@ -102,11 +111,15 @@ Before running, confirm these variables are set. Without them, the Agent cannot 
 
 | Agent | Required variables |
 |---|---|
-| `claude-code` | `ANTHROPIC_API_KEY` |
-| `codex` | `CODEX_API_KEY` |
+| `claude-code` | `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` |
+| `codex` | `CODEX_API_KEY` (optional `CODEX_BASE_URL`) |
+| `amp` | `AMP_API_KEY` (optional `AMP_URL`) |
+| `antigravity` (`agy`) | `GEMINI_API_KEY` |
 | `bub` | `BUB_API_KEY`, `BUB_API_BASE` |
 
-These are each Agent's official variable names. When CI stores only one set of shared credentials, pass them explicitly in the Experiment with `apiKey`, `baseUrl`. This does not change the variable names the Adapter reads by default.
+These are each Agent's official variable names. When CI shares credentials or uses a dedicated secret file, pass lazy credential getters (`() => ...`) or use `createNiceEvalCredentials`. See [Configuration and environment variables](/tutorials/configuration).
+
+To verify a custom gateway or model endpoint before dispatching Attempts, enable `checkEndpoint` on `codexAgent`, `claudeCodeAgent`, `antigravityAgent`, or `ampAgent`. If the endpoint is unreachable, the run stops early instead of wasting Attempts.
 
 ## What one Attempt does, in order
 
@@ -244,7 +257,7 @@ import { dockerSandbox } from "niceeval/sandbox";
 import myAgent from "./agents/my-agent";
 
 export default defineExperiment({
-  agent: myAgent,
+  adapter: myAgent,
   model: "claude-sonnet-4-6",
   sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }),
   attempts: 3,

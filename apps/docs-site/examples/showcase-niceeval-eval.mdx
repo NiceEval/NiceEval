@@ -1,0 +1,46 @@
+---
+title: "Showcase: NiceEval-Eval Product Usability Benchmark"
+sidebarTitle: "NiceEval-Eval"
+description: "Using NiceEval to evaluate whether Coding Agents can install and operate NiceEval itself—17 challenging Harness evals, 4 real open-source repos, version progression, and a public scoreboard."
+---
+
+[NiceEval-Eval](https://github.com/NiceEval/NiceEval-Eval) is NiceEval's official dogfooding benchmark. It tests whether a published release's CLI, TypeScript types, error messages, `INIT.md`, and bundled documentation let Coding Agents complete real evaluation engineering tasks.
+
+- **Public scoreboard**: [niceeval.com/niceeval-eval](https://niceeval.com/niceeval-eval) ([中文](https://niceeval.com/zh/niceeval-eval))
+- **Source repository**: [github.com/NiceEval/NiceEval-Eval](https://github.com/NiceEval/NiceEval-Eval)
+
+## What it evaluates
+
+The benchmark is split into two suites, both scored with `defineScoreEval` plus hard `.gate()` checks (failing a gate zeroes the official score):
+
+| Suite | Size | What it verifies |
+| --- | --- | --- |
+| `harness/` | 17 evals (457 pts max) | In an initialized repo, tests whether an Agent can handle complex `workflow/`, `triage/`, `trace/`, and `authoring/` tasks such as cache/accept boundaries, multi-container Compose, adversarial HITL, and noisy incident forensics. |
+| `install/` | 4 open-source repos | Given only the landing-page prompt and a release tag's `INIT.md`, tests whether an Agent can install NiceEval from scratch in DB-GPT, Concord, LLM X, and DeerFlow 2.x, start the real service, and run its first eval end to end. |
+
+## NiceEval capabilities in action
+
+- **Two-track experiment matrix**: the `canary/` track runs Codex CLI and Amp (Gemini / Claude) against the latest npm canary side by side; the `versions/` track pins one Coding Agent across historical releases (`v0.21.0`, `v0.23.0`, latest canary) to track product usability over time.
+- **Cloud Sandbox isolation & before-cache**: runs each Attempt on a fresh `instaboxSandbox` Linux machine with preparation caching, previewed with `--dry` before spending budget.
+- **Partial score + gate-to-zero**: granular scoring items capture partial progress, while `.gate()` immediately zeroes the official score (preserving diagnostics) if an Agent violates read-only boundaries, tampers with protected assets, or skips real execution.
+- **Redacted export & static scoreboard**: `niceeval run export --public` prunes oversized raw blobs and redacts `.env` secrets into a portable `.sqlite` Record; the static site reads it at build time via `withInspectionReader` from `niceeval/inspection/host` to render the matrix and on-demand evidence drawer.
+
+## Reproduce locally
+
+Preview plans or inspect exported results through the public CLI:
+
+```sh
+git clone https://github.com/NiceEval/NiceEval-Eval.git
+cd NiceEval-Eval
+pnpm install
+
+# Zero-cost dry-run preview (no model calls or cloud Sandboxes)
+pnpm run dry:screen
+pnpm run dry:install
+
+# Export a public redacted Record and preview the static scoreboard
+pnpm run ne run export --public --run <run-id> --out .niceeval/published.sqlite
+pnpm run site:dev
+```
+
+To build a similar cross-version scoreboard for your own CLI, SDK, or developer tool, see [Exporting a portable public Record](/tutorials/reporters#export-a-portable-public-record) and [README badges and showcase](/tutorials/readme-badges).

@@ -14,6 +14,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.0",
+    "asciinema-player": "^3.19.0",
     "clsx": "^2.1.1",
     "lucide-react": "^1.71.0",
     "mermaid": "^12.3.0",

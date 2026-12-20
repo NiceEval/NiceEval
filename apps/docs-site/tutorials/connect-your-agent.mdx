@@ -80,7 +80,7 @@ import { defineExperiment } from "niceeval";
 import { myAgent } from "../agents/my-agent.ts";
 
 export default defineExperiment({
-  agent: myAgent({ baseUrl: "http://localhost:3000" }),
+  adapter: myAgent({ baseUrl: "http://localhost:3000" }),
   model: "gpt-5.4",
   flags: { promptVariant: "concise" },
 });
@@ -91,7 +91,7 @@ To evaluate local and production separately, write two Experiments that differ o
 ```ts
 // experiments/prod.ts
 export default defineExperiment({
-  agent: myAgent({ baseUrl: "https://api.example.com" }),
+  adapter: myAgent({ baseUrl: "https://api.example.com" }),
   model: "gpt-5.4",
 });
 ```

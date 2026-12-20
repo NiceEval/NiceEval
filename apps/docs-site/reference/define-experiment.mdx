@@ -12,7 +12,7 @@ import { defineExperiment } from "niceeval";
 import { webAgent } from "../agents/web-agent.ts";
 
 export default defineExperiment({
-  agent: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
+  adapter: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
 });
 ```
 

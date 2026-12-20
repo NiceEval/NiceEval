@@ -1,0 +1,120 @@
+---
+title: "版本迁移指南"
+sidebarTitle: "版本迁移"
+description: "按版本倒序汇总 NiceEval 0.20、0.19 与 0.18 的破坏性变更与迁移步骤，方便升级时逐项核对。"
+---
+
+本页按版本号从高到低汇总破坏性变更与迁移步骤。升级后先运行 `niceeval check` 与 `niceeval exp <id> --dry`，确认配置加载与结果沿用状态正常。
+
+## 升级到 0.20
+
+### Bub 与 OpenCode 固定协议
+
+`bubAgent({ version })` 只接受 `"0.5.1"` 或后续基线版本。删除过时的版本设置，自定义 `otelPlugin` 需要支持对应 tape 协议。
+Bub 的旧顶层 `type` 事件和 OpenCode 的字段 fallback 不再解析为行为证据。OpenCode 的协议基线为 `1.18.5`。
+
+未知事件汇总为每条 Attempt 的一条 `agent-event-unrecognized` warning。运行 `niceeval show @locator` 查看类型与次数，并核对实际 CLI 版本。
+已落盘的标准事件不需要迁移。
+
+## 升级到 0.19
+
+### 模型用途统一称为 role
+
+请一并替换以下名称：
+
+| 旧名 | 0.19 |
+| --- | --- |
+| `defineModelSlots` | `defineModelRoles` |
+| `ModelSlotSelection` | `ModelRoleSelection` |
+| `recordUsage({ modelSlot })` | `recordUsage({ modelRole })` |
+| `cacheRead.modelSlots` | `cacheRead.roles` |
+| 分组字段 `modelSlot` | 分组字段 `modelRole` |
+| `slot-has-no-calls` | `role-has-no-calls` |
+
+`models`、`requires.models`、`ctx.models` 和 `t.usage.cacheRead.rate(role?)` 的行为不变。消费 `show --json` 与 View 数据的代码也要同步替换字段。旧 API 名称不保留转发别名。
+
+### 替换撤销字段
+
+| 撤销项 | 替代方式 |
+| --- | --- |
+| `Config.workspace` | 从项目目录运行 |
+| `Eval.reporters` | `Config.reporters` |
+| `Experiment.classifyFailure` | 内建分类、`ExperimentFatalError` 或 `EvalFatalError` |
+| `run show <run-id>` | `show run:<run-id>` |
+
+撤销字段在定义加载时立即报错，显式写成 `undefined` 也会被拒绝。已有结果保持可读，不使用撤销字段的实验可以继续沿用已有结果。
+
+### Experiment 使用 `adapter`
+
+将 `defineExperiment({ agent: target })` 改为 `defineExperiment({ adapter: target })`。
+`defineAgent` 与 `defineSandboxAgent` 的返回值可直接用作 `adapter`，无需包装。
+定义中仍出现 `agent` 时会报错，显式写成 `undefined` 也会被拒绝。
+
+单模型的 `model` / `reasoningEffort` 简写保留，归一为 `default` role；多用途配置继续使用 `models`。
+两种写法不能混用。仅将 `agent` 改成 `adapter` 不改变配置身份，已有结果可以继续沿用。
+
+### `t.note` 与数值单位
+
+用 `t.note(label, value)` 保存只供审阅的数据，不增加 Assertion，也不影响 Verdict、score 或 coverage。
+在把数值交给 NiceEval 的边界，使用 `niceeval/expect` 的 `ms`、`seconds`、`tokens`、`usd`、`ratio`、`count` 或 `bytes` 包装。
+
+```ts
+import { atLeast, atMost, measured, ms, ratio } from "niceeval/expect";
+
+const latency = measured(ms(512), { unavailable: "没有延迟观测" });
+t.check(latency, atMost(ms(600)));
+t.check(t.usage.cacheRead.rate(), atLeast(ratio(0.6)));
+t.note("首个决策延迟", ms(512));
+```
+
+`measured` 和 `quantile` 保留单位。`atLeast`、`atMost`、`greaterThan`、`lessThan` 与 `between` 要求材料和阈值使用相同单位。`cacheRead.rate()` 要求 `ratio(...)` 阈值。
+
+### Planned attempt 与读取 Run
+
+Run 的计划执行位置称为 Planned attempt，已发布的执行事实仍称为 Attempt。
+将 `slotId`、`expectedSlots` 和 `originSlotId` 分别替换为 `plannedAttemptId`、`plannedAttempts` 和 `originPlannedAttemptId`。
+Adapter 的 `createSessionSlot` / `SessionSlot` 改为 `createSessionKey` / `SessionKey`。
+
+用对象地址读取 Run 列表，再从结果中的 links 继续：
+
+```sh
+pnpm --silent exec niceeval show runs --json
+pnpm --silent exec niceeval show run:<run-id> --json
+```
+
+### 命名收敛、Plugin 与生命周期 `before` / `after`
+
+旧名字不保留别名，定义和 CLI 解析会提示替代名字：
+
+| 0.18 | 0.19 |
+| --- | --- |
+| `maxSetupPrefixConcurrency`、`--max-setup-prefix-concurrency` | `maxBeforeCacheConcurrency`、`--max-before-cache-concurrency` |
+| `sandboxCache.setup`、`SandboxSetupCache`、`--sandbox-setup-cache` | `sandboxCache.before`、`SandboxBeforeCache`、`--sandbox-before-cache` |
+| summary `setupPrefixes`、debug `setupPrefixPlan` | `beforeCaches`、`beforeCachePlan` |
+| `bubAgent({ apiBase })` | `bubAgent({ baseUrl })` |
+| `t.o11y`、`O11ySummary` | `t.observability`、`ObservabilitySummary` |
+| `turn.message` | `turn.reply` |
+| `Experiment.judgeRuntime`、`Config.judgeRuntime` | `Experiment.judge`、`Config.judgeProvider` |
+| `niceeval session list/show` | `niceeval invocation list/show` |
+| `niceeval sandbox --record` | `niceeval sandbox --record-root` |
+
+Experiment、`defineAgent`、`defineSandboxAgent` 与内建 Agent 工厂统一使用 `before` / `after`。CLI 的手动收尾改用 `exp <selector> --after`。
+Plugin 写法与生命周期字段详见 [Plugin](/zh/tutorials/plugins)。
+
+## 升级到 0.18
+
+### 调整重复的导入入口
+
+| 原来的入口 | 0.18 写法 |
+| --- | --- |
+| 根入口的 `defineJudge`、`defineScoreMatch`、`defineMaterialMatch`、`defineContextMatch` | 从 `niceeval/expect` 导入 |
+| 根入口的 `factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference` | 从 `niceeval/expect` 导入 |
+| 根入口的 `readScoreMatchAudit` | 从 `niceeval/inspection` 导入 |
+| `niceeval/sandbox` 的 `resolveDockerProfileAlias` | 使用同入口的 `resolveDockerProfile` |
+| 根入口的 `requireEnv`、`getEnv`、`stripComments` | 取消公开导出，由项目自行提供需要的工具 |
+
+### 共享模型用途与原生数值工具
+
+用 `defineModelRoles` 提取用途声明，传给实验的 `models` 与 Adapter 绑定评估的 `requires.models`，详见[控制运行成本](/zh/tutorials/control-run-cost#让模型用途名称参与类型检查)。
+
+数值与分位点检查改用 `niceeval/expect` 导出的 `measured` 与 `quantile`，并在 `defineScoreEval` 中配合 `t.score(ratio, { weight })`，详见[通过制与计分制](/zh/tutorials/evaluation-kinds#检查数值与比例)。

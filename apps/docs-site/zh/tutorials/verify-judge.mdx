@@ -58,6 +58,25 @@ export default defineEval({
 
 只想让 Judge 看特定的消息或工具调用时，给 `closeQA` 传入对应的 Match；应用自己的业务材料用自定义的 `MaterialMatch`。写法见 [NiceEval Taste](/zh/tutorials/niceeval-taste)。
 
+## 按判据形态写 `defineJudge`
+
+除了直接用 `turn.closeQA(...)`，复用同一套标准时优先在模块顶层声明 `defineJudge`。常见有三种写法：
+
+- **规则说明 + 锚点**：传入 `{ rubric, anchors }`，适合连续质量维度。
+- **紧凑分值锚点**：只需要档位定义时省略 `rubric`，直接写 `defineJudge({ anchors: { 0: "...", 0.5: "...", 1: "..." } })`。
+- **要点清单**：有一组彼此独立的检查项时，直接传入字符串或 `{ point, weight }` 数组，裁判模型逐条判定是否满足后按权重折算成 `[0, 1]` 分数。
+
+```ts
+import { defineJudge } from "niceeval/expect";
+
+const responseChecklist = defineJudge([
+  "说明导入的记录总数",
+  { point: "指出失败条目和重试方式", weight: 2 },
+]);
+```
+
+各字段的预算与行为说明见 [Judge 概念](/zh/explanation/judge) 和 [defineEval 参考](/zh/reference/define-eval)。
+
 ## 附加图片材料
 
 只有判据确实需要看图时才附图。沿用同一个 `defineJudge` 和 `t.judge`，不用增加第二个 Judge 或评分门槛。

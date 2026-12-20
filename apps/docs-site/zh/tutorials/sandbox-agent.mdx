@@ -1,7 +1,7 @@
 ---
-title: "Sandbox Agent：评估 Claude Code、Codex 和 bub"
+title: "Sandbox Agent：评估 Coding Agent"
 sidebarTitle: "Sandbox Agent"
-description: "把 Claude Code、Codex、bub 等 Coding Agent 放进 Docker 或云端 Sandbox，给它一个真实仓库和任务，再用文件改动和项目测试判分。"
+description: "把 Claude Code、Codex、Amp、Antigravity、Bub、OpenCode 等 Coding Agent 放进 Docker 或云端 Sandbox，给它一个真实仓库和任务，再用文件改动和项目测试判分。"
 ---
 
 你给 Claude Code 写了一个 Skill，想知道装上它之后，Agent 修 bug 是不是真的更准。这种评估没法只看一段回复：Agent 要读代码、改文件、跑命令，结果体现在仓库里。
@@ -10,17 +10,26 @@ Sandbox Agent 就是为这种场景准备的。NiceEval 先创建一个隔离的
 
 ## 内置 Sandbox Agent
 
-这三个 Coding Agent 可以直接用，只需要准备好对应的 API key：
+常用 Coding Agent 可以直接从 `niceeval/adapter` 导入，准备好对应的 API key 即可运行：
 
 <CardGroup cols={3}>
   <Card title="claude-code" icon="code">
-    运行 Anthropic Claude Code CLI，需要 `ANTHROPIC_API_KEY`。
+    运行 Anthropic Claude Code CLI，支持 `ANTHROPIC_API_KEY` 或 `CLAUDE_CODE_OAUTH_TOKEN`。
   </Card>
   <Card title="codex" icon="terminal">
-    运行 OpenAI Codex CLI，需要 `CODEX_API_KEY`。
+    运行 OpenAI Codex CLI，需要 `CODEX_API_KEY`（可选 `CODEX_BASE_URL`）。
+  </Card>
+  <Card title="amp" icon="bolt">
+    运行 Amp CLI，支持原生 Skill、MCP 与 `localRelay`，需要 `AMP_API_KEY`。
+  </Card>
+  <Card title="antigravity (agy)" icon="sparkles">
+    运行 Antigravity CLI，支持 `GEMINI_API_KEY` 与会话续接。
   </Card>
   <Card title="bub" icon="robot">
-    运行 bub coding agent，需要 `BUB_API_KEY` 与 `BUB_API_BASE`。
+    运行 Bub Coding Agent，支持 Python 插件与 OTel，需要 `BUB_API_KEY` 与 `BUB_API_BASE`。
+  </Card>
+  <Card title="更多内置 Agent" icon="grid-2" href="/zh/reference/builtin-agents">
+    还提供 `openCodeAgent`、`hermesAgent`、`openClawAgent`、`ompAgent` 与 `deepSeekHarnessAgent`，完整能力与配置见参考页。
   </Card>
 </CardGroup>
 
@@ -35,7 +44,7 @@ import { claudeCodeAgent } from "niceeval/adapter";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: claudeCodeAgent(),
+  adapter: claudeCodeAgent(),
   model: "claude-sonnet-4-6",
   sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }),
 });
@@ -62,7 +71,7 @@ import { e2bSandbox } from "niceeval/sandbox";
 import { NICEEVAL_CODEX_E2B_TEMPLATE } from "niceeval/sandbox/e2b-template";
 
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   model: "gpt-5.4",
   sandbox: e2bSandbox({ template: NICEEVAL_CODEX_E2B_TEMPLATE }),
 });
@@ -78,7 +87,7 @@ import { claudeCodeAgent } from "niceeval/adapter";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: claudeCodeAgent({
+  adapter: claudeCodeAgent({
     apiKey: process.env.ANTHROPIC_API_KEY,
     baseUrl: process.env.ANTHROPIC_BASE_URL,
     maxTurns: 8,
@@ -102,11 +111,15 @@ export default defineExperiment({
 
 | Agent | 必需变量 |
 |---|---|
-| `claude-code` | `ANTHROPIC_API_KEY` |
-| `codex` | `CODEX_API_KEY` |
+| `claude-code` | `ANTHROPIC_API_KEY` 或 `CLAUDE_CODE_OAUTH_TOKEN` |
+| `codex` | `CODEX_API_KEY`（可选 `CODEX_BASE_URL`） |
+| `amp` | `AMP_API_KEY`（可选 `AMP_URL`） |
+| `antigravity`（`agy`） | `GEMINI_API_KEY` |
 | `bub` | `BUB_API_KEY`、`BUB_API_BASE` |
 
-这些是各 Agent 官方的变量名。CI 里只保存一组共享凭据时，在 Experiment 里用 `apiKey`、`baseUrl` 显式传入。这不会改变 Adapter 默认读取的变量名。
+这些是各 Agent 官方的变量名。CI 里只保存一组共享凭据，或使用统一密钥文件时，可以在 Adapter 里显式传入懒求值凭据函数（`() => ...`）或使用 `createNiceEvalCredentials`，见[配置与环境变量](/zh/tutorials/configuration)。
+
+在批量派发前验证自建网关或模型端点是否可达，可在 `codexAgent`、`claudeCodeAgent`、`antigravityAgent` 或 `ampAgent` 上开启 `checkEndpoint`。端点不可达时，运行会在消耗大量 Attempt 之前及时中止。
 
 ## 一个 Attempt 依次做什么
 
@@ -244,7 +257,7 @@ import { dockerSandbox } from "niceeval/sandbox";
 import myAgent from "./agents/my-agent";
 
 export default defineExperiment({
-  agent: myAgent,
+  adapter: myAgent,
   model: "claude-sonnet-4-6",
   sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }),
   attempts: 3,

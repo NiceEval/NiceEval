@@ -81,7 +81,7 @@ import { dockerSandbox } from "niceeval/sandbox";
 import myAgent from "../agents/my-agent.ts";
 
 export default defineExperiment({
-  agent: myAgent,
+  adapter: myAgent,
   model: "acme-model-v2",
   sandbox: dockerSandbox({ source: { type: "image", image: "node:22-slim" } }),
 });

@@ -394,6 +394,68 @@ h1 {
   color: var(--text);
 }
 
+/* ---- asciinema-player 官网暗色零圆角主题：严格对齐 :root 色板，不引入圆角与阴影 ---- */
+.term-cast-screen {
+  min-height: 470px;
+  padding: 12px 16px;
+  background: var(--panel);
+}
+
+.term-cast-host {
+  width: 100%;
+}
+
+.asciinema-player-theme-niceeval {
+  --term-color-foreground: #ededed;
+  --term-color-background: #0b0b0b;
+  --term-color-0: #18181b;
+  --term-color-1: #ff6b6b;
+  --term-color-2: #3ddc97;
+  --term-color-3: #e8b84a;
+  --term-color-4: #60a5fa;
+  --term-color-5: #c084fc;
+  --term-color-6: #67e8f9;
+  --term-color-7: #d4d4d8;
+  --term-color-8: #808088;
+  --term-color-9: #ff6b6b;
+  --term-color-10: #3ddc97;
+  --term-color-11: #e8b84a;
+  --term-color-12: #93c5fd;
+  --term-color-13: #d8b4fe;
+  --term-color-14: #a5f3fc;
+  --term-color-15: #ffffff;
+}
+
+.term-cast-screen .ap-wrapper,
+.term-cast-screen .ap-player,
+.term-cast-screen .ap-term {
+  background: var(--panel) !important;
+  border-radius: 0;
+}
+
+.term-cast-screen .ap-term {
+  font-family: var(--font-mono);
+}
+
+.term-cast-screen .ap-overlay-start {
+  display: none !important;
+}
+
+.term-cast-screen .ap-control-bar {
+  background: var(--panel-2);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  border-radius: 0;
+}
+
+.term-cast-screen .ap-bar {
+  border-radius: 0;
+}
+
+.term-cast-screen .ap-play-button svg {
+  fill: var(--text);
+}
+
 .term-cursor {
   display: inline-block;
   width: 0.55em;

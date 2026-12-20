@@ -33,7 +33,7 @@ import { defineExperiment } from "niceeval";
 import { codexAgent } from "niceeval/agents";
 
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   model: "gpt-5.4",
   attempts: 3,
   timeoutMs: 600_000,

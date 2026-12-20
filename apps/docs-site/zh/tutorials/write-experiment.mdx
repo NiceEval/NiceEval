@@ -16,11 +16,13 @@ import { defineExperiment } from "niceeval";
 import { webAgent } from "../agents/web-agent.ts";
 
 export default defineExperiment({
-  agent: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
+  adapter: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
 });
 ```
 
-默认 ID 来自文件路径，这里是 `local`。要把实验移到子目录并继续用这个 ID，在文件顶部加一行 `export const id = "local";`。`agent` 放的是已经配置好的 Adapter 实例，被测应用的地址、鉴权这类连接参数传给 Adapter 工厂，不写在别处。
+默认 ID 来自文件路径，这里是 `local`。要把实验移到子目录并继续用这个 ID，在文件顶部加一行 `export const id = "local";`。`adapter` 放的是已经配置好的 Adapter 实例，被测应用的地址、鉴权这类连接参数传给 Adapter 工厂，不写在别处。
+
+如果想在 `exp list`、`show` 和 View 中显示更易读的名称，可以补充单行 `displayName`（1 到 160 UTF-8 字节）。它只影响展示，不参与结果沿用的身份计算，修改展示名不会触发重跑。
 
 ```bash
 pnpm exec niceeval exp local
@@ -42,8 +44,9 @@ import { defineExperiment } from "niceeval";
 import { webAgent } from "../../agents/web-agent.ts";
 
 export default defineExperiment({
+  displayName: "GPT-5.4 基线",
   description: "gpt-5.4",
-  agent: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
+  adapter: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
   model: "gpt-5.4",
   attempts: 3,
 });
@@ -64,7 +67,7 @@ import { webAgent } from "../../agents/web-agent.ts";
 
 export default defineExperiment({
   description: "System Prompt v1（基线）",
-  agent: webAgent({ baseUrl: "https://staging.example.com" }),
+  adapter: webAgent({ baseUrl: "https://staging.example.com" }),
   model: "gpt-5.4",
   flags: { promptVariant: "v1" }, // 两个文件只有这里不同
   attempts: 3,

@@ -15,14 +15,14 @@
 
 Tutorial 和 How-to 都属于用户完成任务时阅读的教程，因此统一放进 `tutorials/`，并在导航中合并到 `Tutorials` 标签。`quickstart.mdx` 负责第一次成功，其余页面负责已有基础后的具体任务。目录合并不改变两种页面的写作边界，也不把 Reference 或 Explanation 内容混进教程。
 
-## Examples 的收录标准
+## Use Cases & Showcase 的收录标准
 
-`examples/` 只收录有真实可运行源码的项目。一个案例页只说明被测对象、验证目标、源码位置和运行方式。操作步骤的通用版本链接对应任务教程，字段和配置全集链接 Reference，不在案例页复制。
+`examples/` 承载导航中的 `Use Cases & Showcase` 标签页，包含三类内容：按高频业务场景汇总的能力组合指南（`use-cases.mdx`）、真实公开项目的深度 Showcase 页面（例如 `showcase-niceeval-eval.mdx`、`showcase-obsidian-task-center.mdx`），以及仓库内自带可运行源码的接入示例与完整项目。
 
 - 接入前后能从仓库源码计算时，由生成器产出 diff 页面，不手抄代码。
 - 同一个可运行项目只保留一张案例页。Skill、Plugin 等相邻主题共享实验设计时合并，不复制两份近似正文。
-- 只有一个条目的 Showcase 不单独成页，真实项目直接列在 `examples/index.mdx`。
-- 没有可运行源码、只有片段或设想的内容不进 Examples。片段进入对应任务教程，计划中的方向留在 Roadmap。
+- Showcase 仅收录已验证、公开可查证的真实项目，并链接到实际源码或公开成绩单。
+- 场景指南（`use-cases.mdx`）面向典型落地场景给出能力组合与教程路由，不复制字段字典或虚构不存在的接口。
 
 ## Reference 的生成边界
 

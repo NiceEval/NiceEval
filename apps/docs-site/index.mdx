@@ -16,35 +16,45 @@ You changed a prompt, switched models, wrote a new Skill for a coding Agent, or 
 
 Everything runs on your own machine and in your CI. No account required.
 
-## Check numbers and ratios directly
+## One eval suite, multiple configurations
 
-Inside `defineScoreEval`'s `test(t)`, score a precomputed ratio from 0 to 1 directly, without a custom fraction matcher:
+NiceEval separates eval cases (what to do and what counts as correct) from Experiments (which Adapter, model, flags, and attempts to run). The real terminal recording below runs `niceeval exp compare` across two configs and reviews the results with `niceeval show`:
 
-```ts
-import { atMost, equals, measured, quantile } from "niceeval/expect";
+<div style={{ border: "1px solid #262626", background: "#050505", overflow: "hidden", margin: "1.25rem 0" }}>
+  <video
+    autoPlay
+    muted
+    loop
+    playsInline
+    controls
+    poster="/media/niceeval-demo-poster.png"
+    style={{ width: "100%", display: "block" }}
+  >
+    <source src="/media/niceeval-demo.webm" type="video/webm" />
+    <source src="/media/niceeval-demo.mp4" type="video/mp4" />
+  </video>
+</div>
 
-t.score(completionRate, { weight: 20 });
-t.score(measured(optionalRate, { unavailable: "no-samples" }), { weight: 10 });
-t.check(ready, equals(true)).gate();
-t.check(measured(latencyMs, { unavailable: "no-actions" }), atMost(1200)).gate();
-t.check(quantile(intervalsMs, 0.9), atMost(3000)).gate();
+```bash
+pnpm exec niceeval exp local-gpt4o   # Run the GPT-4o experiment
+pnpm exec niceeval exp local-claude  # Run the Claude experiment
+pnpm exec niceeval show              # Review comparisons in your terminal, failures first
 ```
-
-`measured` preserves null as unavailable with a reason; it never treats it as zero. `t.score` requires a ratio between 0 and 1 and does not clamp it. Apply an explicit bound if your domain requires one.
-`quantile` uses linear interpolation by default; pass `{ method: "nearest-rank" }` to select that method. Its `statistics` contains the sample count, probability, and method. Empty samples return `no-samples`; invalid samples return `non-finite-sample`.
-For statistics that only need displaying, an Adapter can save a Markdown or JSON attachment with `ctx.attach`, without creating an always-true check.
 
 ## Start here
 
-<CardGroup cols={3}>
+<CardGroup cols={2}>
   <Card title="What is NiceEval" icon="book-open" href="/introduction">
     What you can evaluate, what an eval looks like, and how NiceEval differs from other tools.
   </Card>
   <Card title="Quickstart" icon="play" href="/tutorials/quickstart">
     Run your first eval and see the results in about ten minutes.
   </Card>
-  <Card title="Runnable examples" icon="grid-2" href="/examples">
-    Complete integration projects for AI SDK, Claude SDK, Codex SDK, Pi, and LangGraph.
+  <Card title="Use Cases & Showcase" icon="trophy" href="/examples">
+    Explore real-world use cases, NiceEval-Eval and Obsidian Task Center showcases, and runnable SDK integrations.
+  </Card>
+  <Card title="Onboard with a Coding Agent" icon="sparkles" href="/tutorials/agent-onboarding">
+    Paste one prompt into Claude Code, Codex, or Amp so the Agent installs, wires up, and runs your first eval.
   </Card>
 </CardGroup>
 
@@ -54,8 +64,8 @@ For statistics that only need displaying, an Adapter can save a Markdown or JSON
   <Card title="Your own AI Agent" icon="globe" href="/tutorials/connect-your-agent">
     Write an Adapter to connect to your Agent's API and assert replies, tool calls, and structured output.
   </Card>
-  <Card title="Coding Agents and their extensions" icon="wand-magic-sparkles" href="/examples/coding-agent-extensions">
-    Give an Agent a real repository in a Sandbox and use controlled experiments to measure Skills and Plugins.
+  <Card title="Coding Agents and their extensions" icon="wand-magic-sparkles" href="/tutorials/sandbox-agent">
+    Give Claude Code, Codex, Amp, or other Agents a real repository in a Sandbox and measure Skills and Plugins with controlled experiments.
   </Card>
   <Card title="Any AI application, including LLM games" icon="gamepad" href="/tutorials/custom-application">
     Expose operations such as posting, replying, or NPC actions directly to evals, then check structured results and world state.
@@ -66,12 +76,12 @@ For statistics that only need displaying, an Adapter can save a Markdown or JSON
 
 <AccordionGroup>
   <Accordion title="Do I need an account?">
-    No. Evals and result inspection run locally. You only need a Sandbox Provider such as Docker or E2B when the subject under test needs an isolated environment.
+    No. Evals and result inspection run locally. You only need a Sandbox Provider such as Docker, Instabox, E2B, or Incus when the subject under test requires an isolated environment.
   </Accordion>
   <Accordion title="Can I connect an Agent written in another language?">
     Yes. Evals and Adapters use TypeScript, but your application can use any language. An Adapter calls your existing API over HTTP, gRPC, or WebSocket. See [Adapter](/explanation/adapter).
   </Accordion>
   <Accordion title="Can I use it in CI?">
-    Yes. Run the same `niceeval exp` command in CI. Its exit code indicates whether the evals passed. See [CI integration](/tutorials/ci-integration).
+    Yes. Run the same `niceeval exp` command in CI. Its exit code reflects whether evals passed, and you can also emit JUnit, stream to the `Remote` reporter, or sync README badges. See [CI integration](/tutorials/ci-integration).
   </Accordion>
 </AccordionGroup>

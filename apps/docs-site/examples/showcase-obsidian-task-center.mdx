@@ -1,0 +1,50 @@
+---
+title: "Showcase: Obsidian Task Center Desktop App Benchmark"
+sidebarTitle: "Obsidian Task Center"
+description: "Running real Linux Obsidian (Xvfb + official obsidian-cli) with a 413-note Vault inside NiceEval to measure product value, Skill A/B gains, and 4-release progression."
+---
+
+[Obsidian Task Center](https://github.com/CorrectRoadH/obsidian-task-center) is an Obsidian task-board plugin with a companion CLI and Agent Skill. It uses NiceEval to run end-to-end benchmarks against **real Linux Obsidian under Xvfb**, answering three concrete questions:
+
+1. How much accuracy and cost advantage does installing Task Center provide over stock Obsidian?
+2. Does attaching the companion Skill reduce Agent retries and token spend?
+3. Which tasks improved across releases from `v1.11.0` to `v2.4.0`?
+
+- **Evaluation directory**: [github.com/CorrectRoadH/obsidian-task-center/tree/main/evals](https://github.com/CorrectRoadH/obsidian-task-center/tree/main/evals)
+- **Generated scoreboard**: [evals/RESULTS.md](https://github.com/CorrectRoadH/obsidian-task-center/blob/main/evals/RESULTS.md)
+
+## Two benchmark suites and measured results
+
+Every task runs against a heavy **413-note / 669-task Vault** whose dates are dynamically shifted to the real current date during preparation (no fake clocks or stale fixtures). Host-side grading reuses the project's own Markdown parser to verify final Vault state directly.
+
+### 1. Product Benchmark: Stock Obsidian vs. Obsidian + Task Center (8 evals · 800 pts max)
+
+Same model, same Codex CLI, same natural-language prompts—never requiring the Agent to invoke plugin commands—comparing final results and cost:
+
+| Model | Stock Obsidian | Obsidian + Task Center | Perfect Evals | Avg Cost / Eval | Total Time |
+| --- | --- | --- | --- | --- | --- |
+| GPT-6.3 Astra | 736.9/800 (92.1%) | **795/800 (99.4%)** | 4/8 → **7/8** | $0.27 → $0.25 (-9%) | 17.4m → 16.9m (-3%) |
+| Gemini Helium | 741.4/800 (92.7%) | **795/800 (99.4%)** | 4/8 → **7/8** | $0.29 → $0.24 (-17%) | 23.9m → 20.9m (-13%) |
+| SWE-2.1 | 672.3/800 (84.0%) | **768.4/800 (96.1%)** | 2/8 → **5/8** | $0.13 → $0.12 (-9%) | 24.7m → 22.1m (-11%) |
+| DeepSeek V4.1 Flash | 612.7/800 (76.6%) | **688.0/800 (86.0%)** | 1/8 → **4/8** | $0.030 → $0.028 (-6%) | 19.6m → 18.2m (-7%) |
+| GPT-6 Luna | 631.4/800 (78.9%) | **786.2/800 (98.3%)** | 1/8 → **6/8** | $0.0073 → $0.0088 (+20%) | 21.3m → 19.8m (-7%) |
+
+### 2. Development Benchmark: Skill A/B & Release Progression (10 evals · 1010 pts max)
+
+- **Paired Skill A/B**: both arms enable the plugin CLI and toggle only the companion Skill. Across three models, scores rose to **99.6%–100%**, requests dropped **11%–31%**, and per-eval cost dropped up to **47%**.
+- **Cross-release progression**: downloads actual GitHub Release artifacts and matching Skills for each historical tag and scores the exact same 10 tasks:
+
+| Release | Score | Requests | Avg Cost / Eval | Milestone |
+| --- | --- | --- | --- | --- |
+| `v1.11.0` | 971/1010 (96.1%) | 77 | $0.44 | Pre-CLI-2.0 baseline |
+| `v2.0.0` | 971/1010 (96.1%) | 79 | $0.45 | Unified task scopes and status filters |
+| `v2.3.0` | 999/1010 (98.9%) | 83 | $0.46 | Persistent `uid` and `if-version` optimistic lock (+28 pts) |
+| `v2.4.0` | **1010/1010 (100.0%)** | **71** | **$0.41** | Fixed cross-list parent/child inheritance (perfect score, lowest cost) |
+
+## Design patterns worth reusing
+
+- **Real desktop runtime in Sandbox**: launches real Electron/Obsidian under Xvfb during Sandbox preparation and tests the real compiled `main.js` bundle rather than mocks.
+- **Zero-cost preflight**: runs `pnpm run eval:check` and `niceeval exp <group> --dry` after every edit to verify builds, relative-date tests, and execution plans before spending tokens.
+- **SDK-driven README & results sync**: uses `withInspectionReader` from `niceeval/inspection/host` to regenerate `evals/RESULTS.md` and README summary tables directly from the canonical Record.
+
+If you build a CLI tool or companion Agent Skill, see [Evaluate Coding Agent extensions](/examples/coding-agent-extensions) and [README badges and showcase](/tutorials/readme-badges).

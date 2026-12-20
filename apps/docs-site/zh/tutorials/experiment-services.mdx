@@ -19,7 +19,7 @@ import { nowledgeAgent, nowledgeTunnel } from "../../agents/nowledge.ts";
 let tunnel: { url: string; apiKey: string; stop(): Promise<void> } | undefined;
 
 export default defineExperiment({
-  agent: nowledgeAgent(() => ({ url: tunnel!.url, apiKey: tunnel!.apiKey })),
+  adapter: nowledgeAgent(() => ({ url: tunnel!.url, apiKey: tunnel!.apiKey })),
   evals: ["memory/"],
   async before(ctx) {
     ctx.progress({ message: "starting nowledge tunnel" });
@@ -71,7 +71,7 @@ async after(ctx) {
 let endpoint: string | undefined;
 
 export default defineExperiment({
-  agent: nowledgeAgent(() => ({ url: endpoint! })),
+  adapter: nowledgeAgent(() => ({ url: endpoint! })),
   sandbox: e2bSandbox({ template: "niceeval-agents" })
     .before(async (sandbox) => {
       await sandbox.writeText(".nowledge/env", `NMEM_URL=${endpoint!}\n`);
@@ -112,7 +112,7 @@ import { loadMemoryState, saveMemoryState } from "../shared/memory-state.ts";
 let tunnel: { url: string; apiKey: string; stop(): Promise<void> } | undefined;
 
 export default defineExperiment({
-  agent: nowledgeAgent(() => ({ url: tunnel!.url, apiKey: tunnel!.apiKey })),
+  adapter: nowledgeAgent(() => ({ url: tunnel!.url, apiKey: tunnel!.apiKey })),
   evals: ["memory/"],
   maxConcurrency: 1,
   sharedState: { key: "nowledge/claude/cohort-a" },
@@ -196,7 +196,7 @@ export function nowledgeLifecycle() {
 const nowledge = nowledgeLifecycle();
 
 export default defineExperiment({
-  agent: codexAgent(nowledgeCodexConfig(nowledge.endpoint)),
+  adapter: codexAgent(nowledgeCodexConfig(nowledge.endpoint)),
   sandbox: e2bSandbox({ template: CODEX_TEMPLATE }).before(nowledge.sandboxBefore()),
   before: nowledge.before,
   after: nowledge.after,

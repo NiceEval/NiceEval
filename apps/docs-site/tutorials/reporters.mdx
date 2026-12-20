@@ -25,9 +25,48 @@ Saved results (.niceeval/record.sqlite)
 
 | You want to | Use |
 | --- | --- |
-| Push results to Braintrust or an internal dashboard | Reporter |
+| Stream live progress and upload published Records to a team receiver | Built-in `Remote` reporter |
+| Push results to Braintrust or an internal dashboard | `Braintrust` or custom Reporter |
+| Export a redacted single-file Record for sharing or static sites | `niceeval run export --public` |
 | Have the CI platform show results per test case | `--junit <path>` |
 | Let later scripts find this run's results | The receipt from `--json` output |
+
+## Stream live progress and Records with `Remote`
+
+When your team runs an evaluation receiver service, use `Remote` from `niceeval/reporters`. It streams Attempt phase events during execution and uploads the redacted `.niceeval` Record once local publication completes. Remote failures emit warnings only and never interrupt or fail the local run.
+
+```ts title="niceeval.config.ts"
+import { defineConfig } from "niceeval";
+import { Remote } from "niceeval/reporters";
+
+export default defineConfig({
+  reporters: [
+    Remote({
+      url: "https://eval-report.example.com",
+      project: "acme-agent",
+      projectName: "Acme Agent",
+      redact: true,
+    }),
+  ],
+});
+```
+
+You can omit `url` and `project` in code and provide them via `NICEEVAL_REPORT_URL` and `NICEEVAL_REPORT_PROJECT`. Set `NICEEVAL_REPORT_DISABLE=1` to disable remote reporting temporarily.
+
+- `live`: defaults to `true`; streams live progress while the invocation runs.
+- `uploadRecord`: defaults to `true`; exports and uploads the portable Record after local publication.
+- `redact`: defaults to `true`; prunes oversized raw blobs and redacts secrets from `envFile` (defaults to `.env`) plus host paths before upload.
+- `headers`: optional HTTP headers attached to every request (such as service-gateway auth headers).
+
+## Export a portable public Record
+
+To share one or more Runs with teammates, attach them as CI artifacts, or feed a static showcase site, run `niceeval run export`:
+
+```sh
+pnpm exec niceeval run export --run <run-id> --out ./artifacts/public-run.niceeval --public
+```
+
+With `--public`, NiceEval prunes oversized raw blobs, redacts secrets found in `.env` (override with `--env-file`) along with host paths, and re-seals a standalone Record readable by `niceeval show --record <file>` and `niceeval view`.
 
 ## Push to an external system with a Reporter
 

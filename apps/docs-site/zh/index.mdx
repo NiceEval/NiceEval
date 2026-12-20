@@ -18,7 +18,22 @@ description: "像写单元测试一样写评估，像做实验一样比较 Agent
 
 ## 一套评估，对比多种配置
 
-NiceEval 将评估用例（要做什么、怎样算做对）与 Experiment（对着谁跑、跑几次）解耦。写好评估后，可以直接拿它对比两个模型或两版 prompt：
+NiceEval 将评估用例（要做什么、怎样算做对）与 Experiment（对着谁跑、跑几次）解耦。下面这段真实终端录屏展示运行 `niceeval exp compare` 对比两个配置，再用 `niceeval show` 立即查看结果与失败定位符：
+
+<div style={{ border: "1px solid #262626", background: "#050505", overflow: "hidden", margin: "1.25rem 0" }}>
+  <video
+    autoPlay
+    muted
+    loop
+    playsInline
+    controls
+    poster="/media/niceeval-demo-poster.png"
+    style={{ width: "100%", display: "block" }}
+  >
+    <source src="/media/niceeval-demo.webm" type="video/webm" />
+    <source src="/media/niceeval-demo.mp4" type="video/mp4" />
+  </video>
+</div>
 
 ```bash
 pnpm exec niceeval exp local-gpt4o   # 运行 GPT-4o 实验
@@ -28,15 +43,18 @@ pnpm exec niceeval show              # 在终端直观查看对比，失败项�
 
 ## 从这里开始
 
-<CardGroup cols={3}>
+<CardGroup cols={2}>
   <Card title="NiceEval 是什么" icon="book-open" href="/zh/introduction">
     适合评什么、一条评估用例长什么样、和其它工具有什么不同。
   </Card>
   <Card title="快速开始" icon="play" href="/zh/tutorials/quickstart">
     十分钟左右跑通第一条评估用例，并看到结果。
   </Card>
-  <Card title="可运行示例" icon="grid-2" href="/zh/examples">
-    AI SDK、Claude SDK、Codex SDK、Pi、LangGraph 的完整接入项目。
+  <Card title="场景指南与真实 Showcase" icon="trophy" href="/zh/examples">
+    浏览高频业务场景、NiceEval-Eval 与 Obsidian Task Center 真实案例，以及五大 SDK 可运行示例。
+  </Card>
+  <Card title="让 Coding Agent 从零接入" icon="sparkles" href="/zh/tutorials/agent-onboarding">
+    把一行引导发给 Claude Code、Codex 或 Amp，由 Agent 自主完成安装、接入与首条评估。
   </Card>
 </CardGroup>
 
@@ -46,8 +64,8 @@ pnpm exec niceeval show              # 在终端直观查看对比，失败项�
   <Card title="你自己的 AI Agent" icon="globe" href="/zh/tutorials/connect-your-agent">
     写一个 Adapter 连上 Agent 接口，断言回复、工具调用和结构化输出。
   </Card>
-  <Card title="Coding Agent 和它的扩展" icon="wand-magic-sparkles" href="/zh/examples/coding-agent-extensions">
-    在 Sandbox 里给 Agent 一个真实仓库，用对照实验衡量 Skill 和 Plugin 的效果。
+  <Card title="Coding Agent 和它的扩展" icon="wand-magic-sparkles" href="/zh/tutorials/sandbox-agent">
+    在 Sandbox 里给 Claude Code、Codex、Amp 等 Agent 真实仓库，用对照实验衡量 Skill 和 Plugin 的效果。
   </Card>
   <Card title="任何 AI 应用，比如 LLM 游戏" icon="gamepad" href="/zh/tutorials/custom-application">
     把发帖、回复、NPC 行动这类业务操作原样交给评估用例，检查结构化结果和世界状态。
@@ -58,12 +76,12 @@ pnpm exec niceeval show              # 在终端直观查看对比，失败项�
 
 <AccordionGroup>
   <Accordion title="需要注册账号吗？">
-    不需要。运行评估和查看结果都在本地完成。只有被测对象需要隔离环境时，才会用到 Docker 或 E2B 这类 Sandbox Provider。
+    不需要。运行评估和查看结果都在本地完成。只有被测对象需要隔离环境时，才会用到 Docker、Instabox、E2B 或 Incus 这类 Sandbox Provider。
   </Accordion>
   <Accordion title="我的 Agent 不是用 TypeScript 写的，能接吗？">
     能。评估用例和 Adapter 用 TypeScript 写，被测应用可以是任何语言。Adapter 只是通过 HTTP、gRPC 或 WebSocket 请求应用已有的接口，见 [Adapter](/zh/explanation/adapter)。
   </Accordion>
   <Accordion title="能接到 CI 里吗？">
-    能。在 CI 里运行同一条 `niceeval exp` 命令，退出码反映评估是否通过，见 [CI 集成](/zh/tutorials/ci-integration)。
+    能。在 CI 里运行同一条 `niceeval exp` 命令，退出码反映评估是否通过，还可以输出 JUnit、推送 `Remote` Reporter 或自动同步 README 徽章，见 [CI 集成](/zh/tutorials/ci-integration)。
   </Accordion>
 </AccordionGroup>

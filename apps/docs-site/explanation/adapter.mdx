@@ -86,7 +86,7 @@ import { defineExperiment } from "niceeval";
 import { webAgent } from "../agents/web-agent.ts";
 
 export default defineExperiment({
-  agent: webAgent({
+  adapter: webAgent({
     baseUrl: "https://staging.example.com",
     apiKey: process.env.STAGING_AGENT_API_KEY,
   }),

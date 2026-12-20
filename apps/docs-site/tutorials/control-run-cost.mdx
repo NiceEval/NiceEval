@@ -98,6 +98,8 @@ Model purpose, each actual call, and Judge costs are in the breakdown below.
 
 The experiment page sums the latest result of each Attempt of each eval, counting the same original Attempt only once. Old results replaced by a rerun are not added, and results that were not rerun are kept. So it shows the cost of the current batch of results, not a bill for all historical runs. Omitting a few rows in the breakdown does not reduce the total; different currencies are shown separately without exchange-rate conversion.
 
+When an Adapter reports token counts without dollar amounts, NiceEval estimates cost at read time using its built-in pricing catalog. To recompute existing results with negotiated contract rates or custom gateway prices, run `niceeval show --reprice ./pricing.json` without rerunning evals.
+
 ## Have a custom Adapter report cost
 
 For costs from your own application Adapter to appear on the pages above, report the usage of each call:

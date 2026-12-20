@@ -459,6 +459,46 @@
     {
       "source": "/tutorials/experiments",
       "destination": "/tutorials/write-experiment"
+    },
+    {
+      "source": "/zh/tutorials/upgrade-0-20",
+      "destination": "/zh/tutorials/migration"
+    },
+    {
+      "source": "/zh/tutorials/upgrade-0-19",
+      "destination": "/zh/tutorials/migration"
+    },
+    {
+      "source": "/zh/tutorials/upgrade-0-18",
+      "destination": "/zh/tutorials/migration"
+    },
+    {
+      "source": "/zh/showcase",
+      "destination": "/zh/examples"
+    },
+    {
+      "source": "/zh/use-cases",
+      "destination": "/zh/examples/use-cases"
+    },
+    {
+      "source": "/tutorials/upgrade-0-20",
+      "destination": "/tutorials/migration"
+    },
+    {
+      "source": "/tutorials/upgrade-0-19",
+      "destination": "/tutorials/migration"
+    },
+    {
+      "source": "/tutorials/upgrade-0-18",
+      "destination": "/tutorials/migration"
+    },
+    {
+      "source": "/showcase",
+      "destination": "/examples"
+    },
+    {
+      "source": "/use-cases",
+      "destination": "/examples/use-cases"
     }
   ],
   "navigation": {
@@ -490,81 +530,101 @@
                 ]
               },
               {
-                "group": "Write Evals",
+                "group": "Write Evals and Assertions",
                 "pages": [
                   "tutorials/authoring",
                   "tutorials/evaluation-kinds",
-                  "tutorials/rag-application",
-                  "tutorials/dataset-fanout",
                   "tutorials/verify-judge",
+                  "tutorials/dataset-fanout",
+                  "tutorials/rag-application",
                   "tutorials/niceeval-taste",
                   "tutorials/niceeval-taste-application"
                 ]
               },
               {
-                "group": "Evaluate Coding Agents",
+                "group": "Coding Agents and Sandboxes",
                 "pages": [
                   "tutorials/sandbox-agent",
                   "tutorials/fixtures",
                   "tutorials/criteria-files",
-                  "tutorials/install-custom-sandbox-agent",
                   "tutorials/sandbox-providers",
-                  "tutorials/prebuilt-sandbox"
-                ]
-              },
-              {
-                "group": "Experiments and Comparisons",
-                "pages": [
-                  "tutorials/write-experiment",
-                  "tutorials/select-and-preview",
-                  "tutorials/experiment-services",
-                  "tutorials/control-run-cost"
-                ]
-              },
-              {
-                "group": "Migration",
-                "pages": [
-                  "tutorials/upgrade-0-20",
-                  "tutorials/upgrade-0-19",
-                  "tutorials/upgrade-0-18"
-                ]
-              },
-              {
-                "group": "Review Results and Iterate",
-                "pages": [
-                  "tutorials/viewing-results",
-                  "tutorials/compare-runs",
-                  "tutorials/rerun-and-cache",
-                  "tutorials/accept-results",
-                  "tutorials/agent-feedback-loop"
-                ]
-              },
-              {
-                "group": "Concurrency and Reuse",
-                "pages": [
-                  "tutorials/concurrency",
+                  "tutorials/prebuilt-sandbox",
                   "tutorials/sandbox-reuse",
-                  "tutorials/eval-groups",
-                  "tutorials/plugins"
-                ]
-              },
-              {
-                "group": "Infrastructure and CI",
-                "pages": [
-                  "tutorials/ci-integration",
-                  "tutorials/reporters",
-                  "tutorials/handle-execution-failures",
-                  "tutorials/debug-lifecycle-plan",
+                  "tutorials/install-custom-sandbox-agent",
                   "tutorials/docker-in-docker",
                   "tutorials/nixos-managed-dind"
                 ]
               },
               {
-                "group": "Troubleshooting",
+                "group": "Experiments, Scale, and Cost",
+                "pages": [
+                  "tutorials/write-experiment",
+                  "tutorials/select-and-preview",
+                  "tutorials/concurrency",
+                  "tutorials/eval-groups",
+                  "tutorials/experiment-services",
+                  "tutorials/plugins",
+                  "tutorials/control-run-cost"
+                ]
+              },
+              {
+                "group": "Results, Showcase, and CI",
+                "pages": [
+                  "tutorials/viewing-results",
+                  "tutorials/compare-runs",
+                  "tutorials/rerun-and-cache",
+                  "tutorials/accept-results",
+                  "tutorials/agent-feedback-loop",
+                  "tutorials/readme-badges",
+                  "tutorials/ci-integration",
+                  "tutorials/reporters",
+                  "tutorials/handle-execution-failures"
+                ]
+              },
+              {
+                "group": "Troubleshooting and Migration",
                 "pages": [
                   "troubleshooting/debugging",
                   "troubleshooting/debug-sandbox",
-                  "troubleshooting/recover-after-kill"
+                  "tutorials/debug-lifecycle-plan",
+                  "troubleshooting/recover-after-kill",
+                  "tutorials/migration"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "Use Cases & Showcase",
+            "groups": [
+              {
+                "group": "Use Cases",
+                "pages": [
+                  "examples/index",
+                  "examples/use-cases"
+                ]
+              },
+              {
+                "group": "Showcases",
+                "pages": [
+                  "examples/showcase-niceeval-eval",
+                  "examples/showcase-obsidian-task-center"
+                ]
+              },
+              {
+                "group": "Connect an Agent Framework",
+                "pages": [
+                  "examples/integrations/ai-sdk-v7",
+                  "examples/integrations/claude-sdk",
+                  "examples/integrations/codex-sdk",
+                  "examples/integrations/pi-sdk",
+                  "examples/integrations/langgraph"
+                ]
+              },
+              {
+                "group": "Complete Example Projects",
+                "pages": [
+                  "examples/ai-agent-application",
+                  "examples/coding-agent-extensions"
                 ]
               }
             ]
@@ -630,34 +690,6 @@
                 ]
               }
             ]
-          },
-          {
-            "tab": "Examples",
-            "groups": [
-              {
-                "group": "Choose an Example",
-                "pages": [
-                  "examples/index"
-                ]
-              },
-              {
-                "group": "Connect an Agent Framework",
-                "pages": [
-                  "examples/integrations/ai-sdk-v7",
-                  "examples/integrations/claude-sdk",
-                  "examples/integrations/codex-sdk",
-                  "examples/integrations/pi-sdk",
-                  "examples/integrations/langgraph"
-                ]
-              },
-              {
-                "group": "Complete Eval Projects",
-                "pages": [
-                  "examples/ai-agent-application",
-                  "examples/coding-agent-extensions"
-                ]
-              }
-            ]
           }
         ]
       },
@@ -687,82 +719,101 @@
                 ]
               },
               {
-                "group": "写好评估用例",
+                "group": "编写评估与判据",
                 "pages": [
                   "zh/tutorials/authoring",
                   "zh/tutorials/evaluation-kinds",
-                  "zh/tutorials/rag-application",
-                  "zh/tutorials/dataset-fanout",
                   "zh/tutorials/verify-judge",
+                  "zh/tutorials/dataset-fanout",
+                  "zh/tutorials/rag-application",
                   "zh/tutorials/niceeval-taste",
                   "zh/tutorials/niceeval-taste-application"
                 ]
               },
               {
-                "group": "评估 Coding Agent",
+                "group": "评估 Coding Agent 与 Sandbox",
                 "pages": [
                   "zh/tutorials/sandbox-agent",
                   "zh/tutorials/fixtures",
                   "zh/tutorials/criteria-files",
-                  "zh/tutorials/install-custom-sandbox-agent",
                   "zh/tutorials/sandbox-providers",
-                  "zh/tutorials/prebuilt-sandbox"
-                ]
-              },
-              {
-                "group": "实验与对比",
-                "pages": [
-                  "zh/tutorials/write-experiment",
-                  "zh/tutorials/select-and-preview",
-                  "zh/tutorials/experiment-services",
-                  "zh/tutorials/control-run-cost"
-                ]
-              },
-              {
-                "group": "版本迁移",
-                "pages": [
-                  "zh/tutorials/upgrade-0-20",
-                  "zh/tutorials/upgrade-0-19",
-                  "zh/tutorials/upgrade-0-18"
-                ]
-              },
-              {
-                "group": "看结果与迭代",
-                "pages": [
-                  "zh/tutorials/viewing-results",
-                  "zh/tutorials/compare-runs",
-                  "zh/tutorials/readme-badges",
-                  "zh/tutorials/rerun-and-cache",
-                  "zh/tutorials/accept-results",
-                  "zh/tutorials/agent-feedback-loop"
-                ]
-              },
-              {
-                "group": "提速：并发与复用",
-                "pages": [
-                  "zh/tutorials/concurrency",
+                  "zh/tutorials/prebuilt-sandbox",
                   "zh/tutorials/sandbox-reuse",
-                  "zh/tutorials/eval-groups",
-                  "zh/tutorials/plugins"
-                ]
-              },
-              {
-                "group": "基础设施与 CI",
-                "pages": [
-                  "zh/tutorials/ci-integration",
-                  "zh/tutorials/reporters",
-                  "zh/tutorials/handle-execution-failures",
-                  "zh/tutorials/debug-lifecycle-plan",
+                  "zh/tutorials/install-custom-sandbox-agent",
                   "zh/tutorials/docker-in-docker",
                   "zh/tutorials/nixos-managed-dind"
                 ]
               },
               {
-                "group": "问题排查",
+                "group": "运行实验与控制规模",
+                "pages": [
+                  "zh/tutorials/write-experiment",
+                  "zh/tutorials/select-and-preview",
+                  "zh/tutorials/concurrency",
+                  "zh/tutorials/eval-groups",
+                  "zh/tutorials/experiment-services",
+                  "zh/tutorials/plugins",
+                  "zh/tutorials/control-run-cost"
+                ]
+              },
+              {
+                "group": "查看结果、展示与 CI",
+                "pages": [
+                  "zh/tutorials/viewing-results",
+                  "zh/tutorials/compare-runs",
+                  "zh/tutorials/rerun-and-cache",
+                  "zh/tutorials/accept-results",
+                  "zh/tutorials/agent-feedback-loop",
+                  "zh/tutorials/readme-badges",
+                  "zh/tutorials/ci-integration",
+                  "zh/tutorials/reporters",
+                  "zh/tutorials/handle-execution-failures"
+                ]
+              },
+              {
+                "group": "问题排查与版本迁移",
                 "pages": [
                   "zh/troubleshooting/debugging",
                   "zh/troubleshooting/debug-sandbox",
-                  "zh/troubleshooting/recover-after-kill"
+                  "zh/tutorials/debug-lifecycle-plan",
+                  "zh/troubleshooting/recover-after-kill",
+                  "zh/tutorials/migration"
+                ]
+              }
+            ]
+          },
+          {
+            "tab": "Use Cases & Showcase",
+            "groups": [
+              {
+                "group": "场景指南",
+                "pages": [
+                  "zh/examples/index",
+                  "zh/examples/use-cases"
+                ]
+              },
+              {
+                "group": "真实项目 Showcase",
+                "pages": [
+                  "zh/examples/showcase-niceeval-eval",
+                  "zh/examples/showcase-obsidian-task-center"
+                ]
+              },
+              {
+                "group": "接入 Agent Framework",
+                "pages": [
+                  "zh/examples/integrations/ai-sdk-v7",
+                  "zh/examples/integrations/claude-sdk",
+                  "zh/examples/integrations/codex-sdk",
+                  "zh/examples/integrations/pi-sdk",
+                  "zh/examples/integrations/langgraph"
+                ]
+              },
+              {
+                "group": "完整示例项目",
+                "pages": [
+                  "zh/examples/ai-agent-application",
+                  "zh/examples/coding-agent-extensions"
                 ]
               }
             ]
@@ -825,34 +876,6 @@
                 "group": "CLI",
                 "pages": [
                   "zh/reference/cli"
-                ]
-              }
-            ]
-          },
-          {
-            "tab": "Examples",
-            "groups": [
-              {
-                "group": "选择示例",
-                "pages": [
-                  "zh/examples/index"
-                ]
-              },
-              {
-                "group": "接入 Agent Framework",
-                "pages": [
-                  "zh/examples/integrations/ai-sdk-v7",
-                  "zh/examples/integrations/claude-sdk",
-                  "zh/examples/integrations/codex-sdk",
-                  "zh/examples/integrations/pi-sdk",
-                  "zh/examples/integrations/langgraph"
-                ]
-              },
-              {
-                "group": "完整评测项目",
-                "pages": [
-                  "zh/examples/ai-agent-application",
-                  "zh/examples/coding-agent-extensions"
                 ]
               }
             ]

@@ -111,6 +111,24 @@ export default defineEval({
 Requirements that can fail, be weighted, or show reasons independently should each register their own Judge. A scored eval can combine `.gate(minimum)` and `.score(points)` on the same Judge;
 the measurement times points gives the contribution, and the gate decides the Verdict. The same Judge runs only once.
 
+## Check numbers and ratios directly
+
+Inside `defineScoreEval`'s `test(t)`, score a precomputed ratio from 0 to 1 directly without a custom fraction matcher:
+
+```ts
+import { atMost, equals, measured, quantile } from "niceeval/expect";
+
+t.score(completionRate, { weight: 20 });
+t.score(measured(optionalRate, { unavailable: "no-samples" }), { weight: 10 });
+t.check(ready, equals(true)).gate();
+t.check(measured(latencyMs, { unavailable: "no-actions" }), atMost(1200)).gate();
+t.check(quantile(intervalsMs, 0.9), atMost(3000)).gate();
+```
+
+`measured` preserves `null` as unavailable with a reason; it never treats it as zero. `t.score` requires a ratio between 0 and 1 and does not clamp it. Apply an explicit bound if your domain requires one.
+`quantile` uses linear interpolation by default; pass `{ method: "nearest-rank" }` to select nearest-rank. Its `statistics` contains the sample count, probability, and method; empty samples return `no-samples` and invalid samples return `non-finite-sample`.
+For statistics that only need displaying, an Adapter can save a Markdown or JSON attachment with `ctx.attach` without creating an always-true check.
+
 ## Accept code tasks with real commands
 
 ```ts

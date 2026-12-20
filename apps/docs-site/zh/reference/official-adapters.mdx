@@ -1,14 +1,14 @@
 ---
 title: "官方适配器一览"
 sidebarTitle: "官方适配器"
-description: "NiceEval 内置的 Sandbox 和非 Sandbox 适配器分别是什么、怎么鉴权，Sandbox 型里怎么装 MCP server、Skill、插件，怎么使用 Agent 官方配置文件。"
+description: "NiceEval 内置的 Sandbox 和非 Sandbox 适配器分别是什么、怎么鉴权，以及如何安装 MCP server、Skill、插件和使用 Agent 官方配置文件。"
 ---
 
-[NiceEval](https://niceeval.com/) 随包带几个官方 Adapter（`niceeval/adapter` 导出的工厂函数），按被测对象要不要隔离工作区分两类。**Sandbox 型**（`claude-code` / `codex` / `bub`）在 Docker 或云端 Sandbox 里跑 coding-agent CLI，能装 MCP server、Skill、Python 插件。**非 Sandbox 型**无侵入连一个已经在跑的 HTTP 服务，或者帮你手写 adapter 时省掉事件流映射。这篇按类型和具体 Adapter 分节，重点是每个 Adapter 的配置项——怎么选、怎么跑通第一条评估用例，见[接入你的 Agent](/zh/tutorials/connect-your-agent)。
+[NiceEval](https://niceeval.com/) 随包提供多款官方 Adapter（由 `niceeval/adapter` 导出），按被测对象是否需要隔离工作区分为两类。**Sandbox 型**（`claude-code`、`codex`、`bub`、`amp`、`agy`、`opencode`、`hermes`、`openclaw`、`omp`、`deepseek-harness`）在 Docker 或云端 Sandbox 里运行 Coding Agent CLI，并按各 CLI 能力支持 MCP server、Skill 与插件。**非 Sandbox 型**无侵入连一个已经在跑的 HTTP 服务，或者帮你手写 Adapter 时省掉事件流映射。这篇重点讲高频 Sandbox 适配器的扩展配置；全部内置 Agent 的逐项能力与参数见[内置 Agent 能力参考](/zh/reference/builtin-agents)，接入入门见[接入你的 Agent](/zh/tutorials/connect-your-agent)。
 
 ## Sandbox 适配器
 
-三个内置 Sandbox agent 都用 `defineSandboxAgent` 构造，鉴权走环境变量（可用工厂参数覆盖），并且都支持在 Sandbox `setup` 阶段装扩展。怎么运行内置 Sandbox agent、目录结构和自定义 Sandbox adapter，见 [Sandbox Agent](/zh/tutorials/sandbox-agent)。这里只讲每个 Adapter 能装什么、配置项怎么写。
+内置 Sandbox Agent 都用 `defineSandboxAgent` 构造，鉴权走环境变量（可用工厂参数覆盖），并支持在准备阶段安装扩展。怎么运行内置 Sandbox Agent、准备 Fixture 与自定义 Sandbox Adapter，见 [Sandbox Agent](/zh/tutorials/sandbox-agent)。下面重点介绍扩展配置最丰富的 `claude-code`、`codex` 与 `bub`；`amp`、`agy` 等其余内置 Agent 的细节见[内置 Agent 能力参考](/zh/reference/builtin-agents)。
 
 本页的 `settingsFile` / `configFile` 都相对 NiceEval 项目根解析。项目根是执行 `niceeval` 时的当前工作目录，也就是包含 `niceeval.config.ts` 的目录，不是评估用例或 Experiment 文件所在目录。例如 Experiment 在 `experiments/web/no-search.ts`、配置在 `configs/codex/no-web.toml` 时，仍写 `configFile: "configs/codex/no-web.toml"`。
 
@@ -41,7 +41,7 @@ import { claudeCodeAgent } from "niceeval/adapter";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: claudeCodeAgent({
+  adapter: claudeCodeAgent({
     mcpServers: [
       { name: "browser", command: "npx", args: ["-y", "@anthropic/mcp-browser"] },
     ],
@@ -97,7 +97,7 @@ import { dockerSandbox } from "niceeval/sandbox";
 const memorySpace = "memorybench-nowledge";
 
 export default defineExperiment({
-  agent: codexAgent({
+  adapter: codexAgent({
     env: { NMEM_SPACE: memorySpace },
     mcpServers: [
       { name: "browser", command: "npx", args: ["-y", "@anthropic/mcp-browser"] },
@@ -137,7 +137,7 @@ import { bubAgent } from "niceeval/adapter";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: bubAgent({
+  adapter: bubAgent({
     skills: [{ kind: "local", path: "skills/repository-guide.md" }],
     pythonPlugins: [{ package: "bub-plugin-memory==1.3.0" }],
   }),
@@ -146,7 +146,7 @@ export default defineExperiment({
 });
 ```
 
-### 三个 Sandbox 适配器对比
+### 常用 Sandbox 适配器对比
 
 | | claude-code | codex | bub |
 |---|---|---|---|

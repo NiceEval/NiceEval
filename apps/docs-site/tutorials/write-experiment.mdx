@@ -16,11 +16,13 @@ import { defineExperiment } from "niceeval";
 import { webAgent } from "../agents/web-agent.ts";
 
 export default defineExperiment({
-  agent: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
+  adapter: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
 });
 ```
 
-The file path is the Experiment ID, here `local`. `agent` holds an already configured Adapter instance; connection parameters such as the address and auth of the application under test are passed to the Adapter factory and are not written anywhere else.
+The file path is the Experiment ID, here `local`. To move the file into a subdirectory while keeping the same ID, add `export const id = "local";` at the top. `adapter` holds an already configured Adapter instance; connection parameters such as the address and auth of the application under test are passed to the Adapter factory and are not written anywhere else.
+
+To show a friendlier name in `exp list`, `show`, and View, add a single-line `displayName` (1 to 160 UTF-8 bytes). It affects display only, does not enter result-reuse identity, and never triggers a rerun when edited.
 
 ```bash
 pnpm exec niceeval exp local
@@ -42,8 +44,9 @@ import { defineExperiment } from "niceeval";
 import { webAgent } from "../../agents/web-agent.ts";
 
 export default defineExperiment({
+  displayName: "GPT-5.4 baseline",
   description: "gpt-5.4",
-  agent: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
+  adapter: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
   model: "gpt-5.4",
   attempts: 3,
 });
@@ -64,7 +67,7 @@ import { webAgent } from "../../agents/web-agent.ts";
 
 export default defineExperiment({
   description: "System Prompt v1 (baseline)",
-  agent: webAgent({ baseUrl: "https://staging.example.com" }),
+  adapter: webAgent({ baseUrl: "https://staging.example.com" }),
   model: "gpt-5.4",
   flags: { promptVariant: "v1" }, // The only difference between the two files
   attempts: 3,

@@ -89,7 +89,7 @@ import { e2bSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
   evals: ["workflow/"],
-  agent: codexAgent(),
+  adapter: codexAgent(),
   sandbox: e2bSandbox({
     template: "codex",
     lifetimeMs: 60 * 60_000,

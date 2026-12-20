@@ -1,59 +1,58 @@
 ---
-title: "NiceEval Examples"
-sidebarTitle: "选择示例"
-description: "按被测对象选择可运行的 NiceEval 示例：Agent Framework 接入、完整 AI Agent 评测、Coding Agent 扩展 benchmark 和真实项目。"
+title: "Use Cases、Showcase 与可运行示例"
+sidebarTitle: "总览"
+description: "浏览 NiceEval 的高频业务场景、真实开源项目 Showcase、五大 Agent Framework 接入 diff 与完整可运行项目。"
 ---
 
-这里的每个示例都有真实可运行源码。先按被测对象选择，不必从头依次阅读。
+本区汇集三类参考材料：按业务目标拆解的 **Use Cases**、已落地的真实项目 **Showcase**，以及仓库自带源码的**可运行示例**。按你的需求直接进入对应入口即可。
 
-如果你还没有跑通过第一条评估用例，先读 [Quickstart](/zh/tutorials/quickstart)。已经明确任务时，直接进入对应的 [Tutorials](/zh/tutorials/connect-your-agent) 页面。
+如果你还没有跑通过第一条评估用例，先读[快速开始](/zh/tutorials/quickstart)。已经明确操作任务时，直接查阅 [Tutorials](/zh/tutorials/connect-your-agent)。
+
+## 按场景开始（Use Cases）
+
+<Card title="常见评估场景指南" icon="compass" href="/zh/examples/use-cases">
+  涵盖 AI 社交与游戏 NPC 模拟、RAG 与知识库问答、Coding Agent Skill/Plugin A/B 对照，以及 CI 防回归与版本演进的推荐能力组合。
+</Card>
+
+## 真实项目 Showcase
+
+<CardGroup cols={2}>
+  <Card title="NiceEval-Eval" icon="trophy" href="/zh/examples/showcase-niceeval-eval">
+    官方 Dogfooding 基准：17 道高难 Harness 题 + 4 个真实开源仓库从零接入，驱动公开跨版本成绩单。
+  </Card>
+  <Card title="Obsidian Task Center" icon="list-check" href="/zh/examples/showcase-obsidian-task-center">
+    真实 Linux Obsidian（Xvfb）+ 413 篇笔记重度 Vault：量化插件产品收益、Skill A/B 提效与四版本演进。
+  </Card>
+</CardGroup>
+
+更多开源基准项目：
+
+- **MemoryBench（Coding Agent Memory Evals）**：同一批开发任务和同一模型下，对比不同持久记忆机制的完成率、成本与耗时，源码见 [coding-agent-memory-evals](https://github.com/CorrectRoadH/coding-agent-memory-evals)。
+- **Terminal-Bench**：用 NiceEval 运行 238 道经过审核的 Harbor Terminal-Bench 终端任务并横向对比 Coding Agent，源码见 [NiceEval/terminal-bench](https://github.com/NiceEval/terminal-bench)。
 
 ## 接入已有 Agent Framework
 
-下面五组示例都保留接入前的普通应用和接入 NiceEval 后的完整项目。页面中的代码 diff 从这两份源码生成。
+下面五组示例都保留接入前的普通应用和接入 NiceEval 后的完整项目，页面中的代码 diff 直接由源码生成：
 
 | 被测对象 | 接入方式 | 示例覆盖 |
 | --- | --- | --- |
 | [AI SDK v7](/zh/examples/integrations/ai-sdk-v7) | 内置 `uiMessageStreamAgent` | UI Message Stream、多轮、工具、HITL |
 | [Claude Agent SDK](/zh/examples/integrations/claude-sdk) | `createClaudeSdkEventStream` | 原生事件流、多轮、工具、HITL |
-| [Codex SDK](/zh/examples/integrations/codex-sdk) | `createCodexThreadEventStream` | 编码任务、文件和命令、usage。SDK 不支持 HITL |
-| [pi-agent-core](/zh/examples/integrations/pi-sdk) | `createPiAgentEventStream` | 原生事件流、多轮、工具、HITL。SDK 没有 OTel |
+| [Codex SDK](/zh/examples/integrations/codex-sdk) | `createCodexThreadEventStream` | 编码任务、文件和命令、usage（SDK 不支持 HITL） |
+| [pi-agent-core](/zh/examples/integrations/pi-sdk) | `createPiAgentEventStream` | 原生事件流、多轮、工具、HITL（SDK 无 OTel） |
 | [LangGraph](/zh/examples/integrations/langgraph) | 手写自定义 SSE 帧映射 | Python 应用、多轮、工具、HITL |
 
-每组源码都位于 [`examples/zh/origin/`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/origin) 和 [`examples/zh/tier1/`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1)。需要 OTel 或 Experiment Flags 时，再沿相同项目进入 `tier2/` 和 `tier3/`。每次运行的结果从项目本机的 `niceeval show`、`show --json` 或 `view` 审阅。
+每组源码位于 [`examples/zh/origin/`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/origin) 和 [`examples/zh/tier1/`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1)。需要 OTel 或 Experiment Flags 时，沿相同项目查看 `tier2/` 与 `tier3/`。
 
-## 完整评测项目
+## 完整示例项目
 
-[模拟 X 社交平台](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/llm-x) 展示文字与生图应用的评估。
-人物、主页、推文和社交互动由 LLM 生成；评估直接调用应用方法，检查状态与内容关系。
-接入方式见 [评估自定义 LLM 应用](/zh/tutorials/custom-application)。
+[模拟 X 社交平台](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/llm-x) 展示文字与生图应用的自定义业务操作评估，做法见[评估自定义应用](/zh/tutorials/custom-application)。
 
 <CardGroup cols={2}>
   <Card title="自写 Adapter 评估 AI Agent 应用" icon="robot" href="/zh/examples/ai-agent-application">
-    一个 AI SDK v6 Web Agent，覆盖工具调用、图片理解、多轮会话、模型对比和双路可观测。
+    AI SDK Web Agent 完整项目，覆盖工具调用、图片理解、多轮会话、模型对比与双路可观测。
   </Card>
   <Card title="评估 Coding Agent 扩展" icon="wand-magic-sparkles" href="/zh/examples/coding-agent-extensions">
-    用真实 Workspace 和对照实验衡量 Skill、提示词与 Plugin Benchmark 对任务结果的影响。
+    用真实工作区和对照实验衡量 Skill、提示词与 Plugin 对任务结果的影响。
   </Card>
 </CardGroup>
-
-## 真实项目
-
-### Coding Agent Memory Evals
-
-[coding-agent-memory-evals](https://github.com/CorrectRoadH/coding-agent-memory-evals) 用同一批开发任务和同一个模型，对比 Coding Agent 是否带持久记忆时的任务成功率、成本、耗时和行为差异。
-
-- [查看项目源码](https://github.com/CorrectRoadH/coding-agent-memory-evals)
-
-### Terminal-Bench
-
-[terminal-bench](https://github.com/NiceEval/terminal-bench) 用 NiceEval 跑经过审核的 Harbor Terminal-Bench 题包，判分仍走原版 `run-tests.sh`，并把各 coding agent 与模型并排比较。
-
-- [查看项目源码](https://github.com/NiceEval/terminal-bench)
-
-## Examples 的收录边界
-
-- 单段 API 用法放进任务教程或 Reference。
-- 没有可运行源码的伪项目不收录。
-- Roadmap 和计划中的接入不收录。
-- 同一个项目不为 Skill、Plugin、Hook 等相邻叫法复制多张案例页。

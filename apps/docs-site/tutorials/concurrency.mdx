@@ -145,7 +145,7 @@ When several evals all need to read, modify, and write back the same host file o
 
 ```ts
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   sandboxReuse: true,
   maxConcurrency: 1,   // One after another within this run
   sharedState: { key: "mempal/codex/cohort-a" },

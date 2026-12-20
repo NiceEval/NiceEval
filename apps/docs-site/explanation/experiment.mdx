@@ -14,7 +14,7 @@ An Experiment is a check-in-able TypeScript file under `experiments/`. It has on
 // experiments/concise.ts
 export default defineExperiment({
   description: "Concise prompt variant",
-  agent: webAgent({ baseUrl: "https://staging.example.com" }),  // A configured agent instance
+  adapter: webAgent({ baseUrl: "https://staging.example.com" }),  // A configured agent instance
   model: "gpt-5.4",                    // Passed through to the Adapter as ctx.model
   flags: { promptVariant: "concise" },  // Passed through as ctx.flags; t.flags in the eval
   attempts: 3,                         // How many times each eval runs (to counter randomness)

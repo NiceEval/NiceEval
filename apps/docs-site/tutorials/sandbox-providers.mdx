@@ -31,7 +31,7 @@ import { defineExperiment } from "niceeval";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: myCodingAgent,
+  adapter: myCodingAgent,
   model: "claude-sonnet-4-6",
   sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }), // or vercelSandbox({ snapshotId }) / e2bSandbox({ template })
 });
@@ -426,7 +426,7 @@ On Providers that support reuse, declare `sandboxReuse: true` in the Experiment 
 
 ```ts
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   sandbox: e2bSandbox({ template: "acme-evals", lifetimeMs: 60 * 60_000 }),
   sandboxReuse: true,
   maxConcurrency: 3,

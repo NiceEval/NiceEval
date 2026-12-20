@@ -1,0 +1,51 @@
+---
+title: "Common Evaluation Use Cases"
+sidebarTitle: "By Scenario"
+description: "Pick the right NiceEval building blocks for your scenario: AI social apps & game NPCs, RAG assistants, Coding Agent Skill/Plugin A/B testing, and CI regression gates."
+---
+
+Different AI products demand very different evaluation setups. This page maps four common production scenarios to the validation goals, NiceEval capabilities, and tutorials that fit each one.
+
+## 1. AI social applications and game NPC simulations
+
+Non-conversational systems—such as AI social platforms, narrative game NPCs, multi-agent simulations, or prediction-market agents—expose domain operations (posting, replying, taking turns, placing actions) rather than simple chat turns.
+
+- **What to verify**: state invariants, character consistency, world coherence across multi-step interactions, and text/image quality.
+- **Recommended setup**:
+  - Use `defineAdapter` to expose typed domain actions such as `t.post()`, `t.reply()`, or `t.step()` directly to evals.
+  - Separate planner and speaker models with `defineModelRoles` and `models`, and guard cache hit rates with `t.usage.cacheRead.rate(role)`.
+  - Check deterministic domain invariants with custom Matchers, score open-ended behavior with `defineJudge` (attaching `judgeImage` when visual inspection is required), and record pure telemetry with `t.note`.
+- **Related guides**: [Evaluate a custom application](/tutorials/custom-application), [Custom application taste](/tutorials/niceeval-taste-application), [`examples/zh/llm-x`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/llm-x).
+
+## 2. RAG and knowledge-base assistants
+
+The main failure modes in retrieval-augmented assistants are missed retrieval calls, ungrounded citations, and hallucinated answers when evidence is absent.
+
+- **What to verify**: whether the right retrieval tool was called, whether retrieved passages cover the required facts, whether the final answer stays faithful to context, and whether the assistant abstains honestly when evidence is missing.
+- **Recommended setup**:
+  - Connect directly to your application with `defineAgent` or `uiMessageStreamAgent` (no Sandbox required), and wire up OTel to inspect retrieval-to-generation waterfalls in `niceeval view`.
+  - Generate eval suites from datasets using `defineDataset` / `defineScoreDataset`, and express hit-rate or latency bounds with `measured()`, `quantile()`, and `t.score()`.
+  - Assert retrieval actions via `calledTool` and `toolMatch`, and grade grounding via built-in `faithfulness()`, `factuality()`, or checklist `defineJudge([...])`.
+- **Related guides**: [Evaluate a RAG application](/tutorials/rag-application), [Dataset fanout](/tutorials/dataset-fanout), [Configure and verify a Judge](/tutorials/verify-judge).
+
+## 3. Coding Agents and Skill / Plugin A/B comparisons
+
+When you build a Skill, MCP server, Plugin, or memory system for Claude Code, Codex, Amp, or Antigravity, you need real repository tasks to quantify whether it actually helps.
+
+- **What to verify**: task completion improvement, reduction in model requests and token spend, and whether the Agent stays within expected paths instead of bypassing intended tools.
+- **Recommended setup**:
+  - Run built-in `claudeCodeAgent`, `codexAgent`, `ampAgent`, or `antigravityAgent` inside Docker, Instabox, E2B, or Incus VM Sandboxes.
+  - Pin the same Fixtures across two Experiments that differ only in `skills`, `plugins`, or `mcpServers` for clean A/B comparisons.
+  - Use `defineScoreEval` for multi-step partial progress, add `.gate()` to zero out destructive shortcuts, and score outcomes with the project's real test suite via `t.sandbox.runCommand`.
+- **Related guides**: [Sandbox Agent](/tutorials/sandbox-agent), [Evaluate Coding Agent extensions](/examples/coding-agent-extensions), [Showcase: Obsidian Task Center](/examples/showcase-obsidian-task-center).
+
+## 4. CI regression gates, release progression, and public scoreboards
+
+As prompts, CLI contracts, SDKs, or agent frameworks evolve, evaluations need to sit inside the regular engineering loop rather than running once and gathering dust.
+
+- **What to verify**: whether a PR introduces regressions, how score and cost evolve across releases, and whether external users can inspect reproducible evidence.
+- **Recommended setup**:
+  - Run `niceeval exp <id> --dry` after changes to carry forward unaffected Attempts; use `niceeval accept --confirm-source` after reviewing behavior-preserving refactors to avoid paying twice.
+  - Emit `--junit` and `show --json` in CI, gate regressions with `niceeval compare --max-regressions 0`, and stream live progress to team dashboards with the built-in `Remote` reporter.
+  - Export redacted single-file Records via `niceeval run export --public`, or drive README badges, comparison tables, and static scoreboards via `withInspectionReader`.
+- **Related guides**: [CI integration](/tutorials/ci-integration), [README badges and showcase](/tutorials/readme-badges), [Showcase: NiceEval-Eval](/examples/showcase-niceeval-eval).

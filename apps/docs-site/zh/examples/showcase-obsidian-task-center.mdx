@@ -1,0 +1,50 @@
+---
+title: "Showcase：Obsidian Task Center 真实桌面应用基准"
+sidebarTitle: "Obsidian Task Center"
+description: "在真实 Linux Obsidian（Xvfb + 官方 obsidian-cli）与 413 篇笔记的重度 Vault 上，用 NiceEval 跑通产品收益对比、Skill A/B 对照与四版本演进基准。"
+---
+
+[Obsidian Task Center](https://github.com/CorrectRoadH/obsidian-task-center) 是一个面向个人任务排期的 Obsidian 插件，提供任务看板、插件 CLI 与配套 Agent Skill。项目使用 NiceEval 在**真实 Linux Obsidian 桌面进程（Xvfb）**上建立端到端评估，回答三个具体问题：
+
+1. 安装 Task Center 比原始 Obsidian 能给 Agent 带来多少准确率和费用收益？
+2. 挂载配套 Skill 后，Agent 是否更少试错、更省 token？
+3. 插件 CLI 与 Skill 从 `v1.11.0` 演进到 `v2.4.0` 的每次改动，具体在哪几道题上涨了分？
+
+- **项目源码与评测目录**：[github.com/CorrectRoadH/obsidian-task-center/tree/main/evals](https://github.com/CorrectRoadH/obsidian-task-center/tree/main/evals)
+- **自动生成的成绩单**：[evals/RESULTS.md](https://github.com/CorrectRoadH/obsidian-task-center/blob/main/evals/RESULTS.md)
+
+## 两套基准与实测收益
+
+所有任务都在包含 **413 篇笔记、669 条任务**的重度 Vault 上运行；准备期按运行当天的真实日期动态平移测试数据，避免静态过期日期或假时钟。判分直接在宿主机复用项目自己的解析器校验最终 Markdown 文件状态。
+
+### 1. Product Benchmark：原始 Obsidian vs Obsidian + Task Center（8 题 · 满分 800）
+
+同模型、同 Codex CLI、同自然语言需求，不要求 Agent 调用任何插件命令，纯粹比较最终工作结果与开销：
+
+| 模型 | 原始 Obsidian | Obsidian + Task Center | 满分题数 | 单题平均费用变化 | 总耗时变化 |
+| --- | --- | --- | --- | --- | --- |
+| GPT-6.3 Astra | 736.9/800（92.1%） | **795/800（99.4%）** | 4/8 → **7/8** | $0.27 → $0.25（-9%） | 17.4m → 16.9m（-3%） |
+| Gemini Helium | 741.4/800（92.7%） | **795/800（99.4%）** | 4/8 → **7/8** | $0.29 → $0.24（-17%） | 23.9m → 20.9m（-13%） |
+| SWE-2.1 | 672.3/800（84.0%） | **768.4/800（96.1%）** | 2/8 → **5/8** | $0.13 → $0.12（-9%） | 24.7m → 22.1m（-11%） |
+| DeepSeek V4.1 Flash | 612.7/800（76.6%） | **688.0/800（86.0%）** | 1/8 → **4/8** | $0.030 → $0.028（-6%） | 19.6m → 18.2m（-7%） |
+| GPT-6 Luna | 631.4/800（78.9%） | **786.2/800（98.3%）** | 1/8 → **6/8** | $0.0073 → $0.0088（+20%） | 21.3m → 19.8m（-7%） |
+
+### 2. Development Benchmark：Skill A/B 对照与版本演进（10 题 · 满分 1010）
+
+- **Skill A/B 严格配对**：固定启用插件 CLI，只切换是否挂载配套 Skill。三个受测模型的平均得分全部提升至 **99.6%–100%**，同时请求数减少 **11%–31%**，部分模型单题费用最高下降 **47%**。
+- **跨版本纵向回测**：直接拉取各历史 GitHub Release 的真实构建产物与同版本 Skill 跑同一批 10 道题，清晰量化每个里程碑带来的提升：
+
+| 版本 | 得分 | 请求数 | 单题平均费用 | 关键演进 |
+| --- | --- | --- | --- | --- |
+| `v1.11.0` | 971/1010（96.1%） | 77 | $0.44 | CLI 2.0 改版前基线 |
+| `v2.0.0` | 971/1010（96.1%） | 79 | $0.45 | 统一任务范围与状态筛选 |
+| `v2.3.0` | 999/1010（98.9%） | 83 | $0.46 | 新增持久 `uid` 与 `if-version` 乐观锁（+28 分） |
+| `v2.4.0` | **1010/1010（100.0%）** | **71** | **$0.41** | 修复跨列表父子任务引用与终态继承（满分且成本最低） |
+
+## 值得借鉴的评估设计
+
+- **真实桌面环境放进 Sandbox**：在 Sandbox 准备步骤中以 Xvfb 启动真实 Electron/Obsidian 实例与官方 CLI，测试真实插件产物 `main.js`，不靠 mock 替代运行时。
+- **零费用预检保护迭代速度**：每次改动后先运行 `pnpm run eval:check` 与 `niceeval exp <group> --dry`，确认产物构建、相对日期单测和执行计划无误，再发起付费运行。
+- **SDK 驱动的 README 与成绩单同步**：使用 `niceeval/inspection/host` 的 `withInspectionReader` 从项目 Record 自动生成 `evals/RESULTS.md` 与仓库首页对比表，确保展示数字与原始运行结果一致。
+
+如果你正在开发带 CLI 或 Agent Skill 的工具产品，可以照这套模式搭建 A/B 对照与 README 展示，详见[评估 Coding Agent 扩展](/zh/examples/coding-agent-extensions)与[README 徽章与展示](/zh/tutorials/readme-badges)。

@@ -187,6 +187,36 @@ sandbox: vercelSandbox({ snapshotId: "snap_xxx" })
 
 Vercel snapshots cannot be published publicly the way E2B templates can. A snapshot ID is controlled by the permissions of the Team/Project that created it; members of the same project can reuse it, and others must take their own in their Vercel Project. The NiceEval project's own verified, never-expiring snapshot is `snap_7sIjfs71xfmVly0WEUTGhTBoMGeL`, but it cannot be used across accounts.
 
+### Instabox: save a prepared machine
+
+Use the Instabox CLI to prepare a machine containing only stable dependencies (Node.js 24+, Git, Bash, and a non-root user with passwordless sudo), then stop it and save a snapshot:
+
+```bash
+instabox stop eval-builder
+instabox snapshot save eval-builder --name eval-node24-r1
+instabox snapshot ls
+```
+
+Pass the resulting `sn_...` snapshot ID to `instaboxSandbox({ snapshotId, lifetimeMs })`. Avoid logging into Claude, Codex, or GitHub inside the builder machine because snapshots capture `/data` and system files.
+
+## Manage remote snapshot caches
+
+When using preparation caches on Instabox, E2B, or OpenSandbox, NiceEval groups remote snapshots by project name. Inspect cached snapshots with `niceeval sandbox cache ls`:
+
+```sh
+pnpm exec niceeval sandbox cache ls
+pnpm exec niceeval sandbox cache ls --provider instabox --project acme-evals --remote
+```
+
+Add `--remote` to inspect `niceeval-*` snapshots directly in your cloud account and spot untracked entries. Always preview cleanup with `--dry` before deleting:
+
+```sh
+pnpm exec niceeval sandbox cache prune --provider instabox --project acme-evals --older-than 7d --dry
+pnpm exec niceeval sandbox cache prune --provider instabox --older-than 7d --untracked
+```
+
+Snapshots held by active runs are skipped automatically. See the [CLI reference](/reference/cli) for all flags.
+
 ## Run-time checkpoints
 
 `createCheckpoint()` / `restoreCheckpoint()` solve a different problem: pack specified Linux paths in a Sandbox into a `Buffer`, then restore them into another Sandbox that has already been created:

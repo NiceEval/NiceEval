@@ -25,9 +25,48 @@ Reporter 做的就是这件事：在这一次运行过程中，把结果发给�
 
 | 你要 | 用 |
 | --- | --- |
-| 把结果推到 Braintrust 或内部看板 | Reporter |
+| 把实时进度和已发布的 Record 自动推到团队看板或远端接收器 | 内置 `Remote` Reporter |
+| 把结果推到 Braintrust 或内部看板 | `Braintrust` 或自定义 Reporter |
+| 导出脱敏后的单文件 Record 供外部共享或静态站展示 | `niceeval run export --public` |
 | 让 CI 平台按测试用例显示结果 | `--junit <path>` |
 | 让后续脚本找到这次运行的结果 | `--json` 输出的 receipt |
+
+## 用内置 `Remote` Reporter 实时推送与上传
+
+团队自建了评估接收服务时，使用 `niceeval/reporters` 导出的 `Remote`。它在运行过程中持续推送 Attempt 阶段事件，并在本地保存完成后自动上传脱敏后的 `.niceeval` Record。远端上报失败只记录警告，不会中断或拖垮本地评估。
+
+```ts title="niceeval.config.ts"
+import { defineConfig } from "niceeval";
+import { Remote } from "niceeval/reporters";
+
+export default defineConfig({
+  reporters: [
+    Remote({
+      url: "https://eval-report.example.com",
+      project: "acme-agent",
+      projectName: "Acme Agent",
+      redact: true,
+    }),
+  ],
+});
+```
+
+也可以省略代码里的 `url` 和 `project`，改由环境变量 `NICEEVAL_REPORT_URL` 与 `NICEEVAL_REPORT_PROJECT` 提供。临时关闭远端上报时，设置 `NICEEVAL_REPORT_DISABLE=1`。
+
+- `live`：默认为 `true`，在执行期间推送实时进度。
+- `uploadRecord`：默认为 `true`，在运行保存后自动导出并上传可移植 Record。
+- `redact`：默认为 `true`，上传前移除大体积原始附件，并按 `envFile`（默认 `.env`）脱敏密钥与宿主路径。
+- `headers`：附带自定义请求头，例如服务网关鉴权头。
+
+## 导出可公开分享的单文件 Record
+
+需要把一次或多次 Run 打包发给同事、挂到 CI Artifact 或交给静态展示站时，使用 `niceeval run export`：
+
+```sh
+pnpm exec niceeval run export --run <run-id> --out ./artifacts/public-run.niceeval --public
+```
+
+加上 `--public` 后，NiceEval 会裁剪过大的原始附件，读取 `.env`（可用 `--env-file` 指定其它路径）脱敏密钥与本机路径，并重新打包成一份可直接用 `niceeval show --record <file>` 或 `niceeval view` 读取的完整单文件 Record。
 
 ## 用 Reporter 推送到外部系统
 

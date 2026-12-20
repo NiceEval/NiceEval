@@ -144,7 +144,7 @@ pnpm exec niceeval exp compare --max-concurrency 19
 
 ```ts
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   sandboxReuse: true,
   maxConcurrency: 1,   // 这次运行内一个接一个
   sharedState: { key: "mempal/codex/cohort-a" },

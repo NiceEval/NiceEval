@@ -104,7 +104,7 @@ import myAgent from "../agents/my-agent.ts";
 
 export default defineExperiment({
   description: "my-agent 基线",
-  agent: myAgent,
+  adapter: myAgent,
   model: "gpt-4o",
   attempts: 1,
 });

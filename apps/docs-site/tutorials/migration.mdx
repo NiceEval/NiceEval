@@ -1,0 +1,116 @@
+---
+title: "Migration Guide"
+sidebarTitle: "Migration"
+description: "Reverse-chronological breaking changes and upgrade steps for NiceEval 0.20, 0.19, and 0.18."
+---
+
+This page summarizes breaking changes and migration steps from newest to oldest. After upgrading, run `niceeval check` and `niceeval exp <id> --dry` to verify configuration loading and result reuse.
+
+## Upgrading to 0.20
+
+### Pinned protocols for Bub and OpenCode
+
+`bubAgent({ version })` only accepts `"0.5.1"` or newer baseline versions. Remove older version pins and ensure custom `otelPlugin` implementations match the tape protocol.
+Bub's legacy top-level `type` events and OpenCode's field fallbacks are no longer parsed as behavioral evidence. OpenCode's protocol baseline is `1.18.5`.
+
+Unrecognized events are summarized as one `agent-event-unrecognized` warning per Attempt. Run `niceeval show @locator` to inspect event types and counts and verify the CLI version. Previously persisted canonical events require no migration.
+
+## Upgrading to 0.19
+
+### Model roles replace model slots
+
+Rename all slot identifiers to `role`:
+
+| Previous | 0.19 |
+| --- | --- |
+| `defineModelSlots` | `defineModelRoles` |
+| `ModelSlotSelection` | `ModelRoleSelection` |
+| `recordUsage({ modelSlot })` | `recordUsage({ modelRole })` |
+| `cacheRead.modelSlots` | `cacheRead.roles` |
+| Group field `modelSlot` | Group field `modelRole` |
+| `slot-has-no-calls` | `role-has-no-calls` |
+
+`models`, `requires.models`, `ctx.models`, and `t.usage.cacheRead.rate(role?)` keep the same behavior. Consumers of `show --json` and View data must update field names as well. Legacy aliases are not retained.
+
+### Replace removed fields
+
+| Removed | Replacement |
+| --- | --- |
+| `Config.workspace` | Run from the project root directory |
+| `Eval.reporters` | `Config.reporters` |
+| `Experiment.classifyFailure` | Built-in classification, `ExperimentFatalError`, or `EvalFatalError` |
+| `run show <run-id>` | `show run:<run-id>` |
+
+Removed fields fail immediately on load—even when explicitly set to `undefined`. Existing Records remain readable and unaffected Experiments continue to carry forward results.
+
+### Experiments use `adapter`
+
+Change `defineExperiment({ agent: target })` to `defineExperiment({ adapter: target })`.
+Return values from `defineAgent` and `defineSandboxAgent` pass directly to `adapter` without wrapping. Using `agent` fails immediately on load.
+
+Single-model `model` / `reasoningEffort` shorthand remains and maps to the `default` role; multi-role setups continue using `models` (do not mix both). Switching `agent` to `adapter` does not change config identity, so existing results still reuse.
+
+### `t.note` and typed units
+
+Use `t.note(label, value)` to attach review-only data without adding an Assertion or affecting Verdict, score, or coverage.
+Wrap numeric values at the NiceEval boundary with `ms`, `seconds`, `tokens`, `usd`, `ratio`, `count`, or `bytes` from `niceeval/expect`:
+
+```ts
+import { atLeast, atMost, measured, ms, ratio } from "niceeval/expect";
+
+const latency = measured(ms(512), { unavailable: "latency not recorded" });
+t.check(latency, atMost(ms(600)));
+t.check(t.usage.cacheRead.rate(), atLeast(ratio(0.6)));
+t.note("first decision latency", ms(512));
+```
+
+`measured` and `quantile` preserve units. `atLeast`, `atMost`, `greaterThan`, `lessThan`, and `between` require matching units on material and threshold. `cacheRead.rate()` requires a `ratio(...)` threshold.
+
+### Planned attempts and reading Runs
+
+Scheduled Run positions are called Planned attempts; published execution facts remain Attempts.
+Replace `slotId`, `expectedSlots`, and `originSlotId` with `plannedAttemptId`, `plannedAttempts`, and `originPlannedAttemptId`.
+Replace `createSessionSlot` / `SessionSlot` with `createSessionKey` / `SessionKey`.
+
+Read Runs by address and follow `links`:
+
+```sh
+pnpm --silent exec niceeval show runs --json
+pnpm --silent exec niceeval show run:<run-id> --json
+```
+
+### Naming convergence, Plugins, and `before` / `after`
+
+Legacy names do not keep aliases:
+
+| 0.18 | 0.19 |
+| --- | --- |
+| `maxSetupPrefixConcurrency`, `--max-setup-prefix-concurrency` | `maxBeforeCacheConcurrency`, `--max-before-cache-concurrency` |
+| `sandboxCache.setup`, `SandboxSetupCache`, `--sandbox-setup-cache` | `sandboxCache.before`, `SandboxBeforeCache`, `--sandbox-before-cache` |
+| summary `setupPrefixes`, debug `setupPrefixPlan` | `beforeCaches`, `beforeCachePlan` |
+| `bubAgent({ apiBase })` | `bubAgent({ baseUrl })` |
+| `t.o11y`, `O11ySummary` | `t.observability`, `ObservabilitySummary` |
+| `turn.message` | `turn.reply` |
+| `Experiment.judgeRuntime`, `Config.judgeRuntime` | `Experiment.judge`, `Config.judgeProvider` |
+| `niceeval session list/show` | `niceeval invocation list/show` |
+| `niceeval sandbox --record` | `niceeval sandbox --record-root` |
+
+Experiments, `defineAgent`, `defineSandboxAgent`, and built-in Agent factories use `before` / `after`. Manual CLI teardown uses `exp <selector> --after`. See [Plugins](/tutorials/plugins) for updated Plugin lifecycle fields.
+
+## Upgrading to 0.18
+
+### Deduplicated subpath imports
+
+| Previous import | 0.18 import |
+| --- | --- |
+| `defineJudge`, `defineScoreMatch`, `defineMaterialMatch`, `defineContextMatch` from root | Import from `niceeval/expect` |
+| `factuality`, `faithfulness`, `instructionFollowing`, `pairwisePreference` from root | Import from `niceeval/expect` |
+| `readScoreMatchAudit` from root | Import from `niceeval/inspection` |
+| `resolveDockerProfileAlias` from `niceeval/sandbox` | Use `resolveDockerProfile` from `niceeval/sandbox` |
+| `requireEnv`, `getEnv`, `stripComments` from root | Removed from public exports; provide locally if needed |
+
+### Shared model roles and native numeric helpers
+
+Extract shared role declarations with `defineModelRoles` and pass them to `models` and `requires.models`. See [Control run cost](/tutorials/control-run-cost#type-check-model-purpose-names).
+
+Use `measured` and `quantile` from `niceeval/expect` together with `t.score(ratio, { weight })` in `defineScoreEval`. See [Pass/fail and scored evaluations](/tutorials/evaluation-kinds#check-numbers-and-ratios-directly).

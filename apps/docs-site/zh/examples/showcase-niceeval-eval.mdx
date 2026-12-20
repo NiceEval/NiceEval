@@ -1,0 +1,46 @@
+---
+title: "Showcase：NiceEval-Eval 产品可用度基准"
+sidebarTitle: "NiceEval-Eval"
+description: "用 NiceEval 评估 Coding Agent 能否从零安装并驾驭 NiceEval 自身，覆盖 17 道高难 Harness 题、4 个真实开源仓库接入题、多版本演进与公开成绩单。"
+---
+
+[NiceEval-Eval](https://github.com/NiceEval/NiceEval-Eval) 是 NiceEval 官方维护的 Dogfooding 评测项目，用来检验每个已发布版本的 CLI、类型声明、报错文案、`INIT.md` 与随包文档，能否让 Coding Agent 顺利完成真实任务。
+
+- **公开成绩单**：[niceeval.com/zh/niceeval-eval](https://niceeval.com/zh/niceeval-eval)（[English](https://niceeval.com/niceeval-eval)）
+- **项目源码**：[github.com/NiceEval/NiceEval-Eval](https://github.com/NiceEval/NiceEval-Eval)
+
+## 它验证什么
+
+整套基准拆成两类任务，统一使用计分制评估（`defineScoreEval`）加硬门禁（`.gate()` 触发后整题归零）：
+
+| 题库 | 规模 | 验证目标 |
+| --- | --- | --- |
+| `harness/` | 17 题（满分 457） | 在已初始化的项目中，检验 Agent 能否完成 `workflow/`、`triage/`、`trace/` 与 `authoring/` 四个能力域的复合任务，例如缓存与 `accept` 边界、多容器 Compose、HITL 对抗与故障取证。 |
+| `install/` | 4 个真实开源仓库 | 只给一句引导 prompt 与候选版本的 `INIT.md`，检验 Agent 能否在 DB-GPT、Concord、LLM X、DeerFlow 2.x 四个异构仓库从零安装 NiceEval、启动真实服务并跑通首条评估。 |
+
+## 使用了哪些 NiceEval 能力
+
+- **双轨道实验矩阵**：`canary/` 轨道将 Codex CLI、Amp（Gemini / Claude）同时指向最新 npm canary 做横向对比；`versions/` 轨道固定同一 Coding Agent，纵向回测 `v0.21.0`、`v0.23.0` 与最新候选版本的得分演进。
+- **云端 Sandbox 隔离与准备缓存**：基于 `instaboxSandbox` 在独立云端 Linux 机器中运行，配合准备缓存加速重复依赖安装，并在运行前通过 `--dry` 控制范围与预算。
+- **单分数 + 归零门槛**：细粒度评分项记录每个子步骤的完成度；一旦触犯只读约束、篡改受保护文件或未执行真实评估，`.gate()` 将正式得分直接归零并保留原始诊断。
+- **脱敏导出与静态成绩单**：跑完后运行 `niceeval run export --public` 裁剪大体积原始附件并按 `.env` 脱敏，生成便携 `.sqlite` Record；静态站在构建期直接调用 `niceeval/inspection/host` 的 `withInspectionReader` 渲染成绩矩阵与按需证据抽屉。
+
+## 复现方式
+
+在本地预览计划或查阅导出结果均走公开 CLI：
+
+```sh
+git clone https://github.com/NiceEval/NiceEval-Eval.git
+cd NiceEval-Eval
+pnpm install
+
+# 零费用预览计划（不调用模型与云端 Sandbox）
+pnpm run dry:screen
+pnpm run dry:install
+
+# 导出公开脱敏 Record 并本地预览静态成绩单
+pnpm run ne run export --public --run <run-id> --out .niceeval/published.sqlite
+pnpm run site:dev
+```
+
+如果你也想为自己的 CLI、SDK 或开发者工具建立跨版本公开成绩单，可参考[导出可公开分享的单文件 Record](/zh/tutorials/reporters#导出可公开分享的单文件-record)与[README 徽章与展示](/zh/tutorials/readme-badges)。

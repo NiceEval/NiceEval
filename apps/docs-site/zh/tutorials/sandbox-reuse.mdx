@@ -40,7 +40,7 @@ import { codexAgent } from "niceeval/adapter";
 
 export default defineExperiment({
   evals: ["react-datepicker/"],
-  agent: codexAgent(),
+  adapter: codexAgent(),
   sandbox: e2bSandbox({
     template: "acme-evals",
     lifetimeMs: 60 * 60_000,   // ① Sandbox 的寿命：复用时必填，不填在派发前报错

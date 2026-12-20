@@ -205,6 +205,24 @@ instabox snapshot ls
 
 `instabox snapshot import` 也能导入 registry 中的 OCI 镜像，但它会保留 Instabox 的系统组件。导入后的快照需要独立验证，不能把它当作与原 Docker 镜像相同的评估环境。
 
+## 管理远端 Snapshot 缓存
+
+使用 Instabox、E2B 或 OpenSandbox 的准备缓存时，NiceEval 会按项目名分组命名远端快照，便于区分不同仓库占用的云端资源。运行 `niceeval sandbox cache ls` 查看已登记的快照库存：
+
+```sh
+pnpm exec niceeval sandbox cache ls
+pnpm exec niceeval sandbox cache ls --provider instabox --project acme-evals --remote
+```
+
+加上 `--remote` 可只读核对云端账号里所有 `niceeval-*` 快照，识别未登记的遗留条目。清理过期缓存前先用 `--dry` 预览候选列表与跳过原因，确认后再去掉 `--dry` 执行：
+
+```sh
+pnpm exec niceeval sandbox cache prune --provider instabox --project acme-evals --older-than 7d --dry
+pnpm exec niceeval sandbox cache prune --provider instabox --older-than 7d --untracked
+```
+
+正在被活跃运行持有的快照会自动跳过。完整选项见 [CLI 参考](/zh/reference/cli)。
+
 ## 运行时 checkpoint
 
 `createCheckpoint()` / `restoreCheckpoint()` 解决的是另一件事：把 Sandbox 里指定的 Linux 路径打包成 `Buffer`，再恢复到另一台已经创建好的 Sandbox：

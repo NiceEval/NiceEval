@@ -392,7 +392,7 @@ import { defineExperiment } from "niceeval";
 import chatApp from "../agents/chat-app.ts";
 
 export default defineExperiment({
-  agent: chatApp,
+  adapter: chatApp,
   model: "gpt-5.4",                      // ← Reaches send through ctx.model.
   flags: { promptVariant: "concise" },  // ← Reaches send through ctx.flags every Turn.
 });

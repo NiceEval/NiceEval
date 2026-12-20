@@ -1,0 +1,51 @@
+---
+title: "常见评估场景（Use Cases）"
+sidebarTitle: "按场景选择"
+description: "按真实业务场景选择 NiceEval 能力组合：AI 社交与游戏 NPC、RAG 与知识库助手、Coding Agent Skill 与 Plugin A/B 对照，以及 CI 防回归与版本演进。"
+---
+
+不同 AI 产品的评法差别很大。本页按四类高频落地场景，梳理每个场景的核心验证目标、推荐的 NiceEval 能力组合与对应教程入口。
+
+## 1. AI 社交应用与游戏 NPC 模拟
+
+非对话式应用（例如 AI 社交平台、叙事游戏 NPC、多角色沙盘或预测市场 Agent）提供的往往是发帖、回复、行动、交易等业务操作，而不是简单的单轮聊天。
+
+- **验证目标**：业务状态是否自洽、角色决策是否符合设定、多步交互后世界状态是否保持完整，以及图文输出质量是否达标。
+- **推荐组合**：
+  - 用 `defineAdapter` 把业务动作原样暴露为带类型的 `t.post()`、`t.reply()`、`t.step()` 等方法。
+  - 用 `defineModelRoles` 与 `models` 区分规划模型、发言模型等不同角色，并用 `t.usage.cacheRead.rate(role)` 守住缓存命中率。
+  - 确定性规则用自定义领域 Match 检查业务不变量，开放式角色表现用 `defineJudge`（需要看图时附 `judgeImage`）评分，纯观测指标用 `t.note` 记录。
+- **延伸阅读**：[评估自定义应用](/zh/tutorials/custom-application)、[自定义应用的判据](/zh/tutorials/niceeval-taste-application)、[`examples/zh/llm-x`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/llm-x)。
+
+## 2. RAG 与知识库问答助手
+
+知识库检索和客服问答的核心风险不是语言不流畅，而是检索漏召回、引用失实或超出文档范围编造答案。
+
+- **验证目标**：是否在正确时机调用检索工具、召回片段是否覆盖关键事实、最终回复是否忠实于召回证据，以及无依据时是否诚实拒答。
+- **推荐组合**：
+  - 用 `defineAgent` 或 `uiMessageStreamAgent` 直连应用接口，无需 Sandbox；接入 OTel 即可在 `niceeval view` 中查看检索与生成瀑布图。
+  - 用 `defineDataset` / `defineScoreDataset` 从测试集批量生成评估用例，把命中率与延迟边界交给 `measured()`、`quantile()` 和 `t.score()`。
+  - 检索动作断言用 `calledTool` 与 `toolMatch`，事实忠实度用内置 `faithfulness()`、`factuality()` 或清单式 `defineJudge([...])`。
+- **延伸阅读**：[评测 RAG 应用](/zh/tutorials/rag-application)、[数据驱动测试](/zh/tutorials/dataset-fanout)、[配置并验证 Judge](/zh/tutorials/verify-judge)。
+
+## 3. Coding Agent 与 Skill / Plugin A/B 对照
+
+给 Claude Code、Codex、Amp 或 Antigravity 编写 Skill、MCP Server、Plugin 或记忆方案后，需要用真实代码任务量化它到底带来多少收益。
+
+- **验证目标**：挂载扩展前后，任务完成度是否提升、模型请求次数与 token 费用是否下降、Agent 是否在规定路径内工作且没有绕过约定工具。
+- **推荐组合**：
+  - 用内置 `claudeCodeAgent`、`codexAgent`、`ampAgent` 或 `antigravityAgent` 在 Docker、Instabox、E2B 或 Incus VM 中隔离运行。
+  - 将评估用例固定在同一批 Fixture 上，用两份仅差 `skills` / `plugins` / `mcpServers` 的 Experiment 做严格 A/B 对照。
+  - 复杂多步任务用 `defineScoreEval` 记部分进展，配合 `.gate()` 拦住破坏性行为，并用 `t.sandbox.runCommand` 跑项目自己的测试判分。
+- **延伸阅读**：[Sandbox Agent](/zh/tutorials/sandbox-agent)、[评估 Coding Agent 扩展](/zh/examples/coding-agent-extensions)、[Showcase：Obsidian Task Center](/zh/examples/showcase-obsidian-task-center)。
+
+## 4. CI 防回归、版本演进与公开成绩单
+
+当你持续迭代提示词、CLI 契约、SDK 或框架版本时，评估需要进入日常研发循环，而不是跑一次就束之高阁。
+
+- **验证目标**：新改动是否引入回归、跨版本迭代的涨分与降本曲线如何、外部用户能否看到可复现的验证证据。
+- **推荐组合**：
+  - 变更后运行 `niceeval exp <id> --dry` 复用未受影响的旧结果；等价重构经人工核对后用 `niceeval accept --confirm-source` 免去重复花费。
+  - CI 中输出 `--junit` 与 `show --json`，并用 `niceeval compare --max-regressions 0` 建立回归阈值；团队看板可配内置 `Remote` Reporter 实时推送。
+  - 发布前用 `niceeval run export --public` 导出脱敏后的单文件 Record，或用 `withInspectionReader` 自动同步仓库 `README.md` 徽章、对比表与静态成绩单站。
+- **延伸阅读**：[CI 集成](/zh/tutorials/ci-integration)、[README 徽章与展示](/zh/tutorials/readme-badges)、[Showcase：NiceEval-Eval](/zh/examples/showcase-niceeval-eval)。

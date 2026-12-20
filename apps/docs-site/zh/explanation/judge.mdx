@@ -26,6 +26,30 @@ const explainsRisk = defineJudge({ rubric: "根据 change 评价 explanation 是
 省略 `anchors` 时，NiceEval 使用 0 和 1 两个默认端点。measurement 可以是 `[0,1]` 中的任意有限数值；
 端点不是二元输出限制，也不是模型置信度。
 
+只需要明确档位描述、不必再重复写一段 `rubric` 时，可以直接传入以分值为键的紧凑对象：
+
+```ts
+const clarity = defineJudge({
+  anchors: {
+    0: "答非所问或完全回避问题",
+    0.5: "回答了主要部分，但遗漏关键步骤",
+    1: "完整且清楚地给出可执行步骤",
+  },
+});
+```
+
+有多条独立验收要点、希望按通过条目加权汇总时，传入清单数组（字符串默认权重为 1）：
+
+```ts
+const releaseNoteChecklist = defineJudge([
+  "说明影响范围",
+  { point: "给出回滚或迁移步骤", weight: 2 },
+  "未包含未验证的承诺",
+]);
+```
+
+清单模式让裁判模型逐项判断 `satisfied` 或 `not-satisfied`，再按权重计算 `[0, 1]` 得分，便于在审计详情中直接看出漏了哪一条。
+
 ## 选择评价材料
 
 把完成判断所需的值直接交给 `t.judge`。Eval 的 `judge` 只用于为这道题指定模型配置：
@@ -104,7 +128,6 @@ export default defineConfig({
 | `OpenAIProvider` | OpenAI 或显式兼容网关 | `OPENAI_API_KEY` |
 | `VercelProvider` | Vercel AI Gateway | `AI_GATEWAY_API_KEY` |
 | `OpenRouterProvider` | OpenRouter | `OPENROUTER_API_KEY` |
-
 | `TypesafeProvider` | TypeSafe System One | `TYPESAFE_API_KEY` |
 
 四个工厂都从 `niceeval/judge` 导出。Vercel 工厂表示 AI Gateway，不表示 Vercel Sandbox 或通用 AI SDK model object。
@@ -117,7 +140,7 @@ export default defineEval({
   async test(t) {
     const answer = await t.send("法国首都是哪里？");
     t.check(
-      { input: "法国首都是哪里？", output: answer.message, expected: "巴黎" },
+      { input: "法国首都是哪里？", output: answer.reply, expected: "巴黎" },
       factuality(),
     ).gate(1);
   },

@@ -1,14 +1,14 @@
 ---
 title: "Official Adapter Overview"
 sidebarTitle: "Official Adapters"
-description: "NiceEval's built-in Sandbox and non-Sandbox Adapters, their authentication, how to install MCP servers, Skills, and plugins for Sandbox Adapters, and how to use an Agent's official configuration file."
+description: "NiceEval's built-in Sandbox and non-Sandbox Adapters, authentication, installing MCP servers, Skills, and plugins, and using an Agent's official configuration file."
 ---
 
-[NiceEval](https://niceeval.com/) ships several official Adapters—factory functions exported from `niceeval/adapter`—in two families based on whether the system under test needs an isolated workspace. **Sandbox Adapters** (`claude-code` / `codex` / `bub`) run a coding-Agent CLI in a Docker or cloud Sandbox and can install MCP servers, Skills, and Python plugins. **Non-Sandbox Adapters** connect non-intrusively to an HTTP service that is already running, or save event-stream mapping work when you write an Adapter yourself. This page is organized by family and individual Adapter, and focuses on each Adapter's configuration. For choosing one and getting the first Eval working, see [Connect your Agent](/tutorials/connect-your-agent).
+[NiceEval](https://niceeval.com/) ships official Adapters exported from `niceeval/adapter` in two families based on whether the system under test needs an isolated workspace. **Sandbox Adapters** (`claude-code`, `codex`, `bub`, `amp`, `agy`, `opencode`, `hermes`, `openclaw`, `omp`, `deepseek-harness`) run Coding Agent CLIs in a Docker or cloud Sandbox and support MCP servers, Skills, and plugins according to each CLI. **Non-Sandbox Adapters** connect non-intrusively to an HTTP service or handle SDK event-stream mapping. This page focuses on extension options for the primary Sandbox Adapters; see the [Built-in Agents reference](/reference/builtin-agents) for the full matrix and [Connect your Agent](/tutorials/connect-your-agent) to get started.
 
 ## Sandbox Adapters
 
-All three built-in Sandbox Agents use `defineSandboxAgent`, authenticate through environment variables that factory options can override, and support installing extensions during Sandbox `setup`. For running a built-in Sandbox Agent, directory structure, and writing a custom Sandbox Adapter, see [Sandbox Agent](/tutorials/sandbox-agent). This page covers only what each Adapter can install and how to write its options.
+Built-in Sandbox Agents use `defineSandboxAgent`, authenticate through environment variables that factory options can override, and support installing extensions during setup. For running built-in Sandbox Agents, Fixtures, and custom Sandbox Adapters, see [Sandbox Agent](/tutorials/sandbox-agent). Below are the extension options for `claude-code`, `codex`, and `bub`; see [Built-in Agents reference](/reference/builtin-agents) for `amp`, `agy`, and other built-in Agents.
 
 On this page, `settingsFile` and `configFile` are both resolved relative to the NiceEval project root. The project root is the current working directory when `niceeval` runs—the directory containing `niceeval.config.ts`—not the directory containing the Eval or Experiment file. For example, when an Experiment is at `experiments/web/no-search.ts` and the configuration is at `configs/codex/no-web.toml`, still write `configFile: "configs/codex/no-web.toml"`.
 
@@ -41,7 +41,7 @@ import { claudeCodeAgent } from "niceeval/adapter";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: claudeCodeAgent({
+  adapter: claudeCodeAgent({
     mcpServers: [
       { name: "browser", command: "npx", args: ["-y", "@anthropic/mcp-browser"] },
     ],
@@ -97,7 +97,7 @@ import { dockerSandbox } from "niceeval/sandbox";
 const memorySpace = "memorybench-nowledge";
 
 export default defineExperiment({
-  agent: codexAgent({
+  adapter: codexAgent({
     env: { NMEM_SPACE: memorySpace },
     mcpServers: [
       { name: "browser", command: "npx", args: ["-y", "@anthropic/mcp-browser"] },
@@ -137,7 +137,7 @@ import { bubAgent } from "niceeval/adapter";
 import { dockerSandbox } from "niceeval/sandbox";
 
 export default defineExperiment({
-  agent: bubAgent({
+  adapter: bubAgent({
     skills: [{ kind: "local", path: "skills/repository-guide.md" }],
     pythonPlugins: [{ package: "bub-plugin-memory==1.3.0" }],
   }),
@@ -146,7 +146,7 @@ export default defineExperiment({
 });
 ```
 
-### Compare the three Sandbox Adapters
+### Compare primary Sandbox Adapters
 
 | | claude-code | codex | bub |
 |---|---|---|---|

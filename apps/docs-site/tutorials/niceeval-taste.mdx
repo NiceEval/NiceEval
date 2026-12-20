@@ -1,146 +1,211 @@
 ---
-title: "NiceEval Taste: Make Eval Criteria Clear at a Glance"
+title: "NiceEval Taste: Write Evals Whose Criteria Are Obvious at a Glance"
 sidebarTitle: "NiceEval Taste"
-description: "Let a colleague read an eval and explain what it tests, what passes, why the evidence is sufficient, and how it scores. Use existing facts, simple conditions, and ordinary arithmetic."
+description: "Make every eval file self-explanatory so a teammate reading only the body knows what is tested, what passes, why the evidence is sufficient, and how the score is computed."
 ---
 
-After writing an eval, ask a colleague to read its body and explain four things: what it tests, what passes, why the evidence is sufficient, and how the score is calculated. If they cannot, the criteria are still hidden in the code.
+After writing an eval, ask a teammate to read only the file body and answer four questions: what is tested, what counts as passing, why the evidence is sufficient, and where the score comes from. If they cannot tell, the criteria are still hidden in code.
 
-This page explains the principles with examples. For declaration and run steps, see [Write evals](/tutorials/authoring). For signatures, see the [defineEval reference](/reference/define-eval).
+This page lays out the authoring principles with concrete examples. For setup and run steps see [Authoring evals](/tutorials/authoring); for signatures see the [defineEval reference](/reference/define-eval).
 
 ## Four principles
 
-- **Write the criteria before the code.** State the business requirement in one sentence, then choose the shortest faithful expression. Do not start by aggregating logs into a number and giving it a business name.
-- **Check facts deterministically; use Judge for meaning.** Check tool names, arguments, and counts directly. Use Judge to assess whether an answer is faithful or advice is reasonable.
-- **Introduce fewer concepts.** If existing facts, simple conditions, and a little arithmetic express the rule, do not invent a new business concept. Removing a concept matters more than removing a few lines.
-- **Unknown means unknown.** Keep missing records, missing tokens, and oversized material indeterminate. Do not replace them with zero or false.
+- **Write criteria before code.** State the business requirement in one sentence first, then pick the shortest faithful expression. Do not loop over logs to compute a number and then invent a domain name for it.
+- **Check facts deterministically; leave meaning to Judge.** Tool names, arguments, and counts are checked directly; faithfulness and advice quality go to Judge.
+- **Avoid inventing concepts.** If existing facts, simple Matchers, and basic arithmetic express the rule, do not coin a new abstraction. Fewer concepts matter more than fewer lines.
+- **Unknown stays unknown.** Missing records, missing tokens, or oversized material remain unavailable—never substitute `0` or `false`.
 
-For conversational Agents, this page is enough. For applications that provide business facts such as support records or game state, continue to [Eval criteria for custom applications](/tutorials/niceeval-taste-application).
+## Every check is `t.check`
+
+NiceEval has one check primitive: `t.check(fact, match)`. The fact is the value under inspection; the Match is the rule. Calling it registers one check immediately, and the returned handle configures only that entry (`.gate()`, `.score()`, `.orStop()`, `.label()`).
+
+Other check helpers are shorthands over `t.check` with the exact same recording and evaluation semantics:
+
+| Shorthand | Equivalent to |
+| --- | --- |
+| `turn.calledTool(m)` | `turn.check(turn.toolCalls, m)`; passing `{ input, output, status }` matches any tool |
+| `t.require(v, m)` | `t.check(v, m).gate().orStop()` |
+| `t.maxTokens(n)`, `t.maxCost(usd)` | Checks Adapter-reported usage with `atMost(...)` |
+| `t.judge(material, rubric)` / `turn.judge(rubric)` | Binary satisfied/not-satisfied check (`0` or `1`); single-arg on `turn` / `session` / `t` grades that conversation |
+| `t.grade(material, rubric, opts?)` / `turn.grade(rubric, opts?)` | Continuous `0`–`1` score (supports `anchors`) for open-ended partial credit |
+| `closeQA(question)` | Compiles the question and scoped material into a scoring Match passed to `check` |
+
+One mental model covers everything: choose the fact, choose the Match, then decide on the handle whether it gates, scores, or stops execution.
+
+### Express rules as Matchers whenever possible
+
+Write criteria as Matchers instead of computing a boolean or count in JavaScript first. Matchers preserve three states—matched, mismatched, unavailable—and record the rule and matched evidence in reports.
+
+Manual JavaScript computation throws away those diagnostics: `calls.filter(...).length === 1` collapses everything to a boolean and silently treats missing records as zero occurrences.
+
+| To express | Use these Matchers |
+| --- | --- |
+| Select tool calls or events | `toolMatch`, `eventMatch`, plus `jsonMatch`, `commandMatch`, `jsonMentionsAnyPath` |
+| Counts | `toolMatch(...).exactly(n)`, `.atLeast(n)` |
+| Logical composition | `and`, `or`, `not` |
+| Collection queries & projections | `countWhere`, `filterWhere`, `mapEach`, `mapValue` |
+| Ordering | `inOrder` |
+| Numeric bounds | `atMost`, `atLeast`, `lessThan`, `greaterThan` |
+| Text and shape | `includes`, `pattern`, `equals`, `matches` |
+
+Compare the two styles:
+
+```ts
+// Avoid: hides criteria in JS and miscounts incomplete collections
+const ok = items.filter((item) => item.status === "done").length >= 3;
+t.check(ok, equals(true));
+
+// Prefer: criteria live on the Match and preserve unavailable when incomplete
+t.check(items, countWhere(matches(DoneItem), atLeast(3))).label("At least three items done");
+```
+
+Reserve `satisfies` for rules combinators cannot express. Matchers themselves carry no gate, points, or control flow; those belong on the handle.
+
+For conversational Agents, this page is enough. For applications exposing domain state such as tickets or game worlds, also read [Custom application criteria](/tutorials/niceeval-taste-application).
 
 ## Agent evals
 
-An Agent receives tasks through `t.send()` and returns messages, tool calls, and Turn status. NiceEval already reads these facts directly. Use its Agent assertions instead of writing another reader for tool names, arguments, or replies.
+Agents receive tasks through `t.send()` and emit messages, tool calls, and Turn status. NiceEval reads those facts directly, so use Agent assertion methods instead of writing custom extractors.
 
-### Example: Check the weather, then give travel advice
+### Example: check the weather, then give travel advice
 
-This eval has two turns. The first asks the Agent to look up Taipei's weather. The second asks whether to bring an umbrella based on that weather. It requires an Agent with a `get_weather` tool that accepts `city` and `unit`, and a project with Judge configured.
+This two-turn eval asks the Agent to look up Taipei's weather, then advise whether to bring an umbrella. Prerequisites: the Agent exposes `get_weather` accepting `city` and `unit`, and the project configures a Judge.
 
 ```ts
 import { defineScoreEval } from "niceeval";
 import { atMost, jsonMatch, toolMatch } from "niceeval/expect";
 
 export default defineScoreEval({
-  description: "Look up the weather and give grounded travel advice",
+  description: "Check weather before giving grounded umbrella advice",
   async test(t) {
-    const weather = await t.send("Look up Taipei's current weather in Celsius.");
+    const weather = await t.send("Check the current weather in Taipei in Celsius.");
     await weather.succeeded().gate().orStop();
 
-    // This turn must make the correct query; calls from other turns cannot count.
+    // This turn must make the exact query rather than borrowing another turn's tool call.
     await weather.calledTool(toolMatch("get_weather", {
       input: jsonMatch({ city: "Taipei", unit: "celsius" }),
       status: "completed",
-    }).exactly(1)).gate().score(20).label("Correct query").orStop();
+    }).exactly(1)).gate().score(20).label("Correct weather query").orStop();
 
-    const advice = await t.send("Based on that weather, explain whether I need an umbrella and why.");
+    const advice = await t.send("Based on that weather, should I bring an umbrella and why?");
     await advice.succeeded().gate().orStop();
 
-    // The check needs both the query result and the advice, so Judge gets the full history.
-    t.closeQA("Does the final umbrella advice match the tool's weather result, without inventing weather facts?", {
+    // Grading needs both the tool output and final advice, so pass the full interaction history.
+    t.closeQA("Does the umbrella advice match the tool's weather result without fabricating facts?", {
       maxMaterialBytes: 256 * 1024,
     }).score(80).label("Grounded advice");
 
-    t.check(t.usage.totalTokens, atMost(10_000)).gate().label("Usage limit");
-    t.check(t.elapsedMs, atMost(30_000)).gate().label("Runtime limit");
+    t.maxTokens(10_000).gate().label("Token cap");
+    t.check(t.elapsedMs, atMost(30_000)).gate().label("Latency cap");
   },
 });
 ```
 
-The eval makes these decisions visible:
-
-- **Where the score comes from.** The correct query earns 20 points; grounded advice earns 80. Usage and duration are gates only.
-- **Why the query uses a deterministic check.** The tool name and arguments are directly observable facts. Judge does not need to guess.
-- **Why the advice needs Judge.** A reply containing “rain” or “umbrella” does not prove the advice is correct. Even when the tool reports rain and the Agent recommends an umbrella, Judge must check that the explanation invents no weather facts.
-- **Why it uses `.orStop()`.** A successful query is a prerequisite for the second turn. Asking about an umbrella after a failed query is meaningless here. If your task allows the Agent to explain a query failure, write criteria for that path instead of copying this prerequisite.
-
 ### Choose the scope, then the material
 
-The same check can reach a different conclusion depending on which turn it covers and which material Judge receives.
+Placing the same check on a Turn vs. the whole Attempt—or passing different material to Judge—can change the verdict completely:
 
-| Goal | How to write it | Common mistake |
+| Goal | Write | Common pitfall |
 | --- | --- | --- |
-| Check whether this turn called a tool correctly | Call `calledTool` on that `turn`, specifying input, status, and count | Pass the turn because a call with that name appeared anywhere in the Attempt |
-| Assess this turn's answer | Use `turn.closeQA(question)` with the turn's full history | Judge an explanation or refusal only by keywords |
-| Check whether a later answer follows earlier context and tool results | Call `closeQA(question)` on the Session covering those turns or on the whole eval | Give Judge only the last reply and make it guess the context |
-| Assess all calls of a particular tool kind | Use `closeQA(toolMatch(...), question)` with every matching call | Treat the first or successful call as representative of all calls |
+| Did this turn call the tool properly? | `turn.calledTool(...)` with input, status, and count | Passing because the tool appeared once anywhere in the Attempt |
+| Is this turn's answer good? | `turn.closeQA(question)` over the turn's full history | Checking keywords to decide if a refusal was reasonable |
+| Did later replies obey earlier context? | `session.closeQA(question)` or `t.closeQA(question)` | Sending only the final reply so Judge has to guess context |
+| Quality across one kind of tool call | `closeQA(toolMatch(...), question)` over all matching calls | Checking only the first or successful call |
 
-Judge needs enough material to answer the question. `toolMatch` selects only tool calls. If the question also concerns user requirements and replies, provide the full history containing them.
+Do not filter out failed tool calls, refusals, or clarifications before judging quality—they are part of the behavior under test.
 
-Do not filter out failed calls, refusals, or clarifications before assessing quality; they are part of the performance. When material exceeds the limit, NiceEval records an indeterminate result instead of truncating it and continuing to score.
+All Adapters share a per-item capture cap of 16,384 bytes for individual message, tool input, or tool output texts. When exceeded (or when an Adapter reports partial coverage), conversation material becomes `partial` and `closeQA` becomes `unavailable` rather than fabricating zero. Inspect assertion details via `show --json` (see [Viewing results](/tutorials/viewing-results#see-why-an-assertion-got-its-score)).
 
-For multi-turn tasks, decide which turn or Session owns each requirement. Use `inOrder` for tool-call ordering; see the [Match reference](/reference/expect). Order alone does not prove that a later call used an earlier result. Check inputs and outputs to establish a data dependency.
+To combine deterministic command checks with semantic grading of the turn reply, pair `commandMatch` with `turn.judge`:
+
+```ts
+import { defineScoreEval } from "niceeval";
+import { commandMatch, toolMatch } from "niceeval/expect";
+
+export default defineScoreEval({
+  description: "Verify command execution and completion summary",
+  async test(t) {
+    const turn = await t.send("Run pwd and state the current directory.");
+    turn.calledTool(toolMatch("shell", {
+      input: commandMatch("pwd"),
+      status: "completed",
+    })).gate().label("Ran pwd");
+
+    // Binary facts take a plain declarative statement—no Y/N format instructions needed.
+    turn.judge("The reply accurately states the directory returned by pwd without inventing paths.")
+      .score(1).label("Accurate summary");
+  },
+});
+```
+
+Explicit material passed to `t.judge(material, rubric)` or `turn.judge(rubric, { context })` must fit the Judge model's context (and `maxMaterialBytes` if set). Never manually loop over `turn.events` or `turn.toolCalls` to assemble a hand-built summary for Judge.
 
 ### Keep deterministic facts out of Judge
 
-Both of these patterns use the wrong evidence:
+- Avoid `judge("Did it call the weather tool?")`: tool calls are recorded facts; asking a model only adds noise.
+- Avoid `reply.includes("sorry")`: keywords cannot verify whether a refusal was justified; use Judge with context.
+- Use `t.maxTokens(n)`, `t.maxCost(usd)`, and `t.check(t.elapsedMs, atMost(...))` instead of summing logs manually or turning missing tokens into `0`.
 
-- `judge("Was the weather tool called?")`: the call is directly observable. Asking a model to decide again adds another chance of error.
-- `reply.includes("sorry")`: a keyword cannot establish whether a refusal is reasonable. Judge needs the context.
+### Use an Agent Judge when evidence lives in the workspace
 
-Usage and duration already have fields. `t.usage` contains usage reported by the Adapter; `t.elapsedMs` is the run's wall-clock duration. Do not aggregate logs or maintain model price tables in the eval, and do not replace missing tokens with zero. Calls the Adapter did not report are absent from `t.usage`; the field's presence does not prove every external call was recorded.
+When criteria depend on workspace files, code structure, or running verification commands, do not write a custom script to scrape and compress context for a plain Judge. Use `defineJudgeAgent` inside a Sandbox: call `reviewer(t, { instructions, context })` or `reviewer(turn, { instructions })`, then grade with `review.judge(prompt)` or `review.grade(prompt)`. Put the review goal in session-level `instructions` so it acts as the system prompt. Keep deterministic checks deterministic, and keep already-available reply checks on ordinary `judge` / `grade`.
+
+Independent review groups can run concurrently by setting `concurrent: true` on adjacent reviewers:
+
+```ts
+const reviewDesign = defineJudgeAgent({ instructions: "Review Experiment and Adapter design.", concurrent: true });
+const reviewEvals = defineJudgeAgent({ instructions: "Review Eval inputs and assertions.", concurrent: true });
+```
+
+### Flat criteria, explicit definitions, native primitives first
+
+| Anti-pattern | Why it hurts | Prefer |
+| --- | --- | --- |
+| Wrapping `defineEval` / `defineExperiment` in factory helpers | Readers must jump into helpers to see scenario and criteria | Expand `defineEval` / `defineExperiment` directly in each file |
+| Top-of-file `[label, points, rubric]` tables + `for` loops | Forces jumping between arrays and loops to understand scoring | Lay out assertions inline in execution order |
+| Redundant labels like `turn.succeeded().label("Turn succeeded")` | Noise hides meaningful business labels | Omit `.label()` on self-evident checks; label scoring and business rules |
+| Dangling `turn.succeeded()` or `.orStop()` without `.gate()` in `defineScoreEval` | Fails to stop or passes with 0 after early exit | `t.send()` stops on failed turns by default (pass `{ allowFailed: true }` to continue); use `await handle.require()` / `await t.require(...)` for prerequisites |
+| Extracting one-off prompts or single-line Matchers into constants | Indirection hides real inputs and matching rules | Inline directly at `t.send("...")` and `t.notCalledTool({ input: jsonMentionsAnyPath([...]) })` |
+| Running setup scripts or manual `pid`/`try finally` at the top of `test(t)` | Breaks caching and leaks background processes | Put deterministic prep in `sandboxLayer`, background services in `startCommand` + `t.onCleanup`, and file checks in `t.sandbox.noChanges()` / `changedOnlyWithin()` |
+| Manual `.filter().length` or copying `{ reply, commands }` into `t.judge` | Loses `unavailable` diagnostics | Use `countWhere` / `hasLength` and `turn.judge("...", { context })` |
+| Hand-rolled `while (turn.status === "waiting")` loops | Couples eval logic to brittle keyword branches | Use `t.user("...")` with `t.send(prompt, { user })` |
+| Global module singletons + `openApp(t)` for stateful apps | Attempts leak state into each other | Use `defineAgent({ create(ctx), send(input, ctx) })` for per-Attempt isolation |
+| Private runner scripts, regex parsers, or ad-hoc `fetch` Judge scripts under `scripts/` | Bypasses caching, public runtime, and auditability | Use `niceeval exp` / `show` / `view`; calibrate Judges as normal Evals |
+
+Shared modules across evals should contain only thin read/action clients for the target app, shared data, and reviewer definitions—never hidden `t.check`, `t.judge`, or `t.require` calls.
 
 ## Checks before delivery
 
-Use these three steps for both Agents and custom applications.
-
-### Keep helpers focused on the target app, not NiceEval
-
-When sharing code across evals, draw a clear boundary:
-
-- **Share domain clients and data**: wrap only the target app's own protocol or state reads so helpers return plain objects, arrays, strings, or numbers, alongside shared fixtures and reviewer definitions.
-- **Keep NiceEval definitions and assertions flat**: do not wrap `defineEval` / `defineExperiment` in factory functions, do not hide `t.check` / `t.judge` / `t.require` inside helpers, and do not invent opaque aliases around built-in Matchers.
-- **Keep preparation in `sandbox`**: put fixture uploads, seed files, and deterministic baseline setup into `sandboxLayer(...)` `.before()` steps so `test(t)` starts directly with `t.send(...)` and reuses sandbox snapshots.
-
 ### Separate stopping, gating, and scoring
 
-`check` registers a check. The methods chained after it determine how it is used:
+- `.gate()`: fails the eval when unmet while still evaluating later scoring items for attribution.
+- `.score(weight)`: contributes points when met.
+- `await handle.require()` (or `await t.require(v, m)`): prerequisite gate that both fails and stops immediately when unmet.
+- `.orStop()`: low-level stop control without automatically gating; prefer `.require()` for prerequisites in scored evals.
 
-- `.gate()`: fail the eval if the condition is not met.
-- `.score(weight)`: contribute points when the condition is met.
-- `.orStop()`: stop later steps if the condition is not met. It controls stopping and does not replace `.gate()`.
+Defaults differ by eval kind: in `defineScoreEval`, plain checks only record evaluations until `.score()` or `.gate()` is added; in `defineEval`, checks affect pass/fail by default. See [Pass/fail and scored evaluations](/tutorials/evaluation-kinds).
 
-The two eval kinds have different defaults. In a score-based eval (`defineScoreEval`), an ordinary check only records its result: add `.score()` to score it or `.gate()` to make it a gate. In a pass/fail eval (`defineEval`), checks affect passing by default. Do not mix these defaults; see [Pass/fail and score-based evals](/tutorials/evaluation-kinds).
-
-For a ratio you calculate between 0 and 1, use `t.score(ratio, { weight: 50 })`; its contribution is ratio × 50. With one argument, `t.score(points)` adds that many points directly. These are different meanings. A formula does not need a Match wrapper. If the ratio is unknown, pass a value marked unavailable: the item retains its weight of 50 and is not treated as zero.
-
-For a 0-to-1 measurement such as a Judge score, use `.gate(minimum)` for a minimum score and `.orStop(minimum)` to stop below it. After `.gate(minimum)`, `.orStop()` can omit the argument and reuse that minimum. Preserve unavailable evidence instead of converting it to `false` or `0` before stopping.
-
-Do not change business standards while rewriting. “Award 5 points for participating” and “everyone must participate” are different requirements. Replacing `.score(5)` with `.gate()` may look shorter, but it changes the requirement. Low and zero scores can be correct results. Do not lower gates or remove failures to make a report green.
+Score boolean criteria directly with `.score(n)` (for example `t.check(items, countWhere(matches(DoneItem), atLeast(3))).score(10)`). Use `t.score(ratio, { weight: 50 })` only when the domain defines a `[0, 1]` ratio that combinators cannot express. Never lower thresholds or drop failing checks just to turn a report green.
 
 ### Verify with a real run
 
-Type checking and successful construction only confirm the form of the code. They do not prove material reading, cancellation, auditing, or business judgments are correct. After checking the installed version's exports and types, run `pnpm exec niceeval exp <experiment>` with data from the real Adapter. Do not call a Match's internal evaluator or fabricate an assertion context.
+Typechecking alone cannot prove material capture, cancellation, auditing, or business judgment. Run `pnpm exec niceeval exp <experiment>` against the real Adapter and open the Attempt with `pnpm exec niceeval show @<attempt-locator>`, separating findings into:
 
-After the run, open the Attempt with `pnpm exec niceeval show @<attempt-locator>` and distinguish three kinds of problems:
+- **Technical errors**: exceptions during execution or parsing.
+- **Insufficient evidence**: missing, `partial`, or `unavailable` results.
+- **Business failures**: complete evidence that missed the threshold.
 
-- **Technical error**: a call or parsing step raised an error.
-- **Insufficient evidence**: the result is missing, partial, or unavailable.
-- **Business failure**: the evidence is complete, but a gate was not met.
+See [Agent feedback loop](/tutorials/agent-feedback-loop) for the full run-inspect-fix workflow.
 
-A low score is not a framework error, and zero does not mean evidence is missing. Fix the layer responsible instead of loosening assertions to get a pass.
+### Readability self-check
 
-At delivery, explain separately what the `--dry` plan, type check, focused run, and real end-to-end run verified. A documentation build does not prove Judge acceptance; a few passing samples do not prove that long material or a whole batch will pass. For run and result commands, see the [feedback loop](/tutorials/agent-feedback-loop).
+Before shipping an eval, verify against a real Attempt:
 
-### Review the eval's readability
-
-Before committing, ask these questions and check the answers against the same Attempt's results:
-
-- Can the reader identify the goal, observation scope, each pass condition, and each score?
-- Does each requirement mean “at least once,” “every time,” or “never”? Where is completeness checked?
-- Do combined conditions concern the same fact? Could material from another Attempt slip in?
-- Are model choice, actual execution, and final outcome checked separately? Is the success attributable to the subject under test?
-- Does Judge have all relevant material, and can the question be answered from it?
-- Do missing records, missing tokens, unknown cost, and capacity limits remain indeterminate instead of zero?
-- Can the reader see states, counts, thresholds, and combinations without opening helper implementations?
-- Do Matches only select material and compose small conditions? Are extra business names hiding existing fields or simple arithmetic?
-- Are scores and gates visible? Do dependent checks stop when a prerequisite fails?
-- Was verification performed through a real run and public result commands? Are focused checks distinguished from real execution?
+- Can a reader state the goal, scope, pass condition, and points of every check from the file alone?
+- Does each check clearly express "at least once", "every time", or "never", with completeness checked?
+- Are model selection, execution facts, and final outcomes checked separately?
+- Does every Judge receive complete material sufficient to answer its question?
+- Do missing records, missing tokens, unknown costs, and oversized inputs stay `unavailable` rather than `0`?
+- Are `.eval.ts` and Experiment definitions expanded directly without factory wrappers or loop-driven rubric tables?
+- Are workspace setup, multi-turn replies, and background cleanup delegated to `sandboxLayer`, `t.user`, `startCommand`, and `t.onCleanup`?
+- Was the eval verified with a real run and public inspection commands (`show` / `view`)?

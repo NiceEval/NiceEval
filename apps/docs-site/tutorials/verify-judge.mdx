@@ -58,6 +58,25 @@ When the material is empty, this assertion scores 0 directly without calling the
 
 To have the Judge look only at specific messages or tool calls, pass the matching Match to `closeQA`; for the application's own business material, use a custom `MaterialMatch`. See [NiceEval Taste](/tutorials/niceeval-taste) for how to write them.
 
+## Choose a `defineJudge` form
+
+Besides inline `turn.closeQA(...)`, declare reusable criteria at module scope with `defineJudge`. Three forms are supported:
+
+- **Rubric + anchors**: pass `{ rubric, anchors }` for continuous quality dimensions.
+- **Compact score-keyed anchors**: omit `rubric` when the anchor scale is self-explanatory: `defineJudge({ anchors: { 0: "...", 0.5: "...", 1: "..." } })`.
+- **Checklist criteria**: pass an array of strings or `{ point, weight }` entries so each item is judged independently and combined into a weighted `[0, 1]` score.
+
+```ts
+import { defineJudge } from "niceeval/expect";
+
+const responseChecklist = defineJudge([
+  "Reports the total number of imported records",
+  { point: "Identifies failed rows and how to retry", weight: 2 },
+]);
+```
+
+See [Judge](/explanation/judge) and the [defineEval reference](/reference/define-eval) for budgets and semantics.
+
 ## Attach image material
 
 Attach images only when the criterion really needs to see them. Keep the same `defineJudge` and `t.judge`; you do not need a second Judge or score gate.

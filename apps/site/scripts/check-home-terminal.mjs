@@ -1,10 +1,12 @@
-// Browser regression for the two home demos. A translator can replace a text
-// node between frames, even when the surrounding terminal is still mounted.
+// Browser regression for the two home asciinema-player demos, copy feedback,
+// and AgentLoop keyboard navigation.
 import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 
 const origin = new URL(process.argv[2]).origin;
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || "/run/current-system/sw/bin/chromium",
+});
 
 async function translate(locator, text) {
   await locator.evaluate((element, target) => {
@@ -46,24 +48,18 @@ try {
       });
     });
     await page.goto(origin + path);
-    const flow = page.locator(".term-flow");
+
     for (const agents of [false, true]) {
       if (agents) await page.locator(".mode-switch button").last().click();
-      const command = agents
-        ? "READ https://niceeval.com/INIT.md and install niceeval for this repo."
-        : "niceeval exp compare";
-      const output = flow.locator(agents ? ".appear .cc-tool" : ".appear .pnl-title").first();
-      // Wait for the actual animation to start, after hydration of its static last frame.
-      await expect(flow.locator(".term-cursor").first()).toBeAttached();
-      await expect(output).toBeAttached();
-      await translate(flow, command);
+      const term = page.locator(".term-cast-screen .ap-term");
+      await expect(term).toBeVisible({ timeout: 10_000 });
+      const expectedText = agents ? "Claude Code" : "niceeval";
+      await expect(term).toContainText(expectedText, { timeout: 10_000 });
       await page.locator(".term-replay").click();
-      await expect(flow.locator(".term-cursor").first()).toBeAttached();
-      await expect(flow).not.toContainText("translated");
-      await expect(output).toBeAttached();
-      await expect(flow).toContainText(command);
-      assert.deepEqual(errors, [], `Replay failed on ${path} with ${command}`);
+      await expect(term).toContainText(expectedText, { timeout: 10_000 });
+      assert.deepEqual(errors, [], `Terminal cast playback failed on ${path} (agents=${agents})`);
     }
+
     const copy = page.locator(".copy-row button");
     await copy.click();
     const status = page.getByRole("status");
@@ -82,7 +78,7 @@ try {
     await expect(row).toHaveText("");
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`PASS ${path} terminal replay after text replacement`);
+    console.log(`PASS ${path} asciinema terminal playback & copy feedback`);
   }
 } finally {
   await browser.close();
