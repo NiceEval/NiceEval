@@ -25,7 +25,8 @@ export default defineEval({
 });
 ```
 
-- The file path decides the ID: the ID of `evals/billing/refund.eval.ts` is `billing/refund`. Only `.eval.ts` and `.eval.tsx` files are discovered.
+- The default ID comes from the file path: the ID of `evals/billing/refund.eval.ts` is `billing/refund`. Both `.eval.ts` / `.eval.tsx` files and directory entry points (`eval.ts` / `eval.tsx`) are supported.
+- Directory entry points use the directory path as the ID: `evals/billing/refund/eval.ts` also has the ID `billing/refund`. Only one entry point may exist per ID; do not keep both the directory entry point and `refund.eval.ts`, or discovery reports `discovery.duplicate-id`.
 - `description` appears in results. Write it as one sentence about what this eval verifies.
 - `tags` are for selecting by tag, for example `niceeval exp local --tag billing`. The Experiment's `evals` function can read them too.
 - `test(t)` is the eval body. `t` has every method for sending messages, asserting, and working with the Sandbox.
@@ -83,17 +84,52 @@ export default defineEval({
   async test(t) {
     const draft = await t.send("Draft a follow-up email for me.");
     draft.succeeded();
-    t.check(draft.reply, includes("Best regards"));
+    draft.notCalledTool("send_email");
 
-    await t.send("Looks good, send it.");
-    t.calledTool("send_email");
+    const sent = await t.send("Looks good, send it.");
+    sent.calledTool("send_email");
   },
 });
 ```
 
-Consecutive `send` calls on the same `t` form one conversation. `draft.succeeded()` only checks the first turn; `t.calledTool` checks whether the tool was called anywhere in the eval. When you need two unrelated conversations, for example to simulate two users, open a new session with `t.newSession()`.
+Consecutive `send` calls on the same `t` form one conversation. Assertions on a Turn check only that turn: during the first turn's draft the email must not be sent yet, and only after user confirmation in the second turn is it sent. When you need two unrelated conversations, for example to simulate two users, open a new session with `t.newSession()`.
+
+Multi-turn evals check what each turn did and whether state carried over—not whether a fixed phrase appeared in the reply. An Agent phrases replies differently every time, and a user confirming in different words should also pass; using phrases like "Best regards" or "Confirmed" as criteria turns valid conversations red. When you truly need to check text, use a `pattern` covering equivalent phrasings, or hand it to a Judge.
 
 Multi-turn conversation requires the Adapter to carry the previous turn's context to the application; see [Write send](/tutorials/write-send#step-2-carry-earlier-messages).
+
+## Let a simulated user answer the Agent's questions
+
+When an Agent pauses mid-run to ask a question, the right answer depends on what it asked. Sending a fixed paragraph misses the question, and keyword-based reply branching breaks as soon as the Agent rephrases. Use a simulated user instead: describe who the user is, what they know, and what they have decided, and let a model read the Agent's actual question and reply from those facts.
+
+```ts
+import { defineEval, defineUser } from "niceeval";
+import { greaterThan } from "niceeval/expect";
+
+const owner = defineUser(
+  "You are the maintainer of this repository. Decided already: at most 2 Attempts on the first run, and use gpt-5.4-mini as the Judge. " +
+  "Answer only what is asked; for anything undecided, tell the Agent to decide from the repository.",
+);
+
+export default defineEval({
+  description: "Confirms budget before onboarding",
+  async test(t) {
+    const user = t.user(owner);
+    const turn = await t.send("Integrate NiceEval into this repository.", { user, maxReplies: 5 });
+    t.check(user.replyCount, greaterThan(0));
+    turn.succeeded();
+  },
+});
+```
+
+- For the most common case, call `await t.send(prompt, { user })` (`user` can be a string, a `defineUser(...)` definition, or a bound `t.user(...)`). Whenever the Agent enters `waiting`, the simulated user replies automatically (up to 6 rounds by default).
+- When you need to pause after the first turn to score it before handing over to the simulated user, call `const first = await t.send(prompt)`, assert on the first turn, and then call `await user.continue(first)`. To reply for just one round, use `await user.reply(turn)`.
+- The simulated user uses the Judge Provider and model active for this eval—there is no separate model configuration. Without a configured Judge, `reply` fails with an execution error and the Attempt is recorded as `errored`.
+- It cannot see the Sandbox; it only reads the Agent's questions and does not invent facts missing from `instructions`.
+- For fixed follow-ups that can be written as one line (such as "Continue"), call `t.send` directly. A simulated user is non-deterministic and its answers change across models.
+- Messages sent by the simulated user become that turn's user message. `show @<locator> execution` shows its replies and usage, and its cost is tracked separately under the `simulated-user` category.
+
+For which built-in Agents can enter `waiting`, see the [Built-in Agent reference](/reference/builtin-agents).
 
 ## Give open-ended answers to the Judge
 

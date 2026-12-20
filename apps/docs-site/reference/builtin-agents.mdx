@@ -16,12 +16,12 @@ This page covers `claude-code`, `codex`, `bub`, Antigravity CLI (`agy`), and Amp
 | HITL | `t.check(turn.status, equals("waiting"))`, `t.requireInputRequest()`, `t.respond()` / `t.respondAll()` |
 | `tracing` | Trace decoding and the call waterfall in `niceeval view` |
 
-## What each built-in Agent provides
+## Sandbox Agent capabilities
 
 | Agent | Send and receive | Event stream | Session continuation | HITL | Tracing | Notes |
 |---|---|---|---|---|---|---|
-| `claude-code` | ✅ | ✅ | ✅ (`claude --resume <id>`) | ❌ | ✅ (`http/protobuf` → OTLP, beta Flag) | The built-in parser emits raw `compaction` events automatically, read by Reports, diagnostics, and an ordinary `check(events, match)` |
-| `codex` | ✅ | ✅ | ✅ (`codex exec resume <id>`) | ❌ | ✅ (`http/json` → OTLP) | The built-in parser emits `compaction` events. |
+| `claude-code` | ✅ | ✅ | ✅ (`claude --resume <id>`) | ✅ (`AskUserQuestion`) | ✅ (`http/protobuf` → OTLP, beta Flag) | The built-in parser emits raw `compaction` events automatically, read by Reports, diagnostics, and an ordinary `check(events, match)` |
+| `codex` | ✅ | ✅ | ✅ (app-server thread) | ✅ (`request_user_input`) | ✅ (`http/json` → OTLP) | The built-in parser emits `compaction` events. |
 | `bub` | ✅ | ✅ | ✅ (`--session-id` + tape continuation) | ❌ | ✅ (`http/protobuf` → OTLP) | The built-in parser emits `compaction` events. |
 | `agy` | ✅ | Partial | ✅ (`--conversation <id>`) | ❌ | ❌ | Assertions can match observed tool calls. Tool output is unavailable. |
 | `amp` | ✅ | ✅ | ✅ (`amp threads continue <id>`) | ❌ | ❌ | Supports `--stream-json-thinking`, native Skills (`skill.loaded`), and MCP config. |
@@ -29,9 +29,9 @@ This page covers `claude-code`, `codex`, `bub`, Antigravity CLI (`agy`), and Amp
 All five Agents support file I/O, command execution, and Sandbox assertions such as `t.sandbox.fileChanged()`.
 
 <Warning>
-`bub` and `agy` support ordinary conversation. A question in a reply completes the current Turn, and `t.send()` starts the next one.
+`claude-code` and `codex` support HITL: when the Agent calls its native question tool (`AskUserQuestion` in Claude Code, `request_user_input` in Codex), `send` returns `status: "waiting"` and an `input.requested` event, and answering with `t.respond()` or a simulated user continues the same turn. Plain-text questions return as part of the turn's reply, and `t.send()` continues the next turn. `bub` and `agy` support ordinary conversation only.
 
-When you need `t.respond()` / `t.requireInputRequest()`: if the system under test is an AI SDK `useChat` backend, use the built-in `uiMessageStreamAgent` below, which natively maps v7 tool approval to HITL. For another system under test, write an Adapter that implements a `waiting` status, `input.requested` event, and resume handoff. [`examples/zh/tier1/pi-sdk`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/tier1/pi-sdk) and [`examples/zh/tier1/claude-sdk`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/tier1/claude-sdk) both provide ready-made references for manual HITL.
+When another system under test needs `t.respond()` / `t.requireInputRequest()`: if it is an AI SDK `useChat` backend, use the built-in `uiMessageStreamAgent` below, which natively maps v7 tool approval to HITL. For another system under test, write an Adapter that implements a `waiting` status, `input.requested` event, and resume handoff. [`examples/zh/tier1/pi-sdk`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1/pi-sdk) and [`examples/zh/tier1/claude-sdk`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1/claude-sdk) both provide ready-made references for manual HITL.
 </Warning>
 
 ## Details by Agent
@@ -96,7 +96,7 @@ const agent = ampAgent();
 apiKey?: string | (() => string) | undefined;
 ```
 
-The Anthropic API key, passed to Claude Code as `ANTHROPIC_API_KEY`. Choose either `apiKey` or `oauthToken`. If you omit both options, the Adapter checks the host's `ANTHROPIC_API_KEY` first.
+The Anthropic API key, passed to Claude Code as `ANTHROPIC_API_KEY`. Accepts a string or a lazy runtime getter. Choose either `apiKey` or `oauthToken`. If you omit both options, the Adapter checks the host's `ANTHROPIC_API_KEY` first.
 
 #### `oauthToken`
 
@@ -104,7 +104,7 @@ The Anthropic API key, passed to Claude Code as `ANTHROPIC_API_KEY`. Choose eith
 oauthToken?: string | (() => string) | undefined;
 ```
 
-A long-lived OAuth token from `claude setup-token` that uses your Claude subscription. If you omit both authentication options and the host has no API key, the Adapter reads `CLAUDE_CODE_OAUTH_TOKEN` from the host.
+A long-lived OAuth token from `claude setup-token` that uses your Claude subscription. Accepts a string or a lazy runtime getter. If you omit both authentication options and the host has no API key, the Adapter reads `CLAUDE_CODE_OAUTH_TOKEN` from the host.
 
 #### `version`
 
@@ -120,7 +120,7 @@ The exact npm `@anthropic-ai/claude-code` version to pin. When omitted, NiceEval
 baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
-A custom API base URL, for a proxy or internal endpoint. When omitted, read `ANTHROPIC_BASE_URL` from the environment. When neither exists, use the Anthropic official endpoint, the claude CLI default behavior.
+A custom API base URL, for a proxy or internal endpoint. Accepts a string or a lazy runtime getter. When omitted, reads `ANTHROPIC_BASE_URL` from the environment. When neither exists, uses the Anthropic official endpoint (the claude CLI default behavior).
 
 #### `checkEndpoint`
 
@@ -202,7 +202,7 @@ The cleanup Hook paired with `before`. It uses `before`'s reverse order and runs
 apiKey?: string | (() => string) | undefined;
 ```
 
-Proxy / OpenAI API key. Falls back to the `CODEX_API_KEY` env var if omitted.
+Proxy / OpenAI API key. Accepts a string or a lazy runtime getter `() => string`. Falls back to the `CODEX_API_KEY` env var if omitted.
 
 #### `version`
 
@@ -218,7 +218,7 @@ The exact npm `@openai/codex` version to pin. When omitted, NiceEval uses its de
 baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
-OpenAI-compatible proxy base URL (e.g. `https://s2a.example.com/v1`). Falls back to the `CODEX_BASE_URL` env var if omitted.
+OpenAI-compatible proxy base URL (e.g. `https://s2a.example.com/v1`). Accepts a string or a lazy runtime getter. Falls back to the `CODEX_BASE_URL` env var if omitted.
 
 #### `headers`
 
@@ -431,7 +431,7 @@ Stdio and Streamable HTTP servers written to `.agents/mcp_config.json`. Stdio se
 apiKey?: string | (() => string) | undefined;
 ```
 
-The Amp API key, passed to Amp CLI as `AMP_API_KEY`. When omitted, read `AMP_API_KEY` from the host environment.
+The Amp API key, passed to Amp CLI as `AMP_API_KEY`. Accepts a string or a lazy runtime getter `() => string`. When omitted, reads host `AMP_API_KEY` and then `$XDG_DATA_HOME/amp/secrets.json` saved by `amp login`.
 
 #### `baseUrl`
 
@@ -439,7 +439,7 @@ The Amp API key, passed to Amp CLI as `AMP_API_KEY`. When omitted, read `AMP_API
 baseUrl?: string | (() => string | undefined) | undefined;
 ```
 
-A custom Amp service URL, passed as `AMP_URL`. When omitted, read `AMP_URL` from the host environment; when neither is set, Amp uses `https://ampcode.com/`.
+A custom Amp service URL, passed as `AMP_URL`. Accepts a string or a lazy runtime getter. When omitted, reads `AMP_URL` from the host environment; when neither is set, Amp uses `https://ampcode.com/`.
 
 #### `localRelay`
 
@@ -447,7 +447,7 @@ A custom Amp service URL, passed as `AMP_URL`. When omitted, read `AMP_URL` from
 localRelay?: boolean | AmpLocalRelayOptions | undefined;
 ```
 
-Starts a local Invocation-scoped proxy/relay on the host so Sandboxes connect through the host network instead of reaching `ampcode.com` directly. Pass `true` for default settings or an options object (`target`, `host`, `port`, `sandboxHost`, `timeoutMs`).
+Starts a host `amp --no-tui` local relay service (for example, routing through a local Google AI Ultra Plan account). Starts only when the current Invocation has pending Attempts to execute, is shared across concurrent Experiments, and is cleaned up automatically on completion or interruption.
 
 #### `checkEndpoint`
 
@@ -545,7 +545,7 @@ Capabilities it provides for you:
 - **Rejection**: an invocation enters the event stream with `rejected` and, by default, a "do not retry" reason that `denyReason` can override. Without it, models often repeat the exact call.
 - **Usage and waterfall**: UI Message Stream frames have no usage, so usage assertions such as `t.maxTokens` have no data by default on this built-in. An application that puts usage in message metadata is adding its own protocol extension. The waterfall is separate: when the application has OTel instrumentation, such as official `@ai-sdk/otel`, send spans to [NiceEval](https://niceeval.com/) according to [OTel integration](/tutorials/connect-otel) and `niceeval view` has the complete waterfall. Spans go only to the waterfall, not assertions.
 
-Install `ai` in the Eval project. It is an optional peer dependency because the protocol reducer comes from it. For a complete runnable example, see [`examples/zh/tier1/ai-sdk-v7`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/tier1/ai-sdk-v7).
+Install `ai` in the Eval project. It is an optional peer dependency because the protocol reducer comes from it. For a complete runnable example, see [`examples/zh/tier1/ai-sdk-v7`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1/ai-sdk-v7).
 
 Complete `uiMessageStreamAgent(options)` parameters (`UiMessageStreamAgentOptions`):
 
@@ -665,7 +665,7 @@ For a custom protocol, `sseJsonFrames(body, FrameSchema)` returns the Effect Sch
 - **`createPiAgentEventStream`** (pi-agent-core `AgentEvent`): `message_end` text/thinking/usage and paired `tool_execution_start/end` tools.
 - **`createCodexThreadEventStream`** (Codex SDK `ThreadEvent`): messages from `agent_message` / `reasoning`. Tool items are `command_execution` / `mcp_tool_call` / `file_change` / `web_search`, each mapped to paired tool `operation.started` + `operation.finished`. It includes `turn.completed` usage and error frames. For a waterfall, use native Codex CLI OTLP—`[otel]` in config.toml—to send spans to [NiceEval](https://niceeval.com/), then normalize with official `mapCodexSpans`.
 
-Runnable reference implementations are in [`examples/zh/tier1`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/tier1). The Claude SDK, pi SDK, and Codex SDK Adapters there each consist of a converter, `driveFrameStream`, and application-interface configuration.
+Runnable reference implementations are in [`examples/zh/tier1`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1). The Claude SDK, pi SDK, and Codex SDK Adapters there each consist of a converter, `driveFrameStream`, and application-interface configuration.
 
 ## General assembly helpers: `driveFrameStream` / `deltaStream` + `ctx.session`
 
@@ -725,9 +725,9 @@ The converter supplies `status`: it is `"waiting"` when a tool approval awaits a
 ## How to choose
 
 - For an AI SDK application with a `useChat` backend: use the built-in `uiMessageStreamAgent` for non-intrusive, zero-mapping integration, including HITL.
-- For another Agent system, such as an HTTP / gRPC service: integrate non-intrusively and write event mapping. The official converters cover most of it. The five examples under [`examples/zh/tier1`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/tier1) all take this route. If the application already has OTel, connect it too for an extra waterfall.
+- For another Agent system, such as an HTTP / gRPC service: integrate non-intrusively and write event mapping. The official converters cover most of it. The five examples under [`examples/zh/tier1`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1) all take this route. If the application already has OTel, connect it too for an extra waterfall.
 - For a call waterfall—the trace in `niceeval view`: all three `claude-code` / `codex` / `bub` send OTLP themselves. claude-code uses CLI beta telemetry, whose spans have only structure and timing. A self-written Adapter only needs to declare `tracing`; see the OTel guide.
-- For human approval or multi-step confirmation (HITL): `uiMessageStreamAgent` provides it natively through AI SDK v7 tool approval. The three Sandbox Agents do not. For another system, write an Adapter and compose it with `driveFrameStream` plus a typed key; Tier 1 pi-sdk / claude-sdk have ready patterns.
+- For human approval or multi-step confirmation (HITL): `uiMessageStreamAgent` provides it natively through AI SDK v7 tool approval. Among the Sandbox Agents, `claude-code` and `codex` support it, while `bub` does not. For another system, write an Adapter and compose it with `driveFrameStream` plus a typed key; Tier 1 pi-sdk / claude-sdk have ready patterns.
 - To run a coding Agent that changes code, inspect diff, and evaluate tool calls: use `claude-code` / `codex` / `bub` for send/receive, event stream, session continuation, workspace, and Sandbox.
 - When the backend protocol is your own and no official SDK converter applies, do not write send from zero. Choose a reduction shape: a small mapping for complete frames or `deltaStream` for token deltas. Use `ctx.session.id` / `capture` for server session continuation, a typed key for client history or HITL state, and compose them into send.
 

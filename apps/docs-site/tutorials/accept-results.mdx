@@ -14,6 +14,8 @@ Use `niceeval accept` to preview the following changes.
 
 Changes to the model, flags, Judge configuration, or managed data block source confirmation. Rerun if the task, assertions, or scoring changed in code. NiceEval cannot determine semantic equivalence for you.
 
+Differences caused by upgrading NiceEval do not use `accept`: when NiceEval can verify that inputs did not change, it reuses results directly; when a new version changes what executes, `accept` rejects it as well. See [After upgrading NiceEval](/tutorials/rerun-and-cache#after-upgrading-niceeval).
+
 ## Find acceptable old results in the run plan
 
 First preview the Experiment you are about to run:
@@ -22,7 +24,7 @@ First preview the Experiment you are about to run:
 pnpm exec niceeval exp checkout --dry
 ```
 
-Old results that cannot be reused automatically because of a configuration change show their full Attempt locator, along with an `accept` command you can copy directly. The locators you put in the command are the entire scope of the acceptance. NiceEval does not accept other results from the same Run or the same Experiment along the way.
+Old results that cannot be reused automatically because of a configuration change show their full Attempt locator and which specific item changed. Only old results that pass the checks above include an `accept` command you can copy directly; ineligible ones show only the reason. The locators you put in the command are the entire scope of the acceptance. NiceEval does not accept other results from the same Run or the same Experiment along the way.
 
 If all the old results come from the same Run and all of them can be accepted, `--dry` suggests `niceeval accept --run <run-id> --dry` instead, so you can preview the whole Run at once.
 
@@ -69,7 +71,7 @@ When the same Experiment has several results to accept, put all the locators in 
 pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13
 ```
 
-If the Experiment was also renamed while only a subset of its Evals remained unchanged (causing whole-Run `niceeval exp rename` to reject the changed slots), pass `--to <new-experiment-id>` to selectively adopt the unchanged locators under `experiment-rename/v1`:
+If the Experiment was also renamed while only a subset of its evals remained unaffected by source changes (causing whole-Run `niceeval exp rename` to be rejected), pass `--to <new-experiment-id>` to adopt only the unchanged locators:
 
 ```sh
 pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing --dry

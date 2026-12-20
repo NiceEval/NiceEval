@@ -107,6 +107,8 @@ pnpm --silent exec niceeval show run:<run-id> --json
 | `record-schema-unsupported` or old project state blocks the run | Keep the original project and its history, and follow the [old project recovery guide](/troubleshooting/debugging#old-project-state-blocks-a-run) to rerun in a copy of the project. |
 | Inspection result is `unsupported` or `failed` | This only affects views that depend on that input. Read the stated issue. |
 
+When the same eval passed last time and fails this time while neither the program nor the eval changed, do not immediately call it a regression. Run only that eval several times with `--attempts`, fixing the count up front and telling the user rather than rerunning until it turns green. Separate prior results from the new runs when reporting, and state how many new runs were executed and how many passed. Once flakiness is confirmed, investigate the source of non-determinism—such as model version, temperature, gateway backend, or external data. Until it is fixed, judge by the multi-run pass rate instead of loosening criteria to hide it.
+
 When handling `failed`, do not change an artifact that already meets the task just to pass an overly narrow Match. If the artifact meets the task but the assertion rejects an outcome the task allows, the eval misjudged it and the eval should change. For the full attribution process, see the [debugging guide](/troubleshooting/debugging).
 
 ## Run again after a change

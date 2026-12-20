@@ -26,7 +26,7 @@ This screen first shows the verdict and an assertion summary. For `errored`, it 
 
 ## Choose what to look at by question
 
-When the summary is not enough, add one flag for the direction you suspect:
+When the summary is not enough, add one aspect argument for the direction you suspect:
 
 ```sh
 pnpm exec niceeval show @<attempt-locator> source
@@ -36,7 +36,7 @@ pnpm exec niceeval show @<attempt-locator> usage
 pnpm exec niceeval show @<attempt-locator> diff
 ```
 
-| You want to know | Flag |
+| You want to know | Argument |
 | --- | --- |
 | The eval source used in this run and each assertion's result | `source` |
 | What the Agent said and which tools it called | `execution` |
@@ -59,6 +59,16 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 ```
 
 Do not work backward from the formatted text of `show` to assertion fields. For command examples, see [View run results](/tutorials/viewing-results#see-why-an-assertion-got-its-score).
+
+If Instabox times out before the Agent starts working, first check whether `sandbox.create` in `timing` is marked `failed`, then inspect the specific operation in `execution`. For example, `SSH grant` indicates a failure while acquiring SSH authorization. If a diagnostic reports `allocation could not be reconciled`, both requests using the same allocation key failed to confirm the outcome; any machine that was allocated remains bounded by the server-side deletion deadline.
+
+## Common development issues
+
+| Symptom | Cause | What to do |
+| --- | --- | --- |
+| You edited code or a prompt, but running again skipped the eval | Result reuse matched because inputs and execution identity did not change | Add `--rerun` to rerun failed targets, or `--rerun all` to force rerunning every selected target. |
+| Judge scoring errors or an Attempt shows `errored` | The judge model is missing an API key or its endpoint is unreachable | Check the corresponding environment variable (such as `OPENAI_API_KEY`) or custom `judgeProvider`; see [Verify Judge](/tutorials/verify-judge). |
+| Execution throws ESM syntax or module resolution errors | The project lacks ESM configuration or has a module format conflict | Ensure `package.json` in the eval workspace contains `"type": "module"`. |
 
 ## Cannot open results
 

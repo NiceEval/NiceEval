@@ -148,6 +148,8 @@ export default defineEval({
 ```
 
 This keeps the global Provider's endpoint, credential source, and execution limits, and replaces only `model`.
+
+Within a single Attempt, adjacent ordinary Judge checks run concurrently up to `maxConcurrency` at a time (default `4`, configured on the Provider factory). Lower it if your gateway rate-limits easily, or set it to `1` to send requests one by one. It only caps concurrency within one Attempt—the more Attempts run in parallel, the more requests the gateway sees. Changing it does not invalidate existing results.
 Evals and Experiments can also provide a complete Provider, which replaces the service, default model, and limits as a whole.
 There is no rule that guesses the service from the hostname, model prefix, or an existing key.
 

@@ -53,7 +53,9 @@ A few numbers worth looking at first:
 
 To fill the gaps, run the suggested `niceeval exp <id> --dry` on the last line to see what would run, then drop `--dry` to run for real.
 
-To check an earlier score, run `niceeval show --reference` or select **Show history** in `niceeval view`. Earlier scores stay out of current metrics. To see every current Attempt, run `niceeval show --all`.
+To check an earlier score, run `niceeval show --reference` or select **Show history** in `niceeval view`. Earlier scores stay out of current metrics.
+Run `niceeval show --all` to expand all current Attempts.
+Do not combine it with `exp:<id>`, `run:<id>`, or an Attempt locator; those entry points use their own selector arguments directly.
 
 ## Narrow to one Experiment or one run
 
@@ -62,7 +64,7 @@ pnpm exec niceeval show exp:my-agent
 pnpm exec niceeval show run:<run-id>
 ```
 
-`exp:<id>` shows the latest Run for that Experiment. If you reran only a subset of evals, the result contains only that subset. Add `--include-history` to merge results by position across Runs. `run:<id>` shows one run; the Run ID is in the `NEXT` panel when `exp` finishes. Both can be passed several times.
+`exp:<id>` shows the latest Run plan for that Experiment by default. If you reran only a subset of evals, the result contains only that subset. Add `--include-history` to merge results by position across Runs. `run:<id>` shows one run; the Run ID is in the `NEXT` panel when `exp` finishes. Both can be passed several times.
 
 You can also look while a run is still going: finished Attempts appear, and unfinished ones show as `pending`.
 
@@ -167,9 +169,34 @@ In the detail, contribution is how many points this item earned, evaluation is t
 pnpm --silent exec niceeval show runs --json
 ```
 
-`show runs --json` lists the latest Run for each Experiment. Use `show runs --include-history --json` to list every Run, or `show run:<run-id> --json` to read a specific Run. See the [CLI reference](/reference/cli) for other selectors.
+`show runs --json` lists the latest Run for each Experiment by default. `show runs --include-history --json` lists every Run. `show run:<run-id> --json` reads a specific Run. See the [CLI reference](/reference/cli) for other options.
 
-In pnpm projects, add `--silent`; otherwise pnpm's own output gets mixed into the JSON.
+### Results from this run
+
+The script below requires `jq` and runs from the eval project root. Replace `my-agent` with your Experiment ID. `exp --json` emits multi-line JSON, and `receipt.createdRunIds` on the final line lists the Runs created in this invocation. Save the output first, then read each Run:
+
+```sh
+pnpm --silent exec niceeval exp my-agent --json > exp.ndjson
+
+tail -n 1 exp.ndjson | jq -r '.receipt.createdRunIds[]' |
+while IFS= read -r run_id; do
+  pnpm --silent exec niceeval show run:"$run_id" --json
+done
+```
+
+Each response's `run.plannedAttempts[]` provides the verdicts and Attempt locators for the evals in that Run. Even when evals fail, `exp` may still write a receipt and exit with a non-zero status; CI should preserve the exit code and read the results before deciding whether to fail the job. If no receipt is present, inspect the command error first rather than treating an empty list as all passed.
+
+### Current results for each eval
+
+When you want results that include adopted outcomes after a partial rerun, read the current results by Experiment ID:
+
+```sh
+pnpm --silent exec niceeval show exp:my-agent --json
+```
+
+The response's `experiment.cells[]` lists results per eval; each Attempt's verdict is in `members[].verdict`, and its locator is in `members[].publication.attemptLocator`. For example, after rerunning a single eval, this combines its new result with the adopted results of the other evals.
+
+For request parameters and field paths, see [`niceeval show` in the CLI reference](/reference/cli#niceeval-show). In pnpm projects, add `--silent` so pnpm's own output does not get mixed into the JSON.
 
 ## Compare two pinned runs
 

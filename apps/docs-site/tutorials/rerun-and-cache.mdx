@@ -1,7 +1,7 @@
 ---
 title: "Rerun Only the Evals Affected by a Change"
 sidebarTitle: "Rerun and Reuse"
-description: "After changing a prompt, an eval, or the model, use --dry to see which results will be reused and which will rerun, then control the scope with --rerun and accept."
+description: "When moving or renaming eval or experiment files, keep the original ID and execution inputs to reuse eligible results. After changing a prompt, scoring, or the model, use --dry to see which evals need to rerun."
 ---
 
 You fixed a tool call bug in your Agent and want to confirm it is really fixed. The full eval suite takes an hour and costs tens of dollars, but this change only affects a few of the evals.
@@ -49,6 +49,20 @@ An old Attempt is reused automatically only when all of the following hold:
 Changing only the Experiment's `description` or `labels` does not invalidate old results. Changes to an eval's executable content or actual dependencies cause that eval to rerun.
 Ordinary comments, indentation, and blank lines do not affect reuse when the normalized source stays the same.
 
+## Move or rename eval and experiment files
+
+The default ID comes from the file path. For example, moving `evals/refund.eval.ts` directly to `evals/payments/refund.eval.ts` changes its default ID from `refund` to `payments/refund`. To let NiceEval keep recognizing it as the same eval, declare the original ID at the top level of the file when moving it:
+
+```ts
+export const id = "refund";
+```
+
+Then move the file and update its relative imports. Assuming this eval was previously run with the `checkout` experiment, run `pnpm exec niceeval exp checkout refund --dry`. Once you see `reused` with the original result locator, you can continue using that result.
+
+Experiment files work the same way. When moving `experiments/checkout.ts` into a subdirectory or renaming the file, add `export const id = "checkout";` at the top of the file. If you copy a file to create a separate experiment, give the copy a new ID.
+
+If an eval passes `import.meta.url` to the Agent, renaming the file changes what the Agent receives, so that eval must rerun. If you delete an entry file outright, that eval or experiment is no longer in the current project, though saved historical results can still be viewed with `niceeval show run:<run-id>`.
+
 ## Control the rerun scope
 
 ```sh
@@ -68,7 +82,7 @@ A bare `--rerun` is the same as `--rerun failed`, and evals that already passed 
 
 ## Confirm old results still hold under a new configuration
 
-Sometimes a change makes NiceEval decide that old results cannot be reused, but you know they are unaffected. For example, you moved the base image to a new registry: its contents are byte-for-byte identical, and only the address changed. You need to accept the results explicitly. NiceEval then verifies that the change does not affect them:
+Sometimes a change makes NiceEval decide that old results cannot be reused, but you know they are unaffected. For example, you moved the base image to a new registry: its contents are byte-for-byte identical, and only the address changed. NiceEval will not guess for you; accept the results explicitly, and it verifies that the change does not affect them:
 
 ```sh
 pnpm exec niceeval accept @1K1P0VJAPVJ12

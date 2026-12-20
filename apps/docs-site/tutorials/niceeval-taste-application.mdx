@@ -115,9 +115,7 @@ Combined conditions must concern the same object. “An action by A exists” pl
 
 ## Complete example: A support task
 
-The next three blocks form one `support-review.ts` module, in order. It exports a project-defined `createSupportReview` factory: pass the application's existing observation function and receive an Adapter and an eval. This factory is not a NiceEval API; it keeps integration code and the eval body separate and readable.
-
-Default-export the returned `evaluation` from an `.eval.ts` file and use the same returned `adapter` in the Experiment. Configure Judge before running; see [Verify Judge](/tutorials/verify-judge).
+The next three code blocks split cleanly into two files by responsibility: `adapters/support-review.ts` defines `supportAdapter` and the domain Matches, while `evals/support-review.eval.ts` expands the eval body and weights directly. The Experiment imports the same `supportAdapter`. Configure Judge before running; see [Verify Judge](/tutorials/verify-judge).
 
 ### Part 1: Provide application facts and preserve unknown states
 
@@ -203,66 +201,71 @@ This eval awards 5 points for participation, 45 for expression quality, and 50 f
 `said` and `speechDelivery` are this Adapter's own checks. `said` checks for at least one utterance. `speechDelivery` passes the complete speech collection to combinators for selection, projection, and counting, preserving incomplete states. Neither decides the eval's pass conditions for its author.
 
 ```ts
-export function createSupportReview(
-  observe: (ctx: AdapterCreateContext) => Promise<SupportFacts>,
-) {
-  const adapter = defineAdapter({
-    name: "support-review",
-    create: observe,
-    assertions({ check }) {
-      return {
-        said(match: BooleanMatch<Speech, Speech>) {
-          return check(speechMaterial(match));
-        },
-        speechDelivery(
-          selector: BooleanMatch<Speech, Speech>,
-          aggregate: BooleanMatch<CollectionValue<boolean>, CollectionValue<boolean>>,
-        ) {
-          return check(defineContextMatch<SupportFacts, MaterialCollection<Speech>>({
-            name: "speech-delivery",
-            read: ctx => ({ state: "available", value: ctx.speeches }),
-            match: filterWhere(selector, mapEach(
-              (speech: Speech) => speech.delivered, aggregate,
-            )),
-          }));
-        },
-      };
-    },
-  });
-  const evaluation = adapter.defineScoreEval({
-    description: "Support speech quality and task completion efficiency",
-    test(t) {
-      // Participation earns points; at least one delivery is a separate business gate.
-      t.said(actorMatch("agent")).score(5).label("Participation");
-      t.speechDelivery(actorMatch("agent"), countWhere(equals(true), atLeast(1)))
-        .gate().label("At least one delivery");
+// adapters/support-review.ts
+import { observeSupport } from "../app/support.ts";
 
-      // Assess all speech; do not filter by delivery or model origin.
-      t.closeQA(speechMaterial(actorMatch("agent")), "Is every utterance natural, complete, and clear?", {
-        maxMaterialBytes: 256 * 1024,
-      }).score(45).label("Expression quality");
+export const supportAdapter = defineAdapter({
+  name: "support-review",
+  create: observeSupport,
+  assertions({ check }) {
+    return {
+      said(match: BooleanMatch<Speech, Speech>) {
+        return check(speechMaterial(match));
+      },
+      speechDelivery(
+        selector: BooleanMatch<Speech, Speech>,
+        aggregate: BooleanMatch<CollectionValue<boolean>, CollectionValue<boolean>>,
+      ) {
+        return check(defineContextMatch<SupportFacts, MaterialCollection<Speech>>({
+          name: "speech-delivery",
+          read: ctx => ({ state: "available", value: ctx.speeches }),
+          match: filterWhere(selector, mapEach(
+            (speech: Speech) => speech.delivered, aggregate,
+          )),
+        }));
+      },
+    };
+  },
+});
+```
 
-      // Keep the formula visible; unknown retains its weight and is not a zero for non-completion.
-      const completion = t.completion;
-      const ratio: number | NumericMaterial = completion.state === "unavailable"
-        ? { state: "unavailable", reason: completion.reason }
-        : completion.value.completed
-          ? Math.max(0, 1 - completion.value.businessSeconds / 180)
-          : 0;
-      t.score(ratio, { weight: 50 }).label("Completion duration");
+```ts
+// evals/support-review.eval.ts
+import { atLeast, atMost, countWhere, equals, type NumericMaterial } from "niceeval/expect";
+import { supportAdapter, actorMatch, speechMaterial } from "../adapters/support-review.ts";
 
-      const usage = t.usage;
-      t.check(usage.totalTokens, atMost(10_000)).gate().label("Usage limit");
-      t.check(t.elapsedMs, atMost(30_000)).gate().label("Runtime limit");
-    },
-  });
-  return { adapter, evaluation };
-}
+export default supportAdapter.defineScoreEval({
+  description: "Support speech quality and task completion efficiency",
+  test(t) {
+    // Participation earns points; at least one delivery is a separate business gate.
+    t.said(actorMatch("agent")).score(5).label("Participation");
+    t.speechDelivery(actorMatch("agent"), countWhere(equals(true), atLeast(1)))
+      .gate().label("At least one delivery");
+
+    // Assess all speech; do not filter by delivery or model origin.
+    t.closeQA(speechMaterial(actorMatch("agent")), "Is every utterance natural, complete, and clear?", {
+      maxMaterialBytes: 256 * 1024,
+    }).score(45).label("Expression quality");
+
+    // Keep the formula visible; unknown retains its weight and is not a zero for non-completion.
+    const completion = t.completion;
+    const ratio: number | NumericMaterial = completion.state === "unavailable"
+      ? { state: "unavailable", reason: completion.reason }
+      : completion.value.completed
+        ? Math.max(0, 1 - completion.value.businessSeconds / 180)
+        : 0;
+    t.score(ratio, { weight: 50 }).label("Completion duration");
+
+    const usage = t.usage;
+    t.check(usage.totalTokens, atMost(10_000)).gate().label("Usage limit");
+    t.check(t.elapsedMs, atMost(30_000)).gate().label("Runtime limit");
+  },
+});
 ```
 
 Keep these distinctions in mind:
 
-- **Two kinds of budget.** The limits in `closeQA` cover Judge material and audit records; `capture` in `speechMaterial` covers reading the whole collection. These example values do not fit tasks of every length.
+- **Two kinds of budget.** `maxMaterialBytes` in `closeQA` governs the material sent to Judge; `capture` in `speechMaterial` governs reading the whole collection. These example values do not fit tasks of every length.
 - **Two kinds of time.** `t.elapsedMs` is the eval run's wall-clock duration. Completion efficiency uses application business time. They are not interchangeable.
 - **Unreported usage does not pass the check.** Read `t.usage` and `t.elapsedMs` directly as properties. Missing tokens remain unknown, not zero.
 - **Each score proves only its own item.** Completion at business second 90 earns 25 efficiency points; Judge must score expression quality separately. If Judge is unavailable or material exceeds capacity, the total score is incomplete. Delivery also does not prove model origin: add a deterministic check if the business requires independent model-generated speech.
@@ -368,13 +371,14 @@ When the whole conversation matters, do not truncate text or discard refusals an
 
 ### Account for reading and Judge budgets separately
 
-These budgets cover different things:
+These two budgets cover different things:
 
 - **Read budget** covers the entire candidate collection, including nonmatching records.
-- **Judge material budget** covers the acceptance question, all matching material, and its identity information.
-- **Audit budget** must also fit the actual Judge request, response, and references.
+- **Judge material budget** covers the acceptance question, all matching material, and its identity information. It is bounded by the chosen model's context window, plus `maxMaterialBytes` when set.
 
-Few candidates, few matches, and few bytes are different properties. If you read a thousand operations and twenty belong to A, the read budget still covers a thousand. If A's twenty operations contain long text, their low count does not prove the Judge material or audit budget is sufficient. Preserve unknown results on overflow; do not treat the first twelve items as the whole set.
+The actual request, response, and reference metadata sent to Judge are recorded in full for auditing without a byte cap and without accumulating across other Judges, so you do not need to budget separately for auditing.
+
+Few candidates, few matches, and few bytes are different properties. If you read a thousand operations and twenty belong to A, the read budget still covers a thousand. If A's twenty operations contain long text, their low count does not prove the Judge material budget is sufficient. Preserve unknown results on overflow; do not treat the first twelve items as the whole set.
 
 “At least once” needs one confirmed instance. A question about the whole set needs confirmed completeness and every matching item. One qualifying action does not prove the others are good or justify hiding unread records from Judge. If a budget stops reading, even an “at least once” conclusion must follow the formal evidence record, not an inference from a truncated array.
 
@@ -410,7 +414,7 @@ Complete [NiceEval Taste: Checks before delivery](/tutorials/niceeval-taste#chec
 Before committing, also ask:
 
 - Does expression-quality assessment use all of the character's speech, with delivery and model origin checked separately?
-- Are collection reading, Judge material, and auditing each within budget, with overflow reported honestly?
+- Are collection reading and Judge material each within budget, with overflow reported honestly?
 - Can readers see characters, states, counts, gates, and combinations without opening helper implementations?
 - Are reasonable refusals, silent cooperation, and adjustments after failure handled according to this scenario's rules?
 - Is final state being mistaken for a step-by-step trajectory? Are business measurement windows mixed with general usage?

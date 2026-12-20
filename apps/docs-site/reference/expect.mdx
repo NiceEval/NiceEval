@@ -307,9 +307,16 @@ turn.notCalledTool(commandMatch("rm", { argsStart: ["-rf"] }));
 
 Use `jsonMatch` for ordinary JSON, `jsonMentionsAnyPath` for path text mentions, and `commandMatch` for command tokens. When output is absent, material is incomplete, or HITL has not finished, the Match becomes unavailable; it does not pretend to be an ordinary mismatch.
 
-`jsonMentionsAnyPath` searches literal path components and directory prefixes, with case-sensitive matching by default. It does not support glob patterns or interpret command semantics. Use `secrets`, rather than `secrets/**`, for that directory. For example, `rg --files -g '!secrets/**'` still mentions `secrets` and matches even though it excludes the directory. A match does not prove that a file was read or changed. Use `t.sandbox.accessedWorkspace` / `didNotAccessWorkspace` for workspace access evidence, `commandMatch` for command arguments, and file-change assertions for changes.
+`jsonMentionsAnyPath(paths, options?)` searches for paths across all string values in the JSON input, matching by path components with case-sensitive matching by default. Matching requires component boundaries: `agents` does not match `agents-old`. Directory names act as prefixes, so `secrets` matches `secrets/api.key`. Both `/` and `\` separators are supported, and duplicate separators as well as `.` segments are ignored.
 
-For complete signatures, material states, and three-valued counting rules, see [Scoped assertions](https://github.com/NiceEval/NiceEval/blob/main/docs/feature/assertions/library/scoped-assertions.md).
+`jsonMentionsAnyPath` performs literal search only; it does not support glob patterns or interpret command semantics. `secrets/**` does not mean a directory match—write `secrets` instead. For example, `rg --files -g '!secrets/**'` still mentions `secrets` in the string and therefore matches even though it excludes the directory. A match does not prove that a file was read or changed; use `t.sandbox.accessedWorkspace` / `didNotAccessWorkspace` for behavioral workspace access evidence, `commandMatch` for command arguments, and file-change assertions for workspace changes.
+
+`options` accepts only `ignoreCase?: boolean`, defaulting to `false`. For example, `jsonMentionsAnyPath(["NiceEval/NiceEval"], { ignoreCase: true })` matches an owner and repo with different casing in a URL.
+This option uses Unicode simple case folding; two paths that fold to the same value are treated as duplicates and throw `TypeError`, as do unknown options. Omitting `options` or passing `false` keeps the default Match name and identity; passing `true` enters Match identity.
+
+Glob patterns are not supported. Paths containing `*` or `?` throw `TypeError` at construction time; to cover paths under a directory, write the directory name directly.
+
+All conditions on a `toolMatch`—name, `input`, `output`, and `status`—must hold on the same tool call. An unquantified selector requires at least one match; `.exactly(n)` requires the known match count to equal `n` with all other candidates decidable, and `.atLeast(n)` holds once the known match count reaches `n`. `notCalledTool` requires every candidate to be decidable and the match count to be zero. When material is incomplete and the count cannot be determined, the result stays `unavailable` rather than being treated as zero.
 
 ### Common usage examples
 
@@ -409,3 +416,5 @@ t.check(t.reply, validEmail());
 ```
 
 Use `satisfies` for a custom Boolean Match (which may also return `{ state: "unavailable", reason }`) and `defineScoreMatch` for a continuous score. Both implement only a single-candidate comparison; reading files, scanning events, deciding coverage, and changing a Verdict remain the responsibility of Assertion registration entry points and the Runner.
+
+Root `t.toolOrder(matches)` and `t.eventOrder(matches)` freeze the prefix of every already-started Session at the call site and check order independently within each Session without stitching steps across Sessions. The assertion holds if any Session matches, fails if all fail, and is `unavailable` otherwise; when no Session has started, it fails. The primary Session can match across multiple turns, and diagnostics preserve the witness Session and per-step outcomes.

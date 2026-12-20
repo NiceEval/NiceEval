@@ -50,7 +50,7 @@ First start your application and confirm it has an interface you can call. The e
 - the request body is `{ "message": "...", "model": "..." }`;
 - the response body is `{ "reply": "..." }`.
 
-If your interface differs, that is fine; you only change the address, the request body, and the line that reads the reply in the Adapter. If you do not have an application you can start yet, pick a runnable project from [Examples](/examples) first.
+If your interface differs, that is fine; you only change the address, the request body, and the line that reads the reply in the Adapter. If you do not have an application you can start yet, you can return a mocked response directly in the Adapter, or pick a runnable project from [Examples](/examples).
 
 ### Install
 
@@ -58,6 +58,8 @@ If your interface differs, that is fine; you only change the address, the reques
 pnpm add -D niceeval
 pnpm exec niceeval init
 ```
+
+The CLI requires Node.js 24.15.0 or newer. In repositories that manage dependencies only with Bun, install with `bun add -d niceeval` and run `node ./node_modules/niceeval/bin/niceeval.js init`. For later commands, replace `init` with the command and arguments you want to run.
 
 `init` creates `niceeval.config.ts`. It also writes a section into `AGENTS.md` or `CLAUDE.md` so your Coding Agent reads the docs that match the installed version.
 
@@ -89,7 +91,9 @@ export default defineAgent({
 });
 ```
 
-`events` is how NiceEval understands the reply. Here it hands back only one assistant message; later you can add events for tool calls, usage, and more.
+`events` is how NiceEval understands the reply. Here it hands back only one assistant message; later you can add events for tool calls, usage, and more. `evidenceCoverage` declares which evidence channels the Adapter covers; passing `completeEvidenceCoverage` is fine when getting started.
+
+If you do not have a real backend service running yet, you can return mocked data directly in `send` (for example, returning "Full refund within 30 days" when the input mentions refunds). Once the NiceEval commands and pipeline run end to end, replace it with the real `fetch` request.
 
 ### Write the Experiment
 
@@ -106,7 +110,7 @@ export default defineExperiment({
 });
 ```
 
-The file name is the Experiment ID, here `my-agent`. To compare another model later, copy this file and change `model`; the evals stay the same.
+This example uses the file name as the default Experiment ID, here `my-agent`. To compare another model later, copy this file and change `model`; the evals stay the same.
 
 ### Write the eval
 

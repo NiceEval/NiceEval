@@ -125,7 +125,7 @@ Keep your README compact while preserving full auditability:
 </picture>
 ```
 
-To let external visitors inspect full conversations, tool calls, and file diffs, export a redacted portable Record via `niceeval run export --public` or `withInspectionReader` and render it on your own static site.
+To let external visitors inspect each Attempt's full conversation, tool calls, and file diffs, export static JSON using `withInspectionReader` together with the redaction helpers in `niceeval/inspection`, render it on your project's own showcase site, and link to it from your README table.
 
 ## Sync your README automatically with the NiceEval SDK
 
@@ -201,7 +201,7 @@ await withInspectionReader({ cwd: process.cwd() }, async (reader) => {
 });
 ```
 
-Add an npm script such as `"eval:sync-readme": "node scripts/sync-readme-eval.mts"` and run it after benchmark runs so published README numbers always match the Record.
+Add a script to `package.json` (for example `"eval:sync-readme": "node scripts/sync-readme-eval.mts"`). Run it after each formal eval run and commit the updated `README.md` and `evals/RESULTS.md` with your release so every published number matches the Record.
 
 ## Refresh badges and PR summaries in CI
 

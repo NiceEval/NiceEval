@@ -6,6 +6,8 @@ description: "The full onboarding flow for a Coding Agent: explore the project, 
 
 This page is the execution guide for a Coding Agent integrating NiceEval into a project. Prerequisites: the `niceeval` dependency is installed in the project, `niceeval init` has run, and you reached this page from the bundled `INDEX.md`. Talk to the user in the user's language. Every API, field, and CLI behavior follows the bundled docs. Do not make them up from training memory.
 
+In repositories that manage dependencies only with Bun, still run the CLI with Node.js 24.15.0 or newer, for example `node ./node_modules/niceeval/bin/niceeval.js show`.
+
 `init` creates `evals/` and the config in the package directory that owns the dependency, and refreshes every existing `AGENTS.md` and `CLAUDE.md` at the Git repository root.
 When neither exists it creates `AGENTS.md`, and it always writes `.agents/skills/niceeval/SKILL.md` and `.claude/skills/niceeval/SKILL.md`.
 The guidance stores the bundled index path relative to the repository root; running `init` again does not rewrite files whose content is unchanged.
@@ -20,7 +22,8 @@ Before writing evals, use [NiceEval Taste](/tutorials/niceeval-taste) to decide 
 
 This step decides the whole path that follows. **Read the code and find out first, list your findings for the user to check, and only ask about what you could not find.** Do not open with a list of questions, and do not assume without exploring. Find out:
 
-1. **What kind of Agent this is**: read the README, `package.json` dependencies, routes, and agent loop code to determine what it is built with (AI SDK, LangGraph, OpenAI Agents SDK, Claude Agent SDK, a custom loop...) and what its core use case is (customer support? SQL? coding tasks?).
+1. **What the system under test is**: first determine whether the project has its own AI runtime. When a project has no AI entry point of its own, yet distributes guidance to coding agents (managed `AGENTS.md` / `CLAUDE.md` sections, skills, a `--skill` command, or docs installed into user projects by a CLI), the system under test is the coding agent using that guidance, not the tool itself. Do not write an Adapter for the tool's CLI or HTTP interface; follow the "bundled guidance" row in the table below directly. The inner Agent still calls a model, so still ask about the Judge and first-run budget from item 6.
+   When the project has its own Agent, read the README, `package.json` dependencies, routes, and agent loop code to determine what it is built with (AI SDK, LangGraph, OpenAI Agents SDK, Claude Agent SDK, a custom loop...) and what its core use case is (customer support? SQL? coding tasks?).
 2. **How the frontend talks to the Agent**: HTTP, or gRPC / WebSocket? Is the protocol standard or custom: a standard protocol like AI SDK UI Message Stream or OpenAI Responses / Chat Completions, a passthrough of the SDK's native event stream, or user-defined JSON/SSE frames? This directly decides whether the Adapter is built in (zero mapping) or a handwritten `send` (you write the event mapping).
 3. **How the real target runs**: confirm the build or install command, start command, readiness check, port, dependent services, credential sources, and how to stop it. The Adapter only connects to the target. It does not start a substitute implementation inside `send` or the eval. Credentials go only to the run boundary that needs them, never into eval source, the workspace, or the run handoff.
 4. **Whether the backend already uses OTel**: search for OTel SDK initialization, AI SDK telemetry, or instrumentation such as LangSmith / OpenLLMetry / OpenInference. If it exists, Tier 2 costs almost nothing.
@@ -38,13 +41,24 @@ If the task has not specified an integration tier, **introduce the integration t
 
 **The default recommendation is to get Tier 1 running first, then move to Tier 2.** Especially when point 3 found existing OTel, tell the user clearly that "moving to Tier 2 just sends one more copy of the spans; the cost is close to zero." Bring up Tier 3 only when the user explicitly wants to compare variants.
 
-With explicit authorization, continue with the shape you found. When a missing decision, credential, or spending budget blocks the run, **ask the user an explicit question** with your concrete plan instead of passively noting "pending" or shipping throwing stubs. Do not start writing the Adapter without reading the matching page:
+With explicit authorization, continue with the shape you found. When a decision is missing that would change the target, runtime boundary, credential boundary, or budget, **ask the user directly with explicit questions for decisions and credentials**—do not just state "waiting for credentials / not yet run" and stop, and do not fake a green run with throwing stubs or local mock implementations.
+
+The same applies when pausing for another issue, such as runtime, package manager, permission, or credential problems: include the system under test and the concrete plan below in the same message so the user can answer in one reply. If the user only resolves that issue without confirming the system under test, confirm it again before writing the Adapter, Experiment, or evals. When no obvious AI entry point is visible in the project, make sure to ask what the user wants to evaluate first.
+
+When pausing for confirmation, include the first eval you plan to write so the user is confirming a concrete proposal rather than answering a list of open-ended questions:
+
+- **Input**: a specific user request plus the fixed data it reads (which table, which file, which topic). "Some sales analysis question" does not count.
+- **What passing looks like**: verifiable outcomes, such as a specific number, a specific field, or a citation that must appear in the report.
+- **Most likely failure mode**: for example, fabricating an answer for a nonexistent field. That is usually the first negative case.
+- **What the first run costs**: when real models or external services will be called, state how many evals and attempts you plan to run and confirm the budget. Installing dependencies, writing source files, and `--dry` spend no budget and do not need confirmation.
+
+Do not start writing the Adapter without reading the matching page:
 
 | System under test | Read |
 |---|---|
 | An application built on the Vercel AI SDK (a `useChat` backend) | [Built-in Agent reference](/reference/builtin-agents): the built-in `uiMessageStreamAgent` connects without changes and without handwritten event mapping |
 | A coding agent CLI (claude-code / codex / bub, tasks that edit files) | [Evaluate an Agent in a Sandbox](/tutorials/sandbox-agent): configure `sandbox`, default to `dockerSandbox({ source: { type: "image", image: "node:24-slim" } })`, and confirm the Provider with the user first |
-| A Skill, Plugin, Hook, or MCP server written for Claude Code / Codex | [Evaluate Coding Agent extensions](/examples/coding-agent-extensions): also runs in a Sandbox; confirm the Provider the same way |
+| A Skill, Plugin, Hook, or MCP server written for Claude Code / Codex, or bundled guidance the project distributes to coding agents (AGENTS sections, skills, docs) | [Evaluate Coding Agent extensions](/examples/coding-agent-extensions): also runs in a Sandbox; confirm the Provider the same way |
 | Other custom agent loops, LangGraph, OpenAI Agents SDK, deployed Agents | Start with [Connect Your Agent](/tutorials/connect-your-agent); the full tutorial for a handwritten `send` is [Write send](/tutorials/write-send) |
 | Pure functions with no separate service | First read the "why not call it directly" section of [Connect Your Agent](/tutorials/connect-your-agent), confirm with the user that this edge case is really what they want, then continue |
 
@@ -80,7 +94,7 @@ Points to raise with the user:
 After reading the docs for the direction chosen in step 1, write these in order:
 
 1. **Adapter** (`agents/*.ts` or the directory the user's project uses): implement `send` with `defineAgent`. Configuration goes through factory parameters; do not hard-code it or read `process.env`. The contract is in [Adapter](/explanation/adapter), API signatures in the [Adapter reference](/reference/define-agent), and event mapping in the [events reference](/reference/events). Two common pitfalls: **choose the endpoint or mode that enters the system's core capability, not the one that is easiest to get running.** For example, if the platform under test has both a "plain LLM chat" mode and a "connect to the database and execute" mode, connecting the former only evaluates an underlying model proxy, not the product itself. **Declare `evidenceCoverage` honestly according to what you actually map.** If you only map the final text, do not use `completeEvidenceCoverage`. The declaration affects assertion completeness, and over-claiming is worse than being conservative.
-2. **Experiment** (`experiments/*.ts`): reference the Adapter above and declare `model`, `flags`, `attempts`, and so on. For a model comparison, write two experiment files, each with its own `model`. `evals: (eval) => boolean` decides which evals each Experiment runs. The file path decides the Experiment ID, and also which Experiments one command can run as a batch. **Never throw on missing secret env vars at module top level in `experiments/*.ts`**: `niceeval list` and `exp --dry` must import experiments without runtime credentials (pass lazy getters like `() => process.env.MY_KEY` to `codexAgent` / `claudeCodeAgent`, or read secrets inside runtime hooks/`send()`).
+2. **Experiment** (`experiments/*.ts`): reference the Adapter above and declare `model`, `flags`, `attempts`, and so on. For a model comparison, write two experiment files, each with its own `model`. `evals: (eval) => boolean` decides which evals each Experiment runs. The default Experiment ID comes from the file path. To preserve the original ID after moving a file, export `const id` at the top level of the experiment file. **Never throw on missing runtime credential env vars at module top level in `experiments/*.ts`**: `niceeval list` and `exp --dry` must import experiments without runtime credentials (pass lazy getters like `() => ...` for non-default credentials, or defer reading until runtime).
 3. **Evals** (`evals/*.eval.ts`): **first find out what this application does, then write an eval that follows its real function.** Read its README, routes, tool definitions, or system prompt, find its core use case (ask a real support question of a support bot, give a SQL agent a real query task), and use that for the first eval's input and assertions. Two kinds of input do not qualify: placeholder input unrelated to the application, such as "hello", and **meta questions to the system about itself**, such as "what are you / what can you do". Those are not tasks users give it. Still start from the smallest form: one input, `t.succeeded()` plus one content assertion on the expected answer. But the minimal form is only scaffolding to get things wired up, not the delivery standard. Before finishing, it must also meet two conditions:
    - **Assertions must turn red when the system makes things up.** Do not assert on words already in the input (ask "what is X" and then assert the answer contains "X", and a system that repeats the question passes). Assert on substantive content unique to the expected answer: specific facts, structure (`pattern(...)` / `matches(...)`), or a semantic verdict with `turn.judge("rubric")` / `t.judge(material, "rubric")`.
    - **At least one negative case.** Give the system an input it should not be able to answer (a nonexistent table, a topic retrieval cannot find), and assert that it clearly says it cannot find or do it, instead of inventing a plausible result. For an agent connected to real data or a retrieval source, this is the failure mode most worth testing first.
@@ -130,6 +144,9 @@ Do not guess a locator from old output, and do not combine another run's source 
 
 Before summarizing, go through the wrap-up self-check. **If any item is not met, go back to step 3 and fill it in. Do not gloss over it in the summary.**
 
+- [ ] Installation reuses the repository's existing package manager, workspace, and lockfile ownership, keeping existing scripts and module format. Explain the specific reason if a standalone subproject is needed
+- [ ] The local CLI commands handed off to the user were actually executed from the repository root, confirming version, discovery results, and `--dry`. For a subdirectory install, provide a root script or full command with directory flags
+- [ ] The updated lockfile passes a frozen install and affected host checks pass; checks blocked by external conditions are marked honestly instead of reported as passed
 - [ ] The eval input is a core use case of the system under test, not a meta question about itself or a placeholder greeting
 - [ ] Every content assertion turns red when the system repeats the question or makes things up (the asserted words are not already in the input)
 - [ ] There is at least one negative case (an input it should not be able to answer, asserting that it clearly says it cannot)
@@ -137,8 +154,9 @@ Before summarizing, go through the wrap-up self-check. **If any item is not met,
 - [ ] The `model` / `flags` declared in the Experiment are actually consumed by the Adapter (no dead configuration nobody reads, and no invented model values the system does not have)
 - [ ] The real target was started the project's own way and confirmed ready; credentials went only to the run boundary that needs them and were not written into eval source, the workspace, or the handoff
 - [ ] At least one Attempt completed without being `errored`; business failures are kept honestly, and the same locator was used to check that scores, assertions, and evidence are complete
+- [ ] When later checks depend on a prerequisite (turn succeeded, service reachable, file exists), stop with `orStop()` on prerequisite failure so dependent checks do not continue scoring
 
-After it runs, summarize first, then talk about next steps. The summary should cover: which system under test was connected, where the Adapter, Experiment, and evals live, how to run `niceeval exp <experiment path>`, `niceeval show`, and `niceeval view`, and what the first run's results look like. Do not refactor the user's existing code unasked, and do not add abstractions beyond these few files.
+After it runs, summarize first, then talk about next steps. The summary should cover: which system under test was connected, where the Adapter, Experiment, and evals live, how to run `niceeval exp <experiment path>`, `niceeval show`, and `niceeval view`, and what the first run's results look like. Make the results directly openable for the user: give each current result's locator (`niceeval show @<locator>`), or `niceeval show run:<run-id>` with the concrete Run ID; writing only a Run ID or saying "see README" is not enough. Do not refactor the user's existing code unasked, and do not add abstractions beyond these few files.
 
 ## Step 6: Ask the user whether to go deeper
 

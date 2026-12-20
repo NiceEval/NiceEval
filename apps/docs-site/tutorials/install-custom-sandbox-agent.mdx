@@ -1,7 +1,7 @@
 ---
 title: "Install the CLI for a Custom Sandbox Agent"
 sidebarTitle: "Install a Custom Agent CLI"
-description: "Use ensure and installer to check, install, and recheck the exact version of a custom coding-agent CLI."
+description: "Use install and installer to check, install, and recheck the exact version of a custom coding-agent CLI."
 ---
 
 You are evaluating a Coding Agent CLI that the built-in adapters do not support yet, or you need to pin a specific version. Installing it into the image by hand every time is error-prone: when the version silently upgrades, two eval runs are no longer comparing the same Agent.
@@ -23,7 +23,7 @@ import {
   type ResponseLike,
 } from "niceeval/adapter";
 
-const { ensure, installer } = createNpmCliInstaller({
+const { install, installer } = createNpmCliInstaller({
   identity: {
     agent: "my-agent",
     version: "1.0.0",
@@ -41,7 +41,7 @@ const { ensure, installer } = createNpmCliInstaller({
 export default defineSandboxAgent({
   name: "my-agent",
   evidenceCoverage: responsesEvidenceCoverage,
-  ensure,
+  install,
   installers: [installer],
 
   async setup(sandbox) {
@@ -95,9 +95,13 @@ During the run, the terminal shows the checking, installing, and ready text from
 
 An ordinary npm package requires Node.js and npm in the Sandbox. `createNpmCliInstaller` packs on the host, uploads, then runs `npm install -g` in the Sandbox. Only a `platformPackage` that bundles its own runtime does not need Node.js and npm.
 
+The install layer can provide `repair(sandbox, context)` to fix conditions in place when the version is right but links or other pieces are missing. NiceEval runs it first and then rechecks with the original probe; if the recheck matches, payload preparation and upload are skipped. Repair uses only the existing installation—it never accesses the network, downloads packages, or switches versions—and falls through to full installation if it throws or the recheck still misses. `progress.repairing` supplies the terminal message during repair, and `verify-only` never runs repair.
+
+`codexAgent` includes this repair out of the box: when the npm-installed JS launcher matches the pinned version, it locates the native binary from the existing installation and restores the login shell's `apply_patch` link.
+
 ## Check installation failures
 
-When installation or the post-install recheck fails, the Attempt becomes `errored` in the `agent.ensure` phase, and the terminal gives its locator:
+When installation or the post-install recheck fails, the Attempt becomes `errored` in the `agent.install` phase, and the terminal gives its locator:
 
 ```shell
 pnpm exec niceeval show @<attempt-locator>

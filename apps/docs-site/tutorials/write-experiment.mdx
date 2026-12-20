@@ -119,7 +119,7 @@ pnpm exec niceeval exp prompts/v2 refund --dry
 pnpm exec niceeval exp prompts/v2 refund --dry --json > plan.json
 ```
 
-`--dry` creates no Run, launches no Sandbox, calls no model, and writes no JUnit. Selecting zero Experiments lists available directories; selecting zero evals errors with `No evals selected`. See [Rerun and cache](/tutorials/rerun-and-cache) for reuse rules, or [Preview the Sandbox preparation plan](/troubleshooting/debug-sandbox#preview-the-sandbox-preparation-plan) to inspect Sandbox step ordering.
+`--dry` creates no Run, launches no Sandbox, calls no model, and writes no JUnit. Selecting zero Experiments lists available directories; selecting an Experiment with zero evals errors with `No evals selected` instead of falling back to running everything. See [Rerun and cache](/tutorials/rerun-and-cache) for reuse rules, or [Preview the Sandbox preparation plan](/troubleshooting/debug-sandbox#preview-the-sandbox-preparation-plan) to inspect Sandbox step ordering.
 
 ## See the comparison
 

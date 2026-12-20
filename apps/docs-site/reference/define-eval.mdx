@@ -21,7 +21,7 @@ export default defineEval({
 ```
 
 <Note>
-  Do not provide `id` or `name`. NiceEval generates the Eval ID from the file path.
+  The default ID comes from the file path. To keep the original ID when moving a file, write `export const id = "weather/brooklyn";` at the top level of the file. You do not need to pass an ID in `defineEval({...})` options.
 </Note>
 
 ## `defineEval` options
@@ -488,7 +488,21 @@ t.judge({ source: expected, summary: turn.reply }, factualSummary)
   .label("Factually consistent");
 ```
 
-Judge material can be a size-bounded JSON value or an image produced by `judgeImage()`; a snapshot is saved at registration.
+Judge material can be a JSON value or an image produced by `judgeImage()`; a snapshot is saved at registration.
+
+Both `defineJudge` budgets are optional and tracked per Judge item:
+
+- `maxMaterialBytes`: the byte limit for this item's material. When omitted, there is no fixed byte cap as long as the material fits in the selected model's context; if it does not fit, this item becomes `unavailable`. When set, it acts as an extra ceiling and exceeding it also yields `unavailable`—material is never truncated before scoring.
+- `maxCalls`: the maximum number of model calls for this item; defaults to 4.
+
+Audits have no byte cap and are not accumulated across multiple Judges in the same Attempt. Every actual request, response, and final result is saved in full, so registering many Judge items in one Eval never fails from total audit size. The example below registers 34 items of roughly 60 KB each without configuring any audit budget:
+
+```ts
+const long = "log line\n".repeat(6_000);
+for (let i = 0; i < 34; i++) {
+  t.judge({ log: long, step: i }, defineJudge({ rubric: `Step ${i} logs contain no errors.` })).score(1);
+}
+```
 
 Which model the Judge uses is decided in order: first the project config's `judgeProvider`, then the Eval's `judge`, and finally the Experiment's `judge`. When a later layer gives a complete Provider, it replaces the service and execution configuration entirely; when it gives only a model string, it replaces just the model of the selected Provider. An Eval's `judge` only decides which model or Provider this Eval uses; it does not restrict which match conditions can be used.
 

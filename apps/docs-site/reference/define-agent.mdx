@@ -65,7 +65,7 @@ import { command } from "niceeval/sandbox";
 export default defineSandboxAgent({
   name: "my-cli-agent",
   evidenceCoverage: completeEvidenceCoverage,
-  ensure: {
+  install: {
     identity: { agent: "my-cli-agent", version: "1.0.0", revision: "1" },
     probe: command("my-agent", ["--version"]),
   },

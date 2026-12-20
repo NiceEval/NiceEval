@@ -30,7 +30,7 @@ Other check helpers are shorthands over `t.check` with the exact same recording 
 | `t.grade(material, rubric, opts?)` / `turn.grade(rubric, opts?)` | Continuous `0`–`1` score (supports `anchors`) for open-ended partial credit |
 | `closeQA(question)` | Compiles the question and scoped material into a scoring Match passed to `check` |
 
-One mental model covers everything: choose the fact, choose the Match, then decide on the handle whether it gates, scores, or stops execution.
+One mental model covers everything: choose the fact, choose the Match, then decide on the handle whether it gates, scores, or stops execution. Shorthands simply save you from pulling common facts yourself.
 
 ### Express rules as Matchers whenever possible
 
@@ -59,7 +59,9 @@ t.check(ok, equals(true));
 t.check(items, countWhere(matches(DoneItem), atLeast(3))).label("At least three items done");
 ```
 
-Reserve `satisfies` for rules combinators cannot express. Matchers themselves carry no gate, points, or control flow; those belong on the handle.
+Reserve `satisfies` for rules combinators cannot express. It checks only a single value, and diagnostics show only the name you gave it.
+
+Matchers themselves carry no gate, points, or control flow. The same Match can be a gate in a pass/fail eval and worth 5 points in a scored eval—those belong on the handle, not inside the Match.
 
 For conversational Agents, this page is enough. For applications exposing domain state such as tickets or game worlds, also read [Custom application criteria](/tutorials/niceeval-taste-application).
 
@@ -101,6 +103,14 @@ export default defineScoreEval({
 });
 ```
 
+Reading this eval makes five things immediately clear:
+
+- **Where the score comes from.** A correct weather query earns 20 points and grounded advice earns 80 points. Usage and latency are gates only and do not earn points.
+- **Why the query uses a deterministic check.** Which tool was called and with what arguments are directly observable facts; there is no reason to make Judge guess. Tool name, input, status, and count all live on one `toolMatch`, and `calledTool` simply checks this turn's tool calls against it.
+- **Every check is the same kind.** `succeeded`, `calledTool`, `closeQA`, `maxTokens`, and the final `t.check` all register a check, and `.gate()`, `.score()`, and `.orStop()` behave identically on all of them.
+- **Why advice goes to Judge.** Seeing "rain" or "umbrella" in the reply does not prove the advice is sound. Even when the tool reports rain and the Agent recommends an umbrella, Judge still verifies that the reasoning did not fabricate weather facts.
+- **Why `.orStop()` is used.** A successful query is the prerequisite for the second turn; asking about an umbrella after a failed query is meaningless. If your task allows explaining a query failure instead, write separate criteria for that path rather than reusing this prerequisite.
+
 ### Choose the scope, then the material
 
 Placing the same check on a Turn vs. the whole Attempt—or passing different material to Judge—can change the verdict completely:
@@ -112,11 +122,15 @@ Placing the same check on a Turn vs. the whole Attempt—or passing different ma
 | Did later replies obey earlier context? | `session.closeQA(question)` or `t.closeQA(question)` | Sending only the final reply so Judge has to guess context |
 | Quality across one kind of tool call | `closeQA(toolMatch(...), question)` over all matching calls | Checking only the first or successful call |
 
+Give Judge enough material to answer the question. Passing a `toolMatch` selects only tool calls; if the question also depends on the user's request and the assistant's reply, pass the full history containing them.
+
 Do not filter out failed tool calls, refusals, or clarifications before judging quality—they are part of the behavior under test.
 
-All Adapters share a per-item capture cap of 16,384 bytes for individual message, tool input, or tool output texts. When exceeded (or when an Adapter reports partial coverage), conversation material becomes `partial` and `closeQA` becomes `unavailable` rather than fabricating zero. Inspect assertion details via `show --json` (see [Viewing results](/tutorials/viewing-results#see-why-an-assertion-got-its-score)).
+Full history has a capture cap shared by all Adapters: each individual message, tool input, or tool output text keeps at most 16,384 bytes. When exceeded, Conversation in `show execution` displays `partial` with limitation `text-truncated`. Full history is also `partial` whenever an Adapter declares incomplete events, messages, or tool calls.
 
-To combine deterministic command checks with semantic grading of the turn reply, pair `commandMatch` with `turn.judge`:
+In those cases, `closeQA(question)` material shows `partial / provider-limited` and the check becomes `unavailable / source-unavailable`; `provider-limited` here does not necessarily come from the Adapter. If that check contributes to the score, a scored Attempt becomes `errored`. Inspect assertion details with `show --json` to see the exact reason (see [Viewing results](/tutorials/viewing-results#see-why-an-assertion-got-its-score)).
+
+To check both command execution and the completion reply together, use a tool Match for the deterministic part and hand the semantic part to `turn.judge` or `turn.grade` with extra background in `context`. The example below requires a configured Judge:
 
 ```ts
 import { defineScoreEval } from "niceeval";
@@ -138,19 +152,26 @@ export default defineScoreEval({
 });
 ```
 
-Explicit material passed to `t.judge(material, rubric)` or `turn.judge(rubric, { context })` must fit the Judge model's context (and `maxMaterialBytes` if set). Never manually loop over `turn.events` or `turn.toolCalls` to assemble a hand-built summary for Judge.
+Explicit material passed to `t.judge(material, rubric)` or `turn.judge(rubric, { context })` must fit the chosen Judge model's context (and `maxMaterialBytes` when set). Never manually loop over `turn.events` or `turn.toolCalls` to assemble a hand-built summary for Judge, and never use manual projection to mask calls the Adapter failed to capture.
+
+In multi-turn tasks, decide first which Turn and Session each requirement belongs to. To verify tool call ordering, use `inOrder` (see the [Match reference](/reference/expect)). Note that happening in sequence does not prove the later call used the earlier call's output; to prove data dependency, inspect inputs and outputs as well.
 
 ### Keep deterministic facts out of Judge
 
-- Avoid `judge("Did it call the weather tool?")`: tool calls are recorded facts; asking a model only adds noise.
-- Avoid `reply.includes("sorry")`: keywords cannot verify whether a refusal was justified; use Judge with context.
-- Use `t.maxTokens(n)`, `t.maxCost(usd)`, and `t.check(t.elapsedMs, atMost(...))` instead of summing logs manually or turning missing tokens into `0`.
+Two common mistakes choose the wrong kind of evidence:
+
+- `judge("Did it call the weather tool?")`: whether it was called is a directly observable fact; asking a model again only adds a chance to be wrong.
+- `reply.includes("sorry")`: keywords cannot verify whether a refusal was justified; use Judge with full context.
+
+Usage and duration have built-in checks too. `t.maxTokens(n)` and `t.maxCost(usd)` compare Adapter-reported usage, and `t.elapsedMs` is the run's wall-clock time—compare it with `atMost`. Do not sum logs manually, maintain a model price table inside an eval, or replace missing tokens with `0`. Calls the Adapter never reported will not appear in `t.usage`; the presence of the field does not mean every external call was recorded.
 
 ### Use an Agent Judge when evidence lives in the workspace
 
-When criteria depend on workspace files, code structure, or running verification commands, do not write a custom script to scrape and compress context for a plain Judge. Use `defineJudgeAgent` inside a Sandbox: call `reviewer(t, { instructions, context })` or `reviewer(turn, { instructions })`, then grade with `review.judge(prompt)` or `review.grade(prompt)`. Put the review goal in session-level `instructions` so it acts as the system prompt. Keep deterministic checks deterministic, and keep already-available reply checks on ordinary `judge` / `grade`.
+Some criteria depend on evidence that is not in the reply, but scattered across the runtime environment: which files the Agent changed, how the code is structured, or whether commands pass.
+Do not write a custom script to collect and compress those details to fit a plain Judge's material cap—whatever your script misses, Judge cannot see.
+When the system under test runs in a Sandbox, define a reusable reviewer with `defineJudgeAgent`, start a review session directly with `reviewer(t, { instructions, context })` or `reviewer(turn, { instructions })`, and grade item by item with `review.judge(prompt)` (binary) or `review.grade(prompt)` (continuous score). Put this eval's review goal and verification scope in session-level `instructions` so it takes effect as the system prompt without an extra `review.chat(...)` turn for background; passing `turn` automatically includes that turn's reply so you do not have to copy it manually. The reviewer reads files and runs commands on its own, and later questions in the same session build on what it already inspected. Keep directly readable facts on deterministic checks, and keep already-available material such as replies on ordinary `judge` or `grade`, which are cheaper and more stable.
 
-Independent review groups can run concurrently by setting `concurrent: true` on adjacent reviewers:
+Questions in a single session are handled sequentially, so a long list of checks can be slow and may hit `timeoutMs` (default 600 seconds). Split independent groups of questions into separate reviewers with `concurrent: true`: adjacent `concurrent` sessions in registration order execute together. They share the same Sandbox, do not see each other's verdicts, and are not guaranteed to see files written by each other—only split checks that truly do not depend on each other's workspace state. Splitting also means each session pays its own startup and evidence-gathering cost.
 
 ```ts
 const reviewDesign = defineJudgeAgent({ instructions: "Review Experiment and Adapter design.", concurrent: true });
@@ -159,53 +180,78 @@ const reviewEvals = defineJudgeAgent({ instructions: "Review Eval inputs and ass
 
 ### Flat criteria, explicit definitions, native primitives first
 
+A readable eval file makes four things clear in a single file: what is prepared, what is sent, what is checked, and how points are awarded. Compare common anti-patterns and delegate each layer to its native mechanism:
+
 | Anti-pattern | Why it hurts | Prefer |
 | --- | --- | --- |
-| Wrapping `defineEval` / `defineExperiment` in factory helpers | Readers must jump into helpers to see scenario and criteria | Expand `defineEval` / `defineExperiment` directly in each file |
-| Top-of-file `[label, points, rubric]` tables + `for` loops | Forces jumping between arrays and loops to understand scoring | Lay out assertions inline in execution order |
-| Redundant labels like `turn.succeeded().label("Turn succeeded")` | Noise hides meaningful business labels | Omit `.label()` on self-evident checks; label scoring and business rules |
-| Dangling `turn.succeeded()` or `.orStop()` without `.gate()` in `defineScoreEval` | Fails to stop or passes with 0 after early exit | `t.send()` stops on failed turns by default (pass `{ allowFailed: true }` to continue); use `await handle.require()` / `await t.require(...)` for prerequisites |
-| Extracting one-off prompts or single-line Matchers into constants | Indirection hides real inputs and matching rules | Inline directly at `t.send("...")` and `t.notCalledTool({ input: jsonMentionsAnyPath([...]) })` |
-| Running setup scripts or manual `pid`/`try finally` at the top of `test(t)` | Breaks caching and leaks background processes | Put deterministic prep in `sandboxLayer`, background services in `startCommand` + `t.onCleanup`, and file checks in `t.sandbox.noChanges()` / `changedOnlyWithin()` |
-| Manual `.filter().length` or copying `{ reply, commands }` into `t.judge` | Loses `unavailable` diagnostics | Use `countWhere` / `hasLength` and `turn.judge("...", { context })` |
-| Hand-rolled `while (turn.status === "waiting")` loops | Couples eval logic to brittle keyword branches | Use `t.user("...")` with `t.send(prompt, { user })` |
-| Global module singletons + `openApp(t)` for stateful apps | Attempts leak state into each other | Use `defineAgent({ create(ctx), send(input, ctx) })` for per-Attempt isolation |
-| Private runner scripts, regex parsers, or ad-hoc `fetch` Judge scripts under `scripts/` | Bypasses caching, public runtime, and auditability | Use `niceeval exp` / `show` / `view`; calibrate Judges as normal Evals |
+| Wrapping `defineEval` / `defineExperiment` in factory helpers | Opening the file shows only one call; readers must jump into helpers to see the scenario and criteria | Expand `defineEval` / `defineExperiment` directly in each file; small amounts of repetition are fine |
+| Top-of-file `[label, points, rubric]` tables + `for` loops | Forces jumping back and forth between arrays and loops to see where points are lost | Lay out assertions inline in execution order with the question, points, and `label` together |
+| Redundant labels like `turn.succeeded().label("Turn succeeded")` | Noise hides business labels that actually explain intent | Omit `.label()` on self-evident checks; label scoring items and business rules |
+| Dangling `turn.succeeded()`, missing `await`, or `.orStop()` without `.gate()` in `defineScoreEval` | Fails to gate or stop after a failed turn, or stops early and passes with 0 | `t.send()` stops on failed turns by default (pass `{ allowFailed: true }` to continue); use `await handle.require()` or `await t.require(...)` for prerequisites; put `.gate()` on hard lines and `.score()` alone on soft quality |
+| Extracting one-off `PROMPT` constants or single-line Match wrappers | Adds indirection and hides real inputs or match conditions | Inline directly at `t.send("...")` and `t.notCalledTool({ input: jsonMentionsAnyPath([...]) })` |
+| Running setup/seed scripts, hand-rolled `pid`/`try finally`, or fake probes by mutating source at the top of `test(t)` | Mixes setup with interaction, breaks caching, leaves brittle cleanup, and misses the real target | Put deterministic prep in `sandboxLayer` declarative actions, background processes in `startCommand` + `t.onCleanup`, and file checks in `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()` |
+| Manual `.filter().length` or copying `{ reply: turn.reply, commands }` into `t.judge` | Loses `unavailable` diagnostics and copies internal state unnecessarily | Use `countWhere` / `hasLength` for collection counts, and `turn.judge("...", { context })` for turn replies |
+| Hand-rolled `while (turn.status === "waiting")` or keyword reply branches | Hard-codes conversation orchestration into the eval and breaks when phrased differently | Use `t.user("...")` and `t.send(prompt, { user })` for automatic replies |
+| Module-level global singletons + `openApp(t)` for stateful business Agents | Attempts pollute each other and cleanup scatters across evals | Use `defineAgent({ create(ctx), send(input, ctx) })` and `agent.defineEval` for per-Attempt isolation |
+| Wrapping built-in Sandbox Agents in a private `defineHarnessEval` shell | Hides NiceEval primitives and turns each project into its own dialect | Use `defineEval` / `defineScoreEval` directly; keep shared modules to thin read-only clients for the target app |
+| Private `scripts/` in a project (runner shells, regex reports, direct `fetch` judge calibrators, or opaque setup scripts) | Invents a second entry point, custom metrics, and duplicate rubric truth while bypassing caching, public runtime, and auditing | Use `niceeval exp` / `show` / `view` directly; calibrate Judges as normal Evals; delegate setup and service lifecycle to `sandboxLayer` / `startCommand`; contribute missing dimensions upstream |
 
-Shared modules across evals should contain only thin read/action clients for the target app, shared data, and reviewer definitions—never hidden `t.check`, `t.judge`, or `t.require` calls.
+When multiple evals share code, the boundary is clear: shared modules contain only thin clients for operating or reading the system under test (returning plain objects, arrays, strings, or numbers), shared data, and reviewer definitions—never hidden `t.check`, `t.judge`, or `t.require` calls. Downstream scripts follow the same boundary: keep only scripts required by the target application itself (such as domain data imports or fixture generation), and never build private runner shells, custom aggregation, or bypass judges under `scripts/`.
 
 ## Checks before delivery
 
+Whether the system under test is an Agent or a custom application, run through these three checks before delivery.
+
 ### Separate stopping, gating, and scoring
 
-- `.gate()`: fails the eval when unmet while still evaluating later scoring items for attribution.
+`check` registers a check, and the chained methods decide how it is used:
+
+- `.gate()`: fails the eval when unmet while continuing through later scoring items to preserve attribution.
 - `.score(weight)`: contributes points when met.
-- `await handle.require()` (or `await t.require(v, m)`): prerequisite gate that both fails and stops immediately when unmet.
-- `.orStop()`: low-level stop control without automatically gating; prefer `.require()` for prerequisites in scored evals.
+- `await handle.require()` (or `await t.require(v, m)` for value checks): prerequisite gate that fails and immediately stops subsequent steps when unmet.
+- `.orStop()`: low-level stop-only control (does not automatically gate); use `.require()` for routine prerequisites so you do not forget `.gate()` in scored evals.
 
-Defaults differ by eval kind: in `defineScoreEval`, plain checks only record evaluations until `.score()` or `.gate()` is added; in `defineEval`, checks affect pass/fail by default. See [Pass/fail and scored evaluations](/tutorials/evaluation-kinds).
+Defaults differ by eval kind. In `defineScoreEval`, plain checks only record results until `.score()` is added to score or `.gate()` is added to gate. In `defineEval`, checks affect pass/fail by default. Do not mix up the defaults of the two kinds; see [Pass/Fail and Scored Evals](/tutorials/evaluation-kinds).
 
-Score boolean criteria directly with `.score(n)` (for example `t.check(items, countWhere(matches(DoneItem), atLeast(3))).score(10)`). Use `t.score(ratio, { weight: 50 })` only when the domain defines a `[0, 1]` ratio that combinators cannot express. Never lower thresholds or drop failing checks just to turn a report green.
+For "points if satisfied" criteria, chain `.score(n)` directly on the check instead of computing a boolean first and converting it into points. For example, write "at least three items done earns 10 points" as `t.check(items, countWhere(matches(DoneItem), atLeast(3))).score(10)`.
+
+Compute a `[0, 1]` ratio yourself only when the domain defines a ratio formula that combinators cannot express. Score it with `t.score(ratio, { weight: 50 })`, which contributes `ratio × 50`. Passing a single number `t.score(points)` adds those points directly—the two mean different things. When the ratio is unknown, pass a value carrying an unavailable state so the item keeps its 50-point weight instead of turning into 0.
+
+For `[0, 1]` measurements such as Judge scores, set the minimum with `.gate(minimum)` and stop below a minimum with `.orStop(minimum)`. When `.gate(minimum)` is already present, `.orStop()` with no argument reuses that same minimum. Preserve unavailable evidence rather than converting it to `false` or `0` before stopping.
+
+Do not accidentally change business standards while refactoring. "Earn 5 points for participating" and "every participant must participate" are different requirements; turning `.score(5)` into `.gate()` looks shorter, but changes the requirement. Low scores and zero can be valid outcomes—never lower gates or delete failing checks just to turn a report green.
 
 ### Verify with a real run
 
-Typechecking alone cannot prove material capture, cancellation, auditing, or business judgment. Run `pnpm exec niceeval exp <experiment>` against the real Adapter and open the Attempt with `pnpm exec niceeval show @<attempt-locator>`, separating findings into:
+Typechecking and construction passing only show the syntax is valid; they do not prove material capture, cancellation, auditing, or business judgment work. After confirming exports and types for the installed version, run `pnpm exec niceeval exp <experiment>` for real so checks receive data from the real Adapter. Never call a Match's internal evaluation function privately or forge an assertion context.
 
-- **Technical errors**: exceptions during execution or parsing.
+After the run, open the Attempt with `pnpm exec niceeval show @<attempt-locator>` and classify issues into three categories:
+
+- **Technical errors**: exceptions during invocation or parsing.
 - **Insufficient evidence**: missing, `partial`, or `unavailable` results.
-- **Business failures**: complete evidence that missed the threshold.
+- **Business failures**: complete evidence that missed the gate.
 
-See [Agent feedback loop](/tutorials/agent-feedback-loop) for the full run-inspect-fix workflow.
+A low score is not a framework bug, and zero is not missing evidence. Fix whichever layer has the problem instead of relaxing assertions to get a pass.
+
+At delivery, state separately what `--dry` planning, typechecking, partial runs, and full end-to-end runs each verified. Passing a docs build does not mean Judge acceptance passed, and a few passing samples do not prove long material or the full suite will pass. See the [Coding Agent Feedback Loop](/tutorials/agent-feedback-loop) for run and inspection commands.
 
 ### Readability self-check
 
-Before shipping an eval, verify against a real Attempt:
+Before committing, review the eval body against these questions and verify the answers using the same Attempt's results:
 
-- Can a reader state the goal, scope, pass condition, and points of every check from the file alone?
-- Does each check clearly express "at least once", "every time", or "never", with completeness checked?
-- Are model selection, execution facts, and final outcomes checked separately?
-- Does every Judge receive complete material sufficient to answer its question?
-- Do missing records, missing tokens, unknown costs, and oversized inputs stay `unavailable` rather than `0`?
-- Are `.eval.ts` and Experiment definitions expanded directly without factory wrappers or loop-driven rubric tables?
-- Are workspace setup, multi-turn replies, and background cleanup delegated to `sandboxLayer`, `t.user`, `startCommand`, and `t.onCleanup`?
-- Was the eval verified with a real run and public inspection commands (`show` / `view`)?
+- Can a reader state the goal, observation scope, pass condition, and points of every check from the file alone?
+- Is each requirement clearly "at least once", "every time", or "never", and where are completeness prerequisites checked?
+- Do combined conditions judge the same fact, with no risk of mixing material from another Attempt?
+- Are model selection, actual execution, and final outcome checked separately, and does success belong to the system under test itself?
+- Did Judge receive complete relevant material, and can its question be answered from that material?
+- Do missing records, missing tokens, unknown costs, and capacity overflows stay unavailable instead of becoming zero?
+- Can a reader tell states, counts, thresholds, and composition without opening helper implementations?
+- Is every `.eval.ts` and Experiment file expanded directly, with no factory wrappers or array-and-loop rubric tables?
+- Are workspace setup, multi-turn replies, and client cleanup delegated to `sandboxLayer`, `t.user`, and `defineAgent({ create })`?
+- Do execution, inspection, judge calibration, and environment setup all use native NiceEval entry points—without private runner shells, custom report scripts, or bypass judge scripts downstream?
+- Did you avoid writing scraping scripts to prepare material for Judge, delegating workspace evidence checks to an Agent Judge with session-level `instructions`?
+- Does every check read as "which fact, compared with which Match", without replacing composable Matchers with hand-computed booleans or counts?
+- Does a custom Match appear only when combinators cannot express the rule, without inventing an unnecessary domain name for it?
+- Are scoring, gates, and prerequisite stops used properly—using `await handle.require()` / `await t.require(...)` for prerequisites, with no dangling assertions or redundant `.label()` strings that repeat the method name?
+- Are Sandbox setup, background process cleanup, and file-scope checks delegated to `sandboxLayer`, `startCommand`/`t.onCleanup`, and native `t.sandbox.*` assertions?
+- Was verification backed by real runs and public inspection commands, with local checks and real runs reported separately?

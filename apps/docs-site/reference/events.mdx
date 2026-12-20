@@ -246,7 +246,7 @@ import { commandMatch } from "niceeval/expect";
 turn.calledTool(commandMatch("pnpm", { argsStart: ["test"] }));
 ```
 
-`ToolMatch` compares one tool call at a time. For the complete filter conditions, and the JSON, path, output, and counting rules, see [Scoped assertions](https://github.com/NiceEval/NiceEval/blob/main/docs/feature/assertions/library/scoped-assertions.md).
+`ToolMatch` compares one tool call at a time: name, input, output, and status must all be satisfied on the same call. For JSON, path, output material, and counting rules, see [Match tool calls](/reference/expect#match-tool-calls).
 
 When the native protocol directly provides a command's structured argv, generate the command information with the constructor exported from `niceeval/adapter`:
 

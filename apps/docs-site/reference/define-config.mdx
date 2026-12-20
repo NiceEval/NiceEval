@@ -18,6 +18,8 @@ export default defineConfig({
 ```
 
 
+At the top level of the project config file or modules it imports statically, you can read project-level inputs with `niceeval/loaders`. When a loaded file changes, previous results from all Experiments can no longer be reused. See [Score with hidden test files](/tutorials/fixtures#score-with-hidden-test-files).
+
 ## Config fields
 
 {/* GENERATED:BEGIN config-fields */}
@@ -71,7 +73,7 @@ Run-level concurrency for preparing Sandbox images; independent of Attempt concu
 maxBeforeCacheConcurrency?: number | undefined;
 ```
 
-Run-level concurrency for preparing the PreparedArtifact prefix DAG; independent of build and Attempt concurrency.
+Run-level concurrency for preparing the Before cache DAG; independent of build and Attempt concurrency.
 
 #### `sandboxCache`
 
@@ -95,7 +97,7 @@ The project-level default timeout for one Attempt (milliseconds); the CLI flag, 
 pauseOnFailure?: boolean | undefined;
 ```
 
-Suspend the Attempt and retain the Sandbox when an error or failure occurs, displaying native direct connect commands for debugging before cleanup.
+Pause the Attempt on failure for native CLI debugging. Accepts a boolean (for example, `pauseOnFailure: !process.env.CI`). CLI `--pause-on-failure` / `--no-pause` take precedence.
 
 #### `telemetry`
 
@@ -103,14 +105,9 @@ Suspend the Attempt and retain the Sandbox when an error or failure occurs, disp
 telemetry?: TelemetryConfig | undefined;
 ```
 
-OTLP receiver configuration, the only entry point inside a niceeval project (it does not read `NICEEVAL_OTLP_*` environment variables).
-`port` pins the receiving port (fixed-port mode: a long-running service points `OTEL_EXPORTER_OTLP_ENDPOINT` once at
-`http://localhost:<port>/v1/traces`, and never changes it no matter how many Eval runs follow). When omitted, each run dynamically assigns
-a temporary port (handed to the Adapter through `ctx.telemetry`). The tradeoff: with a fixed port, only one niceeval process can run on the machine at a time,
-and an error occurs if another process holds that port; pick a free port and write it back here.
-`host` is the receiver hostname reported to the Adapter (not the listening address, which is always `0.0.0.0`); it defaults to
-`"127.0.0.1"`. Override it here only when you already provide a controlled tunnel or reachable route; a Docker Sandbox
-puts the receiver inside the Sandbox by default and does not rely on an implicit host gateway.
+OTLP telemetry configuration (the single project-level entry point; NiceEval does not read `NICEEVAL_OTLP_*` environment variables).
+- Local push receiver: `{ host?, port? }` — binds a local OTLP HTTP receiver (`port` pins the port for long-running services; `host` overrides the hostname passed to adapters).
+- External pull source: a `TraceSource` from `niceeval/telemetry` (such as `LangfuseTraceSource(...)`) — injects per-turn W3C `traceparent` headers without opening a local OTLP listener and pulls spans after each attempt completes.
 
 #### `pricing`
 

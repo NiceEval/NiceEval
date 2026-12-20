@@ -16,6 +16,8 @@ export default defineExperiment({
 });
 ```
 
+At the top level of the Experiment file or modules it imports statically, you can read inputs such as Adapter prompts with `niceeval/loaders`. When a loaded file changes, previous results from this Experiment can no longer be reused. See [Score with hidden test files](/tutorials/fixtures#score-with-hidden-test-files).
+
 ## Experiment fields
 
 {/* GENERATED:BEGIN experiment-fields */}

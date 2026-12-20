@@ -85,7 +85,7 @@ With `uiMessageStreamAgent` you do not need this line; it adds `ctx.telemetry.he
     });
     ```
 
-    The exporter uses the standard OTel Node SDK, with the endpoint pointing to [NiceEval](https://niceeval.com/) (injected env or fixed port). Runnable examples: application-side instrumentation in [`examples/zh/origin/ai-sdk-v7`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/origin/ai-sdk-v7) (`src/backend/otel.ts`, official `@ai-sdk/otel`), and the full eval project after integration in [`examples/zh/tier1/ai-sdk-v7`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/tier1/ai-sdk-v7).
+    The exporter uses the standard OTel Node SDK, with the endpoint pointing to [NiceEval](https://niceeval.com/) (injected env or fixed port). Runnable examples: application-side instrumentation in [`examples/zh/origin/ai-sdk-v7`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/origin/ai-sdk-v7) (`src/backend/otel.ts`, official `@ai-sdk/otel`), and the full eval project after integration in [`examples/zh/tier1/ai-sdk-v7`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1/ai-sdk-v7).
   </Tab>
   <Tab title="LangGraph / LangChain">
     A zero-dependency route with three environment variables:
@@ -98,7 +98,7 @@ With `uiMessageStreamAgent` you do not need this line; it adds `ctx.telemetry.he
     node server.js   # Choose the endpoint value as described in "Tell the application where to send": injected env or fixed port
     ```
 
-    `LANGSMITH_OTEL_ONLY` means send OTLP only and nothing to the LangSmith cloud. Remove it when you need to send to both. The **Python** `langsmith` SDK registers the OTel hook automatically at import time. The **JS** version (`langsmith@0.7.x`) also needs an explicit call to `initializeOTEL()` exported from `langsmith/experimental/otel/setup`; without it, it only prints a warning and produces no spans. The three environment variables stay the same. Python backend example: [`examples/zh/origin/langgraph`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/origin/langgraph); full eval project: [`examples/zh/tier1/langgraph`](https://github.com/CorrectRoadH/niceeval/tree/main/examples/zh/tier1/langgraph).
+    `LANGSMITH_OTEL_ONLY` means send OTLP only and nothing to the LangSmith cloud. Remove it when you need to send to both. The **Python** `langsmith` SDK registers the OTel hook automatically at import time. The **JS** version (`langsmith@0.7.x`) also needs an explicit call to `initializeOTEL()` exported from `langsmith/experimental/otel/setup`; without it, it only prints a warning and produces no spans. The three environment variables stay the same. Python backend example: [`examples/zh/origin/langgraph`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/origin/langgraph); full eval project: [`examples/zh/tier1/langgraph`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1/langgraph).
   </Tab>
   <Tab title="OpenLLMetry">
     ```ts

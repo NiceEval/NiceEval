@@ -37,20 +37,22 @@ Core fields:
 
 An eval case does not declare which Agent to use, so the same eval case can run against different Agents under different Experiments. The Agent is an Experiment field, and the CLI does not override it ad hoc.
 
-<Note>
-  Do not write `id` or `name` by hand. [NiceEval](https://niceeval.com/) derives the ID from the file path.
-</Note>
+## Eval IDs
 
-## Path is identity
-
-`evals/weather/brooklyn.eval.ts` has the ID `weather/brooklyn`. Positional arguments after the Experiment name filter by ID prefix:
+By default, `evals/weather/brooklyn.eval.ts` has the ID `weather/brooklyn`. Positional arguments after the Experiment name filter by ID prefix:
 
 ```bash
 npx niceeval exp local weather
 npx niceeval exp local weather/brooklyn
 ```
 
-IDs follow the directory structure, so they are stable and readable. Filtering matches by string prefix: `terminal-swe-bench` also matches `terminal-swe-bench-astropy-1`, and the next character does not have to be `/`.
+To move or rename the file, add `export const id = "weather/brooklyn";` at the top of the file. After moving it, you can still run the eval using its original ID.
+
+Filtering matches by string prefix: `terminal-swe-bench` also matches `terminal-swe-bench-astropy-1`, and the next character does not have to be `/`.
+
+You can also declare the same ID with `evals/weather/brooklyn/eval.ts`. A directory containing `eval.ts` is a case directory for one eval, and discovery stops scanning subdirectories inside it. Any `eval.ts`, `.eval.ts`, or `.eval.tsx` files in subdirectories are preserved as assets and are not imported as other eval cases, so you can place a complete starter repository directly inside it.
+
+Subdirectories beside regular `.eval.ts` files are still scanned. Keep shared assets in directories without an `eval.ts` entry, and place individual evals in sibling case directories or sibling `.eval.ts` files.
 
 ## Lifecycle
 

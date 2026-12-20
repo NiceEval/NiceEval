@@ -32,6 +32,16 @@ coding-agent-skill/
 
 Verification looks at final artifacts first: project tests, hidden probes, source code, and diffs. Only treat Skill load or tool calls as a Gate when the underlying events are stable and complete.
 
+## Evaluate bundled guidance for your own project
+
+Developer tools often have no AI entry point of their own and only distribute guidance for coding Agents: managed `AGENTS.md` sections, Skills, a `--skill` command, or docs installed into a user's repo via `init`. To answer whether that guidance makes the Agent follow your tool's workflow, the subject under test is the Coding Agent, and the only difference between treatment and baseline is that guidance. Do not write an Adapter for the tool's CLI—that only tests whether the tool itself works.
+
+- **Isolate the guidance itself.** If installation generates project scaffolding (config, templates, directory layout) alongside the guidance, the baseline must receive the exact same scaffolding without the guidance files; otherwise you are comparing an initialized project against an uninitialized one. Make sure the baseline cannot read the same guidance from an existing `AGENTS.md` or Skill in the workspace either.
+- **Pin the tool version.** Install a fixed version or commit of the tool inside the Sandbox—never `latest`, and do not build directly from a mutable local working tree.
+- **Use real development tasks.** Give the Agent a project managed by the tool and ask it to change a behavior or fix a defect rather than asking Q&A questions like "how do I use this tool?". Prepare at least two distinct workflow categories, such as adding a behavior and fixing a bug.
+- **Write checks that catch skipped workflows.** Verify workflow artifacts required by the guidance using command exit codes and file contents—for example, that the design doc was updated first, tests carry the required markers, and the tool's own verification command passes. If you only check that project tests pass, an Agent that ignores the guidance and edits code directly still gets full marks, leaving no signal between Arms.
+- **The inner Agent costs money too.** It still calls models on every run. Confirm the Judge, Attempt count, and budget with the user before the first run.
+
 ## Run it
 
 ```bash

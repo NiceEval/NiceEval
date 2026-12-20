@@ -101,6 +101,9 @@ An `ae_` ID selects an assertion, `fc_` a file change, and `art_` an artifact. E
 An ID can replace its aspect word. Conflicting aspects or unknown prefixes fail and list the available aspects.
 `--full` requires one assertion ID; `--eval` requires an Experiment assertion matrix; `--actor` and `--type` require execution; `--reprice` requires usage.
 
+The Agent install section of `niceeval show @<locator>` displays the Agent version, installation outcome, and any probe miss or repair failure reason.
+With `--json`, read it from `attempt.agentInstall`. When the Record lacks installation facts, that field has `reason: "not-recorded"`.
+
 Follow `next-page` links to continue bounded reads. A continuation is bound to its object, filters, and publication cutoff. Restart from the first page if that binding changes.
 The assertion image command writes the complete image to a file and rejects `--json`.
 
@@ -159,6 +162,11 @@ niceeval run recover --orphaned --yes --json
 `--orphaned` freezes the set of `active` and `recovering` candidates at one read boundary, lists their Run IDs before confirmation, then rechecks each one's state, write generation, and process identity. It skips owners observed as `alive` or `unknown`. A failure for one Run does not stop the others, but any failure makes the command exit nonzero. JSON `items` list each Run's `recovered`, `skipped`, or `failed` result. No candidates is a successful empty result. JSON mode requires `--yes`; human-readable mode asks for confirmation once, only in an interactive terminal.
 
 `recovering` means recovery has acquired write ownership, but the Run has not yet been marked as ended. If the recovery process is interrupted, retry the same command; termination of the previous recovery process must still be proved. Recovery only records absence for unpublished slots and ends this Run, preserving published Attempts. It does not release shared State, run Experiment after, or clean up Sandboxes; those operations require their own explicit commands.
+
+Exact Run recovery can also repair unfinished Record saves or unfinalized Invocation Sessions left behind by a terminal Run. It preserves the original state, completion time, cutoff, absence records, and Attempts; when no leftovers remain, it returns `run-terminal`.
+`run recover <run-id> --yes --json` returns `runId` and `state`, where `state` is `completed`, `interrupted`, or `failed`, truthfully reflecting the terminal state after recovery.
+When closing the last Run, recovery re-verifies that the Session owner has terminated before finalizing the Session together, and releases only leftover case locks that have exact owner-termination evidence.
+
 
 ## CLI flags
 
@@ -235,8 +243,8 @@ The table below is generated from each command's own option definitions. Flags n
 | `--eval` | `niceeval show` | string | Filter the Experiment assertions matrix by Eval ID prefix. |
 | `--reprice` | `niceeval show` | string | Reprice recorded usage using a JSON pricing file. |
 | `--full` | `niceeval show` | boolean | Include complete Assertion materials and context rows. |
-| `--unmet` | `niceeval show` | boolean | Show only failed, unavailable, or zero-earned assertions. |
-| `--compact` | `niceeval show` | boolean | Omit per-eval details in the run summary view. |
+| `--unmet` | `niceeval show` | boolean | Show only failed, unmet, or below-max assertions. |
+| `--compact` | `niceeval show` | boolean | Render Run planned attempts as a compact table. |
 | `--output` | `niceeval show` | string | Write an Assertion image to this file. |
 | `--help` | `niceeval show` | boolean | Print help for this command. |
 | `--mode` | `niceeval compare` | string | Comparison mode: paired (default), side-by-side, or exact. |
@@ -268,3 +276,11 @@ The table below is generated from each command's own option definitions. Flags n
 | `--help` | `niceeval list` | boolean | Print help for this command. |
 
 {/* GENERATED:END cli-flags */}
+
+## Pre-dispatch Sandbox preparation
+
+`niceeval exp --json` uses `prepare` events to report cache lookup, waiting, instance creation, action execution, publication, and settlement. Events include only the node, dependent pairs, action identifier, phase, and duration—never command argument or environment variable values. When no events arrive for 30 consecutive seconds, the `preparing` field on the `progress` heartbeat reports the number of nodes currently being prepared.
+
+An Eval can be dispatched as soon as its preparation chain settles; other pairs can continue preparing in parallel. Linear actions with the same frequency share one preparation instance and publish a cache entry only at pair terminals, branches, or frequency changes.
+
+Use `niceeval invocation show <id>` to inspect unsettled preparation nodes, phase start times, and Provider-native instance identifiers. Add `--json` so scripts can read the same observations. Machine callers can import `decodeExpPrepareEvent` and `decodeSessionShowDocument` from `niceeval/experiment/host` to validate the output.
