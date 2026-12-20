@@ -260,7 +260,7 @@ NiceEval 在规划时读一次脚本，冻结原始内容，执行时不重读�
 
 在本地单容器 Docker 上，只改了最后的 `.env` 步骤时，前面固定的 Git checkout、目录上传和工具安装都不会重跑。每个 Attempt 都从缓存结果的一份独立副本启动，不会继承上一个 Agent 留下的改动。
 
-想确认哪些步骤会沿用，运行 `pnpm exec niceeval debug <experiment> <eval>` 查看计划，见[运行前检查 Sandbox 计划](/zh/tutorials/debug-lifecycle-plan)。
+想确认哪些步骤会沿用，运行 `pnpm exec niceeval debug <experiment> <eval>` 查看计划，见[运行前预览 Sandbox 准备计划](/zh/troubleshooting/debug-sandbox#运行前预览-sandbox-准备计划)。
 
 ### 定义可复用的准备步骤
 

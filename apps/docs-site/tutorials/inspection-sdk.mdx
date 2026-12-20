@@ -1,0 +1,90 @@
+---
+title: "Build Automated Reports and Static Scoreboards with the Inspection SDK"
+sidebarTitle: "Inspection SDK"
+description: "Use withInspectionReader from niceeval/inspection/host to read Runs, Experiment snapshots, and redacted Attempt details from local or portable Records."
+---
+
+`niceeval show` and `niceeval view` cover daily inspection. When you want to sync benchmark tables into `README.md`, generate cross-release charts, or power static scoreboards like [NiceEval-Eval](/examples/showcase-niceeval-eval) and [Obsidian Task Center](/examples/showcase-obsidian-task-center), do not query `.niceeval/record.sqlite` directly with SQL—internal tables may evolve across versions.
+
+Use `withInspectionReader` from `niceeval/inspection/host`. It pins a read session to a single publication cutoff, exposes typed high-level readers, and supports built-in redaction and size bounds.
+
+## Open a reader and list Runs
+
+`withInspectionReader` opens either the project's default `.niceeval/record.sqlite` or a portable file exported with `niceeval run export --public`, and closes it automatically when your callback settles:
+
+```ts
+import { withInspectionReader } from "niceeval/inspection/host";
+
+await withInspectionReader(
+  {
+    cwd: process.cwd(),
+    recordPath: ".niceeval/published.sqlite", // omit to read the project's default Record
+  },
+  async (reader) => {
+    // Returns each Experiment's latest Run by default; pass includeHistory: true for older Runs
+    const latestRuns = await reader.listRuns({ experimentPrefix: "skill-ab/" });
+
+    for (const run of latestRuns) {
+      console.log(
+        run.displayName,
+        `${run.score.earned}/${run.score.possible}`,
+        run.costUSD !== null ? `$${run.costUSD.toFixed(3)}` : "cost N/A",
+      );
+    }
+  },
+);
+```
+
+## Four core reader methods
+
+| Method | Returns | Common use |
+| --- | --- | --- |
+| `listRuns(filter?)` | Lightweight `InspectionRunHeader[]` (no per-cell details) | Index tables, filtering by `experimentPrefix`, `labels`, or `states` |
+| `readRunSnapshot(runId)` | Run metadata, eval descriptions, and all `cells` | Single-release scoreboards and version progression tables |
+| `readExperimentSnapshot(id, opts?)` | Latest Experiment plan snapshot plus `sourceRunIds` | Computing A/B deltas and syncing README tables |
+| `readAttemptDetail(locator, opts?)` | Assertions, diagnostics, `notes`, trace items, timing, and diff | On-demand evidence drawers on static sites or failure analytics |
+
+## Bound payload sizes for static sites
+
+When generating per-Attempt JSON files for a static showcase, bound trace length, text truncation, and inlined diff size while skipping lockfiles automatically:
+
+```ts
+const detail = await reader.readAttemptDetail(locator, {
+  maxTraceItems: 120,
+  maxTextChars: 2400,
+  maxTimingActivities: 48,
+  maxInlinedDiffFiles: 18,
+  maxDiffFileBytes: 16_000,
+  ignoreLockfiles: true,
+});
+```
+
+## Two-layer redaction for public publishing
+
+Before publishing JSON or static HTML externally, layer two protections:
+
+1. **Export a redacted portable Record**: run `niceeval run export --public --run <id> --out .niceeval/published.sqlite` to prune oversized raw blobs and scrub `.env` secrets and host paths.
+2. **Enable read-time `redaction`**: pass `redaction` to `withInspectionReader` so all returned text, tool arguments, and diffs pass through secret scrubbing again:
+
+```ts
+await withInspectionReader(
+  {
+    cwd: process.cwd(),
+    recordPath: ".niceeval/published.sqlite",
+    redaction: {
+      envFile: ".env",
+      includeProcessEnv: true,
+    },
+  },
+  async (reader) => {
+    const snap = await reader.readExperimentSnapshot("harness/canary/codex");
+    // Safe to serialize for static site generators or Markdown reports
+  },
+);
+```
+
+## Advanced: fixed low-level Inspection queries
+
+When you need full paginated event streams or raw Inspection documents identical to `niceeval show --json`, use `withInspectionQuery` from the same subpath or call `reader.query.inspect(...)`.
+
+For complete GitHub README badge and CI Job Summary scripts built on this SDK, see [README badges and showcase](/tutorials/readme-badges).

@@ -1,0 +1,94 @@
+---
+title: "跨 Attempt 保留持久化状态与记忆"
+sidebarTitle: "持久化状态（State）"
+description: "用 defineState 声明跨 Attempt 与跨 Run 延续的 Sandbox 目录，配合 Eval Group 和 cohort 隔离评测持久记忆与长期累积效果。"
+---
+
+评估 Agent 的持久记忆（例如本地记忆库、笔记目录或知识索引）时，后面的题目需要读到前面题目写下的内容，但又不能污染其它实验对照组的目录。
+
+`defineState` 用来显式声明这些需要跨 Attempt 与跨 Run 延续的目录。NiceEval 按 `(name, version, cohort, experimentId, evalGroupId)` 维护独立的状态线，在评估组执行前自动恢复，结束后保存新 checkpoint，并把每条 Attempt 的状态起点记入 Run。
+
+## 定义一份可复用的 State
+
+在共享模块中用 `defineState` 声明名称、版本号、持久化路径与首次初始化动作：
+
+```ts
+import { defineState } from "niceeval";
+import { shell } from "niceeval/sandbox";
+
+export const memoryState = defineState({
+  name: "agent-memory",
+  version: "1.0.0",
+  paths: ["~/.agent-memory"],
+  initialize: shell({
+    id: "init-memory-dir",
+    command: "mkdir -p ~/.agent-memory && echo '{}' > ~/.agent-memory/index.json",
+  }),
+});
+```
+
+关键约束：
+
+- `name`：项目内唯一，小写字母、数字与连字符组成。
+- `version`：目录布局或语义变化时递增它，立即开启一条全新状态线，避免误用旧 checkpoint。
+- `paths`：必须是非空的 Sandbox 绝对路径或 `~/` 路径，且**不能位于工作目录（`workdir`）内或包含工作目录**，也不能是符号链接。
+- `initialize`：只接受声明式 Sandbox 动作（`command`、`shell`、`writeText`、`uploadDirectory` 等），仅在尚无历史 checkpoint 时执行一次。
+
+## 配合 Eval Group 与 cohort 挂载
+
+State 必须搭配评估组（`defineEvalGroup`）使用，确保组内成员按固定顺序在同一条状态线上运行：
+
+```ts
+// experiments/memory/with-memory.ts
+import { defineExperiment } from "niceeval";
+import { codexAgent } from "niceeval/adapter";
+import { dockerSandbox } from "niceeval/sandbox";
+import { memoryState } from "../../shared/memory-state.ts";
+
+export default defineExperiment({
+  adapter: codexAgent(),
+  model: "gpt-5.4",
+  sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }),
+  evals: ["memory-suite/"],
+  state: [memoryState.bind({ cohort: "baseline-v1" })],
+});
+```
+
+调用 `memoryState.bind({ cohort })` 选择一个隔离分组。相同定义绑定不同的 `cohort` 时，彼此的状态 checkpoint 完全独立，不会串味。
+
+也可以把 `state` 封装进可复用 Plugin，同时注入 Agent 的 Skill 与持久化状态目录：
+
+```ts
+import { definePlugin } from "niceeval/plugin";
+import { memoryState } from "./memory-state.ts";
+
+export const withMemory = definePlugin((options: { cohort: string }) => ({
+  name: "agent-memory",
+  key: options.cohort,
+  identity: { version: "1.0.0", cohort: options.cohort },
+  requires: { evalGroup: true },
+  agent: { skills: [{ kind: "local", path: "./skills/memory" }] },
+  state: [memoryState.bind({ cohort: options.cohort })],
+}));
+```
+
+## 运行与查看状态演进
+
+带 State 的评估组不会因普通结果沿用而跳过状态演进，但依然遵守范围选择、预算、`--early-exit` 与取消信号。
+
+运行结束后，用 `niceeval show run:<run-id> --json` 查看 `run.value.sandboxState`，或用 `niceeval show @<locator> --json` 查看 `attempt.sandboxState`：
+
+- `origin` 说明本次运行是从 `fresh` 初始化，还是从某个历史 `checkpoint`（带 `checkpointId` 与 SHA-256 摘要）恢复。
+- `earlierAttempts` 标明本条 Attempt 开始前，同一台状态实例已经运行过多少条前置 Attempt。
+- `save.status` 说明收尾保存是否成功，或因路径冲突、写入未静止而跳过。
+
+## 常见错误与边界
+
+| 错误码 | 原因与处理 |
+| --- | --- |
+| `state-requires-eval-group` | 选中了未归入评估组的评估用例；把相关题目放进 `defineEvalGroup`，见[评估组](/zh/tutorials/eval-groups) |
+| `state-path-in-workdir` | 声明的 `paths` 与工作目录重叠；把状态目录放到 `~/.xxx` 或独立绝对路径 |
+| `state-layout-mismatch` | 路径集合或用户 home 相对旧 checkpoint 发生了变化；递增 `version` 开启新状态线 |
+| `state-root-preexisting` | 基础镜像或 `.before()` 预先创建了状态根目录；状态路径应由 `initialize` 或恢复建立，不要做进镜像 |
+
+State 面向可静默打包的文件树，所有写入进程必须随 Attempt 与清理步骤退出；需要长驻数据库服务时，改用[实验共享服务](/zh/tutorials/experiment-services)或[多容器评估](/zh/tutorials/compose-sandbox)。

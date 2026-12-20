@@ -198,4 +198,26 @@ pnpm --silent exec niceeval show exp:my-agent --json
 
 请求参数和字段位置见 [CLI 的 show 用法](/zh/reference/cli#niceeval-show)。在 pnpm 项目里加 `--silent`，避免 pnpm 自己的输出混进 JSON。
 
-比较两次运行见[比较两次运行](/zh/tutorials/compare-runs)。要在仓库首页展示徽章与成绩表，见[在 GitHub README 中添加徽章与评估结果](/zh/tutorials/readme-badges)。
+## 比较两次固定运行
+
+比较基线和候选前，先从 `exp` 结束时的 `NEXT` 面板或 `show runs --json` 固定两边各自的 Run ID，避免“最新结果”随后续运行漂移。
+
+在浏览器里并排查看两次运行：
+
+```sh
+pnpm exec niceeval view run:<baseline-run-id> run:<candidate-run-id>
+```
+
+脚本或 CI 需要逐题配对的结构化对比时，使用 `compare --json`：
+
+```sh
+pnpm --silent exec niceeval compare <baseline-run-id> -- <candidate-run-id> --mode paired --json
+```
+
+| `--mode` | 适用场景 |
+| --- | --- |
+| `paired`（默认） | 按同一道评估用例逐题配对，最适合看“这次改动让哪些题变好或变差” |
+| `exact` | 要求两边题目集合完全一致，不同即报错，适合发布门禁 |
+| `side-by-side` | 两边各自展示结果、不算差值，适合题目集合不同的并排查看 |
+
+比较结果保留各自的分母、未配对项与缺失项，缺失不会被当成零分或失败。要在仓库首页展示徽章与成绩表，见[在 GitHub README 中添加徽章与评估结果](/zh/tutorials/readme-badges)。

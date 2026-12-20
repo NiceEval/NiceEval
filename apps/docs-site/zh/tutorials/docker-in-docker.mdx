@@ -144,4 +144,12 @@ plan 有效期为 15 分钟。执行时会重新检查资源是否仍符合条�
 | `dangling` | 对象已缺失；用 `gc` 预览并收回对应记录 |
 | `orphan` 或 `metadata-drift` | 查明对象归属与配置差异；GC 不会删除这些对象 |
 
-NixOS 用户还应核对[宿主部署边界](/zh/tutorials/nixos-managed-dind)。已有 OpenSandbox 服务的连接方式见[选择并配置 Sandbox Provider](/zh/tutorials/sandbox-providers#连接-opensandbox)；服务端使用 Docker 不代表它满足本页的 Docker 能力要求。
+## 在 NixOS 宿主上准备 Incus
+
+在 NixOS 上运行需要嵌套 Docker 的评估任务时，系统配置与评估项目各管一边：
+
+- **管理员职责**：部署 Incus、运行 project、storage pool、可信基础镜像和 `/etc/niceeval/incus-provider.json`，并授予日常用户访问权限。正式环境需要专用存储与可核验容量；开发环境使用独立配置。npm 依赖不会安装或修改宿主服务。
+- **日常用户验收**：在评估项目中运行 `pnpm exec niceeval sandbox provider doctor incus`（开发环境加 `--development`）。出现权限错误由管理员修正，不要用 `sudo pnpm exec niceeval ...` 绕过权限检查。
+- **连接 Experiment**：从管理员取得完整镜像 digest、project 和 storage pool 填入 `incusSandbox()`；开发环境显式设置 `acceptDevelopmentDomain: true`。先跑 `--dry` 确认能力与环境选择，再正式执行。
+
+已有 OpenSandbox 服务的连接方式见[选择并配置 Sandbox Provider](/zh/tutorials/sandbox-providers#连接-opensandbox)；服务端使用 Docker 不代表它满足本页的 Docker 能力要求。

@@ -136,6 +136,38 @@ t.check(result, commandSucceeded());
 
 When `commandSucceeded()` fails, use `pnpm exec niceeval show @<locator>` to see the command's exit code and output.
 
+## Score with hidden test files
+
+Coding tasks often keep grading tests hidden from the Agent and write them into the Sandbox only after `t.send()` finishes.
+
+Load these files at **module top level** with `niceeval/loaders` so NiceEval tracks their contents as part of the eval's identity. Editing a single byte triggers a rerun for that eval while unaffected evals still reuse cached results (plain `fs.readFile` is not tracked):
+
+```ts
+import { defineEval } from "niceeval";
+import { loadText } from "niceeval/loaders";
+import { commandSucceeded } from "niceeval/expect";
+
+const fixture = (p: string) => new URL(`../fixtures/pr-6058/${p}`, import.meta.url);
+const hiddenTest = await loadText(fixture("tests/datepicker.test.tsx"));
+const runTests = await loadText(fixture("tests/run-tests.sh"));
+
+export default defineEval({
+  description: "pr-6058",
+  async test(t) {
+    await t.send("Fix the changeMonth panel alignment bug. Do not edit test files.");
+    await t.sandbox.writeText("src/test/datepicker.test.tsx", hiddenTest);
+    await t.sandbox.writeText("tests/run-tests.sh", runTests);
+    t.check(await t.sandbox.runCommand("bash", ["tests/run-tests.sh"]), commandSucceeded());
+  },
+});
+```
+
+Three rules apply to managed loaders:
+
+- Call `loadText`, `loadJson`, `loadYaml`, and `loadCriteria` at module top level during discovery (eval, experiment, config, or statically imported shared modules). Calling them inside `test(t)` or lifecycle Hooks throws `LoaderOutsideDiscoveryError`.
+- Read files edited by the Agent inside the Sandbox with `await t.sandbox.readText(path)`, not `loadText`.
+- For structured grading tables, use `loadYaml` or `loadJson`; see [Dataset fanout](/tutorials/dataset-fanout).
+
 ## Use Experiments as control groups
 
 To know whether a Skill or plugin helps, run the same tasks with and without it. The conditions go in the Experiment: it chooses the Agent and fixes the run configuration. The first command-line argument selects the Experiment, and later arguments filter evals by ID prefix. Do not put Agent names, plugin names, or URLs in command-line arguments.

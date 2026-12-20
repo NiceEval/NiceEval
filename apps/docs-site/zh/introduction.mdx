@@ -62,7 +62,7 @@ export default defineEval({
 评估写起来像单元测试，用起来更像实验。同一批评估用例可以服务几种目的：
 
 - **防回归**：改 prompt、换模型、升级依赖后重跑同一批评估，看通过率有没有掉。见[修改后只重跑受影响的评估](/zh/tutorials/rerun-and-cache)。
-- **做对比**：同一批评估对着两个模型、两版 prompt、装与不装某个 Skill 各跑一遍，逐题比较结果。见[编写实验](/zh/tutorials/write-experiment)和[比较两次运行](/zh/tutorials/compare-runs)。
+- **做对比**：同一批评估对着两个模型、两版 prompt、装与不装某个 Skill 各跑一遍，逐题比较结果。见[编写实验](/zh/tutorials/write-experiment)和[比较两次固定运行](/zh/tutorials/viewing-results#比较两次固定运行)。
 - **进 CI**：评估不通过就让 PR 变红。见 [CI 集成](/zh/tutorials/ci-integration)。
 - **越用越全**：真实使用中暴露的失败，补成一条新的评估用例，以后每次改动都会检查到它。
 

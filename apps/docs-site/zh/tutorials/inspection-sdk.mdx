@@ -1,0 +1,90 @@
+---
+title: "用 Inspection SDK 构建自动化报告与静态成绩单站"
+sidebarTitle: "Inspection SDK 读数"
+description: "使用 niceeval/inspection/host 的 withInspectionReader 从本地或脱敏导出的 Record 读取 Run、Experiment 快照与 Attempt 详情，驱动自定义脚本与静态展示站。"
+---
+
+日常查看结果用 `niceeval show` 和 `niceeval view` 就够了。但当你需要把评估数据同步进仓库 `README.md`、生成跨版本对比图，或者像 [NiceEval-Eval](/zh/examples/showcase-niceeval-eval) 与 [Obsidian Task Center](/zh/examples/showcase-obsidian-task-center) 那样搭建静态成绩单站时，不要直接打开 `.niceeval/record.sqlite` 写 SQL——表结构可能随版本调整。
+
+官方入口是 `niceeval/inspection/host` 提供的 `withInspectionReader`。它把一次读取固定在同一个发布点上，提供强类型的高层读取方法，并内置脱敏与边界裁剪能力。
+
+## 打开 Reader 并列出 Run
+
+`withInspectionReader` 负责打开 Record 并在回调结束时自动关闭连接，默认读取当前项目的 `.niceeval/record.sqlite`，也可通过 `recordPath` 读取 `niceeval run export --public` 导出的单文件：
+
+```ts
+import { withInspectionReader } from "niceeval/inspection/host";
+
+await withInspectionReader(
+  {
+    cwd: process.cwd(),
+    recordPath: ".niceeval/published.sqlite", // 省略时读取当前项目默认存储
+  },
+  async (reader) => {
+    // 默认只返回每个 Experiment 最新一次运行；需要历史轮次时传 includeHistory: true
+    const latestRuns = await reader.listRuns({ experimentPrefix: "skill-ab/" });
+
+    for (const run of latestRuns) {
+      console.log(
+        run.displayName,
+        `${run.score.earned}/${run.score.possible}`,
+        run.costUSD !== null ? `$${run.costUSD.toFixed(3)}` : "cost N/A",
+      );
+    }
+  },
+);
+```
+
+## 四个核心读取方法
+
+| 方法 | 返回内容 | 常见用途 |
+| --- | --- | --- |
+| `listRuns(filter?)` | 轻量 `InspectionRunHeader[]`（不含逐题明细） | 渲染索引表、按 `experimentPrefix` / `labels` / `states` 筛选 |
+| `readRunSnapshot(runId)` | 单次 Run 的元数据、评估描述与全部 `cells` | 生成单次发版成绩单或跨版本演进表 |
+| `readExperimentSnapshot(id, opts?)` | 实验最新计划快照与来源 `sourceRunIds` | 计算 A/B 增量与同步 README 汇总表 |
+| `readAttemptDetail(locator, opts?)` | 单条 Attempt 的断言、诊断、`notes`、对话轨迹、耗时与 diff | 静态站按需证据抽屉或失败归因分析 |
+
+## 按需读取 Attempt 详情并控制体积
+
+为静态站点生成按需加载的详情 JSON 时，用 `readAttemptDetail` 的选项限制轨迹条数、文本截断长度与内联 diff 体积，并自动跳过 lockfile 与缓存目录：
+
+```ts
+const detail = await reader.readAttemptDetail(locator, {
+  maxTraceItems: 120,
+  maxTextChars: 2400,
+  maxTimingActivities: 48,
+  maxInlinedDiffFiles: 18,
+  maxDiffFileBytes: 16_000,
+  ignoreLockfiles: true,
+});
+```
+
+## 公开展示前的双层脱敏
+
+如果构建出来的 JSON 或静态页面会对公网开放，推荐采用双层保护：
+
+1. **先导出脱敏便携 Record**：用 `niceeval run export --public --run <id> --out .niceeval/published.sqlite` 裁剪大体积原始附件并移除 `.env` 密钥与本机路径。
+2. **读取期叠加 `redaction`**：在 `withInspectionReader` 中传入 `redaction`，读取出的所有文本、工具入参与 diff 都会再次经过密钥脱敏：
+
+```ts
+await withInspectionReader(
+  {
+    cwd: process.cwd(),
+    recordPath: ".niceeval/published.sqlite",
+    redaction: {
+      envFile: ".env",
+      includeProcessEnv: true,
+    },
+  },
+  async (reader) => {
+    const snap = await reader.readExperimentSnapshot("harness/canary/codex");
+    // 安全输出给静态站生成器或写入 Markdown
+  },
+);
+```
+
+## 进阶：使用底层固定查询操作
+
+若高层摘要字段之外还需要分页读取完整事件流或底层原始 Inspection 文档，使用同入口导出的 `withInspectionQuery`，或直接访问 `reader.query.inspect(...)` 调用与 `niceeval show --json` 完全一致的固定操作。
+
+将 SDK 接入 GitHub README 徽章与 CI Job Summary 的完整脚本模板，见[README 徽章与展示](/zh/tutorials/readme-badges)。

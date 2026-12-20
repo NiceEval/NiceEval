@@ -1,0 +1,104 @@
+---
+title: "用 Agent Judge 进 Sandbox 实地评审"
+sidebarTitle: "Agent Judge 实地评审"
+description: "使用 defineJudgeAgent 让评审 Agent 直接进入 Sandbox 读文件、跑命令并逐项打分，适合代码质量、架构改动和需要现场取证的开放式判据。"
+---
+
+普通 `defineJudge` 只看你手动传进去的文本或 JSON 材料。对于代码重构、文档同步或复杂仓库任务，真正决定好坏的证据往往散落在多个文件、diff 和命令输出里。
+
+`defineJudgeAgent` 允许裁判模型以只读或受控评审会话进入当前 Attempt 的 Sandbox，自行查阅代码、运行核对命令，再按你声明的逐项判据给出分数与评语，不需要你手写取证脚本拼接摘要。
+
+## 定义一个可复用的评审 Agent
+
+在模块顶层用 `defineJudgeAgent` 声明评审者的系统指引与运行预算：
+
+```ts
+import { defineJudgeAgent } from "niceeval/expect";
+
+const codeReviewer = defineJudgeAgent({
+  instructions: "审查工作区内的代码改动，核对实现是否满足需求且没有引入明显缺陷。",
+  maxTurns: 12,
+  timeoutMs: 300_000,
+});
+```
+
+常用配置项：
+
+| 字段 | 说明 |
+| --- | --- |
+| `instructions` | 评审会话的系统级指引，说明评审视角与核对边界 |
+| `concurrent` | 设为 `true` 时，登记顺序相邻的评审会话会并行执行 |
+| `maxTurns` | 单个评审会话允许的最大工具交互轮数 |
+| `timeoutMs` | 单个评审会话的超时毫秒数（默认 600 秒） |
+| `maxMaterialBytes` | 传入额外 `context` 材料的字节上限 |
+
+## 在评估用例中开启评审会话
+
+在 `test(t)` 里调用 `codeReviewer(t, options?)` 或 `codeReviewer(turn, options?)` 开启一次评审会话，然后依次登记二元判定（`review.judge`）或连续分（`review.grade`）：
+
+```ts
+import { defineScoreEval } from "niceeval";
+import { commandSucceeded, defineJudgeAgent } from "niceeval/expect";
+
+const codeReviewer = defineJudgeAgent({
+  instructions: "检查被测 Agent 在当前仓库中完成的改动，不要自行修改源码。",
+});
+
+export default defineScoreEval({
+  description: "重构认证中间件并补齐边界测试",
+  async test(t) {
+    const turn = await t.send("把重复的鉴权校验抽成公共中间件，并补充单元测试。");
+
+    // 确定性结果仍然直接用命令断言检查
+    const tests = await t.sandbox.runCommand("pnpm", ["test"]);
+    await t.check(tests, commandSucceeded()).gate().score(40).label("测试通过");
+
+    // 开放式代码质量交给 Agent Judge 现场取证
+    const review = codeReviewer(turn, {
+      instructions: "重点查看 middleware/ 目录与新增测试文件。",
+      context: { requirement: "消除重复校验并覆盖过期 token 分支" },
+    });
+
+    review.judge("旧路由中的重复鉴权逻辑已经抽离到公共中间件。").score(30).label("重复逻辑已收敛");
+    review.grade("新增单元测试对异常与边界分支的覆盖程度。", {
+      anchors: {
+        0: "没有新增有效边界测试",
+        0.5: "覆盖了正常路径，但缺少过期或非法 token 分支",
+        1: "完整覆盖正常路径、过期 token 与缺失请求头分支",
+      },
+    }).score(30).label("边界测试质量");
+  },
+});
+```
+
+传入 `turn` 时，评审会话会自动附带该轮回复，不需要手工搬运 `turn.reply`。同一个 `review` 会话里的多条 `judge` / `grade` 按顺序共享上下文，后面的条目可以直接利用前面读过的文件，省去重复探索。
+
+需要在同一会话里先补充一条引导消息再提问时，可以调用 `review.chat("...")`。
+
+## 并行加速多个独立评审维度
+
+一个评审会话内的多个问题会串行执行。问题很多时，耗时可能增长甚至触发 `timeoutMs`。
+
+如果两组评审维度彼此独立（例如一组看架构实现，一组看文档与测试），拆成两个带 `concurrent: true` 的评审者并相邻登记，NiceEval 会并发执行它们：
+
+```ts
+const reviewCode = defineJudgeAgent({
+  instructions: "审查源码实现与错误处理。",
+  concurrent: true,
+});
+
+const reviewDocs = defineJudgeAgent({
+  instructions: "核对 README 与示例是否与改动一致。",
+  concurrent: true,
+});
+```
+
+并发评审会话共享同一台 Sandbox，彼此看不到对方的结论，也不要依赖另一组评审写入任何文件。拆开后会各自执行一轮开场取证，token 开销会略高于单会话。
+
+## 何时用 Agent Judge，何时用普通 Judge
+
+- **能直接读到的事实**：用 `t.sandbox.runCommand`、`t.sandbox.fileChanged`、`calledTool` 等确定性断言，不用 Judge。
+- **材料已在手上**（例如单轮回复、结构化输出）：用普通 `defineJudge`、`turn.judge` 或 `closeQA`，更快、更便宜。
+- **证据散落在真实工作区**：用 `defineJudgeAgent`，避免手写脆弱的脚本截取文件喂给裁判。
+
+配置裁判 Provider 与排查得分异常，见[配置并验证 Judge](/zh/tutorials/verify-judge) 与 [NiceEval Taste](/zh/tutorials/niceeval-taste)。

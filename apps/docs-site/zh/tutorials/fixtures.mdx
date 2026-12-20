@@ -136,6 +136,38 @@ t.check(result, commandSucceeded());
 
 `commandSucceeded()` 不通过时，用 `pnpm exec niceeval show @<locator>` 查看命令的退出码和输出。
 
+## 用隐藏测试文件判分
+
+Coding 任务常用隐藏测试或跑测脚本来判分：Agent 工作时看不到这些文件，等 `t.send()` 结束后再由评估用例写进 Sandbox 执行。
+
+在 `.eval.ts` 的**模块顶层**通过 `niceeval/loaders` 读入这些判分文件，NiceEval 会把文件内容算作这条评估用例的输入。文件改一个字节，下次运行该题自动重跑，其它未受影响的题照常沿用旧结果（用 `fs.readFile` 读取则不会触发重跑）：
+
+```ts
+import { defineEval } from "niceeval";
+import { loadText } from "niceeval/loaders";
+import { commandSucceeded } from "niceeval/expect";
+
+const fixture = (p: string) => new URL(`../fixtures/pr-6058/${p}`, import.meta.url);
+const hiddenTest = await loadText(fixture("tests/datepicker.test.tsx"));
+const runTests = await loadText(fixture("tests/run-tests.sh"));
+
+export default defineEval({
+  description: "pr-6058",
+  async test(t) {
+    await t.send("修复 changeMonth 面板错位问题。不要改测试文件。");
+    await t.sandbox.writeText("src/test/datepicker.test.tsx", hiddenTest);
+    await t.sandbox.writeText("tests/run-tests.sh", runTests);
+    t.check(await t.sandbox.runCommand("bash", ["tests/run-tests.sh"]), commandSucceeded());
+  },
+});
+```
+
+使用受管 loader 时注意三条边界：
+
+- `loadText`、`loadJson`、`loadYaml` 与 `loadCriteria` 必须在发现期的模块顶层调用（评估、实验、项目配置或它们静态导入的共享模块）；发现结束后在 `test(t)` 或生命周期 Hook 内调用会抛出 `LoaderOutsideDiscoveryError`。
+- 读取 Agent 在运行中改出来的文件，使用 `await t.sandbox.readText(path)`，不要用 `loadText`。
+- 判分标准是结构化数据表时，用 `loadYaml` / `loadJson`，见[数据驱动测试](/zh/tutorials/dataset-fanout)。
+
 ## 用 Experiment 做对照组
 
 要知道 Skill 或插件有没有用，就让同一批任务分别在装和不装的条件下跑。条件写在 Experiment 里：它选择 Agent、固定运行配置。命令行第一个参数选 Experiment，后面的参数按 ID 前缀筛选评估用例。不要把 Agent 名、插件名或 URL 写进命令行参数。

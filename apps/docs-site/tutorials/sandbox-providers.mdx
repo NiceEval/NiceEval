@@ -260,7 +260,7 @@ Reuse can only continue consecutively from the first step. At the first step tha
 
 On local single-container Docker, when only the final `.env` step changes, the fixed Git checkout, directory upload, and tool installation before it do not rerun. Each Attempt starts from its own independent copy of the cached result and does not inherit changes left by the previous Agent.
 
-To confirm which steps will be reused, run `pnpm exec niceeval debug <experiment> <eval>` to see the plan; see [Check the Sandbox Plan Before Running](/tutorials/debug-lifecycle-plan).
+To confirm which steps will be reused, run `pnpm exec niceeval debug <experiment> <eval>` to see the plan; see [Preview the Sandbox preparation plan](/troubleshooting/debug-sandbox#preview-the-sandbox-preparation-plan).
 
 ### Define reusable preparation steps
 

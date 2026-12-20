@@ -98,3 +98,16 @@ Native CLIs do not load `niceeval.config.ts`, but still require valid Provider c
 When creating cloud Sandboxes, NiceEval sends a server-side lifetime bound. When not explicitly specified, it derives from the Attempt timeout plus a 2-minute buffer, defaulting to 15 minutes when no Attempt timeout is declared.
 
 When a local process is terminated by network loss, power outage, or `kill -9`, this server-side bound limits the remote instance's lifetime. Expiration actions and billing rules depend on the Provider and should be verified via native tools. Lifetime limits and idle auto-pause are distinct mechanisms; one should not assume instances immediately pause or cease billing upon network disconnection.
+
+## Preview the Sandbox preparation plan
+
+When `.before()` steps are declared across Experiments, Eval Groups, and Evals, inspect their final execution order, parameter digests, and cacheability before allocating any Sandbox:
+
+```bash
+pnpm exec niceeval debug compare/codex memory/commit0
+pnpm exec niceeval debug compare/codex memory/commit0 --json > debug-plan.json
+```
+
+Both arguments must resolve to exactly one Experiment and one Eval. Output shows the real `execution order` (dependencies first, then ascending `changeFrequency`) along with `cache.state` (`declared`, `cumulative`, `providerCoverage`, `barrier`); when caching is broken, `barrierActionId` identifies the first uncacheable step.
+
+`debug` creates no Sandbox, calls no model, writes no Record, and prints only environment variable names and digests—never secret values. To preview which evals and attempts will run, use `niceeval exp <id> --dry`.

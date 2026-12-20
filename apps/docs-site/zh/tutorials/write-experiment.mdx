@@ -98,22 +98,28 @@ async send(input, ctx) {
 
 最常见的失误是两个文件写成了同一个 `flags` 或同一个 `model`，例如两边都读同一个环境变量的默认值。运行和报告都正常，但两列数字比的是同一套配置。
 
-## 跑一组，或者只跑一格
+## 选择范围并预览运行计划
 
-位置参数按 ID 前缀选择 Experiment。目录只用来组织 ID 和批量选择：
-
-```bash
-pnpm exec niceeval exp prompts      # prompts/ 下全部实验
-pnpm exec niceeval exp prompts/v2   # 只跑 v2 这一格
-```
-
-某一格结果反常、需要单独复现时，写它的完整 ID 就行，不用先跑完整组，也不用把其它文件挪走。后面再跟评估用例 ID 前缀，可以进一步只跑某几道题：
+仓库里有多组 Experiment 和大量评估用例时，先列出可运行实验并预览范围，确认无误再花钱：
 
 ```bash
-pnpm exec niceeval exp prompts/v2 refund-policy
+pnpm exec niceeval exp list                  # 列出所有 Experiment（支持 --json）
+pnpm exec niceeval exp prompts               # prompts/ 下全部实验
+pnpm exec niceeval exp prompts/v2            # 只跑 v2 这一格
+pnpm exec niceeval exp prompts/v2 refund     # 进一步按评估用例前缀收窄
+pnpm exec niceeval exp prompts --tag smoke   # 只跑带指定标签的评估用例
 ```
 
-想在运行前确认会跑哪些评估用例、多少次，加 `--dry`，见[选择并预览运行范围](/zh/tutorials/select-and-preview)。
+精确的 Experiment ID 优先于前缀匹配，目录部分必须精确匹配；评估用例前缀和 `--tag` 只在当前 Experiment 已选中的范围内收窄，不会把范围外的题加进来。
+
+正式执行前，在同一条命令后加 `--dry` 预览每个 Attempt 是重新执行（`gap`）还是沿用旧结果（`reused`）：
+
+```bash
+pnpm exec niceeval exp prompts/v2 refund --dry
+pnpm exec niceeval exp prompts/v2 refund --dry --json > plan.json
+```
+
+`--dry` 不创建 Run、不启动 Sandbox、不调用模型，也不会写 JUnit。选中零个实验时会列出可用目录；选中实验但零道评估用例时会报 `No evals selected`，不会退回去跑全量。沿用与重跑规则见[修改后只重跑受影响的评估](/zh/tutorials/rerun-and-cache)；要检查 Sandbox 内部的准备步骤顺序，见[保留 Sandbox 现场排查问题](/zh/troubleshooting/debug-sandbox#运行前预览-sandbox-准备计划)。
 
 ## 看对比结果
 
@@ -133,7 +139,7 @@ pnpm exec niceeval show exp:prompts/v1 exp:prompts/v2
 
 `Observed` 是有结果的 Attempt 数和计划数。两个数不相等时，说明有些 Attempt 还没有结果，这时的通过率不能直接和另一边比较。
 
-除了通过率，还要看耗时、token、成本和失败的类型。一个配置通过率高一点，成本却翻了一倍，不一定值得换。把两次 Run 并排比较，见[比较多个固定 Run](/zh/tutorials/compare-runs)；在浏览器里看，用 `niceeval view`。
+除了通过率，还要看耗时、token、成本和失败的类型。一个配置通过率高一点，成本却翻了一倍，不一定值得换。把两次 Run 并排比较，见[比较两次固定运行](/zh/tutorials/viewing-results#比较两次固定运行)；在浏览器里看，用 `niceeval view`。
 
 ## 让比较有意义
 

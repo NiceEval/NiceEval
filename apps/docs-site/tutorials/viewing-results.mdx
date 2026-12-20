@@ -171,4 +171,26 @@ pnpm --silent exec niceeval show runs --json
 
 In pnpm projects, add `--silent`; otherwise pnpm's own output gets mixed into the JSON.
 
-To compare two runs, see [Compare Two Runs](/tutorials/compare-runs). To display badges and comparison tables in your repository README, see [Add Badges and Eval Results to Your GitHub README](/tutorials/readme-badges).
+## Compare two pinned runs
+
+Before comparing a baseline and a candidate, pin both Run IDs from the `NEXT` panel or `show runs --json` so "latest results" do not shift under your feet.
+
+View two Runs side by side in the browser:
+
+```sh
+pnpm exec niceeval view run:<baseline-run-id> run:<candidate-run-id>
+```
+
+For structured paired comparisons in scripts or CI, run `compare --json`:
+
+```sh
+pnpm --silent exec niceeval compare <baseline-run-id> -- <candidate-run-id> --mode paired --json
+```
+
+| `--mode` | When to use |
+| --- | --- |
+| `paired` (default) | Pairs identical evals to show which tasks improved or regressed |
+| `exact` | Requires identical eval sets on both sides and errors on mismatch (best for release gates) |
+| `side-by-side` | Shows both sides without computing deltas when eval sets differ |
+
+Comparisons preserve each side's denominator, unpaired items, and missing cells without treating missing results as zero or failed. To display badges and comparison tables in your repository README, see [Add Badges and Eval Results to Your GitHub README](/tutorials/readme-badges).

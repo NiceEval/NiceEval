@@ -98,22 +98,28 @@ When you need to check that flags are valid or fill in defaults, declare a synch
 
 The most common mistake is writing the same `flags` or the same `model` in both files, for example both reading the default of the same environment variable. Runs and reports look normal, but the two columns compare the same configuration.
 
-## Run a group, or just one cell
+## Select scope and preview the plan
 
-Positional arguments select Experiments by ID prefix. Directories only organize IDs and batch selection:
-
-```bash
-pnpm exec niceeval exp prompts      # All experiments under prompts/
-pnpm exec niceeval exp prompts/v2   # Only the v2 cell
-```
-
-When one cell's result looks odd and needs reproducing on its own, write its full ID; you do not need to run the whole group first or move other files away. Follow it with an eval ID prefix to run only a few evals:
+When a repository contains many Experiments and evals, list available targets and preview the plan before spending tokens:
 
 ```bash
-pnpm exec niceeval exp prompts/v2 refund-policy
+pnpm exec niceeval exp list                  # List all Experiments (supports --json)
+pnpm exec niceeval exp prompts               # All experiments under prompts/
+pnpm exec niceeval exp prompts/v2            # Only the v2 cell
+pnpm exec niceeval exp prompts/v2 refund     # Narrow by eval ID prefix
+pnpm exec niceeval exp prompts --tag smoke   # Filter by eval tag
 ```
 
-To confirm before running which evals run and how many times, add `--dry`; see [Select and Preview the Run Scope](/tutorials/select-and-preview).
+Exact Experiment IDs take precedence over prefix matches, and directory segments match verbatim. Eval prefixes and `--tag` narrow only within what the selected Experiment already includes.
+
+Append `--dry` before executing to inspect whether each Attempt will execute (`gap`) or carry forward (`reused`):
+
+```bash
+pnpm exec niceeval exp prompts/v2 refund --dry
+pnpm exec niceeval exp prompts/v2 refund --dry --json > plan.json
+```
+
+`--dry` creates no Run, launches no Sandbox, calls no model, and writes no JUnit. Selecting zero Experiments lists available directories; selecting zero evals errors with `No evals selected`. See [Rerun and cache](/tutorials/rerun-and-cache) for reuse rules, or [Preview the Sandbox preparation plan](/troubleshooting/debug-sandbox#preview-the-sandbox-preparation-plan) to inspect Sandbox step ordering.
 
 ## See the comparison
 
@@ -133,7 +139,7 @@ Each Experiment's `Summary` lists these items:
 
 `Observed` is the number of Attempts with results out of the planned number. When the two numbers differ, some Attempts have no result yet, and the pass rate cannot be compared directly with the other side.
 
-Besides the pass rate, look at duration, tokens, cost, and the kinds of failures. A configuration with a slightly higher pass rate at double the cost is not necessarily worth switching to. To compare two Runs side by side, see [Compare Pinned Runs](/tutorials/compare-runs); to view in the browser, use `niceeval view`.
+Besides the pass rate, look at duration, tokens, cost, and the kinds of failures. A configuration with a slightly higher pass rate at double the cost is not necessarily worth switching to. To compare two Runs side by side, see [Compare two pinned runs](/tutorials/viewing-results#compare-two-pinned-runs); to view in the browser, use `niceeval view`.
 
 ## Make the comparison meaningful
 

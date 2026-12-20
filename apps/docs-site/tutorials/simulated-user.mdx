@@ -1,0 +1,90 @@
+---
+title: "Drive Multi-Turn and HITL Evals with Simulated Users"
+sidebarTitle: "Simulated Users"
+description: "Use defineUser and t.user() to answer Agent clarification questions, approval requests, and multi-turn follow-ups without brittle keyword branches."
+---
+
+Well-behaved Agents ask clarifying questions when inputs are incomplete and pause for human approval (HITL) before risky actions. Hardcoding `if/else` replies in an eval breaks as soon as a model phrases its question differently.
+
+`defineUser` lets you specify the facts and boundaries a simulated user knows, and NiceEval uses your configured Judge provider to reply automatically within your constraints.
+
+## Define a simulated user
+
+Declare the facts, preferences, and refusal rules with `defineUser`:
+
+```ts
+import { defineUser } from "niceeval";
+
+const cautiousCustomer = defineUser({
+  instructions: [
+    "You are the buyer for order ORD-8821 and want to change shipping to 100 Century Ave, Shanghai.",
+    "Only share the last four digits of your phone number (4920) if support explicitly asks to verify.",
+    "Approve an address-change fee up to $15; decline if it exceeds $30.",
+  ].join("\n"),
+  timeoutMs: 30_000,
+});
+```
+
+For simple rules, use the string shorthand: `defineUser("Approve read-only queries; reject any database deletion.")`. Simulated users reuse the project's `judgeProvider`, requiring no extra provider config.
+
+## Option 1: Auto-answer HITL and `waiting` prompts
+
+Pass `user` and `maxReplies` to `t.send()`. Whenever the Agent enters `waiting` status (such as `AskUserQuestion` or a tool approval request), NiceEval generates the user's answer and resumes the turn until completion or `maxReplies` (default 6):
+
+```ts
+import { defineEval } from "niceeval";
+import { includes, toolMatch } from "niceeval/expect";
+
+export default defineEval({
+  description: "Verify identity and obtain confirmation before updating shipping address",
+  async test(t) {
+    const turn = await t.send("Please update the shipping address for order ORD-8821.", {
+      user: cautiousCustomer,
+      maxReplies: 4,
+    });
+
+    turn.calledTool(toolMatch("update_shipping_address")).label("Updated shipping address");
+    t.check(turn.reply, includes("100 Century Ave")).label("Confirms new address");
+  },
+});
+```
+
+## Option 2: Step through multi-turn chats with `t.user()`
+
+When an Agent asks questions in plain text (`status: "completed"`) rather than `waiting`, or when you want to inspect intermediate turns, obtain a session-scoped `UserHandle` via `t.user()`:
+
+```ts
+import { defineEval } from "niceeval";
+import { atMost, includes } from "niceeval/expect";
+
+export default defineEval({
+  description: "Complete address update after multi-turn clarification",
+  async test(t) {
+    const user = t.user(cautiousCustomer);
+
+    let turn = await t.send("I want to change my shipping address, not sure about express shipping yet.");
+    // Replies once to a plain-text turn, then handles any subsequent waiting turns
+    turn = await user.continue(turn, { maxReplies: 4 });
+
+    t.check(user.replyCount, atMost(4)).label("Resolved within 4 user replies");
+    t.check(turn.reply, includes("100 Century Ave")).label("Final address confirmed");
+  },
+});
+```
+
+`UserHandle` members:
+
+| Member | Purpose |
+| --- | --- |
+| `user.reply(turn)` | Sends one simulated-user reply to `turn` (supports both `waiting` and plain-text turns) |
+| `user.continue(turn, { maxReplies })` | Replies to `turn` and keeps answering while subsequent turns stay `waiting` |
+| `user.replyCount` | Total completed replies sent by this simulated user |
+| `user.turns` | Ordered list of all Turn handles produced by this simulated user |
+
+## Practical tips
+
+- **State facts and boundaries, not a script**: let the Agent choose what to ask and when.
+- **Always bound `maxReplies`**: prevents runaway back-and-forth and pairs cleanly with `t.check(user.replyCount, atMost(N))`.
+- **Check provider errors**: if `show @<locator>` reports `simulated-user-unsupported-provider` or `simulated-user-failed`, verify `judgeProvider` via [Configure and verify a Judge](/tutorials/verify-judge).
+
+See [HITL](/explanation/hitl) for the underlying pause/resume handshake.

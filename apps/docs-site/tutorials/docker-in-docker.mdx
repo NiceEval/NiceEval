@@ -144,4 +144,12 @@ Do not directly delete Incus instances managed by NiceEval. If both an instance 
 | `dangling` | Objects are missing; preview and reclaim the record with `gc` |
 | `orphan` or `metadata-drift` | Investigate ownership and configuration differences; GC does not delete these objects |
 
-For NixOS, also check the [host deployment boundary](/tutorials/nixos-managed-dind). To connect an existing OpenSandbox service, see [Choose and Configure a Sandbox Provider](/tutorials/sandbox-providers#connect-to-opensandbox). A service running on Docker does not imply that it meets this page's Docker capability requirements.
+## Prepare Incus on a NixOS host
+
+When running nested-Docker evals on NixOS, system provisioning and eval project setup stay cleanly separated:
+
+- **Administrator responsibilities**: deploy Incus, the project, storage pool, trusted base image, and `/etc/niceeval/incus-provider.json`, and grant the non-root user access. Production domains require dedicated verifiable storage; development domains use separate config. npm packages never install or mutate host services.
+- **User verification**: run `pnpm exec niceeval sandbox provider doctor incus` (add `--development` for development domains). Fix permission errors in host config rather than bypassing them with `sudo`.
+- **Connect an Experiment**: put the full image digest, project, and storage pool into `incusSandbox()`, and set `acceptDevelopmentDomain: true` for development domains. Run `--dry` first to verify capability checks.
+
+To connect an existing OpenSandbox service, see [Choose and Configure a Sandbox Provider](/tutorials/sandbox-providers#connect-to-opensandbox). A service running on Docker does not imply that it meets this page's Docker capability requirements.

@@ -1,0 +1,115 @@
+---
+title: "Multi-Container Service Evals (Docker Compose Sandbox)"
+sidebarTitle: "Compose Sandbox"
+description: "Use dockerComposeSandbox to give every Attempt its own isolated multi-container stack with databases, Redis, and sidecars that clean up automatically."
+---
+
+When an application or Coding Agent task depends on Postgres, Redis, a message queue, or local mock services—and concurrent Attempts must not corrupt shared database state—use `dockerComposeSandbox`.
+
+NiceEval starts an isolated Docker Compose stack per Attempt from your `docker-compose.yaml` and binds the Agent, commands, file operations, and diff capture to the `workspaceService` container you specify.
+
+## Author the Compose file
+
+Place a standard `docker-compose.yaml` next to your evals with healthchecks on companion services so dependencies are ready before the Agent starts:
+
+```yaml title="sandboxes/app-stack/docker-compose.yaml"
+services:
+  app:
+    image: node:24-bookworm
+    working_dir: /workspace
+    command: ["sleep", "infinity"]
+    environment:
+      DATABASE_URL: "postgres://eval:eval@postgres:5432/eval_db"
+      REDIS_URL: "redis://redis:6379"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: eval
+      POSTGRES_PASSWORD: eval
+      POSTGRES_DB: eval_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eval -d eval_db"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+```
+
+## Declare `dockerComposeSandbox` in an Experiment
+
+Point `file` to the Compose file with `new URL(..., import.meta.url)` and name the `workspaceService`:
+
+```ts title="experiments/backend-codex.ts"
+import { defineExperiment } from "niceeval";
+import { codexAgent } from "niceeval/adapter";
+import { dockerComposeSandbox } from "niceeval/sandbox";
+
+export default defineExperiment({
+  adapter: codexAgent(),
+  model: "gpt-5.4",
+  sandbox: dockerComposeSandbox({
+    file: new URL("../sandboxes/app-stack/docker-compose.yaml", import.meta.url),
+    workspaceService: "app",
+    build: "on-demand",
+    env: { NODE_ENV: "test" },
+  }),
+  maxConcurrency: 3,
+});
+```
+
+Key options:
+
+| Option | Purpose |
+| --- | --- |
+| `file` | Path or `URL` to the Compose file (`new URL(..., import.meta.url)` recommended) |
+| `workspaceService` | Service acting as the primary Sandbox for Agent, file ops, and diffs |
+| `build` | `"on-demand"` or `"prebuilt"` |
+| `user` | Override the primary container user; defaults to service `user:` or image `USER` |
+| `env` | Non-secret environment variables (`PATH` is managed; use `pathPrepend` instead) |
+| `credentialEnv` | Secrets for Compose interpolation (`{ KEY: { value, revision? } }`); values never enter cache identity |
+| `lifetimeMs` | Maximum stack lifetime |
+
+## Primary workspace vs. companion services
+
+- **Primary container (`workspaceService`)**: all `t.sandbox.runCommand`, `writeText`, `readText`, `uploadDirectory`, and file diff checks run on this container only.
+- **Companion services (DB, Redis, mocks)**: reachable over Compose DNS (`postgres:5432`, `redis:6379`); you cannot run `t.sandbox.runCommand` or record diffs directly on companion containers.
+- **Concurrency isolation**: each Attempt runs under its own Compose project name and network. Avoid hardcoding host `ports:` bindings in `docker-compose.yaml` so concurrent Attempts never collide.
+
+## Verify database and integration tests
+
+Run migrations and integration suites directly from `test(t)` inside the primary workspace container:
+
+```ts
+import { defineEval } from "niceeval";
+import { commandSucceeded } from "niceeval/expect";
+
+export default defineEval({
+  description: "Fix idempotent order writes and pass Postgres integration tests",
+  async test(t) {
+    await t.sandbox.runCommandOrThrow("pnpm", ["run", "db:migrate"]);
+    await t.send("Fix duplicate charges on concurrent order creation and add an integration test.");
+
+    const result = await t.sandbox.runCommand("pnpm", ["test:integration"]);
+    t.check(result, commandSucceeded()).label("Integration tests pass");
+  },
+});
+```
+
+## Troubleshooting
+
+- **Port collisions**: remove host `ports:` mappings and communicate over Compose internal DNS.
+- **Startup failures**: run `niceeval exp <id> --keep-sandbox=failed` and inspect `docker compose ps` / `docker logs`; see [Keep the Sandbox to debug problems](/troubleshooting/debug-sandbox).
+- **Shared vs. per-Attempt services**: if multiple Attempts should share one expensive external service, use [Experiment services](/tutorials/experiment-services); if the Agent itself needs to run `docker build` / `docker compose`, use [Run Docker inside a Sandbox](/tutorials/docker-in-docker).

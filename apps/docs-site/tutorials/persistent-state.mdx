@@ -1,0 +1,92 @@
+---
+title: "Persist Sandbox State Across Attempts (State)"
+sidebarTitle: "Persistent State"
+description: "Use defineState to carry Sandbox directories across Attempts and Runs with Eval Groups and cohort isolation for memory and long-horizon evaluations."
+---
+
+When evaluating persistent Agent memory (such as a local memory store, notes vault, or knowledge index), later evals must see what earlier evals wrote—without leaking across control groups.
+
+`defineState` explicitly declares Sandbox file trees that persist across Attempts and Runs. NiceEval tracks an independent lineage per `(name, version, cohort, experimentId, evalGroupId)`, restoring before the Eval Group runs, saving a checkpoint when it finishes, and recording every Attempt's state origin in the Run.
+
+## Define a reusable State
+
+Declare the name, version, persisted paths, and one-time initialization action in a shared module:
+
+```ts
+import { defineState } from "niceeval";
+import { shell } from "niceeval/sandbox";
+
+export const memoryState = defineState({
+  name: "agent-memory",
+  version: "1.0.0",
+  paths: ["~/.agent-memory"],
+  initialize: shell({
+    id: "init-memory-dir",
+    command: "mkdir -p ~/.agent-memory && echo '{}' > ~/.agent-memory/index.json",
+  }),
+});
+```
+
+Key constraints:
+
+- `name`: project-unique lowercase alphanumeric segments separated by hyphens.
+- `version`: bump when layout or meaning changes to start a fresh lineage instead of reusing old checkpoints.
+- `paths`: non-empty Sandbox absolute paths or `~/` paths that **do not overlap `workdir`** and are not symlinks.
+- `initialize`: accepts only declarative Sandbox actions (`command`, `shell`, `writeText`, `uploadDirectory`, etc.) and runs once when no checkpoint exists.
+
+## Bind a cohort on an Experiment or Plugin
+
+State requires an Eval Group (`defineEvalGroup`) so members run in deterministic order against the same lineage:
+
+```ts
+// experiments/memory/with-memory.ts
+import { defineExperiment } from "niceeval";
+import { codexAgent } from "niceeval/adapter";
+import { dockerSandbox } from "niceeval/sandbox";
+import { memoryState } from "../../shared/memory-state.ts";
+
+export default defineExperiment({
+  adapter: codexAgent(),
+  model: "gpt-5.4",
+  sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }),
+  evals: ["memory-suite/"],
+  state: [memoryState.bind({ cohort: "baseline-v1" })],
+});
+```
+
+Different `cohort` names keep checkpoints completely isolated. You can also bundle `state` inside a Plugin alongside Agent Skills:
+
+```ts
+import { definePlugin } from "niceeval/plugin";
+import { memoryState } from "./memory-state.ts";
+
+export const withMemory = definePlugin((options: { cohort: string }) => ({
+  name: "agent-memory",
+  key: options.cohort,
+  identity: { version: "1.0.0", cohort: options.cohort },
+  requires: { evalGroup: true },
+  agent: { skills: [{ kind: "local", path: "./skills/memory" }] },
+  state: [memoryState.bind({ cohort: options.cohort })],
+}));
+```
+
+## Inspect State lineage in Run results
+
+Stateful Eval Groups are not skipped by ordinary result reuse, while still honoring scope filters, budget, `--early-exit`, and cancellation.
+
+Inspect `run.value.sandboxState` via `niceeval show run:<run-id> --json` or `attempt.sandboxState` via `niceeval show @<locator> --json`:
+
+- `origin`: whether the lineage started `fresh` or restored from a `checkpoint` (`checkpointId` + SHA-256 digest).
+- `earlierAttempts`: how many Attempts had already run on this state instance before this Attempt started.
+- `save.status`: whether the final checkpoint was saved, skipped, or failed due to conflict or non-quiescent writers.
+
+## Common errors and limits
+
+| Error code | Cause and fix |
+| --- | --- |
+| `state-requires-eval-group` | Selected an ungrouped Eval; put related tasks in `defineEvalGroup` (see [Eval groups](/tutorials/eval-groups)) |
+| `state-path-in-workdir` | Declared `paths` overlap `workdir`; move state under `~/.xxx` or an independent absolute path |
+| `state-layout-mismatch` | Paths or home layout changed relative to the saved checkpoint; bump `version` to start a new lineage |
+| `state-root-preexisting` | Base image or `.before()` pre-created the state root; let `initialize` or restore create it instead |
+
+State supports quiescent file trees whose writers exit with each Attempt; for long-running database services, use [Experiment services](/tutorials/experiment-services) or [Docker Compose Sandbox](/tutorials/compose-sandbox).

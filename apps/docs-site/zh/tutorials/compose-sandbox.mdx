@@ -1,0 +1,117 @@
+---
+title: "多容器服务评估（Docker Compose Sandbox）"
+sidebarTitle: "多容器评估（Compose）"
+description: "用 dockerComposeSandbox 为每个 Attempt 启动包含主工作区和数据库、Redis 等伴随服务的独立多容器环境，互不干扰且自动回收。"
+---
+
+当被测应用或 Coding Agent 的任务依赖真实数据库、Redis、消息队列或本地模拟 API，而你不希望多个并发 Attempt 共用同一个数据库实例相互污染时，使用 `dockerComposeSandbox`。
+
+NiceEval 会为每个 Attempt 按你的 `docker-compose.yaml` 拉起整套隔离的 Compose 栈，并把 Agent、命令执行和文件改动记录绑定到你指定的主工作区容器（`workspaceService`）。
+
+## 准备 Compose 文件
+
+在评估目录旁边放一份标准 `docker-compose.yaml`，把被测工作区容器与伴随服务（如 Postgres、Redis）定义在同一个默认网络下：
+
+```yaml title="sandboxes/app-stack/docker-compose.yaml"
+services:
+  app:
+    image: node:24-bookworm
+    working_dir: /workspace
+    command: ["sleep", "infinity"]
+    environment:
+      DATABASE_URL: "postgres://eval:eval@postgres:5432/eval_db"
+      REDIS_URL: "redis://redis:6379"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: eval
+      POSTGRES_PASSWORD: eval
+      POSTGRES_DB: eval_db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eval -d eval_db"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+```
+
+给数据库与缓存服务写上 `healthcheck`，并在主工作区服务上配置 `depends_on: { condition: service_healthy }`，确保 Agent 启动时依赖服务已经就绪。
+
+## 在 Experiment 中声明 `dockerComposeSandbox`
+
+用 `new URL(..., import.meta.url)` 指向 Compose 文件，并指定 `workspaceService`：
+
+```ts title="experiments/backend-codex.ts"
+import { defineExperiment } from "niceeval";
+import { codexAgent } from "niceeval/adapter";
+import { dockerComposeSandbox } from "niceeval/sandbox";
+
+export default defineExperiment({
+  adapter: codexAgent(),
+  model: "gpt-5.4",
+  sandbox: dockerComposeSandbox({
+    file: new URL("../sandboxes/app-stack/docker-compose.yaml", import.meta.url),
+    workspaceService: "app",
+    build: "on-demand",
+    env: { NODE_ENV: "test" },
+  }),
+  maxConcurrency: 3,
+});
+```
+
+常用选项说明：
+
+| 字段 | 说明 |
+| --- | --- |
+| `file` | Compose 文件路径或 `URL`，建议使用 `new URL(..., import.meta.url)` |
+| `workspaceService` | 主 Sandbox 对应的 service 名；Agent、文件操作与 diff 记录都落在该容器 |
+| `build` | `"on-demand"`（按需构建）或 `"prebuilt"`（使用预构建镜像） |
+| `user` | 覆盖主容器执行身份；省略时沿用 service 的 `user:` 或镜像 `USER` |
+| `env` | 注入主容器的普通环境变量（不接受 `PATH`，扩展路径用 `pathPrepend`） |
+| `credentialEnv` | Compose 插值所需的敏感凭据，格式为 `{ KEY: { value, revision? } }`；密钥值不进入缓存身份 |
+| `lifetimeMs` | 容器栈最长存活时间 |
+
+## 主工作区与伴随服务的边界
+
+- **主容器（`workspaceService`）**：`t.sandbox.runCommand`、`writeText`、`readText`、`uploadDirectory` 与 `fileChanged` 等文件改动记录，全部只作用于这一台容器。
+- **伴随容器（数据库、Redis、mock 服务）**：只能通过 Compose 内置 DNS（如 `postgres:5432`、`redis:6379`）经网络访问，不能对伴随容器直接调用 `t.sandbox.runCommand` 或读取其文件改动。
+- **并发与隔离**：每个并发 Attempt 使用独立的 Compose project 名称与网络，不需要在 `docker-compose.yaml` 里写死宿主机 `ports:` 映射，避免并发端口冲突。
+
+## 在评估用例中验证数据库与业务状态
+
+在 `test(t)` 里从主容器直接跑迁移、种子脚本或集成测试，访问伴随服务就像在真实生产内网一样：
+
+```ts
+import { defineEval } from "niceeval";
+import { commandSucceeded } from "niceeval/expect";
+
+export default defineEval({
+  description: "修复订单幂等写入并通过 Postgres 集成测试",
+  async test(t) {
+    await t.sandbox.runCommandOrThrow("pnpm", ["run", "db:migrate"]);
+    await t.send("修复并发创建订单时的重复扣款问题，并补充集成测试。");
+
+    const result = await t.sandbox.runCommand("pnpm", ["test:integration"]);
+    t.check(result, commandSucceeded()).label("集成测试通过");
+  },
+});
+```
+
+## 排障与清理提示
+
+- **避免写死宿主机端口**：`ports: ["5432:5432"]` 在并发大于 1 时会立即报端口冲突；服务间通信一律走 Compose 内部网络。
+- **定位启动失败**：用 `niceeval exp <id> --keep-sandbox=failed` 保留失败的容器栈，按[保留 Sandbox 现场排查问题](/zh/troubleshooting/debug-sandbox) 用 `docker compose ps` 与 `docker logs` 查看数据库启动日志。
+- **与实验共享服务区分**：若多个 Attempt 需要共用同一份昂贵的外部服务而非各自独立实例，改用[启动实验共享服务](/zh/tutorials/experiment-services)；若 Agent 本身需要在 Sandbox 里执行 `docker build` / `docker compose`，改用[让 Agent 在 Sandbox 中运行 Docker](/zh/tutorials/docker-in-docker)。

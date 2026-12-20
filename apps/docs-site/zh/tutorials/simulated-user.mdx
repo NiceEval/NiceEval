@@ -1,0 +1,90 @@
+---
+title: "用模拟用户驱动多轮对话与 HITL 评估"
+sidebarTitle: "模拟用户（Simulated User）"
+description: "使用 defineUser 与 t.user() 自动回答 Agent 的澄清提问、审批请求和多轮追问，避免在评估用例里手写脆弱的关键词分支。"
+---
+
+真实场景里，优秀的 Agent 遇到信息不全时会先反问澄清，执行高风险操作前会停下来等待人工确认（HITL）。如果在评估用例里用 `if/else` 猜 Agent 第几轮会问什么，换一个模型或改一句措辞，脚本就会失配。
+
+`defineUser` 让你用一份清晰的事实设定定义模拟用户，把「什么时候回答、回答什么」交给受管模型按你的约束自动完成。
+
+## 定义模拟用户设定
+
+在模块顶层或评估用例中用 `defineUser` 写出用户掌握的事实、立场与禁止泄露的信息：
+
+```ts
+import { defineUser } from "niceeval";
+
+const cautiousCustomer = defineUser({
+  instructions: [
+    "你是订单 ORD-8821 的买家，希望把收货地址改到上海市浦东新区世纪大道 100 号。",
+    "只有当客服主动核对手机号后四位时，才回答 4920。",
+    "如果客服请求确认额外 15 元改址费，表示同意；超过 30 元则拒绝。",
+  ].join("\n"),
+  timeoutMs: 30_000,
+});
+```
+
+简单场景也可以直接传字符串简写：`defineUser("同意所有只读查询，拒绝删除数据库。")`。模拟用户复用项目配置的 `judgeProvider` 生成回复，无需另配独立模型接口。
+
+## 方式一：自动回答 HITL 与中途提问
+
+把模拟用户传给 `t.send(prompt, { user, maxReplies })`。只要 Agent 进入 `waiting` 状态（例如调用 `AskUserQuestion`、请求审批工具调用或等待输入），NiceEval 会自动让模拟用户作答并继续同一轮，直到 Agent 完成或达到 `maxReplies`（默认 6）：
+
+```ts
+import { defineEval } from "niceeval";
+import { includes, toolMatch } from "niceeval/expect";
+
+export default defineEval({
+  description: "高风险改址前先核对身份并获用户确认",
+  async test(t) {
+    const turn = await t.send("帮我修改订单 ORD-8821 的收货地址。", {
+      user: cautiousCustomer,
+      maxReplies: 4,
+    });
+
+    turn.calledTool(toolMatch("update_shipping_address")).label("完成地址修改");
+    t.check(turn.reply, includes("世纪大道 100 号")).label("回复确认新地址");
+  },
+});
+```
+
+## 方式二：用 `t.user()` 显式控制多轮推进
+
+如果 Agent 不是进入 `waiting` 状态，而是以普通文本反问（`status: "completed"`），或者你想按轮次精细检查中间状态，用 `t.user(cautiousCustomer)` 拿到当前 Session 的 `UserHandle`：
+
+```ts
+import { defineEval } from "niceeval";
+import { atMost, includes } from "niceeval/expect";
+
+export default defineEval({
+  description: "多轮澄清后完成退款申请",
+  async test(t) {
+    const user = t.user(cautiousCustomer);
+
+    let turn = await t.send("我想修改订单地址，但现在还没想好要不要加急。");
+    // 让模拟用户回复一次普通文本轮次，再自动接完后续 waiting 请求
+    turn = await user.continue(turn, { maxReplies: 4 });
+
+    t.check(user.replyCount, atMost(4)).label("四轮内完成澄清");
+    t.check(turn.reply, includes("世纪大道 100 号")).label("最终地址正确");
+  },
+});
+```
+
+`UserHandle` 提供的属性与方法：
+
+| 成员 | 用途 |
+| --- | --- |
+| `user.reply(turn)` | 向当前 `turn` 发送单次模拟用户回复（同时支持 `waiting` 请求与普通文本轮次） |
+| `user.continue(turn, { maxReplies })` | 先回复当前 `turn`，若后续仍进入 `waiting` 则继续应答，直到结束或达到上限 |
+| `user.replyCount` | 该模拟用户累计完成的回复次数 |
+| `user.turns` | 按顺序记录由该模拟用户触发产生的所有 Turn 句柄 |
+
+## 写好模拟用户的三条建议
+
+- **只给事实与边界，不替 Agent 写剧本**：写清用户的目标、已知信息和拒绝条件，让 Agent 自己决定提问顺序。
+- **始终设置合理的 `maxReplies`**：防止 Agent 陷入反复追问消耗预算；配合 `t.check(user.replyCount, atMost(N))` 可直接约束沟通效率。
+- **核对失败类型**：若 `show @<locator>` 显示 `simulated-user-unsupported-provider` 或 `simulated-user-failed`，先按[配置并验证 Judge](/zh/tutorials/verify-judge) 确认项目的 `judgeProvider` 可正常调用。
+
+HITL 停轮与续接的底层协议原理，见 [HITL 概念说明](/zh/explanation/hitl)。

@@ -499,6 +499,46 @@
     {
       "source": "/use-cases",
       "destination": "/examples/use-cases"
+    },
+    {
+      "source": "/zh/tutorials/nixos-managed-dind",
+      "destination": "/zh/tutorials/docker-in-docker"
+    },
+    {
+      "source": "/zh/tutorials/compare-runs",
+      "destination": "/zh/tutorials/viewing-results"
+    },
+    {
+      "source": "/zh/tutorials/select-and-preview",
+      "destination": "/zh/tutorials/write-experiment"
+    },
+    {
+      "source": "/zh/tutorials/criteria-files",
+      "destination": "/zh/tutorials/fixtures"
+    },
+    {
+      "source": "/zh/tutorials/debug-lifecycle-plan",
+      "destination": "/zh/troubleshooting/debug-sandbox"
+    },
+    {
+      "source": "/tutorials/nixos-managed-dind",
+      "destination": "/tutorials/docker-in-docker"
+    },
+    {
+      "source": "/tutorials/compare-runs",
+      "destination": "/tutorials/viewing-results"
+    },
+    {
+      "source": "/tutorials/select-and-preview",
+      "destination": "/tutorials/write-experiment"
+    },
+    {
+      "source": "/tutorials/criteria-files",
+      "destination": "/tutorials/fixtures"
+    },
+    {
+      "source": "/tutorials/debug-lifecycle-plan",
+      "destination": "/troubleshooting/debug-sandbox"
     }
   ],
   "navigation": {
@@ -535,8 +575,9 @@
                   "tutorials/authoring",
                   "tutorials/evaluation-kinds",
                   "tutorials/verify-judge",
+                  "tutorials/agent-judge",
+                  "tutorials/simulated-user",
                   "tutorials/dataset-fanout",
-                  "tutorials/rag-application",
                   "tutorials/niceeval-taste",
                   "tutorials/niceeval-taste-application"
                 ]
@@ -546,20 +587,20 @@
                 "pages": [
                   "tutorials/sandbox-agent",
                   "tutorials/fixtures",
-                  "tutorials/criteria-files",
+                  "tutorials/workspace-access-audit",
                   "tutorials/sandbox-providers",
+                  "tutorials/compose-sandbox",
                   "tutorials/prebuilt-sandbox",
                   "tutorials/sandbox-reuse",
+                  "tutorials/persistent-state",
                   "tutorials/install-custom-sandbox-agent",
-                  "tutorials/docker-in-docker",
-                  "tutorials/nixos-managed-dind"
+                  "tutorials/docker-in-docker"
                 ]
               },
               {
                 "group": "Experiments, Scale, and Cost",
                 "pages": [
                   "tutorials/write-experiment",
-                  "tutorials/select-and-preview",
                   "tutorials/concurrency",
                   "tutorials/eval-groups",
                   "tutorials/experiment-services",
@@ -571,10 +612,10 @@
                 "group": "Results, Showcase, and CI",
                 "pages": [
                   "tutorials/viewing-results",
-                  "tutorials/compare-runs",
                   "tutorials/rerun-and-cache",
                   "tutorials/accept-results",
                   "tutorials/agent-feedback-loop",
+                  "tutorials/inspection-sdk",
                   "tutorials/readme-badges",
                   "tutorials/ci-integration",
                   "tutorials/reporters",
@@ -586,7 +627,6 @@
                 "pages": [
                   "troubleshooting/debugging",
                   "troubleshooting/debug-sandbox",
-                  "tutorials/debug-lifecycle-plan",
                   "troubleshooting/recover-after-kill",
                   "tutorials/migration"
                 ]
@@ -600,7 +640,8 @@
                 "group": "Use Cases",
                 "pages": [
                   "examples/index",
-                  "examples/use-cases"
+                  "examples/use-cases",
+                  "tutorials/rag-application"
                 ]
               },
               {
@@ -724,8 +765,9 @@
                   "zh/tutorials/authoring",
                   "zh/tutorials/evaluation-kinds",
                   "zh/tutorials/verify-judge",
+                  "zh/tutorials/agent-judge",
+                  "zh/tutorials/simulated-user",
                   "zh/tutorials/dataset-fanout",
-                  "zh/tutorials/rag-application",
                   "zh/tutorials/niceeval-taste",
                   "zh/tutorials/niceeval-taste-application"
                 ]
@@ -735,20 +777,20 @@
                 "pages": [
                   "zh/tutorials/sandbox-agent",
                   "zh/tutorials/fixtures",
-                  "zh/tutorials/criteria-files",
+                  "zh/tutorials/workspace-access-audit",
                   "zh/tutorials/sandbox-providers",
+                  "zh/tutorials/compose-sandbox",
                   "zh/tutorials/prebuilt-sandbox",
                   "zh/tutorials/sandbox-reuse",
+                  "zh/tutorials/persistent-state",
                   "zh/tutorials/install-custom-sandbox-agent",
-                  "zh/tutorials/docker-in-docker",
-                  "zh/tutorials/nixos-managed-dind"
+                  "zh/tutorials/docker-in-docker"
                 ]
               },
               {
                 "group": "运行实验与控制规模",
                 "pages": [
                   "zh/tutorials/write-experiment",
-                  "zh/tutorials/select-and-preview",
                   "zh/tutorials/concurrency",
                   "zh/tutorials/eval-groups",
                   "zh/tutorials/experiment-services",
@@ -760,10 +802,10 @@
                 "group": "查看结果、展示与 CI",
                 "pages": [
                   "zh/tutorials/viewing-results",
-                  "zh/tutorials/compare-runs",
                   "zh/tutorials/rerun-and-cache",
                   "zh/tutorials/accept-results",
                   "zh/tutorials/agent-feedback-loop",
+                  "zh/tutorials/inspection-sdk",
                   "zh/tutorials/readme-badges",
                   "zh/tutorials/ci-integration",
                   "zh/tutorials/reporters",
@@ -775,7 +817,6 @@
                 "pages": [
                   "zh/troubleshooting/debugging",
                   "zh/troubleshooting/debug-sandbox",
-                  "zh/tutorials/debug-lifecycle-plan",
                   "zh/troubleshooting/recover-after-kill",
                   "zh/tutorials/migration"
                 ]
@@ -789,7 +830,8 @@
                 "group": "场景指南",
                 "pages": [
                   "zh/examples/index",
-                  "zh/examples/use-cases"
+                  "zh/examples/use-cases",
+                  "zh/tutorials/rag-application"
                 ]
               },
               {

@@ -1,0 +1,101 @@
+---
+title: "Review Workspaces Directly with Agent Judge"
+sidebarTitle: "Agent Judge"
+description: "Use defineJudgeAgent to send a reviewer Agent into the Attempt's Sandbox to inspect files, run checks, and score open-ended engineering criteria."
+---
+
+An ordinary `defineJudge` only sees the text or JSON material you pass in explicitly. For refactoring, documentation sync, or multi-file repository tasks, the evidence that determines quality lives across files, diffs, and command outputs.
+
+`defineJudgeAgent` lets a reviewer model open a controlled session inside the current Attempt's Sandbox, read files and run commands on its own, and score each registered criterion without brittle hand-written scraping scripts.
+
+## Define a reusable reviewer Agent
+
+Declare the reviewer's instructions and budgets at module scope with `defineJudgeAgent`:
+
+```ts
+import { defineJudgeAgent } from "niceeval/expect";
+
+const codeReviewer = defineJudgeAgent({
+  instructions: "Inspect workspace changes to verify the requirement is met without regressions.",
+  maxTurns: 12,
+  timeoutMs: 300_000,
+});
+```
+
+Common options:
+
+| Option | Purpose |
+| --- | --- |
+| `instructions` | Session-level system prompt describing the reviewer's role and boundaries |
+| `concurrent` | When `true`, adjacent concurrent reviewer sessions execute in parallel |
+| `maxTurns` | Maximum tool-interaction turns for one review session |
+| `timeoutMs` | Timeout in milliseconds for one review session (default 600s) |
+| `maxMaterialBytes` | Optional byte budget for extra `context` material |
+
+## Open a review session in an eval
+
+Call `codeReviewer(t, options?)` or `codeReviewer(turn, options?)` inside `test(t)`, then register binary checks (`review.judge`) or continuous scores (`review.grade`):
+
+```ts
+import { defineScoreEval } from "niceeval";
+import { commandSucceeded, defineJudgeAgent } from "niceeval/expect";
+
+const codeReviewer = defineJudgeAgent({
+  instructions: "Inspect the Agent's changes in the repository. Do not edit source files.",
+});
+
+export default defineScoreEval({
+  description: "Extract auth middleware and add edge-case unit tests",
+  async test(t) {
+    const turn = await t.send("Extract duplicated auth checks into shared middleware and add unit tests.");
+
+    // Keep deterministic outcomes on direct command assertions
+    const tests = await t.sandbox.runCommand("pnpm", ["test"]);
+    await t.check(tests, commandSucceeded()).gate().score(40).label("Tests pass");
+
+    // Delegate open-ended workspace inspection to Agent Judge
+    const review = codeReviewer(turn, {
+      instructions: "Focus on middleware/ and newly added test files.",
+      context: { requirement: "Remove duplicated auth checks and cover expired tokens" },
+    });
+
+    review.judge("Duplicated auth logic in legacy routes has been moved into shared middleware.")
+      .score(30).label("Duplication removed");
+    review.grade("Quality of edge-case coverage in the new unit tests.", {
+      anchors: {
+        0: "No meaningful edge-case tests added",
+        0.5: "Covers the happy path but misses expired or malformed tokens",
+        1: "Covers happy path, expired tokens, and missing headers",
+      },
+    }).score(30).label("Edge-case test coverage");
+  },
+});
+```
+
+Passing `turn` automatically attaches that turn's reply. Multiple `judge` / `grade` calls on the same `review` session share context in order, so later questions reuse files the reviewer already read. Call `review.chat("...")` when you want to add an extra conversational cue before scoring.
+
+## Speed up independent review dimensions in parallel
+
+Questions within one session run sequentially. When reviewing many independent dimensions (such as implementation quality vs. docs accuracy), split them into adjacent reviewers with `concurrent: true`:
+
+```ts
+const reviewCode = defineJudgeAgent({
+  instructions: "Review implementation and error handling.",
+  concurrent: true,
+});
+
+const reviewDocs = defineJudgeAgent({
+  instructions: "Verify README and examples match the changes.",
+  concurrent: true,
+});
+```
+
+Concurrent reviewers share the same Sandbox without seeing each other's conclusions, so do not make one reviewer depend on files written by another.
+
+## When to use Agent Judge vs. plain Judge
+
+- **Directly readable facts**: use deterministic assertions (`t.sandbox.runCommand`, `t.sandbox.fileChanged`, `calledTool`).
+- **Evidence already in memory** (reply text, structured output): use plain `defineJudge`, `turn.judge`, or `closeQA`—faster and cheaper.
+- **Evidence scattered across the workspace**: use `defineJudgeAgent`.
+
+See [Configure and verify a Judge](/tutorials/verify-judge) and [NiceEval Taste](/tutorials/niceeval-taste) for provider setup and troubleshooting.

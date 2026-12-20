@@ -62,7 +62,7 @@ The Agent and model to run belong in an Experiment, separate from the eval. You 
 Evals look like unit tests when you write them and work like experiments when you run them. The same set of evals can serve several purposes:
 
 - **Prevent regressions**: rerun after changing prompts, models, or dependencies and check whether the pass rate drops. See [Rerun affected evals after changes](/tutorials/rerun-and-cache).
-- **Compare alternatives**: run the same evals against two models, two prompts, or with and without a Skill, then compare each case. See [Write an experiment](/tutorials/write-experiment) and [Compare runs](/tutorials/compare-runs).
+- **Compare alternatives**: run the same evals against two models, two prompts, or with and without a Skill, then compare each case. See [Write an experiment](/tutorials/write-experiment) and [Compare two pinned runs](/tutorials/viewing-results#compare-two-pinned-runs).
 - **Gate CI**: make a PR fail when its evals fail. See [CI integration](/tutorials/ci-integration).
 - **Build coverage over time**: turn failures from real use into new evals so every future change checks them.
 
