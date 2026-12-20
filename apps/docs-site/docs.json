@@ -8,9 +8,9 @@
     "dark": "/images/logo-dark.svg"
   },
   "colors": {
-    "primary": "#848c8e",
-    "light": "#11161e",
-    "dark": "#cfd0d2"
+    "primary": "#11161e",
+    "light": "#e4e4e7",
+    "dark": "#11161e"
   },
   "navbar": {
     "primary": {
@@ -594,7 +594,7 @@
             ]
           },
           {
-            "tab": "Use Cases & Showcase",
+            "tab": "Showcase",
             "groups": [
               {
                 "group": "Use Cases",
@@ -697,7 +697,7 @@
         "language": "zh-Hans",
         "tabs": [
           {
-            "tab": "Tutorials",
+            "tab": "教程",
             "groups": [
               {
                 "group": "开始使用",
@@ -783,7 +783,7 @@
             ]
           },
           {
-            "tab": "Use Cases & Showcase",
+            "tab": "案例与场景",
             "groups": [
               {
                 "group": "场景指南",
@@ -819,7 +819,7 @@
             ]
           },
           {
-            "tab": "Explanation",
+            "tab": "原理",
             "groups": [
               {
                 "group": "核心模型",
@@ -851,7 +851,7 @@
             ]
           },
           {
-            "tab": "Reference",
+            "tab": "参考",
             "groups": [
               {
                 "group": "API",

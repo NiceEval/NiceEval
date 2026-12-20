@@ -1,45 +1,67 @@
 ---
-title: "Showcase：Obsidian Task Center 真实桌面应用基准"
+title: "Obsidian Task Center"
 sidebarTitle: "Obsidian Task Center"
 description: "在真实 Linux Obsidian（Xvfb + 官方 obsidian-cli）与 413 篇笔记的重度 Vault 上，用 NiceEval 跑通产品收益对比、Skill A/B 对照与四版本演进基准。"
 ---
 
-[Obsidian Task Center](https://github.com/CorrectRoadH/obsidian-task-center) 是一个面向个人任务排期的 Obsidian 插件，提供任务看板、插件 CLI 与配套 Agent Skill。项目使用 NiceEval 在**真实 Linux Obsidian 桌面进程（Xvfb）**上建立端到端评估，回答三个具体问题：
+[Obsidian Task Center](https://github.com/CorrectRoadH/obsidian-task-center) 是一个面向个人任务排期的 Obsidian 插件，提供任务看板、插件 CLI 与配套 Agent Skill。项目使用 NiceEval 在真实的 Linux Obsidian 桌面进程（Xvfb）上建立端到端评估，回答三个问题：
 
 1. 安装 Task Center 比原始 Obsidian 能给 Agent 带来多少准确率和费用收益？
 2. 挂载配套 Skill 后，Agent 是否更少试错、更省 token？
 3. 插件 CLI 与 Skill 从 `v1.11.0` 演进到 `v2.4.0` 的每次改动，具体在哪几道题上涨了分？
 
-- **项目源码与评测目录**：[github.com/CorrectRoadH/obsidian-task-center/tree/main/evals](https://github.com/CorrectRoadH/obsidian-task-center/tree/main/evals)
-- **自动生成的成绩单**：[evals/RESULTS.md](https://github.com/CorrectRoadH/obsidian-task-center/blob/main/evals/RESULTS.md)
+<CardGroup cols={2}>
+  <Card title="评测源码目录" icon="code" href="https://github.com/CorrectRoadH/obsidian-task-center/tree/main/evals">
+    查看 Xvfb Sandbox 配置、动态日期平移与 18 道真实评估用例。
+  </Card>
+  <Card title="完整自动生成成绩单" icon="table" href="https://github.com/CorrectRoadH/obsidian-task-center/blob/main/evals/RESULTS.md">
+    由 `withInspectionReader` 直接从项目 Record 同步的逐题得分与复现命令。
+  </Card>
+</CardGroup>
 
-## 两套基准与实测收益
+## 核心实测收益
 
-所有任务都在包含 **413 篇笔记、669 条任务**的重度 Vault 上运行；准备期按运行当天的真实日期动态平移测试数据，避免静态过期日期或假时钟。判分直接在宿主机复用项目自己的解析器校验最终 Markdown 文件状态。
+所有任务都在包含 **413 篇笔记、669 条任务**的重度 Vault 上运行；准备期按当天真实日期动态平移测试数据，避免静态过期日期或假时钟。判分直接在宿主机复用项目自己的解析器校验最终 Markdown 文件状态。
 
-### 1. Product Benchmark：原始 Obsidian vs Obsidian + Task Center（8 题 · 满分 800）
+<CardGroup cols={3}>
+  <Card title="92.1% → 99.4%" icon="arrow-trend-up">
+    5 个模型安装插件后全部涨分，头部模型满分题数从 4/8 提升至 7/8。
+  </Card>
+  <Card title="请求降 31% · 费用降 47%" icon="gauge-high">
+    Skill A/B 严格配对下，得分全部达到 99.6%–100%，请求数与费用大幅下降。
+  </Card>
+  <Card title="971 → 1010 满分" icon="flag-checkered">
+    跨 4 个真实 GitHub Release 纵向回测，每项 CLI 契约改进都量化可见。
+  </Card>
+</CardGroup>
 
-同模型、同 Codex CLI、同自然语言需求，不要求 Agent 调用任何插件命令，纯粹比较最终工作结果与开销：
+## 两套基准详情
 
-| 模型 | 原始 Obsidian | Obsidian + Task Center | 满分题数 | 单题平均费用变化 | 总耗时变化 |
-| --- | --- | --- | --- | --- | --- |
-| GPT-6.3 Astra | 736.9/800（92.1%） | **795/800（99.4%）** | 4/8 → **7/8** | $0.27 → $0.25（-9%） | 17.4m → 16.9m（-3%） |
-| Gemini Helium | 741.4/800（92.7%） | **795/800（99.4%）** | 4/8 → **7/8** | $0.29 → $0.24（-17%） | 23.9m → 20.9m（-13%） |
-| SWE-2.1 | 672.3/800（84.0%） | **768.4/800（96.1%）** | 2/8 → **5/8** | $0.13 → $0.12（-9%） | 24.7m → 22.1m（-11%） |
-| DeepSeek V4.1 Flash | 612.7/800（76.6%） | **688.0/800（86.0%）** | 1/8 → **4/8** | $0.030 → $0.028（-6%） | 19.6m → 18.2m（-7%） |
-| GPT-6 Luna | 631.4/800（78.9%） | **786.2/800（98.3%）** | 1/8 → **6/8** | $0.0073 → $0.0088（+20%） | 21.3m → 19.8m（-7%） |
+<Tabs>
+  <Tab title="产品收益基准（8 题）">
+    同模型、同 Codex CLI、同自然语言需求，不要求 Agent 调用任何插件命令，对比原始 Obsidian 与安装 Task Center 后的最终结果与开销（满分 800）：
 
-### 2. Development Benchmark：Skill A/B 对照与版本演进（10 题 · 满分 1010）
+    | 模型 | 原始 Obsidian | Obsidian + Task Center | 满分题数 | 单题平均费用 | 总耗时 |
+    | --- | --- | --- | --- | --- | --- |
+    | GPT-6.3 Astra | 736.9/800（92.1%） | **795/800（99.4%）** | 4/8 → **7/8** | $0.27 → $0.25（-9%） | 17.4m → 16.9m |
+    | Gemini Helium | 741.4/800（92.7%） | **795/800（99.4%）** | 4/8 → **7/8** | $0.29 → $0.24（-17%） | 23.9m → 20.9m |
+    | SWE-2.1 | 672.3/800（84.0%） | **768.4/800（96.1%）** | 2/8 → **5/8** | $0.13 → $0.12（-9%） | 24.7m → 22.1m |
+    | DeepSeek V4.1 Flash | 612.7/800（76.6%） | **688.0/800（86.0%）** | 1/8 → **4/8** | $0.030 → $0.028（-6%） | 19.6m → 18.2m |
+    | GPT-6 Luna | 631.4/800（78.9%） | **786.2/800（98.3%）** | 1/8 → **6/8** | $0.0073 → $0.0088 | 21.3m → 19.8m |
+  </Tab>
+  <Tab title="Skill A/B 与版本演进（10 题）">
+    **Skill A/B 严格配对**：固定启用插件 CLI，只切换是否挂载配套 Skill。三个受测模型的平均得分全部提升至 **99.6%–100%**，请求数减少 **11%–31%**，单题费用最高下降 **47%**。
 
-- **Skill A/B 严格配对**：固定启用插件 CLI，只切换是否挂载配套 Skill。三个受测模型的平均得分全部提升至 **99.6%–100%**，同时请求数减少 **11%–31%**，部分模型单题费用最高下降 **47%**。
-- **跨版本纵向回测**：直接拉取各历史 GitHub Release 的真实构建产物与同版本 Skill 跑同一批 10 道题，清晰量化每个里程碑带来的提升：
+    **跨版本纵向回测**：直接拉取各历史 GitHub Release 的真实构建产物与同版本 Skill 跑同一批 10 道题（满分 1010）：
 
-| 版本 | 得分 | 请求数 | 单题平均费用 | 关键演进 |
-| --- | --- | --- | --- | --- |
-| `v1.11.0` | 971/1010（96.1%） | 77 | $0.44 | CLI 2.0 改版前基线 |
-| `v2.0.0` | 971/1010（96.1%） | 79 | $0.45 | 统一任务范围与状态筛选 |
-| `v2.3.0` | 999/1010（98.9%） | 83 | $0.46 | 新增持久 `uid` 与 `if-version` 乐观锁（+28 分） |
-| `v2.4.0` | **1010/1010（100.0%）** | **71** | **$0.41** | 修复跨列表父子任务引用与终态继承（满分且成本最低） |
+    | 版本 | 得分 | 请求数 | 单题平均费用 | 关键演进 |
+    | --- | --- | --- | --- | --- |
+    | `v1.11.0` | 971/1010（96.1%） | 77 | $0.44 | CLI 2.0 改版前基线 |
+    | `v2.0.0` | 971/1010（96.1%） | 79 | $0.45 | 统一任务范围与状态筛选 |
+    | `v2.3.0` | 999/1010（98.9%） | 83 | $0.46 | 新增持久 `uid` 与 `if-version` 乐观锁（+28 分） |
+    | `v2.4.0` | **1010/1010（100.0%）** | **71** | **$0.41** | 修复跨列表父子任务引用与终态继承（满分且成本最低） |
+  </Tab>
+</Tabs>
 
 ## 值得借鉴的评估设计
 

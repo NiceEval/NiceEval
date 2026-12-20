@@ -1,33 +1,46 @@
 ---
-title: "Showcase：NiceEval-Eval 产品可用度基准"
+title: "NiceEval-Eval"
 sidebarTitle: "NiceEval-Eval"
 description: "用 NiceEval 评估 Coding Agent 能否从零安装并驾驭 NiceEval 自身，覆盖 17 道高难 Harness 题、4 个真实开源仓库接入题、多版本演进与公开成绩单。"
 ---
 
 [NiceEval-Eval](https://github.com/NiceEval/NiceEval-Eval) 是 NiceEval 官方维护的 Dogfooding 评测项目，用来检验每个已发布版本的 CLI、类型声明、报错文案、`INIT.md` 与随包文档，能否让 Coding Agent 顺利完成真实任务。
 
-- **公开成绩单**：[niceeval.com/zh/niceeval-eval](https://niceeval.com/zh/niceeval-eval)（[English](https://niceeval.com/niceeval-eval)）
-- **项目源码**：[github.com/NiceEval/NiceEval-Eval](https://github.com/NiceEval/NiceEval-Eval)
+<CardGroup cols={2}>
+  <Card title="在线公开成绩单" icon="trophy" href="https://niceeval.com/zh/niceeval-eval">
+    浏览跨版本与跨 Coding Agent 的最新实测得分矩阵与按需证据抽屉。
+  </Card>
+  <Card title="评测仓库源码" icon="code" href="https://github.com/NiceEval/NiceEval-Eval">
+    查看 21 道端到端评估题、`canary/` + `versions/` 实验矩阵与静态站源码。
+  </Card>
+</CardGroup>
 
-## 它验证什么
+## 评测范围与规模
 
-整套基准拆成两类任务，统一使用计分制评估（`defineScoreEval`）加硬门禁（`.gate()` 触发后整题归零）：
+<CardGroup cols={3}>
+  <Card title="17 题 · 457 分" icon="flask">
+    `harness/` 覆盖工作流、排障、取证与复杂用例编写四个深水区能力域。
+  </Card>
+  <Card title="4 个真实开源仓库" icon="folder-git-2">
+    `install/` 在 DB-GPT、Concord、LLM X、DeerFlow 2.x 检验从零接入。
+  </Card>
+  <Card title="单分数 + 归零门槛" icon="shield-check">
+    `defineScoreEval` 细粒度记分，触犯硬门禁由 `.gate()` 将正式分归零。
+  </Card>
+</CardGroup>
 
 | 题库 | 规模 | 验证目标 |
 | --- | --- | --- |
-| `harness/` | 17 题（满分 457） | 在已初始化的项目中，检验 Agent 能否完成 `workflow/`、`triage/`、`trace/` 与 `authoring/` 四个能力域的复合任务，例如缓存与 `accept` 边界、多容器 Compose、HITL 对抗与故障取证。 |
-| `install/` | 4 个真实开源仓库 | 只给一句引导 prompt 与候选版本的 `INIT.md`，检验 Agent 能否在 DB-GPT、Concord、LLM X、DeerFlow 2.x 四个异构仓库从零安装 NiceEval、启动真实服务并跑通首条评估。 |
+| `harness/` | 17 题（满分 457） | 在已初始化的项目中，检验 Agent 能否完成 `workflow/`、`triage/`、`trace/` 与 `authoring/` 的复合任务，例如缓存与 `accept` 边界、多容器 Compose、HITL 对抗与故障取证。 |
+| `install/` | 4 个真实开源仓库 | 只给一句引导 prompt 与候选版本的 `INIT.md`，检验 Agent 能否从零安装 NiceEval、启动真实服务并跑通首条评估。 |
 
 ## 使用了哪些 NiceEval 能力
 
 - **双轨道实验矩阵**：`canary/` 轨道将 Codex CLI、Amp（Gemini / Claude）同时指向最新 npm canary 做横向对比；`versions/` 轨道固定同一 Coding Agent，纵向回测 `v0.21.0`、`v0.23.0` 与最新候选版本的得分演进。
 - **云端 Sandbox 隔离与准备缓存**：基于 `instaboxSandbox` 在独立云端 Linux 机器中运行，配合准备缓存加速重复依赖安装，并在运行前通过 `--dry` 控制范围与预算。
-- **单分数 + 归零门槛**：细粒度评分项记录每个子步骤的完成度；一旦触犯只读约束、篡改受保护文件或未执行真实评估，`.gate()` 将正式得分直接归零并保留原始诊断。
 - **脱敏导出与静态成绩单**：跑完后运行 `niceeval run export --public` 裁剪大体积原始附件并按 `.env` 脱敏，生成便携 `.sqlite` Record；静态站在构建期直接调用 `niceeval/inspection/host` 的 `withInspectionReader` 渲染成绩矩阵与按需证据抽屉。
 
-## 复现方式
-
-在本地预览计划或查阅导出结果均走公开 CLI：
+## 本地预览与复现
 
 ```sh
 git clone https://github.com/NiceEval/NiceEval-Eval.git

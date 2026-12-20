@@ -17,7 +17,7 @@ Tutorial 和 How-to 都属于用户完成任务时阅读的教程，因此统一
 
 ## Use Cases & Showcase 的收录标准
 
-`examples/` 承载导航中的 `Use Cases & Showcase` 标签页，包含三类内容：按高频业务场景汇总的能力组合指南（`use-cases.mdx`）、真实公开项目的深度 Showcase 页面（例如 `showcase-niceeval-eval.mdx`、`showcase-obsidian-task-center.mdx`），以及仓库内自带可运行源码的接入示例与完整项目。
+`examples/` 承载导航中的 `案例与场景` 标签页，包含三类内容：按高频业务场景汇总的能力组合指南（`use-cases.mdx`）、真实公开项目的深度 Showcase 页面（例如 `showcase-niceeval-eval.mdx`、`showcase-obsidian-task-center.mdx`），以及仓库内自带可运行源码的接入示例与完整项目。
 
 - 接入前后能从仓库源码计算时，由生成器产出 diff 页面，不手抄代码。
 - 同一个可运行项目只保留一张案例页。Skill、Plugin 等相邻主题共享实验设计时合并，不复制两份近似正文。
