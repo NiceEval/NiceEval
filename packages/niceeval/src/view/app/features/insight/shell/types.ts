@@ -48,7 +48,9 @@ export interface InsightSurface {
   readonly presentation: "page" | "dialog";
 }
 
-export type InsightCloseTarget = { readonly kind: "history" } | { readonly kind: "replace"; readonly route: string };
+export type InsightCloseTarget =
+  | { readonly kind: "history"; readonly fallbackRoute: string }
+  | { readonly kind: "replace"; readonly route: string };
 
 export interface InsightSurfacePlan {
   readonly background: InsightSurface;

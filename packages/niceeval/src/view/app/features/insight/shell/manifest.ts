@@ -178,7 +178,13 @@ export function resolveSurfacePlan(
   if (background !== undefined) {
     return {
       background,
-      foreground: { ...surface(location, target, "dialog"), close: { kind: "history" } },
+      foreground: {
+        ...surface(location, target, "dialog"),
+        close: {
+          kind: "history",
+          fallbackRoute: `${background.location.pathname}${background.location.search}`,
+        },
+      },
     };
   }
 
@@ -192,6 +198,49 @@ export function resolveSurfacePlan(
       close: { kind: "replace", route: manifest.defaultRoute },
     },
   };
+}
+
+export interface DialogCloseHistorySnapshot {
+  readonly origin: string;
+  readonly hash: string;
+  readonly historyState: unknown;
+  readonly navigation:
+    | {
+        readonly canGoBack: boolean;
+        readonly currentEntry: { readonly index: number } | null;
+        entries(): readonly { readonly url: string | null }[];
+      }
+    | undefined;
+}
+
+/**
+ * Only step browser history back when the browser is still positioned on the
+ * dialog route and the previous entry stays inside this View origin.
+ * Otherwise replace to the background route so closing a dialog cannot exit to
+ * `about:blank` or an external page.
+ */
+export function shouldNavigateBackToCloseDialog(
+  foregroundLocation: BackgroundLocation,
+  snapshot: DialogCloseHistorySnapshot,
+): boolean {
+  const foregroundRoute = `${foregroundLocation.pathname}${foregroundLocation.search}`;
+  const rawHash = snapshot.hash.startsWith("#/") ? snapshot.hash.slice(1) : "/";
+  const currentHashRoute = rawHash.split("#", 1)[0] ?? "/";
+  if (currentHashRoute !== foregroundRoute) return false;
+  if (snapshot.navigation !== undefined) {
+    if (!snapshot.navigation.canGoBack || snapshot.navigation.currentEntry === null) return false;
+    const previous = snapshot.navigation.entries()[snapshot.navigation.currentEntry.index - 1];
+    if (previous?.url === null || previous?.url === undefined) return false;
+    try {
+      return new URL(previous.url).origin === snapshot.origin;
+    } catch {
+      return false;
+    }
+  }
+  const state = snapshot.historyState;
+  return (
+    typeof state === "object" && state !== null && "idx" in state && typeof state.idx === "number" && state.idx > 0
+  );
 }
 
 export function surfaceKey(surface: InsightSurface): string {

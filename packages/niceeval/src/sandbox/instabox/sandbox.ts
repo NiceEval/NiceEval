@@ -46,6 +46,7 @@ import {
   INSTABOX_PROVISION_RETRY_DELAY_LIMIT_MS,
   InstaboxPreparationError,
   instaboxRetryDelayMs,
+  isRetryableInstaboxReadError,
   preparationFailure,
   preparationRequest,
   provisionKind,
@@ -553,16 +554,31 @@ export class InstaboxBackend implements SandboxProviderBackend {
     let operationState = "unknown";
     let operationId = "unknown";
     let shouldDelete = true;
+    const retryTransient = async <Value>(run: () => Promise<Value>): Promise<Value> => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await run();
+        } catch (cause) {
+          const failure = instaboxRequestError(cause);
+          if (signal.aborted || attempt + 1 >= 3 || !isRetryableInstaboxReadError(failure)) {
+            throw failure;
+          }
+          await delay(250 * 2 ** attempt, undefined, { signal });
+        }
+      }
+    };
     try {
       while (true) {
         signal.throwIfAborted();
         if (shouldDelete) {
           try {
-            operation = await this.api.json(Operation, this.path, {
-              method: "DELETE",
-              signal,
-              headers: { "Idempotency-Key": this.deleteKey, "X-Confirm-Delete": this.sandboxId },
-            });
+            operation = await retryTransient(() =>
+              this.api.json(Operation, this.path, {
+                method: "DELETE",
+                signal,
+                headers: { "Idempotency-Key": this.deleteKey, "X-Confirm-Delete": this.sandboxId },
+              }),
+            );
             deletionAccepted = true;
             operationId = operation.id;
             operationState = operation.state;
@@ -583,7 +599,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
 
         let machine: typeof Machine.Type;
         try {
-          machine = await this.api.json(Machine, this.path, { signal });
+          machine = await retryTransient(() => this.api.json(Machine, this.path, { signal }));
         } catch (cause) {
           const failure = instaboxRequestError(cause);
           if (recoveryForRequest(failure) === "not-found") return;
@@ -595,9 +611,12 @@ export class InstaboxBackend implements SandboxProviderBackend {
           // success alone must never be mistaken for successful deletion.
           operationId = machine.operationId;
           try {
-            operation = await this.api.json(Operation, `/operations/${encodeURIComponent(machine.operationId)}`, {
-              signal,
-            });
+            const conflictOperationId = machine.operationId;
+            operation = await retryTransient(() =>
+              this.api.json(Operation, `/operations/${encodeURIComponent(conflictOperationId)}`, {
+                signal,
+              }),
+            );
             operationState = operation.state;
           } catch (cause) {
             const failure = instaboxRequestError(cause);
@@ -608,9 +627,12 @@ export class InstaboxBackend implements SandboxProviderBackend {
         if (operation) {
           if (operation.state === "queued" || operation.state === "running") {
             try {
-              operation = await this.api.json(Operation, `/operations/${encodeURIComponent(operation.id)}?wait=1s`, {
-                signal,
-              });
+              const pendingOperationId = operation.id;
+              operation = await retryTransient(() =>
+                this.api.json(Operation, `/operations/${encodeURIComponent(pendingOperationId)}?wait=1s`, {
+                  signal,
+                }),
+              );
               operationState = operation.state;
             } catch (cause) {
               const failure = instaboxRequestError(cause);

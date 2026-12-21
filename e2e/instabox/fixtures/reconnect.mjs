@@ -3,6 +3,7 @@ const ssh2 = createRequire(import.meta.resolve("niceeval"))("ssh2");
 import { appendFileSync } from "node:fs";
 let disconnected = false;
 let connectCount = 0;
+let postDisconnectConnects = 0;
 let writeReceiptLost = false, eofReceiptLost = false;
 let rejectedToken;
 let tokenRequests = 0;
@@ -33,16 +34,19 @@ ssh2.Client.prototype.connect = function(config) {
   this.once("close", () => appendFileSync(process.env.NICEEVAL_TRANSPORT_CONNECTIONS,
     `connection-metrics ${JSON.stringify({ elapsedMs: Math.round(performance.now() - started), maximumChannels, bytesRead: this._sock?.bytesRead, bytesWritten: this._sock?.bytesWritten })}\n`));
   appendFileSync(process.env.NICEEVAL_TRANSPORT_CONNECTIONS, `connect ${++connectCount}\n`);
+  if (disconnected) {
+    appendFileSync(process.env.NICEEVAL_TRANSPORT_CONNECTIONS, `post-disconnect-connect ${++postDisconnectConnects}\n`);
+  }
   this.on("error", error => {
     if (error.level === "client-authentication")
       appendFileSync(process.env.NICEEVAL_TRANSPORT_CONNECTIONS, "token-rejected\n");
   });
-  if (disconnected && connectCount <= 2) {
+  if (disconnected && postDisconnectConnects === 1) {
     appendFileSync(process.env.NICEEVAL_TRANSPORT_CONNECTIONS, `reconnect-reset ${connectCount}\n`);
     queueMicrotask(() => this.emit("error", new Error("read ECONNRESET (fixture reconnect)")));
     return this;
   }
-  if (disconnected && ((connectCount === 3 && process.env.NICEEVAL_TOKEN_REFRESH !== "success") || config.username === rejectedToken || process.env.NICEEVAL_TOKEN_REFRESH === "rejected")) {
+  if (disconnected && ((postDisconnectConnects === 2 && process.env.NICEEVAL_TOKEN_REFRESH !== "success") || config.username === rejectedToken || process.env.NICEEVAL_TOKEN_REFRESH === "rejected")) {
     rejectedToken = config.username;
     appendFileSync(process.env.NICEEVAL_TRANSPORT_CONNECTIONS, "token-rejected\n");
     queueMicrotask(() => this.emit("error", Object.assign(new Error("All configured authentication methods failed"), { level: "client-authentication" })));
@@ -93,14 +97,23 @@ ssh2.Client.prototype.exec = function(command, options, callback) {
         };
       }
     }
-    if (channel) channel.on("data", bytes => {
-      if (!disconnected && bytes.includes(Buffer.from("transport-resume-ready"))) {
-        disconnected = true;
-        appendFileSync(process.env.NICEEVAL_TRANSPORT_CONNECTIONS, "client-destroyed\n");
-        // Destroy only the client's connection. Do not signal or kill the guest.
-        this.destroy();
-      }
-    });
+    if (channel) {
+      const marker = Buffer.from("transport-resume-ready");
+      let readyTail = Buffer.alloc(0);
+      channel.on("data", bytes => {
+        if (disconnected) return;
+        const window = readyTail.length ? Buffer.concat([readyTail, bytes]) : bytes;
+        if (window.includes(marker)) {
+          disconnected = true;
+          readyTail = Buffer.alloc(0);
+          appendFileSync(process.env.NICEEVAL_TRANSPORT_CONNECTIONS, "client-destroyed\n");
+          // Destroy only the client's connection. Do not signal or kill the guest.
+          this.destroy();
+          return;
+        }
+        readyTail = window.subarray(Math.max(0, window.length - marker.length));
+      });
+    }
     callback(error, channel);
   });
 };

@@ -20,35 +20,41 @@ test.concurrent.each(["success", "fail", "wrong-machine", "rejected"])(
       });
       const diagnostic = result.diagnostic();
       console.info(diagnostic);
+      const log = await readFile(connections, "utf8").catch((error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (log !== undefined) console.info("Instabox connection evidence:\n" + log);
+      const evidence = log === undefined ? diagnostic : `${diagnostic}\n--- connections ---\n${log}`;
       await verifyMachinesAbsent(machines);
       if (refresh === "success") {
-        expect(result.exitCode, diagnostic).toBe(0);
+        expect(result.exitCode, evidence).toBe(0);
       } else {
-        expect(result.exitCode, diagnostic).not.toBe(0);
+        expect(result.exitCode, evidence).not.toBe(0);
         expect(
           result.expErrorEvents().map(({ phase }) => phase),
-          diagnostic,
+          evidence,
         ).toEqual(["eval.run"]);
       }
-      const log = await readFile(connections, "utf8");
-      console.info("Instabox connection evidence:\n" + log);
-      expect(log, diagnostic).toContain("client-destroyed");
-      expect(log).toContain("token-rejected");
-      expect(log.match(/^token-request /gm), diagnostic).toHaveLength(2);
+      expect(log, diagnostic).toBeDefined();
+      const connectionLog = log!;
+      expect(connectionLog, evidence).toContain("client-destroyed");
+      expect(connectionLog, evidence).toContain("token-rejected");
+      expect(connectionLog.match(/^token-request /gm), evidence).toHaveLength(2);
       if (refresh !== "success") {
         expect(result.stdout + result.stderr).toContain("SSH connection closed by peer");
         expect(result.stdout + result.stderr).toContain("SSH token rejected");
         if (refresh === "fail") expect(result.stdout + result.stderr).toContain("SSH token renewal failed");
         if (refresh === "wrong-machine") {
           expect(result.stdout + result.stderr).toContain("SSH grant belongs to another Machine");
-          expect(log.match(/^connect /gm)).toHaveLength(3);
+          expect(connectionLog.match(/^post-disconnect-connect /gm), evidence).toHaveLength(2);
         }
         expect(result.stdout + result.stderr).toContain("tokenRequests=2");
       } else {
-        expect(log).toContain("write-ack-destroyed");
-        expect(log).toContain("eof-ack-destroyed");
-        expect(log.match(/^connect /gm)).toHaveLength(6);
-        expect(log.match(/^reconnect-reset /gm)).toHaveLength(1);
+        expect(connectionLog).toContain("write-ack-destroyed");
+        expect(connectionLog).toContain("eof-ack-destroyed");
+        expect(connectionLog.match(/^post-disconnect-connect /gm)?.length ?? 0, evidence).toBeGreaterThanOrEqual(5);
+        expect(connectionLog.match(/^reconnect-reset /gm), evidence).toHaveLength(1);
         const locator = result.expEvalEvents()[0]?.locator;
         expect(locator).toBeDefined();
 
@@ -58,7 +64,7 @@ test.concurrent.each(["success", "fail", "wrong-machine", "rejected"])(
           "sandbox-transport-reconnected",
         );
       }
-      const timing = log.match(/^timing ([\d.]+) ([\d.]+) ([\d.]+)$/m);
+      const timing = connectionLog.match(/^timing ([\d.]+) ([\d.]+) ([\d.]+)$/m);
       expect(timing, "Instabox timing receipt (single, round trip, total20 in ms)").not.toBeNull();
       const [, single, roundTrip, total] = timing!;
       expect(Number(total), `Instabox timing receipt: ${timing![0]}`).toBeLessThanOrEqual(

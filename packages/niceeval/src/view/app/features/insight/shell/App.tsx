@@ -9,7 +9,13 @@ import { useCurrentGeneration } from "../data/index.ts";
 import { ResultsRoute } from "../results/ResultsPage.tsx";
 import type { ClosedOverview } from "../results/model.ts";
 import { RunRoute } from "../run/RunPage.tsx";
-import { resolveSurfacePlan, surfaceKey, targetForRoute, type ViewManifest } from "./manifest.ts";
+import {
+  resolveSurfacePlan,
+  shouldNavigateBackToCloseDialog,
+  surfaceKey,
+  targetForRoute,
+  type ViewManifest,
+} from "./manifest.ts";
 import {
   RefreshInteractionProvider,
   useRefreshNavigationLock,
@@ -156,9 +162,21 @@ function InsightShell({
     [manifest, navigate, surfaces.background.location],
   );
   const close = useCallback(
-    (target: InsightCloseTarget) => {
-      if (target.kind === "history") navigate(-1);
-      else navigate(target.route, { replace: true, state: null });
+    (foregroundSurface: InsightSurface & { readonly close: InsightCloseTarget }) => {
+      const target = foregroundSurface.close;
+      if (
+        target.kind === "history" &&
+        shouldNavigateBackToCloseDialog(foregroundSurface.location, {
+          origin: window.location.origin,
+          hash: window.location.hash,
+          historyState: window.history.state,
+          navigation: (window as Window & { readonly navigation?: Navigation }).navigation,
+        })
+      ) {
+        navigate(-1);
+      } else {
+        navigate(target.kind === "history" ? target.fallbackRoute : target.route, { replace: true, state: null });
+      }
     },
     [navigate],
   );
@@ -245,7 +263,7 @@ function InsightShell({
           <SurfaceView
             key={`foreground:${surfaceKey(foreground)}`}
             surface={foreground}
-            close={{ kind: "dialog", onClose: () => close(foreground.close) }}
+            close={{ kind: "dialog", onClose: () => close(foreground) }}
           />
         )}
       </main>

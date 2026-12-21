@@ -1,4 +1,4 @@
-import { Component, StrictMode, Suspense, use, type ErrorInfo, type ReactNode } from "react";
+import { Component, StrictMode, Suspense, use, useLayoutEffect, useState, type ErrorInfo, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
 
@@ -14,9 +14,23 @@ if (root === null) throw new Error("NiceEval View root is missing");
 const reactRoot = createRoot(root);
 const bootstrap = createViewRouter(() => reactRoot.unmount());
 
+// RouterProvider captures router.state with useState on mount and subscribes in
+// useLayoutEffect. If a history traversal lands between render and commit during
+// bootstrap, remount once so the rendered surface matches router.state.location.
+function SynchronizedRouterProvider({ router }: { readonly router: Awaited<typeof bootstrap> }) {
+  const renderedLocation = router.state.location;
+  const [revision, setRevision] = useState(0);
+  useLayoutEffect(() => {
+    if (router.state.location !== renderedLocation) {
+      setRevision((current) => current + 1);
+    }
+  }, [router, renderedLocation, revision]);
+  return <RouterProvider key={revision} router={router} />;
+}
+
 function ViewRoot() {
   const router = use(bootstrap);
-  return <RouterProvider router={router} />;
+  return <SynchronizedRouterProvider router={router} />;
 }
 
 function ViewBootstrapFallback() {
