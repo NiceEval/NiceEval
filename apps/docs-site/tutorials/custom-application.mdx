@@ -213,6 +213,7 @@ const receipt = await ctx.recordTrace({
 ```
 
 - `key` lets events in this submission reference each other. Fill `source.eventId` only with an ID the application really provides; omit it otherwise.
+- When an event reports how an action ended, set `outcome` to `completed`, `rejected`, `failed`, or `cancelled`, and keep the same `type` for success and failure. `niceeval show @<attempt> execution --outcome failed` then lists only the failures. Omit it when there is no result.
 - `schema.id` names the application's event format. Fill only `id`, not `revision`.
 - The returned `receipt.events` gives each event's `eventId`, which you use to expand it when viewing. Submitting the same content again with the same `traceId` returns the same `eventId`; different content is rejected.
 - Summaries have a length limit. Put large inputs in an attachment and use the `pointer` in `evidence` to point at the exact location in the attachment, so viewing goes straight there without scanning the whole log.

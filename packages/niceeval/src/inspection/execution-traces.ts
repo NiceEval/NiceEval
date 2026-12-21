@@ -18,6 +18,7 @@ import {
 } from "../record/family/execution-traces/schema.ts";
 import type { ResolvedInspectionAttempt } from "./facts.ts";
 import {
+  utf8PageLength,
   readInspectionArtifactSources,
   readInspectionArtifactDescriptors,
   type InspectionArtifactSource,
@@ -49,6 +50,7 @@ export interface ExecutionTraceFilters {
   readonly sourceId: string | undefined;
   readonly actorId: string | undefined;
   readonly eventType: string | undefined;
+  readonly outcome: ExecutionTraceEventRecord["outcome"];
 }
 
 export interface ExecutionTraceOutlineRequest {
@@ -56,6 +58,7 @@ export interface ExecutionTraceOutlineRequest {
   readonly sourceId?: string | undefined;
   readonly actorId?: string | undefined;
   readonly eventType?: string | undefined;
+  readonly outcome?: ExecutionTraceEventRecord["outcome"];
   readonly fromEventId?: string | undefined;
   readonly continuation?: string | undefined;
 }
@@ -146,6 +149,7 @@ export interface ExecutionTraceEventOutline {
   readonly source: ExecutionTraceEventRecord["source"];
   readonly actor?: NonNullable<ExecutionTraceEventRecord["actor"]>;
   readonly time?: NonNullable<ExecutionTraceEventRecord["time"]>;
+  readonly outcome?: NonNullable<ExecutionTraceEventRecord["outcome"]>;
   readonly summary: string;
   readonly omittedSummaryBytes?: number;
   readonly links: ExecutionTraceEventRecord["links"];
@@ -394,7 +398,8 @@ function matches(event: ExecutionTraceEventRecord, filters: ExecutionTraceFilter
   return (
     (filters.sourceId === undefined || event.source.id === filters.sourceId) &&
     (filters.actorId === undefined || event.actor?.id === filters.actorId) &&
-    (filters.eventType === undefined || event.type === filters.eventType)
+    (filters.eventType === undefined || event.type === filters.eventType) &&
+    (filters.outcome === undefined || event.outcome === filters.outcome)
   );
 }
 
@@ -416,6 +421,7 @@ interface ContinuationBinding {
     readonly sourceId: string | null;
     readonly actorId: string | null;
     readonly eventType: string | null;
+    readonly outcome: string | null;
   };
   readonly lastOrdinal: number;
   readonly remaining?: number | undefined;
@@ -455,6 +461,7 @@ function continuationBinding(
       sourceId: context.filters.sourceId ?? null,
       actorId: context.filters.actorId ?? null,
       eventType: context.filters.eventType ?? null,
+      outcome: context.filters.outcome ?? null,
     },
     lastOrdinal,
     remaining,
@@ -590,6 +597,7 @@ function outlineEvent(event: ExecutionTraceEventRecord): ExecutionTraceEventOutl
     source: event.source,
     ...(event.actor === undefined ? {} : { actor: event.actor }),
     ...(event.time === undefined ? {} : { time: event.time }),
+    ...(event.outcome === undefined ? {} : { outcome: event.outcome }),
     summary: summary.preview,
     ...(summary.omittedBytes === 0 ? {} : { omittedSummaryBytes: summary.omittedBytes }),
     links: event.links,
@@ -794,7 +802,11 @@ function publishedOutline(
       );
   }
 
-  const filtered = filters.sourceId !== undefined || filters.actorId !== undefined || filters.eventType !== undefined;
+  const filtered =
+    filters.sourceId !== undefined ||
+    filters.actorId !== undefined ||
+    filters.eventType !== undefined ||
+    filters.outcome !== undefined;
   let matchingEvents = 0;
   for (const trace of traces) {
     const end = trace.recordOrdinal + 1 + trace.eventCount + trace.scopeCount;
@@ -900,6 +912,7 @@ export function projectExecutionTraceOutline(
     sourceId: request.sourceId,
     actorId: request.actorId,
     eventType: request.eventType,
+    outcome: request.outcome,
   };
   const reader = openExecutionTraceRecord(resolved);
   const context: ExecutionTraceContinuationContext = {
@@ -977,16 +990,17 @@ function range(
       "Execution evidence offset or limit is invalid.",
     );
   }
-  const bytes = new Uint8Array(Math.min(limit, target.byteLength - offset));
+  const page = new Uint8Array(Math.min(limit, target.byteLength - offset));
   let position = 0;
   for (const chunk of canonicalTraceJsonChunks(target.value)) {
-    if (position >= offset + bytes.byteLength) break;
+    if (position >= offset + page.byteLength) break;
     const encoded = utf8.encode(chunk);
     const start = Math.max(offset, position);
-    const end = Math.min(offset + bytes.byteLength, position + encoded.byteLength);
-    if (end > start) bytes.set(encoded.subarray(start - position, end - position), start - offset);
+    const end = Math.min(offset + page.byteLength, position + encoded.byteLength);
+    if (end > start) page.set(encoded.subarray(start - position, end - position), start - offset);
     position += encoded.byteLength;
   }
+  const bytes = offset + page.byteLength < target.byteLength ? page.subarray(0, utf8PageLength(page)) : page;
   return {
     evidenceId: evidence.evidenceId,
     eventId: event.eventId,

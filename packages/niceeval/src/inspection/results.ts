@@ -815,6 +815,7 @@ export const InspectionTraceResultSchema = Schema.Struct({
         source: ExecutionTraceEventRecordSchema.fields.source,
         actor: ExecutionTraceEventRecordSchema.fields.actor,
         time: ExecutionTraceEventRecordSchema.fields.time,
+        outcome: ExecutionTraceEventRecordSchema.fields.outcome,
         summary: Schema.String,
         omittedSummaryBytes: Schema.optional(NonNegativeSafeIntegerSchema),
         links: ExecutionTraceEventRecordSchema.fields.links,

@@ -466,6 +466,21 @@ describe("portable trace", () => {
 
   });
 
+  // @feature docs/feature/inspection/README.md#event-outcome
+  test("every type and outcome an Agent outline prints selects exactly those events", () => {
+    const outline = (filter: { eventType?: string; outcome?: "completed" | "failed" }) =>
+      selectInspectionOperation(facts, { kind: "attempt.trace", locator: toolAgentLocator, ...filter }).trace
+        .execution.events;
+    const all = outline({});
+    expect(all.map(({ type, outcome }) => [type, outcome])).toEqual(
+      expect.arrayContaining([["agent.tool-call", undefined], ["agent.tool-result", "completed"]]),
+    );
+    for (const eventType of new Set(all.map(({ type }) => type)))
+      expect(outline({ eventType })).toEqual(all.filter(({ type }) => type === eventType));
+    expect(outline({ outcome: "completed" })).toEqual(all.filter(({ outcome }) => outcome === "completed"));
+    expect(outline({ outcome: "failed" })).toEqual([]);
+  });
+
   // @feature docs/feature/inspection/README.md#portable-trace
   test("relocated conversation pages preserve unique events across Turns", () => {
     const convPage = selectInspectionOperation(facts, {

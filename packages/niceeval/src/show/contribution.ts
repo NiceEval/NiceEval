@@ -8,7 +8,9 @@ import { resolve } from "node:path";
 import { InspectionRepricingInputSchema } from "../inspection/repricing.ts";
 import { ArtifactIdSchema } from "../record/codec/identifiers.ts";
 import { decodeAgentJudgeTrace, type AgentJudgeTrace } from "../assertions/agent-judge-audit.ts";
+import { InspectionArtifactLimits } from "../inspection/artifacts.ts";
 import { decodeBase64Bytes, InspectionSha256 } from "../inspection/bytes.ts";
+import { ExecutionTraceOutcomeSchema } from "../record/family/execution-traces/schema.ts";
 import { Effect, Result, Schema } from "effect";
 
 import { CliArguments, CliInvocationFacts, CliOutput, type CliOptionDefinition } from "../cli/application.ts";
@@ -39,6 +41,7 @@ import {
   renderAttempt,
   renderAssertions,
   renderAssertionMatrix,
+  renderArtifact,
   renderAssertionPage,
   renderReferences,
   renderDiff,
@@ -106,12 +109,16 @@ export const SHOW_CLI_OPTIONS = Object.freeze({
   }),
   actor: option({ type: "string", help: help("Filter execution events by exact actor ID.") }),
   type: option({ type: "string", help: help("Filter execution events by exact event type.") }),
+  outcome: option({
+    type: "string",
+    help: help("Filter execution events by outcome: completed, rejected, failed, or cancelled."),
+  }),
   eval: option({ type: "string", help: help("Filter the Experiment assertions matrix by Eval prefix.") }),
   reprice: option({ type: "string", help: help("Reprice usage using a JSON pricing file.") }),
   full: option({ type: "boolean", help: help("Include complete materials for one Assertion ID.") }),
   unmet: option({ type: "boolean", help: help("Show only failed, unmet, or below-max assertions.") }),
   compact: option({ type: "boolean", help: help("Render Run planned attempts as a compact table.") }),
-  output: option({ type: "string", help: help("Write an Assertion image to this file.") }),
+  output: option({ type: "string", help: help("Write an attachment or an Assertion image to this file.") }),
   help: option({ type: "boolean", short: "h", help: help("Print show help.") }),
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 export const COMPARE_CLI_OPTIONS = Object.freeze({
@@ -125,6 +132,7 @@ const SHOW_HELP = `niceeval show — inspect results in the terminal
 Usage:
   niceeval show [@<locator> | exp:<id>... | run:<id>... | runs] [<aspect>] [<ID>]
   niceeval show @<locator> ae_<id> image <image-id> --output <file>
+  niceeval show @<locator> art_<id> [--output <file>]
   niceeval show [<address>] [--record <file>] [--json] [--explain]
   niceeval show --reference
   niceeval show runs [--include-history]
@@ -134,7 +142,7 @@ Usage:
 Attempt aspects: assertions, source, execution, timing, usage, diff, artifacts.
 Stable IDs may replace the aspect: ae_, fc_, art_, and execution IDs.
 Experiment aspect: assertions [--eval <prefix>].
-Execution: --trace <trace-id> [--from <eventId>], --actor <id>, --type <type>, --continuation <token>.
+Execution: --trace <trace-id> [--from <eventId>], --actor <id>, --type <type>, --outcome <outcome>, --continuation <token>.
 Execution keys: niceeval show @<locator> execution keys --trace <trace-id> [--key <key>]... [--continuation <token>].
 Usage: --reprice <file>. Assertions: --unmet. Assertion ID: --full. Run: --compact.
 `;
@@ -272,7 +280,7 @@ function runShow(
     const history = includeHistory || reference ? { includeHistory: true } : {};
     const artifactId = artifacts ? address.id : undefined;
     const imageId = address.imageId;
-    const imageOutput = typeof parsed.values.output === "string" ? parsed.values.output : undefined;
+    const outputFile = typeof parsed.values.output === "string" ? parsed.values.output : undefined;
     const pricingFile = typeof parsed.values.reprice === "string" ? parsed.values.reprice : undefined;
     const changeId = diff ? address.id : undefined;
     const all = parsed.values.all === true;
@@ -282,6 +290,13 @@ function runShow(
     const keys = Array.isArray(parsed.values.key) ? parsed.values.key : undefined;
     const actorId = typeof parsed.values.actor === "string" ? parsed.values.actor : undefined;
     const eventType = typeof parsed.values.type === "string" ? parsed.values.type : undefined;
+    const outcomeResult =
+      typeof parsed.values.outcome === "string"
+        ? Schema.decodeUnknownResult(ExecutionTraceOutcomeSchema)(parsed.values.outcome)
+        : undefined;
+    if (outcomeResult !== undefined && Result.isFailure(outcomeResult))
+      return yield* usage("--outcome accepts completed, rejected, failed, or cancelled.");
+    const outcome = outcomeResult?.success;
     const continuation = typeof parsed.values.continuation === "string" ? parsed.values.continuation : undefined;
     const matrix = assertions && experimentIds.length > 0;
     const evalIdPrefix = typeof parsed.values.eval === "string" ? parsed.values.eval : undefined;
@@ -296,8 +311,11 @@ function runShow(
     if (fromEventId !== undefined && (!execution || executionKeys || expand !== undefined || traceId === undefined))
       return yield* usage("--from requires an execution outline with --trace.");
     if (keys !== undefined && !executionKeys) return yield* usage("--key requires execution keys.");
-    if ((actorId !== undefined || eventType !== undefined) && (!execution || executionKeys || expand !== undefined))
-      return yield* usage("--actor and --type require execution.");
+    if (
+      (actorId !== undefined || eventType !== undefined || outcome !== undefined) &&
+      (!execution || executionKeys || expand !== undefined)
+    )
+      return yield* usage("--actor, --type, and --outcome require execution.");
     if (
       continuation !== undefined &&
       expand !== undefined &&
@@ -330,10 +348,14 @@ function runShow(
           }
         : undefined;
     if (evalIdPrefix !== undefined && !matrix) return yield* usage("--eval requires exp:<id> assertions.");
-    if (imageId !== undefined && (imageOutput === undefined || json || full || explain))
+    if (imageId !== undefined && (outputFile === undefined || json || full || explain))
       return yield* usage("An Assertion image requires --output; --json, --explain, and --full are not accepted.");
-    if (imageOutput !== undefined && imageId === undefined)
-      return yield* usage("--output requires an Assertion image address.");
+    if (outputFile !== undefined && imageId === undefined && artifactId === undefined)
+      return yield* usage("--output requires an attachment ID or an Assertion image address.");
+    if (artifactId !== undefined && outputFile !== undefined && (json || explain || continuation !== undefined))
+      return yield* usage(
+        "--output writes the whole attachment; --json, --explain, and --continuation are not accepted.",
+      );
     if (all && (explain || json || locator !== undefined || runIds.length > 0 || experimentIds.length > 0 || runs))
       return yield* usage("--all applies only to the text Results overview.");
     if (
@@ -627,6 +649,7 @@ function runShow(
                   fromEventId,
                   actorId,
                   eventType,
+                  outcome,
                   continuation,
                 });
               case "diff":
@@ -668,45 +691,52 @@ function runShow(
         }
         if (runs || artifacts || pricingFile !== undefined || imageId !== undefined) {
           const selectedLocator = decodedLocator?.locator;
-          if (imageId !== undefined) {
+          if (outputFile !== undefined) {
+            const subject = imageId === undefined ? "Attachment" : "Assertion image";
             const chunks: Uint8Array[] = [];
             let offset = 0;
             let expected: { byteLength: number; sha256: string } | undefined;
             const hash = new InspectionSha256();
             while (true) {
-              const document = yield* select("attempt.assertion.image", () =>
-                selectInspectionOperation(opened, {
-                  kind: "attempt.assertion.image",
-                  locator: selectedLocator!,
-                  entryId: entryId!,
-                  imageId,
-                  offset,
-                }),
-              );
-              const image = document.image;
-              if (image.state !== "available") return yield* usage(`Assertion image is ${image.state}.`);
-              expected ??= image;
-              if (
-                image.offset !== offset ||
-                image.byteLength !== expected.byteLength ||
-                image.sha256 !== expected.sha256
-              )
-                return yield* usage("Assertion image metadata changed between pages.");
-              const bytes = decodeBase64Bytes(image.base64);
+              const page =
+                imageId === undefined
+                  ? (yield* select("attempt.artifact", () =>
+                      selectInspectionOperation(opened, {
+                        kind: "attempt.artifact",
+                        locator: selectedLocator!,
+                        artifactId: Schema.decodeUnknownSync(ArtifactIdSchema)(artifactId),
+                        offset,
+                        limit: InspectionArtifactLimits.maximumBytes,
+                      }),
+                    )).artifact
+                  : (yield* select("attempt.assertion.image", () =>
+                      selectInspectionOperation(opened, {
+                        kind: "attempt.assertion.image",
+                        locator: selectedLocator!,
+                        entryId: entryId!,
+                        imageId,
+                        offset,
+                      }),
+                    )).image;
+              if (page.state !== "available") return yield* usage(`${subject} is ${page.state}.`);
+              expected ??= page;
+              if (page.offset !== offset || page.byteLength !== expected.byteLength || page.sha256 !== expected.sha256)
+                return yield* usage(`${subject} metadata changed between pages.`);
+              const bytes = decodeBase64Bytes(page.base64);
               chunks.push(bytes);
               hash.update(bytes);
               offset += bytes.byteLength;
-              if (image.nextOffset === null) break;
-              if (bytes.byteLength === 0 || image.nextOffset !== offset)
-                return yield* usage("Invalid image continuation.");
+              if (page.nextOffset === null) break;
+              if (bytes.byteLength === 0 || page.nextOffset !== offset)
+                return yield* usage(`Invalid ${subject.toLowerCase()} continuation.`);
             }
-            if (offset !== expected!.byteLength || hash.digestHex() !== expected!.sha256)
-              return yield* usage("Assertion image digest mismatch.");
+            if (offset !== expected.byteLength || hash.digestHex() !== expected.sha256)
+              return yield* usage(`${subject} digest mismatch.`);
             yield* Effect.tryPromise({
-              try: () => writeFile(resolve(facts.cwd, imageOutput!), Buffer.concat(chunks)),
-              catch: (cause) => failure("write image", cause),
+              try: () => writeFile(resolve(facts.cwd, outputFile), Buffer.concat(chunks)),
+              catch: (cause) => failure(`write ${subject.toLowerCase()}`, cause),
             });
-            yield* writeText(`Saved image to ${imageOutput}\n`);
+            yield* writeText(`Saved ${imageId === undefined ? "attachment" : "image"} to ${outputFile}\n`);
             return 0;
           }
           function* additionalOperation() {
@@ -792,6 +822,7 @@ function runShow(
                 fromEventId,
                 actorId,
                 eventType,
+                outcome,
                 continuation,
               });
             if (diff)
@@ -1053,6 +1084,7 @@ function runShow(
               ...(fromEventId === undefined ? {} : { fromEventId }),
               ...(actorId === undefined ? {} : { actorId }),
               ...(eventType === undefined ? {} : { eventType }),
+              ...(outcome === undefined ? {} : { outcome }),
               ...(continuation === undefined ? {} : { continuation }),
             }),
           );
@@ -1306,6 +1338,7 @@ export type ShowOperationsInput =
       readonly fromEventId?: string | undefined;
       readonly actorId: string | undefined;
       readonly eventType: string | undefined;
+      readonly outcome: InspectionOperationFor<"attempt.trace">["outcome"];
       readonly continuation: string | undefined;
     }
   | {
@@ -1365,6 +1398,7 @@ export function showOperations(input: ShowOperationsInput): readonly InspectionO
           fromEventId: input.fromEventId,
           actorId: input.actorId,
           eventType: input.eventType,
+          outcome: input.outcome,
           continuation: input.continuation,
         }),
       ];
@@ -1410,7 +1444,6 @@ function renderAdditionalProjection(document: InspectionDocument): string {
     const artifacts = document.artifacts;
     return `Artifacts  ${artifacts.state}\n${artifacts.state !== "available" ? "" : artifacts.value.artifacts.map((artifact) => `${artifact.artifactId}  ${artifact.label}  ${artifact.mediaType}  ${artifact.byteLength} bytes`).join("\n")}\n`;
   }
-  if (document.operation === "attempt.artifact")
-    return `Artifact  ${document.artifact.state}\n${document.artifact.state !== "available" ? "" : `${document.artifact.mediaType}  ${document.artifact.byteLength} bytes\n${document.artifact.base64}\n`}`;
+  if (document.operation === "attempt.artifact") return renderArtifact(document.artifact);
   return "";
 }

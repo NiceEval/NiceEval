@@ -73,6 +73,9 @@ export interface ExecutionTraceScopeMembership {
   readonly state: "included" | "excluded" | "unknown";
 }
 
+/** How the action an event reports ended, in the vocabulary built-in tool results use. */
+export type ExecutionTraceOutcome = "completed" | "rejected" | "failed" | "cancelled";
+
 /** One closed, human-readable display block sealed with its event. */
 export type ExecutionDisplayBlock =
   | { readonly kind: "text"; readonly text: string }
@@ -102,6 +105,8 @@ export interface ExecutionTraceEvent<out Type extends string = string, out Paylo
   readonly source: ExecutionTraceSource;
   readonly actor?: ExecutionTraceActor | undefined;
   readonly time?: ExecutionTraceTime | undefined;
+  /** Omit when the event reports no action result; success is never inferred from absence. */
+  readonly outcome?: ExecutionTraceOutcome | undefined;
   readonly summary: string;
   readonly payload?: Payload | undefined;
   readonly links?: readonly ExecutionTraceLink[] | undefined;

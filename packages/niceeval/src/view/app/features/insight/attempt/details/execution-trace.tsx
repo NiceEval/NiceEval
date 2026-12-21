@@ -337,6 +337,7 @@ export function ExecutionTrace({
                 <p>
                   <code>{event.eventId}</code> · {event.actor?.label ?? event.actor?.id ?? event.source.id} ·{" "}
                   {event.type}
+                  {event.outcome === undefined ? "" : ` · ${event.outcome}`}
                   {event.time === undefined ? "" : ` · ${event.time.clockId}: ${event.time.value} ${event.time.unit}`}
                 </p>
                 {event.display.state === "absent"

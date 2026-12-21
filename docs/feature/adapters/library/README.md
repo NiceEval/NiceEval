@@ -222,6 +222,7 @@ interface ExecutionTraceInput {
     readonly source: { readonly id: string; readonly eventId?: string; readonly sequence?: number };
     readonly actor?: { readonly id: string; readonly label?: string };
     readonly time?: { readonly clockId: string; readonly value: number; readonly unit: string };
+    readonly outcome?: "completed" | "rejected" | "failed" | "cancelled";
     readonly summary: string;
     readonly payload?: TraceJson;
     readonly links?: readonly (
@@ -255,6 +256,10 @@ interface ExecutionTraceReceipt {
 `schema.id` 和事件 `type` 标识领域格式，Adapter 不提交 `schema.revision`。NiceEval 验证封闭 envelope 与有限 plain JSON，
 领域负载校验由 Adapter 的 parser 负责；未知领域仍可用通用展示读取，无需注册每种事件或运行作者代码。
 
+`type` 回答发生了什么，`outcome` 回答它怎样结束，词表与内建工具结果相同。
+同一种动作成功或失败时使用同一个 `type`；把失败写进类型名会让调用与结果按类型对不上，也无法跨 Adapter 一起筛选。
+没有结果可报的事件省略 `outcome`，读取方显示为未记录，不推断为成功。
+
 框架自行管理 Record 格式版本。历史 Record 中已有的领域 `schema.revision` 原样只读保留；缺失时不补值，新写入只包含 `id`。
 升级后的输入校验拒绝旧调用中多余的 `revision`，但不影响读取历史 Record。旧包不保证能读取新包写入的轨迹；
 旧 reader 的完整性错误不能据此证明新文件损坏，降级包版本不构成完整回滚方案。
@@ -272,7 +277,7 @@ interface ExecutionTraceReceipt {
 `evidence` 引用同一 Attempt 已由 `ctx.attach` 接纳的 JSON 附件，`pointer` 按 RFC 6901 定位精确值。
 Adapter 负责将领域 request reference 映射为明确的 link 或 evidence，框架不扫描负载猜关系。
 接纳时验证附件与 pointer，并固定附件及目标内容摘要；发布和读取再次验证同 owner 的内容闭合。
-大请求保留在附件中，事件只保存精确引用。缺失 pointer 拒绝整份快照，不回退为整件附件。
+读者要直接看或筛选的事实写进事件，完整材料保留在附件中，事件只保存精确引用。缺失 pointer 拒绝整份快照，不回退为整件附件。
 
 同 `traceId` 的规范化快照完全相同则返回原 receipt；对象键顺序不影响比较，事件数组顺序参与比较。
 冲突或非法输入拒绝整份输入，保留此前接纳的快照，并登记采集失败。不得静默截取为合法前缀。

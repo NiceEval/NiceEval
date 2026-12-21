@@ -44,6 +44,7 @@ import type {
 } from "./model.ts";
 import { projectMetric } from "./model.ts";
 import { inspectionShellWord } from "../inspection/addressing.ts";
+import { isTextMediaType } from "../inspection/artifacts.ts";
 import { decodeBase64Bytes } from "../inspection/bytes.ts";
 import { displayTextHasForbiddenCharacter } from "../record/family/execution-traces/schema.ts";
 import type { InspectionProjectResult } from "../inspection/project-result.ts";
@@ -1614,6 +1615,55 @@ function traceProvenanceEntries(
   ];
 }
 
+/** Stored text as recorded; one complete JSON value is indented for reading. */
+function storedText(text: string, complete: boolean): string {
+  let shown = text;
+  if (complete && /^\s*[\[{]/u.test(text)) {
+    try {
+      shown = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      // Not one JSON value: show the recorded text.
+    }
+  }
+  return safeEventText(shown);
+}
+
+export function renderArtifact(artifact: InspectionSuccessDocumentFor<"attempt.artifact">["artifact"]): string {
+  if (artifact.state !== "available") return `Artifact  ${artifact.state}\n`;
+  let text: string | undefined;
+  const bytes = decodeBase64Bytes(artifact.base64);
+  if (isTextMediaType(artifact.mediaType)) {
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      // The media type is only a label; bytes that are not UTF-8 stay binary.
+    }
+  }
+  const end = artifact.offset + bytes.byteLength;
+  return terminal([
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Artifact", value: artifact.artifactId },
+        { key: "Name", value: safeEventText(artifact.name) },
+        { key: "Media type", value: artifact.mediaType },
+        { key: "Bytes", value: String(artifact.byteLength) },
+        { key: "SHA-256", value: artifact.sha256 },
+        ...(text === undefined || (artifact.offset === 0 && artifact.nextOffset === null)
+          ? []
+          : [{ key: "Range", value: `${artifact.offset}..${end}` }]),
+      ],
+    },
+    {
+      kind: "raw",
+      text:
+        text === undefined
+          ? "Binary content is not shown. Add --output <file> to save it."
+          : storedText(text, artifact.offset === 0 && artifact.nextOffset === null),
+    },
+  ]);
+}
+
 export function renderTraceKeys(value: InspectionSuccessDocumentFor<"attempt.trace.keys">): string {
   const rows = value.rows.map((row) => {
     switch (row.kind) {
@@ -1774,6 +1824,7 @@ export function renderTrace(value: TraceView, record?: string): string {
                         value: safeEventText(`${event.time.clockId}: ${event.time.value} ${event.time.unit}`),
                       },
                     ]),
+                ...(event.outcome === undefined ? [] : [{ key: "Outcome", value: event.outcome }]),
                 { key: "Summary", value: safeEventText(event.summary) },
               ],
             },
@@ -2195,6 +2246,7 @@ export function renderTraceDetail(value: TraceDetailView): string {
                     ? "not recorded"
                     : safeEventText(`${body.event.time.value} ${body.event.time.unit} (${body.event.time.clockId})`),
               },
+              { key: "Outcome", value: body.event.outcome ?? "not recorded" },
               { key: "Summary", value: safeEventText(body.event.summary) },
               { key: "Evidence", value: String(body.evidence.length) },
             ],
@@ -2259,7 +2311,10 @@ export function renderTraceDetail(value: TraceDetailView): string {
           },
         ],
       },
-      { kind: "raw", text: safeEventText(recordedTextSummary(executionEvidenceText(body.base64))) },
+      {
+        kind: "raw",
+        text: storedText(executionEvidenceText(body.base64), body.offset === 0 && body.nextOffset === null),
+      },
     ]);
   }
   if (body.kind === "turn") return terminal([heading, ...body.items.flatMap((item) => traceDetailItemBlocks(item))]);

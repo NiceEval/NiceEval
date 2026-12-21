@@ -138,6 +138,9 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
         ...(operation.kind === "attempt.trace" && operation.eventType !== undefined
           ? option("--type", operation.eventType)
           : []),
+        ...(operation.kind === "attempt.trace" && operation.outcome !== undefined
+          ? option("--outcome", operation.outcome)
+          : []),
         "--continuation",
         continuation,
       ]);

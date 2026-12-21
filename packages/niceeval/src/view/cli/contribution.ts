@@ -194,6 +194,7 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
                   slice: "execution",
                   actorId: undefined,
                   eventType: undefined,
+                  outcome: undefined,
                   continuation: undefined,
                 });
               if (address.aspect === "diff")

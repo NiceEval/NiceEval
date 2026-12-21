@@ -168,7 +168,9 @@ offset 必须是非负 safe integer。这里的字节区间属于附件领域读
 
 成功 document 的 `artifact` 字段为
 `{ state: "available", artifactId, name, mediaType, byteLength, sha256, offset, base64, nextOffset }`。
-base64 是当前区间的标准 base64；metadata 描述整件附件。还有内容时 nextOffset 指向下一字节，否则为 null。
+base64 是当前区间的标准 base64，供机器读取；metadata 描述整件附件。
+文本类附件的区间止于完整的 UTF-8 字符，因此可能比 limit 短至多三个字节；文本视图按[产物正文规则](cli.md#下一步与-links)显示。
+还有内容时 nextOffset 指向下一字节，否则为 null。
 offset 等于 byteLength 时返回空 base64 与 null；超过 byteLength、limit 为零或超过上限都形成 `inspection-request-invalid`。
 附件 ID 不存在时同一成功 envelope 返回 `{ state: "not-found", artifactId }`。
 

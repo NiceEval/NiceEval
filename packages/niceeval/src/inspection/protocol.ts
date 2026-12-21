@@ -13,6 +13,7 @@ import {
   InspectionArtifactOffsetSchema,
   InspectionArtifactResultSchema,
 } from "./artifacts.ts";
+import { ExecutionTraceOutcomeSchema } from "../record/family/execution-traces/schema.ts";
 import { InspectionRunCoreSchema } from "./planned-attempt.ts";
 import {
   InspectionArtifactMetadataSchema,
@@ -295,6 +296,7 @@ export const inspectionProtocolRegistry = Object.freeze({
       sourceId: Schema.optional(Schema.String),
       actorId: Schema.optional(Schema.String),
       eventType: Schema.optional(Schema.String),
+      outcome: Schema.optional(ExecutionTraceOutcomeSchema),
       continuation: Schema.optional(Schema.String),
     }),
     result: { trace: InspectionTraceResultSchema },

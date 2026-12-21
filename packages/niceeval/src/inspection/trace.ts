@@ -140,12 +140,14 @@ export function projectAttemptTrace(
     readonly sourceId: string | undefined;
     readonly actorId: string | undefined;
     readonly eventType: string | undefined;
+    readonly outcome: ExecutionTraceFilters["outcome"];
     readonly continuation: string | undefined;
   } = {
     traceId: undefined,
     sourceId: undefined,
     actorId: undefined,
     eventType: undefined,
+    outcome: undefined,
     continuation: undefined,
   },
 ): InspectionTraceResult {
@@ -278,6 +280,7 @@ function projectAgentItemsAsExecution(
     sourceId: request.sourceId,
     actorId: request.actorId,
     eventType: request.eventType,
+    outcome: request.outcome,
   };
   const continuationContext = {
     source,
@@ -363,7 +366,9 @@ function projectAgentItemsAsExecution(
         if (!traceSelected || !sourceSelected) continue;
         const actorId = rawItem.kind === "message" ? rawItem.role : "assistant";
         if (filters.actorId !== undefined && actorId !== filters.actorId) continue;
-        if (filters.eventType !== undefined && `agent.${rawItem.kind}` !== filters.eventType) continue;
+        if (filters.eventType !== undefined && agentItemEventType(rawItem.kind) !== filters.eventType) continue;
+        if (filters.outcome !== undefined && (rawItem.kind !== "tool-finish" || rawItem.outcome !== filters.outcome))
+          continue;
         totalMatching += 1;
         if (ordinal <= resumeAfter) {
           priorMatches += 1;
@@ -379,9 +384,10 @@ function projectAgentItemsAsExecution(
           eventId: item.itemId,
           origin: { kind: "agent-item" as const, itemId: item.itemId },
           ordinal,
-          type: `agent.${item.kind}`,
+          type: agentItemEventType(rawItem.kind),
           source: { id: sourceId, sequence: item.sequence },
           actor: { id: agentItemActorId(item) },
+          ...(item.kind === "tool-result" ? { outcome: item.outcome } : {}),
           summary: boundedText(agentItemSummary(item), 512).value,
           links: [],
           evidence: [],
@@ -441,6 +447,13 @@ function projectAgentItemsAsExecution(
       ? { continuation: encodeExecutionTraceContinuation(continuationContext, lastOrdinal) }
       : {}),
   };
+}
+
+/** The one public event type for a stored item, shared by the outline and its filter. */
+function agentItemEventType(kind: string): string {
+  if (kind === "tool-start") return "agent.tool-call";
+  if (kind === "tool-finish") return "agent.tool-result";
+  return `agent.${kind}`;
 }
 
 function agentItemActorId(item: InspectionTraceResult["conversation"]["items"][number]): string {

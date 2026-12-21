@@ -224,6 +224,8 @@ const LinkSchema = Schema.Union([
   }),
 ]);
 
+export const ExecutionTraceOutcomeSchema = Schema.Literals(["completed", "rejected", "failed", "cancelled"]);
+
 const DisplayRoleSchema = Schema.Literals(["user", "assistant", "system", "other"]);
 const DisplayScalarSchema = Schema.Union([Schema.String, FiniteNumberSchema, Schema.Boolean, Schema.Null]);
 const DisplayFieldsSchema = Schema.Array(Schema.Struct({ label: Schema.String, value: DisplayScalarSchema }));
@@ -290,6 +292,7 @@ const InputEventSchema = Schema.Struct({
       unit: IdentifierSchema,
     }),
   ),
+  outcome: Schema.optional(ExecutionTraceOutcomeSchema),
   summary: Schema.String,
   payload: Schema.optional(TraceInputJsonSchema),
   links: Schema.optional(Schema.Array(LinkSchema)),
@@ -364,6 +367,8 @@ export const ExecutionTraceEventRecordSchema = Schema.Struct({
       unit: IdentifierSchema,
     }),
   ),
+  // Absent when the producer reported no result, and on every event written before this field.
+  outcome: Schema.optional(ExecutionTraceOutcomeSchema),
   summary: Schema.String,
   payload: Schema.optional(ExecutionTraceJsonSchema),
   links: Schema.Array(LinkSchema),

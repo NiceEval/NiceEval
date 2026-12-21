@@ -71,7 +71,20 @@ export const adapter = defineAdapter({
         await ctx.recordTrace({
           ...header("array"), collection: complete,
           scopes: [{ scopeId: "stored", label: "Array scope", boundary: null }],
-          events: [event(0), event(1), event(2)],
+          events: [event(0), { ...event(1), outcome: "failed" }, { ...event(2), outcome: "completed" }],
+        });
+        const report = await ctx.attach({
+          name: "report.json", mediaType: "application/json", body: '{"standing":{"player":"north","worth":2970}}',
+        });
+        // A three-byte character straddles every 64 KiB page end.
+        await ctx.attach({ name: "long.txt", mediaType: "text/plain;charset=utf-8", body: "界".repeat(50_000) });
+        await ctx.attach({ name: "raw.bin", mediaType: "text/plain", body: new Uint8Array([0xff, 0xfe, 0x00, 0x1b]) });
+        await ctx.recordTrace({
+          ...header("evidence"), collection: complete, scopes: [],
+          events: [{
+            ...event(0), key: "standing",
+            evidence: [{ key: "standing", label: "Standing", artifactId: report.artifactId, pointer: "/standing" }],
+          }],
         });
       },
     };
@@ -261,6 +274,82 @@ test("late keys and --from read sublinear index pages and bounded primary payloa
   }
   expect(measurements[1]!.keys.indexPages).toBeLessThanOrEqual(measurements[0]!.keys.indexPages + 16);
   expect(measurements[1]!.from.indexPages).toBeLessThanOrEqual(measurements[0]!.from.indexPages + 16);
+});
+
+async function showText(...argv: string[]) {
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const output: Buffer[] = [];
+  stdout.on("data", (chunk: Buffer) => output.push(chunk));
+  stderr.resume();
+  const code = await runCliInProcess({ argv: ["show", ...argv], cwd: project.cwd, env: { NO_COLOR: "1" },
+    stdin: Readable.from([]), stdout, stderr });
+  return { code, text: Buffer.concat(output).toString("utf8") };
+}
+
+// @feature docs/feature/inspection/README.md#event-outcome
+test("an event outcome is a filter of its own and never inferred from absence", async () => {
+  await host(async (query) => {
+    const base = { kind: "attempt.trace", locator: arrayLocator, traceId: "array" } as const;
+    const ordinals = async (change: object) =>
+      (await query.inspect({ ...base, ...change })).trace.execution.events.map(({ ordinal, outcome }) => [ordinal, outcome]);
+    expect(await ordinals({})).toEqual([[0, undefined], [1, "failed"], [2, "completed"]]);
+    expect(await ordinals({ outcome: "failed" })).toEqual([[1, "failed"]]);
+    expect(await ordinals({ outcome: "completed" })).toEqual([[2, "completed"]]);
+    expect(await ordinals({ outcome: "failed", eventType: "beat" })).toEqual([]);
+    const long = { kind: "attempt.trace", locator, traceId: "long" } as const;
+    const { continuation } = (await query.inspect(long)).trace.execution;
+    await expect(query.inspect({ ...long, outcome: "failed", continuation }))
+      .rejects.toMatchObject({ code: "restart-required" });
+  });
+  const failed = await showText(arrayLocator, "execution", "--trace", "array", "--outcome", "failed");
+  expect(failed.code).toBe(0);
+  expect(failed.text).toContain("Tick marker 1");
+  expect(failed.text).not.toContain("Tick marker 2");
+  expect((await showText(arrayLocator, "execution", "--outcome", "broken")).code).not.toBe(0);
+  expect((await showText(arrayLocator, "timing", "--outcome", "failed")).code).not.toBe(0);
+});
+
+// @feature docs/feature/inspection/README.md#attachment-reading
+test("text attachments and evidence read as text, binary stays out of the terminal, and export is byte-exact", async () => {
+  const { attachments, evidenceId } = await host(async (query) => {
+    const listing = (await query.inspect({ kind: "attempt.artifacts", locator: arrayLocator })).artifacts;
+    if (listing.state !== "available") throw new Error("Expected attachments.");
+    const row = (await query.inspect({
+      kind: "attempt.trace.keys", locator: arrayLocator, traceId: "evidence",
+    })).rows.find(({ kind }) => kind === "evidence");
+    if (row?.kind !== "evidence") throw new Error("Expected evidence.");
+    return {
+      attachments: new Map(listing.value.artifacts.map(({ label, artifactId }) => [label, artifactId])),
+      evidenceId: row.evidenceId,
+    };
+  });
+  const json = await showText(arrayLocator, attachments.get("report.json")!);
+  expect(json.text).toContain('"worth": 2970');
+  expect((await showText(arrayLocator, evidenceId)).text).toContain('"worth": 2970');
+
+  const binary = await showText(arrayLocator, attachments.get("raw.bin")!);
+  expect(binary.text).toContain("--output <file>");
+  expect(binary.text).not.toMatch(/[\uFFFD\u0000\u001b]/u);
+
+  const longId = attachments.get("long.txt")!;
+  let shown = "";
+  let continuation: string | undefined;
+  do {
+    const page = await showText(arrayLocator, longId, ...(continuation === undefined ? [] : ["--continuation", continuation]));
+    expect(page.code).toBe(0);
+    expect(page.text).not.toContain("\uFFFD");
+    shown += page.text.replace(/[^界]/gu, "");
+    continuation = /--continuation[=\s]+(\S+)/u.exec(page.text)?.[1];
+  } while (continuation !== undefined);
+  expect(shown).toBe("界".repeat(50_000));
+
+  for (const [name, body] of [["raw.bin", Buffer.from([0xff, 0xfe, 0x00, 0x1b])], ["long.txt", Buffer.from("界".repeat(50_000))]] as const) {
+    const saved = await showText(arrayLocator, attachments.get(name)!, "--output", name);
+    expect(saved.code).toBe(0);
+    expect((await readFile(join(project.cwd, name))).equals(body)).toBe(true);
+  }
+  expect((await showText(arrayLocator, longId, "--output", "x", "--json")).code).not.toBe(0);
 });
 
 // @use-case docs/feature/adapters/use-case/long-trace-stream.md#outline

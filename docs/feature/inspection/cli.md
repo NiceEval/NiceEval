@@ -314,7 +314,7 @@ Evidence detail 返回该精确 JSON 值的规范 UTF-8 bytes，以 `base64` 编
 `show` 固定每页 256 KiB，减少大对象的命令调用次数；调用方按 `next-page` link 续读。
 这不是整局附件的下载入口，也不重新调用外部系统。
 
-`attempt.trace` 的可选 `traceId`、`sourceId`、`actorId`、`eventType` 精确筛选通用轨迹；每页最多 32 个事件且事件摘要至多 64 KiB。
+`attempt.trace` 的可选 `traceId`、`sourceId`、`actorId`、`eventType`、`outcome` 精确筛选通用轨迹；每页最多 32 个事件且事件摘要至多 64 KiB。
 `execution.continuation` 绑定相同筛选、Attempt origin、source、publication cutoff 和当前 family；
 续读时保留全部筛选参数，绑定改变返回 `restart-required`。identity index 的遗漏不妨碍按已知稳定 ID 精确展开。
 
@@ -479,6 +479,12 @@ continuation token 绑定 operation、canonical request、source identity 与 `P
 超过页大小的单个对象（执行证据、产物正文）超出一页时，result 带 `next-page` link：同一条 `show @<locator> <ID>` 命令加 `--continuation <token>` 读取下一段，token 绑定同一对象与同一读取 cutoff。
 断言图片总是把完整字节写入 `--output` 指定的文件，不分页。
 
+文本视图按 `mediaType` 显示产物正文，不向终端输出 base64：
+
+- 文本类产物与 JSON Evidence 显示封存原文；一页容得下的完整 JSON 值缩进显示，分页时逐页显示原文。
+- 其它类型，以及字节不是 UTF-8 的产物，只显示元数据和 `--output` 用法。
+- `show @<locator> <artifact-id> --output <file>` 校验摘要后写出完整原始字节，不与 `--json`、`--explain`、`--continuation` 同用。
+
 `links` 为这一页 result 已经暴露且可下钻的稳定 ID 提供链接，并保留续读命令。
 每条命令原样执行都成功；agent 在命令后加 `--json` 得到下一份 document。带 `--record <file>` 读取时，命令保留同一个 `--record`。
 文本 `Next` 另外可以给出 `niceeval exp <experimentId> --dry` 这类不属于读取的命令，它们不进入 `links`。
@@ -498,7 +504,7 @@ niceeval show @<locator> assertions [--json]
 niceeval show @<locator> ae_<id> [--full] [--json]
 niceeval show @<locator> ae_<id> image <image-id> --output <file>
 niceeval show @<locator> source [--json]
-niceeval show @<locator> execution [--trace <trace-id> [--from <eventId>]] [--actor <id>] [--type <event-type>] [--continuation <token>] [--json]
+niceeval show @<locator> execution [--trace <trace-id> [--from <eventId>]] [--actor <id>] [--type <event-type>] [--outcome <outcome>] [--continuation <token>] [--json]
 niceeval show @<locator> execution keys --trace <trace-id> [--key <key>]... [--continuation <token>] [--json]
 niceeval show @<locator> <trace 稳定 ID> [--json]
 niceeval show @<locator> timing [--json]
@@ -507,6 +513,7 @@ niceeval show @<locator> diff [--json]
 niceeval show @<locator> fc_<id> [--json]
 niceeval show @<locator> artifacts [--json]
 niceeval show @<locator> <artifact-id> [--json]
+niceeval show @<locator> <artifact-id> --output <file>
 ```
 
 每一行都可以加 `--explain`（断言图片除外）。上表省略了可省的方面词：`show @<locator> diff fc_<id>` 与 `show @<locator> fc_<id>` 是同一条命令。
@@ -640,7 +647,7 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
 | `@<locator> assertions` | `attempt.assertions` |
 | `@<locator> ae_<id>` | 带 `entryId` 的 `attempt.assertion.detail` |
 | `@<locator> source` | `attempt.sources` |
-| `@<locator> execution` | `attempt.trace`，带 `--trace`、`--from`、`--actor`、`--type` 与 `--continuation` |
+| `@<locator> execution` | `attempt.trace`，带 `--trace`、`--from`、`--actor`、`--type`、`--outcome` 与 `--continuation` |
 | `@<locator> execution keys` | `attempt.trace.keys`，带 `--trace`、`--key` 与 `--continuation` |
 | `@<locator> <trace 稳定 ID>` | `attempt.trace.detail` |
 | `@<locator> timing` | `attempt.timing` |
@@ -697,14 +704,14 @@ Events 的全部人读字符串按码点去掉控制字符与双向格式控制�
 
 | flag | 只与 |
 | --- | --- |
-| `--actor`、`--type` | `execution`，分别交给 `actorId` 与 `eventType` |
+| `--actor`、`--type`、`--outcome` | `execution`，分别交给 `actorId`、`eventType` 与 `outcome` |
 | `--trace <trace-id>` | `execution` 与 `execution keys`，交给 `traceId`；`execution keys` 必填 |
 | `--from <eventId>` | `execution`，交给 `fromEventId`，必须同时给 `--trace` |
 | `--key <key>` | `execution keys`，可重复，交给 `keys` |
 | `--reprice <file>` | `usage` |
 | `--eval <prefix>` | `exp:` 的 `assertions` |
 | `--full` | 单条断言 `ae_<id>` |
-| `--output <file>` | 断言图片 `image <image-id>` |
+| `--output <file>` | 断言图片 `image <image-id>`，或一项产物 `<artifact-id>` |
 | `--continuation <token>` | 任何带 `next-page` link 的输出，原样交给 operation |
 | `--reference` | 省略对象的当前结果 |
 | `--include-history` | `runs`、`exp:`、`exp:` 的 `assertions` 或省略对象的外部 Record。续读保留相同选项。 |

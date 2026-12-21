@@ -213,6 +213,7 @@ const receipt = await ctx.recordTrace({
 ```
 
 - `key` 用来在这次提交的事件之间互相引用。`source.eventId` 只填应用真实提供的 ID，没有就省略。
+- 事件要报告一个动作怎样结束时，把 `outcome` 填成 `completed`、`rejected`、`failed` 或 `cancelled`，成功和失败用同一个 `type`。之后 `niceeval show @<attempt> execution --outcome failed` 只列失败的事件。没有结果时省略。
 - `schema.id` 标明应用的事件格式，只填 `id`，不填 `revision`。
 - 返回的 `receipt.events` 给出每个事件的 `eventId`，查看时用它展开。同一个 `traceId` 再次提交相同内容，返回同样的 `eventId`；内容不同会被拒绝。
 - 摘要有长度上限。大段输入放进附件，用 `evidence` 的 `pointer` 指向附件里的具体位置，查看时直接定位，不用扫完整份日志。

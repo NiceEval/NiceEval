@@ -218,6 +218,7 @@ export type {
   ExecutionTraceCollection,
   ExecutionTraceEvent,
   ExecutionTraceEvidence,
+  ExecutionTraceOutcome,
   ExecutionTraceInput,
   ExecutionTraceLimitation,
   ExecutionTraceLink,

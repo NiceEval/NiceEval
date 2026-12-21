@@ -438,6 +438,7 @@ function durableEvent(
     source: event.source,
     ...(event.actor === undefined ? {} : { actor: event.actor }),
     ...(event.time === undefined ? {} : { time: event.time }),
+    ...(event.outcome === undefined ? {} : { outcome: event.outcome }),
     summary: event.summary,
     ...(event.payload === undefined ? {} : { payload: event.payload as TraceJson }),
     links: (event.links ?? []).map((link) =>

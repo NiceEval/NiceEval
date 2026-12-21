@@ -689,6 +689,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
               sourceId: operation.sourceId,
               actorId: operation.actorId,
               eventType: operation.eventType,
+              outcome: operation.outcome,
               continuation: operation.continuation,
             }),
             {
@@ -696,6 +697,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
               sourceId: operation.sourceId,
               actorId: operation.actorId,
               eventType: operation.eventType,
+              outcome: operation.outcome,
               continuation: operation.continuation,
             },
           ),

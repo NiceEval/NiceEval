@@ -146,7 +146,11 @@ export function projectAttemptArtifact(
     const artifact = hydrated.success.artifacts.find((item) => item.artifactId === artifactId);
     if (artifact === undefined) return Result.succeed({ state: "not-found", artifactId });
     if (offset > artifact.byteLength) return requestInvalid("Artifact offset exceeds its byte length.");
-    const bytes = readVerifiedRange(resolved.origin.source, bound.get(artifact.content)!, offset, limit);
+    const range = readVerifiedRange(resolved.origin.source, bound.get(artifact.content)!, offset, limit);
+    const bytes =
+      isTextMediaType(artifact.mediaType) && offset + range.byteLength < artifact.byteLength
+        ? range.subarray(0, utf8PageLength(range))
+        : range;
     return Result.succeed({
       state: "available",
       artifactId,
@@ -166,6 +170,30 @@ export function projectAttemptArtifact(
       }),
     );
   }
+}
+
+/** Media types whose bytes a reader can show as text. */
+export function isTextMediaType(mediaType: string): boolean {
+  const essence = mediaType.split(";", 1)[0]!.toLowerCase();
+  return (
+    essence.startsWith("text/") ||
+    /^application\/(?:json|xml|yaml|x-yaml|toml|javascript|x-ndjson|jsonl|x-jsonlines|sql)$/u.test(essence) ||
+    /\+(?:json|xml|yaml)$/u.test(essence)
+  );
+}
+
+/** Length without a character cut by the page end; the full length when the bytes are not UTF-8. */
+export function utf8PageLength(bytes: Uint8Array): number {
+  for (let back = 1; back <= Math.min(4, bytes.byteLength - 1); back += 1) {
+    const byte = bytes[bytes.byteLength - back]!;
+    if ((byte & 0xc0) === 0x80) continue;
+    let width = 1;
+    if (byte >= 0xf0) width = 4;
+    else if (byte >= 0xe0) width = 3;
+    else if (byte >= 0xc0) width = 2;
+    return width > back ? bytes.byteLength - back : bytes.byteLength;
+  }
+  return bytes.byteLength;
 }
 
 interface HydratedArtifactDescriptor {

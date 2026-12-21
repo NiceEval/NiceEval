@@ -82,6 +82,7 @@ niceeval show @<locator> assertions
 niceeval show @<locator> ae_<id> --full
 niceeval show @<locator> source
 niceeval show @<locator> execution --actor <actor-id> --type <event-type>
+niceeval show @<locator> execution --outcome failed
 niceeval show @<locator> command_<id>
 niceeval show @<locator> timing
 niceeval show @<locator> usage --reprice pricing.json
@@ -89,6 +90,7 @@ niceeval show @<locator> diff
 niceeval show @<locator> fc_<id>
 niceeval show @<locator> artifacts
 niceeval show @<locator> art_<id>
+niceeval show @<locator> art_<id> --output report.json
 niceeval show @<locator> ae_<id> image <image-id> --output image.png
 niceeval show exp:baseline exp:candidate assertions --eval install/db-gpt
 ```
@@ -98,8 +100,9 @@ The terminal's `Next` commands match these links. External Record links retain t
 Use `niceeval show <object> <aspect> --explain --json` to explain which facts the read uses. The outcome is `success`, `explanation`, or `failure`.
 
 An `ae_` ID selects an assertion, `fc_` a file change, and `art_` an artifact. Execution details use stable IDs printed in the result.
+Text attachments print as text. For binary ones, use `--output` to save the original file.
 An ID can replace its aspect word. Conflicting aspects or unknown prefixes fail and list the available aspects.
-`--full` requires one assertion ID; `--eval` requires an Experiment assertion matrix; `--actor` and `--type` require execution; `--reprice` requires usage.
+`--full` requires one assertion ID; `--eval` requires an Experiment assertion matrix; `--actor`, `--type`, and `--outcome` require execution; `--reprice` requires usage.
 
 The Agent install section of `niceeval show @<locator>` displays the Agent version, installation outcome, and any probe miss or repair failure reason.
 With `--json`, read it from `attempt.agentInstall`. When the Record lacks installation facts, that field has `reason: "not-recorded"`.
@@ -240,12 +243,13 @@ The table below is generated from each command's own option definitions. Flags n
 | `--key` | `niceeval show` | string[] | Find an exact imported event key. Repeat for more keys. |
 | `--actor` | `niceeval show` | string | Filter execution events by exact actor ID. |
 | `--type` | `niceeval show` | string | Filter execution events by exact event type. |
+| `--outcome` | `niceeval show` | string | Filter execution events by outcome: completed, rejected, failed, or cancelled. |
 | `--eval` | `niceeval show` | string | Filter the Experiment assertions matrix by Eval ID prefix. |
 | `--reprice` | `niceeval show` | string | Reprice recorded usage using a JSON pricing file. |
 | `--full` | `niceeval show` | boolean | Include complete Assertion materials and context rows. |
 | `--unmet` | `niceeval show` | boolean | Show only failed, unmet, or below-max assertions. |
 | `--compact` | `niceeval show` | boolean | Render Run planned attempts as a compact table. |
-| `--output` | `niceeval show` | string | Write an Assertion image to this file. |
+| `--output` | `niceeval show` | string | Write an attachment or an Assertion image to this file. |
 | `--help` | `niceeval show` | boolean | Print help for this command. |
 | `--mode` | `niceeval compare` | string | Comparison mode: paired (default), side-by-side, or exact. |
 | `--max-regressions` | `niceeval compare` | string | Maximum allowed regressions; paired or exact mode. |
