@@ -5,7 +5,7 @@
 **像写单元测试一样写评估，像做实验一样比较 Agent**
 
 [![typescript](https://img.shields.io/badge/typescript-5.6-blue?style=flat-square)](packages/niceeval/tsconfig.json)
-[![license](https://img.shields.io/badge/license-MIT-green?style=flat-square)](package.json)
+[![license](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![docs](https://img.shields.io/badge/docs-niceeval.com-111827?style=flat-square)](https://niceeval.com/docs/zh/introduction)
 [![discord](https://img.shields.io/badge/discord-join%20chat-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/yTMdZjFFJ)
 
