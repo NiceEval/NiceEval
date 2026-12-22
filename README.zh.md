@@ -13,7 +13,7 @@
 
 </div>
 
-![一次碰巧通过散成成千上万次运行，再落成两个版本的得分：78.9% 与 98.3%](assets/promo/niceeval.zh.webp)
+![三行代码写清什么算做对，五个模型跑同一批评估，便宜的模型装上插件后分数反超](assets/promo/niceeval.zh.webp)
 
 你改了一版 prompt，换了一个模型，给 Claude Code 写了一个新 Skill，或者调了游戏里 NPC 的提示词。它到底变好了没有？
 

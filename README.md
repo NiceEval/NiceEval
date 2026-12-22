@@ -13,7 +13,7 @@
 
 </div>
 
-![A lucky pass bursts into thousands of runs, then two versions settle into scores of 78.9% and 98.3%](assets/promo/niceeval.en.webp)
+![Three lines define what correct means, five models run the same evals, and a cheaper model with a plugin outscores a pricier one](assets/promo/niceeval.en.webp)
 
 You revised a prompt, switched models, wrote a new Skill for Claude Code, or tuned the prompts for NPCs in a game. Did it actually get better?
 
