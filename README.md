@@ -13,6 +13,8 @@
 
 </div>
 
+![A lucky pass bursts into thousands of runs, then two versions settle into scores of 78.9% and 98.3%](assets/promo/niceeval.en.webp)
+
 You revised a prompt, switched models, wrote a new Skill for Claude Code, or tuned the prompts for NPCs in a game. Did it actually get better?
 
 Most of the time, the answer comes from trying it a few times and going by feel. But LLM outputs are unpredictable: the same question may get a correct answer now and a wrong one next time. Three successful attempts don't prove that a change works, or that it hasn't broken something else.
