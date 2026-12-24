@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { findPackageJSON } from "node:module";
+import { dirname, join } from "node:path";
 import { readScoreMatchAudit } from "niceeval/inspection";
 import { only } from "@niceeval/testkit";
+import { createEmulator } from "emulate";
 import { createServer } from "node:http";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { expect, test } from "vitest";
 import { evalE2E } from "./context.ts";
 import { assertionEntry, inspectAssertion, inspectAttempt } from "./inspection.ts";
@@ -197,9 +199,15 @@ export default defineExperiment({ evals: ["context-budget"], adapter: determinis
               label === "Fits" ? "LARGE_TAIL" : label === "Catalog" ? "CATALOG_TAIL" : "AUDIT_TAIL",
             );
             if (label === "Catalog") {
-              const catalog = JSON.parse(
-                readFileSync(new URL("../../../packages/niceeval/src/o11y/prices.json", import.meta.url), "utf8"),
-              ) as { contextWindows: Record<string, number> };
+              const pkgJson = findPackageJSON("niceeval", import.meta.url);
+              if (!pkgJson) throw new Error("Unable to locate installed niceeval package.json");
+              const pkgDir = dirname(pkgJson);
+              const pricesPath = existsSync(join(pkgDir, "dist/o11y/prices.json"))
+                ? join(pkgDir, "dist/o11y/prices.json")
+                : join(pkgDir, "src/o11y/prices.json");
+              const catalog = JSON.parse(readFileSync(pricesPath, "utf8")) as {
+                contextWindows: Record<string, number>;
+              };
               const expectedContextWindow = catalog.contextWindows["gpt-4o"];
               if (!expectedContextWindow) throw new Error("Missing builtin contextWindow for gpt-4o");
               expect(audit.audit.definition.limits.contextWindow).toBe(expectedContextWindow);
@@ -239,48 +247,28 @@ export default defineExperiment({ evals: ["context-budget"], adapter: determinis
 
 // @feature docs/feature/judge/README.md
 test.concurrent("普通 Judge 的大审计返回稳定引用并可公开分页完整读回", async () => {
-  const server = createServer((request, response) => {
-    let body = "";
-    request.setEncoding("utf8");
-    request.on("data", (chunk: string) => {
-      body += chunk;
-    });
-    request.on("end", () => {
-      const payload = JSON.parse(body);
-      response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(
-        JSON.stringify({
-          id: "paged-audit",
-          object: "chat.completion",
-          created: 0,
-          model: "fixture",
-          choices: [
-            {
-              index: 0,
-              finish_reason: "tool_calls",
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: "decision",
-                    type: "function",
-                    function: {
-                      name: payload.tool_choice.function.name,
-                      arguments: JSON.stringify({ measurement: 1, rationale: "Complete" }),
-                    },
-                  },
-                ],
+  const emulator = await createEmulator({
+    service: "ai",
+    port: 0,
+    seed: {
+      ai: {
+        strict: true,
+        rules: [
+          {
+            id: "paged-audit-score",
+            match: { model: "large-fixture", format: "openai-chat", tool: "record_score_match" },
+            reply: [
+              {
+                type: "tool_call",
+                name: "record_score_match",
+                arguments: { measurement: 1, rationale: "Complete" },
               },
-            },
-          ],
-        }),
-      );
-    });
+            ],
+          },
+        ],
+      },
+    },
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("Missing fixture address");
   try {
     await evalE2E.case("judge-paged-audit", async ({ paths: { projectRoot }, commands: { niceeval } }) => {
       await writeFile(
@@ -311,7 +299,7 @@ export default defineExperiment({ evals: ["paged-audit"], adapter: deterministic
         timeoutMs: 120000,
         env: {
           ...process.env,
-          NICEEVAL_E2E_JUDGE_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+          NICEEVAL_E2E_JUDGE_BASE_URL: `${emulator.url}/v1`,
           NICEEVAL_E2E_JUDGE_KEY: "fixture",
         },
       });
@@ -350,7 +338,7 @@ export default defineExperiment({ evals: ["paged-audit"], adapter: deterministic
       }
     });
   } finally {
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    await emulator.close();
   }
   // A 35 MB audit needs about 134 bounded CLI pages. Source startup measured
   // about 2.8 seconds per page; include model fixture and final digest checks.

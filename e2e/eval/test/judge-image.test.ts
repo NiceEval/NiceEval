@@ -1,5 +1,6 @@
 // rerun: pnpm e2e test --repo eval -- --run test/judge-image.test.ts
 import { only } from "@niceeval/testkit";
+import { createEmulator } from "emulate";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { copyFile, readFile, rm } from "node:fs/promises";
@@ -137,22 +138,18 @@ test.concurrent("截图以真实视觉材料参与判分，冻结原图与发送
 
 // @feature docs/feature/judge/README.md
 test.concurrent("不支持图片的 Judge 在凭据检查前明确拒绝，封存图片不退化为文字判分", async () => {
-  let requests = 0;
-  const server = createServer((_request, response) => {
-    requests += 1;
-    response.writeHead(500);
-    response.end();
+  const emulator = await createEmulator({
+    service: "ai",
+    port: 0,
+    seed: { ai: { strict: true, rules: [] } },
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("Fixture has no TCP address");
   try {
     await evalE2E.case("judge-image-capability", async ({ paths: { projectRoot }, commands: { niceeval } }) => {
       for (const experiment of ["judge-image-unsupported", "judge-image-disabled"]) {
         const run = await niceeval.run(["exp", experiment, "--rerun", "all", "--json"], {
           env: {
             ...process.env,
-            NICEEVAL_E2E_JUDGE_BASE_URL: `http://127.0.0.1:${address.port}/v1`,
+            NICEEVAL_E2E_JUDGE_BASE_URL: `${emulator.url}/v1`,
             NICEEVAL_E2E_ABSENT_IMAGE_KEY: "",
           },
         });
@@ -172,10 +169,11 @@ test.concurrent("不支持图片的 Judge 在凭据检查前明确拒绝，封�
           },
         });
       }
-      expect(requests).toBe(0);
+      const callsResponse = await fetch(`${emulator.url}/_ai/calls`);
+      if (!callsResponse.ok) throw new Error(`Cannot read emulate calls: HTTP ${callsResponse.status}`);
+      expect(await callsResponse.json()).toEqual([]);
     });
   } finally {
-    server.closeAllConnections();
-    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    await emulator.close();
   }
 });

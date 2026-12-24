@@ -174,7 +174,7 @@ async function observe(adapter: typeof adapters[number], key: string) {
         import { defineExperiment } from "niceeval";
         import agent from "../agent.ts";
         import sandbox from "../sandbox.ts";
-        export default defineExperiment({ adapter: agent, sandbox, evals: ["record"], attempts: 1 });
+        export default defineExperiment({ adapter: agent, sandbox, model: "fixture-model", evals: ["record"], attempts: 1 });
       ` },
       evals: { "record.eval.ts": `
         import assert from "node:assert/strict";

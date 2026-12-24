@@ -21,10 +21,17 @@ import {
   readAssertionsList,
   readFullAssertionEntry,
   showJsonDocuments,
-  startHttpServer,
+  startModelEmulator,
   validPngBytes,
   narrowInspectionSuccess,
 } from "./fixtures/judge-harness/harness.ts";
+import type { ModelCallRecord } from "./fixtures/model-emulator.ts";
+
+function callMessagesText(call: ModelCallRecord): string {
+  const { messages } = call as ModelCallRecord & { readonly messages?: unknown };
+  if (!Array.isArray(messages)) throw new Error("Expected emulator call record to include messages");
+  return JSON.stringify(messages);
+}
 
 describe("Judge admission and validation", () => {
   // @feature docs/feature/judge/README.md#material-admission
@@ -170,42 +177,36 @@ describe("Judge admission and validation", () => {
 });
 
 describe("Judge runtime admission and zero-network rejections", () => {
-  let server: Awaited<ReturnType<typeof startHttpServer>>;
-  const requests: string[] = [];
+  let server: Awaited<ReturnType<typeof startModelEmulator>>;
+  let calls: readonly ModelCallRecord[] = [];
   const projects: string[] = [];
 
   beforeAll(async () => {
-    server = await startHttpServer((_req, body, res) => {
-      requests.push(body);
-      if (body.includes("Valid question Q1") && !body.includes("Caught stop Q2")) {
-        const payload = JSON.parse(body);
-        const call = {
-          index: 0,
-          id: "call-q1",
-          type: "function",
-          function: {
-            name: "submit_evaluation",
-            arguments: JSON.stringify({
-              satisfied: true,
-              rationale: "Q1 valid",
-              evidence: [{ kind: "observation", ref: "q1", note: "valid step" }],
-            }),
-          },
-        };
-        res.writeHead(200, { "Content-Type": "text/event-stream" });
-        res.end(
-          `data: ${JSON.stringify({
-            id: "gen-q1",
-            object: "chat.completion.chunk",
-            model: payload.model,
-            choices: [{ index: 0, delta: { role: "assistant", content: null, tool_calls: [call] }, finish_reason: "tool_calls" }],
-            usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-          })}\n\ndata: [DONE]\n\n`,
-        );
-        return;
-      }
-      res.writeHead(500);
-      res.end("must not be called");
+    server = await startModelEmulator({
+      strict: true,
+      rules: [
+        {
+          id: "reject-caught-stop-q2",
+          match: { textContains: "Caught stop Q2" },
+          error: { status: 500, message: "must not be called" },
+        },
+        {
+          id: "valid-q1",
+          match: { model: "m", stream: true, textContains: "Valid question Q1", tool: "submit_evaluation" },
+          reply: [
+            {
+              type: "tool_call",
+              id: "call-q1",
+              name: "submit_evaluation",
+              arguments: {
+                satisfied: true,
+                rationale: "Q1 valid",
+                evidence: [{ kind: "observation", ref: "q1", note: "valid step" }],
+              },
+            },
+          ],
+        },
+      ],
     });
   });
 
@@ -532,6 +533,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
           rerun: "all",
         }),
       ]);
+      calls = await server.calls();
     }, 30_000);
 
     // @feature docs/feature/judge/README.md#material-admission
@@ -540,12 +542,12 @@ describe("Judge runtime admission and zero-network rejections", () => {
         ["Getter never invoked", "matched"],
         ["Blank preset rejected before transport", "errored"],
       ]);
-      expect(requests.filter((r) => r.includes('"admission-model"'))).toEqual([]);
+      expect(calls.filter((c) => c.model === "admission-model")).toEqual([]);
     });
 
     // @feature docs/feature/judge/README.md#material-admission
     test("capability rejections, budget limits, ordinary assertions, and unresolved provider send zero requests", async () => {
-      expect(requests.filter((r) => !r.includes('"model":"m"'))).toEqual([]);
+      expect(calls.filter((c) => c.model !== "m")).toEqual([]);
 
       // Ordinary & unresolved provider
       const ordSlot = ordinaryRes.run?.slots[0];
@@ -636,7 +638,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
       if (directSlot?.publication.state !== "published") throw new Error("Expected direct slot");
       const [directExecDoc] = await showJsonDocuments(authoringCwd, [directSlot.publication.attemptLocator, "execution"]);
       expect(JSON.stringify(directExecDoc)).toContain("judge.agent-requires-sandbox");
-      expect(requests.filter((r) => r.includes("Needs sandbox"))).toEqual([]);
+      expect(calls.filter((c) => callMessagesText(c).includes("Needs sandbox"))).toEqual([]);
     });
 
     // Regression counterexample: calling .orStop() on Agent Judge throws judge.agent-stop-unsupported
@@ -656,7 +658,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
         points: 4,
         reason: "evaluation-errored",
       });
-      expect(requests.filter((r) => r.includes("No stop"))).toEqual([]);
+      expect(calls.filter((c) => callMessagesText(c).includes("No stop"))).toEqual([]);
 
       const mixedSlot = mixedStopRes.run?.slots[0];
       if (mixedSlot?.publication.state !== "published") throw new Error("Expected mixed-stop slot");
@@ -671,8 +673,8 @@ describe("Judge runtime admission and zero-network rejections", () => {
         mixedAssertions[0]!.entryId,
       );
       expect(q1Full.agentJudgeAudit?.state).toBe("available");
-      expect(requests.some((r) => r.includes("Valid question Q1"))).toBe(true);
-      expect(requests.filter((r) => r.includes("Caught stop Q2"))).toEqual([]);
+      expect(calls.some((c) => callMessagesText(c).includes("Valid question Q1"))).toBe(true);
+      expect(calls.filter((c) => callMessagesText(c).includes("Caught stop Q2"))).toEqual([]);
     });
   });
 });

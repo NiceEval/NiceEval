@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { type ModelCallRecord, startModelEmulator } from "./fixtures/model-emulator.ts";
 import {
   TypesafeProvider,
   createSimulatedUserProject,
@@ -268,19 +269,15 @@ describe("Simulated user with an unsupported Provider", () => {
   const ids = ["sc0", "sc1", "sc2"];
   let root: string;
   let cwd: string;
-  let requests = 0;
+  let calls: readonly ModelCallRecord[] = [];
   const outcomes = new Map<string, Record<string, unknown>>();
   const attempts = new Map<string, Awaited<ReturnType<typeof readAttempt>>>();
-  let server: Awaited<ReturnType<typeof startHttpServer>>;
+  let server: Awaited<ReturnType<typeof startModelEmulator>>;
 
   beforeAll(async () => {
     root = await mkdtemp(join(await realpath(tmpdir()), "niceeval-su-typesafe-"));
     await mkdir(join(root, "results"));
-    server = await startHttpServer((_req, _body, res) => {
-      requests++;
-      res.writeHead(500);
-      res.end("must not be called");
-    });
+    server = await startModelEmulator([]);
     const requestSets = fc.sample(
       fc.array(fc.constantFrom<RequestSpec | null>(null, { id: "x", prompt: "Which?" }), { maxLength: 2 }),
       { numRuns: ids.length, seed: 7 },
@@ -302,6 +299,7 @@ export default defineConfig({ timeoutMs: 30000, judgeProvider: TypesafeProvider(
     const { locators } = await runScenarios(cwd, {
       judgeProvider: TypesafeProvider({ model: "system-one", baseUrl: server.baseUrl, apiKey: "fixture-key" }),
     });
+    calls = await server.calls();
     for (const id of ids) {
       outcomes.set(id, JSON.parse(await readFile(join(root, "results", `${id}.json`), "utf8")));
       attempts.set(id, await readAttempt(cwd, locators.get(id)!));
@@ -317,7 +315,7 @@ export default defineConfig({ timeoutMs: 30000, judgeProvider: TypesafeProvider(
   // @feature docs/feature/eval/README.md#simulated-user-replies
   test.each(ids)("scenario %s ends with an explicit unsupported-provider error and no model request", (id) => {
     expect(outcomes.get(id)).toMatchObject({ ok: false, code: "simulated-user-unsupported-provider", reason: "typesafe" });
-    expect(requests).toBe(0);
+    expect(calls).toHaveLength(0);
     const attempt = attempts.get(id)!;
     expect(attempt.verdict).toBe("errored");
     const diagnostic = attempt.diagnostics.find((item) => item.code === "simulated-user-unsupported-provider");

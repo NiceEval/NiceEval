@@ -12,7 +12,7 @@ import {
   OpenAIProvider,
   createJudgeProject,
   planAndRunExperiment,
-  startHttpServer,
+  startModelEmulator,
   validPngBytes,
 } from "./fixtures/judge-harness/harness.ts";
 
@@ -28,89 +28,43 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
   const pngSha256 = createHash("sha256").update(pngBytes).digest("hex");
   const jpegSha256 = createHash("sha256").update(jpegBytes).digest("hex");
 
-  let server: Awaited<ReturnType<typeof startHttpServer>>;
+  let server: Awaited<ReturnType<typeof startModelEmulator>>;
   let cwd = "";
   let llmLocator = "";
   let agentJudgeLocator = "";
 
   beforeAll(async () => {
-    let ordinal = 0;
-    server = await startHttpServer((_req, body, res) => {
-      const payload = JSON.parse(body) as {
-        readonly stream?: boolean;
-        readonly model: string;
-        readonly tools?: readonly { readonly function?: { readonly name?: string } }[];
-      };
-      const isAgentJudge = payload.tools?.some((tool) => tool.function?.name === "submit_evaluation") === true;
-      if (isAgentJudge) {
-        const args = {
-          satisfied: true,
-          rationale: "Both before and after screenshots look clean.",
-          evidence: [{ kind: "observation", ref: "screenshot", note: "verified images" }],
-        };
-        res.writeHead(200, { "Content-Type": "text/event-stream" });
-        res.end(
-          `data: ${JSON.stringify({
-            id: `aj-${++ordinal}`,
-            object: "chat.completion.chunk",
-            model: payload.model,
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  role: "assistant",
-                  content: null,
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: `call-${ordinal}`,
-                      type: "function",
-                      function: { name: "submit_evaluation", arguments: JSON.stringify(args) },
-                    },
-                  ],
-                },
-                finish_reason: "tool_calls",
-              },
-            ],
-            usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
-          })}\n\ndata: [DONE]\n\n`,
-        );
-        return;
-      }
-
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          id: `llm-${++ordinal}`,
-          object: "chat.completion",
-          model: payload.model,
-          choices: [
-            {
-              index: 0,
-              message: {
-                role: "assistant",
-                content: null,
-                tool_calls: [
-                  {
-                    id: `call-${ordinal}`,
-                    type: "function",
-                    function: {
-                      name: "record_score_match",
-                      arguments: JSON.stringify({
-                        measurement: 1,
-                        rationale: "Visual diff looks great.",
-                      }),
-                    },
-                  },
-                ],
-              },
-              finish_reason: "tool_calls",
+    server = await startModelEmulator([
+      {
+        id: "agent-judge-vision-submit",
+        match: { model: "vision-fixture", tool: "submit_evaluation" },
+        reply: [
+          {
+            type: "tool_call",
+            name: "submit_evaluation",
+            arguments: {
+              satisfied: true,
+              rationale: "Both before and after screenshots look clean.",
+              evidence: [{ kind: "observation", ref: "screenshot", note: "verified images" }],
             },
-          ],
-          usage: { prompt_tokens: 15, completion_tokens: 8, total_tokens: 23 },
-        }),
-      );
-    });
+          },
+        ],
+      },
+      {
+        id: "llm-vision-score",
+        match: { model: "vision-fixture", tool: "record_score_match" },
+        reply: [
+          {
+            type: "tool_call",
+            name: "record_score_match",
+            arguments: {
+              measurement: 1,
+              rationale: "Visual diff looks great.",
+            },
+          },
+        ],
+      },
+    ]);
 
     const pngLiteral = JSON.stringify([...pngBytes]);
     const jpegLiteral = JSON.stringify([...jpegBytes]);

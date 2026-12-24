@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   HOST_SANDBOX_SOURCE,
   OpenAIProvider,
+  type ModelRule,
   createJudgeProject,
   invokeCli,
   narrowInspectionSuccess,
@@ -11,7 +12,7 @@ import {
   readFullAssertionEntry,
   readPaginatedTrace,
   showJsonDocuments,
-  startHttpServer,
+  startModelEmulator,
 } from "./fixtures/judge-harness/harness.ts";
 
 // Reduced DB-GPT counterexample: a bash argument contains an Authorization
@@ -24,33 +25,73 @@ const modes = [...secrets.map((secret) => ({ name: secret, secret, corrupt: fals
 describe("Agent Judge redacted audit preserves associations and diagnostics", () => {
   const projects: string[] = [];
   const results = new Map<string, { entries: unknown[]; trace: string; human: string }>();
-  let server: Awaited<ReturnType<typeof startHttpServer>>;
+  let server: Awaited<ReturnType<typeof startModelEmulator>>;
 
   beforeAll(async () => {
-    let ordinal = 0;
-    server = await startHttpServer((_req, body, res) => {
-      const payload = JSON.parse(body);
-      if (payload.model === "provider-failure") {
-        res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ error: { message: "Gateway rejected request; retry settings require inspection" } }));
-        return;
-      }
-      const mode = modes.find((item) => item.name === payload.model)!;
-      const last = payload.messages.at(-1);
-      const command = `printf '%s' 'Authorization: Bearer ${mode.secret}'\nprintf 'evidence'`;
-      const args = last.role === "user"
-        ? { command }
-        : { satisfied: true, rationale: `Checked authorization: Bearer ${mode.secret}`, evidence: [{ kind: "observation", ref: "local", note: `key=${mode.secret}` }] };
-      const name = last.role === "user" ? "bash" : "submit_evaluation";
-      res.writeHead(200, { "Content-Type": "text/event-stream" });
-      res.end(`data: ${JSON.stringify({
-        id: `generation-${++ordinal}`,
-        object: "chat.completion.chunk",
-        model: payload.model,
-        choices: [{ index: 0, delta: { role: "assistant", content: null, tool_calls: [{ index: 0, id: mode.corrupt ? "duplicate" : `call-${ordinal}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: "tool_calls" }],
-        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-      })}\n\ndata: [DONE]\n\n`);
-    });
+    const rules: ModelRule[] = [
+      {
+        id: "provider-failure",
+        match: { model: "provider-failure" },
+        error: {
+          status: 400,
+          message: "Gateway rejected request; retry settings require inspection",
+        },
+      },
+      ...modes
+        .filter((mode) => mode.name !== "provider-failure")
+        .flatMap((mode): ModelRule[] => {
+          const idField = mode.corrupt ? { id: "duplicate" } : {};
+          const bashReply = [
+            {
+              type: "tool_call" as const,
+              ...idField,
+              name: "bash",
+              arguments: {
+                command: `printf '%s' 'Authorization: Bearer ${mode.secret}'\nprintf 'evidence'`,
+              },
+            },
+          ];
+          const submitReply = [
+            {
+              type: "tool_call" as const,
+              ...idField,
+              name: "submit_evaluation",
+              arguments: {
+                satisfied: true,
+                rationale: `Checked authorization: Bearer ${mode.secret}`,
+                evidence: [{ kind: "observation", ref: "local", note: `key=${mode.secret}` }],
+              },
+            },
+          ];
+          return [
+            {
+              id: `${mode.name}-first-bash`,
+              match: { model: mode.name, textContains: "Inspect first" },
+              times: 1,
+              reply: bashReply,
+            },
+            {
+              id: `${mode.name}-first-submit`,
+              match: { model: mode.name, textContains: "Inspect first" },
+              times: 1,
+              reply: submitReply,
+            },
+            {
+              id: `${mode.name}-second-bash`,
+              match: { model: mode.name, textContains: "Inspect second" },
+              times: 1,
+              reply: bashReply,
+            },
+            {
+              id: `${mode.name}-second-submit`,
+              match: { model: mode.name, textContains: "Inspect second" },
+              times: 1,
+              reply: submitReply,
+            },
+          ];
+        }),
+    ];
+    server = await startModelEmulator(rules);
     for (const mode of modes) {
       const cwd = await createJudgeProject("niceeval-audit-association-", {
         agent: `

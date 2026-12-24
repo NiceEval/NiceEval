@@ -2,35 +2,85 @@ import { rm } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
   binaryJudge,
-  chatToolResponse,
   createJudgeProject,
   defineJudge,
   narrowInspectionSuccess,
   planAndRunExperiment,
   readAssertionsList,
   showJsonDocuments,
-  startHttpServer,
+  startModelEmulator,
 } from "./fixtures/judge-harness/harness.ts";
 
 describe("Assertion ergonomics: require, judge string shorthand, calledTool options, and removed redundant methods", () => {
-  let server: Awaited<ReturnType<typeof startHttpServer>>;
+  let server: Awaited<ReturnType<typeof startModelEmulator>>;
   let projectDir: string;
   let runId: string;
 
   beforeAll(async () => {
-    server = await startHttpServer((_req, body, res) => {
-      const payload = JSON.parse(body);
-      const toolName = payload.tool_choice?.function?.name as string;
-      const sys = JSON.parse(payload.messages[2].content as string) as {
-        operation: "score" | "classify";
-      };
-      const args =
-        sys.operation === "score"
-          ? { measurement: 0.75, rationale: "Continuous score 0.75." }
-          : { choice: "satisfied", rationale: "Binary satisfied." };
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(chatToolResponse(toolName, args, payload.model));
-    });
+    const scoreReply = [
+      {
+        type: "tool_call" as const,
+        name: "record_score_match",
+        arguments: { measurement: 0.75, rationale: "Continuous score 0.75." },
+      },
+    ];
+    const classifyReply = [
+      {
+        type: "tool_call" as const,
+        name: "record_score_match",
+        arguments: { choice: "satisfied", rationale: "Binary satisfied." },
+      },
+    ];
+    server = await startModelEmulator([
+      {
+        id: "turn-scoped-grade",
+        match: { model: "mock-judge", tool: "record_score_match" },
+        times: 1,
+        reply: scoreReply,
+      },
+      {
+        id: "turn-scoped-judge-with-context",
+        match: { model: "mock-judge", tool: "record_score_match", textContains: '"topic":"flights"' },
+        times: 1,
+        reply: classifyReply,
+      },
+      {
+        id: "root-scoped-grade",
+        match: { model: "mock-judge", tool: "record_score_match" },
+        times: 1,
+        reply: scoreReply,
+      },
+      {
+        id: "grade-continuous-string",
+        match: {
+          model: "mock-judge",
+          tool: "record_score_match",
+          textContains: '{"material":{"reply":"ALL_GOOD: flights"}}',
+        },
+        times: 1,
+        reply: scoreReply,
+      },
+      {
+        id: "judge-binary-string",
+        match: {
+          model: "mock-judge",
+          tool: "record_score_match",
+          textContains: '{"material":{"reply":"ALL_GOOD: flights"}}',
+        },
+        times: 1,
+        reply: classifyReply,
+      },
+      {
+        id: "binary-judge-string",
+        match: {
+          model: "mock-judge",
+          tool: "record_score_match",
+          textContains: '{"material":{"reply":"ALL_GOOD: flights"}}',
+        },
+        times: 1,
+        reply: classifyReply,
+      },
+    ]);
 
     process.env.NICEEVAL_ERGONOMICS_KEY = "test-key";
     projectDir = await createJudgeProject("niceeval-ergonomics-", {
@@ -40,8 +90,9 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
         export default defineConfig({
           judgeProvider: OpenAIProvider({
             model: "mock-judge",
-            baseUrl: ${JSON.stringify(`${server.baseUrl}/v1`)},
+            baseUrl: ${JSON.stringify(server.baseUrl)},
             apiKeyEnv: "NICEEVAL_ERGONOMICS_KEY",
+            maxConcurrency: 1,
           }),
         });
       `,
@@ -155,8 +206,9 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
             evals: ["require-pass", "require-stop", "handle-require-stop", "send-auto-stop", "send-allow-failed"],
             judge: OpenAIProvider({
               model: "mock-judge",
-              baseUrl: ${JSON.stringify(`${server.baseUrl}/v1`)},
+              baseUrl: ${JSON.stringify(server.baseUrl)},
               apiKeyEnv: "NICEEVAL_ERGONOMICS_KEY",
+              maxConcurrency: 1,
             }),
           });
         `,
