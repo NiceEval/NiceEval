@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 const LITELLM_PRICES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const MODELS_DEV_URL = "https://models.dev/api.json";
-const PRICE_KEYS = ["gpt-5.6-luna"];
 const LITELLM_FIRST_PARTY_PROVIDERS = new Set([
   "anthropic",
   "openai",
@@ -46,15 +45,6 @@ function perMillion(value, field, model) {
     throw new Error(`LiteLLM ${model}.${field} must be a non-negative number`);
   }
   return Number((value * 1_000_000).toPrecision(15));
-}
-
-function niceEvalPrice(model, source) {
-  return {
-    in: perMillion(source.input_cost_per_token, "input_cost_per_token", model),
-    out: perMillion(source.output_cost_per_token, "output_cost_per_token", model),
-    cacheRead: perMillion(source.cache_read_input_token_cost, "cache_read_input_token_cost", model),
-    cacheWrite: perMillion(source.cache_creation_input_token_cost, "cache_creation_input_token_cost", model),
-  };
 }
 
 function catalogRecord(value) {
@@ -158,14 +148,6 @@ for (const [key, source] of Object.entries(upstream)) {
   };
 }
 
-for (const model of PRICE_KEYS) {
-  const source = upstream[model];
-  if (source?.litellm_provider !== "openai") {
-    throw new Error(`LiteLLM is missing the canonical OpenAI price entry ${model}`);
-  }
-  prices[model] = niceEvalPrice(model, source);
-}
-
 for (const [model, price] of Object.entries(MANUAL_FALLBACK_PRICES)) {
   if (!Object.hasOwn(prices, model)) {
     prices[model] = price;
@@ -175,44 +157,32 @@ catalog.prices = Object.fromEntries(
   Object.entries(prices).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
 );
 
-// Keep context metadata beside prices, with the same model key lookup rules.
-// models.dev is primary; the explicit LiteLLM price overlays also own their
-// context limits. Other LiteLLM entries only fill missing model keys.
+// Keep context metadata beside prices, with the same first-party provider
+// precedence and model key lookup rules. models.dev is primary; LiteLLM only
+// fills missing model keys.
 const contextWindows = {};
 const contextLimit = (value) =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-for (const [model, source] of Object.entries(upstream)) {
-  const limit = contextLimit(source?.max_input_tokens);
-  if (limit !== undefined) contextWindows[model] = limit;
-}
-for (const [provider, source] of Object.entries(modelProviders)) {
-  for (const [model, entry] of Object.entries(source.models ?? {})) {
+for (const provider of providers) {
+  for (const [model, entry] of Object.entries(modelProviders[provider]?.models ?? {})) {
     const limit = contextLimit(entry.limit?.context);
     if (limit !== undefined) {
-      contextWindows[model] = limit;
+      if (!Object.hasOwn(contextWindows, model)) contextWindows[model] = limit;
       contextWindows[`${provider}/${model}`] = limit;
     }
   }
 }
-for (const model of PRICE_KEYS) {
-  const limit = contextLimit(upstream[model]?.max_input_tokens);
-  if (limit !== undefined) contextWindows[model] = limit;
+for (const [model, source] of Object.entries(upstream)) {
+  const limit = contextLimit(source?.max_input_tokens);
+  if (limit !== undefined && !Object.hasOwn(contextWindows, model)) contextWindows[model] = limit;
 }
 catalog.contextWindows = Object.fromEntries(
   Object.entries(contextWindows).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
 );
 catalog.$contextSources = { modelsDev: MODELS_DEV_URL, LiteLLM: LITELLM_PRICES_URL };
 catalog.$note =
-  "per-1M-token USD prices; vendored snapshot from models.dev with explicit LiteLLM price overlays. contextWindows: positive safe-integer token limits from models.dev limit.context, falling back to LiteLLM max_input_tokens (never max_tokens); explicit LiteLLM price overlays also take precedence for context limits.";
-
-catalog.$priceOverlays = {
-  LiteLLM: {
-    source: LITELLM_PRICES_URL,
-    license: "MIT",
-    models: PRICE_KEYS,
-    unit: "source USD/token converted to USD/1M tokens",
-  },
-};
+  "per-1M-token USD prices; vendored snapshot from models.dev with LiteLLM first-party fallbacks. contextWindows: positive safe-integer token limits from models.dev limit.context (first-party provider precedence), falling back to LiteLLM max_input_tokens (never max_tokens).";
+delete catalog.$priceOverlays;
 
 // An unchanged snapshot retains its timestamp so refresh and --check are stable.
 if (`${JSON.stringify(catalog, null, 2)}\n` !== current) catalog.$asOf = Date.now();

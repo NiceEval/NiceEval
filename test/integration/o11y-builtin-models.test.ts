@@ -14,11 +14,19 @@ import {
 
 import { selectInspectionOperation, withOperational } from "./fixtures/adapter-trace-usage-harness/harness.ts";
 
-const builtinPrices = (
-  JSON.parse(
-    readFileSync(new URL("../../packages/niceeval/src/o11y/prices.json", import.meta.url), "utf8"),
-  ) as { prices: Record<string, { in: number; out: number }> }
-).prices;
+const builtinCatalog = JSON.parse(
+  readFileSync(new URL("../../packages/niceeval/src/o11y/prices.json", import.meta.url), "utf8"),
+) as {
+  prices: Record<string, { in: number; out: number }>;
+  contextWindows: Record<string, number>;
+};
+const builtinPrices = builtinCatalog.prices;
+const builtinContextWindows = builtinCatalog.contextWindows;
+
+const KNOWN_CONTEXT_BASE = "claude-sonnet-4-5";
+const knownContextWindow = builtinContextWindows[KNOWN_CONTEXT_BASE];
+if (!knownContextWindow) throw new Error(`Missing builtin contextWindow for ${KNOWN_CONTEXT_BASE}`);
+const overflowPayloadChars = knownContextWindow * 3 + 50_000;
 
 function expectedPerMillionPairUSD(base: string): number {
   const entry = builtinPrices[base];
@@ -143,7 +151,7 @@ describe("Builtin model catalog normalization for pricing and context windows", 
           import { defineJudge } from "niceeval/expect";
           export default defineEval({
             test(t) {
-              t.judge({ huge: "x".repeat(650_000) }, defineJudge({ rubric: "Check context" })).label("ctx");
+              t.judge({ huge: "x".repeat(${overflowPayloadChars}) }, defineJudge({ rubric: "Check context" })).label("ctx");
             },
           });
         `,

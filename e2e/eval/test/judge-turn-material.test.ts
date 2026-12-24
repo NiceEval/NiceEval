@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { readScoreMatchAudit } from "niceeval/inspection";
 import { only } from "@niceeval/testkit";
 import { createServer } from "node:http";
@@ -195,7 +196,14 @@ export default defineExperiment({ evals: ["context-budget"], adapter: determinis
             expect(audit.audit.input).toContain(
               label === "Fits" ? "LARGE_TAIL" : label === "Catalog" ? "CATALOG_TAIL" : "AUDIT_TAIL",
             );
-            if (label === "Catalog") expect(audit.audit.definition.limits.contextWindow).toBe(128000);
+            if (label === "Catalog") {
+              const catalog = JSON.parse(
+                readFileSync(new URL("../../../packages/niceeval/src/o11y/prices.json", import.meta.url), "utf8"),
+              ) as { contextWindows: Record<string, number> };
+              const expectedContextWindow = catalog.contextWindows["gpt-4o"];
+              if (!expectedContextWindow) throw new Error("Missing builtin contextWindow for gpt-4o");
+              expect(audit.audit.definition.limits.contextWindow).toBe(expectedContextWindow);
+            }
             if (label === "Large audit") {
               expect(Buffer.byteLength(JSON.stringify(audit.audit))).toBeGreaterThan(8 * 1024 * 1024);
               expect(audit.audit.calls).toHaveLength(4);

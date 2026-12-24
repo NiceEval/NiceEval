@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -14,6 +15,25 @@ import {
 } from "./fixtures/judge-harness/harness.ts";
 import { judgeUsageChatResponse } from "./fixtures/inspection-core/judge-http.ts";
 
+const builtinPrices = (
+  JSON.parse(
+    readFileSync(new URL("../../packages/niceeval/src/o11y/prices.json", import.meta.url), "utf8"),
+  ) as { prices: Record<string, { in: number; out: number; cacheRead?: number; cacheWrite?: number }> }
+).prices;
+
+function canonicalDecimal(value: number): string {
+  return value.toFixed(12).replace(/\.?0+$/u, "");
+}
+
+function expectedBuiltinJudgeAmount(model: string): string {
+  const rate = builtinPrices[model];
+  if (!rate) throw new Error(`Missing builtin price for ${model}`);
+  // Fixture usage: prompt_tokens=100, cached_tokens=10, cache_write_tokens=5 (uncached=85), completion_tokens=20.
+  const totalPerMTok =
+    85 * rate.in + 10 * (rate.cacheRead ?? rate.in) + 5 * (rate.cacheWrite ?? rate.in) + 20 * rate.out;
+  return canonicalDecimal(totalPerMTok / 1_000_000);
+}
+
 const models = {
   builtin: "gpt-6.2-sol",
   normalized: "fixture/gpt-6.2-sol-20261118",
@@ -22,6 +42,7 @@ const models = {
   zero: "aws-mantle/gpt-6.2-sol",
   unknown: "fixture/judge-pricing-unknown",
 };
+const expectedBuiltinAmount = expectedBuiltinJudgeAmount(models.builtin);
 const reports = { [models.reported]: "0.125", [models.zero]: "0" };
 const configuredPrice = { inputPerMTok: 5, outputPerMTok: 20, cacheReadPerMTok: 1, cacheWritePerMTok: 3 };
 const cases = Object.keys(models);
@@ -124,7 +145,7 @@ test("Judge ledger retains the first available price source for each request mod
         expect(judgeUsage.priceReceipts).toEqual([
           expect.objectContaining({
             state: "complete",
-            amount: configured ? "0.00085" : "0.0003835",
+            amount: configured ? "0.00085" : expectedBuiltinAmount,
             pricing: expect.objectContaining({
               requestModel: models[id],
               selector: configured ? models.configured : models.builtin,

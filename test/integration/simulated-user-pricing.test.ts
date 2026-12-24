@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import {
@@ -12,8 +13,27 @@ import {
 import { respondStream } from "./fixtures/simulated-user-harness/harness.ts";
 import { decodeSimulatedUserActivity } from "niceeval/inspection";
 
+const builtinPrices = (
+  JSON.parse(
+    readFileSync(new URL("../../packages/niceeval/src/o11y/prices.json", import.meta.url), "utf8"),
+  ) as { prices: Record<string, { in: number; out: number }> }
+).prices;
+
+function expectedBuiltinSimulatedUserCost(model: string): number {
+  const rate = builtinPrices[model];
+  if (!rate) throw new Error(`Missing builtin price for ${model}`);
+  // Fixture respondStream usage: prompt_tokens=11, completion_tokens=7.
+  return Number(((11 * rate.in + 7 * rate.out) / 1_000_000).toPrecision(12));
+}
+
 const cases = [
-  { id: "builtin", model: "gpt-6.2-sol", configured: false, cost: 0.000092, source: "builtin-catalog" },
+  {
+    id: "builtin",
+    model: "gpt-6.2-sol",
+    configured: false,
+    cost: expectedBuiltinSimulatedUserCost("gpt-6.2-sol"),
+    source: "builtin-catalog",
+  },
   { id: "configured", model: "openai/gpt-6.2-sol", configured: true, cost: 0.000195, source: "configured-profile" },
   { id: "reported", model: "azure/gpt-6.2-sol", configured: true, cost: 0, source: "reported" },
   { id: "unknown", model: "fixture/simulated-user-pricing-unknown", configured: false, cost: null, source: undefined },

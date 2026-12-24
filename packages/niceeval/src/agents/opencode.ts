@@ -95,6 +95,13 @@ function resolveModelFlag(model: string | undefined, hasCompatBase: boolean): st
   return hasCompatBase ? `${COMPAT_PROVIDER}/${model}` : model;
 }
 
+/** 自定义网关下需要注册到 compat provider.models 里的裸模型 ID。 */
+function compatModelId(model: string | undefined): string | undefined {
+  if (!model) return undefined;
+  if (model.startsWith(`${COMPAT_PROVIDER}/`)) return model.slice(COMPAT_PROVIDER.length + 1) || undefined;
+  return model.includes("/") ? undefined : model;
+}
+
 /**
  * OpenCode 的内置 sandbox Agent 工厂。
  */
@@ -137,6 +144,7 @@ export function openCodeAgent(config?: OpenCodeConfig): Agent {
           const baseUrl = resolveBaseUrl(config);
           const provider: globalThis.Record<string, unknown> = {};
           if (baseUrl) {
+            const compatModel = compatModelId(ctx.model);
             // OpenAI 兼容网关必须走 openai-compatible npm 包 + 显式 models 表,
             // 否则 OpenCode 不会把自定义 baseURL 接到请求上。
             provider[COMPAT_PROVIDER] = {
@@ -146,15 +154,7 @@ export function openCodeAgent(config?: OpenCodeConfig): Agent {
                 apiKey: "{env:OPENCODE_API_KEY}",
                 baseURL: baseUrl,
               },
-              models: {
-                // 允许任意 experiment.model;具体 id 由 --model compat/<id> 选择。
-                "gpt-5.6-luna": { name: "gpt-5.6-luna" },
-                "gpt-6-luna": { name: "gpt-6-luna" },
-                "gpt-5.4-mini": { name: "gpt-5.4-mini" },
-                "gpt-5.4": { name: "gpt-5.4" },
-                "gpt-4.1-mini": { name: "gpt-4.1-mini" },
-                "gpt-4o-mini": { name: "gpt-4o-mini" },
-              },
+              models: compatModel ? { [compatModel]: { name: compatModel } } : {},
             };
           }
           const opencodeConfig = {

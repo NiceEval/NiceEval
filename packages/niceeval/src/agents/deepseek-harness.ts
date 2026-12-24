@@ -167,16 +167,19 @@ export function deepSeekHarnessAgent(config?: DeepSeekHarnessConfig): Agent {
             throw new Error("DeepSeek Harness setup requires an absolute sandbox HOME directory");
           }
           const dshHome = `${home}/.niceeval-dsh`;
-          const patch = [
-            {
-              id: "agent-default-model",
-              config: {
-                provider: "deepseek-official",
-                model: ctx.model ?? "deepseek-v4-flash",
+          const model = ctx.model?.trim();
+          if (model) {
+            const patch = [
+              {
+                id: "agent-default-model",
+                config: {
+                  provider: "deepseek-official",
+                  model,
+                },
               },
-            },
-          ];
-          await sb.writeText(`${dshHome}/${DSH_RUN_PATCH}`, JSON.stringify(patch, null, 2));
+            ];
+            await sb.writeText(`${dshHome}/${DSH_RUN_PATCH}`, JSON.stringify(patch, null, 2));
+          }
           homes.set(sb.sandboxId, dshHome);
         },
         catch: (cause) => cause,
@@ -199,7 +202,15 @@ export function deepSeekHarnessAgent(config?: DeepSeekHarnessConfig): Agent {
         const baseUrl = resolveBaseUrl(config);
         if (baseUrl) env.DEEPSEEK_BASE_URL = baseUrl;
         const sensitiveValues = knownSensitiveValues(apiKey, baseUrl);
-        const args = ["--profile", "headless", "--patch", `${dshHome}/${DSH_RUN_PATCH}`, "--json", "--", input.text];
+        const model = ctx.model?.trim();
+        const args = [
+          "--profile",
+          "headless",
+          ...(model ? ["--patch", `${dshHome}/${DSH_RUN_PATCH}`] : []),
+          "--json",
+          "--",
+          input.text,
+        ];
         const res = yield* Effect.tryPromise({
           try: (signal) =>
             ctx.sandbox.runCommand(dshBin, args, {

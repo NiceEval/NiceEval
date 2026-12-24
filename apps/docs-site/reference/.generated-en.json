@@ -343,6 +343,7 @@
   "judge-image/judgeImage": "Capture PNG or JPEG bytes for an existing Judge call without sending a request.",
   "judge-image/JudgeImageInput/body": "Original encoded image bytes; copied synchronously, at most 4 MiB.",
   "judge-image/JudgeImageInput/mediaType": "Must match the encoded image. Paths, URLs and SVG are not accepted.",
+  "judge-image/JudgeImageInput/label": "Optional human-readable label (e.g. \"before\", \"after\") for inspection and display.",
   "turn-handle/input": "",
   "turn-handle/sandbox": "Diff assertions over this Turn's send window. The assertions use the same semantics as `t.sandbox`.",
   "turn-handle/inputRequests": "",

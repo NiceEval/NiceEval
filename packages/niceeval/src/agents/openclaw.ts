@@ -155,6 +155,13 @@ function resolveModelFlag(model: string | undefined, hasCompatBase: boolean): st
   return hasCompatBase ? `${COMPAT_PROVIDER}/${model}` : model;
 }
 
+/** 自定义网关下需要注册到 compat provider.models 里的裸模型 ID。 */
+function compatModelId(model: string | undefined): string | undefined {
+  if (!model) return undefined;
+  if (model.startsWith(`${COMPAT_PROVIDER}/`)) return model.slice(COMPAT_PROVIDER.length + 1) || undefined;
+  return model.includes("/") ? undefined : model;
+}
+
 /**
  * OpenClaw 的内置 sandbox Agent 工厂。复用 `defineSandboxAgent`、`shared` 安装工具、
  * `ctx.session` 存取器与 canonical OTel 通用 mapper(`mapGenericSpans`);OpenClaw 方言
@@ -232,12 +239,10 @@ export function openClawAgent(config?: OpenClawConfig): Agent {
                     baseUrl,
                     apiKey,
                     api: "openai-completions",
-                    models: [
-                      { id: "gpt-5.6-luna", name: "gpt-5.6-luna" },
-                      { id: "gpt-6-luna", name: "gpt-6-luna" },
-                      { id: "gpt-5.4-mini", name: "gpt-5.4-mini" },
-                      { id: "gpt-5.4", name: "gpt-5.4" },
-                    ],
+                    models: (() => {
+                      const compatModel = compatModelId(ctx.model);
+                      return compatModel ? [{ id: compatModel, name: compatModel }] : [];
+                    })(),
                   },
                 },
               },

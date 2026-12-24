@@ -130,7 +130,10 @@ export function ompAgent(config?: OmpConfig): Agent {
           const dir = `${home}/.niceeval-omp`;
           configDirs.set(sb.sandboxId, dir);
           const baseUrl = resolveBaseUrl(config);
-          const model = ctx.model ?? "deepseek-v4-flash";
+          const model = ctx.model?.trim();
+          if (!model) {
+            throw new Error("ompAgent requires an experiment model");
+          }
           const models = {
             providers: {
               [COMPAT_PROVIDER]: {
@@ -154,7 +157,10 @@ export function ompAgent(config?: OmpConfig): Agent {
         if (!dir) {
           return yield* Effect.fail(normalizeSendFailure(new Error("OMP setup state is unavailable")));
         }
-        const model = ctx.model ?? "deepseek-v4-flash";
+        const model = ctx.model?.trim();
+        if (!model) {
+          return yield* Effect.fail(normalizeSendFailure(new Error("ompAgent requires an experiment model")));
+        }
         const env: globalThis.Record<string, string> = {
           [API_KEY_ENV]: apiKey,
           PI_CODING_AGENT_DIR: dir,
