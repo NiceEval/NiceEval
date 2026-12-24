@@ -225,6 +225,7 @@ The table below is generated from each command's own option definitions. Flags n
 | `--orphaned` | `niceeval run recover` | boolean | Recover frozen candidates whose owner termination can be proved. |
 | `--run` | `niceeval run export` | string[] | Select exact Run IDs to export; repeat to select multiple Runs. |
 | `--out` | `niceeval run export` | string | Write the exported single-file Record to this path. |
+| `--overwrite` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export` | boolean | Atomically replace an existing --out file instead of failing with a conflict error. |
 | `--public` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export` | boolean | Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record. |
 | `--env-file` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export` | string | Path to an env file whose secret values are redacted during --public export (defaults to .env). |
 | `--invocation` | `niceeval run list` | string | Filter Runs by one exact Invocation ID. |

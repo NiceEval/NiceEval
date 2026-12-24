@@ -111,6 +111,7 @@ export const RunExportDocumentSchema = Schema.Struct({
   operation: Schema.Literal("run.export"),
   outcome: Schema.Literal("exported"),
   runIds: Schema.Array(Schema.String),
+  experimentIds: Schema.Array(Schema.String),
 });
 
 /** Decode the independent outcomes returned by `run recover --orphaned --yes --json`. */

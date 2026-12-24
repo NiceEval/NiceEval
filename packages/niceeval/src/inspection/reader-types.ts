@@ -259,6 +259,23 @@ export interface InspectionHistoryOptions {
   readonly includeHistory?: boolean;
 }
 
+/** Compatibility boundary applied when merging historical Runs of an Experiment. */
+export type InspectionHistoryBoundary = "execution-context" | "none";
+
+/** Options for `InspectionReader.readExperimentSnapshot`. */
+export interface InspectionExperimentSnapshotOptions extends InspectionHistoryOptions {
+  /**
+   * Execution-compatibility boundary applied when `includeHistory: true`.
+   * - `"execution-context"` (default): only merge older Runs whose sealed `adapter` (`name`,
+   *   `contract`, `behaviorRevision`), `model`, `reasoningEffort`, `models`, and `flags` match the
+   *   selected latest Run. Runs without a sealed execution context never merge across Runs.
+   * - `"none"`: merge cells across all selected historical Runs regardless of execution context.
+   */
+  readonly historyBoundary?: InspectionHistoryBoundary;
+  /** Filter candidate Runs by lifecycle state before selecting the latest Run and merging history. */
+  readonly states?: readonly string[];
+}
+
 /** Filters are applied after selecting the latest Run per Experiment, unless history is requested. */
 export interface InspectionRunFilter extends InspectionHistoryOptions {
   readonly experimentPrefix?: string;
@@ -276,7 +293,7 @@ export interface InspectionReader {
   readRunSnapshot(runId: string): Promise<InspectionRunSnapshot>;
   readExperimentSnapshot(
     experimentId: string,
-    options?: InspectionHistoryOptions,
+    options?: InspectionExperimentSnapshotOptions,
   ): Promise<InspectionExperimentSnapshot>;
   readAttemptDetail(locator: string, options?: InspectionAttemptDetailOptions): Promise<InspectionAttemptDetail>;
 }

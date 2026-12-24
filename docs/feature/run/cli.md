@@ -9,7 +9,7 @@ niceeval run delete <run-id> [--yes] [--json]
 niceeval run recover <run-id> [--yes] [--json]
 niceeval run recover --orphaned [--yes] [--json]
 niceeval run import <record-file> [--json]
-niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--public] [--env-file <file>] [--json]
+niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--overwrite] [--public] [--env-file <file>] [--json]
 niceeval invocation list [--all] [<experiment-prefix>] [--json]
 niceeval invocation show <invocation-id> [--json]
 ```
@@ -131,16 +131,27 @@ interface RunRecoverOrphanedDocument {
 它只导入完整封口的已发布 Run。目标项目已存在相同 Run ID 且散列一致时幂等跳过；Run ID 冲突但内容不一致时完整拒绝且零写入。
 导入成功后更新项目发布时钟，新汇入的 Run 立即对 Inspection 与后续沿用可见。
 
+## 导出可移植 Record {#run-export}
+
 `run export` 将选定 Run 及其传递依赖的 Attempt、family 事实与 Content chunk 导出为自洽的单文件 portable Record。
 选定范围支持可重复的 `--run <run-id>` 与 `--experiment <id-prefix>`，至少提供一项，两者可同时传入。
 `--experiment <id-prefix>` 按 Experiment ID 路径前缀匹配已封口 Run，为每个匹配的 Experiment 导出覆盖其最新已发布单元格所需的 Run 集合与最新 Run 本身。
 
 导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。
 加上 `--public` 时，进一步裁剪重型内部附件族、原始断言大块 material 与锁文件或超大文件 diff。
-同时对保留载荷与源码正文做密钥与宿主机路径脱敏（默认采集 `.env`，可用 `--env-file <file>` 覆盖）并执行 fail-closed 泄漏检查。
-导出器重算全部 digest、inventory 与 Run seal；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 Inspection SDK 无差别打开。
-输出文件自动完成只读完整性验证，可直接用于离线审计交付、跨机汇合或公开站点构建。
-`--json` 返回 `{ operation: "run.export", outcome: "exported", runIds, experimentIds }`。
+同时对保留载荷与源码正文做密钥与宿主机路径脱敏（默认采集 `.env`，可用 `--env-file <file>` 指定）并执行 fail-closed 泄漏检查；显式传入的 `--env-file` 不存在或为目录时直接拒绝。
+导出器重算全部 digest、inventory 与 Run seal；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 [Inspection SDK](../inspection/library.md#high-level-reader) 无差别打开。
+
+`--out <file>` 默认保护已有文件：目标路径已存在时立即返回 `record-command-conflict` 且零覆盖，交付时以原子无覆盖方式落盘。
+传入 `--overwrite` 后，导出器在同文件系统同级临时目录完成写入与只读完整性验证，再原子替换 `--out` 并清除陈旧的 `-wal` 与 `-shm` 伴随文件。
+导出、脱敏或验证任一环节失败时，已有目标文件保持不变；无论成功、失败或中断，临时目录都会自动清理。
+导出会自动创建缺失的父目录，但始终拒绝目录目标与项目正在使用的 `.niceeval/record.sqlite`（即使传入 `--overwrite`）。
+
+`--overwrite` 仅适用于 `run export`，在其它 `run` 子命令上会报错。
+输出文件自动完成只读完整性验证，可直接用于离线审计交付、跨机汇合或公开站点构建；完整发布流程见 [导出可移植 Record 并构建公开 Benchmark 站点](../inspection/use-case/publish-benchmark-site.md)。
+`--json` 返回 `{ operation: "run.export", outcome: "exported", runIds, experimentIds }`，由 `decodeRunDocument` 严格解码。
+
+## 可移植 Record 与格式准入
 
 canonical Record 固定为项目内 `.niceeval/record.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建
 只读验证通过后才成功。portable gate 仅由正在收尾的 Invocation 发起，且任何 active work 都会完整拒绝；该文件本身即可直接复制或归档。

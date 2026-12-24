@@ -1,6 +1,13 @@
 import { expectTypeOf } from "vitest";
-import { withInspectionQuery } from "./host.ts";
-import type { InspectionQuery, InspectionSuccessDocumentFor } from "./public.ts";
+import { withInspectionQuery, withInspectionReader } from "./host.ts";
+import type {
+  InspectionExperimentSnapshot,
+  InspectionExperimentSnapshotOptions,
+  InspectionHistoryBoundary,
+  InspectionQuery,
+  InspectionReader,
+  InspectionSuccessDocumentFor,
+} from "./public.ts";
 
 // @feature docs/feature/inspection/README.md#exact-read-and-comparison
 export function inspectionHostTypes(cwd: string) {
@@ -13,4 +20,19 @@ export function inspectionHostTypes(cwd: string) {
       return query.inspect<"run.list">({ kind: "run.list" });
     }),
   ).toEqualTypeOf<Promise<InspectionSuccessDocumentFor<"run.list">>>();
+
+  expectTypeOf(
+    withInspectionReader({ cwd }, (reader) => {
+      expectTypeOf(reader).toEqualTypeOf<InspectionReader>();
+      const boundary: InspectionHistoryBoundary = "execution-context";
+      const options: InspectionExperimentSnapshotOptions = {
+        includeHistory: true,
+        historyBoundary: boundary,
+        states: ["completed"],
+      };
+      // @ts-expect-error Unsupported historyBoundary literal is rejected.
+      void reader.readExperimentSnapshot("exp", { includeHistory: true, historyBoundary: "invalid" });
+      return reader.readExperimentSnapshot("exp", options);
+    }),
+  ).toEqualTypeOf<Promise<InspectionExperimentSnapshot>>();
 }

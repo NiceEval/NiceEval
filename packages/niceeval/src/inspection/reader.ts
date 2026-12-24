@@ -5,7 +5,10 @@ import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
+import type { RunExecutionContext } from "../record/model/run-context.ts";
 import type { RunSummary } from "../run/protocol.ts";
+import { canonicalJsonValue } from "./canonical.ts";
 import { inspectRunEvalDefinitionDigests, inspectRunEvalPresentations } from "./eval-presentation.ts";
 import { loadSelectedInspectionRuns } from "./facts.ts";
 import type { InspectionOperationFor, InspectionOperationId, InspectionSuccessDocumentFor } from "./protocol.ts";
@@ -21,6 +24,7 @@ import type {
   InspectionCellSnapshot,
   InspectionEvalMeta,
   InspectionExperimentSnapshot,
+  InspectionExperimentSnapshotOptions,
   InspectionHistoryOptions,
   InspectionReader,
   InspectionRunFilter,
@@ -295,6 +299,66 @@ function matchesLabels(
   return true;
 }
 
+/** Deterministic newest-first Run ordering matching `run-selection.ts` (`startedAt` desc, `runId` asc). */
+export function compareRunSummaryOrder(
+  left: Pick<RunSummary, "startedAt" | "runId">,
+  right: Pick<RunSummary, "startedAt" | "runId">,
+): number {
+  return compareCanonicalIdentity(right.startedAt, left.startedAt) || compareCanonicalIdentity(left.runId, right.runId);
+}
+
+/**
+ * Canonical experiment-level execution fingerprint used for `historyBoundary: "execution-context"`.
+ * Excludes eval-dependent `plugins` and returns `null` when a Run has no sealed execution context.
+ */
+export function executionContextBoundaryKey(execution: RunExecutionContext | undefined): string | null {
+  if (execution === undefined) return null;
+  const extraModels =
+    execution.models === undefined
+      ? null
+      : Object.fromEntries(Object.entries(execution.models).filter(([role]) => role !== "default"));
+  const normalized = {
+    adapter:
+      execution.adapter === null
+        ? null
+        : {
+            name: execution.adapter.name,
+            contract: execution.adapter.contract,
+            behaviorRevision: execution.adapter.behaviorRevision,
+          },
+    model: execution.model,
+    reasoningEffort: execution.reasoningEffort,
+    models: extraModels !== null && Object.keys(extraModels).length > 0 ? extraModels : null,
+    flags: execution.flags,
+  };
+  const encoded = canonicalJsonValue(normalized);
+  return Result.isSuccess(encoded) ? encoded.success : null;
+}
+
+/** Field-level backfill of Eval presentation metadata without clobbering newer sealed fields. */
+export function mergeInspectionEvalMeta(
+  existing: InspectionEvalMeta | undefined,
+  candidate: InspectionEvalMeta,
+): InspectionEvalMeta {
+  if (existing === undefined) return candidate;
+  const description = existing.description ?? candidate.description;
+  const tags = existing.tags.length > 0 ? existing.tags : candidate.tags;
+  const definitionDigest = existing.definitionDigest ?? candidate.definitionDigest;
+  if (
+    description === existing.description &&
+    tags === existing.tags &&
+    definitionDigest === existing.definitionDigest
+  ) {
+    return existing;
+  }
+  return {
+    evalId: existing.evalId,
+    description,
+    tags,
+    definitionDigest,
+  };
+}
+
 function toIsoTimestamp(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return new Date(value).toISOString();
   if (typeof value === "string" && value.length > 0) return value;
@@ -465,7 +529,8 @@ export function withInspectionReader<A>(
           const evalPresentations = inspectRunEvalPresentations(loadedRun);
 
           const plannedAttempts = [...doc.run.plannedAttempts].sort(
-            (left, right) => left.evalId.localeCompare(right.evalId) || left.attemptOrdinal - right.attemptOrdinal,
+            (left, right) =>
+              compareCanonicalIdentity(left.evalId, right.evalId) || left.attemptOrdinal - right.attemptOrdinal,
           );
 
           const cells: InspectionCellSnapshot[] = await Promise.all(
@@ -588,7 +653,7 @@ export function withInspectionReader<A>(
           } while (continuation !== undefined);
 
           // The fixed list has already selected the plan before paging and filtering.
-          return all.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || a.runId.localeCompare(b.runId));
+          return all.sort(compareRunSummaryOrder);
         }
 
         const reader: InspectionReader = {
@@ -612,13 +677,16 @@ export function withInspectionReader<A>(
                 continue;
               }
               if (stateFilter !== undefined && !stateFilter.has(item.state)) continue;
+              if (filter?.labels !== undefined) {
+                const loadedLabels = loadSelectedInspectionRuns(opened, [item.runId])[0]?.run.context.labels ?? {};
+                if (!matchesLabels(loadedLabels, filter.labels)) continue;
+              }
               matchedIds.push(item.runId);
             }
 
             const headers: InspectionRunHeader[] = [];
             for (const runId of matchedIds) {
               const snapshot = await readRawRunSnapshot(runId);
-              if (filter?.labels !== undefined && !matchesLabels(snapshot.labels, filter.labels)) continue;
               const { evals: _evals, cells: _cells, ...header } = snapshot;
               headers.push(header);
             }
@@ -633,11 +701,19 @@ export function withInspectionReader<A>(
 
           async readExperimentSnapshot(
             experimentId: string,
-            options?: InspectionHistoryOptions,
+            options?: InspectionExperimentSnapshotOptions,
           ): Promise<InspectionExperimentSnapshot> {
-            const allRuns = (await listRawRunSummaries(options)).filter((run) => run.experimentId === experimentId);
+            const includeHistory = options?.includeHistory === true;
+            const historyBoundary = options?.historyBoundary ?? "execution-context";
+            const stateFilter = options?.states === undefined ? undefined : new Set(options.states);
 
-            if (allRuns.length === 0) {
+            const listed = (await listRawRunSummaries({ includeHistory })).filter(
+              (run) => run.experimentId === experimentId,
+            );
+            const matchingRuns =
+              stateFilter === undefined ? listed : listed.filter((run) => stateFilter.has(run.state));
+
+            if (matchingRuns.length === 0) {
               throw new InspectionOperationError({
                 code: "inspection-selection-missing",
                 operation: "experiment.get",
@@ -645,9 +721,34 @@ export function withInspectionReader<A>(
               });
             }
 
+            const latestSummary = matchingRuns[0]!;
+            let selectedRunIds: readonly string[];
+            if (!includeHistory || matchingRuns.length === 1) {
+              selectedRunIds = [latestSummary.runId];
+            } else if (historyBoundary === "none") {
+              selectedRunIds = matchingRuns.map((run) => run.runId);
+            } else {
+              const latestExecution = loadSelectedInspectionRuns(opened, [latestSummary.runId])[0]?.run.context
+                .execution;
+              const latestKey = executionContextBoundaryKey(latestExecution);
+              if (latestKey === null) {
+                selectedRunIds = [latestSummary.runId];
+              } else {
+                const compatible: string[] = [latestSummary.runId];
+                for (const candidate of matchingRuns.slice(1)) {
+                  const candidateExecution = loadSelectedInspectionRuns(opened, [candidate.runId])[0]?.run.context
+                    .execution;
+                  if (executionContextBoundaryKey(candidateExecution) === latestKey) {
+                    compatible.push(candidate.runId);
+                  }
+                }
+                selectedRunIds = compatible;
+              }
+            }
+
             const snapshots: InspectionRunSnapshot[] = [];
-            for (const item of allRuns) {
-              snapshots.push(await readRawRunSnapshot(item.runId));
+            for (const runId of selectedRunIds) {
+              snapshots.push(await readRawRunSnapshot(runId));
             }
             const latest = snapshots[0]!;
             const cellMap = new Map<string, InspectionCellSnapshot>();
@@ -656,9 +757,7 @@ export function withInspectionReader<A>(
 
             for (const snapshot of snapshots) {
               for (const [evalId, meta] of Object.entries(snapshot.evals)) {
-                if (evals[evalId] === undefined || (evals[evalId]!.description === null && meta.description !== null)) {
-                  evals[evalId] = meta;
-                }
+                evals[evalId] = mergeInspectionEvalMeta(evals[evalId], meta);
               }
               for (const cell of snapshot.cells) {
                 const key = `${cell.evalId}\u0000${cell.attemptOrdinal}`;
@@ -674,7 +773,8 @@ export function withInspectionReader<A>(
             }
 
             const mergedCells = [...cellMap.values()].sort(
-              (left, right) => left.evalId.localeCompare(right.evalId) || left.attemptOrdinal - right.attemptOrdinal,
+              (left, right) =>
+                compareCanonicalIdentity(left.evalId, right.evalId) || left.attemptOrdinal - right.attemptOrdinal,
             );
             const aggregates = aggregateCells(mergedCells);
             const result: InspectionExperimentSnapshot = {

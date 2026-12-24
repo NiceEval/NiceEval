@@ -54,7 +54,7 @@ facts reader。每次读取先确定 selection 和 exact `PublicationCutoff`，�
 - [Architecture](architecture.md)
 - [CLI](cli.md)
 - [Library](library.md)
-- [Use cases](use-case/README.md)
+- [Use cases](use-case/README.md)（含 [公开 Benchmark 站点发布路径](use-case/publish-benchmark-site.md)）
 
 ## 性质
 
