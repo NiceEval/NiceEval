@@ -4,25 +4,25 @@
       "from": "examples/zh/origin/codex-sdk",
       "to": "examples/zh/tier1/codex-sdk",
       "contract": "verbatim",
-      "baseTree": "604c7d454b39dad49653f205e5882a1779fc5268"
+      "baseTree": "464bc077e51e88f289b736253908419d6acc6f57"
     },
     {
       "from": "examples/zh/origin/claude-sdk",
       "to": "examples/zh/tier1/claude-sdk",
       "contract": "verbatim",
-      "baseTree": "9d82914db8d15b872c011fe4a7cfc0ea9523038f"
+      "baseTree": "eece84ce6cff0889a2ed6e18e1384e469b7e14f8"
     },
     {
       "from": "examples/zh/origin/pi-sdk",
       "to": "examples/zh/tier1/pi-sdk",
       "contract": "verbatim",
-      "baseTree": "d2ce45784a35d2e7242e6a3a818cb0f5a2c82269"
+      "baseTree": "320efbbdc58988c56a17264501b0737703a6c6ef"
     },
     {
       "from": "examples/zh/origin/ai-sdk-v7",
       "to": "examples/zh/tier1/ai-sdk-v7",
       "contract": "verbatim",
-      "baseTree": "621cee9a197c7ab8f82629c53f994e89c280701e"
+      "baseTree": "eb59db3c7ede0ae490638052bbfba2d6aafbbdc6"
     },
     {
       "from": "examples/zh/origin/langgraph",
@@ -34,13 +34,13 @@
       "from": "examples/zh/tier1/ai-sdk-v7",
       "to": "examples/zh/tier2/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "aa9256020c15be19b037aaacb887de80f6bf438e"
+      "baseTree": "2014e41bdee6e73b9590f953db7164f521af678c"
     },
     {
       "from": "examples/zh/tier1/codex-sdk",
       "to": "examples/zh/tier2/codex-sdk",
       "contract": "overlay",
-      "baseTree": "3b0d6b015bcc86b8dbde1875466f8b1ca6b73688"
+      "baseTree": "97f469199e323c2e8b8750ee02dda73b775bf74c"
     },
     {
       "from": "examples/zh/tier1/langgraph",
@@ -52,13 +52,13 @@
       "from": "examples/zh/tier2/ai-sdk-v7",
       "to": "examples/zh/tier3/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "6f84a18ad71b7340a1c55f0c322e2e793d07cf36"
+      "baseTree": "bff2ca40fc119281289aef87d8f727886498b264"
     },
     {
       "from": "examples/zh/tier2/codex-sdk",
       "to": "examples/zh/tier3/codex-sdk",
       "contract": "overlay",
-      "baseTree": "c49420ca3bd7445f7cb30506454835b719fca7a9"
+      "baseTree": "9aa72f9049a49c30a7a317f94550b58794caf8c1"
     },
     {
       "from": "examples/zh/tier2/langgraph",
@@ -70,13 +70,13 @@
       "from": "examples/zh/tier1/claude-sdk",
       "to": "examples/zh/tier3/claude-sdk",
       "contract": "overlay",
-      "baseTree": "21ea8c6160837778e7be903a2d4c44292d64e691"
+      "baseTree": "8686a46364e6d5926577fb959a226444f1e3ba32"
     },
     {
       "from": "examples/zh/tier1/pi-sdk",
       "to": "examples/zh/tier3/pi-sdk",
       "contract": "overlay",
-      "baseTree": "bc263f6f9f61514ecc97785db39b346d98e01742"
+      "baseTree": "d8761ffccf4c27697ecaf08c43be8cc4752fddcf"
     }
   ]
 }
