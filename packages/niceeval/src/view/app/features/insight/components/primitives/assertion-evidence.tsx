@@ -1,7 +1,7 @@
 import { formatNumericUnit } from "../../../../../../assertions/quantity.ts";
 // AssertionEvidence: neutral structured projection of one sealed assertion.
 
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import type { ClosedAssertionFactValue, ReportLocale } from "./shared.ts";
 import {
   MatcherFilterDebugger,
@@ -10,6 +10,15 @@ import {
 } from "./matcher-filter-debugger.tsx";
 import { useAssertionTraceOverlay } from "./matcher-trace-overlay.tsx";
 
+export interface AssertionImagePreview {
+  readonly imageId: string;
+  readonly mediaType: "image/png" | "image/jpeg";
+  readonly byteLength: number;
+  readonly paths: readonly string[];
+  readonly label: string | undefined;
+  readonly url: string;
+}
+
 export interface AssertionEvidenceContent {
   readonly source: ClosedAssertionFactValue;
   readonly check: ClosedAssertionFactValue;
@@ -17,6 +26,7 @@ export interface AssertionEvidenceContent {
   readonly expected: ClosedAssertionFactValue;
   readonly explanation: ClosedAssertionFactValue;
   readonly matcherDebugger: MatcherFilterDebuggerContent | undefined;
+  readonly images?: readonly AssertionImagePreview[];
 }
 
 type MatchState = "matched" | "mismatched" | "unavailable";
@@ -1147,6 +1157,105 @@ function RowComparison({
   );
 }
 
+function formatImageCaption(image: AssertionImagePreview): string {
+  if (image.label !== undefined && image.label.trim().length > 0) return image.label;
+  const firstPath = image.paths[0];
+  if (firstPath !== undefined && firstPath.length > 0) {
+    const trimmed = firstPath.replace(/^\/+/u, "");
+    if (trimmed.length > 0) return trimmed;
+  }
+  return image.imageId;
+}
+
+function formatImageSize(byteLength: number): string {
+  if (byteLength < 1024) return `${byteLength} B`;
+  if (byteLength < 1024 * 1024) return `${(byteLength / 1024).toFixed(1)} KiB`;
+  return `${(byteLength / (1024 * 1024)).toFixed(2)} MiB`;
+}
+
+function AssertionImageGallery({
+  images,
+  locale,
+}: {
+  readonly images: readonly AssertionImagePreview[] | undefined;
+  readonly locale: ReportLocale;
+}): ReactElement | null {
+  const [zoomed, setZoomed] = useState<AssertionImagePreview | undefined>(undefined);
+  useEffect(() => {
+    if (zoomed === undefined) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setZoomed(undefined);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [zoomed]);
+
+  if (images === undefined || images.length === 0) return null;
+  const gridClass =
+    images.length === 1
+      ? "niceeval-assertion-image-grid niceeval-assertion-image-grid-single"
+      : "niceeval-assertion-image-grid niceeval-assertion-image-grid-multi";
+  return (
+    <section className="niceeval-assertion-images" aria-label={label(locale, "Judge images", "裁判图片")}>
+      <div className="niceeval-assertion-images-heading">{label(locale, "Judge images", "裁判图片")}</div>
+      <div className={gridClass}>
+        {images.map((image) => {
+          const caption = formatImageCaption(image);
+          return (
+            <figure key={image.imageId} className="niceeval-assertion-image-card">
+              <button
+                type="button"
+                className="niceeval-assertion-image-trigger"
+                aria-label={`${label(locale, "Inspect image", "放大查看")}: ${caption}`}
+                onClick={() => setZoomed(image)}
+              >
+                <img src={image.url} alt={caption} loading="lazy" />
+              </button>
+              <figcaption className="niceeval-assertion-image-caption">
+                <span className="niceeval-assertion-image-label" title={caption}>
+                  {caption}
+                </span>
+                <span className="niceeval-assertion-image-meta">
+                  {image.mediaType} · {formatImageSize(image.byteLength)} ·{" "}
+                  <a href={image.url} target="_blank" rel="noreferrer">
+                    {label(locale, "Open full image", "查看原图")}
+                  </a>
+                </span>
+              </figcaption>
+            </figure>
+          );
+        })}
+      </div>
+      {zoomed === undefined ? null : (
+        <div
+          className="niceeval-assertion-image-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={formatImageCaption(zoomed)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setZoomed(undefined);
+          }}
+        >
+          <div className="niceeval-assertion-image-lightbox-panel">
+            <div className="niceeval-assertion-image-lightbox-head">
+              <span>{formatImageCaption(zoomed)}</span>
+              <div className="niceeval-assertion-image-lightbox-actions">
+                <a href={zoomed.url} target="_blank" rel="noreferrer">
+                  {label(locale, "Open full image", "查看原图")}
+                </a>
+                <button type="button" onClick={() => setZoomed(undefined)}>
+                  {label(locale, "Close preview", "关闭预览")}
+                </button>
+              </div>
+            </div>
+            <img src={zoomed.url} alt={formatImageCaption(zoomed)} />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function web(
   content: AssertionEvidenceContent,
   locale: ReportLocale,
@@ -1201,6 +1310,7 @@ function web(
               />
             </>
           )}
+          <AssertionImageGallery images={content.images} locale={locale} />
           <CoverageNotice source={content.source} locale={locale} />
           <details className="niceeval-match-raw">
             <summary>{label(locale, "Raw assertion data", "原始断言数据")}</summary>

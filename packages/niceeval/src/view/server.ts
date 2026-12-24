@@ -7,7 +7,7 @@ import { extname, resolve, sep } from "node:path";
 import { Effect, Result, Schema } from "effect";
 import type * as Scope from "effect/Scope";
 
-import { inspectViewGeneration } from "./inspection-host.ts";
+import { inspectViewGeneration, readViewAssertionImage } from "./inspection-host.ts";
 import {
   VIEW_HTTP_BODY_LIMIT,
   decodeGenerationCommitRequest,
@@ -63,7 +63,7 @@ interface ServerResources {
 
 const SESSION_COOKIE_PREFIX = "niceeval_view_session_";
 const CONTENT_SECURITY_POLICY =
-  "default-src 'none'; script-src 'self'; connect-src 'self'; style-src-elem 'self' 'sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='; style-src-attr 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src-elem 'self' 'sha256-nzTgYzXYDNe6BAHiiI7NNlfK8n/auuOAhh2t92YvuXo='; style-src-attr 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'";
 const COMMON_HEADERS = Object.freeze({
   "cache-control": "private, no-store",
   pragma: "no-cache",
@@ -217,6 +217,11 @@ function serveRequest(resources: ServerResources, request: IncomingMessage, resp
     void serveInspection(resources, request, response);
     return;
   }
+  if (url.pathname === "/_niceeval/assertion-image") {
+    if (request.method !== "GET" && request.method !== "HEAD") return methodNotAllowed(response, "GET, HEAD");
+    void serveAssertionImage(resources, url, request, response);
+    return;
+  }
   if (request.method !== "GET" && request.method !== "HEAD") {
     sendText(response, 405, "method not allowed", { allow: "GET, HEAD" });
     return;
@@ -347,6 +352,53 @@ async function serveInspection(
       reason: "Inspection could not be completed for this generation.",
       correction: "retry",
     } satisfies ViewHttpErrorDocument);
+  } finally {
+    releaseLease(resources, generation);
+  }
+}
+
+async function serveAssertionImage(
+  resources: ServerResources,
+  url: URL,
+  request: IncomingMessage,
+  response: ServerResponse,
+): Promise<void> {
+  const locator = url.searchParams.get("locator")?.trim() ?? "";
+  const assertionId = url.searchParams.get("assertionId")?.trim() ?? "";
+  const imageId = url.searchParams.get("imageId")?.trim() ?? "";
+  const generationId = url.searchParams.get("generationId")?.trim();
+  if (locator === "" || assertionId === "" || imageId === "") {
+    sendText(response, 400, "Missing required query parameters: locator, assertionId, and imageId.");
+    return;
+  }
+  const generation =
+    generationId === undefined || generationId === ""
+      ? resources.state.current
+      : findGeneration(resources, generationId);
+  if (generation === undefined) {
+    sendText(response, 404, "The requested generation is not available.");
+    return;
+  }
+  acquireLease(resources, generation);
+  try {
+    const result = await resources.runtime.run(readViewAssertionImage(generation, { locator, assertionId, imageId }));
+    if (result.kind === "invalid-request") {
+      sendText(response, 400, sanitizeReason(result.reason));
+      return;
+    }
+    if (result.kind === "not-found") {
+      sendText(response, 404, "Assertion image was not found.");
+      return;
+    }
+    send(
+      response,
+      200,
+      request.method === "HEAD" ? new Uint8Array(0) : result.bytes,
+      result.mediaType,
+      request.method === "HEAD" ? { "content-length": String(result.byteLength) } : {},
+    );
+  } catch {
+    sendText(response, 500, "Assertion image could not be read for this generation.");
   } finally {
     releaseLease(resources, generation);
   }

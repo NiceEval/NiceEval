@@ -1,6 +1,6 @@
 import { NonNegativeSafeIntegerSchema } from "../record/family/common.ts";
 import { AssertionContentReferenceSchema } from "./assertion-content.ts";
-import { AgentJudgeAuditSchema } from "../assertions/agent-judge-audit.ts";
+import { AgentJudgeAuditSchema, AgentJudgeTraceSchema } from "../assertions/agent-judge-audit.ts";
 import * as Schema from "effect/Schema";
 import { InspectionToolCommandPreviewSchema } from "./tool-command.ts";
 
@@ -255,7 +255,11 @@ const ProjectedAssertionEntrySchema = Schema.Struct({
     Schema.Union([
       Schema.Struct({
         state: Schema.Literal("available"),
-        audit: Schema.Struct({ ...AgentJudgeAuditSchema.fields, trace: AssertionContentReferenceSchema }),
+        audit: Schema.Struct({
+          ...AgentJudgeAuditSchema.fields,
+          trace: AssertionContentReferenceSchema,
+          images: Schema.optionalKey(AgentJudgeTraceSchema.fields.images),
+        }),
       }),
       Schema.Struct({ state: Schema.Literal("invalid"), message: Schema.String }),
       Schema.Struct({ state: Schema.Literal("unsupported") }),

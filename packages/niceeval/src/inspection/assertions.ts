@@ -582,6 +582,7 @@ function projectEntry(
                     byteLength: traceMetadata.byteLength,
                     sha256: traceMetadata.digest,
                   },
+                  ...(read.trace.images.length === 0 ? {} : { images: read.trace.images }),
                 },
               }
             : read,

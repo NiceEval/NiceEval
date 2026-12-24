@@ -1,20 +1,21 @@
 import type { InspectionSuccessDocumentFor } from "@niceeval/inspection/public.ts";
-import {
-  type AssertionDecisionState,
-  type AttemptAssertionDiagnosticNode,
-  type AttemptInspectionAssertionSourceSite,
-  type AttemptAssertionSourceSite,
-  type AttemptAssertionView,
-  type AttemptAssertionsData,
-  type AttemptClosedAssertionEntry,
-  type AttemptDiagnosticView,
-  type AttemptDiagnosticsData,
-  type AttemptMatcherDetail,
-  type AttemptMatcherTarget,
-  type AttemptUsageObservation,
-  type ClosedEvidenceSlice,
-  type UsageTableData,
-} from "../details/index.tsx";
+import type { AssertionImagePreview } from "../../components/primitives/assertion-evidence.tsx";
+import type {
+  AssertionDecisionState,
+  AttemptAssertionDiagnosticNode,
+  AttemptInspectionAssertionSourceSite,
+  AttemptAssertionSourceSite,
+  AttemptAssertionView,
+  AttemptAssertionsData,
+  AttemptClosedAssertionEntry,
+  AttemptDiagnosticView,
+  AttemptDiagnosticsData,
+  AttemptMatcherDetail,
+  AttemptMatcherTarget,
+  AttemptUsageObservation,
+  ClosedEvidenceSlice,
+  UsageTableData,
+} from "../details/compute.ts";
 import type {
   CommandEvidenceContent,
   CommandEvidenceItem,
@@ -40,17 +41,23 @@ type JsonRecord = Readonly<Record<string, unknown>>;
 type AssertionDocument = InspectionSuccessDocumentFor<"attempt.assertion.detail">;
 type TraceDetailDocument = InspectionSuccessDocumentFor<"attempt.trace.detail">;
 
-export function projectAssertion(document: AssertionDocument, locator: string): AttemptAssertionView {
-  return closeAssertion(recordField(document, "assertion"), locator);
+export function projectAssertion(
+  document: AssertionDocument,
+  locator: string,
+  generationId?: string,
+): AttemptAssertionView {
+  return closeAssertion(recordField(document, "assertion"), locator, generationId);
 }
 
 export function projectAssertions(
   documents: readonly AssertionDocument[],
   locator: string,
+  generationId?: string,
 ): ClosedEvidenceSlice<AttemptAssertionsData> {
   return closeAssertions(
     documents.map((document) => recordField(document, "assertion")),
     locator,
+    generationId,
   ).slice;
 }
 
@@ -146,13 +153,14 @@ export function projectArtifacts(
 function closeAssertions(
   details: readonly JsonRecord[],
   locator: string,
+  generationId: string | undefined,
 ): {
   readonly data: AttemptAssertionsData;
   readonly slice: ClosedEvidenceSlice<AttemptAssertionsData>;
 } {
   const entries = details.flatMap((detail) => {
     try {
-      return [closeAssertion(detail, locator)];
+      return [closeAssertion(detail, locator, generationId)];
     } catch {
       return [];
     }
@@ -181,7 +189,55 @@ function closeAssertions(
   };
 }
 
-function closeAssertion(detail: JsonRecord, locator: string): AttemptAssertionView {
+function extractAssertionImages(
+  entry: JsonRecord,
+  locator: string,
+  entryId: string,
+  generationId: string | undefined,
+): readonly AssertionImagePreview[] {
+  const scoreMatchAudit = optionalRecord(entry.scoreMatchAudit);
+  const agentJudgeAudit = optionalRecord(entry.agentJudgeAudit);
+  let rawImages: unknown;
+  if (scoreMatchAudit?.state === "available") {
+    const audit = optionalRecord(scoreMatchAudit.audit);
+    if (audit?.kind === "images" && Array.isArray(audit.images)) rawImages = audit.images;
+  }
+  if (rawImages === undefined && agentJudgeAudit?.state === "available") {
+    const audit = optionalRecord(agentJudgeAudit.audit);
+    if (Array.isArray(audit?.images)) rawImages = audit.images;
+  }
+  if (!Array.isArray(rawImages)) return [];
+  const previews: AssertionImagePreview[] = [];
+  for (const item of rawImages) {
+    const image = optionalRecord(item);
+    if (image === undefined) continue;
+    const imageId = typeof image.imageId === "string" ? image.imageId : undefined;
+    const mediaType = image.mediaType === "image/png" || image.mediaType === "image/jpeg" ? image.mediaType : undefined;
+    const byteLength = typeof image.byteLength === "number" ? image.byteLength : undefined;
+    if (imageId === undefined || mediaType === undefined || byteLength === undefined) continue;
+    const paths = Array.isArray(image.paths)
+      ? image.paths.filter((candidate): candidate is string => typeof candidate === "string")
+      : [];
+    const label = typeof image.label === "string" && image.label.trim().length > 0 ? image.label : undefined;
+    const params = new URLSearchParams({
+      locator,
+      assertionId: entryId,
+      imageId,
+      ...(generationId === undefined ? {} : { generationId }),
+    });
+    previews.push({
+      imageId,
+      mediaType,
+      byteLength,
+      paths,
+      label,
+      url: `/_niceeval/assertion-image?${params.toString()}`,
+    });
+  }
+  return previews;
+}
+
+function closeAssertion(detail: JsonRecord, locator: string, generationId: string | undefined): AttemptAssertionView {
   const entry = recordField(detail, "entry");
   const display = recordField(detail, "display");
   const decision = recordField(entry, "decision");
@@ -273,6 +329,7 @@ function closeAssertion(detail: JsonRecord, locator: string): AttemptAssertionVi
     if (gate === "failed" || gate === "unavailable") return "gate" as const;
     return score === undefined ? ("recorded" as const) : ("scored" as const);
   }
+  const images = extractAssertionImages(entry, locator, closed.entryId, generationId);
   return {
     entryId: closed.entryId,
     closed,
@@ -299,6 +356,7 @@ function closeAssertion(detail: JsonRecord, locator: string): AttemptAssertionVi
       expected: expectedFact,
       explanation: explanationFact,
       matcherDebugger,
+      ...(images.length === 0 ? {} : { images }),
     },
     score,
   };

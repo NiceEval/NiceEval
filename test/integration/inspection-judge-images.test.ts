@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { withInspectionReader } from "niceeval/inspection/host";
+import { openHostOwnedInspectionSource } from "../../packages/niceeval/src/inspection/source.ts";
+import { openViewServer } from "../../packages/niceeval/src/view/server.ts";
+import { makeViewGeneration, newViewGenerationId } from "../../packages/niceeval/src/view/revision.ts";
 import {
   HOST_SANDBOX_SOURCE,
   OpenAIProvider,
@@ -341,6 +346,183 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
 
       // Missing imageId returns null
       expect(await reader.readAssertionImage(agentJudgeLocator, contrast!.entryId, "image-99")).toBeNull();
+    });
+  });
+
+  test("niceeval view server serves assertion judge images with strict CSP, proper headers, and 400/404 handling", async () => {
+    const recordPath = join(cwd, ".niceeval", "record.sqlite");
+    const recordMeta = await stat(recordPath);
+    const sourceCutoffIdentity = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const opened = yield* openHostOwnedInspectionSource(recordPath);
+          return opened.cutoff().identity;
+        }),
+      ),
+    );
+    const generationId = newViewGenerationId();
+    const generation = makeViewGeneration({
+      generationId,
+      appRoot: join(cwd, ".niceeval"),
+      recordPath,
+      recordByteLength: recordMeta.size,
+      contentHash: "test-hash",
+      sourceCutoffIdentity,
+      target: { kind: "history" },
+      retire: async () => undefined,
+    });
+
+    const ids = await withInspectionReader({ cwd }, async (reader) => {
+      const llmDetail = await reader.readAttemptDetail(llmLocator);
+      const ajDetail = await reader.readAttemptDetail(agentJudgeLocator);
+      return {
+        llmTextOnlyId: llmDetail.assertions.find((a) => a.label === "text-only")!.entryId,
+        llmVisionId: llmDetail.assertions.find((a) => a.label === "llm-vision")!.entryId,
+        ajLayoutId: ajDetail.assertions.find((a) => a.label === "aj-layout")!.entryId,
+        ajContrastId: ajDetail.assertions.find((a) => a.label === "aj-contrast")!.entryId,
+      };
+    });
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const viewServer = yield* openViewServer({
+            runtime: { run: (op) => Effect.runPromise(op) },
+            initial: generation,
+            port: 0,
+            refreshEnabled: false,
+            refreshSource: undefined,
+            initialRunIds: [],
+            initialPath: undefined,
+          });
+          yield* Effect.tryPromise(async () => {
+            const ready = new URL(viewServer.readyUrl);
+            const credential = ready.hash.slice(1);
+            const sessionRes = await fetch(`${viewServer.origin}/_niceeval/session`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                origin: viewServer.origin,
+              },
+              body: JSON.stringify({ credential }),
+            });
+            expect(sessionRes.status).toBe(204);
+            const rawCookie = sessionRes.headers.get("set-cookie");
+            expect(rawCookie).toBeTruthy();
+            const cookie = rawCookie!.split(";")[0]!;
+
+            // Unauthenticated request is rejected with 401
+            const unauth = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(llmLocator)}&assertionId=${encodeURIComponent(ids.llmVisionId)}&imageId=image-0`,
+            );
+            expect(unauth.status).toBe(401);
+
+            const authHeaders = { cookie, origin: viewServer.origin };
+
+            // 200 PNG on llm-measurement with CSP img-src 'self' and nosniff
+            const llmPng = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(llmLocator)}&assertionId=${encodeURIComponent(ids.llmVisionId)}&imageId=image-0&generationId=${encodeURIComponent(generationId)}`,
+              { headers: authHeaders },
+            );
+            expect(llmPng.status).toBe(200);
+            expect(llmPng.headers.get("content-type")).toBe("image/png");
+            expect(llmPng.headers.get("x-content-type-options")).toBe("nosniff");
+            const csp = llmPng.headers.get("content-security-policy") ?? "";
+            expect(csp).toContain("img-src 'self'");
+            expect(csp).not.toContain("data:");
+            expect(Buffer.from(await llmPng.arrayBuffer())).toEqual(Buffer.from(pngBytes));
+
+            // 200 JPEG on agent-judge secondary question (without explicit generationId -> defaults to current)
+            const ajJpeg = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(agentJudgeLocator)}&assertionId=${encodeURIComponent(ids.ajContrastId)}&imageId=image-1`,
+              { headers: authHeaders },
+            );
+            expect(ajJpeg.status).toBe(200);
+            expect(ajJpeg.headers.get("content-type")).toBe("image/jpeg");
+            expect(Buffer.from(await ajJpeg.arrayBuffer())).toEqual(Buffer.from(jpegBytes));
+
+            // HEAD returns 200 with exact Content-Length
+            const ajHead = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(agentJudgeLocator)}&assertionId=${encodeURIComponent(ids.ajLayoutId)}&imageId=image-0`,
+              { method: "HEAD", headers: authHeaders },
+            );
+            expect(ajHead.status).toBe(200);
+            expect(ajHead.headers.get("content-type")).toBe("image/png");
+            expect(ajHead.headers.get("content-length")).toBe(String(pngBytes.byteLength));
+
+            // 400 when missing query params or malformed assertionId
+            const missingParams = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(llmLocator)}`,
+              { headers: authHeaders },
+            );
+            expect(missingParams.status).toBe(400);
+
+            const badAssertionId = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(llmLocator)}&assertionId=not-a-valid-id&imageId=image-0`,
+              { headers: authHeaders },
+            );
+            expect(badAssertionId.status).toBe(400);
+
+            // 404 for unknown imageId, non-image assertion, and unknown generationId
+            const unknownImage = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(llmLocator)}&assertionId=${encodeURIComponent(ids.llmVisionId)}&imageId=image-99`,
+              { headers: authHeaders },
+            );
+            expect(unknownImage.status).toBe(404);
+
+            const textOnlyImage = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(llmLocator)}&assertionId=${encodeURIComponent(ids.llmTextOnlyId)}&imageId=image-0`,
+              { headers: authHeaders },
+            );
+            expect(textOnlyImage.status).toBe(404);
+
+            const unknownGen = await fetch(
+              `${viewServer.origin}/_niceeval/assertion-image?locator=${encodeURIComponent(llmLocator)}&assertionId=${encodeURIComponent(ids.llmVisionId)}&imageId=image-0&generationId=nonexistent`,
+              { headers: authHeaders },
+            );
+            expect(unknownGen.status).toBe(404);
+          });
+        }),
+      ),
+    );
+  });
+
+  test("attempt.assertion.detail surfaces image descriptors for both scoreMatchAudit and agentJudgeAudit", async () => {
+    await withInspectionReader({ cwd }, async (reader) => {
+      const ajDetail = await reader.readAttemptDetail(agentJudgeLocator);
+      const contrast = ajDetail.assertions.find((a) => a.label === "aj-contrast")!;
+      const doc = await reader.query.inspect({
+        kind: "attempt.assertion.detail",
+        locator: agentJudgeLocator,
+        entryId: contrast.entryId as never,
+      });
+      expect("entry" in doc.assertion).toBe(true);
+      if ("entry" in doc.assertion && "agentJudgeAudit" in doc.assertion.entry) {
+        const audit = doc.assertion.entry.agentJudgeAudit;
+        expect(audit?.state).toBe("available");
+        if (audit?.state === "available") {
+          expect(audit.audit.images).toEqual([
+            {
+              imageId: "image-0",
+              evidenceIndex: 0,
+              mediaType: "image/png",
+              byteLength: pngBytes.byteLength,
+              sha256: pngSha256,
+              paths: ["/screenshots/before"],
+              label: "before-render",
+            },
+            {
+              imageId: "image-1",
+              evidenceIndex: 1,
+              mediaType: "image/jpeg",
+              byteLength: jpegBytes.byteLength,
+              sha256: jpegSha256,
+              paths: ["/screenshots/after"],
+              label: "after-render",
+            },
+          ]);
+        }
+      }
     });
   });
 });
