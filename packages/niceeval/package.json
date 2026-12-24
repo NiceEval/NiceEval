@@ -172,7 +172,7 @@
     "braintrust": "^3.43.0",
     "concurrently": "^10.0.7",
     "dockerode": "^5.0.1",
-    "e2b": "^2.63.0",
+    "e2b": "^2.68.0",
     "effect": "4.1.4",
     "fast-check": "4.10.2",
     "husky": "^9.1.7",
