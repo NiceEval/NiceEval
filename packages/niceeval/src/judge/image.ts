@@ -25,6 +25,8 @@ export interface JudgeImageInput {
   readonly body: Uint8Array;
   /** Must match the encoded image. Paths, URLs and SVG are not accepted. */
   readonly mediaType: "image/png" | "image/jpeg";
+  /** Optional human-readable label (e.g. "before", "after") for inspection and display. */
+  readonly label?: string;
 }
 
 export interface CapturedJudgeImage {
@@ -32,6 +34,7 @@ export interface CapturedJudgeImage {
   readonly body: Uint8Array;
   readonly byteLength: number;
   readonly sha256: string;
+  readonly label?: string;
 }
 const images = new WeakMap<object, CapturedJudgeImage>();
 const maxImageBytes = 4 * 1024 * 1024;
@@ -76,10 +79,11 @@ export function judgeImage(input: JudgeImageInput): JudgeImage {
   if (typeof input !== "object" || input === null || Array.isArray(input))
     throw new TypeError("judgeImage requires an input object");
   const keys = Reflect.ownKeys(input);
-  if (keys.length !== 2 || keys.some((key) => key !== "body" && key !== "mediaType"))
-    throw new TypeError("judgeImage requires body and mediaType only");
+  if (keys.some((key) => key !== "body" && key !== "mediaType" && key !== "label"))
+    throw new TypeError("judgeImage requires body, mediaType, and optional label only");
   const bodyProperty = Reflect.getOwnPropertyDescriptor(input, "body");
   const mediaTypeProperty = Reflect.getOwnPropertyDescriptor(input, "mediaType");
+  const labelProperty = Reflect.getOwnPropertyDescriptor(input, "label");
   if (
     bodyProperty === undefined ||
     mediaTypeProperty === undefined ||
@@ -89,6 +93,21 @@ export function judgeImage(input: JudgeImageInput): JudgeImage {
     (mediaTypeProperty.value !== "image/png" && mediaTypeProperty.value !== "image/jpeg")
   ) {
     throw new TypeError("judgeImage requires Uint8Array body and PNG or JPEG mediaType data properties");
+  }
+  let label: string | undefined;
+  if (labelProperty !== undefined) {
+    if (!("value" in labelProperty)) throw new TypeError("judgeImage label must be a data property");
+    if (labelProperty.value !== undefined) {
+      if (
+        typeof labelProperty.value !== "string" ||
+        labelProperty.value.trim().length === 0 ||
+        labelProperty.value.length > 256 ||
+        /[\u0000-\u001f\u007f]/u.test(labelProperty.value)
+      ) {
+        throw new TypeError("judgeImage label must be a non-empty string without control characters");
+      }
+      label = labelProperty.value;
+    }
   }
   const source = bodyProperty.value as Uint8Array;
   const mediaType = mediaTypeProperty.value as JudgeImageInput["mediaType"];
@@ -106,6 +125,7 @@ export function judgeImage(input: JudgeImageInput): JudgeImage {
     mediaType,
     byteLength: body.byteLength,
     sha256: createHash("sha256").update(body).digest("hex"),
+    ...(label === undefined ? {} : { label }),
   });
   return value;
 }

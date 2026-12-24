@@ -192,6 +192,7 @@ const ImageScoreMatchAuditSchema: Schema.Schema<ImageScoreMatchAudit> = Schema.S
       byteLength: Schema.Number,
       sha256: Schema.String,
       paths: Schema.Array(Schema.String),
+      label: Schema.optionalKey(Schema.String),
     }),
   ),
   calls: Schema.Array(

@@ -153,6 +153,14 @@ describe("Judge admission and validation", () => {
       expect(() => judgeImage({ body: new Uint8Array([1, 2, 3]), mediaType: "image/png" })).toThrow();
       expect(() => judgeImage({ body: validPngBytes(), mediaType: "image/jpeg" })).toThrow();
       expect(() => judgeImage({ body: validPngBytes(), mediaType: "image/png", extra: 1 } as never)).toThrow();
+      expect(() => judgeImage({ body: validPngBytes(), mediaType: "image/png", label: "" })).toThrow();
+      expect(() => judgeImage({ body: validPngBytes(), mediaType: "image/png", label: "   " })).toThrow();
+      expect(() => judgeImage({ body: validPngBytes(), mediaType: "image/png", label: "bad\nlabel" })).toThrow();
+      expect(() => judgeImage({ body: validPngBytes(), mediaType: "image/png", label: 123 as never })).toThrow();
+      expect(() => judgeImage({ body: validPngBytes(), mediaType: "image/png", label: "before" })).not.toThrow();
+      expect(() =>
+        judgeImage({ body: validPngBytes(), mediaType: "image/png", label: undefined } as never),
+      ).not.toThrow();
 
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {

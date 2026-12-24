@@ -100,6 +100,7 @@ export interface ScoreMatchAuditImage {
   readonly byteLength: number;
   readonly sha256: string;
   readonly paths: readonly string[];
+  readonly label?: string;
 }
 const AuditImageSchema = Schema.Struct({
   imageId: Schema.String,
@@ -108,6 +109,7 @@ const AuditImageSchema = Schema.Struct({
   byteLength: Schema.Number,
   sha256: Schema.String,
   paths: Schema.Array(Schema.String),
+  label: Schema.optionalKey(Schema.String),
 });
 const decodeAuditImage = Schema.decodeUnknownResult(
   Schema.declare<typeof AuditImageSchema.Type>(
@@ -788,6 +790,7 @@ function validImages(
       !positiveInteger(item.byteLength, 4 * 1024 * 1024) ||
       !/^[a-f0-9]{64}$/u.test(item.sha256) ||
       item.paths.length < 1 ||
+      (item.label !== undefined && item.label.trim().length === 0) ||
       content?.evidenceIndex !== index ||
       content.mediaType !== item.mediaType ||
       content.bytes.byteLength !== item.byteLength ||

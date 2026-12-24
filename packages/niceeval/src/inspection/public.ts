@@ -64,6 +64,8 @@ export {
 } from "./redaction.ts";
 export type {
   InspectionAdapterSummary,
+  InspectionAssertionImage,
+  InspectionAssertionImageContent,
   InspectionAttemptAssertion,
   InspectionAttemptDetail,
   InspectionAttemptDetailOptions,

@@ -83,6 +83,7 @@ export const AgentJudgeTraceSchema = Schema.Struct({
       byteLength: bytes,
       sha256: digest,
       paths: Schema.Array(Schema.String),
+      label: Schema.optionalKey(text),
     }),
   ),
   session: Schema.Array(Schema.Unknown),

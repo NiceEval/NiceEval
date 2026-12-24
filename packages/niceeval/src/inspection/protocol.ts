@@ -278,6 +278,7 @@ export const inspectionProtocolRegistry = Object.freeze({
           mediaType: Schema.Literals(["image/png", "image/jpeg"]),
           byteLength: Schema.Number,
           sha256: Schema.String,
+          label: Schema.optionalKey(Schema.String),
           offset: Schema.Number,
           base64: Schema.String,
           nextOffset: Schema.NullOr(Schema.Number),

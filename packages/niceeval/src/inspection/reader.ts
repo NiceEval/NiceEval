@@ -8,13 +8,17 @@ import * as Result from "effect/Result";
 import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
 import type { RunExecutionContext } from "../record/model/run-context.ts";
 import type { RunSummary } from "../run/protocol.ts";
+import { projectAttemptAssertionImageIndex } from "./assertions.ts";
+import { decodeBase64Bytes } from "./bytes.ts";
 import { canonicalJsonValue } from "./canonical.ts";
 import { inspectRunEvalDefinitionDigests, inspectRunEvalPresentations } from "./eval-presentation.ts";
-import { loadSelectedInspectionRuns } from "./facts.ts";
+import { loadSelectedInspectionRuns, readInspectionAssertions, resolveInspectionAttempt } from "./facts.ts";
 import type { InspectionOperationFor, InspectionOperationId, InspectionSuccessDocumentFor } from "./protocol.ts";
 import { decodeInspectionOperation, type InspectionQuery } from "./query.ts";
 import type {
   InspectionAdapterSummary,
+  InspectionAssertionImage,
+  InspectionAssertionImageContent,
   InspectionAttemptAssertion,
   InspectionAttemptDetail,
   InspectionAttemptDetailOptions,
@@ -816,6 +820,12 @@ export function withInspectionReader<A>(
               runOperation<"attempt.usage">({ kind: "attempt.usage", locator }),
             ]);
 
+            const resolvedAttempt = resolveInspectionAttempt(opened, locator);
+            const imagesByEntryId: ReadonlyMap<string, readonly InspectionAssertionImage[]> =
+              resolvedAttempt === undefined
+                ? new Map()
+                : projectAttemptAssertionImageIndex(opened, readInspectionAssertions(resolvedAttempt));
+
             const assertions: InspectionAttemptAssertion[] = [];
             for (const item of assertionsDoc.assertions) {
               if ("failure" in item) {
@@ -855,6 +865,7 @@ export function withInspectionReader<A>(
               const entry = item.entry;
               const { rationale, citations, observedSummary } = extractAssertionDetails(item);
               const contribution = entry.contribution;
+              const images = imagesByEntryId.get(item.entryId);
               assertions.push({
                 entryId: item.entryId,
                 groupPath: [...entry.display.groupPath],
@@ -870,6 +881,7 @@ export function withInspectionReader<A>(
                 rationale,
                 citations,
                 observedSummary,
+                ...(images !== undefined && images.length > 0 ? { images } : {}),
               });
             }
 
@@ -1093,6 +1105,82 @@ export function withInspectionReader<A>(
             };
 
             return finalizePublicOutput(detail, redaction, `attempt:${locator}`);
+          },
+
+          async readAssertionImage(
+            locator: string,
+            assertionId: string,
+            imageId: string,
+          ): Promise<InspectionAssertionImageContent | null> {
+            const chunks: Uint8Array[] = [];
+            let totalLength = 0;
+            let offset: number | null = 0;
+            let metadata:
+              | {
+                  readonly imageId: string;
+                  readonly mediaType: "image/png" | "image/jpeg";
+                  readonly byteLength: number;
+                  readonly sha256: string;
+                  readonly label?: string;
+                }
+              | undefined;
+            while (offset !== null) {
+              let doc: InspectionSuccessDocumentFor<"attempt.assertion.image">;
+              try {
+                doc = await runOperation<"attempt.assertion.image">({
+                  kind: "attempt.assertion.image",
+                  locator,
+                  entryId: assertionId,
+                  imageId,
+                  offset,
+                  limit: 256 * 1024,
+                });
+              } catch (cause) {
+                if (
+                  (cause instanceof InspectionOperationError && cause.code === "inspection-selection-missing") ||
+                  (typeof cause === "object" &&
+                    cause !== null &&
+                    Reflect.get(cause, "code") === "inspection-request-invalid")
+                ) {
+                  return null;
+                }
+                throw cause;
+              }
+              if (doc.image.state !== "available") return null;
+              if (metadata === undefined) {
+                metadata = {
+                  imageId: doc.image.imageId,
+                  mediaType: doc.image.mediaType,
+                  byteLength: doc.image.byteLength,
+                  sha256: doc.image.sha256,
+                  ...(doc.image.label === undefined ? {} : { label: doc.image.label }),
+                };
+              }
+              const chunk = decodeBase64Bytes(doc.image.base64);
+              chunks.push(chunk);
+              totalLength += chunk.byteLength;
+              if (doc.image.nextOffset !== null && doc.image.nextOffset <= offset) return null;
+              offset = doc.image.nextOffset;
+            }
+            if (metadata === undefined || totalLength !== metadata.byteLength) return null;
+            const bytes = new Uint8Array(totalLength);
+            let cursor = 0;
+            for (const chunk of chunks) {
+              bytes.set(chunk, cursor);
+              cursor += chunk.byteLength;
+            }
+            const label =
+              metadata.label === undefined
+                ? undefined
+                : finalizePublicOutput(metadata.label, redaction, `attempt:${locator}:image:${imageId}`);
+            return {
+              imageId: metadata.imageId,
+              mediaType: metadata.mediaType,
+              byteLength: metadata.byteLength,
+              sha256: metadata.sha256,
+              ...(label === undefined ? {} : { label }),
+              bytes,
+            };
           },
         };
 

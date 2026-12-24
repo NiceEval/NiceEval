@@ -23,6 +23,7 @@ export interface CapturedImageReference {
   readonly byteLength: number;
   readonly sha256: string;
   readonly paths: readonly string[];
+  readonly label?: string;
 }
 interface MaterialPath {
   readonly parent: MaterialPath | undefined;
@@ -171,14 +172,18 @@ export function snapshotJudgeMaterial(
     } else existing.paths.push(pointer);
     return value;
   }) as JudgeMaterial;
-  const images = [...references.entries()].map(
-    ([image, identity]): CapturedImageReference => ({
+  const images = [...references.entries()].map(([image, identity]): CapturedImageReference => {
+    const { mediaType, byteLength, sha256, label } = readJudgeImage(image);
+    return {
       image,
       ...identity,
-      ...(({ mediaType, byteLength, sha256 }) => ({ mediaType, byteLength, sha256 }))(readJudgeImage(image)),
+      mediaType,
+      byteLength,
+      sha256,
+      ...(label === undefined ? {} : { label }),
       paths: identity.paths,
-    }),
-  );
+    };
+  });
   const imageByValue = new Map(images.map((item) => [item.image, item]));
   const material = trimConversationMaterial(untrimmed, maximumBytes, (item) =>
     JSON.stringify(projectJudgeMaterial(item, imageByValue).json),

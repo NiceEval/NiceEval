@@ -185,13 +185,14 @@ export class AgentJudgeSession {
   }
 
   private images() {
-    return this.snapshot.images.map(({ imageId, evidenceIndex, mediaType, byteLength, sha256, paths }) => ({
+    return this.snapshot.images.map(({ imageId, evidenceIndex, mediaType, byteLength, sha256, paths, label }) => ({
       imageId,
       evidenceIndex,
       mediaType,
       byteLength,
       sha256,
       paths,
+      ...(label === undefined ? {} : { label }),
     }));
   }
   private redactJson(value: string): string {
@@ -221,7 +222,9 @@ export class AgentJudgeSession {
         key: step.kind === "chat" ? null : step.key,
         anchors: step.kind === "grade" ? mapEvidenceText(step.anchors, redact) : null,
       })),
-      images: this.images(),
+      images: this.images().map((image) =>
+        image.label === undefined || redact === undefined ? image : { ...image, label: redact(image.label) },
+      ),
       session: this.redactPiEvidence(this.sessionEntries, redact),
       // Redact structured arguments before canonical encoding, just as pi history
       // redacts each string value. Redacting the encoded JSON can damage it.

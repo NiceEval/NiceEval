@@ -591,13 +591,14 @@ export function prepareManagedScoreMatch(input: {
 
         definition,
         input: captured,
-        images: images.map(({ imageId, evidenceIndex, mediaType, byteLength, sha256, paths }) => ({
+        images: images.map(({ imageId, evidenceIndex, mediaType, byteLength, sha256, paths, label }) => ({
           imageId,
           evidenceIndex,
           mediaType,
           byteLength,
           sha256,
           paths,
+          ...(label === undefined ? {} : { label }),
         })),
         calls: calls as import("./score-match-audit.ts").ImageScoreMatchAudit["calls"],
         result,

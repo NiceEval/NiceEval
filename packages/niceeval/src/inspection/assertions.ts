@@ -40,6 +40,7 @@ import {
 import { readJudgeMaterial } from "../assertions/judge-material.ts";
 import { readScoreMatchAudit } from "../assertions/score-match-audit.ts";
 import type { ScoreMatchAuditImageContent } from "../assertions/score-match-audit.ts";
+import type { InspectionAssertionImage } from "./reader-types.ts";
 import type { InspectionFactSource } from "./source.ts";
 import type { InspectionAgentTurnsRead } from "./trace.ts";
 import { toolCommandPreview, toolCommandText, type InspectionToolCommandPreview } from "./tool-command.ts";
@@ -264,6 +265,201 @@ export function projectAssertionContentDetail(
   };
 }
 
+function isAgentJudgeEntry(entry: AssertionEntry): boolean {
+  return (
+    entry.criterion.state === "available" &&
+    entry.criterion.value.kind === "builtin" &&
+    entry.criterion.value.id === "agent-judge-measurement"
+  );
+}
+
+function isScoreMatchEntry(entry: AssertionEntry): boolean {
+  return (
+    entry.criterion.state === "available" &&
+    entry.criterion.value.kind === "builtin" &&
+    entry.criterion.value.id === "llm-measurement"
+  );
+}
+
+function readAgentJudgeEntry(
+  source: InspectionFactSource,
+  entry: AssertionEntry,
+  contentMetadata: WeakMap<object, PersistedContentMetadata>,
+  entries: readonly AssertionEntry[],
+) {
+  const readEnvelope = (candidate: AssertionEntry) => {
+    const material = candidate.materials.evidence.at(-1);
+    if (material?.kind !== "content" || material.encoding !== "json" || !isRecordContentHandle(material.content))
+      throw new AgentJudgeAuditValidationError("Missing Agent Judge audit");
+    const metadata = contentMetadata.get(material.content);
+    if (metadata === undefined) throw new AgentJudgeAuditValidationError("Missing Agent Judge Content");
+    const bytes = readSealedBytes(source, metadata);
+    if (bytes.byteLength !== material.byteLength)
+      throw new AgentJudgeAuditValidationError("Invalid Agent Judge Content length");
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  };
+  const raw = readEnvelope(entry);
+  const decoded = decodeAgentJudgeEnvelope(raw);
+  const root = entries[decoded.trace.entryIndex];
+  if (root === undefined) throw new AgentJudgeAuditValidationError("Missing Agent Judge root");
+  const traceMaterial = root.materials.evidence.at(-2);
+  if (
+    traceMaterial?.kind !== "content" ||
+    traceMaterial.encoding !== "json" ||
+    !isRecordContentHandle(traceMaterial.content)
+  )
+    throw new AgentJudgeAuditValidationError("Missing Agent Judge trajectory");
+  const traceMetadata = contentMetadata.get(traceMaterial.content);
+  if (traceMetadata === undefined) throw new AgentJudgeAuditValidationError("Missing Agent Judge trajectory Content");
+  const trace = decodeAgentJudgeTrace(
+    JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(readSealedBytes(source, traceMetadata))),
+  );
+  const images: { readonly mediaType: string; readonly bytes: Uint8Array }[] = [];
+  const imageBytes = new Map<number, Uint8Array>();
+  for (const descriptor of trace.images) {
+    const image = root.materials.evidence[descriptor.evidenceIndex];
+    if (image?.kind !== "content" || image.encoding !== "binary" || !isRecordContentHandle(image.content))
+      throw new AgentJudgeAuditValidationError("Missing Agent Judge image");
+    const metadata = contentMetadata.get(image.content);
+    if (metadata === undefined || metadata.byteLength !== image.byteLength)
+      throw new AgentJudgeAuditValidationError("Missing Agent Judge image Content");
+    const bytes = readSealedBytes(source, metadata);
+    images[descriptor.evidenceIndex] = { mediaType: descriptor.mediaType, bytes };
+    imageBytes.set(descriptor.evidenceIndex, bytes);
+  }
+  const read = readAgentJudgeAudit(
+    raw,
+    observedMeasurement(entry.evaluation.observed),
+    (index) => {
+      if (entries[index] !== root) throw new AgentJudgeAuditValidationError("Invalid Agent Judge reference");
+      return trace;
+    },
+    images,
+  );
+  return { read, trace, traceMetadata, imageBytes };
+}
+
+function readScoreMatchImageEntry(
+  source: InspectionFactSource,
+  entry: AssertionEntry,
+  contentMetadata: WeakMap<object, PersistedContentMetadata>,
+) {
+  const auditMaterial = entry.materials.evidence.at(-1);
+  if (
+    auditMaterial?.kind !== "content" ||
+    auditMaterial.encoding !== "json" ||
+    !isRecordContentHandle(auditMaterial.content)
+  )
+    return undefined;
+  const auditMetadata = contentMetadata.get(auditMaterial.content);
+  if (auditMetadata === undefined || auditMetadata.byteLength !== auditMaterial.byteLength)
+    throw new Error("Invalid Judge audit metadata");
+  const rawAudit = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(readSealedBytes(source, auditMetadata)));
+  const imageMaterials = entry.materials.evidence.slice(0, -1);
+  const descriptors = JSON.parse(rawAudit.content.join(""))?.images;
+  const imageContent = imageMaterials.map((material, evidenceIndex): ScoreMatchAuditImageContent => {
+    if (material.kind !== "content" || material.encoding !== "binary" || !isRecordContentHandle(material.content))
+      throw new Error("Invalid Judge image material");
+    const metadata = contentMetadata.get(material.content);
+    if (metadata === undefined || metadata.byteLength !== material.byteLength)
+      throw new Error("Invalid Judge image metadata");
+    return {
+      evidenceIndex,
+      mediaType: descriptors?.[evidenceIndex]?.mediaType,
+      bytes: readSealedBytes(source, metadata),
+    } as ScoreMatchAuditImageContent;
+  });
+  const decoded = readScoreMatchAudit(rawAudit, observedMeasurement(entry.evaluation.observed), imageContent);
+  return { decoded, imageContent };
+}
+
+function projectImageSlice(
+  image: {
+    readonly imageId: string;
+    readonly mediaType: "image/png" | "image/jpeg";
+    readonly byteLength: number;
+    readonly sha256: string;
+    readonly label?: string;
+  },
+  bytes: Uint8Array,
+  offset: number,
+  limit: number,
+): InspectionJson {
+  if (
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset > bytes.length ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 256 * 1024
+  )
+    return closeJson({ state: "invalid" });
+  const nextOffset = Math.min(bytes.length, offset + limit);
+  return closeJson({
+    state: "available",
+    imageId: image.imageId,
+    mediaType: image.mediaType,
+    byteLength: image.byteLength,
+    sha256: image.sha256,
+    ...(image.label === undefined ? {} : { label: image.label }),
+    offset,
+    base64: base64(bytes.subarray(offset, nextOffset)),
+    nextOffset: nextOffset === bytes.length ? null : nextOffset,
+  });
+}
+
+export function projectAttemptAssertionImageIndex(
+  source: InspectionFactSource,
+  input: InspectionAssertionsRead,
+): ReadonlyMap<string, readonly InspectionAssertionImage[]> {
+  const result = new Map<string, readonly InspectionAssertionImage[]>();
+  const assertions = readCurrentAssertions(input);
+  if (assertions.state !== "available") return result;
+  for (const entry of assertions.value.entries) {
+    try {
+      if (isAgentJudgeEntry(entry)) {
+        const { read } = readAgentJudgeEntry(source, entry, assertions.contents, assertions.value.entries);
+        if (read.state === "available" && read.trace.images.length > 0) {
+          result.set(
+            entry.entryId,
+            read.trace.images.map(({ imageId, mediaType, byteLength, sha256, paths, label }) => ({
+              imageId,
+              mediaType,
+              byteLength,
+              sha256,
+              paths: [...paths],
+              ...(label === undefined ? {} : { label }),
+            })),
+          );
+        }
+        continue;
+      }
+      if (
+        isScoreMatchEntry(entry) &&
+        entry.materials.evidence.some((material) => material.kind === "content" && material.encoding === "binary")
+      ) {
+        const loaded = readScoreMatchImageEntry(source, entry, assertions.contents);
+        if (loaded !== undefined && loaded.decoded.state === "available" && loaded.decoded.audit.kind === "images") {
+          result.set(
+            entry.entryId,
+            loaded.decoded.audit.images.map(({ imageId, mediaType, byteLength, sha256, paths, label }) => ({
+              imageId,
+              mediaType,
+              byteLength,
+              sha256,
+              paths: [...paths],
+              ...(label === undefined ? {} : { label }),
+            })),
+          );
+        }
+      }
+    } catch {
+      // Invalid or unreadable audit entries simply surface no validated images here.
+    }
+  }
+  return result;
+}
+
 export function projectAttemptAssertionImage(
   source: InspectionFactSource,
   input: InspectionAssertionsRead,
@@ -277,59 +473,26 @@ export function projectAttemptAssertionImage(
   const entry = assertions.value.entries.find((candidate) => candidate.entryId === entryId);
   if (entry === undefined) return undefined;
   try {
+    if (isAgentJudgeEntry(entry)) {
+      const { read, imageBytes } = readAgentJudgeEntry(source, entry, assertions.contents, assertions.value.entries);
+      if (read.state !== "available") return closeJson({ state: "invalid" });
+      if (read.trace.images.length === 0) return closeJson({ state: "not-recorded" });
+      const image = read.trace.images.find((candidate) => candidate.imageId === imageId);
+      if (image === undefined) return undefined;
+      const bytes = imageBytes.get(image.evidenceIndex);
+      if (bytes === undefined) return closeJson({ state: "invalid" });
+      return projectImageSlice(image, bytes, offset, limit);
+    }
     if (!entry.materials.evidence.some((material) => material.kind === "content" && material.encoding === "binary"))
       return closeJson({ state: "not-recorded" });
-    const auditMaterial = entry.materials.evidence.at(-1);
-    if (
-      auditMaterial?.kind !== "content" ||
-      auditMaterial.encoding !== "json" ||
-      !isRecordContentHandle(auditMaterial.content)
-    )
-      return closeJson({ state: "not-recorded" });
-    const auditMetadata = assertions.contents.get(auditMaterial.content);
-    if (auditMetadata === undefined) return closeJson({ state: "invalid" });
-    const rawAudit = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(readSealedBytes(source, auditMetadata)),
-    );
-    const imageMaterials = entry.materials.evidence.slice(0, -1);
-    const descriptors = JSON.parse(rawAudit.content.join(""))?.images;
-    const imageContent = imageMaterials.map((material, evidenceIndex): ScoreMatchAuditImageContent => {
-      if (material.kind !== "content" || material.encoding !== "binary" || !isRecordContentHandle(material.content))
-        throw new Error("Invalid Judge image material");
-      const metadata = assertions.contents.get(material.content);
-      if (metadata === undefined || metadata.byteLength !== material.byteLength)
-        throw new Error("Invalid Judge image metadata");
-      return {
-        evidenceIndex,
-        mediaType: descriptors?.[evidenceIndex]?.mediaType,
-        bytes: readSealedBytes(source, metadata),
-      } as ScoreMatchAuditImageContent;
-    });
-    const decoded = readScoreMatchAudit(rawAudit, observedMeasurement(entry.evaluation.observed), imageContent);
+    const loaded = readScoreMatchImageEntry(source, entry, assertions.contents);
+    if (loaded === undefined) return closeJson({ state: "not-recorded" });
+    const { decoded, imageContent } = loaded;
     if (decoded.state !== "available" || decoded.audit.kind !== "images") return closeJson({ state: "invalid" });
     const image = decoded.audit.images.find((candidate) => candidate.imageId === imageId);
     if (image === undefined) return undefined;
     const bytes = imageContent[image.evidenceIndex]!.bytes;
-    if (
-      !Number.isSafeInteger(offset) ||
-      offset < 0 ||
-      offset > bytes.length ||
-      !Number.isSafeInteger(limit) ||
-      limit < 1 ||
-      limit > 256 * 1024
-    )
-      return closeJson({ state: "invalid" });
-    const nextOffset = Math.min(bytes.length, offset + limit);
-    return closeJson({
-      state: "available",
-      imageId,
-      mediaType: image.mediaType,
-      byteLength: image.byteLength,
-      sha256: image.sha256,
-      offset,
-      base64: base64(bytes.subarray(offset, nextOffset)),
-      nextOffset: nextOffset === bytes.length ? null : nextOffset,
-    });
+    return projectImageSlice(image, bytes, offset, limit);
   } catch {
     return closeJson({ state: "invalid" });
   }
@@ -400,60 +563,12 @@ function projectEntry(
   paged: boolean,
 ): unknown {
   const projectedEntry = { ...entry, ...evaluatorFailureFields(entry) };
-  const currentAgentJudge =
-    entry.criterion.state === "available" &&
-    entry.criterion.value.kind === "builtin" &&
-    entry.criterion.value.id === "agent-judge-measurement";
-  if (currentAgentJudge) {
+  if (isAgentJudgeEntry(entry)) {
     const projected = projectSealedValue(source, projectedEntry, contentMetadata, true) as Readonly<
       Record<string, InspectionJson>
     >;
     try {
-      const readEnvelope = (candidate: AssertionEntry) => {
-        const material = candidate.materials.evidence.at(-1);
-        if (material?.kind !== "content" || material.encoding !== "json" || !isRecordContentHandle(material.content))
-          throw new AgentJudgeAuditValidationError("Missing Agent Judge audit");
-        const metadata = contentMetadata.get(material.content);
-        if (metadata === undefined) throw new AgentJudgeAuditValidationError("Missing Agent Judge Content");
-        const bytes = readSealedBytes(source, metadata);
-        if (bytes.byteLength !== material.byteLength)
-          throw new AgentJudgeAuditValidationError("Invalid Agent Judge Content length");
-        return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-      };
-      const raw = readEnvelope(entry);
-      const decoded = decodeAgentJudgeEnvelope(raw);
-      const root = entries[decoded.trace.entryIndex];
-      if (root === undefined) throw new AgentJudgeAuditValidationError("Missing Agent Judge root");
-      const traceMaterial = root.materials.evidence.at(-2);
-      if (
-        traceMaterial?.kind !== "content" ||
-        traceMaterial.encoding !== "json" ||
-        !isRecordContentHandle(traceMaterial.content)
-      )
-        throw new AgentJudgeAuditValidationError("Missing Agent Judge trajectory");
-      const traceMetadata = contentMetadata.get(traceMaterial.content);
-      if (traceMetadata === undefined)
-        throw new AgentJudgeAuditValidationError("Missing Agent Judge trajectory Content");
-      const trace = decodeAgentJudgeTrace(
-        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(readSealedBytes(source, traceMetadata))),
-      );
-      const images = trace.images.map((descriptor) => {
-        const image = root.materials.evidence[descriptor.evidenceIndex];
-        if (image?.kind !== "content" || image.encoding !== "binary" || !isRecordContentHandle(image.content))
-          throw new AgentJudgeAuditValidationError("Missing Agent Judge image");
-        const metadata = contentMetadata.get(image.content);
-        if (metadata === undefined) throw new AgentJudgeAuditValidationError("Missing Agent Judge image Content");
-        return { mediaType: descriptor.mediaType, bytes: readSealedBytes(source, metadata) };
-      });
-      const read = readAgentJudgeAudit(
-        raw,
-        observedMeasurement(entry.evaluation.observed),
-        (index) => {
-          if (entries[index] !== root) throw new AgentJudgeAuditValidationError("Invalid Agent Judge reference");
-          return trace;
-        },
-        images,
-      );
+      const { read, traceMetadata } = readAgentJudgeEntry(source, entry, contentMetadata, entries);
       return {
         ...projected,
         agentJudgeAudit:

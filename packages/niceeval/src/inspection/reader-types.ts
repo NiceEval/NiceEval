@@ -129,6 +129,26 @@ export interface InspectionExperimentSnapshot {
   readonly cells: readonly InspectionCellSnapshot[];
 }
 
+/** Metadata for a Judge image recorded on an Assertion. */
+export interface InspectionAssertionImage {
+  readonly imageId: string;
+  readonly mediaType: "image/png" | "image/jpeg";
+  readonly byteLength: number;
+  readonly sha256: string;
+  readonly paths: readonly string[];
+  readonly label?: string;
+}
+
+/** Decoded binary content and metadata for one Judge image recorded on an Assertion. */
+export interface InspectionAssertionImageContent {
+  readonly imageId: string;
+  readonly mediaType: "image/png" | "image/jpeg";
+  readonly byteLength: number;
+  readonly sha256: string;
+  readonly label?: string;
+  readonly bytes: Uint8Array;
+}
+
 /** Flattened Assertion evaluation result including extracted Judge rationale and citations. */
 export interface InspectionAttemptAssertion {
   readonly entryId: string;
@@ -143,6 +163,7 @@ export interface InspectionAttemptAssertion {
   readonly rationale: string | null;
   readonly citations: readonly string[];
   readonly observedSummary: string | null;
+  readonly images?: readonly InspectionAssertionImage[];
 }
 
 /** Bounded conversation trace item (message, tool call, tool result, or auxiliary event). */
@@ -296,4 +317,9 @@ export interface InspectionReader {
     options?: InspectionExperimentSnapshotOptions,
   ): Promise<InspectionExperimentSnapshot>;
   readAttemptDetail(locator: string, options?: InspectionAttemptDetailOptions): Promise<InspectionAttemptDetail>;
+  readAssertionImage(
+    locator: string,
+    assertionId: string,
+    imageId: string,
+  ): Promise<InspectionAssertionImageContent | null>;
 }
