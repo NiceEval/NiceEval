@@ -1,6 +1,7 @@
 import {
   decodeInteractionBody,
   encodeExactJson,
+  INTERACTION_CAPTURE_BEHAVIOR,
   INTERACTION_CLASSES,
   InteractionValueUnsupported,
   type InteractionBlock,
@@ -47,6 +48,8 @@ interface Entry {
   endedAt: number | null;
   params: string | undefined;
   result: string | undefined;
+  /** Values stored only as a digest, kept in memory to find one that is registered as sensitive later. */
+  digested: readonly string[];
 }
 
 export interface SealedInteraction {
@@ -61,6 +64,7 @@ export interface SealedInteraction {
 }
 
 export interface SealedInteractionLog {
+  readonly captureBehavior: number;
   readonly sourceCheck: { readonly behavior: number } | null;
   readonly replay:
     | { readonly state: "replayable" }
@@ -71,6 +75,7 @@ export interface SealedInteractionLog {
 /**
  * Records what `test(t)` exchanged with the Agent and the Sandbox. Capture never changes the operation:
  * whatever goes wrong here makes the log not replayable and nothing else.
+ * From the first reason on nothing can be replayed, so only order, kinds and positions are kept.
  */
 export class InteractionRecorder {
   private readonly entries: Entry[] = [];
@@ -81,7 +86,7 @@ export class InteractionRecorder {
   private storedBytes = 0;
   private testFinished = false;
   private sourceCheck: { readonly behavior: number } | null = null;
-  private sealed: SealedInteractionLog | undefined;
+  private sealed = false;
 
   constructor(
     options: {
@@ -98,9 +103,10 @@ export class InteractionRecorder {
     kind: Kind,
     params: () => InteractionParams<Kind>,
     modelDigest?: string | undefined,
+    digested?: () => readonly string[],
   ): OpenInteraction<Kind> {
     // `onCleanup` callbacks and abandoned author code run after the test and cannot reach the grading.
-    if (this.sealed !== undefined || (this.testFinished && kind !== "agentJudge")) return CLOSED_INTERACTION;
+    if (this.sealed || (this.testFinished && kind !== "agentJudge")) return CLOSED_INTERACTION;
     let source: InteractionSourcePosition | undefined;
     try {
       source = this.captureSource();
@@ -116,11 +122,20 @@ export class InteractionRecorder {
       endedAt: null,
       params: undefined,
       result: undefined,
+      digested: [],
     };
     this.entries.push(entry);
-    entry.params = this.encode(entry, params);
+    if (INTERACTION_CLASSES[kind] === "not-replayable")
+      this.block(
+        { code: "interaction-not-replayable", detail: kind.startsWith("start") ? "background-command" : "download" },
+        [entry.sequence],
+      );
+    entry.params = this.encode(entry, () => {
+      entry.digested = digested?.() ?? [];
+      return params();
+    });
     const end = (): boolean => {
-      if (this.sealed !== undefined || entry.endedAt !== null) return false;
+      if (this.sealed || entry.endedAt !== null) return false;
       entry.endedAt = ++this.clock;
       return true;
     };
@@ -137,15 +152,19 @@ export class InteractionRecorder {
 
   /** Reasons that come from outside the interactions, such as an unclosed source or a missing access record. */
   block(cause: BlockCause, interactions: readonly number[] = []): void {
-    if (this.sealed !== undefined) return;
+    if (this.sealed) return;
     const place = "source" in cause ? `/${cause.source.path}:${cause.source.line}/${cause.summary}` : "";
     const key = `${cause.code}/${cause.detail}${place}`;
     if (!this.blocks.has(key)) this.blocks.set(key, { ...cause, interactions } as InteractionBlock);
+    for (const kept of this.entries) {
+      kept.params = kept.result = undefined;
+      kept.digested = [];
+    }
   }
 
   /** Seals the check made during execution. A passed check is recorded too: without one nothing was proved. */
   checkSource({ behavior, issues }: ExecutedSourceCheck): void {
-    if (this.sealed !== undefined) return;
+    if (this.sealed) return;
     this.sourceCheck = { behavior };
     for (const { code, summary, source } of issues)
       this.block(
@@ -176,8 +195,9 @@ export class InteractionRecorder {
     }
   }
 
+  /** Hands the log over once and keeps nothing: closures of the Attempt hold this recorder until the Invocation ends. */
   seal(redact?: RedactEvidenceText | undefined): SealedInteractionLog {
-    if (this.sealed !== undefined) return this.sealed;
+    if (this.sealed) throw new Error("An interaction log is sealed once");
     if (!this.testFinished) {
       this.finishTest();
       // A timeout or a failed preparation: what the test would have done next is unknown.
@@ -185,7 +205,7 @@ export class InteractionRecorder {
     }
     try {
       this.checkOrder();
-      this.checkRepeatedReads();
+      if (this.blocks.size === 0) this.checkRepeatedReads();
       if (this.blocks.size === 0) this.checkBodies();
       if (this.blocks.size === 0) this.checkRedaction(redact);
     } catch {
@@ -193,7 +213,8 @@ export class InteractionRecorder {
     }
     const blocks = [...this.blocks.values()];
     const [first, ...rest] = blocks;
-    this.sealed = {
+    const log: SealedInteractionLog = {
+      captureBehavior: INTERACTION_CAPTURE_BEHAVIOR,
       sourceCheck: this.sourceCheck,
       replay: first === undefined ? { state: "replayable" } : { state: "not-replayable", blocks: [first, ...rest] },
       interactions: this.entries.map((entry) => ({
@@ -206,18 +227,18 @@ export class InteractionRecorder {
         body: first === undefined ? new TextEncoder().encode(bodyText(entry)) : null,
       })),
     };
+    this.sealed = true;
     this.entries.length = 0;
-    return this.sealed;
+    return log;
   }
 
   private encode(entry: Entry, read: () => unknown): string | undefined {
+    if (this.blocks.size > 0) return undefined;
     try {
       const text = encodeExactJson(read());
       this.storedBytes += Buffer.byteLength(text);
       if (this.storedBytes <= this.maximumBytes) return text;
       this.block({ code: "recording-incomplete", detail: "size-limit" }, [entry.sequence]);
-      // Nothing will be stored any more, so release what was kept.
-      for (const kept of this.entries) kept.params = kept.result = undefined;
     } catch (error) {
       this.block(
         {
@@ -242,11 +263,8 @@ export class InteractionRecorder {
         entry.kind === "agentJudge" && entry.sequence < this.entries.length
           ? "advance"
           : INTERACTION_CLASSES[entry.kind];
-      if (kind === "not-replayable") {
-        const detail = entry.kind.startsWith("start") ? "background-command" : "download";
-        this.block({ code: "interaction-not-replayable", detail }, [entry.sequence]);
-        continue;
-      }
+      // The working directory never changes, so the moment of the read does not matter.
+      if (kind === "not-replayable" || entry.kind === "workdir") continue;
       const other =
         advance.endedAt > entry.startedAt
           ? advance
@@ -297,14 +315,14 @@ export class InteractionRecorder {
     if (active === undefined) return;
     for (const entry of this.entries) {
       const body = bodyText(entry);
-      const bytes =
-        entry.kind === "readBytes"
-          ? Buffer.from((JSON.parse(entry.result!) as InteractionResult<"readBytes">).base64, "base64")
-          : undefined;
+      const read =
+        entry.kind === "readBytes" ? (JSON.parse(entry.result!) as InteractionResult<"readBytes">) : undefined;
+      const bytes = read?.outcome === "returned" ? Buffer.from(read.base64, "base64") : undefined;
       const changed = (text: string) => active(text) !== text;
       if (
         redactJsonEvidence(body, active) !== body ||
         changed(body) ||
+        entry.digested.some(changed) ||
         (bytes !== undefined && (changed(bytes.toString("utf8")) || changed(bytes.toString("utf16le"))))
       ) {
         this.block({ code: "recording-incomplete", detail: "redacted" }, [entry.sequence]);

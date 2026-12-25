@@ -148,7 +148,12 @@ import { UNCLASSIFIED_TOOL_ACTIONS_REASON } from "../o11y/command-projection.ts"
 import { captureLoc, type SourceRegistry } from "../source-loc.ts";
 import { lastAssistantText, RunSession, SessionManager, type SessionDeps } from "./session.ts";
 import { EvalSkipped } from "./control-flow.ts";
-import type { InteractionParams, InteractionResult } from "../record/family/interaction-log/definition.ts";
+import { isExactTurn } from "./turn-snapshot.ts";
+import {
+  InteractionValueUnsupported,
+  type InteractionParams,
+  type InteractionResult,
+} from "../record/family/interaction-log/definition.ts";
 import { AUTHOR_SURFACE, observeFactReads } from "../runner/interaction-log/author-surface.ts";
 import { simulatedUserModelDigest } from "../runner/interaction-log/capture.ts";
 import type { InteractionRecorder } from "../runner/interaction-log/recorder.ts";
@@ -2177,6 +2182,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const authorSandbox = recordSandboxInteractions(deps.sandbox, recorder, {
     baseDir: deps.interactions.baseDir,
     signal: deps.signal,
+    redact: deps.redactEvidenceText,
   });
   const core = createAssertFirstCoreContext({
     ...deps,
@@ -2806,6 +2812,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const recordedTurn = (session: RunSession, turn: Turn): InteractionResult<"turn"> => {
     const observed = observedSnapshotForTurn(turn);
     if (observed === undefined) throw new Error("SessionManager returned a Turn without its sealed snapshot");
+    if (!isExactTurn(turn)) throw new InteractionValueUnsupported("/turn");
     return {
       turnId: observed.turnId,
       sessionScopeId: session.sessionScopeId,

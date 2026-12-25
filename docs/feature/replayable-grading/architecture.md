@@ -83,24 +83,37 @@ Agent Judge 可以写 Sandbox。它开始后还有任何其它交互时，删去
 
 以下情形不能确定交互当时的状态，该 Attempt 不可重放：
 
-- 推进类交互与任何其它交互在时间上重叠。双方都是 Agent Judge 时原因是 `agent-judges-overlapped`，因此同时进行多个 Agent Judge 的 Eval 总是重跑；其余是 `interaction-overlapped`；
-- 有轮次尚未返回时，`test(t)` 读取了会话事实或用量；
+- 推进类交互与 `workdir` 以外的任何其它交互在时间上重叠。双方都是 Agent Judge 时原因是 `agent-judges-overlapped`，因此同时进行多个 Agent Judge 的 Eval 总是重跑；其余是 `interaction-overlapped`；
+- 有轮次尚未返回时，`test(t)` 读取了会话事实或用量，或调用了判断它们的方法，包括事先从对象上取出的方法；
 - 同一推进位置的同一读取得到不同结果，`elapsedMs` 除外。
 
 记录在 `test(t)` 结束时关闭。`onCleanup` 回调中的操作不属于记录，也不影响能否重放。
 `test(t)` 没有结束，例如超时或准备失败时，记录视为不完整。
 
 命令结果保存完整 stdout、stderr 与退出码；Turn 保存完整事件、`data`、状态、用量与证据覆盖。
+Turn 在 Adapter 返回时取一份快照，作者与记录共用它，Adapter 之后修改自己的对象不影响两者。
+作者得到的 `turn.data` 是深冻结的。它没有精确的 JSON 形式时，作者得到原对象，该 Attempt 不可重放。
+
 `niceeval.agent-turns` 只保存摘要，`niceeval.sandbox-commands` 会去除控制字符，两者都不能代替交互记录。
 
-环境变量只保存名称与值的摘要。其它内容按[现有规则](../run/architecture/observability-attachments.md)脱敏。
+环境变量保存名称与值的摘要。值中含有命令执行前已登记的敏感值时只保存名称，并标为 `redacted`；重放时该值也必须已登记。
+值在命令执行后才登记时，整份记录不可重放。其它内容按[现有规则](../run/architecture/observability-attachments.md)脱敏。
 命令的 `sensitiveValues` 不保存也不核对，因为短密文的摘要可以被猜出；重放仍用它们为新判分脱敏。
 
-交互抛出的错误中，只有 `SandboxCommandExitError` 可以由保存的命令结果重建。`test(t)` 捕获了其它交互错误时，记录视为不完整。
+交互抛出的错误中，以下两种可以重放：
+
+- `SandboxCommandExitError`，由保存的命令结果重建；
+- `readText` 或 `readBytes` 读取不存在的文件。记录保存错误的 `name`、`message` 与 `code`，重放时抛出有同样三项的 `Error`。
+  各 Provider 的错误不同，所以读取失败后再查一次该路径是否存在。
+
+`test(t)` 捕获了其它交互错误时，记录视为不完整。
 任何一项因脱敏、采集失败或存储限制而与真实值不同时，整份记录标为不可重放。
+出现第一个原因后不再采集参数和结果，并释放已保留的内容，所以列出的原因不一定完整。
 不可重放的记录只保存交互的种类、次序、源码位置与原因，不保存参数和结果。模拟用户的回复另外保留模型配置的摘要，供不重放时判断是否必须重跑。
 
-记录超出存储限制或无法编码时，Attempt 的结果不变，只是不能重放。
+记录带有采集行为的版本，与源码检查的版本分开。修正会使记录与真实交互不同的采集错误时提升它，其它版本的记录不再可重放，原因是 `recording-incomplete`。
+
+记录超出存储限制或无法编码时，Attempt 的结果不变，只是不能重放。发布后立即释放内存中的记录。
 `run export --public` 不导出交互记录，因为它含完整对话与命令输出；普通 `run export` 保留它。
 
 ## 能否重放
@@ -143,7 +156,7 @@ Agent Judge 可以写 Sandbox。它开始后还有任何其它交互时，删去
 
 以下 entry 改走重放；不能重放时重跑：
 
-- 作者代码等待过它的结果，结果可能影响了后续消息；
+- 作者代码等待过它的结果，结果可能影响了后续消息。判分条目的 `control` 不是 `none` 即表示等待过；
 - 它由作者自定义的评分回调求值；
 - 它的封存材料经过脱敏。
 

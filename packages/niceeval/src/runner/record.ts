@@ -69,7 +69,7 @@ import {
   recordAttemptCompletion,
 } from "./record/attachments.ts";
 import { adapterUsageForResult } from "./adapter-usage.ts";
-import { interactionLogAttachment, interactionLogForResult } from "./interaction-log/capture.ts";
+import { interactionLogAttachment, interactionLogForResult, releaseInteractionLog } from "./interaction-log/capture.ts";
 import { adapterAttachmentsForResult, releaseAdapterAttachments } from "./adapter-attachments.ts";
 import { adapterExecutionTracesForResult, validateExecutionTracePublication } from "./adapter-execution-trace.ts";
 import { executionTracesRecordCollection } from "../record/family/execution-traces/definition.ts";
@@ -1062,6 +1062,7 @@ export function openRunnerRecordCoordinator<E>(input: {
               return undefined;
             }),
           ),
+          Effect.ensuring(Effect.sync(() => releaseInteractionLog(result))),
           Effect.ensuring(Effect.promise(() => releaseAdapterAttachments(result))),
         ),
       markNotDispatched: (attempt: Attempt, reason: RunAbsenceReason) => {
