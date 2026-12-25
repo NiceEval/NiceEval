@@ -93,7 +93,12 @@ function requestTransferList(message: RequestWithoutId): readonly ArrayBuffer[] 
   return buffers;
 }
 
+/** Messages such as `run` carry many commands, and only the command tells what failed. */
+const operationName = (message: RequestWithoutId): string =>
+  "command" in message && "_tag" in message.command ? message.command._tag : message.operation;
+
 function storageWorkerFailure(operation: string, cause: unknown): SqliteRecordError | RunStorageError {
+  if (cause instanceof RunStorageError) cause.operation ??= operation;
   if (cause instanceof SqliteRecordError || cause instanceof RunStorageError) return cause;
   const code: unknown = cause instanceof Error ? Reflect.get(cause, "code") : undefined;
   const detail =
@@ -182,19 +187,19 @@ export async function makeStorageWorkerClient(
   const request = <Result extends StorageWorkerResult>(message: RequestWithoutId): Promise<Result> => {
     if (closed)
       return Promise.reject(
-        storageWorkerFailure(message.operation, terminalFailure ?? new Error("Record storage worker is closed")),
+        storageWorkerFailure(operationName(message), terminalFailure ?? new Error("Record storage worker is closed")),
       );
     const id = nextId++;
     return new Promise<Result>((resolve, reject) => {
       pending.set(id, {
         resolve: (value) => resolve(value as Result),
-        reject: (cause) => reject(storageWorkerFailure(message.operation, cause)),
+        reject: (cause) => reject(storageWorkerFailure(operationName(message), cause)),
       });
       try {
         worker.postMessage({ ...message, id }, requestTransferList(message));
       } catch (cause) {
         pending.delete(id);
-        reject(storageWorkerFailure(message.operation, cause));
+        reject(storageWorkerFailure(operationName(message), cause));
       }
     });
   };
