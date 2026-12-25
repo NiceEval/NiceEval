@@ -209,6 +209,10 @@ function fingerprintPreparedPair(
     const selectsSimulatedUser = normalized.some(([, content]) =>
       /\bdefineUser\s*\(|\.user\s*\(|\.\s*send\s*\([^;]*\buser\s*:/u.test(content),
     );
+    // Behavior 1: a failed Turn from these methods fails the Eval. Earlier results may hold a wrong pass.
+    const selectsFailedDrive = normalized.some(([, content]) =>
+      /\b(?:sendFile|respondAll)\b|\.\s*respond\b|\{[^{}]*\brespond\b[^{}]*\}\s*=/u.test(content),
+    );
     const piRuntime =
       selectsAgentJudge || selectsSimulatedUser
         ? yield* Effect.sync(() => {
@@ -270,7 +274,8 @@ function fingerprintPreparedPair(
     const niceeval = {
       evaluationAlgorithm: EVALUATION_ALGORITHM,
       ...(selectsAgentJudge ? { agentJudge: { ...agentJudgeIdentity(), ...piRuntime } } : {}),
-      ...(selectsSimulatedUser ? { simulatedUser: { behavior: 5, ...piRuntime } } : {}),
+      ...(selectsSimulatedUser ? { simulatedUser: { behavior: 6, ...piRuntime } } : {}),
+      ...(selectsFailedDrive ? { failedDrive: { behavior: 1 } } : {}),
       ...(selectsOrdinaryJudge(normalized) ? { ordinaryJudge: ordinaryJudgeIdentity() } : {}),
       ...(selectsFaithfulness(normalized) ? { faithfulness: { behavior: FAITHFULNESS_ALGORITHM_REVISION } } : {}),
     };

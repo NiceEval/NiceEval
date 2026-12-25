@@ -30,6 +30,7 @@ export { defineState, type StateBinding, type StateDefinition, type StateInput }
 export { defineUser } from "./simulated-user/definition.ts";
 export type {
   ContinueUserOptions,
+  DriveOptions,
   SendOptions,
   UserDefinition,
   UserHandle,

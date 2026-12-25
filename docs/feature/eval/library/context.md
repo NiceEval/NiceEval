@@ -48,6 +48,7 @@ await user.continue(turn, { maxReplies: 4, allowFailed: true });
 - 放行后不登记断言，方法照常返回失败 Turn，由作者自己检查。
 - 一次调用只检查它最后得到的 Turn，至多登记一条断言。`send({ user })` 与 `continue` 的中间续答不单独登记。
 - 断言的源码位置是作者 `await` 这次驱动的位置。
+- 使用 `sendFile`、`respond` 或 `respondAll` 的 Eval 在身份里带有 `failedDrive` 行为计数，改变这条规则时提高它；未使用者的身份不变。
 - `respond` 的多条回答放进一个数组，第二个参数只接受 `options`。把第二条回答写成第二个参数会抛出 `TypeError`，不发送任何回答。
 
 ## 登记敏感值
