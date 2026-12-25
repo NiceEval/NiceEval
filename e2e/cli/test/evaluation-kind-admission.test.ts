@@ -49,7 +49,7 @@ export default defineEvalGroup({
 `,
     );
 
-    const receipt = await niceeval.run(["check", "normal"]);
+    const receipt = await niceeval.run(["exp", "normal", "--dry=check"]);
 
     expect(receipt.exitCode, receipt.diagnostic()).not.toBe(0);
     expect(receipt.stdout).toBe("");

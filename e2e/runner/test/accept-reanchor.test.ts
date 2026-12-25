@@ -21,7 +21,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
     },
     async ({ commands: { niceeval }, paths }) => {
       const root = paths.projectRoot;
-      const initial = await niceeval.run(["exp", "accept", "--json"]);
+      const initial = await niceeval.run(["exp", "--experiment", "accept", "--json"]);
       expect(initial.exitCode, initial.diagnostic()).toBe(0);
       const initialEvents = initial.expEvents();
       const initialStart = only(initialEvents, (event) => event.event === "start", initial.diagnostic());
@@ -52,16 +52,16 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
         "utf8",
       );
 
-      const humanDry = await niceeval.run(["exp", "accept", "--dry"]);
+      const humanDry = await niceeval.run(["exp", "--experiment", "accept", "--dry"]);
       writeFileSync(join(root, "human-output.txt"), `exp --dry\n${humanDry.stdout}`, "utf8");
       expect(humanDry.exitCode, humanDry.diagnostic()).toBe(0);
       expect(humanDry.stdout).toContain("Needs rerun: source:evals/accept/accept-target.eval.ts changed");
       expect(humanDry.stdout).not.toMatch(/\bgap\b/u);
       expect(humanDry.stdout).not.toMatch(/[{}]|"comparisons"|"explanation"/u);
       expect(humanDry.stdout).toContain(`earlier result ${oldLocator} · passed`);
-      expect(humanDry.stdout).not.toContain(`accept: niceeval accept ${oldLocator}`);
+      expect(humanDry.stdout).not.toContain(`accept: niceeval exp accept ${oldLocator}`);
 
-      const jsonDry = await niceeval.run(["exp", "accept", "--dry", "--json"]);
+      const jsonDry = await niceeval.run(["exp", "--experiment", "accept", "--dry", "--json"]);
       expect(jsonDry.exitCode, jsonDry.diagnostic()).toBe(0);
       const plan = decodeExpPlanDocument(jsonDry.json());
       writeFileSync(join(root, "identity-plan.json"), jsonDry.stdout, "utf8");
@@ -87,7 +87,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
 
       const beforeRejected = await niceeval.run(["show", "runs", "--include-history", "--json"]);
       expect(beforeRejected.exitCode, beforeRejected.diagnostic()).toBe(0);
-      const review = await niceeval.run(["accept", oldLocator, "--dry"]);
+      const review = await niceeval.run(["exp", "accept", oldLocator, "--dry"]);
       appendFileSync(join(root, "human-output.txt"), `\naccept --dry (review)\n${review.stdout}`, "utf8");
       expect(review.exitCode, review.diagnostic()).toBe(0);
       expect(review.stdout).toContain(`accept/accept-target #0 ${oldLocator} requires source review`);
@@ -104,7 +104,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       expect(projectGap!.explanation).toEqual(changedTarget!.slots[0]!.comparisons[0]!.explanation);
       expect(projectGap).not.toHaveProperty("comparisons");
       if (projectGap!.state === "gap") expect(JSON.stringify(projectGap!.issues)).not.toContain("comparisons");
-      const rejected = await niceeval.run(["accept", oldLocator]);
+      const rejected = await niceeval.run(["exp", "accept", oldLocator]);
       expect(rejected.exitCode, rejected.diagnostic()).not.toBe(0);
       expect(rejected.stderr).toContain("error: could not accept result: accept-ineligible:");
       expect(rejected.stderr).toContain("Source review is missing or stale.");
@@ -122,7 +122,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       const configSource = readFileSync(configPath, "utf8");
       expect(configSource).toContain("60_000");
       writeFileSync(configPath, configSource.replace("60_000", "61_000"), "utf8");
-      const unexplained = await niceeval.run(["exp", "accept", "--dry"]);
+      const unexplained = await niceeval.run(["exp", "--experiment", "accept", "--dry"]);
       appendFileSync(join(root, "human-output.txt"), `\nexp --dry (unexplained)\n${unexplained.stdout}`, "utf8");
       expect(unexplained.exitCode, unexplained.diagnostic()).toBe(0);
       expect(unexplained.stdout).toContain(
@@ -130,7 +130,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       );
       expect(unexplained.stdout).not.toContain("niceeval-identity-changed");
       expect(unexplained.stdout).not.toMatch(/[{}]|"comparisons"|"explanation"/u);
-      const unexplainedRejection = await niceeval.run(["accept", oldLocator]);
+      const unexplainedRejection = await niceeval.run(["exp", "accept", oldLocator]);
       appendFileSync(join(root, "human-output.txt"), `\naccept (unexplained)\n${unexplainedRejection.stderr}`, "utf8");
       expect(unexplainedRejection.exitCode, unexplainedRejection.diagnostic()).not.toBe(0);
       expect(unexplainedRejection.stderr).toContain(
@@ -139,12 +139,12 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       expect(unexplainedRejection.stderr).not.toMatch(/[{}]|"comparisons"|"explanation"/u);
       writeFileSync(configPath, configSource, "utf8");
 
-      const locatorPreview = await niceeval.run(["accept", oldLocator, "--dry"]);
+      const locatorPreview = await niceeval.run(["exp", "accept", oldLocator, "--dry"]);
       appendFileSync(join(root, "human-output.txt"), `\naccept --dry\n${locatorPreview.stdout}`, "utf8");
       expect(locatorPreview.exitCode, locatorPreview.diagnostic()).toBe(0);
       expect(locatorPreview.stdout).toContain(`  accept/accept-target #0 ${oldLocator} eligible`);
       expect(locatorPreview.stdout).not.toMatch(/[{}]|"members"|"comparisons"/u);
-      const runPreview = await niceeval.run(["accept", "--run", initial.expReceipt().createdRunIds[0]!, "--dry"]);
+      const runPreview = await niceeval.run(["exp", "accept", "--run", initial.expReceipt().createdRunIds[0]!, "--dry"]);
       appendFileSync(join(root, "human-output.txt"), `\naccept --run --dry\n${runPreview.stdout}`, "utf8");
       expect(runPreview.exitCode, runPreview.diagnostic()).toBe(0);
       expect(runPreview.stdout).toContain(`  accept/accept-target #0 ${oldLocator} eligible`);
@@ -187,7 +187,7 @@ export default defineExperiment({ adapter, evals: ["locator-background"] });
       expect(background.exitCode, background.diagnostic()).toBe(0);
       expect(background.expReceipt().createdRunIds, background.diagnostic()).toHaveLength(32);
 
-      const accepted = await niceeval.run(["accept", oldLocator]);
+      const accepted = await niceeval.run(["exp", "accept", oldLocator]);
       expect(accepted.exitCode, accepted.diagnostic()).toBe(0);
       expect(accepted.stdout).toContain(`Accepted source Attempt ${oldLocator} into new Run `);
       const acceptedRunMatch = accepted.stdout.match(
@@ -222,7 +222,7 @@ export default defineExperiment({ adapter, evals: ["locator-background"] });
       expect(evidenceDocument).toMatchObject({ operation: "attempt.trace", issues: [] });
       expect(JSON.stringify(evidenceDocument.trace)).toContain("runner-fixture-ok");
 
-      const acceptedRun = await niceeval.run(["accept", "--run", initial.expReceipt().createdRunIds[0]!]);
+      const acceptedRun = await niceeval.run(["exp", "accept", "--run", initial.expReceipt().createdRunIds[0]!]);
       expect(acceptedRun.exitCode, acceptedRun.diagnostic()).toBe(0);
       const acceptedWholeRunId = /into new Run ([0-9a-f-]{36})\./u.exec(acceptedRun.stdout)?.[1];
       expect(acceptedWholeRunId, acceptedRun.diagnostic()).toBeTruthy();
@@ -231,7 +231,7 @@ export default defineExperiment({ adapter, evals: ["locator-background"] });
 
       // The same target still qualifies after adoption; the immutable origin is
       // revalidated instead of turning the accepted action into a blanket grant.
-      const nextDry = await niceeval.run(["exp", "accept", "--dry", "--json"]);
+      const nextDry = await niceeval.run(["exp", "--experiment", "accept", "--dry", "--json"]);
       expect(nextDry.exitCode, nextDry.diagnostic()).toBe(0);
       const nextPlan = decodeExpPlanDocument(nextDry.json());
       expect(nextPlan).toMatchObject({ total: 2, reused: 2 });

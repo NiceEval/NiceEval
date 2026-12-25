@@ -52,8 +52,8 @@ test.concurrent("fresh custom Provider group.stop 失败保留 sharedState，普
 
         const inspectionArgs = [
           "exp",
+          "recover",
           "shared-state-provider-stop-fails",
-          "--after",
           "--recover-shared-state",
           "runner/shared-state-provider-stop",
         ];

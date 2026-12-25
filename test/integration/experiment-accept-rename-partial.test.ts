@@ -145,7 +145,7 @@ describe("selective locator acceptance across renamed Experiment (--to)", () => 
       experimentHost.rename.plan({ cwd, sourceRunId: originRunId, newId: "billing", config }),
     );
     expect(plan.blocked?.reason).toBe("rename-identity-mismatch");
-    expect(plan.blocked?.detail).toContain("niceeval accept @<locator>... --to billing");
+    expect(plan.blocked?.detail).toContain("niceeval exp accept @<locator>... --to billing");
   });
 
   test("accept without targetExperimentId explains --to when origin Experiment was renamed", async () => {

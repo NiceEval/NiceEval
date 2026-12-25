@@ -497,7 +497,7 @@ export function prepareCurrentAdoptionTarget(input: {
       const base = `Current discovery does not contain Experiment "${input.experimentId}".`;
       const detail =
         input.hintRenamedTarget === true
-          ? `${base} If this Experiment was renamed, pass --to <target-experiment-id> to adopt unchanged locators into the renamed Experiment, or use niceeval exp rename <new-id> --run <source-run-id> for a whole Run.`
+          ? `${base} If this Experiment was renamed, pass --to <target-experiment-id> to adopt unchanged locators into the renamed Experiment, or use niceeval exp accept --run <source-run-id> --to <target-experiment-id> for a whole Run.`
           : base;
       return yield* Effect.fail(adoptionError("adoption-target-experiment-not-found", detail));
     }
@@ -1551,7 +1551,7 @@ export function prepareWholeRunAdoptionMembers(input: {
               : explanation?.kind === "unexplained"
                 ? explanation.diagnostic.summary
                 : undefined;
-          const guidance = `To adopt only the unchanged Attempts into "${input.target.experimentId}", pass their locators to niceeval accept @<locator>... --to ${input.target.experimentId}.`;
+          const guidance = `To adopt only the unchanged Attempts into "${input.target.experimentId}", pass their locators to niceeval exp accept @<locator>... --to ${input.target.experimentId}.`;
           const detail =
             summary !== undefined
               ? `Source locator ${source.locator.text} has changed or unprovable execution identity (${summary}); rename cannot adopt it. ${guidance}`

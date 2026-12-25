@@ -62,7 +62,7 @@ beforeAll(async () => {
   const { sessions } = await Effect.runPromise(experimentHost.invocationStatus.list({ cwd, all: false }));
   const invocationId = sessions[0]?.sessionId;
   if (invocationId === undefined) throw new Error("Missing active Invocation");
-  const args = ["invocation", "show", invocationId];
+  const args = ["exp", "status", invocationId];
   for (const deadline = Date.now() + 8_000; ; ) {
     const result = await runCli(cwd, [...args, "--json"]);
     expect(result.code, result.stderr).toBe(0);

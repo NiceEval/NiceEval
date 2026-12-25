@@ -485,7 +485,7 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
     }
   });
 
-  test("niceeval check rejects Direct Agent, missing workspaceAccess, invalid selectors, and required unsupported Provider with zero resources created", () => {
+  test("niceeval exp --dry=check rejects Direct Agent, missing workspaceAccess, invalid selectors, and required unsupported Provider with zero resources created", () => {
     expect(String(directCheckError)).toContain("workspace-access.unexpected-for-direct-agent");
     expect(String(missingDeclCheckError)).toContain("workspace-access.declaration-missing");
     expect(String(invalidSelectorCheckError)).toContain("workspace-access.selector-invalid");

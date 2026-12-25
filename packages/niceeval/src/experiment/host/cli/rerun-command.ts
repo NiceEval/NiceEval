@@ -1,6 +1,9 @@
 import { inspectionShellWord } from "../../../inspection/addressing.ts";
 import type { EXP_NORMAL_CLI_OPTIONS } from "./contribution.ts";
 
+/** First words after `niceeval exp` that never select an Experiment. */
+export const EXP_SUBCOMMANDS = ["help", "list", "status", "accept", "recover"] as const;
+
 /**
  * Whether the suggested rerun repeats an option of the original command. Everything that selects work
  * or limits what it may cost is repeated, so following the suggestion never runs or spends more.
@@ -47,8 +50,10 @@ export function rerunCommand(
       item.startsWith("-") ? [`--${name}=${item}`] : [`--${name}`, item],
     );
   });
-  const words = positionals.some((positional) => positional.startsWith("-"))
-    ? [...options, "--rerun", "--", ...positionals]
-    : [...positionals, ...options, "--rerun"];
+  const optionsFirst =
+    positionals.some((positional) => positional.startsWith("-")) ||
+    // Ahead of --experiment, an Eval prefix with one of these names would be read as the subcommand.
+    (values.experiment !== undefined && (EXP_SUBCOMMANDS as readonly unknown[]).includes(positionals[0]));
+  const words = optionsFirst ? [...options, "--rerun", "--", ...positionals] : [...positionals, ...options, "--rerun"];
   return ["niceeval", "exp", ...words].map(inspectionShellWord).join(" ");
 }

@@ -94,7 +94,7 @@ test.concurrent("failed 与 errored 在 NDJSON、JUnit 和退出码上保持可�
         }),
       ]);
 
-      const sessions = await niceeval.run(["invocation", "list", "--all"]);
+      const sessions = await niceeval.run(["exp", "status", "--all"]);
       expect(sessions.exitCode, sessions.diagnostic()).toBe(0);
       expect(sessions.stdout).toContain(`deliberate-fail  niceeval show run:${failedHumanRunId}`);
 

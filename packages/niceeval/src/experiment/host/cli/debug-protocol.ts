@@ -294,7 +294,7 @@ const BeforeCachePlanSchema: Schema.Codec<BeforeCachePlan> = Schema.Struct({
   ),
 });
 
-/** Current-candidate machine document emitted by `niceeval debug --json`; it intentionally has no version envelope. */
+/** Current-candidate machine document emitted by `niceeval exp --dry=steps --json`; it intentionally has no version envelope. */
 export const DebugPlanDocumentSchema = Schema.Struct({
   experimentId: Schema.String,
   evalId: Schema.optional(Schema.String),
@@ -306,7 +306,7 @@ export const DebugPlanDocumentSchema = Schema.Struct({
 /** Describes the readonly debug plan before Sandbox creation; planned commands and cache eligibility are declarations rather than proof of execution or a cache hit. */
 export type DebugPlanDocument = Schema.Schema.Type<typeof DebugPlanDocumentSchema>;
 
-/** Strictly decode the current candidate's sole `niceeval debug --json` document. */
+/** Strictly decode the current candidate's sole `niceeval exp --dry=steps --json` document. */
 export function decodeDebugPlanDocument(input: unknown): DebugPlanDocument {
   return Schema.decodeUnknownSync(DebugPlanDocumentSchema, {
     errors: "all",

@@ -60,8 +60,8 @@ test.concurrent("暂停的 owner 不会因 heartbeat 年龄失权，等待者可
           // sidecar must advance while the holder is actively running.
           const initialInspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-pause-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-pause",
           ]);
@@ -71,8 +71,8 @@ test.concurrent("暂停的 owner 不会因 heartbeat 年龄失权，等待者可
             async () => {
               const inspection = await niceeval.run([
                 "exp",
+                "recover",
                 "shared-state-pause-holder",
-                "--after",
                 "--recover-shared-state",
                 "runner/shared-state-pause",
               ]);
@@ -90,8 +90,8 @@ test.concurrent("暂停的 owner 不会因 heartbeat 年龄失权，等待者可
           // Establish the frozen baseline through the same public inspection.
           const pausedBaselineInspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-pause-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-pause",
           ]);
@@ -118,8 +118,8 @@ test.concurrent("暂停的 owner 不会因 heartbeat 年龄失权，等待者可
           expect(await exists(join(barrierRoot, "pause-waiter-setup-attempted"))).toBe(false);
           const pausedInspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-pause-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-pause",
           ]);
@@ -208,8 +208,8 @@ test.concurrent("崩溃的 recovery 可由新 actor 显式续接，旧 token 不
           // to obtain exact owner evidence without private-file access.
           const inspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -224,8 +224,8 @@ test.concurrent("崩溃的 recovery 可由新 actor 显式续接，旧 token 不
 
           const wrongToken = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
             "--owner-token",
@@ -237,8 +237,8 @@ test.concurrent("崩溃的 recovery 可由新 actor 显式续接，旧 token 不
           expect(await exists(join(barrierRoot, "crash-waiter-setup-attempted"))).toBe(false);
           const afterWrongToken = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -247,8 +247,8 @@ test.concurrent("崩溃的 recovery 可由新 actor 显式续接，旧 token 不
 
           const recoveryArgs = [
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
             "--owner-token",
@@ -311,8 +311,8 @@ test.concurrent("崩溃的 recovery 可由新 actor 显式续接，旧 token 不
 
           const staleToken = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-waiter",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
             "--owner-token",
@@ -323,8 +323,8 @@ test.concurrent("崩溃的 recovery 可由新 actor 显式续接，旧 token 不
           expect(staleToken.exitCode, staleToken.diagnostic()).toBe(1);
           const afterStaleToken = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-waiter",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -382,8 +382,8 @@ test.concurrent("实际 Experiment teardown 失败会保留 lease，等待者只
           expect(await exists(join(barrierRoot, "cleanup-waiter-setup-attempted"))).toBe(false);
           const inspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-cleanup-fails",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-cleanup-failure",
           ]);
@@ -424,8 +424,8 @@ test.concurrent("缺少 teardown 的显式 recovery 不改变 active generation"
 
           const inspectionArgs = [
             "exp",
+            "recover",
             "shared-state-recovery-without-teardown",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-recovery-without-teardown",
           ];
@@ -478,8 +478,8 @@ test.concurrent("显式 recovery 拒绝 JSON，并在两种帮助入口公开全
   await runnerE2E.case("shared-state-recovery-human-only-interface", async ({ commands: { niceeval } }) => {
     const jsonRecovery = await niceeval.run([
       "exp",
+      "recover",
       "shared-state-recovery-without-teardown",
-      "--after",
       "--recover-shared-state",
       "runner/shared-state-recovery-without-teardown",
       "--owner-token",
@@ -492,22 +492,22 @@ test.concurrent("显式 recovery 拒绝 JSON，并在两种帮助入口公开全
     expect(jsonRecovery.stderr).toContain("does not support --json");
     expect(jsonRecovery.stdout).toBe("");
 
-    const [rootHelp, expHelp] = await Promise.all([niceeval.run(["--help"]), niceeval.run(["exp", "help"])]);
+    const [rootHelp, expHelp, recoverHelp] = await Promise.all([
+      niceeval.run(["--help"]),
+      niceeval.run(["exp", "help"]),
+      niceeval.run(["exp", "recover", "--help"]),
+    ]);
     const recoveryFlags = [
       "--recover-shared-state <key>",
       "--owner-token <token>",
       "--confirm-owner-terminated",
       "--confirm-remote-quiesced",
     ];
-    expect(
-      [rootHelp, expHelp].map(({ exitCode, stdout }) => ({
-        exitCode,
-        hasFullRecoveryUsage: recoveryFlags.every((flag) => stdout.includes(flag)),
-      })),
-    ).toEqual([
-      { exitCode: 0, hasFullRecoveryUsage: true },
-      { exitCode: 0, hasFullRecoveryUsage: true },
-    ]);
+    expect(recoverHelp.exitCode, recoverHelp.diagnostic()).toBe(0);
+    expect(recoveryFlags.filter((flag) => !recoverHelp.stdout.includes(flag))).toEqual([]);
+    expect(expHelp.stdout).toContain("niceeval exp recover --help");
+    for (const { stdout } of [rootHelp, expHelp])
+      expect(recoveryFlags.filter((flag) => stdout.includes(flag))).toEqual([]);
   });
 });
 // @use-case docs/feature/experiments/use-case/concurrency-resume-interrupted-run.md
@@ -537,8 +537,8 @@ test.concurrent("SQLite recovery 原子清理 teardown 登记后才开放等待�
 
           const inspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -572,8 +572,8 @@ export default defineExperiment({
 
           const recoveryArgs = [
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
             "--owner-token",
@@ -633,8 +633,8 @@ test.concurrent("作者改掉 sharedState key 后，旧 key 仍以 immutable evi
 
           const originalInspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -662,8 +662,8 @@ export default defineExperiment({
           // though this Experiment now declares a different key.
           const afterChangeInspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -673,8 +673,8 @@ export default defineExperiment({
 
           const recoveryArgs = [
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
             "--owner-token",
@@ -729,8 +729,8 @@ test.concurrent("作者删除 sharedState 声明后仍可按遗留 key 执行一
 
           const beforeRemoval = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -754,8 +754,8 @@ export default defineExperiment({
 
           const afterRemovalInspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -766,8 +766,8 @@ export default defineExperiment({
           const recovered = await niceeval.run(
             [
               "exp",
+              "recover",
               "shared-state-crash-holder",
-              "--after",
               "--recover-shared-state",
               "runner/shared-state-crash",
               "--owner-token",
@@ -814,8 +814,8 @@ test.concurrent("非函数 teardown 被公开 CLI 拒绝，遗留 owner 不会�
 
           const inspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-crash-holder",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-crash",
           ]);
@@ -841,8 +841,8 @@ export default defineExperiment({
           const rejected = await niceeval.run(
             [
               "exp",
+              "recover",
               "shared-state-crash-holder",
-              "--after",
               "--recover-shared-state",
               "runner/shared-state-crash",
               "--owner-token",

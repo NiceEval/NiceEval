@@ -54,8 +54,8 @@ test.concurrent("启动期遗留 teardown 先取得同 key authority，健康等
 
           const inspectionArgs = [
             "exp",
+            "recover",
             "shared-state-startup-authority",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-startup-authority",
           ];
@@ -98,8 +98,8 @@ test.concurrent("启动期遗留 teardown 先取得同 key authority，健康等
               .run(
                 [
                   "exp",
+                  "recover",
                   "shared-state-startup-authority",
-                  "--after",
                   "--recover-shared-state",
                   "runner/shared-state-startup-authority",
                   "--owner-token",
@@ -177,7 +177,7 @@ test.concurrent("full-carry 的 selected Experiment 也在同 key authority 后�
           await holder.done;
           await rm(agentStartedPath, { force: true });
 
-          const inspectionArgs = ["exp", experiment, "--after", "--recover-shared-state", key];
+          const inspectionArgs = ["exp", "recover", experiment, "--recover-shared-state", key];
           const inspection = await niceeval.run(inspectionArgs, { env });
           expect(inspection.exitCode, inspection.diagnostic()).toBe(1);
           ownerToken = ownerTokenFromInspection(inspection.stderr);
@@ -217,8 +217,8 @@ test.concurrent("full-carry 的 selected Experiment 也在同 key authority 后�
               .run(
                 [
                   "exp",
+                  "recover",
                   experiment,
-                  "--after",
                   "--recover-shared-state",
                   key,
                   "--owner-token",

@@ -40,12 +40,12 @@ test.concurrent("invocation show 显示清洗并按 Unicode 截断的探测原�
           throw new Error(result.diagnostic());
         }),
       ]);
-      const list = await niceeval.run(["invocation", "list", "--json"]);
+      const list = await niceeval.run(["exp", "status", "--json"]);
       expect(list.exitCode, list.diagnostic()).toBe(0);
       const invocation = only(decodeSessionListDocument(list.json()).sessions, () => true);
       const detail = await pollUntil(
         async () => {
-          const shown = await niceeval.run(["invocation", "show", invocation.sessionId, "--json"]);
+          const shown = await niceeval.run(["exp", "status", invocation.sessionId, "--json"]);
           expect(shown.exitCode, shown.diagnostic()).toBe(0);
           const { session } = decodeSessionShowDocument(shown.json());
           if (!("experiments" in session)) throw new Error("active invocation missing");

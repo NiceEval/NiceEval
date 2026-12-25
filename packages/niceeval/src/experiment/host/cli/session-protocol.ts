@@ -14,7 +14,7 @@ export const SessionListDocumentSchema = Schema.Struct({
   expired: Schema.mutable(Schema.Array(ExpiredSessionPayloadSchema)),
 });
 
-/** The `niceeval invocation list --json` payload. */
+/** The `niceeval exp status --json` payload. */
 export type SessionListDocument = typeof SessionListDocumentSchema.Type;
 
 /** CLI JSON omits expired unless the selected Session has expired. */
@@ -23,7 +23,7 @@ export const SessionShowDocumentSchema = Schema.Struct({
   expired: Schema.optionalKey(Schema.Boolean),
 });
 
-/** The `niceeval invocation show --json` payload. */
+/** The `niceeval exp status <invocation-id> --json` payload. */
 export type SessionShowDocument = typeof SessionShowDocumentSchema.Type;
 
 /** Encode the internal list at the CLI JSON boundary. */

@@ -17,6 +17,7 @@ import {
   renderFeatureCommandIndex,
   type CliCommandContribution,
 } from "./contribution.ts";
+import { replacedCommandMessage } from "./replaced-commands.ts";
 import type { AnyCliFeatureError } from "./feature-failure.ts";
 import { ownErrorCode, renderMigrationAssistance, summarizeUnknownError } from "../error-assistance/index.ts";
 
@@ -113,7 +114,10 @@ function packageVersion() {
   );
 }
 
-function rootHelp<R>(commands: readonly CliCommandContribution<R, AnyCliFeatureError>[]): string {
+function rootHelp<R>(
+  commands: readonly CliCommandContribution<R, AnyCliFeatureError>[],
+  maintenance: readonly string[],
+): string {
   return (
     `niceeval — agent-native evals
 
@@ -124,8 +128,11 @@ Application options:
   -h, --help       print this command index
   -v, --version    print the installed version
 
-Run \`niceeval <command> --help\` for command-specific usage.
-` + renderFeatureCommandIndex(commands)
+` +
+    renderFeatureCommandIndex(commands.filter(({ name }) => !maintenance.includes(name))).trimStart() +
+    `
+Maintenance: ${maintenance.join(", ")}. Run \`niceeval <command> --help\` for usage.
+`
   );
 }
 
@@ -139,10 +146,18 @@ function optionBeforeRoot(option: "help" | "version", tokens: Parameters<typeof 
 /**
  * Route one immutable contribution. The aggregate parse discovers the indexed
  * root token only; the selected command performs its own authoritative parse.
+ * A former command is refused before that parse, which would otherwise report
+ * its removed options instead of its replacement.
  */
-export const cliProgram = <R>(commands: readonly CliCommandContribution<R, AnyCliFeatureError>[]) =>
+export const cliProgram = <R>(
+  commands: readonly CliCommandContribution<R, AnyCliFeatureError>[],
+  /** Commands that root help names on one line instead of listing. */
+  maintenance: readonly string[],
+) =>
   Effect.gen(function* () {
     const facts = yield* invocationFacts();
+    const replaced = replacedCommandMessage(facts.argv);
+    if (replaced !== undefined) return yield* Effect.fail(usageError(replaced));
     const argumentsService = yield* CliArguments;
     const parsed = yield* Effect.try({
       try: () => argumentsService.parse(facts.argv, composeCliOptionSchema(commands, APPLICATION_CLI_OPTIONS)),
@@ -155,7 +170,7 @@ export const cliProgram = <R>(commands: readonly CliCommandContribution<R, AnyCl
 
     if (route?.kind === "application-option") {
       if (route.option === "help") {
-        yield* writeStdout(rootHelp(commands));
+        yield* writeStdout(rootHelp(commands, maintenance));
         return 0;
       }
       yield* writeStdout(`${yield* packageVersion()}\n`);
@@ -167,15 +182,12 @@ export const cliProgram = <R>(commands: readonly CliCommandContribution<R, AnyCl
 
     const root = locateCliRoot(parsed.tokens);
     if (optionBeforeRoot("help", parsed.tokens)) {
-      yield* writeStdout(rootHelp(commands));
+      yield* writeStdout(rootHelp(commands, maintenance));
       return 0;
     }
     if (optionBeforeRoot("version", parsed.tokens)) {
       yield* writeStdout(`${yield* packageVersion()}\n`);
       return 0;
-    }
-    if (root?.name === "session") {
-      return yield* Effect.fail(usageError("Command session is no longer supported. Use invocation list/show.\n"));
     }
     if (root !== undefined) {
       return yield* Effect.fail(
@@ -185,7 +197,7 @@ Run \`niceeval --help\` for usage.
       );
     }
     if (facts.argv.length === 0 || parsed.values.help === true) {
-      yield* writeStdout(rootHelp(commands));
+      yield* writeStdout(rootHelp(commands, maintenance));
       return 0;
     }
     if (parsed.values.version === true) {

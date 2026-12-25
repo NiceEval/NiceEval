@@ -5,7 +5,6 @@ import { composeCliCommands } from "./contribution.ts";
 import type { AnyCliFeatureError } from "./feature-failure.ts";
 import { dockerCliCommand } from "../docker/cli/contribution.ts";
 import { sandboxCliCommand } from "../sandbox/cli/contribution.ts";
-import { evalCatalogCliCommand } from "../eval/cli/contribution.ts";
 import { experimentCliContributions } from "../experiment/host/cli/contribution.ts";
 import { ExperimentCliTerminal } from "../experiment/host/cli/terminal.ts";
 import { showCliCommand, compareCliCommand } from "../show/contribution.ts";
@@ -53,16 +52,16 @@ type CliFeatureRequirements =
   | Scope.Scope;
 
 const featureCommands = composeCliCommands<CliFeatureRequirements, AnyCliFeatureError>([
+  projectInitCliCommand,
   ...experimentCliContributions,
-  evalCatalogCliCommand,
-  compareCliCommand,
   showCliCommand,
-  runCliCommand,
+  compareCliCommand,
   viewCliCommand,
+  runCliCommand,
   sandboxCliCommand,
   dockerCliCommand,
-  projectInitCliCommand,
 ]);
+const maintenanceCommands = [runCliCommand.name, sandboxCliCommand.name, dockerCliCommand.name];
 
 interface CliPlatform {
   readonly project: typeof NodeProjectLive;
@@ -78,7 +77,9 @@ export const cliApplication = (platform: CliPlatform) =>
       // Capture this application's services once. HTTP callbacks share its runtime;
       // the root Scope interrupts and drains every remaining callback fiber.
       const run = yield* FiberSet.makeRuntimePromise();
-      return yield* cliProgram(featureCommands).pipe(Effect.provideService(ViewApplicationRuntime, { run }));
+      return yield* cliProgram(featureCommands, maintenanceCommands).pipe(
+        Effect.provideService(ViewApplicationRuntime, { run }),
+      );
     }),
   ).pipe(
     // Application bootstrap is the sole provider of concrete Node services.

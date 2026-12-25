@@ -108,7 +108,7 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
       join(paths.projectRoot, "experiments", "sandbox-action-debug.ts"),
     );
     const sideEffects = join(paths.projectRoot, "sandbox-action-debug-side-effects.ndjson");
-    const receipt = await niceeval.run(["debug", "sandbox-action-debug", "sandbox-action-debug/plan", "--json"]);
+    const receipt = await niceeval.run(["exp", "sandbox-action-debug", "sandbox-action-debug/plan", "--dry=steps", "--json"]);
 
     expect(receipt.exitCode, receipt.diagnostic()).toBe(0);
     expect(receipt.stderr).toBe("");
@@ -335,7 +335,7 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
     expect(installNodes).toHaveLength(1 + installChildren.length);
     expect(nodes.some((node) => actionId(node) === "debug-agent-probe")).toBe(false);
 
-    const human = await niceeval.run(["debug", "sandbox-action-debug", "sandbox-action-debug/plan"]);
+    const human = await niceeval.run(["exp", "sandbox-action-debug", "sandbox-action-debug/plan", "--dry=steps"]);
     expect(human.exitCode, human.diagnostic()).toBe(0);
     expect(human.stderr).toBe("");
     expect(human.stdout).toContain("COMMAND PLAN");
@@ -384,7 +384,7 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
       join(paths.projectRoot, "experiments", "sandbox-action-debug.ts"),
       join(paths.projectRoot, "experiments", "sandbox-action-shared.ts"),
     );
-    const shared = await niceeval.run(["debug", "sandbox-action-shared", "sandbox-action-debug/plan", "--json"]);
+    const shared = await niceeval.run(["exp", "sandbox-action-shared", "sandbox-action-debug/plan", "--dry=steps", "--json"]);
     expect(shared.exitCode, shared.diagnostic()).toBe(0);
     const sharedPlan = decodeDebugPlanDocument(shared.json<unknown>());
     const sharedNodes = actionNodes(sharedPlan.commandPlan);
@@ -398,9 +398,10 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
       join(paths.projectRoot, "experiments", "sandbox-action-debug-invalid.ts"),
     );
     const invalid = await niceeval.run([
-      "debug",
+      "exp",
       "sandbox-action-debug-invalid",
       "sandbox-action-debug/plan",
+      "--dry=steps",
       "--json",
     ]);
     expect(invalid.exitCode, invalid.diagnostic()).not.toBe(0);
@@ -411,7 +412,7 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
     expect(invalid.stderr).toContain("invalid-cycle-b");
     expect(invalid.stderr).not.toContain("defect");
 
-    const wholeExperiment = await niceeval.run(["debug", "sandbox-action-debug", "--json"]);
+    const wholeExperiment = await niceeval.run(["exp", "sandbox-action-debug", "--dry=steps", "--json"]);
     expect(wholeExperiment.exitCode, wholeExperiment.diagnostic()).toBe(0);
     const wholeDocument = decodeDebugPlanDocument(wholeExperiment.json<unknown>());
     expect(wholeDocument).toEqual(

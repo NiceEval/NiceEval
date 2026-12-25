@@ -2056,7 +2056,7 @@ function commandPlanLaneLabel(lane: CommandPlanLane): string {
 }
 
 /**
- * `niceeval debug` 的人读投影。只呈现保证的局部顺序，不给并发 lane 编造全局序号。
+ * `niceeval exp --dry=steps` 的人读投影。只呈现保证的局部顺序，不给并发 lane 编造全局序号。
  * TTY 画区域框，NO_COLOR / 非 TTY / 窄终端按全仓 panel 契约退化为 plain。
  */
 export function renderHumanCommandPlan(plan: CommandPlan, options: HumanCommandPlanOptions): string {
@@ -2172,7 +2172,7 @@ function renderPreviousResultDeltaGroups(input: HumanDryPlanInput): string[] {
       if (prior.evidenceState !== "dangling") out.push("  review: niceeval view");
       out.push(
         prior.acceptance === "available"
-          ? `  accept: niceeval accept ${prior.locator}`
+          ? `  accept: niceeval exp accept ${prior.locator}`
           : "  accept: unavailable (legacy locator; rerun to create an acceptable result)",
       );
     }

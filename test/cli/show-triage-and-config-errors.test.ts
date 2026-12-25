@@ -207,7 +207,7 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
   });
 
   test("config module load failure surfaces sanitized root cause instead of bare operation name", async () => {
-    const result = await invokeCli(brokenConfigDir, ["list"]);
+    const result = await invokeCli(brokenConfigDir, ["exp", "list", "--evals"]);
     expect(result.code).not.toBe(0);
     expect(result.stderr).toContain("Missing NICEEVAL_HOME");
     expect(result.stderr).toContain("Bearer <redacted>");

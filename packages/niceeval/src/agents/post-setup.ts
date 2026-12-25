@@ -46,7 +46,7 @@ export function registerAgentLifecycleHookCommands<T extends SandboxAgent>(
   return agent;
 }
 
-/** @internal `niceeval debug` 只读取已登记的声明，不执行 hook。 */
+/** @internal `niceeval exp --dry=steps` 只读取已登记的声明，不执行 hook。 */
 export function agentLifecycleHookCommandsOf(agent: Agent): AgentLifecycleHookCommands | undefined {
   return lifecycleHookCommands.get(agent);
 }

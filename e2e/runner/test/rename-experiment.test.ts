@@ -33,7 +33,7 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
       expect(sourceBefore.exitCode, sourceBefore.diagnostic()).toBe(0);
       const sourceFacts = sourceBefore.run().run;
 
-      const preview = await niceeval.run(["exp", "rename", "renamed", "--run", sourceRunId, "--dry"]);
+      const preview = await niceeval.run(["exp", "accept", "--run", sourceRunId, "--to", "renamed", "--dry"]);
       expect(preview.exitCode, preview.diagnostic()).toBe(0);
       expect(preview.stdout).toContain(sourceRunId);
       expect(preview.stdout).toContain(sourceLocator);
@@ -46,7 +46,7 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
       expect(existing.exitCode, existing.diagnostic()).toBe(0);
       const existingRunId = only(existing.expReceipt().createdRunIds, () => true, existing.diagnostic());
 
-      const adopted = await niceeval.run(["exp", "rename", "renamed", "--run", sourceRunId]);
+      const adopted = await niceeval.run(["exp", "accept", "--run", sourceRunId, "--to", "renamed"]);
       expect(adopted.exitCode, adopted.diagnostic()).toBe(0);
       expect(adopted.stdout).toContain(sourceLocator);
       const adoptedRunId = adopted.stdout.match(/Accepted 1 attempts into new Run ([0-9a-f-]{36})\./)?.[1];
@@ -82,7 +82,7 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
       const definition = await readFile(targetPath, "utf8");
 
       await writeFile(targetPath, definition.replace("defineExperiment({", "defineExperiment({ attempts: 2,"));
-      const wider = await niceeval.run(["exp", "rename", "renamed", "--run", sourceRunId]);
+      const wider = await niceeval.run(["exp", "accept", "--run", sourceRunId, "--to", "renamed"]);
       expect(wider.exitCode, wider.diagnostic()).toBe(0);
       const widerRunId = wider.stdout.match(/Accepted 1 attempts into new Run ([0-9a-f-]{36})\./)?.[1];
       expect(widerRunId, wider.diagnostic()).toBeDefined();
@@ -97,7 +97,7 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
       expect(beforeRejected.exitCode, beforeRejected.diagnostic()).toBe(0);
       await writeFile(targetPath, definition);
       await rename(targetPath, join(paths.projectRoot, "experiments", "narrower.ts"));
-      const narrower = await niceeval.run(["exp", "rename", "narrower", "--run", widerFullRunId]);
+      const narrower = await niceeval.run(["exp", "accept", "--run", widerFullRunId, "--to", "narrower"]);
       expect(narrower.exitCode, narrower.diagnostic()).not.toBe(0);
       expect(`${narrower.stdout}${narrower.stderr}`).toContain("does not have one exact target");
       expect(`${narrower.stdout}${narrower.stderr}`).not.toContain("rename-run-not-closed");
@@ -106,7 +106,7 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
         targetPath,
         definition.replace("defineExperiment({", "defineExperiment({ flags: { changed: true },"),
       );
-      const changed = await niceeval.run(["exp", "rename", "renamed", "--run", sourceRunId]);
+      const changed = await niceeval.run(["exp", "accept", "--run", sourceRunId, "--to", "renamed"]);
       expect(changed.exitCode, changed.diagnostic()).not.toBe(0);
       expect(`${changed.stdout}${changed.stderr}`).toContain("identity");
       const changedPlan = await niceeval.run(["exp", "renamed", "--dry", "--json"]);
@@ -184,7 +184,7 @@ test.concurrent("删除旧实验后明确采用指定 Run，保留来源并持�
       const hookedRunId = only(hooked.expReceipt().createdRunIds, () => true, hooked.diagnostic());
       await writeFile(targetPath, definition);
       await rename(targetPath, join(paths.projectRoot, "experiments", "hook-free.ts"));
-      const removedHook = await niceeval.run(["exp", "rename", "hook-free", "--run", hookedRunId]);
+      const removedHook = await niceeval.run(["exp", "accept", "--run", hookedRunId, "--to", "hook-free"]);
       expect(removedHook.exitCode, removedHook.diagnostic()).not.toBe(0);
       expect(`${removedHook.stdout}${removedHook.stderr}`).toContain(
         "opaque or unknown Experiment hook declarations; pure rename cannot be proven",

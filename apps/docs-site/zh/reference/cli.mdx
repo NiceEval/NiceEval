@@ -198,8 +198,6 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 |---|---|---|---|
 | `--help` | `niceeval` | boolean | 打印根命令索引。 |
 | `--version` | `niceeval` | boolean | 打印当前安装的 NiceEval 版本。 |
-| `--tag` | `niceeval check`、`niceeval exp`、`niceeval exp list` | string | 只选择带有该 tag 的评估用例。 |
-| `--help` | `niceeval check`、`niceeval exp`、`niceeval exp list`、`niceeval exp rename`、`niceeval exp --after`、`niceeval debug`、`niceeval accept`、`niceeval invocation` | boolean | 打印该命令的帮助。 |
 | `--experiment` | `niceeval exp` | string[] | 按 Experiment selector 缩小当前项目的结果。 |
 | `--attempts` | `niceeval exp` | number | 让每个选中的评估用例运行指定次数。 |
 | `--max-concurrency` | `niceeval exp` | number | 限制同时执行的 Attempt 数量。 |
@@ -208,31 +206,30 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--sandbox-before-cache` | `niceeval exp` | string | Use or bypass the Sandbox before cache. |
 | `--timeout` | `niceeval exp` | number | 以毫秒设置每个 Attempt 的超时时间。 |
 | `--budget` | `niceeval exp` | number | 以美元设置本次 Invocation 的预算。 |
+| `--tag` | `niceeval exp`、`niceeval exp list` | string | 只选择带有该 tag 的评估用例。 |
 | `--junit` | `niceeval exp` | string | 写出必需的 JUnit 报告。 |
 | `--json` | `niceeval exp` | boolean | 写出该命令的机器文档或事件流。 |
-| `--dry` | `niceeval exp` | boolean | 规划但不创建 Invocation。 |
+| `--dry`（单独使用为 `plan`） / `--dry=plan\|check\|steps` | `niceeval exp` | `plan` \| `check` \| `steps` | 只预览，不运行：`check` 检查选择与 Sandbox 连接，`plan` 列出沿用与重跑，`steps` 列出准备步骤。 |
 | `--rerun`（单独使用为 `failed`） / `--rerun=failed\|all` / `--rerun failed\|all` | `niceeval exp` | `failed` \| `all` | 要求重新运行失败目标或全部目标。 |
 | `--keep-sandbox`（单独使用为 `failed`） / `--keep-sandbox=failed\|all` | `niceeval exp` | `failed` \| `all` | 保留 failed 或全部已结束 Attempt 的 Sandbox。 |
 | `--pause-on-failure` | `niceeval exp` | boolean | Pause failed Attempts before cleanup for native debugging. |
 | `--no-pause` | `niceeval exp` | boolean | Disable failure pauses configured by the project. |
 | `--early-exit` / `--no-early-exit` | `niceeval exp` | boolean | 某次结果通过后停止该评估用例余下的 Attempt。 |
+| `--help` | `niceeval exp`、`niceeval exp list`、`niceeval exp status`、`niceeval exp accept`、`niceeval exp recover` | boolean | 打印该命令的帮助。 |
+| `--evals` | `niceeval exp list` | boolean | 列出 Eval，而不是 Experiment。 |
 | `--json` | `niceeval exp list` | boolean | 写出该命令的机器文档或事件流。 |
-| `--run` | `niceeval exp rename` | string[] | 选择要采用到目标 Experiment 的一个精确 Run；重复传入会被拒绝。 |
-| `--dry` | `niceeval exp rename` | boolean | 预览显式 Experiment 重命名。 |
-| `--json` | `niceeval exp rename` | boolean | 写出该命令的机器文档或事件流。 |
-| `--after` | `niceeval exp --after` | boolean | 运行显式的 Experiment after 恢复。 |
-| `--json` | `niceeval exp --after` | boolean | 写出该命令的机器文档或事件流。 |
-| `--recover-shared-state` | `niceeval exp --after` | string | 指定要显式恢复的共享状态 key。 |
-| `--owner-token` | `niceeval exp --after` | string | 提供准确的共享状态 owner token。 |
-| `--confirm-owner-terminated` | `niceeval exp --after` | boolean | 确认记录的 owner 已终止。 |
-| `--confirm-remote-quiesced` | `niceeval exp --after` | boolean | 确认远端共享状态已静止。 |
-| `--json` | `niceeval debug` | boolean | 写出该命令的机器文档或事件流。 |
-| `--run` | `niceeval accept` | string[] | 采用一个已发布的精确 Run；重复传入会被拒绝。 |
-| `--to` | `niceeval accept` | string | 按 experiment-rename/v1 将未变更的 locator 选择性采用到改名后的目标 Experiment。 |
-| `--dry` | `niceeval accept` | boolean | 完成采用预检，但不发布新 Run。 |
-| `--confirm-source` | `niceeval accept` | string | 审阅源码差异后，用预览摘要确认本批行为等价。 |
-| `--all` | `niceeval invocation` | boolean | 包含已经完成的 Invocation 状态条目。 |
-| `--json` | `niceeval invocation` | boolean | 写出该命令的机器文档或事件流。 |
+| `--experiment` | `niceeval exp status` | string[] | 只列出该路径前缀下 Experiment 的 Invocation。 |
+| `--all` | `niceeval exp status` | boolean | 包含已经完成的 Invocation 状态条目。 |
+| `--json` | `niceeval exp status` | boolean | 写出该命令的机器文档或事件流。 |
+| `--run` | `niceeval exp accept` | string[] | 采用一个已发布的精确 Run；重复传入会被拒绝。 |
+| `--to` | `niceeval exp accept` | string | 采用到改名后的目标 Experiment；要求执行行为未变。 |
+| `--dry` | `niceeval exp accept` | boolean | 完成采用预检，但不发布新 Run。 |
+| `--confirm-source` | `niceeval exp accept` | string | 审阅源码差异后，用预览摘要确认本批行为等价。 |
+| `--json` | `niceeval exp accept` | boolean | 输出整 Run 改名采用的机器文档；仅用于 `--run` 与 `--to` 同时给出时。 |
+| `--recover-shared-state` | `niceeval exp recover` | string | 指定要显式恢复的共享状态 key。 |
+| `--owner-token` | `niceeval exp recover` | string | 提供准确的共享状态 owner token。 |
+| `--confirm-owner-terminated` | `niceeval exp recover` | boolean | 确认记录的 owner 已终止。 |
+| `--confirm-remote-quiesced` | `niceeval exp recover` | boolean | 确认远端共享状态已静止。 |
 | `--state` | `niceeval run list` | string[] | 按 Run 状态筛选；可重复传入，任一状态匹配即可。 |
 | `--experiment` | `niceeval run list` | string[] | 按一个 Experiment ID 路径前缀筛选 Run。 |
 | `--limit` | `niceeval run list` | string | 最多返回指定数量的 Run，并报告省略数量。 |
@@ -278,7 +275,7 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--domain` | `niceeval docker cache inventory`、`niceeval docker cache gc` | string | 选择一个由 NiceEval 管理的 Docker 缓存域。 |
 | `--apply` | `niceeval docker cache gc` | string | 应用先前签发的 Docker 缓存回收计划。 |
 | `--help` | `niceeval docker` | boolean | 打印该命令的帮助。 |
-| `--json` | `niceeval sandbox` | boolean | 以 JSON 输出 Sandbox 维护与缓存结果。 |
+| `--json` | `niceeval sandbox` | boolean | 以 JSON 输出 Sandbox 缓存结果。 |
 | `--provider` | `niceeval sandbox cache ls`、`niceeval sandbox cache prune` | string | 按远端 snapshot Provider 筛选（instabox、e2b、opensandbox）。 |
 | `--project` | `niceeval sandbox cache ls`、`niceeval sandbox cache prune` | string | 按项目名筛选远端 snapshot 缓存条目。 |
 | `--state` | `niceeval sandbox cache ls` | string[] | 按账本状态筛选远端 snapshot 库存（ready、deleting、preparing、deleted、all）。 |
@@ -288,8 +285,6 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--untracked` | `niceeval sandbox cache prune` | boolean | 清理当前账本未登记的远端 niceeval-* 快照（须配合 --older-than 或 --all）。 |
 | `--dry` | `niceeval sandbox cache prune` | boolean | 仅预览远端 snapshot 清理候选与跳过原因，不修改账本或远端资源。 |
 | `--help` | `niceeval sandbox` | boolean | 打印该命令的帮助。 |
-| `--tag` | `niceeval list` | string | 只选择带有该 tag 的评估用例。 |
-| `--help` | `niceeval list` | boolean | 打印该命令的帮助。 |
 
 {/* GENERATED:END cli-flags */}
 

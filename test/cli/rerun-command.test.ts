@@ -133,3 +133,14 @@ test("the suggested rerun survives the shell and keeps every selection and spend
     { numRuns: 60 },
   );
 });
+
+// @feature docs/feature/experiments/README.md#cli-failures
+test("an Eval prefix named like a subcommand still selects Evals in the suggested rerun", () => {
+  fc.assert(
+    fc.property(fc.constantFrom("help", "list", "status", "accept", "recover"), (word) => {
+      const words = rerunCommand({ experiment: ["set/a"] }, [word]).split(" ");
+      expect(words).toContain(word);
+      expect(words.indexOf("--experiment")).toBeLessThan(words.indexOf(word));
+    }),
+  );
+});

@@ -176,7 +176,7 @@ test("a group accumulates across attempts and resumes from the last committed ch
     const offlineRun = await invokeCli(cwd, ["show", `run:${runId}`, "--record", portable, "--json"]);
     expect(offlineRun.code, offlineRun.stderr).toBe(0);
     expect(JSON.parse(offlineRun.stdout).run.value.sandboxState).toEqual(run.sandboxState);
-    const accepted = await invokeCli(cwd, ["accept", published[0]!, "--dry"]);
+    const accepted = await invokeCli(cwd, ["exp", "accept", published[0]!, "--dry"]);
     expect(accepted.code).not.toBe(0);
     expect(accepted.stderr).toContain("state-adoption-unsupported");
     const current = await runCli(cwd, ["show", "--json"]);
@@ -310,7 +310,7 @@ test.each(["before", "after"] as const)("exact CLI recovery around the checkpoin
     const recoveryKey = "state/" + createHash("sha256").update(canonical).digest("hex");
     const evidence = await Effect.runPromise(experimentHost.after.inspect({ cwd, currentHost: hostname(), recoveryKey, experimentSelector: "runs" }));
     if (evidence.status !== "ready" || evidence.evidence === undefined) throw new Error(JSON.stringify(evidence));
-    const recovered = await invokeCli(cwd, ["exp", "runs", "--after", "--recover-shared-state", recoveryKey,
+    const recovered = await invokeCli(cwd, ["exp", "recover", "runs", "--recover-shared-state", recoveryKey,
       "--owner-token", evidence.evidence.ownerToken, "--confirm-owner-terminated", "--confirm-remote-quiesced"]);
     expect(recovered.code, recovered.stderr + recovered.stdout).toBe(0);
     const { run } = await Effect.runPromise(runHost.get({ cwd, runId }));

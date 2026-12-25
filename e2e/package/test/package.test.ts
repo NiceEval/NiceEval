@@ -259,7 +259,7 @@ test("pnpm 11 默认 CommonJS 项目无需补运行依赖即可完成安装后 C
     expect(initialized.exitCode, initialized.diagnostic()).toBe(0);
     expect(existsSync(join(paths.projectRoot, "niceeval.config.ts"))).toBe(true);
 
-    const listed = await niceeval.run(["list"]);
+    const listed = await niceeval.run(["exp", "list", "--evals"]);
     expect(listed.exitCode, listed.diagnostic()).toBe(0);
     expect(listed.stdout).toMatch(/cjs-default/);
     expect(listed.stdout).toMatch(/tsx-default/);

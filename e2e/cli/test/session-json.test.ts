@@ -9,13 +9,13 @@ test.concurrent("脚本按 Invocation identity 严格读取完成状态", async 
     expect(completed.exitCode, completed.diagnostic()).toBe(0);
     const invocationId = completed.expReceipt().invocationId;
 
-    const listed = await niceeval.run(["invocation", "list", "--all", "--json"]);
+    const listed = await niceeval.run(["exp", "status", "--all", "--json"]);
     expect(listed.exitCode, listed.diagnostic()).toBe(0);
     const list = decodeSessionListDocument(listed.json<unknown>());
     expect(Object.keys(list).sort()).toEqual(["expired", "sessions"]);
     expect(list.sessions).toContainEqual(expect.objectContaining({ sessionId: invocationId, status: "completed" }));
 
-    const shown = await niceeval.run(["invocation", "show", invocationId, "--json"]);
+    const shown = await niceeval.run(["exp", "status", invocationId, "--json"]);
     expect(shown.exitCode, shown.diagnostic()).toBe(0);
     const detail = decodeSessionShowDocument(shown.json<unknown>());
     expect(Object.keys(detail)).toEqual(["session"]);
