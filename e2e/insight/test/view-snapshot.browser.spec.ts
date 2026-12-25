@@ -664,7 +664,9 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
         await expect(trajectory.getByText("Tools / Tool", { exact: true })).toBeVisible();
         const search = sendDetail.getByRole("searchbox", { name: "Search trajectory" });
         await expect(search).toBeVisible();
-        const toolOccurrence = sendDetail.getByRole("button", { name: /^tool: command_execution\b/i }).first();
+        // The timeline has a button with the same name for each event; the rows hold the evidence.
+        const eventRows = sendDetail.getByRole("article");
+        const toolOccurrence = eventRows.getByRole("button", { name: /^tool: command_execution\b/i });
         await toolOccurrence.click();
         await expect(toolOccurrence).toHaveAttribute("aria-expanded", "true");
         const toolPreview = toolOccurrence
