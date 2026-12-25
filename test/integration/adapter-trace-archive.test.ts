@@ -15,7 +15,7 @@ import {
 
 const FILES = {
   "adapters/archive.ts": `
-import { defineAdapter } from "niceeval/adapter";
+import { defineAdapter } from "niceeval";
 import { readFile, writeFile } from "node:fs/promises";
 
 export const adapter = defineAdapter({

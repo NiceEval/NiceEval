@@ -148,10 +148,10 @@ describe("Builtin model catalog normalization for pricing and context windows", 
         `,
         "ctx.eval.ts": `
           import { defineEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           export default defineEval({
             test(t) {
-              t.judge({ huge: "x".repeat(${overflowPayloadChars}) }, defineJudge({ rubric: "Check context" })).label("ctx");
+              t.check({ huge: "x".repeat(${overflowPayloadChars}) }, defineGrade({ rubric: "Check context" })).gate(1).label("ctx");
             },
           });
         `,

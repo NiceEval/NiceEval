@@ -5,7 +5,7 @@ import { PassThrough, Readable } from "node:stream";
 import { gunzipSync } from "node:zlib";
 import { Effect, Result } from "effect";
 import fc from "fast-check";
-import { experimentDisplayName } from "niceeval";
+import { experimentDisplayName } from "../../packages/niceeval/src/experiment/presentation.ts";
 import { decodeExpPlanDocument, decodeExpStartEvent, decodeExpTerminalEvent } from "niceeval/experiment/host";
 import { decodeInspectionDocument } from "niceeval/inspection";
 import { runHost } from "niceeval/run/host";

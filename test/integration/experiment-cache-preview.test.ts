@@ -18,8 +18,8 @@ test("debug reports each declared before prefix once with its selected Eval cons
       const evalIds = keys.map((key) => `fixture/${key}`);
       const project = await createFixtureProject("niceeval-debug-cache", {
         "evals/fixture.eval.ts": `
-          import { defineDataset } from "niceeval";
-          export default defineDataset({ data: ${JSON.stringify(keys)}, key: (key) => key, test() {} });
+          import { defineEval } from "niceeval";
+          export default Object.fromEntries(${JSON.stringify(keys)}.map((key) => [key, defineEval({ test() {} })]));
         `,
         "experiments/cache.ts": `
           import { defineExperiment } from "niceeval";

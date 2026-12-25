@@ -316,7 +316,7 @@ import { equals, greaterThan, includes, toolMatch } from "niceeval/expect";
 export default defineEval({
   async test(t) {
     const coding = await t.send("TASK_CODING: write, edit, and cat notes.txt.");
-    await coding.succeeded().orStop();
+    await coding.succeeded().require();
     t.calledTool(toolMatch("file_write", { status: "completed" }));
     t.calledTool(toolMatch("file_edit", { status: "completed" }));
     t.calledTool(toolMatch("shell", { status: "completed" }));
@@ -332,7 +332,7 @@ export default defineEval({
       optionIds: ["Node.js", "Bun"],
     });
     const resumed = await t.respond({ request, optionId: "Node.js" });
-    await resumed.succeeded().orStop();
+    await resumed.succeeded().require();
     t.check(resumed.reply, includes("selected:Node.js"));
   },
 });
@@ -426,16 +426,16 @@ import { greaterThan, includes, isDefined, toolMatch } from "niceeval/expect";
 export default defineEval({
   async test(t) {
     const first = await t.send("TASK_OC: patch notes.txt and verify via bash.");
-    await first.succeeded().orStop();
+    await first.succeeded().require();
     t.calledTool(toolMatch("file_write", { status: "completed" }));
     t.calledTool(toolMatch("shell", { status: "completed" }));
     t.check(first.usage.inputTotalTokens, greaterThan(0));
     t.check(first.usage.outputTokens, greaterThan(0));
-    t.check(t.sessionId, isDefined());
+    t.check(t.main.sessionId, isDefined());
     t.check(await t.sandbox.readText("notes.txt"), includes(${JSON.stringify(marker)}));
 
     const second = await t.send("TASK_RECALL: repeat the marker.");
-    await second.succeeded().orStop();
+    await second.succeeded().require();
     t.check(second.reply, includes(${JSON.stringify(marker)}));
   },
 });
@@ -536,11 +536,11 @@ import { equals, greaterThan, includes, isDefined, toolMatch } from "niceeval/ex
 export default defineEval({
   async test(t) {
     const coding = await t.send("TASK_CODEX_SHELL: create and verify hello.txt.");
-    await coding.succeeded().orStop();
+    await coding.succeeded().require();
     t.calledTool(toolMatch("shell", { status: "completed" }));
     t.check(coding.usage.inputTotalTokens, greaterThan(0));
     t.check(coding.usage.outputTokens, greaterThan(0));
-    t.check(t.sessionId, isDefined());
+    t.check(t.main.sessionId, isDefined());
     t.check(await t.sandbox.readText("hello.txt"), includes(${JSON.stringify(marker)}));
 
     const waiting = await t.send("TASK_CODEX_HITL: ask which runtime to use.");
@@ -550,7 +550,7 @@ export default defineEval({
       optionIds: ["Node.js", "Bun"],
     });
     const resumed = await t.respond({ request, optionId: "Node.js" });
-    await resumed.succeeded().orStop();
+    await resumed.succeeded().require();
     t.check(resumed.reply, includes("selected:Node.js"));
 
     // Confirm the raw Codex request without shim is rejected by emulate@0.15.0 with 400 unsupported_feature.

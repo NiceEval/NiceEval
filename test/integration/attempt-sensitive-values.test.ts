@@ -45,7 +45,7 @@ function fixtureSource(secret: string, commandSecret: string) {
   return `
     import { strict as assert } from "node:assert";
     import { defineScoreEval, defineUser } from "niceeval";
-    import { defineJudgeAgent, binaryJudge } from "niceeval/expect";
+    import { defineJudgeAgent, defineJudge } from "niceeval/expect";
     import { judgeImage } from "niceeval/judge";
     const secret = ${JSON.stringify(secret)};
     const commandSecret = ${JSON.stringify(commandSecret)};
@@ -68,10 +68,10 @@ function fixtureSource(secret: string, commandSecret: string) {
         (error) => error.message.includes("<redacted>") && !error.message.includes(secret));
       t.diagnostic({ code: "fixture-diagnostic", level: "warning", message: "Diagnostic " + secret + " " + commandSecret,
         data: { nested: { detail: secret } } });
-      t.judge({ reply: answer.reply }, binaryJudge({ rubric: "Judge ordinary " + secret })).score(1).label("ordinary");
-      answer.closeQA("Judge history " + secret).score(1).label("history");
-      t.judge({ reply: answer.reply, image: judgeImage({ mediaType: "image/png", body: new Uint8Array(${JSON.stringify([...validPngBytes()])}) }) },
-        binaryJudge({ rubric: "Judge image " + secret })).score(1).label("image");
+      t.check({ reply: answer.reply }, defineJudge({ rubric: "Judge ordinary " + secret })).score(1).label("ordinary");
+      answer.judge("Judge history " + secret, { evidence: "history" }).score(1).label("history");
+      t.check({ reply: answer.reply, image: judgeImage({ mediaType: "image/png", body: new Uint8Array(${JSON.stringify([...validPngBytes()])}) }) },
+        defineJudge({ rubric: "Judge image " + secret })).score(1).label("image");
       defineJudgeAgent({ instructions: "Inspect connection " + secret })(answer).judge("Review " + secret).score(1);
     } });
   `;

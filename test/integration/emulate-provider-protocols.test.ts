@@ -110,13 +110,13 @@ describe("NiceEval Judge Providers over emulate@0.15.0 (TypeSafe Decision + Chat
       evals: {
         "typesafe-score.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("score");
-              t.judge(
+              t.check(
                 { answer: "Paris" },
-                defineJudge({
+                defineGrade({
                   rubric: "Non-equidistant anchors over emulate systemone",
                   anchors: [
                     { measurement: 0, description: "Zero" },
@@ -130,11 +130,11 @@ describe("NiceEval Judge Providers over emulate@0.15.0 (TypeSafe Decision + Chat
         `,
         "typesafe-classify.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { binaryJudge } from "niceeval/expect";
+          import { defineJudge } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("classify");
-              t.judge({ answer: "Paris" }, binaryJudge({ rubric: "Names Paris" })).score(4).label("typesafe-classify");
+              t.check({ answer: "Paris" }, defineJudge({ rubric: "Names Paris" })).score(4).label("typesafe-classify");
             },
           });
         `,
@@ -144,7 +144,7 @@ describe("NiceEval Judge Providers over emulate@0.15.0 (TypeSafe Decision + Chat
           export default defineScoreEval({
             async test(t) {
               await t.send("batch");
-              t.judge({ instructions: ["Name the capital", "Write in French"], output: "Paris" }, instructionFollowing())
+              t.check({ instructions: ["Name the capital", "Write in French"], output: "Paris" }, instructionFollowing())
                 .score(2)
                 .label("typesafe-batch");
             },
@@ -152,11 +152,11 @@ describe("NiceEval Judge Providers over emulate@0.15.0 (TypeSafe Decision + Chat
         `,
         "chat-score.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("chat-score");
-              t.judge({ answer: "Paris" }, defineJudge({ rubric: "Check capital" })).score(4).label("chat-score");
+              t.check({ answer: "Paris" }, defineGrade({ rubric: "Check capital" })).score(4).label("chat-score");
             },
           });
         `,

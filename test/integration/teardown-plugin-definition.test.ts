@@ -346,7 +346,7 @@ async function arrangeLegalProject() {
          plugins: [asObject, asFactory({ marker: "one" })],
          async test(t) {
            const turn = await t.send("go");
-           await turn.succeeded().orStop();
+           await turn.succeeded().require();
          },
        });`,
     );

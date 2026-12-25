@@ -291,7 +291,7 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
              t.check(false, equals(true)).score(2).label("docs");
              t.check(false, equals(true)).gate().score(1).label("lockfile");
              t.check(true, equals(true)).label("used cli");
-             await t.check(false, equals(true)).label("stop only").orStop();
+             await t.check(false, equals(true)).label("stop only").require();
              t.check(false, equals(true)).gate().label("skipped after stop");
            } });`,
         ),
@@ -300,7 +300,7 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
           `import { defineScoreEval } from "niceeval"; import { equals } from "niceeval/expect";
            export default defineScoreEval({ async test(t) {
              t.check(false, equals(true)).score(1).label("zero points");
-             await t.check(false, equals(true)).label("stop only").orStop();
+             await t.check(false, equals(true)).label("stop only").require();
            } });`,
         ),
         writeFile(
@@ -328,15 +328,15 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
           `import { judgeAppAdapter, historyMatch } from "../adapters/show.ts";
            export default judgeAppAdapter.defineEval({ test(t) {
              t.recordAppUsage();
-             t.closeQA(historyMatch, "Does the answer name the capital of France?").gate(1).label("Answer QA");
+             t.judge("Does the answer name the capital of France?", { evidence: historyMatch }).gate(1).label("Answer QA");
            } });`,
         ),
         writeFile(
           join(cwd, "evals", "judge-image.eval.ts"),
-          `import { defineJudge } from "niceeval/expect"; import { judgeImage } from "niceeval/judge"; import { judgeAppAdapter } from "../adapters/show.ts";
-           const quality = defineJudge({ rubric: "Assess screenshot." });
+          `import { defineGrade } from "niceeval/expect"; import { judgeImage } from "niceeval/judge"; import { judgeAppAdapter } from "../adapters/show.ts";
+           const quality = defineGrade({ rubric: "Assess screenshot." });
            export default judgeAppAdapter.defineScoreEval({ test(t) {
-             t.judge({ screenshot: judgeImage({
+             t.check({ screenshot: judgeImage({
                body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"),
                mediaType: "image/png",
              }) }, quality).score(1).label("Screenshot");
@@ -346,8 +346,8 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
           join(cwd, "evals", "verdict-causes.eval.ts"),
           `import { judgeAppAdapter, historyMatch } from "../adapters/show.ts";
            export default judgeAppAdapter.defineScoreEval({ test(t) {
-             t.closeQA(historyMatch, "First?").score(1).label("First required review");
-             t.closeQA(historyMatch, "Second?").score(1).label("Second required review");
+             t.judge("First?", { evidence: historyMatch }).score(1).label("First required review");
+             t.judge("Second?", { evidence: historyMatch }).score(1).label("Second required review");
            } });`,
         ),
         writeFile(
@@ -355,7 +355,7 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
           `import { judgeAppAdapter, emptyHistoryMatch } from "../adapters/show.ts";
            export default judgeAppAdapter.defineEval({ test(t) {
              t.recordAppUsage();
-             t.closeQA(emptyHistoryMatch, "Question?").label("Empty QA");
+             t.judge("Question?", { evidence: emptyHistoryMatch }).gate(0).label("Empty QA");
            } });`,
         ),
         writeFile(
@@ -642,11 +642,11 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
     const rolesRes = await runCli(cwd, ["show", rolesLocator, "assertions"]);
     expect(rolesRes.code, rolesRes.stderr).toBe(0);
     expect(rolesRes.stdout).toMatch(/Verdict scored · Score 0\/4 \(zeroed by gate, raw 1\)/u);
-    expect(rolesRes.stdout).toMatch(/Gates 1 pass, 1 fail · Scored 3 · Notes 1 met, 1 unmet/u);
+    expect(rolesRes.stdout).toMatch(/Gates 1 pass, 2 fail · Scored 3 · Notes 1 met/u);
     expect(rolesRes.stdout).toMatch(/GATE\s+pass\s+.+installed/u);
     expect(rolesRes.stdout).toMatch(/SCORE\s+0\/2\s+.+docs/u);
     expect(rolesRes.stdout).toMatch(/GATE\s+fail\s+SCORE\s+0\/1\s+.+lockfile/u);
-    expect(rolesRes.stdout).toMatch(/NOTE\s+unmet\s+.+stop only/u);
+    expect(rolesRes.stdout).toMatch(/NOTE\s+met\s+.+used cli/u);
     expect(rolesRes.stdout).not.toMatch(/\[(?:PASS|FAIL)\]|Passed \d+, Failed \d+, Total/u);
 
     const stoppedRes = await runCli(cwd, ["show", stoppedLocator]);

@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
+import { experimentEvalLayout } from "../../packages/niceeval/src/view/app/features/insight/results/experiment-table/compute.ts";
 import {
   closeOverview,
   currentBlockers,
   currentExperimentRows,
+  describeChange,
   overviewData,
 } from "../../packages/niceeval/src/view/app/features/insight/results/model.ts";
 
@@ -114,6 +116,10 @@ describe("View results verdicts", () => {
       ["math", "passed", "@M0"],
       ["never", null, null],
     ]);
+    expect(groups.map(({ attention }) => attention.map(({ slot }) => slot.evalId))).toEqual([
+      ["math", "broken", "never"],
+      [],
+    ]);
     expect(groups[1]!.rows[0]).toMatchObject({ verdict: "scored", score: { value: 4 } });
   });
 
@@ -166,6 +172,31 @@ describe("View results verdicts", () => {
     expect(row!.evalRows[0]!.attempts.map(({ locator, verdict }) => [locator, verdict])).toEqual([
       ["@M0", "passed"],
       ["@M1", "failed"],
+    ]);
+  });
+
+  // @feature docs/feature/insight/README.md#first-party-review
+  test("a changed source names its file without digests, and readable values stay", () => {
+    expect(
+      describeChange({ kind: "changed", selector: "source:evals/greet.eval.ts", from: "32ebc65d11f6", to: "8a01bc65d1f6" }),
+    ).toEqual({ text: "changed", selector: "evals/greet.eval.ts" });
+    expect(
+      describeChange({ kind: "changed", selector: "config:flags", from: "32ebc65d11f6", to: "8a01bc65d1f6" }),
+    ).toEqual({ text: "changed", selector: "config:flags" });
+    expect(describeChange({ kind: "changed", selector: "candidateVersion", from: "0.20.1", to: "0.21.0" })).toEqual({
+      text: "values",
+      selector: "candidateVersion",
+      from: "0.20.1",
+      to: "0.21.0",
+    });
+  });
+
+  // @feature docs/feature/insight/README.md#first-party-review
+  test("an Eval alone in its directory stays in the hierarchy", () => {
+    expect(experimentEvalLayout(["a/x", "b/y", "c"])).toEqual([
+      { kind: "leaf", evalId: "a/x" },
+      { kind: "leaf", evalId: "b/y" },
+      { kind: "leaf", evalId: "c" },
     ]);
   });
 });

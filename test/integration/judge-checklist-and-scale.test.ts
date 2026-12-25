@@ -6,7 +6,7 @@ import {
   OpenAIProvider,
   chatToolResponse,
   createJudgeProject,
-  defineJudge,
+  defineGrade,
   experimentHost,
   readAssertionDetail,
   readAssertionsList,
@@ -228,33 +228,33 @@ describe("Checklist grading and compact score-keyed anchors", () => {
   // @feature docs/feature/judge/library.md
   test("validates compact score-keyed anchors and checklist criteria strictly", () => {
     expect(() =>
-      defineJudge("Check quality", {
+      defineGrade("Check quality", {
         anchors: { 0: "bad", 0.5: "partial", 1: "good" },
       }),
     ).not.toThrow();
     expect(() =>
-      defineJudge({
+      defineGrade({
         anchors: { 0: "bad", 0.5: "partial", 1: "good" },
       }),
     ).not.toThrow();
-    expect(() => defineJudge({} as never)).toThrow("Judge rubric must be non-empty");
+    expect(() => defineGrade({} as never)).toThrow("Judge rubric must be non-empty");
 
-    expect(() => defineJudge("r", { anchors: { 0: "bad" } })).toThrow("at least 2");
-    expect(() => defineJudge("r", { anchors: { 0.2: "low", 1: "high" } })).toThrow("include 0 and 1");
-    expect(() => defineJudge("r", { anchors: { 0: "bad", 1.5: "over" } })).toThrow("finite numbers in [0, 1]");
-    expect(() => defineJudge("r", { anchors: { 0: "bad", 1: "   " } })).toThrow("non-empty");
+    expect(() => defineGrade("r", { anchors: { 0: "bad" } })).toThrow("at least 2");
+    expect(() => defineGrade("r", { anchors: { 0.2: "low", 1: "high" } })).toThrow("include 0 and 1");
+    expect(() => defineGrade("r", { anchors: { 0: "bad", 1.5: "over" } })).toThrow("finite numbers in [0, 1]");
+    expect(() => defineGrade("r", { anchors: { 0: "bad", 1: "   " } })).toThrow("non-empty");
     expect(() =>
-      defineJudge("r", { anchors: { "0": "a", "0.0": "b", "1": "c" } as never }),
+      defineGrade("r", { anchors: { "0": "a", "0.0": "b", "1": "c" } as never }),
     ).toThrow("duplicate measurement");
 
-    expect(() => defineJudge(["first point", { point: "second point", weight: 2 }])).not.toThrow();
+    expect(() => defineGrade(["first point", { point: "second point", weight: 2 }])).not.toThrow();
 
-    expect(() => defineJudge([])).toThrow("non-empty array");
-    expect(() => defineJudge(["   "])).toThrow("non-empty");
-    expect(() => defineJudge([{ point: "ok", weight: 0 }])).toThrow("positive finite number");
-    expect(() => defineJudge([{ point: "ok", weight: -1 }])).toThrow("positive finite number");
-    expect(() => defineJudge([{ point: "ok", extra: true } as never])).toThrow("unknown option");
-    expect(() => defineJudge(["ok"], { anchors: { 0: "no", 1: "yes" } } as never)).toThrow("unknown option");
+    expect(() => defineGrade([])).toThrow("non-empty array");
+    expect(() => defineGrade(["   "])).toThrow("non-empty");
+    expect(() => defineGrade([{ point: "ok", weight: 0 }])).toThrow("positive finite number");
+    expect(() => defineGrade([{ point: "ok", weight: -1 }])).toThrow("positive finite number");
+    expect(() => defineGrade([{ point: "ok", extra: true } as never])).toThrow("unknown option");
+    expect(() => defineGrade(["ok"], { anchors: { 0: "no", 1: "yes" } } as never)).toThrow("unknown option");
   });
 
   // @feature docs/feature/judge/library.md

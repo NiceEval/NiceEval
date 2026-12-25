@@ -23,7 +23,7 @@ const observations: {
 async function observe(budget: number) {
   const project = await createFixtureProject("niceeval-cleanup-deadline", {
     "adapter.ts": `
-      import { defineAdapter } from "niceeval/adapter";
+      import { defineAdapter } from "niceeval";
       function record(ctx, callId) {
         ctx.recordUsage({ callId, model: "fixture", provider: "offline", status: "succeeded", inputTokens: 1, outputTokens: 1 });
       }

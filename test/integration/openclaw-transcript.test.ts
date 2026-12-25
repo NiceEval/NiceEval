@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
-import { createNiceEvalCredentials } from "niceeval";
+import { createNiceEvalCredentials } from "niceeval/adapter";
 import { openClawAgent, type SandboxAgent, type SessionKey } from "niceeval/adapter";
 import type { Sandbox, SandboxCommandTarget } from "niceeval/sandbox";
 import { beforeAll, describe, expect, test } from "vitest";

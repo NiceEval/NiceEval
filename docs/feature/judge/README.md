@@ -1,7 +1,7 @@
 # Judge
 
 Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge` 判断是否满足标准，得到 `0` 或 `1`；`defineGrade` 按连续刻度、锚点或清单评分。
-两者与五个现成裁判都走公开 `defineScoreMatch`，自定义高级 Match 使用同一组模型原语。
+两者与四个现成裁判都走公开 `defineScoreMatch`，自定义高级 Match 使用同一组模型原语。
 
 | 要做的事 | 写法 |
 |---|---|
@@ -12,7 +12,7 @@ Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge` 判断是否�
 `t`、`t.main`、Session 与 Turn 都有 `judge` 和 `grade`。不写材料时读取接收者范围内的对话，见[默认材料](#default-material)。
 它们与 `t.check` 使用同一条准备、登记、执行与封口路径。
 
-现成裁判包含事实一致性、上下文忠实度、指令遵循、两答案比较与上下文召回。
+现成裁判包含事实一致性、上下文忠实度、指令遵循与两答案比较。
 自由评分、分类映射与分解后聚合共享模型调用能力，分数含义由各算法明确声明。
 
 ```ts

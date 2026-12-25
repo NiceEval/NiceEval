@@ -9,6 +9,11 @@ export function bindConversationMaterial<T extends object>(handle: T, read: () =
   readers.set(handle, read);
   return handle;
 }
+/** Lets a wrapper of a handle stand for the same conversation. */
+export function forwardConversationMaterial(from: object, to: object): void {
+  const read = readers.get(from);
+  if (read !== undefined) readers.set(to, read);
+}
 export function conversationMaterialOf(value: unknown): JsonValue | undefined {
   return typeof value === "object" && value !== null ? readers.get(value)?.() : undefined;
 }
@@ -16,14 +21,29 @@ export function copyConversationProjection(from: object, to: object): void {
   if (projections.has(from)) projections.add(to);
 }
 
-export function projectConversation(
-  turns: readonly {
-    readonly events: readonly StreamEvent[];
-    readonly partial: readonly string[];
-    readonly reply: string;
-  }[],
-): JsonValue {
+interface ConversationTurn {
+  readonly events: readonly StreamEvent[];
+  readonly partial: readonly string[];
+  readonly reply: string;
+}
+
+/** Lists each Session's Turns in order. Several Sessions are separate conversations, so each gets a marker. */
+export function projectConversation(sessions: readonly (readonly ConversationTurn[])[]): JsonValue {
   const records: JsonValue[] = [];
+  sessions.forEach((turns, index) => {
+    if (sessions.length > 1) records.push({ kind: "session", session: index + 1 });
+    projectTurns(turns, records);
+  });
+  const value = {
+    kind: "conversation-material",
+    records,
+    omissions: [],
+  };
+  projections.add(value);
+  return value;
+}
+
+function projectTurns(turns: readonly ConversationTurn[], records: JsonValue[]): void {
   for (const turn of turns) {
     if (turn.partial.length > 0) records.push({ kind: "partial", reasons: [...turn.partial] });
     let finalIndex = -1;
@@ -68,13 +88,6 @@ export function projectConversation(
     });
     if (finalIndex < 0 && turn.reply !== "") records.push({ kind: "final-reply", text: turn.reply });
   }
-  const value = {
-    kind: "conversation-material",
-    records,
-    omissions: [],
-  };
-  projections.add(value);
-  return value;
 }
 
 /** Trim only authenticated projections; arbitrary author data and protected records stay intact. */

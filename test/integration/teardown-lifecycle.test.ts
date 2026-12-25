@@ -99,7 +99,7 @@ async function prepareProject(scenario: Scenario): Promise<string> {
        plugins: [${plugins.join(", ")}],
        async test(t) {
          const turn = await t.send("hold");
-         await turn.succeeded().orStop();
+         await turn.succeeded().require();
          await hold("test", t.signal);
          throw new Error("the held Eval resumed after interruption");
        },

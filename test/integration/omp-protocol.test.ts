@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { createNiceEvalCredentials } from "niceeval";
+import { createNiceEvalCredentials } from "niceeval/adapter";
 import { ompAgent, type SandboxAgent } from "niceeval/adapter";
 import type { CommandResult, Sandbox } from "niceeval/sandbox";
 import { expect, test } from "vitest";

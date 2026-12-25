@@ -5,3 +5,5 @@
 export { Json, JUnit } from "./json.ts";
 export { Braintrust, type BraintrustConfig } from "./braintrust.ts";
 export { Remote, type RemoteConfig } from "./remote.ts";
+
+export type { EvalResult, InvocationSummary, Reporter, ReporterEvent } from "../types.ts";

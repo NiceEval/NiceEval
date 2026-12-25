@@ -84,7 +84,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
       evals: {
         "llm-images.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge, includes } from "niceeval/expect";
+          import { defineGrade, includes } from "niceeval/expect";
           import { judgeImage } from "niceeval/judge";
 
           export default defineScoreEval({
@@ -93,7 +93,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
               t.check(turn.reply, includes("ok")).score(1).label("text-only");
               const before = judgeImage({ body: new Uint8Array(${pngLiteral}), mediaType: "image/png", label: "before" });
               const after = judgeImage({ body: new Uint8Array(${jpegLiteral}), mediaType: "image/jpeg" });
-              t.judge({ before, after }, defineJudge({ rubric: "Compare screenshots" })).score(4).label("llm-vision");
+              t.check({ before, after }, defineGrade({ rubric: "Compare screenshots" })).score(4).label("llm-vision");
             },
           });
         `,

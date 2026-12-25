@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { createFixtureProject, readJson } from "./fixtures/adapter-trace-usage-harness/harness.ts";
 
 const ADAPTER = `
-import { defineAdapter } from "niceeval/adapter";
+import { defineAdapter } from "niceeval";
 import { writeFileSync } from "node:fs";
 const file = (name) => new URL("../" + name, import.meta.url);
 const pending = () => new Promise(() => {});

@@ -834,41 +834,6 @@ export function isEvalGroupDefinition(value: unknown): value is EvalGroupDefinit
   );
 }
 
-const DATASET_DEFINITION: unique symbol = Symbol("niceeval.datasetDefinition");
-
-/** Defines data rows and a test that runs for each row; evaluationKind selects Pass or Score semantics rather than being inferred from returned values. */
-export interface DatasetInput<TRow = unknown, Kind extends EvaluationKind = "pass"> {
-  readonly description?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly timeoutMs?: number | undefined;
-  readonly workspaceAccess?: WorkspaceAccessRequirement | undefined;
-  readonly evaluationKind?: Kind | undefined;
-  readonly data: readonly TRow[] | (() => Promise<readonly TRow[]> | readonly TRow[]);
-  readonly key?: ((row: TRow, index: number) => string) | undefined;
-  test(t: Kind extends "score" ? ScoreTestContext : TestContext, row: TRow): EvalTestReturn;
-}
-
-/** A dataset declaration created by defineDataset; use stable row keys to preserve identity when dataset order changes. */
-export interface DatasetDefinition<TRow = unknown, Kind extends EvaluationKind = "pass">
-  extends DatasetInput<TRow, Kind> {
-  readonly [DATASET_DEFINITION]: true;
-}
-
-export function brandDatasetDefinition<TRow, Kind extends EvaluationKind>(
-  value: DatasetInput<TRow, Kind>,
-): DatasetDefinition<TRow, Kind> {
-  Object.defineProperty(value, DATASET_DEFINITION, { value: true });
-  return Object.freeze(value) as DatasetDefinition<TRow, Kind>;
-}
-
-export function isDatasetDefinition(value: unknown): value is DatasetDefinition {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { readonly [DATASET_DEFINITION]?: unknown })[DATASET_DEFINITION] === true
-  );
-}
-
 /** @internal 唯一写入 Definition 私有品牌的构造辅助；不从公共入口导出。 */
 export function brandEvalDefinition<Kind extends EvaluationKind, Context, Sandbox extends SandboxLayer | undefined>(
   value: EvalDefinitionFields<Sandbox> & { evaluationKind: Kind; test: (...args: never[]) => EvalTestReturn },

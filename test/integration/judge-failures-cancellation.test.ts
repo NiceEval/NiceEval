@@ -68,13 +68,13 @@ describe("Ordinary Judge failures and cancellation", () => {
       const emulated = rules.some((rule) => rule.id === mode);
       evals[`${mode}.eval.ts`] = `
         import { defineScoreEval } from "niceeval";
-        import { binaryJudge } from "niceeval/expect";
+        import { defineJudge } from "niceeval/expect";
         ${emulated ? 'import { OpenAIProvider } from "niceeval/judge";' : ""}
         export default defineScoreEval({
           ${emulated ? `judge: OpenAIProvider({ model: ${JSON.stringify(`fail-${mode}`)}, baseUrl: ${JSON.stringify(emulator.baseUrl)}, apiKey: "fixture-key", maxResponseBytes: 4096, timeoutMs: 5000 }),` : ""}
           async test(t) {
             await t.send("ok");
-            t.judge({ marker: ${JSON.stringify(`mode:${mode}`)} }, binaryJudge({ rubric: "Check" })).score(2).label(${JSON.stringify(mode)});
+            t.check({ marker: ${JSON.stringify(`mode:${mode}`)} }, defineJudge({ rubric: "Check" })).score(2).label(${JSON.stringify(mode)});
           },
         });
       `;
@@ -187,11 +187,11 @@ describe("Ordinary Judge failures and cancellation", () => {
       evals: {
         "c.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { binaryJudge } from "niceeval/expect";
+          import { defineJudge } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("go");
-              t.judge({ frozen: "SEALED_INPUT" }, binaryJudge({ rubric: "Check" })).score(1);
+              t.check({ frozen: "SEALED_INPUT" }, defineJudge({ rubric: "Check" })).score(1);
             },
           });
         `,

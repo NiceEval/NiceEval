@@ -13,7 +13,7 @@ const lineEnding = fc.constantFrom("\n", "\r");
 
 const sources = {
   "adapter.ts": `
-    import { defineAdapter } from "niceeval/adapter";
+    import { defineAdapter } from "niceeval";
     import { appendFileSync } from "node:fs";
     export default defineAdapter({
       name: "pause-fixture", behaviorRevision: "1",

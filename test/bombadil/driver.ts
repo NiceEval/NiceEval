@@ -28,7 +28,7 @@ async function writeProject(cwd: string, blocking: boolean) {
       import { once } from "node:events";
       import { spawn } from "node:child_process";
       import { writeFileSync } from "node:fs";
-      import { defineAdapter } from "niceeval/adapter";
+      import { defineAdapter } from "niceeval";
       import { equals } from "niceeval/expect";
       export default defineAdapter({
         name: "bombadil-fixture",

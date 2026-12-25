@@ -173,7 +173,7 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
         `import { defineScoreEval } from "niceeval"; import { equals } from "niceeval/expect";
          export default defineScoreEval({ async test(t) {
            t.score(1).label("earned");
-           await t.check(false, equals(true)).label("stop only").orStop();
+           await t.check(false, equals(true)).label("stop only").require();
            t.check(false, equals(true)).gate().label("must not run");
          } });`,
       ),
@@ -775,7 +775,8 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
         writeFile(
           join(cwd, "adapters", "usage.ts"),
           `
-          import { defineAdapter, type AdapterUsageInput } from "niceeval";
+          import { defineAdapter } from "niceeval";
+          import { type AdapterUsageInput } from "niceeval/adapter";
           import { defineMaterialMatch, satisfies } from "niceeval/expect";
           export const rolesAdapter = defineAdapter({
             name: "model-roles",
@@ -966,7 +967,7 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
           `import { judgeAppAdapter, historyMatch } from "../adapters/usage.ts";
            export default judgeAppAdapter.defineEval({ test(t) {
              t.recordAppUsage();
-             t.closeQA(historyMatch, "Does the answer name the capital of France?").gate(1).label("Answer QA");
+             t.judge("Does the answer name the capital of France?", { evidence: historyMatch }).gate(1).label("Answer QA");
            } });`,
         ),
         writeFile(
@@ -974,15 +975,15 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
           `import { judgeAppAdapter, emptyHistoryMatch } from "../adapters/usage.ts";
            export default judgeAppAdapter.defineEval({ test(t) {
              t.recordAppUsage();
-             t.closeQA(emptyHistoryMatch, "Does the answer name the capital of France?").label("Empty QA");
+             t.judge("Does the answer name the capital of France?", { evidence: emptyHistoryMatch }).gate(0).label("Empty QA");
            } });`,
         ),
         writeFile(
           join(cwd, "evals", "judge-image.eval.ts"),
-          `import { defineJudge } from "niceeval/expect"; import { judgeImage } from "niceeval/judge"; import { judgeAppAdapter } from "../adapters/usage.ts";
-           const quality = defineJudge({ rubric: "Assess screenshot." });
+          `import { defineGrade } from "niceeval/expect"; import { judgeImage } from "niceeval/judge"; import { judgeAppAdapter } from "../adapters/usage.ts";
+           const quality = defineGrade({ rubric: "Assess screenshot." });
            export default judgeAppAdapter.defineScoreEval({ test(t) {
-             t.judge({ screenshot: judgeImage({
+             t.check({ screenshot: judgeImage({
                body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"),
                mediaType: "image/png",
              }) }, quality).score(1).label("Screenshot");
@@ -992,8 +993,8 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
           join(cwd, "evals", "verdict-causes.eval.ts"),
           `import { judgeAppAdapter, historyMatch } from "../adapters/usage.ts";
            export default judgeAppAdapter.defineScoreEval({ test(t) {
-             t.closeQA(historyMatch, "First?").score(1).label("First required review");
-             t.closeQA(historyMatch, "Second?").score(1).label("Second required review");
+             t.judge("First?", { evidence: historyMatch }).score(1).label("First required review");
+             t.judge("Second?", { evidence: historyMatch }).score(1).label("Second required review");
            } });`,
         ),
         writeFile(

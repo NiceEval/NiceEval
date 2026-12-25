@@ -45,7 +45,7 @@ import { includes } from "niceeval/expect";
 export default defineEval({
   async test(t) {
     const turn = await t.send("Reply with just the marker indigo-731. Do not use tools.");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes("indigo-731"));
   },
 });

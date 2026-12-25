@@ -90,7 +90,7 @@ async function installClosure(cwd: string, layout: Layout, depth: number, declar
     join(cwd, "adapter.ts"),
     `
     import { load } from "js-yaml";
-    import { defineAdapter } from "niceeval/adapter";
+    import { defineAdapter } from "niceeval";
     import { equals } from "niceeval/expect";
     export default defineAdapter({
       name: "installed-package-fixture", behaviorRevision: "1", create: () => ({}),

@@ -1,9 +1,9 @@
 import { rm } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
-  binaryJudge,
-  createJudgeProject,
   defineJudge,
+  createJudgeProject,
+  defineGrade,
   narrowInspectionSuccess,
   planAndRunExperiment,
   readAssertionsList,
@@ -129,24 +129,24 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
       evals: {
         "require-pass.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { and, binaryJudge, equals, every, jsonMatch, jsonMentionsAnyPath, nonEmpty } from "niceeval/expect";
+          import { and, defineJudge, equals, every, jsonMatch, jsonMentionsAnyPath, nonEmpty } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               const turn = await t.send("flights");
               const reply = await t.require(turn.reply, equals("ALL_GOOD: flights")).label("exact reply");
               t.check([reply], and(nonEmpty(), every(equals("ALL_GOOD: flights")))).score(2).label("all good");
               turn.calledTool("search", { input: jsonMatch({ q: "flights" }), status: "completed" }).score(2).label("search called");
-              turn.calledTool({ input: jsonMatch({ q: "flights" }) }).label("any tool with input options");
+              turn.calledTool({ input: jsonMatch({ q: "flights" }) }).gate().label("any tool with input options");
               turn.notCalledTool("charge_card", { status: "completed" }).gate().score(1).label("no charge");
-              turn.notCalledTool({ input: jsonMentionsAnyPath([".niceeval"]) }).label("no private path via options");
-              t.check({ cmd: "rg -g '!.niceeval/**' flights" }, jsonMentionsAnyPath([".niceeval"])).label("shell exclusion text still mentions path");
-              t.check({ cmd: "cat .niceeval/record.sqlite" }, jsonMentionsAnyPath([".niceeval"])).label("direct path matched");
+              turn.notCalledTool({ input: jsonMentionsAnyPath([".niceeval"]) }).gate().label("no private path via options");
+              t.check({ cmd: "rg -g '!.niceeval/**' flights" }, jsonMentionsAnyPath([".niceeval"])).gate().label("shell exclusion text still mentions path");
+              t.check({ cmd: "cat .niceeval/record.sqlite" }, jsonMentionsAnyPath([".niceeval"])).gate().label("direct path matched");
               turn.grade("Reply thoroughly explains the result.").score(4).label("turn scoped grade");
               turn.judge("Reply matches extra context.", { context: { topic: "flights" } }).score(2).label("turn scoped judge with context");
               t.grade("Overall conversation succeeded.").score(4).label("root scoped grade");
               t.grade({ reply: turn.reply }, "Reply thoroughly explains the result.").score(4).label("grade continuous string");
               t.judge({ reply: turn.reply }, "Reply contains ALL_GOOD.").score(3).label("judge binary string");
-              t.check({ reply: turn.reply }, binaryJudge("Reply contains ALL_GOOD.")).score(2).label("binaryJudge string");
+              t.check({ reply: turn.reply }, defineJudge("Reply contains ALL_GOOD.")).score(2).label("defineJudge string");
 
               // Verify removed redundant context methods are absent
               const removedKeys = ["maxToolCalls", "factuality", "faithfulness", "instructionFollowing", "pairwisePreference"];
@@ -227,9 +227,9 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
 
   // @feature docs/feature/assertions/README.md#registration-and-stop
   test("require gates and stops on failure, judge accepts rubric strings, and calledTool accepts options", async () => {
-    expect(() => defineJudge("continuous rubric")).not.toThrow();
-    expect(() => binaryJudge("valid rubric")).not.toThrow();
-    expect(() => binaryJudge("valid rubric", { maxCalls: 1 })).not.toThrow();
+    expect(() => defineGrade("continuous rubric")).not.toThrow();
+    expect(() => defineJudge("valid rubric")).not.toThrow();
+    expect(() => defineJudge("valid rubric", { maxCalls: 1 })).not.toThrow();
 
     const [runDoc] = await showJsonDocuments(projectDir, [`run:${runId}`]);
     const narrowed = narrowInspectionSuccess(runDoc!, "run.get");
@@ -274,8 +274,8 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
     expect(passByLabel.get("grade continuous string")?.entry.contribution).toEqual({ state: "earned", points: 4, earned: 3 });
     expect(passByLabel.get("judge binary string")?.entry.decision.result).toBe("matched");
     expect(passByLabel.get("judge binary string")?.entry.contribution).toEqual({ state: "earned", points: 3, earned: 3 });
-    expect(passByLabel.get("binaryJudge string")?.entry.decision.result).toBe("matched");
-    expect(passByLabel.get("binaryJudge string")?.entry.contribution).toEqual({ state: "earned", points: 2, earned: 2 });
+    expect(passByLabel.get("defineJudge string")?.entry.decision.result).toBe("matched");
+    expect(passByLabel.get("defineJudge string")?.entry.contribution).toEqual({ state: "earned", points: 2, earned: 2 });
     expect(passByLabel.get("removed methods absent")?.entry.decision.result).toBe("matched");
 
     const stopEntries = await readAssertionsList(projectDir, stopPlanned.publication.attemptLocator);
