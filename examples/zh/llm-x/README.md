@@ -32,7 +32,7 @@ pnpm smoke
 `evals/social-journey.eval.ts` 通过强类型的 `t.post()`、`t.reply()` 调用应用，直接把返回的 Post 交给 `evaluation/matches.ts` 中的 Match。方法签名和 Post 类型都由应用提供。
 
 ```bash
-pnpm exec niceeval check
+pnpm exec niceeval exp --dry=check
 pnpm eval
 pnpm exec niceeval view
 ```

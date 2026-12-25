@@ -226,9 +226,9 @@ Adapter 从 `ctx.models` 读取这份配置交给应用，每次请求模型时�
 
 运行后用 `niceeval show @<locator> usage` 查看一次运行里各个模型的用量和费用。Judge 的用量没有上报时会显示为不可用，总费用只给出已知部分。
 
-## 无凭据可导入（保证 `list` 与 `--dry` 成功）
+## 无凭据可导入（保证 `exp list` 与 `--dry` 成功）
 
-`niceeval list` 和 `niceeval exp --dry` 会在无运行期凭据的环境下导入全部 `experiments/*.ts`。不要在实验文件顶层直接读取并校验缺失的密钥环境变量后 `throw`，否则会触发 `discovery.import-failed`。
+`niceeval exp list --evals` 和 `niceeval exp --dry` 会在无运行期凭据的环境下导入全部 `experiments/*.ts`。不要在实验文件顶层直接读取并校验缺失的密钥环境变量后 `throw`，否则会触发 `discovery.import-failed`。
 
 使用内置 `codexAgent` 或 `claudeCodeAgent` 接入非默认环境变量时，传懒求值函数即可推迟到真正运行期再解析：
 

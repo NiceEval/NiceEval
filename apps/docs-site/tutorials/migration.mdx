@@ -1,10 +1,33 @@
 ---
 title: "Migration Guide"
 sidebarTitle: "Migration"
-description: "Reverse-chronological breaking changes and upgrade steps for NiceEval 0.20, 0.19, and 0.18."
+description: "Reverse-chronological breaking changes and upgrade steps for the converged commands and NiceEval 0.20, 0.19, and 0.18."
 ---
 
-This page summarizes breaking changes and migration steps from newest to oldest. After upgrading, run `niceeval check` and `niceeval exp <id> --dry` to verify configuration loading and result reuse.
+This page summarizes breaking changes and migration steps from newest to oldest. After upgrading, run `niceeval exp --dry=check` and `niceeval exp <id> --dry` to verify configuration loading and result reuse.
+
+## Commands moved under `exp`
+
+`check`, `debug`, `list`, `accept`, and `invocation` are no longer separate commands. The old forms do not run; they report an error with the matching new command. Update scripts and CI as follows:
+
+| Previous command | New command |
+| --- | --- |
+| `niceeval check [selection]` | `niceeval exp [selection] --dry=check` |
+| `niceeval debug <experiment> [<eval>]` | `niceeval exp <experiment> [<eval>] --dry=steps` |
+| `niceeval list` | `niceeval exp list --evals` |
+| `niceeval accept …` | `niceeval exp accept …` |
+| `niceeval exp rename <new-id> --run <run-id>` | `niceeval exp accept --run <run-id> --to <new-id>` |
+| `niceeval invocation list` | `niceeval exp status` |
+| `niceeval invocation list <experiment-prefix>` | `niceeval exp status --experiment <experiment-prefix>` |
+| `niceeval invocation show <id>` | `niceeval exp status <id>` |
+| `niceeval exp <experiment> --after …` | `niceeval exp recover <experiment> …` |
+
+Scripts that check configuration should also account for two changes:
+
+- When no Experiment matches, the exit code is `2` instead of `1`.
+- `check --tag` used to accept the flag without applying it. `--dry=check --tag` filters by tag.
+
+`status`, `accept`, `recover`, and `list` are subcommands of `exp`. If an Experiment has one of these names, select it with `--experiment <id>`.
 
 ## Upgrading to 0.20
 
@@ -92,10 +115,10 @@ Legacy names do not keep aliases:
 | `t.o11y`, `O11ySummary` | `t.observability`, `ObservabilitySummary` |
 | `turn.message` | `turn.reply` |
 | `Experiment.judgeRuntime`, `Config.judgeRuntime` | `Experiment.judge`, `Config.judgeProvider` |
-| `niceeval session list/show` | `niceeval invocation list/show` |
+| `niceeval session list/show` | `niceeval exp status [<invocation-id>]` |
 | `niceeval sandbox --record` | `niceeval sandbox --record-root` |
 
-Experiments, `defineAgent`, `defineSandboxAgent`, and built-in Agent factories use `before` / `after`. Manual CLI teardown uses `exp <selector> --after`. See [Plugins](/tutorials/plugins) for updated Plugin lifecycle fields.
+Experiments, `defineAgent`, `defineSandboxAgent`, and built-in Agent factories use `before` / `after`. Manual CLI teardown uses `niceeval exp recover <experiment>`. See [Plugins](/tutorials/plugins) for updated Plugin lifecycle fields.
 
 ## Upgrading to 0.18
 

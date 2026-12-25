@@ -12,7 +12,7 @@ The Runner creates one Run for each selected Experiment. At creation it records 
 
 ## Each Attempt publishes on its own when it finishes
 
-When an Attempt finishes and its results are fully written, it publishes on its own. Once published, it can be read, compared, reused in the next run, or explicitly adopted with `niceeval accept`, even while its Run is still `active`.
+When an Attempt finishes and its results are fully written, it publishes on its own. Once published, it can be read, compared, reused in the next run, or explicitly adopted with `niceeval exp accept`, even while its Run is still `active`.
 
 Unpublished Attempts, summaries that are not finished computing, and late writes never appear in any read command. So every result you see mid-run is complete, and you never read half-written data.
 

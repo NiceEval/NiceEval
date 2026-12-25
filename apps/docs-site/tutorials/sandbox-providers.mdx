@@ -226,7 +226,7 @@ shell({
 
 NiceEval reads the script once during planning and freezes its original contents; execution does not read it again. The script contents and `env` values enter the fingerprint; the file path, file name, and `label` do not. Changing one byte reruns this step and every step after it.
 
-Run progress shows only `label`, or `id` when the label is omitted. A `label` must be non-empty, contain no control characters, and be at most 256 Unicode code points. Built-in actions and custom families follow the same rule. Use `niceeval debug <experiment> <eval>` to see the full script, relative path, and digest; use `niceeval show @<locator> execution` to see the commands actually executed.
+Run progress shows only `label`, or `id` when the label is omitted. A `label` must be non-empty, contain no control characters, and be at most 256 Unicode code points. Built-in actions and custom families follow the same rule. Use `niceeval exp <experiment> <eval> --dry=steps` to see the full script, relative path, and digest; use `niceeval show @<locator> execution` to see the commands actually executed.
 
 Very short progress updates may be merged in the display. To observe progress step by step, split a long script into several named actions. NiceEval does not track steps inside shell scripts. Dynamic callbacks report their own progress with `context.progress()`.
 
@@ -254,7 +254,7 @@ Reuse can only continue consecutively from the first step. At the first step tha
 
 On local single-container Docker, when only the final `.env` step changes, the fixed Git checkout, directory upload, and tool installation before it do not rerun. Each Attempt starts from its own independent copy of the cached result and does not inherit changes left by the previous Agent.
 
-To confirm which steps will be reused, run `pnpm exec niceeval debug <experiment> <eval>` to see the plan; see [Preview the Sandbox preparation plan](/troubleshooting/debug-sandbox#preview-the-sandbox-preparation-plan).
+To confirm which steps will be reused, run `pnpm exec niceeval exp <experiment> <eval> --dry=steps` to see the plan; see [Preview the Sandbox preparation plan](/troubleshooting/debug-sandbox#preview-the-sandbox-preparation-plan).
 
 ### Define reusable preparation steps
 

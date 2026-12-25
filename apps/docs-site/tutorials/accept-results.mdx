@@ -1,14 +1,14 @@
 ---
 title: "Confirm Old Results Still Hold and Skip a Rerun"
 sidebarTitle: "Accept Historical Attempts"
-description: "When configuration changes and NiceEval will not reuse old results, but you have confirmed they are unaffected, accept them explicitly with niceeval accept and save a paid rerun."
+description: "When configuration changes and NiceEval will not reuse old results, but you have confirmed they are unaffected, accept them explicitly with niceeval exp accept and save a paid rerun."
 ---
 
 You moved your company's base image from an old registry to a new one. The image content did not change by a single byte; only the image address in the Experiment changed. NiceEval sees that the configuration changed, so it does not reuse the last results automatically, and `--dry` shows that the whole batch must run again. You know the change does not affect any task, but rerunning the whole batch costs real money.
 
-Use `niceeval accept` to preview the following changes.
+Use `niceeval exp accept` to preview the following changes.
 
-- The Experiment was renamed and nothing else changed. You can also rename directly with `niceeval exp rename`; see the [CLI reference](/reference/cli).
+- The Experiment was renamed and nothing else changed. For a rename, add `--to <new-id>`; see the [CLI reference](/reference/cli).
 - The image reference of the official `dockerSandbox` changed address, but both the old and new references spell out the same `@sha256:` digest and a complete platform. Tag-only images do not qualify, because the content a tag points to may have changed.
 - Only source files changed for the same experiment, evaluation, and attempt number. Review the code yourself before confirming equivalent behavior.
 
@@ -26,7 +26,7 @@ pnpm exec niceeval exp checkout --dry
 
 Old results that cannot be reused automatically because of a configuration change show their full Attempt locator and which specific item changed. Only old results that pass the checks above include an `accept` command you can copy directly; ineligible ones show only the reason. The locators you put in the command are the entire scope of the acceptance. NiceEval does not accept other results from the same Run or the same Experiment along the way.
 
-If all the old results come from the same Run and all of them can be accepted, `--dry` suggests `niceeval accept --run <run-id> --dry` instead, so you can preview the whole Run at once.
+If all the old results come from the same Run and all of them can be accepted, `--dry` suggests `niceeval exp accept --run <run-id> --dry` instead, so you can preview the whole Run at once.
 
 ## Check the old result before accepting it
 
@@ -48,7 +48,7 @@ pnpm exec niceeval view run:<source-run-id>
 Preview a complete Run or replace `--run <run-id>` with the exact locators you need.
 
 ```sh
-pnpm exec niceeval accept --run <run-id> --dry
+pnpm exec niceeval exp accept --run <run-id> --dry
 ```
 
 When the preview says `requires source review`, compare every listed file with the original. An experiment digest includes imported modules. For example, have the adapter import a standalone command parser so that edits to the application command catalog stay outside the evaluation.
@@ -56,26 +56,26 @@ When the preview says `requires source review`, compare every listed file with t
 Confirm with the preview digest only if inputs, execution behavior, and scoring are equivalent. A change to the selection or target requires a fresh preview.
 
 ```sh
-pnpm exec niceeval accept --run <run-id> --confirm-source <digest>
+pnpm exec niceeval exp accept --run <run-id> --confirm-source <digest>
 ```
 
 ## Accept the results you need
 
 ```sh
-pnpm exec niceeval accept @1K1P0VJAPVJ12
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12
 ```
 
 When the same Experiment has several results to accept, put all the locators in one command:
 
 ```sh
-pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13
 ```
 
-If the Experiment was also renamed while only a subset of its evals remained unaffected by source changes (causing whole-Run `niceeval exp rename` to be rejected), pass `--to <new-experiment-id>` to adopt only the unchanged locators:
+If the Experiment was also renamed while only a subset of its evals remained unaffected by source changes (so accepting the whole Run with `--run` is rejected), list the locators and pass `--to <new-experiment-id>` to adopt only the unchanged locators:
 
 ```sh
-pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing --dry
-pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing --dry
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing
 ```
 
 To see what would happen without writing anything, add `--dry`.
@@ -104,6 +104,6 @@ Each `accept` creates a new Run. It does not modify or merge an earlier acceptan
 | `locator-not-found` | Make sure you run the command in the same project that produced the locator, and copy it exactly from the `--dry` or `show` output. |
 | `accept-ineligible` | Follow the hint to check the verdict, timeout, configuration change, or duration record. When you cannot prove the old result still holds, run it again. |
 | `duplicate-accept-member` | Keep only one locator per position and remove duplicate or conflicting inputs. |
-| `adoption-target-experiment-not-found` | The original Experiment was renamed or removed; pass `--to <new-experiment-id>` to adopt unchanged locators into the renamed Experiment, or use `niceeval exp rename <new-id> --run <source-run-id>` for an entire unchanged Run. |
+| `adoption-target-experiment-not-found` | The original Experiment was renamed or removed; pass `--to <new-experiment-id>` to adopt unchanged locators into the renamed Experiment, or use `niceeval exp accept --run <source-run-id> --to <new-id>` for an entire unchanged Run. |
 
 To choose between automatic reuse and a forced rerun, see [Rerun Only the Evals Affected by a Change](/tutorials/rerun-and-cache).
