@@ -89,7 +89,11 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 
 ## 重放
 
-每次重放使用新的模块实例。`t.model`、`t.flags`、`elapsedMs`、`usage`、`observability` 与工作区变化都来自封存事实。
+执行与重判使用同一份判分实现：同一个 Assertions runtime、Judge 求值器、失败 Turn 规则与 Verdict 折叠。
+两者只在 Agent 与 Sandbox 端口不同，执行连接真实资源，重判连接交互记录。判分代码不能得知自己是否处于重判。
+因此源码与数据未变时，重放得到的断言与 Verdict 与原执行逐项相同。
+
+每次重放使用新的模块实例。`t.model`、`t.flags`、`t.main` 的只读会话成员与工作区变化都来自封存事实。
 `progress`、`log` 与 `diagnostic` 不产生输出；`onCleanup` 回调不执行，因为原执行已经收尾。
 
 断言停止使后续消息不再发送时，剩余的推进类交互没有被消费，结果是 `interaction-missing`，必须重跑。
@@ -101,11 +105,12 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 
 源码与数据相同时，Host 从旧判分读取 Judge entry 的封存材料，不运行 `test(t)`。其余 entry 原样引用。
 它适用于不封闭的 Eval，所以 Judge 故障恢复不依赖重放条件。
+`defineJudge` 的 0 或 1 与 `defineGrade` 的连续刻度使用相同规则。
 
 以下 entry 改走重放；不能重放时重跑：
 
 - 作者代码等待过它的结果，结果可能影响了后续消息；
-- 它由自定义 `defineScoreMatch` 回调求值；
+- 它由作者自定义的评分回调求值；
 - 它的封存材料经过脱敏。
 
 Agent Judge 只能沿用相同定义的完整结果。定义变化或上次失败时需要原 Sandbox，因此重跑。
@@ -143,7 +148,10 @@ Planned attempt binding 同时引用 Attempt 与一份判分。历史 Run 永远
 ## 调度
 
 `exp` 先完成重判，再派发 Agent。`earlyExit`、预算与缺口都以新判分计算。
-重判使用 Judge 并发限制，不占用 Agent 或 Sandbox 名额，费用计入 Invocation 的 Judge 用量。
+重判使用 Judge 并发限制，不占用 Agent 或 Sandbox 名额。
+
+重判的 Judge 费用计入该 Experiment 的 `--budget`，并在派发 Agent 前累计。到达上限后不再开始新的重判或执行，剩余位置记为 `budget-exhausted`。
+已经开始的重判完成后照常发布。Judge 调用没有价格时发出 `budget-unenforceable` 警告，与 Agent 用量的规则相同。
 
 Judge 仍不可用时，新判分如实保存 unavailable 或 errored，位置保持缺口。下次运行再次只求值失败的 Judge。
 同一 Invocation 不因此启动 Agent。

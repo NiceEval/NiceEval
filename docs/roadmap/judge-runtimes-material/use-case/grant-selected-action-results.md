@@ -30,7 +30,7 @@ Selector 先在完整 Action universe 上验证恰好一次命中，再只封口
 确定性事实仍由普通 Assertion 拥有。例如任务要求生成 regex verifier log，先检查文件确实改变，再把作者显式读取的 bytes 作为 custom file 交给 Judge：
 
 ```ts
-await t.sandbox.fileChanged("logs/verifier.txt").orStop();
+await t.sandbox.fileChanged("logs/verifier.txt").require();
 
 const verifierLog = t.material.customFile({
   name: "verifier-log",

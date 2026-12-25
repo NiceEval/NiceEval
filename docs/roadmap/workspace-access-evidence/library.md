@@ -175,7 +175,7 @@ interface EvalSandbox {
 }
 ```
 
-两次调用都立即登记同一类 Assertions entry。它们返回既有的 PostRunBooleanAssertionHandle，只可配置 key、label、group 与 optional；不能作为 value，不能调用 orStop，也没有通用的访问日志 subject。
+两次调用都立即登记同一类 Assertions entry。它们返回既有的 PostRunBooleanAssertionHandle，只可配置 key、label、group 与 optional；不能作为 value，不能调用 require，也没有通用的访问日志 subject。
 
 ```ts
 export default defineEval({

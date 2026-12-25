@@ -387,7 +387,7 @@ Adapter 用量覆盖的修正因此无法按使用条件纳入执行身份。全
 当前用户输入变化继续使用 `config:`、`source:`、`data:`、`plan:` 与 `plugins:`。
 NiceEval 身份域变化时必须重判或重跑，人工确认仅适用于同一身份域。
 
-Record 的格式不符时在 reader / writer 建立前明确拒绝，说明怎样[移走该存储](../../result-retention/cli.md#结果库格式不符)；原文件保留。由归档载入的结果按相同的身份规则沿用。
+Record 的格式不符时在 reader / writer 建立前明确拒绝，提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade) 或重跑；原文件保留。由归档载入的结果按相同的身份规则沿用。
 格式一致而内容非法时报告损坏。未知格式只报告不支持，不能没有证据地称为旧版本。
 
 ## 错误与缺口作用域

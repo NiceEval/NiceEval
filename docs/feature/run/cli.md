@@ -155,9 +155,9 @@ interface RunRecoverOrphanedDocument {
 
 canonical Record 固定为项目内 `.niceeval/record.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建
 只读验证通过后才成功。portable gate 仅由正在收尾的 Invocation 发起，且任何 active work 都会完整拒绝；该文件本身即可直接复制或归档。
-跨机器分片汇合使用 `run import`，离线审计交付选定子集使用 `run export`；不存在 `clean` 或 `migrate` 命令。
+跨机器分片汇合使用 `run import`，离线审计交付选定子集使用 `run export`；不需要手工清理或迁移。
 
 `show`、`compare`、`run list` 与 `view` 可以直接读取当前格式的 portable Record，无需先运行评估。
-格式不符时拒绝打开，并提示[移走存储](../result-retention/cli.md#结果库格式不符)；原件不被改写。
+格式不符时拒绝打开，并提示 [`run upgrade`](../result-retention/cli.md#niceeval-run-upgrade) 或重跑；原件不被改写。只读命令有归档时改读归档。
 `show --record <file>` 的外部输入必须是已交付、无并发修改的单文件 Record。未知格式、非空 WAL、损坏文件或无法证明的 owner 状态明确拒绝。
 项目 operational 读取保留当前格式的实时事实；输入选择、原件保护与失败边界统一见 [格式准入](architecture/README.md#格式准入)。

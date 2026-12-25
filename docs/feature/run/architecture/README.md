@@ -198,8 +198,7 @@ source adapter 只以文件只读方式捕获到私有目录，不让 SQLite 打
 整个 Record 只有存储本身的一个格式标记。reader、writer 与 maintenance 在读取事实或执行写入前核对它。
 标记形如 `niceeval.record.<n>`，`<n>` 是递增整数；当前 schema 的任何对象、列或约束变化都必须递增它，使旧存储在格式核对处被拒绝，而不是落到 schema allowlist 的不匹配错误。
 表名前缀是固定的命名空间，不表示格式版本，也不随标记改变。
-标记不符时明确拒绝，给出移走该存储的命令与可载入的归档数；原文件保持不变。
-消息与后续步骤见[结果库格式不符](../../result-retention/cli.md#结果库格式不符)。
+标记不符时明确拒绝，原文件保持不变。有归档时提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade)，没有归档时提示重跑。
 不存在的路径通过原子 bootstrap transaction 初始化，并在同一事务中载入已有归档；并发创建者只能接受完整提交的当前 schema。
 
 当前 schema、owner、Content、引用与 publication closure 仍逐项校验。格式标记不能代替完整性校验。

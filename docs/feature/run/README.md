@@ -31,7 +31,7 @@ Host 关闭 writer、checkpoint、truncate WAL，再以内建只读路径重开 
 新 baseline 强制 `secure_delete=ON`。只有物理删除与 hostile reopen 都通过，命令才交付同一个可移动文件。
 
 Record 只有存储本身的一个格式标记。打开时先核对标记，再建立 reader 或 writer。
-标记不符的 Record 明确拒绝，提示移走该存储，原件保持不变。移走后，已有归档的 Run 由归档[载入](../result-retention/architecture.md#载入)。
+标记不符的 Record 明确拒绝，原件保持不变。只读命令改读[归档](../result-retention/architecture.md#读取优先级)；没有归档时提示重跑。
 格式准入与安全条件见 [格式准入](architecture/README.md#格式准入)。
 
 ## 用户路径
@@ -63,7 +63,7 @@ Record 只有存储本身的一个格式标记。打开时先核对标记，再�
 
 ### 历史结果 {#historical-results}
 
-观察历史结果、新运行和公开 RunReadError。有归档的历史结果在升级后仍可读，格式不符、不安全或只读输入保留原件且所在目录不新增文件，不可读故障仍有明确分类。动作包括用真实旧版本生成结果与归档、升级、移走旧库、读写及制造存储故障。
+观察历史结果、新运行和公开 RunReadError。有归档的历史结果在升级后仍可读，格式不符、不安全或只读输入保留原件且所在目录不新增文件，不可读故障仍有明确分类。动作包括用真实旧版本生成结果与归档、升级、读写及制造存储故障。
 
 ### 中断与超时的收尾 {#interrupted-teardown}
 

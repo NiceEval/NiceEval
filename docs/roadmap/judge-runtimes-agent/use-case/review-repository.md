@@ -25,4 +25,4 @@ Workspace 是 invocation capability，不是 `material.workspace` slot。Manifes
 
 裁判的读写、命令和失败不会改变被测 workdir、后续 Assertion 或被测 Sandbox 留存策略。快照、裁判执行 identity、受管调查与 evidence refs 写入 Judge Evaluation，不保存 secret 或隐藏思维链。
 
-Score Eval 可改为 `review.score(5)`。再添加 `.gate(0.8)` 时，才得到局部 condition 与 `.orStop()` 能力。
+Score Eval 可改为 `review.score(5)`。再添加 `.gate(0.8)` 时，才得到局部 condition 与 `.require()` 能力。

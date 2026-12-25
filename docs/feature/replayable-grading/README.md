@@ -66,10 +66,15 @@ Run
 观察重判所得 Verdict、Score 与逐项断言。对同一次执行，它们与当前源码在原执行现场直接判分的结果相同；不能保证相同时不发布判分。
 动作包括生成任意轮次、命令与断言，修改判据、消息、上传内容或次序，并加入时间、随机数与共享模块状态。
 
+### 重放还原原判分 {#replay-identity}
+
+观察重放所得的断言列表、逐项结果、测得值、分值、Verdict 与 Score。源码、数据与 Judge 都未变时，它们与原执行逐项相同，次序也相同。
+动作包括生成任意轮次、失败 Turn、命令、断言停止与 Judge 结果，再对同一次执行重放。
+
 ### 重判不启动 Agent {#regrade-no-agent}
 
 观察 Agent、Sandbox 与 Judge 的调用次数。标为 `regrade` 的位置不启动 Agent 或 Sandbox，只产生必要的 Judge 调用。
-动作包括改判据、改阈值、换 Judge 模型、使 Judge 失败后恢复，并组合 `--regrade` 的三种写法。
+动作包括改判据、改阈值、换 Judge 模型、使 Judge 失败后恢复，并组合 `--regrade` 的三种写法与 `--budget`。
 
 ### 旧判分不变 {#grading-immutable}
 

@@ -13,7 +13,7 @@
    niceeval exp regression --budget 25 --junit ./niceeval-regression.xml
    ```
 
-2. 运行器只按**已完成 attempt 的 `estimatedCostUSD`** 判断：这个估算由 model、上报的 token 用量与 Config/runtime price table 计算；Provider / Adapter 上报的 observed `usage.costUSD` 不驱动 budget。同一 budget 域(experimentId)的累计估算到顶就停止派发新 attempt;已经在飞的照常跑完,不中途打断。
+2. 运行器按**已完成 Attempt 与重判的 `estimatedCostUSD`** 判断：这个估算由 model、上报的 token 用量与 Config/runtime price table 计算；Provider / Adapter 上报的 observed `usage.costUSD` 不驱动 budget。同一 budget 域(experimentId)的累计估算到顶就停止派发新 attempt;已经在飞的照常跑完,不中途打断。
    到顶之前不做任何预测性节流,并发完全由并发参数决定(契约见 [Runner · 调度](../../../runner.md#调度))。
 3. 到顶时 NiceEval 固定 Observability 的 diagnostic 说明 `budget_exhausted`。已完成 Attempt 各自发布；Run close 把剩余 expected Planned attempts 冻结为 `budget-exhausted`。
    `--json` 发送当前进程的反馈与最终 `InvocationReceipt`，不另立 budget 的结果文档。
@@ -29,6 +29,7 @@
 
 - budget 是防止无限烧钱的安全网,不是精确计费上限:已花 + 在飞未结算的总花费可能短暂超出上限;要压吞吐用 [`--max-concurrency`](concurrency-max-global.md)。
 - 预算累计使用 model、agent 报回的 token 用量与匹配的 price 估算。每个预算域首次遇到已发起 agent turn 但缺少成本估算的 Attempt 时，运行器发出 `budget-unenforceable` 警告。该域继续累计有估算的成本。
+- [重判](../../replayable-grading/architecture.md#调度)的 Judge 费用计入同一预算域，并先于 Agent 派发累计。`--dry` 列出重判的 Judge 调用数上限。
 - 配置优先级是 CLI flag → experiment → config(见 [Library · 与 config 的关系](../library/README.md#与-config-的关系));判断仍按每个实验自己的 budget 域分别计。
 
 ## 相关阅读

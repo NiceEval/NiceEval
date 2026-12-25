@@ -1115,7 +1115,7 @@ Attempt 的 `niceeval.interaction-log` family：按开始次序封存 `test(t)` 
 
 ## Run 归档 {#run-archive}
 
-收口的 Run 在 `.niceeval/archive/` 中的稳定 JSON 文件，保存成绩、身份与用量，供后续 NiceEval 版本查看、比较和沿用
+收口的 Run 在 `.niceeval/archive/` 中的稳定 JSON 目录，保存成绩、对话、身份与用量，供后续 NiceEval 版本查看、比较和沿用
 
 契约：[结果保留](feature/result-retention/README.md)
 

@@ -14,7 +14,7 @@ niceeval exp <experiment-selector> [<eval-prefix>...] [--regrade auto|only|all] 
 | `--regrade only` | 沿用 | 重判 | 保留为缺口 |
 | `--regrade all` | 重新求值全部 Judge | 重判，且不引用旧 Judge 结果 | 保留为缺口 |
 
-`only` 与 `all` 保证不启动 Agent 和 Sandbox。它们与 `--rerun` 互斥，同时传入时以退出码 2 拒绝。
+`only` 与 `all` 保证不启动 Agent 和 Sandbox。重判的 Judge 费用计入 `--budget`，见[调度](architecture.md#调度)。它们与 `--rerun` 互斥，同时传入时以退出码 2 拒绝。
 `--rerun failed` 与 `--rerun all` 仍表示重新运行 Agent。
 
 重放得出不一致时，`auto` 在同一 Invocation 中改为运行 Agent，仍受预算约束；另外两种写法把该位置保留为缺口。
@@ -22,6 +22,7 @@ niceeval exp <experiment-selector> [<eval-prefix>...] [--regrade auto|only|all] 
 ## 预览
 
 `--dry` 对源码封闭的 Eval 执行重放，不调用 Judge、Agent 或 Sandbox，也不写入结果。
+人读输出先列出本次重判的 Judge 调用总数上限，再列出各位置。`--json` 的计划摘要用 `regradeJudgeCalls: { atMost: number }` 表示同一总数。
 后续消息取决于尚未求值的 Judge 时，该行显示 `may need a run`。
 
 `--dry --json` 的每个位置增加以下字段：

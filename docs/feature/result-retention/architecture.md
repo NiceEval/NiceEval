@@ -5,8 +5,15 @@ Run Core 拥有归档。Runner、Judge 与 Adapter 不写归档，Inspection 不
 
 ## 归档形状
 
-每个 Run 一个 UTF-8 JSON 文件 `.niceeval/archive/<run-id>.json`，键顺序固定。文件可以单独复制或删除。
-下列形状穷尽全部字段：
+每个 Run 一个目录，可以单独复制或删除：
+
+```text
+.niceeval/archive/<run-id>/
+  run.json
+  conversations/<attempt-id>.json.gz
+```
+
+`run.json` 是 UTF-8 JSON，键顺序固定，便于查看差异。只浏览成绩时不读取对话。下列形状穷尽全部字段：
 
 ```ts
 interface ArchivedRun {
@@ -73,7 +80,29 @@ interface ArchivedAttempt {
   readonly outputTokens: number | null;
   readonly costs: readonly ArchivedCost[];
   readonly costComplete: boolean;
+  /** 解压后内容的字节数与 sha256。对话没有采集时省略。 */
+  readonly conversation?: { readonly bytes: number; readonly sha256: string };
 }
+
+interface ArchivedConversation {
+  readonly coverage: "complete" | "partial";
+  readonly turns: readonly {
+    readonly session: string;
+    readonly status: "completed" | "failed" | "waiting" | "unknown";
+    readonly items: readonly ArchivedConversationItem[];
+  }[];
+}
+
+type ArchivedConversationItem =
+  | { readonly kind: "message"; readonly role: "user" | "assistant"; readonly text: string }
+  | {
+      readonly kind: "tool";
+      readonly name: string;
+      readonly outcome: "completed" | "rejected" | "failed" | "cancelled" | "unknown";
+      readonly inputSummary: string;
+      readonly outputSummary: string;
+    }
+  | { readonly kind: "other"; readonly type: string; readonly summary: string };
 
 interface ArchivedCost {
   readonly currency: string;
@@ -109,18 +138,31 @@ interface ArchivedAssertion {
 Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接采用，不用新规则重新折叠。
 引用自其它 Run 的 Attempt 与判分只保存 ID，内容在 origin Run 的归档中。
 
-归档只读取已封存并脱敏的事实，不接触运行时原值。它不含期望值、实际值、失败正文和对话。文件只对当前用户可读写。
+对话按次序保存全部用户与 Agent 消息，正文不裁剪。工具调用保存名称、结果与 `show` 显示的输入输出摘要，不保存完整输出。
+
+归档只读取已封存的事实，脱敏规则与 Record 相同，不接触运行时原值。它不含期望值、实际值与失败正文。文件只对当前用户可读写。
 
 ## 写入时机
 
-1. Run 收口事务提交后，Host 从已封存事实生成同目录临时文件。
-2. 重新读取并校验 `digest`，再以原子改名交付。
+1. Run 收口事务提交后，Host 从已封存事实生成同目录的临时目录。
+2. 重新读取并校验 `digest` 与每份对话的 sha256，再以原子改名交付。
 
-`run recover` 与 `run import` 使 Run 进入终态后执行相同步骤。`run delete` 在事务提交后删除对应文件。
-新的引用 Run 只写自己的文件，不改写 origin Run 的归档。
+`run recover` 与 `run import` 使 Run 进入终态后执行相同步骤。`run delete` 在事务提交后删除对应目录。
+新的引用 Run 只写自己的目录，不改写 origin Run 的归档。
 
-归档失败不改变 Run、Verdict 或退出码，命令报告 `archive-pending` 警告。
-每次写打开结果库时，Host 为缺少归档的终态 Run 补写文件，并删除已有删除标记的 Run 的文件。崩溃也由这条路径收敛。
+## 写入失败
+
+归档在 Run 收口之后写入，因此写入失败时：
+
+- Run 保持已提交的终态，Verdict、Score 与 binding 不变，结果照常可读、可沿用；
+- 命令的退出码不变，仍只由本次结果决定；
+- stderr 与 `--json` 给出 `archive-pending` 警告，列出 Run ID 与文件系统错误；
+- `run list` 标注 `archive pending`，直到补写成功。
+
+每次写打开结果库时，Host 检查全部终态 Run，为缺少 `run.json` 或校验不符的归档重新生成目录，并删除已有删除标记的 Run 的目录。
+收口后、改名前终止的进程也由这条路径补写。补写再次失败时重复警告，不阻止本次命令。
+
+补写需要能读取该结果库的版本。换用不同格式的版本后，未写成的归档不能再补写，所以警告要求在升级前处理。
 
 ## 版本规则
 
@@ -133,19 +175,43 @@ Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接
 
 每个正式版本写出的样例保存在仓库中，并由后续版本持续读取。样例只追加，不重新生成。
 
+## 读取优先级
+
+| 结果库 | 读取来源 |
+| --- | --- |
+| 格式相符 | 只读结果库。归档不参与合并、比较或沿用 |
+| 格式不符 | 只读命令读归档；写命令拒绝，直到完成升级 |
+| 不存在 | 只读命令读归档；写命令建立新库并载入归档 |
+| 损坏 | 拒绝，不改读归档，避免隐藏损坏 |
+
+同一 Run 同时存在于两处时，格式相符的结果库始终优先。两者内容不同也不报告冲突，归档由下一次写打开重写。
+归档中有而结果库中没有的 Run 保留原样，只在下一次载入时进入结果库。
+
 ## 载入
 
-只在 `record.sqlite` 不存在时载入归档。结果库存在时只读结果库，因此同一 Run 不会出现两次。
+三种情形使用同一条载入路径：只读命令、`run upgrade`，以及结果库不存在时的写命令。
 
-- 写命令在建立新库的同一事务中载入全部归档。事务回滚时新库不存在，下次重新载入。
+- 写命令与 `run upgrade` 在建立新库的同一事务中载入全部归档。事务回滚时新库不存在，下次重新载入。
 - 只读命令载入私有临时库，结束后删除，不在项目中创建文件。
 
-载入保留原有 revision，发布时钟从其中最大值继续。因此最近 Run 的选择与旧库一致，多次升级后仍然有序。
-载入的 Run 标记来源为 `archive`，结论保存为判分的 `niceeval.archived-result` 附件。Inspection 用它代替 Verdict 折叠。
-读取其它 family 得到 `not-archived`，不显示成“没有发生”。
+Run 按 `createdRevision`、`startedAt`、`runId` 排序，并取得新的 revision。发布时钟从全部归档 revision 的最大值之后开始。
+因此同一结果库写出的 Run 保持原有先后，新 Run 总是更晚，来自多台机器的归档也不会冲突。
 
-摘要不符、版本不认识、revision 重复或引用的归档不存在时，该文件无效。
-写命令报告全部无效文件并零写入。只读命令排除无效 Run 及引用它的 Run，并逐项说明。
+载入的 Run 标记来源为 `archive`，归档的原始字节保存为 Run 附件 `niceeval.archived-run`。重写它的归档时使用这些字节。
+Inspection 直接采用归档中的 Verdict、Score 与对话，不重新折叠。读取归档没有保存的 family 得到 `not-archived`，不显示成“没有发生”。
+
+摘要不符、版本不认识或引用的归档不存在时，该目录无效。只缺少对话文件时目录仍有效，对话为 `not-archived`；对话存在而摘要不符时目录无效。
+写命令报告全部无效目录并零写入。只读命令排除无效 Run 及引用它的 Run，并逐项说明。
+
+## `run upgrade`
+
+`run upgrade` 不读取旧库的表，也不修改它的字节。
+
+1. 确认旧库没有非空 WAL 或 journal，目标文件名未被占用，且至少有一个有效归档。
+2. 在临时位置建立新库，载入归档并验证。
+3. 把旧库改名为 `record-<旧格式号>.sqlite`，再把新库改名为 `record.sqlite`。
+
+任一步失败时旧库内容不变。两次改名之间终止时结果库不存在，下一条写命令从归档建立同样的新库。旧库不会被自动删除。
 
 ## 沿用
 

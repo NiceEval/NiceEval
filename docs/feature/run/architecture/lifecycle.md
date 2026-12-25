@@ -128,6 +128,6 @@ owner 仍在运行时等它正常收口；owner 已终止时先对该 Run 执行
 删除在 canonical `.niceeval/record.sqlite` 的一个事务中验证引用、删除可删 rows 并发布 tombstone。
 事务前 crash 不改变事实；事务提交后，新的 PublicationCutoff 不再读取该 Run。删除不产生另一份 SQLite。
 
-Record open 只接受当前格式标记与精确 schema。格式不符时明确拒绝，保留原件并提示[移走存储](../../result-retention/cli.md#结果库格式不符)。
+Record open 只接受当前格式标记与精确 schema。格式不符时明确拒绝，保留原件并提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade) 或重跑。
 未知格式、损坏数据或无法证明安全的旧 locks / sessions 均拒绝打开并保留原件，不尝试迁移或自动清空。
 checkpoint、空间回收、generation lease 与 staging GC 都由内部 adapter 管理，不形成 maintenance 命令。
