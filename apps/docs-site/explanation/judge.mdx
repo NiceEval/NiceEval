@@ -1,20 +1,36 @@
 ---
 title: "Judge in NiceEval: assess open-ended output"
 sidebarTitle: "Judge"
-description: "Use a rubric, anchors, and explicit material to assess open-ended output, adding images when needed."
+description: "Choose a yes/no judgment or a graded score, decide what material the Judge sees, and state how the result is used."
 ---
 
 Judge uses a separate grading model to assess factual consistency, summary faithfulness, and explanation quality. It is a managed evaluator. Ordinary custom
-`ScoreMatch` values stay pure functions; `defineJudge`, the built-in factories, and the advanced managed `defineScoreMatch` all take the same Assertion path.
+`ScoreMatch` values stay pure functions; `judge`, `grade`, the built-in factories, and the advanced managed `defineScoreMatch` all take the same Assertion path.
 
-## Declare a scoring definition
+## Is it met, or how well is it met
 
-Write the criterion at module scope. `rubric` describes the dimensions to evaluate, and `anchors` give calibration points on a continuous quality scale:
+When a criterion is used once, write it inline at the check:
 
 ```ts
-import { defineJudge } from "niceeval/expect";
+const turn = await t.send("Explain the risks of this change.");
+turn.judge("The reply states how to roll back.").gate(1).label("Has a rollback plan");
+turn.grade("How completely the risks are explained.").gate(0.8).label("Risk explanation");
+```
 
-const explainsRisk = defineJudge({ rubric: "Based on change, evaluate whether explanation covers compatibility, rollback, and data risks.",
+- `judge` decides whether the criterion is met and gives `0` or `1`.
+- `grade` scores how well it is met and gives a number from `0` to `1`. It can take anchors or a checklist.
+
+`t`, `t.main`, Session, and Turn all have both methods. `turn` sees only that turn, a Session sees only its own conversation, `t` sees every Session of the Attempt, and `t.main` sees only the main Session.
+Pass `context` to add background, for example `turn.judge("The reported result matches verified.", { context: { verified } })`.
+
+## Declare a reusable definition
+
+Write a criterion shared by several checks at module scope: `defineJudge` corresponds to `judge`, and `defineGrade` corresponds to `grade`. `defineJudge` takes only a rubric; passing `anchors` or a checklist is an error, because it does not score on that scale. `rubric` describes the dimensions to evaluate, and `anchors` give calibration points on a continuous quality scale:
+
+```ts
+import { defineGrade } from "niceeval/expect";
+
+const explainsRisk = defineGrade({ rubric: "Based on change, evaluate whether explanation covers compatibility, rollback, and data risks.",
   anchors: [
     { measurement: 0, description: "Does not explain a concrete risk or rollback plan" },
     { measurement: 0.5, description: "Explains some risks but omits one key point" },
@@ -29,7 +45,7 @@ the endpoints do not limit the output to two classes, and they are not model con
 When score-level anchors speak for themselves and a separate `rubric` sentence would only repeat them, pass a compact score-keyed map:
 
 ```ts
-const clarity = defineJudge({
+const clarity = defineGrade({
   anchors: {
     0: "Off-topic or completely avoids the question",
     0.5: "Covers the main point but omits a key step",
@@ -41,7 +57,7 @@ const clarity = defineJudge({
 When you have several independent criteria that should be weighted and aggregated, pass a checklist array (plain strings default to weight 1):
 
 ```ts
-const releaseNoteChecklist = defineJudge([
+const releaseNoteChecklist = defineGrade([
   "States the affected scope",
   { point: "Includes rollback or migration steps", weight: 2 },
   "Makes no unverified promises",
@@ -52,7 +68,7 @@ Checklist mode asks the Judge to classify each item as `satisfied` or `not-satis
 
 ## Select evaluation material
 
-Pass the values needed for the decision directly to `t.judge`. The eval's `judge` only selects the model configuration for this eval:
+Pass the values needed for the decision, together with the definition, to `t.check`. The eval's `judge` only selects the model configuration for this eval:
 
 ```ts
 export default defineEval({
@@ -61,7 +77,7 @@ export default defineEval({
     const change = "Modify a persistent field and provide a rollback plan";
     const turn = await t.send(`Explain this change: ${change}`);
 
-    t.judge({ change, explanation: turn.reply }, explainsRisk)
+    t.check({ change, explanation: turn.reply }, explainsRisk)
       .gate(0.8)
       .label("Risk explanation quality");
   },
@@ -73,36 +89,51 @@ Material uses strings, finite numbers, booleans, null, arrays, and plain objects
 
 When you need to inspect image content, put `judgeImage({ body, mediaType })` in the material. It freezes PNG or JPEG bytes without creating another Judge or sending an extra request. The image and text are sent in the same Judge call and saved in the same Assertion's evidence. For the setup steps, see [Add image material](/tutorials/verify-judge#attach-image-material).
 
-`t.judge(material, explainsRisk)` and `t.check(material, explainsRisk)` each register one measurement Assertion. They share the material snapshot, budget, evaluation, audit, result saving, and handle; there is no Match allowlist.
+Register a predefined Judge only with `t.check(material, match)`; `t.judge` and `t.grade` accept only criteria written inline. They all share the same material snapshot, budget, audit, and result saving.
 
-## Use built-in Judges directly
+## Ask a question about the complete evidence
 
-Root `t`, Session, and Turn all provide built-in methods that return an Assertion's `MeasurementAssertionHandle<Kind>`. For example:
+When the Judge must check the complete record and say which entries it relied on, add `evidence`:
 
 ```ts
 import { eventMatch } from "niceeval/expect";
 const answer = await t.send("List the risks and rollback steps.");
-answer.closeQA("Does this turn explain the risks and actionable rollback steps?")
-  .gate(0.8).label("Rollback explanation");
+answer.judge("Does this turn explain the risks and actionable rollback steps?", { evidence: "history" })
+  .gate(1).label("Rollback explanation");
 
-// For a special check, select all assistant messages explicitly.
-answer.closeQA(
-  eventMatch("message", { role: "assistant" }),
-  "Do all messages clearly explain the risks?",
-).gate(0.8);
+// Look only at the assistant messages.
+answer.judge("Do all messages clearly explain the risks?", {
+  evidence: eventMatch("message", { role: "assistant" }),
+}).gate(1);
 ```
 
-`closeQA(selector, question, options?)` sends all matched material to one Judge call in its original order. The question is an acceptance question answered only from the material, not a preset answer.
-An Agent's `closeQA(question, options?)` uses the complete recorded history of that Turn, Session, or Attempt by default, including messages and tool facts. It does not pick only the last reply or successful operations.
-An explicit EventMatch selects from the three event views. For questions about tool inputs and receipts, use a ToolMatch or a custom MaterialMatch.
+`"history"` is the complete history of the current scope, including messages and tool facts. An EventMatch or ToolMatch selects every matching entry. Define the application's own business material with `defineMaterialMatch`.
 
-All these forms compose a scoring Match and pass it to the same `check`. Application assertions such as `usedNoTools()` wrap a fixed criterion and do not accept another Match.
-The result is 1 when the condition holds, 0 when it does not, and `unavailable` when evidence is insufficient. A complete empty set gives 0 without calling the model; missing or oversized material is not filled with zero or truncated before scoring.
+It differs from `judge` without `evidence` as follows:
+
+| | Without `evidence` | With `evidence` |
+| --- | --- | --- |
+| Material | A readable form of the conversation, trimmed when too long | The complete record, never trimmed |
+| Incomplete record | Still judged | `unavailable` |
+| Evidence cannot answer the question | Judged as not met | `unavailable` |
+| Selected material is empty | Still judged | `0`, without calling the model |
+
+`evidence` and `context` cannot be used together, and `grade` has no `evidence`. `"history"` requires the Adapter to declare `messages`, `events`, and `actions` complete; see [evidence coverage](/reference/capabilities).
 
 An Adapter provides the application ctx through `create`, and the synchronous reader in `defineMaterialMatch` reads the current read-only ctx when the Assertion is registered.
-A selector's predicate judges one item only; `and` constrains the same item. Use `t.check(selector).gate()` for ordinary existence checks and `t.closeQA(selector, question).gate(0.8)` for a question about the whole set.
+A selector's predicate judges one item only; `and` constrains the same item. Use `t.check(selector).gate()` for ordinary existence checks and `t.judge(question, { evidence: selector }).gate(1)` for a question about the whole set.
 
-`factuality`, `faithfulness`, `instructionFollowing`, and `pairwisePreference` take explicit material, build a Match, and pass it to the same `check`.
+## Use a built-in Judge
+
+Import `factuality`, `faithfulness`, `instructionFollowing`, and `pairwisePreference` from `niceeval/expect` and register them like any other Match, for example `t.check(material, factuality()).gate(1)`.
+
+## Judges used only for diagnosis
+
+To keep a diagnosis without affecting the result, end with `.recordOnly()`. When the Judge is unavailable, the Attempt still gets `passed` or `scored`:
+
+```ts
+t.judge("The process took a detour.").recordOnly().label("Process diagnosis");
+```
 
 ## Configure the Judge Provider
 
@@ -162,5 +193,7 @@ So `faithfulness()` on `TypesafeProvider` gives `unavailable`; it is not convert
 
 Both pass/fail and scored evals call `.gate(minimum)` on the registered handle to form a quality gate. Scored evals can also call
 `.score(points)`, and the contribution is the measurement times points. Gate and score can be combined in either order, and both run the Judge only once.
+
+`judge` and `defineJudge` give only 0 or 1, so gate them with `.gate(1)`. `grade` and `defineGrade` give a continuous value, so choose a minimum that fits the requirement, such as `.gate(0.8)`. A Judge check with no gate, score, or `.recordOnly()` makes the Attempt `errored`; see [Every check needs a use](/explanation/assert#every-check-needs-a-use).
 
 Successful requests save the fixed material actually sent. A path, URL, alt text, or ordinary base64 string is not visual input; only explicit image material becomes the image part of the model API request.

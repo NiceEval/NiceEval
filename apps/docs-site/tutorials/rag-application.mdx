@@ -55,38 +55,28 @@ Save deterministic rules for strict numbers, IDs, and formats. Leave subjective 
 
 ## Verifying Grounding and Preventing Hallucinations
 
-Hallucination is the primary risk in RAG applications. Use `defineJudge` to create a Judge model that evaluates whether the answer is strictly supported by the retrieved context:
+Hallucination is the primary risk in RAG applications. Give the retrieved passages to the Judge as background and let it decide whether the answer is supported:
 
 ```ts
 // evals/rag-groundedness.eval.ts
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
-
-const groundednessJudge = defineJudge({ rubric: "Assess whether all factual statements in answer are directly supported by context. Fail if answer contains details not mentioned in context.",
-});
 
 export default defineEval({
   description: "Answer must be strictly grounded in retrieved documents",
-  judge: groundednessJudge,
   async test(t) {
     const turn = await t.send("Who pays for the return shipping?");
     turn.succeeded();
 
     const retrievedDocs = "For non-defective returns, the customer covers shipping; defective items are covered by the store.";
 
-    t.judge(
-      {
-        question: turn.input,
-        context: retrievedDocs,
-        answer: turn.reply,
-      },
-      groundednessJudge
-    ).gate(0.8).label("Response is grounded in context");
+    turn.judge("Every policy detail and term in the answer is supported by retrievedDocs.", {
+      context: { retrievedDocs },
+    }).gate(1).label("Response is grounded in context");
   },
 });
 ```
 
-A score below 0.8 marks this assertion as failed.
+If anything in the answer is unsupported, this eval fails.
 
 ## Testing Refusal on Unanswerable Queries
 

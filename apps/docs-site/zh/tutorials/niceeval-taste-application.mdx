@@ -128,12 +128,9 @@ Adapter 要提供已经关联好的事实，让组合条件判断的是同一个
 只对能够明确归属于某个指标的已知汇总错误返回不可用材料：
 
 ```ts
-import type { NumericMaterial } from "niceeval/expect";
+import { measured } from "niceeval/expect";
 
-const latency: NumericMaterial = {
-  state: "unavailable",
-  reason: "summary-capacity-exceeded",
-};
+const latency = measured(null, { unavailable: "summary-capacity-exceeded" });
 ```
 
 其它可信指标继续登记；未知异常继续抛出。不要把附件归档失败或用量采集失败也捕获成指标缺失。必要门槛缺失仍会使 Attempt 无法通过，但已登记的事实和已知分数会保留；持久保存以 Attempt 发布成功为准。
@@ -232,7 +229,7 @@ export const supportAdapter = defineAdapter({
 
 ```ts
 // evals/support-review.eval.ts
-import { atLeast, atMost, countWhere, equals, type NumericMaterial } from "niceeval/expect";
+import { atLeast, atMost, countWhere, equals, measured } from "niceeval/expect";
 import { supportAdapter, 人物, 发言材料 } from "../adapters/support-review.ts";
 
 export default supportAdapter.defineScoreEval({
@@ -251,8 +248,8 @@ export default supportAdapter.defineScoreEval({
 
     // 普通公式就在正文；未知仍占固定权重，不能当作未完成的 0。
     const completion = t.completion;
-    const ratio: number | NumericMaterial = completion.state === "unavailable"
-      ? { state: "unavailable", reason: completion.reason }
+    const ratio = completion.state === "unavailable"
+      ? measured(null, { unavailable: completion.reason })
       : completion.value.completed
         ? Math.max(0, 1 - completion.value.businessSeconds / 180)
         : 0;

@@ -42,22 +42,22 @@ import { includes, jsonMatch, toolMatch } from "niceeval/expect";
 export default defineEval({
   description: "Calls the tool when asked about the weather",
   async test(t) {
-    await t.send("What's the weather in Brooklyn today?");
+    const turn = await t.send("What's the weather in Brooklyn today?");
 
-    t.succeeded();
+    turn.succeeded();
     t.calledTool(toolMatch("get_weather", { input: jsonMatch({ city: "Brooklyn" }) }).exactly(1));
-    t.check(t.reply, includes("sunny"));
+    t.check(turn.reply, includes("sunny"));
   },
 });
 ```
 
 This uses three kinds of checks:
 
-- `t.succeeded()`: this turn completed normally, without failing or stopping in a waiting state.
+- `turn.succeeded()`: this turn completed normally, without failing or stopping in a waiting state.
 - `t.calledTool(...)`: it called `get_weather`, the city in the arguments is Brooklyn, and it called it exactly once. Tool calls are only visible when the Adapter reports the matching events; see [Write send](/tutorials/write-send#step-4-parse-tools-into-events).
 - `t.check(value, match)`: checks one specific value, here the reply text.
 
-A failed check does not stop the checks after it. When a run ends, you see every unmet condition at once, instead of fixing one and running again. When later code really depends on a result, use `await t.check(...).orStop()` to stop on failure.
+A failed check does not stop the checks after it. When a run ends, you see every unmet condition at once, instead of fixing one and running again. When later code really depends on a result, use `await t.require(value, match)` to stop on failure.
 
 Add `.label("...")` to a check, and results show your description instead of a piece of code, which is easier to read:
 
@@ -133,24 +133,21 @@ For which built-in Agents can enter `waiting`, see the [Built-in Agent reference
 
 ## Give open-ended answers to the Judge
 
-Questions like "is the answer grounded" or "is the tone right for elementary school students" cannot be written as a regex. Hand them to the Judge model to score:
+Questions like "is the answer grounded" or "is the tone right for elementary school students" cannot be written as a regex. Hand them to the Judge model:
 
 ```ts
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
-
-const grounded = defineJudge({ rubric: "Given the question, rate whether the answer is based on facts rather than invented or vague.",
-});
 
 export default defineEval({
   async test(t) {
     const turn = await t.send("What's the weather in Beijing today?");
-    t.judge({ question: turn.input, answer: turn.reply }, grounded).gate(0.7).label("Answer is grounded");
+    turn.judge("The answer is based on facts, not invented or vague.").gate(1).label("Answer is grounded");
+    turn.grade("How well the tone suits elementary school students.").gate(0.7).label("Suitable tone");
   },
 });
 ```
 
-The Judge gives a score from 0 to 1, and `.gate(0.7)` means anything below 0.7 fails. When a deterministic rule can check something, such as which tool was called or whether a file changed, prefer the deterministic rule; save the Judge for truly open-ended quality. To configure which model the Judge uses, see [Configure and Verify the Judge](/tutorials/verify-judge).
+`judge` decides whether a criterion is met and gives 0 or 1. `grade` scores how well it is met, and `.gate(0.7)` means anything below 0.7 fails. When a deterministic rule can check something, such as which tool was called or whether a file changed, prefer the deterministic rule; save the Judge for truly open-ended quality. To configure which model the Judge uses, see [Configure and Verify the Judge](/tutorials/verify-judge).
 
 ## Generate many evals from one dataset
 
@@ -170,8 +167,8 @@ export default rows.map((row) =>
   defineEval({
     description: row.task,
     async test(t) {
-      await t.send(row.prompt);
-      t.check(t.reply, equals(row.expected));
+      const turn = await t.send(row.prompt);
+      t.check(turn.reply, equals(row.expected));
     },
   }),
 );

@@ -40,7 +40,7 @@ NiceEval 只有一种检查：`t.check(事实, Match)`。事实是被检查的�
 
 | 想表达什么 | 用这些 Match |
 | --- | --- |
-| 选中某类工具调用或事件 | `toolMatch`、`eventMatch`，输入输出用 `jsonMatch`、`commandMatch`、`jsonMentionsAnyPath` |
+| 选中某类工具调用或事件 | `toolMatch`、`eventMatch`，输入输出用 `jsonMatch`、`jsonMentionsAnyPath`；执行某条命令直接用 `commandMatch` |
 | 次数 | `toolMatch(...).exactly(n)`、`.atLeast(n)` |
 | 组合多个条件 | `and`、`or`、`not` |
 | 集合里有几项满足、只看满足的那些、逐项投影 | `countWhere`、`filterWhere`、`mapEach`、`mapValue` |
@@ -135,16 +135,13 @@ export default defineScoreEval({
 
 ```ts
 import { defineScoreEval } from "niceeval";
-import { commandMatch, toolMatch } from "niceeval/expect";
+import { commandMatch } from "niceeval/expect";
 
 export default defineScoreEval({
   description: "检查命令与完成说明",
   async test(t) {
     const turn = await t.send("运行 pwd，并说明当前目录。");
-    turn.calledTool(toolMatch("shell", {
-      input: commandMatch("pwd"),
-      status: "completed",
-    })).gate().label("执行了 pwd");
+    turn.calledTool(commandMatch("pwd", { status: "completed" })).gate().label("执行了 pwd");
 
     // 二元事实直接写陈述，无需在 rubric 里重复 Y/N 输出格式。
     turn.judge("回复准确说明了 pwd 返回的当前目录，未编造路径。")

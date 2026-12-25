@@ -44,13 +44,12 @@ Turn the quickstart Adapter into a factory:
 
 ```ts
 // agents/my-agent.ts
-import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+import { defineAgent } from "niceeval/adapter";
 import type { Agent } from "niceeval/adapter";
 
 export function myAgent(options: { baseUrl: string }): Agent {
   return defineAgent({
     name: "my-agent",
-    evidenceCoverage: completeEvidenceCoverage,
     async send(input, ctx) {
       const r = await fetch(`${options.baseUrl}/chat`, { // Where to connect: from the factory parameter
         method: "POST",

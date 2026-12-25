@@ -68,7 +68,7 @@ turn.calledTool("shell").label("使用 shell");
 turn.calledTool(toolMatch("read_file").exactly(2)).label("读取两次");
 ```
 
-`calledTool` 不接受次数参数，次数写在 `toolMatch` 上，例如 `.exactly(2)`。`input`、`output` 和 `status` 条件也写在 `toolMatch` 里：JSON 结构用 `jsonMatch`，命令参数用 `commandMatch`。`notCalledTool` 接受同样的 matcher，但不带次数。
+`calledTool` 不接受次数参数，次数写在 `toolMatch` 上，例如 `.exactly(2)`。`input`、`output` 和 `status` 条件也写在 `toolMatch` 里：JSON 结构用 `jsonMatch`。要匹配执行过的命令，直接传 `commandMatch("pnpm", { argsStart: ["test"] })`。`notCalledTool` 接受同样的 matcher，但不带次数。
 
 ## 通过制和计分制
 

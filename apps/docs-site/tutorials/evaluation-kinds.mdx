@@ -28,28 +28,28 @@ export default defineEval({
     t.check(turn.reply, includes("cause")).label("Explains the failure cause");
 
     const tests = await t.sandbox.runCommand("pnpm", ["test"]);
-    await t.check(tests, commandSucceeded()).label("Tests pass").orStop();
+    t.check(tests, commandSucceeded()).label("Tests pass");
   },
 });
 ```
 
-A Boolean `matched` goes into the Verdict; `mismatched` makes the final Verdict `failed`, but does not stop other Assertions from being registered and settled. When later code must depend on this result, `await handle.orStop()`.
+A Boolean `matched` goes into the Verdict; `mismatched` makes the final Verdict `failed`, but does not stop other Assertions from being registered and settled. When later code must depend on this result, write `await handle.require()`.
 
 ## Continuous quality thresholds
 
-Matches such as `defineScoreMatch(...)` and `defineJudge(...)` produce a measurement in `[0, 1]`. A pass/fail eval sets a quality gate on the handle with `.gate(minimum)`:
+Checks such as `t.grade(...)` and `defineScoreMatch(...)` produce a measurement in `[0, 1]`. A pass/fail eval sets a quality gate on the handle with `.gate(minimum)`:
 
 ```ts
-t.judge(turn.reply, "The reply accurately explains the expected points.")
+t.grade(turn.reply, "How completely the reply explains the expected points.")
   .gate(0.8)
   .label("Answer is close to the expected content");
 ```
 
-When the value is below the threshold formed on the Match, this requirement fails. When you only want to leave a note that does not affect the verdict, use `t.diagnostic(...)`; do not register a measurement nobody consumes.
+Below the minimum, this requirement fails. To record the value without affecting the verdict, write `.recordOnly()`. Writing neither is an error that names the line.
 
 ## Three steps done should still earn three points
 
-Step-by-step tasks suit `defineScoreEval`. An Assertion only saves its evaluation by default and does not score; only `.score(n)` makes it contribute points. A Boolean matched contributes `n` and mismatched contributes `0`; a measurement `m` contributes `m * n`.
+Step-by-step tasks suit `defineScoreEval`. Every check must state its use, and `.score(n)` makes it contribute points. A Boolean matched contributes `n` and mismatched contributes `0`; a measurement `m` contributes `m * n`.
 
 ```ts
 import { defineScoreEval } from "niceeval";
@@ -73,7 +73,7 @@ export default defineScoreEval({
 });
 ```
 
-`t.score(n)` registers a contribution directly. `n` must be finite and not less than zero, and the returned handle can only configure `key` and `label`. A Judge or other measurement can call `.gate(minimum)` and `.score(n)` on the same handle in either order, and the evaluator runs only once.
+`t.score(n)` registers a contribution directly. `n` must be finite and not less than zero, and the returned handle can only configure `label`. A Judge or other measurement can call `.gate(minimum)` and `.score(n)` on the same handle in either order, and the evaluator runs only once.
 
 When `test` returns normally, NiceEval computes the final score automatically. Having no scoring items is also a valid result and yields a formal `score: 0`; it means the eval successfully produced a zero, not an execution failure or missing evidence.
 
@@ -88,22 +88,16 @@ Scored evals never produce `passed` or `failed`. Both a natural zero and a gate-
 
 ## The Judge is a measurement too
 
-`defineJudge` declares a managed Judge Match. The author assembles the values needed for the judgment into material with semantic fields.
-The Judge can be passed straight to `t.judge` without registering it on the eval. The model defaults to the project's `judgeProvider`; to switch only the model for one eval, set `judge: "judge-model"`.
+`judge` decides whether a criterion is met and gives `0` or `1`; `grade` scores how well it is met. Write the criterion inline at the check. The default material is this turn's conversation, and `context` adds background.
+The model defaults to the project's `judgeProvider`; to switch only the model for one eval, set `judge: "judge-model"`.
 
 ```ts
-const explainsMotive = defineJudge({ rubric: "Given the change, rate whether the explanation states the motive for the change.",
-});
-const explainsRisk = defineJudge({ rubric: "Given the change, rate whether the explanation identifies specific risks.",
-});
-
 export default defineEval({
   async test(t) {
     const change = "Add the model version to the cache key";
     const turn = await t.send(`Explain the motive and risks of this change: ${change}`);
-    const material = { change, explanation: turn.reply };
-    t.judge(material, explainsMotive).gate(0.8).label("Motive for the change");
-    t.judge(material, explainsRisk).gate(0.8).label("Specific risks");
+    turn.judge("States the motive for the change.").gate(1).label("Motive for the change");
+    turn.grade("How completely specific risks are identified.").gate(0.8).label("Specific risks");
   },
 });
 ```
@@ -127,7 +121,7 @@ t.check(quantile(intervalsMs, 0.9), atMost(3000)).gate();
 
 `measured` preserves `null` as unavailable with a reason; it never treats it as zero. `t.score` requires a ratio between 0 and 1 and does not clamp it. Apply an explicit bound if your domain requires one.
 `quantile` uses linear interpolation by default; pass `{ method: "nearest-rank" }` to select nearest-rank. Its `statistics` contains the sample count, probability, and method; empty samples return `no-samples` and invalid samples return `non-finite-sample`.
-For statistics that only need displaying, an Adapter can save a Markdown or JSON attachment with `ctx.attach` without creating an always-true check.
+To display a single value, use `t.note(label, value)`. For statistics that only need displaying, an Adapter can save a Markdown or JSON attachment with `ctx.attach` without creating an always-true check.
 
 ## Accept code tasks with real commands
 
@@ -145,6 +139,7 @@ When the scoring standard is itself a file, read hidden tests, reference impleme
 - Register each condition that must hold as a Boolean Assertion, so one Attempt collects complete failure information.
 - Split open-ended standards that can fail independently, be weighted independently, or need separate diagnosis into several Judges.
 - Use one Judge's measurement times a single weight only for an indivisible overall quality dimension.
-- When later steps depend on a result, `await handle.orStop()`.
+- When later steps depend on a result, write `await handle.require()`. To end a scored eval early but keep the points, return with an ordinary `if`.
+- Write `.recordOnly()` on diagnostic checks; an unavailable one does not affect the formal result.
 - Use `defineScoreEval` when a task has meaningful partial completion; it wraps up automatically when `test` returns normally.
 - Use the Judge for open-ended meaning; prefer deterministic Matches for files, commands, and structured output that can be checked exactly.

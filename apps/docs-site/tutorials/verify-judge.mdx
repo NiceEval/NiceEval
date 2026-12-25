@@ -45,41 +45,45 @@ export default defineEval({
   async test(t) {
     const operation = "Complete the data import";
     const turn = await t.send(operation);
-    turn.closeQA("Does this turn clearly report the execution status and data import result?")
-      .gate(0.8)
+    turn.judge("The reply clearly reports the execution status and the data import result.")
+      .gate(1)
       .label("Reports success clearly");
   },
 });
 ```
 
-`turn.closeQA(question)` hands this Turn's full conversation to the Judge, which answers your question and gives a score from 0 to 1. `.gate(0.8)` means this eval fails when the score is below 0.8.
+`turn.judge(criterion)` hands this Turn's conversation to the Judge, which decides whether your criterion is met and gives 0 or 1. `.gate(1)` means this eval fails when it is not met.
 
-When the material is empty, this assertion scores 0 directly without calling the Judge. When the material is incomplete and cannot be judged, the result is `unavailable`, which is not counted as 0.
+When the Judge is not configured or the service is unavailable, the result is `unavailable`, which is not counted as 0.
 
-To have the Judge look only at specific messages or tool calls, pass the matching Match to `closeQA`; for the application's own business material, use a custom `MaterialMatch`. See [NiceEval Taste](/tutorials/niceeval-taste) for how to write them.
+To have the Judge look only at specific messages or tool calls, pass the matching Match as `evidence`; for the application's own business material, use a custom `MaterialMatch`. See [NiceEval Taste](/tutorials/niceeval-taste) for how to write them.
 
-## Choose a `defineJudge` form
+## Choose a form that fits the criterion
 
-Besides inline `turn.closeQA(...)`, declare reusable criteria at module scope with `defineJudge`. Three forms are supported:
+- **Met or not met**: `turn.judge("...")`.
+- **How well it is met**: `turn.grade("...")`. Add `anchors` when you need fixed levels, for example `turn.grade({ anchors: { 0: "...", 0.5: "...", 1: "..." } })`.
+- **Checklist**: for a set of independent items, pass an array of strings or `{ point, weight }` entries. The Judge decides whether each item is met, and the weights combine them into a score from 0 to 1.
+- **Check the complete record**: `turn.judge("...", { evidence: "history" })`. Pass a ToolMatch or EventMatch to look only at specific entries.
 
-- **Rubric + anchors**: pass `{ rubric, anchors }` for continuous quality dimensions.
-- **Compact score-keyed anchors**: omit `rubric` when the anchor scale is self-explanatory: `defineJudge({ anchors: { 0: "...", 0.5: "...", 1: "..." } })`.
-- **Checklist criteria**: pass an array of strings or `{ point, weight }` entries so each item is judged independently and combined into a weighted `[0, 1]` score.
+When several checks share a criterion, define it at module scope with `defineJudge` or `defineGrade`, then register it with `t.check`:
 
 ```ts
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 
-const responseChecklist = defineJudge([
+const responseChecklist = defineGrade([
   "Reports the total number of imported records",
   { point: "Identifies failed rows and how to retry", weight: 2 },
 ]);
+
+// Inside test(t)
+t.check(turn.reply, responseChecklist).gate(0.8);
 ```
 
 See [Judge](/explanation/judge) and the [defineEval reference](/reference/define-eval) for budgets and semantics.
 
 ## Attach image material
 
-Attach images only when the criterion really needs to see them. Keep the same `defineJudge` and `t.judge`; you do not need a second Judge or score gate.
+Attach images only when the criterion really needs to see them. Put the image in the material; you do not need a second Judge or score gate.
 
 First set `supportsImages: true` in the existing chat Provider's configuration, and switch `model` to a model that supports both images and tool calls. `TypesafeProvider` does not support images.
 
@@ -88,11 +92,7 @@ The eval below reads the `screenshot.png` the application has already saved, and
 ```ts
 import { readFile } from "node:fs/promises";
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
 import { judgeImage } from "niceeval/judge";
-
-const actionQuality = defineJudge({ rubric: "Rate whether the action is reasonable based on known facts; the image is only supplementary, and do not infer actions outside the frame.",
-});
 
 export default defineEval({
   async test(t) {
@@ -100,7 +100,10 @@ export default defineEval({
       body: await readFile("screenshot.png"),
       mediaType: "image/png",
     });
-    t.judge({ action: "The character finished carrying the item", screenshot }, actionQuality).gate(0.8);
+    t.grade(
+      { action: "The character finished carrying the item", screenshot },
+      "Rate how reasonable the action is based on known facts; the image is only supplementary, and do not infer actions outside the frame.",
+    ).gate(0.8);
   },
 });
 ```

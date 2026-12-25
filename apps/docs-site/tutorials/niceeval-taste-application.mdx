@@ -4,7 +4,7 @@ sidebarTitle: "Criteria for Custom Applications"
 description: "When an application supplies support records or game state, let its Adapter provide facts, compose small conditions with domain Matches, calculate scores in the eval, and preserve unknown states."
 ---
 
-Applications that supply business facts, such as support records or game state, need one more layer than Agent evals: the Adapter gives NiceEval the facts, then the eval combines conditions and calculates scores. It still uses the same `check`, `closeQA`, `.gate()`, and `.score()` methods.
+Applications that supply business facts, such as support records or game state, need one more layer than Agent evals: the Adapter gives NiceEval the facts, then the eval combines conditions and calculates scores. It still uses the same `check`, `judge`, `.gate()`, and `.score()` methods.
 
 This page continues [NiceEval Taste](/tutorials/niceeval-taste). Read its four principles first; it also contains the shared checks before delivery.
 
@@ -105,9 +105,9 @@ Check that all required characters are present separately. Three characters with
 | At least one qualifying action | One real, traceable instance satisfying every condition | False |
 | Every action qualifies | All candidates covered and checked; add “at least once” if participation is required | Depends on whether actual participation is required |
 | No prohibited action | No violation within the complete scope; one counterexample disproves it | True |
-| Ask an acceptance question about a whole set | Complete, ordered, nonempty relevant material | `closeQA` scores zero without calling Judge |
+| Ask an acceptance question about a whole set | Complete, ordered, nonempty relevant material | `judge` with `evidence` scores zero without calling the model |
 
-Empty-collection rules depend on the check. `closeQA` scores zero, while `notCalledTool` passes. A `partial` or `unavailable` collection cannot prove an event never happened and must not be treated as empty.
+Empty-collection rules depend on the check. `judge` with `evidence` scores zero, while `notCalledTool` passes. A `partial` or `unavailable` collection cannot prove an event never happened and must not be treated as empty.
 
 One qualifying instance proves “at least once,” not “all qualify.” Likewise, one violation disproves “no violations” even if the remaining material is incomplete. Mark insufficient evidence honestly instead of always treating it as a business failure.
 
@@ -128,12 +128,9 @@ First hand the sealed raw records to `ctx.attach` and wait for the archive recei
 Return unavailable material only for known summary errors that clearly belong to a specific metric:
 
 ```ts
-import type { NumericMaterial } from "niceeval/expect";
+import { measured } from "niceeval/expect";
 
-const latency: NumericMaterial = {
-  state: "unavailable",
-  reason: "summary-capacity-exceeded",
-};
+const latency = measured(null, { unavailable: "summary-capacity-exceeded" });
 ```
 
 Keep registering other trustworthy metrics; let unknown exceptions keep propagating. Do not also catch attachment archive failures or usage collection failures as missing metrics. A missing required threshold still keeps the Attempt from passing, but registered facts and known scores are kept; persistence counts only once the Attempt is published successfully.
@@ -151,7 +148,8 @@ Completion status needs evidence:
 The speech collection retains each utterance's evidence ID, original text, delivery state, and model origin. Mark unknown states instead of presenting them as complete records.
 
 ```ts
-import { defineAdapter, type AdapterCreateContext } from "niceeval";
+import { defineAdapter } from "niceeval";
+import type { AdapterCreateContext } from "niceeval/adapter";
 import {
   atLeast, atMost, countWhere, defineContextMatch, defineMaterialMatch,
   equals, filterWhere, mapEach, mapValue,
@@ -231,7 +229,7 @@ export const supportAdapter = defineAdapter({
 
 ```ts
 // evals/support-review.eval.ts
-import { atLeast, atMost, countWhere, equals, type NumericMaterial } from "niceeval/expect";
+import { atLeast, atMost, countWhere, equals, measured } from "niceeval/expect";
 import { supportAdapter, actorMatch, speechMaterial } from "../adapters/support-review.ts";
 
 export default supportAdapter.defineScoreEval({
@@ -243,14 +241,15 @@ export default supportAdapter.defineScoreEval({
       .gate().label("At least one delivery");
 
     // Assess all speech; do not filter by delivery or model origin.
-    t.closeQA(speechMaterial(actorMatch("agent")), "Is every utterance natural, complete, and clear?", {
+    t.judge("Is every utterance natural, complete, and clear?", {
+      evidence: speechMaterial(actorMatch("agent")),
       maxMaterialBytes: 256 * 1024,
     }).score(45).label("Expression quality");
 
     // Keep the formula visible; unknown retains its weight and is not a zero for non-completion.
     const completion = t.completion;
-    const ratio: number | NumericMaterial = completion.state === "unavailable"
-      ? { state: "unavailable", reason: completion.reason }
+    const ratio = completion.state === "unavailable"
+      ? measured(null, { unavailable: completion.reason })
       : completion.value.completed
         ? Math.max(0, 1 - completion.value.businessSeconds / 180)
         : 0;
@@ -265,7 +264,7 @@ export default supportAdapter.defineScoreEval({
 
 Keep these distinctions in mind:
 
-- **Two kinds of budget.** `maxMaterialBytes` in `closeQA` governs the material sent to Judge; `capture` in `speechMaterial` governs reading the whole collection. These example values do not fit tasks of every length.
+- **Two kinds of budget.** `maxMaterialBytes` in `judge` governs the material sent to Judge; `capture` in `speechMaterial` governs reading the whole collection. These example values do not fit tasks of every length.
 - **Two kinds of time.** `t.elapsedMs` is the eval run's wall-clock duration. Completion efficiency uses application business time. They are not interchangeable.
 - **Unreported usage does not pass the check.** Read `t.usage` and `t.elapsedMs` directly as properties. Missing tokens remain unknown, not zero.
 - **Each score proves only its own item.** Completion at business second 90 earns 25 efficiency points; Judge must score expression quality separately. If Judge is unavailable or material exceeds capacity, the total score is incomplete. Delivery also does not prove model origin: add a deterministic check if the business requires independent model-generated speech.
@@ -329,9 +328,9 @@ For communication quality, retain both sides' complete conversation and ask ques
 
 Apply the same approach to operation requests and model responses: keep failures and adjustments in operation records, actual sent content in request records, and rejected outputs in model responses. Observe choice, execution, and outcome separately; one does not substitute for another.
 
-`closeQA(materialMatch, question)` can assess all of a character's speech, operations, requests, or model responses. NiceEval passes every matching item to Judge in the original order. You need not call the model once per item in the eval. The first item, a summary, or a few successful samples cannot represent overall performance.
+`judge(question, { evidence: materialMatch })` can assess all of a character's speech, operations, requests, or model responses. NiceEval passes every matching item to Judge in the original order. You need not call the model once per item in the eval. The first item, a summary, or a few successful samples cannot represent overall performance.
 
-Write a question used by only this eval directly in its `closeQA` call so readers see both material and criteria. Shared question text can be a reusable constant, but do not hide material selection, question, and weight together in a scenario-specific function.
+Write a question used by only this eval directly in its `judge` call so readers see both material and criteria. Shared question text can be a reusable constant, but do not hide material selection, question, and weight together in a scenario-specific function.
 
 A saved final position proves only the ending location. Even if the application attaches it to every operation record, it is not the location at the time of each operation. Assess a route or step-by-step trajectory from records captured at the corresponding times.
 

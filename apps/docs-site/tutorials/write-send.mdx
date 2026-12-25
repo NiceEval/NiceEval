@@ -36,13 +36,12 @@ First let the eval send a message and receive a reply. This is the starting poin
 
 ```ts
 // agents/chat-app.ts
-import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+import { defineAgent } from "niceeval/adapter";
 
 const BASE_URL = "http://localhost:8080";   // To switch addresses by Experiment, make this a factory argument; see the connection guide.
 
 export default defineAgent({
   name: "chat-app",
-  evidenceCoverage: completeEvidenceCoverage,
   async send(input, ctx) {
     ctx.progress({ message: "Waiting for the Chat API" });
     const res = await fetch(`${BASE_URL}/v1/chat/completions`, {  // ← The interface the frontend already uses
@@ -77,7 +76,7 @@ if (!res.requestId) {
 
 `progress` appears only while running and is not saved. A diagnostic is saved with the Attempt's results and appears in its details after the run. Throw if the HTTP connection fails or the response cannot be parsed. The Attempt is marked `errored`, with the error phase `agent.run`. Use `pnpm exec niceeval show @<locator>` to read the full error.
 
-**This step supports** direct value checks on `t.reply` (`t.check(t.reply, includes(...))` or `pattern(...)`), all Judge conversation material, and **model comparison** on the Experiment side. `ctx.model` comes from an Experiment's `model`. The Runner passes it through unchanged; the Adapter only forwards it. See [Tier](/explanation/tier) for the integration tiers.
+**This step supports** direct value checks on `turn.reply` (`t.check(turn.reply, includes(...))` or `pattern(...)`), all Judge conversation material, and **model comparison** on the Experiment side. `ctx.model` comes from an Experiment's `model`. The Runner passes it through unchanged; the Adapter only forwards it. See [Tier](/explanation/tier) for the integration tiers.
 
 It has two obvious limits: every Turn is a new conversation, so a second `t.send` cannot continue the first; and it cannot see tool calls at all. The next two steps solve one of those limits each.
 
@@ -96,7 +95,7 @@ The main example uses the first form:
 
 ```ts
 // agents/chat-app.ts
-import { completeEvidenceCoverage, createSessionKey, defineAgent } from "niceeval/adapter";
+import { createSessionKey, defineAgent } from "niceeval/adapter";
 
 const BASE_URL = "http://localhost:8080";
 
@@ -105,7 +104,6 @@ const historyKey = createSessionKey<Msg[]>("chat-app/history");
 
 export default defineAgent({
   name: "chat-app",
-  evidenceCoverage: completeEvidenceCoverage,
   async send(input, ctx) {
     const history = ctx.session.get(historyKey) ?? []; // ← This key has not been written on a new session line.
     const messages = [...history, { role: "user" as const, content: input.text }];
@@ -163,6 +161,20 @@ Fill `costUSD` only with actual USD cost returned by the Provider or application
 Budgets and `t.maxCost()` use a separate value: the runner calculates `estimatedCostUSD` from `model`, reported token usage, and the price table. It does so even when `costUSD` is present. See the [defineConfig reference](/reference/define-config) for prices and [Control run cost](/tutorials/control-run-cost) for budgets.
 
 If the model has no price in the table, the runner cannot estimate its cost and `t.maxCost()` returns `unavailable`, not zero. If an explicitly configured zero rate produces `estimatedCostUSD: 0`, that zero is a valid estimate and is compared with the limit.
+
+By default, NiceEval treats only the reply and status as complete evidence. Once you report usage, say so with `evidenceCoverage` in `defineAgent` so that usage assertions can reach a conclusion:
+
+```ts
+  name: "chat-app",
+  evidenceCoverage: {
+    messages: { status: "complete" },
+    status: { status: "complete" },
+    usage: { status: "complete" },                                        // ← Added in this step
+    events: { status: "partial", reason: "Tool calls are not mapped yet" },
+    actions: { status: "unavailable", reason: "Tool calls are not mapped yet" },
+    data: { status: "unavailable", reason: "The application returns no structured data" },
+  },
+```
 
 **This step supports** `t.maxTokens()` / `t.maxCost()` and usage in `niceeval show @<locator> usage` and `niceeval view`. If `show` has no usage, check whether the API response includes it and whether `send` returned it.
 
@@ -236,11 +248,13 @@ For a different interface shape, use the matching piece:
 
 Built-in converters use the response shape, not the application's business protocol. Write a mapping only for a delta stream whose protocol provides no reducer. The mapping states what each frame does; `deltaStream` handles concatenation, pairing, and when to form a complete event.
 
+Once every tool call is mapped, change `events` and `actions` in `evidenceCoverage` to `{ status: "complete" }`. Without the declaration, tool assertions give `unavailable`.
+
 After normalization, the events you emit determine the assertion families Eval authors can write:
 
 | Events you emit | Assertions unlocked |
 |---|---|
-| `message` | `t.reply`, `t.check(turn.reply, includes(...))` / `pattern(...)`, Judge conversation material |
+| `message` | `turn.reply`, `t.check(turn.reply, includes(...))` / `pattern(...)`, Judge conversation material |
 | Tool `operation.started` / `operation.finished`, paired by `operationId` | `turn.calledTool()` / `turn.toolOrder()` / `turn.noFailedActions()` / `t.check(turn.toolCalls, atMost(n))`… |
 | `input.requested`, with status `"waiting"` | `t.check(turn.status, equals("waiting"))`, `t.requireInputRequest()`, `t.respond()` (step five) |
 | `thinking` / `compaction` / `error` | Reports and diagnostics; you can also pass raw `events` to an ordinary `check(events, match)` |
