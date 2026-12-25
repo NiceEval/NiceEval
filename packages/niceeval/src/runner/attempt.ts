@@ -94,6 +94,7 @@ import {
 import { AssertionAuthoringClosedError } from "../assertions/api.ts";
 import { captureLoc } from "../source-loc.ts";
 import { InteractionRecorder } from "./interaction-log/recorder.ts";
+import { sourceCheckFor } from "./regrade/execution-check.ts";
 import { blockIncompleteWorkspaceAccess, recordAgentJudge, retainInteractionLog } from "./interaction-log/capture.ts";
 import {
   createAssertionsRuntime,
@@ -784,6 +785,12 @@ export function runAttemptEffect<SealRequirements, AttachmentError, AttachmentRe
           return loc === undefined ? undefined : { path: loc.file, line: loc.line };
         },
       });
+      try {
+        const sourceCheck = sourceCheckFor(evalDef, run);
+        if (sourceCheck !== undefined) interactions.checkSource(sourceCheck);
+      } catch {
+        // A log without a check is never replayed; the Attempt itself does not depend on it.
+      }
       const judgeUsage = new JudgeUsageCollector(config.pricing, signal, () =>
         recordDiagnostic({
           code: "judge-transport-cleanup-incomplete",

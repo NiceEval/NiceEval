@@ -14,6 +14,8 @@ export interface ExperimentExecutionSource {
   readonly digest: string;
   readonly unresolved: EvalModuleProjection["unresolved"];
   readonly paths: readonly string[];
+  /** See `agentModulePaths`. Read only when an Attempt runs, because it also parses the project config. */
+  readonly agentModules: () => ReadonlySet<string> | undefined;
   readonly experimentInputs: ExecutionLoaderInputs;
   readonly configInputs?: ExecutionLoaderInputs | undefined;
   readonly managedInputDigests: {
@@ -189,7 +191,9 @@ function experimentModuleSource(
       }
     }
   }
+  let agentModules: { readonly paths: ReadonlySet<string> | undefined } | undefined;
   const result = {
+    agentModules: () => (agentModules ??= { paths: agentModulePaths(experiment) }).paths,
     experimentInputs,
     managedInputDigests,
     digest: rootedModuleIdentity(graph, {

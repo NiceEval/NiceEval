@@ -1,10 +1,10 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { resolveJudge } from "../../packages/niceeval/src/runner/judge-config.ts";
 import { simulatedUserModelDigest } from "../../packages/niceeval/src/runner/interaction-log/capture.ts";
 import type { InteractionLogRead } from "../../packages/niceeval/src/runner/interaction-log/read.ts";
-import { InteractionRecorder } from "../../packages/niceeval/src/runner/interaction-log/recorder.ts";
+import { SOURCE_CLOSURE_BEHAVIOR } from "../../packages/niceeval/src/runner/regrade/source-closure.ts";
 import {
   createJudgeProject,
   HOST_SANDBOX_SOURCE,
@@ -15,7 +15,6 @@ import {
 } from "./fixtures/judge-harness/harness.ts";
 import { readInteractionLogs } from "./fixtures/record-harness/interaction-logs.ts";
 
-const CHECK = 7;
 const REPLY = "I heard blue";
 /** Values that no other family stores. */
 const ONLY_IN_LOG = ["turn-data-marker", "command-output-marker"];
@@ -62,6 +61,7 @@ describe("interaction logs read back from the store", () => {
       agent: `
         import { completeEvidenceCoverage, defineSandboxAgent } from "niceeval/adapter";
         import { shell } from "niceeval/sandbox";
+        import { calls } from "./calls.ts";
         export default defineSandboxAgent({
           name: "asks-once",
           evidenceCoverage: completeEvidenceCoverage,
@@ -70,7 +70,7 @@ describe("interaction logs read back from the store", () => {
             await ctx.sandbox.runShell("echo agent work");
             return input.text === "ask"
               ? { status: "waiting", events: [{ type: "input.requested", request: { id: "a", prompt: "Which color?" } }] }
-              : { status: "completed", events: [{ type: "message", role: "assistant", text: ${JSON.stringify(REPLY)} }], data: { text: input.text, marker: "turn-data-marker" } };
+              : { status: "completed", events: [{ type: "message", role: "assistant", text: ${JSON.stringify(REPLY)} }], data: { text: input.text, limit: calls.limit, marker: "turn-data-marker" } };
           },
         });
       `,
@@ -92,6 +92,9 @@ describe("interaction logs read back from the store", () => {
           `await t.send("go"); t.skip("not today");`,
           `workspaceAccess: { collection: "best-effort" },`,
         ),
+        "fetches.eval.ts": evalFile(`await fetch("data:,seed");\n await t.send("go"); t.check(1, equals(1));`),
+        "limits.eval.ts": `
+          import { calls } from "../calls.ts";${evalFile(`calls.limit = 1; await t.send("go"); t.check(1, equals(1));`)}`,
         "late.eval.ts": evalFile(`await t.send("go"); await t.sandbox.runShell("sleep 30");`, `timeoutMs: 1_500,`),
       },
       experiments: {
@@ -103,28 +106,19 @@ describe("interaction logs read back from the store", () => {
         `,
       },
     });
-    // Stands in for the source check, which has no caller during execution yet.
-    const seal = InteractionRecorder.prototype.seal;
-    const checked = vi.spyOn(InteractionRecorder.prototype, "seal").mockImplementation(function (this: InteractionRecorder, redact) {
-      this.checkSource({ behavior: CHECK, issues: [] });
-      return seal.call(this, redact);
+    await writeFile(join(cwd, "calls.ts"), `export const calls = { limit: 5 };`);
+    const { receipt } = await planAndRunExperiment(cwd, "all", {
+      config: { maxConcurrency: 6, judgeProvider: judge },
+      rerun: "all",
     });
-    try {
-      const { receipt } = await planAndRunExperiment(cwd, "all", {
-        config: { maxConcurrency: 6, judgeProvider: judge },
-        rerun: "all",
-      });
-      const runId = receipt!.createdRunIds[0]!;
-      Object.assign(logs, await readInteractionLogs(cwd, CHECK));
-      otherVersion = (await readInteractionLogs(cwd, CHECK + 1)).whole!;
-      publicExport = join(cwd, "public.sqlite");
-      fullExport = join(cwd, "full.sqlite");
-      for (const [out, flags] of [[publicExport, ["--public"]], [fullExport, []]] as const) {
-        const exported = await invokeCli(cwd, ["run", "export", "--run", runId, "--out", out, ...flags, "--json"]);
-        if (exported.code !== 0) throw new Error(exported.stderr);
-      }
-    } finally {
-      checked.mockRestore();
+    const runId = receipt!.createdRunIds[0]!;
+    Object.assign(logs, await readInteractionLogs(cwd, SOURCE_CLOSURE_BEHAVIOR));
+    otherVersion = (await readInteractionLogs(cwd, SOURCE_CLOSURE_BEHAVIOR + 1)).whole!;
+    publicExport = join(cwd, "public.sqlite");
+    fullExport = join(cwd, "full.sqlite");
+    for (const [out, flags] of [[publicExport, ["--public"]], [fullExport, []]] as const) {
+      const exported = await invokeCli(cwd, ["run", "export", "--run", runId, "--out", out, ...flags, "--json"]);
+      if (exported.code !== 0) throw new Error(exported.stderr);
     }
   }, 60_000);
 
@@ -212,6 +206,20 @@ describe("interaction logs read back from the store", () => {
     expect(logs.late!.blocks).toContainEqual({ code: "recording-incomplete", detail: "still-open", interactions: [] });
     for (const log of [logs.judges!, logs.late!])
       expect(log.interactions.every((entry) => !("body" in entry))).toBe(true);
+  });
+
+  // Each of these Evals can drop the marked line later without changing a message or a command.
+  // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+  test("an execution whose own source reached the outside or the Agent's state is sealed as not replayable", () => {
+    expect(logs.fetches).toMatchObject({
+      state: "not-replayable",
+      blocks: [{ code: "source-not-closed", detail: "source", source: { path: "evals/fetches.eval.ts", line: 4 } }],
+    });
+    if (logs.limits!.state === "replayable") throw new Error("Shared state cannot be replayed");
+    expect(logs.limits!.blocks).toContainEqual(
+      expect.objectContaining({ code: "state-shared-with-agent", detail: "shared-module", source: { path: "calls.ts", line: 1 } }),
+    );
+    for (const log of [logs.fetches!, logs.limits!]) expect(log.interactions.every((entry) => !("body" in entry))).toBe(true);
   });
 
   // @feature docs/feature/replayable-grading/README.md#regrade-equivalence

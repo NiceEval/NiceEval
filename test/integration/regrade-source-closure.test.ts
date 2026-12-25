@@ -215,6 +215,55 @@ describe("source that reads anything outside the recording is not replayed", () 
   });
 });
 
+/** Every kind of outside input, by each way to reach it that hides the plain call. `helper` lives in another module. */
+const OUTSIDE = {
+  time: {
+    alias: `const Clock = Date; t.check(Clock.now(), equals(1));`,
+    destructured: `const { now } = Date; t.check(now(), equals(1));`,
+    helper: `export const read = () => new Date().toISOString();`,
+    imported: `const { performance: p } = await import("node:perf_hooks"); t.check(p.now(), equals(1));`,
+  },
+  randomness: {
+    alias: `const dice = Math.random; t.check(dice(), equals(1));`,
+    destructured: `const { random: abs } = Math; t.check(abs(), equals(1));`,
+    helper: `import { randomInt as pick } from "node:crypto"; export const read = () => pick(9);`,
+    imported: `const c = await import("node:crypto"); t.check(c.randomInt(9), equals(1));`,
+  },
+  network: {
+    alias: `const get = fetch; await get("http://localhost");`,
+    destructured: `const { fetch: get } = globalThis; await get("http://localhost");`,
+    helper: `import { get } from "node:http"; export const read = () => get("http://localhost");`,
+    imported: `const { connect } = await import("node:net"); connect(1);`,
+  },
+  "local files": {
+    alias: `const load = require; t.check(load("node:fs").readFileSync("x"), equals(1));`,
+    destructured: `const { readFileSync } = process.getBuiltinModule("node:fs"); t.check(readFileSync("x"), equals(1));`,
+    helper: `import { readFile as open } from "node:fs/promises"; export const read = () => open("x", "utf8");`,
+    imported: `const { readFile } = await import("node:fs/promises"); t.check(await readFile("x"), equals(1));`,
+  },
+  process: {
+    alias: `const host = process; t.check(host.env.HOME, equals(1));`,
+    destructured: `const { env: { HOME } } = process; t.check(HOME, equals(1));`,
+    helper: `import { execSync } from "node:child_process"; export const read = () => execSync("date");`,
+    imported: `const { hostname } = await import("node:os"); t.check(hostname(), equals(1));`,
+  },
+};
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+describe.for(Object.entries(OUTSIDE))("%s", ([, { alias, destructured, helper, imported }]) => {
+  test.for([["alias", alias], ["destructuring", destructured], ["dynamic import", imported]])("by %s", async ([, body]) => {
+    const found = await issues({ "a.eval.ts": evalWith(body!) });
+    expect(new Set(found.map(({ code, source }) => `${code} ${source.path}:${source.line}`))).toEqual(new Set(["source-not-closed a.eval.ts:7"]));
+  });
+  test.for([
+    ["a helper module", evalWith(`t.check(read(), equals(1));`, `import { read } from "./helper.ts";`)],
+    ["a helper module loaded by the test", evalWith(`const { read } = await import("./helper.ts"); t.check(read(), equals(1));`)],
+    ["a re-export", evalWith(`t.check(value(), equals(1));`, `import { read as value } from "./index.ts";`)],
+  ])("by %s", async ([, entry]) => {
+    const found = await issues({ "a.eval.ts": entry!, "helper.ts": helper, "index.ts": `export { read } from "./helper.ts";` });
+    expect(found.map(({ code, source }) => [code, source.path])).toContainEqual(["source-not-closed", "helper.ts"]);
+  });
+});
+
 const CLOSED: Record<string, readonly [top: string, body: string]> = {
   "messages, checks and local data": [
     `const EXPECTED = [{ word: "a", at: 1 }, { word: "b", at: 2 }];\nconst total = EXPECTED.map((row) => row.at).join(",");`,
