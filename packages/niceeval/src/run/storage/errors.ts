@@ -59,6 +59,8 @@ export class RunStorageError extends Data.TaggedError("RunStorageError")<{
   /** Only for `run-archive-delete-failed`. */
   readonly archivePath: string | undefined;
   readonly archiveCause: string | undefined;
+  /** The storage command that failed. The worker client sets it when the error arrives. */
+  operation: string | undefined = undefined;
   constructor(code: RunStorageErrorCode, message: string, facts: RunStorageErrorFacts = {}) {
     super({ reason: { _tag: code } });
     this.code = code;

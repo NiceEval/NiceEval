@@ -1,3 +1,4 @@
+import { PreflightError } from "./preflight.ts";
 import type { IdentityExplanation } from "../../runner/manifest.ts";
 import type { AttemptIdentity } from "../../runner/identity-ownership.ts";
 import type { ResolvedModelRoles } from "../../model-roles.ts";
@@ -65,6 +66,7 @@ export class ExperimentEvaluationKindAdmissionError extends Data.TaggedError("Ex
 
 /** Keeps classified planning and migration failures available to the calling Host. */
 export type ExperimentHostCause =
+  | PreflightError
   | ExperimentEvaluationKindAdmissionError
   | DiscoveryError
   | MigrationRequiredError
@@ -142,6 +144,7 @@ function isRunnerRecordCause(cause: unknown): cause is RunnerRecordOpenError | R
 /** Preserves known Host failures and their recovery information while classifying external thrown values. */
 export function normalizeExperimentHostCause(cause: unknown): ExperimentHostCause {
   if (
+    cause instanceof PreflightError ||
     cause instanceof ExperimentEvaluationKindAdmissionError ||
     cause instanceof DiscoveryError ||
     cause instanceof MigrationRequiredError ||

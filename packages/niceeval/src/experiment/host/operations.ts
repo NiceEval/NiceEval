@@ -8,6 +8,7 @@ import { Clock, Effect, Exit, Result } from "effect";
 
 import { makeRecordRoot, recordRootPaths, type RecordRoot } from "../../record/platform/root.ts";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
+import { RunStorageError } from "../../run/storage/errors.ts";
 import { closeRecordDatabase, openRecordReader, validateExactSchema } from "../../record/sqlite/database.ts";
 import { readStateOrigins } from "../../record/sqlite/state-repository.ts";
 import type { StateLineage } from "../../state/protocol.ts";
@@ -87,6 +88,7 @@ import type {
   ExperimentHostSelectionInput,
   ExperimentHostSelectionProblem,
 } from "./types.ts";
+import { preflightEvals } from "./preflight.ts";
 import { recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 export function operationError(operation: ExperimentHostOperation, cause: unknown): ExperimentHostError {
@@ -482,6 +484,11 @@ export function check(
     Effect.gen(function* () {
       const prepared = yield* prepareRuns(input);
       if (prepared.status === "problem") return prepared.problem;
+      yield* preflightEvals(
+        input.cwd,
+        prepared.selected.evals,
+        new Set(prepared.runs.flatMap((run) => run.selectedEvalIds)),
+      );
       const pairs = yield* linkRunSandboxes(prepared.selected.evals, prepared.runs, input.cwd);
       if (pairs.some((pair) => pair.evalDef.workspaceAccess?.collection === "required")) {
         yield* prepareRunSandboxes(prepared.selected.evals, prepared.runs, undefined, {
@@ -682,6 +689,11 @@ export function planInvocation(
       if (prepared.status === "problem") {
         return prepared.problem;
       }
+      yield* preflightEvals(
+        input.cwd,
+        prepared.selected.evals,
+        new Set(prepared.runs.flatMap((run) => run.selectedEvalIds)),
+      );
       const root = recordRoot(input);
       if (Result.isFailure(root)) return yield* Effect.fail(root.failure);
       const config = {
@@ -960,10 +972,61 @@ function summaryOf(summary: InvocationSummary): ExperimentHostInvocationSummary 
   };
 }
 
+const recoveryAdvice = (runIds: readonly string[]): string =>
+  `After the owner exits, inspect saved coverage and recover unfinished Runs: ${runIds.map((runId) => `niceeval run recover ${runId} --yes`).join("; ")}`;
+
+/** The storage failure that a Runner failure carries, if there is one. */
+function storageFailureOf(cause: unknown): SqliteRecordError | RunStorageError | undefined {
+  const seen = new Set<unknown>();
+  for (
+    let link = cause;
+    typeof link === "object" && link !== null && !seen.has(link);
+    link = Reflect.get(link, "cause")
+  ) {
+    if (link instanceof SqliteRecordError || link instanceof RunStorageError) return link;
+    seen.add(link);
+  }
+  return undefined;
+}
+
+function operationOf(cause: unknown): string {
+  const operation = storageFailureOf(cause)?.operation;
+  return operation === undefined ? "" : ` (operation: ${operation})`;
+}
+
+/**
+ * The only place that adds the Runs to a failure, whatever failed after they were created. What the user has to do
+ * follows from the Runs that are still open, not from the kind of failure, so the Session is closed first.
+ */
+function failWithRunRecovery(session: SessionTracker, cause: unknown): Effect.Effect<never, unknown> {
+  return session.close({ status: "incomplete" }).pipe(
+    Effect.ignore,
+    Effect.andThen(
+      Effect.suspend(() => {
+        const unfinished = session.runsToRecover.map(({ runId }) => runId);
+        if (session.runIds.length === 0 || (unfinished.length === 0 && storageFailureOf(cause) === undefined))
+          return Effect.fail(cause);
+        const { operation, code, message, cause: typed, comparisons } = operationError("invocation-run", cause);
+        const advice =
+          unfinished.length === 0 ? "All of them are closed and keep their results" : recoveryAdvice(unfinished);
+        return Effect.fail(
+          new ExperimentHostError({
+            operation,
+            code,
+            message: `${message}${operationOf(cause)}. Invocation Runs: ${session.runIds.join(", ")}. ${advice}`,
+            cause: typed,
+            comparisons,
+          }),
+        );
+      }),
+    ),
+  );
+}
+
 export function runInvocation(
   input: ExperimentHostInvocationRunRequest,
 ): Effect.Effect<ExperimentHostInvocationResult, ExperimentHostError, ExperimentHostRequirements> {
-  const invocationRuns = new Set<string>();
+  let session: SessionTracker | undefined;
   return Effect.scoped(
     closeOperation(
       "invocation-run",
@@ -1020,7 +1083,8 @@ export function runInvocation(
         const projectDatabaseRoot = recordRootPaths(state.recordRoot)?.portableRoot;
         if (projectDatabaseRoot === undefined) return yield* Effect.fail(new Error("Record root is unavailable."));
         const projectStateDatabase = yield* ProjectStateDatabase;
-        const session = new SessionTracker(projectDatabaseRoot, projectStateDatabase);
+        const tracker = new SessionTracker(projectDatabaseRoot, projectStateDatabase);
+        session = tracker;
         const closePortable = projectStateDatabase.closeInvocationPortable(projectDatabaseRoot);
         let sessionClosed = false;
         let userDatabaseRejected = false;
@@ -1032,7 +1096,7 @@ export function runInvocation(
           sessionClosed || userDatabaseRejected ? Effect.void : closePortable.pipe(Effect.ignore),
         );
         yield* Effect.addFinalizer(() =>
-          sessionClosed ? Effect.void : session.close({ status: "incomplete" }).pipe(Effect.ignore),
+          sessionClosed ? Effect.void : tracker.close({ status: "incomplete" }).pipe(Effect.ignore),
         );
         yield* Effect.addFinalizer(() =>
           !feedbackStarted || feedbackFinished || input.feedback === undefined
@@ -1043,7 +1107,7 @@ export function runInvocation(
               }).pipe(Effect.ignore),
         );
         const feedback = input.feedback?.coordinator;
-        const sink = multiplexFeedbackSink(feedback, session, () => feedbackStarted);
+        const sink = multiplexFeedbackSink(feedback, tracker, () => feedbackStarted);
         const receipt = yield* Effect.acquireUseRelease(
           Effect.sync(() => activateFeedbackSink(sink)),
           () =>
@@ -1064,11 +1128,10 @@ export function runInvocation(
               pauseOnFailure: state.overrides.pauseOnFailure,
               rerun: state.overrides.rerun,
               regrade: state.overrides.regrade,
-              session,
+              session: tracker,
               signal: input.signal,
               onCurrentRecordReusePlan: (current) =>
                 Effect.sync(() => {
-                  for (const runId of current.runIds.values()) invocationRuns.add(runId);
                   if (feedback === undefined) return;
                   feedback.start({
                     shape: {
@@ -1108,6 +1171,18 @@ export function runInvocation(
         if (feedback !== undefined && !feedbackStarted) {
           return yield* Effect.fail(new Error("Runner completed without starting Experiment feedback."));
         }
+        // An interrupted Invocation closes each Run on its own and finishes even when one of them fails.
+        for (const { runId, failure } of tracker.runsToRecover) {
+          if (failure === undefined) continue;
+          feedback?.diagnostic({
+            key: `run-unfinished:${runId}`,
+            code: "run-unfinished",
+            severity: "error",
+            message: `${closedFailureMessage(normalizeExperimentHostCause(failure))}${operationOf(failure)}. ${recoveryAdvice([runId])}`,
+            identity: undefined,
+            data: { runId },
+          });
+        }
         const completion = feedback === undefined ? undefined : assembleInvocationCompletion(feedback.state);
         function sessionCompletionStatus() {
           if (completion !== undefined) return completion.status;
@@ -1120,7 +1195,7 @@ export function runInvocation(
               return "incomplete" as const;
           }
         }
-        yield* session
+        yield* tracker
           .close({
             status: sessionCompletionStatus(),
             completion,
@@ -1171,16 +1246,7 @@ export function runInvocation(
                 },
         };
       }).pipe(
-        Effect.mapError((cause) => {
-          if (!(cause instanceof SqliteRecordError) || invocationRuns.size === 0) return cause;
-          const runs = [...invocationRuns];
-          return new SqliteRecordError(
-            cause.code,
-            cause.operation,
-            `${cause.message} (operation: ${cause.operation}). Invocation Runs: ${runs.join(", ")}. After the owner exits, inspect saved coverage and recover unfinished Runs: ${runs.map((runId) => `niceeval run recover ${runId} --yes`).join("; ")}`,
-            { cause },
-          );
-        }),
+        Effect.catch((cause) => (session === undefined ? Effect.fail(cause) : failWithRunRecovery(session, cause))),
       ),
     ),
   );

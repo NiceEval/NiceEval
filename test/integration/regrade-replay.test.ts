@@ -93,6 +93,9 @@ const UNCHANGED = {
   },
   stops: { body: `${GO} await t.require(turn.reply, equals("something else")); await t.send("never sent");` },
   notAwaited: { body: `${GO} void t.require(turn.reply, equals("something else"));` },
+  sendNotAwaited: { body: `t.check(1, equals(1)); void t.send("write a.txt");` },
+  failedSendNotAwaited: { body: `t.check(1, equals(1)); void t.send("fail");` },
+  sendAwaitedLater: { body: `const sent = t.send("go"); await null; const turn = await sent; t.check(turn.reply, equals("did go"));` },
   parallel: {
     body: `await t.sandbox.writeText("slow.txt", "s"); await t.sandbox.writeText("fast.txt", "f");
       const order = [];
@@ -125,6 +128,7 @@ const CHANGED = {
   agentJudge: {
     body: `${GO} defineJudgeAgent({ timeoutMs: 10_000 })(t, { context: { fact: "supplied" } }).judge("Inspect").gate(1);`,
   },
+  checksDuringTurn: { body: `void t.send("go"); t.check(1, equals(1));` },
   hostFields: { head: HOST_FIELDS, fields: hostFields(), body: GO },
   hostHook: { head: HOST_FIELDS, fields: hostFields("async () => {}"), body: GO },
   lowersLimit: { head: EVAL_LIMITS, body: `limits.maxCalls = 1; await t.send("release");` },
@@ -206,6 +210,7 @@ const BLOCKED: Readonly<Record<string, Change & { readonly judge?: string; reado
     body: `${GO} await t.require(1, equals(2)); await t.send("more");`,
     code: "interaction-missing",
   },
+  checksDuringTurn: { of: "checksDuringTurn", code: "interaction-overlapped" },
   usedToFetch: { of: "fetches", body: GO, code: "source-not-closed" },
   usedToShareState: { of: "shares", body: GO, code: "state-shared-with-agent" },
   // The other Eval ran in the same process and lowered the limit, so the original grading is not this Eval's own.

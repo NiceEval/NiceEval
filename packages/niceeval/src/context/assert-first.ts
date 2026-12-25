@@ -55,6 +55,7 @@ import { Effect, Exit } from "effect";
 import {
   assertAssertionSubject,
   bindScopedJudgeAgentTarget,
+  trackAuthorDrive,
   captureAssertionSnapshot,
   createAssertionsRuntime,
   postRunBooleanAssertionHandle,
@@ -2922,6 +2923,12 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     return turn;
   };
 
+  /** Runs one author-facing drive method, so a missing `await` stays inside this Attempt. */
+  const drive = <Value>(method: string, run: () => Promise<Value>): Promise<Value> => {
+    const location = captureLoc({ registry: deps.sourceRegistry });
+    return trackAuthorDrive(runtime, method, location, run());
+  };
+
   const makeSession = <Kind extends RuntimeKind>(scope: SessionScopeState): AssertFirstSessionHandle<Kind> => {
     const session = scope.session;
     const sessionCalls = (): ManagedToolCalls<"session"> =>
@@ -3074,6 +3081,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
                 };
               },
               settle: settleDrive,
+              drive,
             },
             {
               signal: deps.signal,
@@ -3103,74 +3111,78 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
             },
           );
         },
-        send: async (
+        send: (
           input: string | { readonly text: string; readonly files?: readonly InputFile[] },
           options?: SendOptions<Kind>,
-        ) => {
-          const text = typeof input === "string" ? input : input.text;
-          const files = typeof input === "string" ? undefined : input.files;
-          let turn = await send<Kind>(scope, text, files);
-          if (options?.user !== undefined) {
-            const maxReplies = options.maxReplies ?? 6;
-            if (!Number.isSafeInteger(maxReplies) || maxReplies < 0) {
-              throw new TypeError("send() maxReplies must be a non-negative safe integer.");
+        ) =>
+          drive("send()", async () => {
+            const text = typeof input === "string" ? input : input.text;
+            const files = typeof input === "string" ? undefined : input.files;
+            let turn = await send<Kind>(scope, text, files);
+            if (options?.user !== undefined) {
+              const maxReplies = options.maxReplies ?? 6;
+              if (!Number.isSafeInteger(maxReplies) || maxReplies < 0) {
+                throw new TypeError("send() maxReplies must be a non-negative safe integer.");
+              }
+              const bound = isBoundUserHandle<Kind>(options.user)
+                ? options.user
+                : typeof options.user === "string"
+                  ? sessionHandle.user(options.user)
+                  : sessionHandle.user(options.user);
+              let count = 0;
+              while (turn.status === "waiting" && count < maxReplies) {
+                // The rule applies once, to the last Turn of this send.
+                turn = await bound.reply(turn, { allowFailed: true });
+                count += 1;
+              }
             }
-            const bound = isBoundUserHandle<Kind>(options.user)
-              ? options.user
-              : typeof options.user === "string"
-                ? sessionHandle.user(options.user)
-                : sessionHandle.user(options.user);
-            let count = 0;
-            while (turn.status === "waiting" && count < maxReplies) {
-              // The rule applies once, to the last Turn of this send.
-              turn = await bound.reply(turn, { allowFailed: true });
-              count += 1;
-            }
-          }
-          return await settleDrive(turn, options);
-        },
-        async sendFile(path: string, text?: string, options?: DriveOptions) {
-          const loc = captureLoc({ registry: deps.sourceRegistry });
-          scope.queuedDrives += 1;
-          const turn = await deps
-            .requestEffect(
-              readInputFileEffect(path).pipe(
-                Effect.flatMap((file) => sendEffect<Kind>(scope, text ?? "", [file], undefined, loc)),
-              ),
-            )
-            .finally(() => {
-              scope.queuedDrives--;
-            });
-          return await settleDrive(turn, options);
-        },
+            return await settleDrive(turn, options);
+          }),
+        sendFile: (path: string, text?: string, options?: DriveOptions) =>
+          drive("sendFile()", async () => {
+            const loc = captureLoc({ registry: deps.sourceRegistry });
+            scope.queuedDrives += 1;
+            const turn = await deps
+              .requestEffect(
+                readInputFileEffect(path).pipe(
+                  Effect.flatMap((file) => sendEffect<Kind>(scope, text ?? "", [file], undefined, loc)),
+                ),
+              )
+              .finally(() => {
+                scope.queuedDrives--;
+              });
+            return await settleDrive(turn, options);
+          }),
         requireInputRequest: (filter?: InputRequestFilter) => requireInputRequest(session, filter),
-        async respond(
+        respond: (
           answers: string | AssertFirstRespondAnswer | readonly AssertFirstRespondAnswer[],
           options?: DriveOptions,
           ...extra: readonly unknown[]
-        ) {
-          assertRespondOptions(options, extra);
-          const responses = [answers].flat() as readonly (string | AssertFirstRespondAnswer)[];
-          if (responses.length === 0) throw new Error("respond() requires at least one answer");
-          const built = buildRespondInput(session, responses);
-          session.pendingInputRequests.length = 0;
-          return await settleDrive(await send<Kind>(scope, built.text, undefined, built.responses), options);
-        },
-        async respondAll(optionId: string, options?: DriveOptions) {
-          if (session.pendingInputRequests.length === 0) {
-            throw new Error("There is no pending input request to answer");
-          }
-          const requests = session.pendingInputRequests.slice();
-          for (const request of requests) validateOptionId(request, optionId);
-          session.pendingInputRequests.length = 0;
-          const turn = await send<Kind>(
-            scope,
-            requests.map(() => optionId).join("\n"),
-            undefined,
-            requests.map((request) => ({ requestId: requireRequestId(request), optionId })),
-          );
-          return await settleDrive(turn, options);
-        },
+        ) =>
+          drive("respond()", async () => {
+            assertRespondOptions(options, extra);
+            const responses = [answers].flat() as readonly (string | AssertFirstRespondAnswer)[];
+            if (responses.length === 0) throw new Error("respond() requires at least one answer");
+            const built = buildRespondInput(session, responses);
+            session.pendingInputRequests.length = 0;
+            return await settleDrive(await send<Kind>(scope, built.text, undefined, built.responses), options);
+          }),
+        respondAll: (optionId: string, options?: DriveOptions) =>
+          drive("respondAll()", async () => {
+            if (session.pendingInputRequests.length === 0) {
+              throw new Error("There is no pending input request to answer");
+            }
+            const requests = session.pendingInputRequests.slice();
+            for (const request of requests) validateOptionId(request, optionId);
+            session.pendingInputRequests.length = 0;
+            const turn = await send<Kind>(
+              scope,
+              requests.map(() => optionId).join("\n"),
+              undefined,
+              requests.map((request) => ({ requestId: requireRequestId(request), optionId })),
+            );
+            return await settleDrive(turn, options);
+          }),
         evaluationKind: deps.evaluationKind as Kind,
         get reply() {
           return session.lastMessage;

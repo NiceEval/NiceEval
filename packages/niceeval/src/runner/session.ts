@@ -478,6 +478,9 @@ export class SessionTracker {
   private started = false;
   private closed = false;
   private owner: FencedOwner | undefined;
+  /** Runs that exist in the store, each with what kept it from being closed, if known. */
+  private readonly runs = new Map<string, { closed: boolean; failure: unknown }>();
+  private terminalPersisted = false;
   private readonly database: ProjectStateDatabaseService;
 
   constructor(niceevalRoot: string, database: ProjectStateDatabaseService, sessionId = `s_${randomUUID()}`) {
@@ -499,6 +502,30 @@ export class SessionTracker {
 
   get current(): SessionRecord | undefined {
     return this.record === undefined ? undefined : cloneRecord(this.record);
+  }
+
+  noteRunClosed(runId: string): void {
+    const run = this.runs.get(runId);
+    if (run !== undefined) run.closed = true;
+  }
+
+  noteRunFailure(runId: string, failure: unknown): void {
+    const run = this.runs.get(runId);
+    if (run !== undefined) run.failure ??= failure;
+  }
+
+  get runIds(): readonly string[] {
+    return [...this.runs.keys()];
+  }
+
+  /**
+   * Runs that `run recover` still has to close once this process has ended. When every Run is closed but this
+   * Session is not, recovering any one of them closes the Session.
+   */
+  get runsToRecover(): readonly { readonly runId: string; readonly failure: unknown }[] {
+    const runs = [...this.runs].map(([runId, run]) => ({ runId, ...run }));
+    const open = runs.filter(({ closed }) => !closed);
+    return open.length > 0 || this.terminalPersisted ? open : runs.slice(-1);
   }
 
   /**
@@ -574,6 +601,7 @@ export class SessionTracker {
           queuedAttempts: undefined,
         },
       })).owner;
+      for (const { runId } of input.invocationRuns) this.runs.set(runId, { closed: false, failure: undefined });
       // Unlike feedback snapshots, the initial entry is a durable boundary:
       // dispatch must not start until it has either reached disk or failed.
       yield* this.flush();
@@ -893,7 +921,13 @@ export class SessionTracker {
       at: "completedAt" in snapshot ? (snapshot.completedAt ?? new Date().toISOString()) : new Date().toISOString(),
       projection: encodeSession(snapshot),
       deadlineEpochMs: Date.now() + 30_000,
-    });
+    }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          this.terminalPersisted = true;
+        }),
+      ),
+    );
   }
 
   private heartbeatLoopEffect(): Effect.Effect<never> {
