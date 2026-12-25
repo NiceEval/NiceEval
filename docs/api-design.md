@@ -61,7 +61,7 @@ turn.calledTool(
 - `createX` 创建运行时实例，不冒充纯定义。
 - `openX` 建立到外部资源的读取面，错误必须能定位该资源。
 - `loadX` 把外部内容完整读入值，不暗示持续句柄。
-- canonical `.niceeval/record.sqlite` 由 Host publication 与 graceful portable gate 形成，不导出额外的 snapshot writer。
+- canonical `.niceeval/record-4.sqlite` 由 Host publication 与 graceful portable gate 形成，不导出额外的 snapshot writer。
 
 纯查询可以使用名词性结果名，但“纯”不自动推出“名词性”。
 结果名必须准确指向返回对象，并足以区分相邻查询；否则使用能说明计算或选择语义的准确动词。
@@ -133,7 +133,7 @@ niceeval show run:<run-id> --json
 niceeval view run:<run-id>
 ```
 
-`view` 只读取项目内 canonical `.niceeval/record.sqlite`，没有持久数据源参数；source 与 transport 规则见 [Insight CLI](feature/insight/cli.md)。
+`view` 只读取项目内 canonical `.niceeval/record-4.sqlite`，没有持久数据源参数；source 与 transport 规则见 [Insight CLI](feature/insight/cli.md)。
 
 深度应用组合使用 [公开 Host composition SDK](architecture.md#公开-host-composition-sdk)。
 `niceeval/inspection` 导出跨运行时的协议 registry、Schema、类型与完整 document decoder。

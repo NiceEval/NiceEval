@@ -18,7 +18,7 @@ Invocation starts
 Run create 与 active Invocation Session 一旦共同提交就分别进入 `run list` 与 `exp status`。
 Attempt 可以分批进入内部 staging；只有 publication transaction 提交后才公开。
 
-staging aggregate 与已发布事实位于同一个 canonical `.niceeval/record.sqlite`。两者由状态、writer generation 与 publication
+staging aggregate 与已发布事实位于同一个 canonical `.niceeval/record-4.sqlite`。两者由状态、writer generation 与 publication
 revision 隔离，不得建立 per-Run、per-Attempt、Session 或 lock SQLite/sidecar。
 长期持有的 case-lock 或 Session authority 不持有长 SQLite transaction；每次观察或 mutation 都以短事务重验 exact identity 与 generation。
 Run close 不重新发布或撤销 Attempt，只冻结终态与剩余 absence reasons。
@@ -125,9 +125,9 @@ exact Run recovery 是终结遗留 Session 的唯一入口，删掉最后一个 
 owner 仍在运行时等它正常收口；owner 已终止时先对该 Run 执行 `run recover`，Session 终结后再删除。
 这项检查与 incoming references 在同一删除事务内完成。
 
-删除在 canonical `.niceeval/record.sqlite` 的一个事务中验证引用、移除该 Run 的 rows 并写入 tombstone，边界见[删除不变量](README.md#删除不变量)。
+删除在 canonical `.niceeval/record-4.sqlite` 的一个事务中验证引用、移除该 Run 的 rows 并写入 tombstone，边界见[删除不变量](README.md#删除不变量)。
 事务前 crash 不改变事实；事务提交后，新的 PublicationCutoff 不再读取该 Run。删除不产生另一份 SQLite。
 
-Record open 只接受当前格式标记与精确 schema。格式不符时明确拒绝，保留原件并提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade) 或重跑。
+Record open 只接受当前格式标记与精确 schema。格式不符时明确拒绝，保留原件并提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade)。
 未知格式、损坏数据或无法证明安全的旧 locks / sessions 均拒绝打开并保留原件，不尝试迁移或自动清空。
 checkpoint、空间回收、generation lease 与 staging GC 都由内部 adapter 管理，不形成 maintenance 命令。

@@ -131,7 +131,7 @@
 | 闭合 | 直接写结果是什么，例如「完整结果」「固定的查询结果」 | 设计契约里的限定词，对读者没有可操作的含义 | apps/docs-site/zh |  |
 | 下钻 | 写具体动作，例如「查看这个 Attempt 的对话」「展开一项工具调用」 | 界面行话，没有说明要点哪里、看到什么 | apps/docs-site/zh |  |
 | 三件套 | 直接列出文件：Adapter、Experiment 和评估用例 | 内部口头简称，第一次读的人不知道指哪三件 | apps/docs-site/zh |  |
-| canonical | 写「项目里的 .niceeval/record.sqlite」或「原始结果文件」 | 实现层术语，读者只需要知道是哪一个文件 | apps/docs-site/zh |  |
+| canonical | 写「项目里的 .niceeval/record-4.sqlite」或「原始结果文件」 | 实现层术语，读者只需要知道是哪一个文件 | apps/docs-site/zh |  |
 | sealed | 写「已发布」「已保存」 | 内部状态名，公开站用中文说明可观察结果 | apps/docs-site/zh |  |
 | opaque | 写「不要解析它，原样传给下一条命令」 | 协议设计用语，没有告诉读者该怎么处理这个值 | apps/docs-site/zh |  |
 | expected slots | 写「这次计划要跑的所有 Attempt」 | 内部数据模型名词，读者关心的是要跑哪些、跑了哪些 | apps/docs-site/zh |  |

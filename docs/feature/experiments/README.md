@@ -47,7 +47,7 @@ Experiment 只提供运行配置；Runner 在一次 Invocation 中为每个选�
 每个 Attempt 在独立 publication transaction 中原子发布 immutable closure、publication identity 与 origin Planned attempt binding。Run 是 `active` 时已发布 Attempt 已经可查询，也可经当次 policy 复核后 carry 或 accept；Run close 只冻结终态与剩余 Planned attempt 的 absence reason，不决定 Attempt 可见性。
 
 Coordination（协调）拥有执行去重、`maxConcurrency`、同一 Experiment 的 dispatch claim（派发占用）以及 build / lease
-（构建 / 租约）。case lock、Invocation Session 与其 recovery 都是唯一 ProjectDatabase `.niceeval/record.sqlite` 的 rows；
+（构建 / 租约）。case lock、Invocation Session 与其 recovery 都是唯一 ProjectDatabase `.niceeval/record-4.sqlite` 的 rows；
 它们不另建本地文件、sidecar 或逐文件锁。Run 与 Session 都可查询，但 live feedback 仍只属于当前进程。
 
 当前 Project Target 与本次 policy 先进入 [reuse planning](architecture/cache.md)。当前可用性为 `reuse | gap`，本次执行计划为 `reuse | execute`。

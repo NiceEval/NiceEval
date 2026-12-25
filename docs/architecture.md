@@ -72,7 +72,7 @@ src/
 ## 持久化与 Repository 边界
 
 NiceEval 的 live application SQLite 分为项目级 ProjectDatabase 与 OS-user 级 UserDatabase。
-项目唯一的 `<project>/.niceeval/record.sqlite` 保存 Run 与项目协调事实；其 publication、portable gate 和格式检查由 [Run 架构](feature/run/architecture/README.md) 拥有。
+项目唯一的 `<project>/.niceeval/record-4.sqlite` 保存 Run 与项目协调事实；其 publication、portable gate 和格式检查由 [Run 架构](feature/run/architecture/README.md) 拥有。
 `${NICEEVAL_HOME:-~/.niceeval}/niceeval.sqlite` 是跨项目 UserDatabase 的唯一权威，不进入项目 Record 的 publication closure 或 portable artifact。
 它不保存 secret，也不提供 raw portable backup。
 

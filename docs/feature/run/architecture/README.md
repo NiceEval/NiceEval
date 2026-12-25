@@ -8,7 +8,8 @@ Experiment 拥有计划、absence reason 与复用资格；Inspection 拥有固�
 
 ## Canonical Record 与运行中状态
 
-每个项目只有一个 canonical `.niceeval/record.sqlite`。
+每个项目对一个格式只有一个 canonical 结果库，当前是 `.niceeval/record-4.sqlite`。
+文件名与旧库的处理见[结果库文件](../../result-retention/architecture.md#结果库文件)。
 Run create、运行中的 Attempt aggregate、Attachment、Content、case lock 与 Invocation Session 都写入这一份 ProjectDatabase。
 teardown obligation、Run close、recovery 与 deletion 也写入这一份 ProjectDatabase。
 
@@ -174,7 +175,7 @@ rows 移除后，早于删除的 cutoff 不能再完整重建。新的读取或�
 Inspection 将它交付为 `restart-required`。
 删除前已经开始的读取持有自己的 SQLite 快照，不受影响。
 
-提交后删除该 Run 的归档，规则见[归档的删除](../../result-retention/architecture.md#删除)。
+归档在同一事务提交前失效，规则见[归档的删除](../../result-retention/architecture.md#删除)。
 事务回滚时公开事实不变；提交后新 cutoff 不再看到该 Run 或其 origin Attempts。删除始终保持 reference 检查的线性化边界，
 不建立 private database、不替换 canonical 文件。
 
@@ -218,8 +219,8 @@ source adapter 只以文件只读方式捕获到私有目录，不让 SQLite 打
 整个 Record 只有存储本身的一个格式标记。reader、writer 与 maintenance 在读取事实或执行写入前核对它。
 标记形如 `niceeval.record.<n>`，`<n>` 是递增整数；当前 schema 的任何对象、列或约束变化都必须递增它，使旧存储在格式核对处被拒绝，而不是落到 schema allowlist 的不匹配错误。
 表名前缀是固定的命名空间，不表示格式版本，也不随标记改变。
-标记不符时明确拒绝，原文件保持不变。有归档时提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade)，没有归档时提示重跑。
-不存在的路径通过原子 bootstrap transaction 初始化，并在同一事务中载入已有归档；并发创建者只能接受完整提交的当前 schema。
+标记不符时明确拒绝，原文件保持不变。项目只有旧格式的结果库时，写命令提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade)。
+新的结果库先在临时文件中完整建立并载入已有归档，再以不覆盖的方式就位，步骤见[`run upgrade`](../../result-retention/architecture.md#run-upgrade)。并发创建者只能看到完整的当前 schema。
 
 当前 schema、owner、Content、引用与 publication closure 仍逐项校验。格式标记不能代替完整性校验。
 官方 family 不各自声明 persistence revision 或 schemaVersion；第三方 persistence 保留自己的独立契约。

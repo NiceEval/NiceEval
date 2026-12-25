@@ -125,7 +125,7 @@ Attempt context 在发布时固定关联 executionId；保存与恢复只追加 
 
 Run 关闭前，全部 execution 必须终结；进程崩溃后只有 Run recovery actor 在同一 authority 核对提交结果并终结 pending；集合恢复先调用它，再处理 after 与释放。
 数据库不可读时不能伪造终态或发布完整 Run。unknown 是运行时反馈及可持久化的中间事实，恢复必须将其收敛为已提交或未提交。
-portable record.sqlite 保留 execution、Attempt context 与保存回执；读取不访问原项目、Provider 或 checkpoint 内容。
+portable 结果库 保留 execution、Attempt context 与保存回执；读取不访问原项目、Provider 或 checkpoint 内容。
 
 ## 存储生命周期
 

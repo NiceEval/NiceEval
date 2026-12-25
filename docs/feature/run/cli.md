@@ -76,8 +76,10 @@ expected/published/missing、Planned attempt bindings、Attempt locators、absen
 
 `run delete` 只接受终态 Run。目标仍为 `active` 时提示先 recover；存在 incoming reference 时零删除，并列出依赖
 Run 与 Attempt locator。命令没有 `--force`、cascade 或按 selector 批量删除。
+
 删除从结果库擦除该 Run 的内容，并删除它的归档目录。腾出的空间供后续写入使用，结果库文件不一定变小。
-归档目录删不掉时返回 `run-archive-delete-failed`，处理方法见[删除 Run 的归档](../result-retention/cli.md#删除-run-的归档)。
+归档目录不能移除时返回 `run-archive-delete-failed` 且零删除，处理方法见[删除 Run 的归档](../result-retention/cli.md#删除-run-的归档)。
+
 若关联租约集合仍为 active/recovering，返回 `run-lease-recovery-required`、零删除、非零退出；先按 [State 恢复](../state/cli.md#中断后恢复) 处理整个集合。
 目标是其 Invocation 最后一个未删除的 Run、而 Session 仍未终结时，返回 `run-session-recovery-required`、零删除、非零退出；owner 已终止时先 `run recover <run-id>` 终结 Session，见 [删除与 retention](architecture/lifecycle.md#删除与-retention)。
 
@@ -149,7 +151,7 @@ interface RunRecoverOrphanedDocument {
 `--out <file>` 默认保护已有文件：目标路径已存在时立即返回 `record-command-conflict` 且零覆盖，交付时以原子无覆盖方式落盘。
 传入 `--overwrite` 后，导出器在同文件系统同级临时目录完成写入与只读完整性验证，再原子替换 `--out` 并清除陈旧的 `-wal` 与 `-shm` 伴随文件。
 导出、脱敏或验证任一环节失败时，已有目标文件保持不变；无论成功、失败或中断，临时目录都会自动清理。
-导出会自动创建缺失的父目录，但始终拒绝目录目标与项目正在使用的 `.niceeval/record.sqlite`（即使传入 `--overwrite`）。
+导出会自动创建缺失的父目录，但始终拒绝目录目标与项目 `.niceeval/` 中任何[结果库文件名](../result-retention/architecture.md#结果库文件)（即使传入 `--overwrite`）。
 
 `--overwrite` 仅适用于 `run export`，在其它 `run` 子命令上会报错。
 输出文件自动完成只读完整性验证，可直接用于离线审计交付、跨机汇合或公开站点构建；完整发布流程见 [导出可移植 Record 并构建公开 Benchmark 站点](../inspection/use-case/publish-benchmark-site.md)。
@@ -157,11 +159,12 @@ interface RunRecoverOrphanedDocument {
 
 ## 可移植 Record 与格式准入
 
-canonical Record 固定为项目内 `.niceeval/record.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建
+canonical Record 固定为项目内 `.niceeval/record-4.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建
 只读验证通过后才成功。portable gate 仅由正在收尾的 Invocation 发起，且任何 active work 都会完整拒绝；该文件本身即可直接复制或归档。
 跨机器分片汇合使用 `run import`，离线审计交付选定子集使用 `run export`；不需要手工清理或迁移。
 
 `show`、`compare`、`run list` 与 `view` 可以直接读取当前格式的 portable Record，无需先运行评估。
-格式不符时拒绝打开，并提示 [`run upgrade`](../result-retention/cli.md#niceeval-run-upgrade) 或重跑；原件不被改写。只读命令有归档时改读归档。
+项目只有旧格式的结果库时，只读命令改读归档，写命令提示 [`run upgrade`](../result-retention/cli.md#niceeval-run-upgrade)；原件不被改写。
+`--record <file>` 接受任意文件名，只核对文件内的格式标记；不符时拒绝，不改读归档。
 `show --record <file>` 的外部输入必须是已交付、无并发修改的单文件 Record。未知格式、非空 WAL、损坏文件或无法证明的 owner 状态明确拒绝。
 项目 operational 读取保留当前格式的实时事实；输入选择、原件保护与失败边界统一见 [格式准入](architecture/README.md#格式准入)。

@@ -877,7 +877,7 @@ producer 为 turn、item、call、command、usage、interval 与 diagnostic mint
 
 ## Canonical Record {#canonical-record}
 
-项目内唯一 `.niceeval/record.sqlite`；同时是即时可读事实源与通过 graceful portable gate 后可搬运的 artifact
+项目内唯一 `.niceeval/record-4.sqlite`；同时是即时可读事实源与通过 graceful portable gate 后可搬运的 artifact
 
 契约：[Run Architecture](feature/run/architecture/README.md#canonical-record-与-staging)
 

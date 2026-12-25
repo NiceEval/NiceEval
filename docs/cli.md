@@ -124,7 +124,7 @@ reuse 与 explicit adoption 形成 reference Member，实际执行形成 origin 
 说明采用或执行的原因；它不是单独的 durable family。
 
 Run 为 `active` 时，create 与已发布 Attempt 已可读取。受控退出关闭 Run 与 writer、checkpoint 并 truncate WAL，再以内建只读
-路径验证 canonical `.niceeval/record.sqlite`。portable gate 通过后命令才返回 `InvocationReceipt`；调用方按 receipt 的
+路径验证 canonical `.niceeval/record-4.sqlite`。portable gate 通过后命令才返回 `InvocationReceipt`；调用方按 receipt 的
 `createdRunIds` 读取 Verdict、用量、耗时和详情。
 
 ### 生命周期命令计划
@@ -148,7 +148,7 @@ Invocation、Run、Record、lease、Sandbox 或 build。
 ### 查询与查看
 
 ```text
-canonical .niceeval/record.sqlite or hostile external import
+canonical .niceeval/record-4.sqlite or hostile external import
   ↓ Node CLI / View Host source adapter
 pinned facts
   ↓ internal Inspection selector

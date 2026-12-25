@@ -1,7 +1,8 @@
 # 结果库的数据模型
 
-结果库是项目唯一的 `.niceeval/record.sqlite`。Run、计划位置、Attempt 与判分的每项事实都只存一次。
+结果库是项目当前格式唯一的 SQLite 文件 `.niceeval/record-4.sqlite`。Run、计划位置、Attempt 与判分的每项事实都只存一次。
 格式标记为 `niceeval.record.4`，它同时启用交互记录、判分、归档与本页的表结构。其它标记一律拒绝打开。
+文件名规则见[结果库文件](architecture.md#结果库文件)。
 
 ## 实体
 
@@ -106,7 +107,7 @@ Run 的来源、判分的来源与 skip 原因、binding 的 action 计入摘要
 判分属于发布它的 Run，并且自足：沿用旧 Judge 结果时，它复制该结果的事实与审计，不引用另一份判分的附件。删除 Run 时检查其 Attempt 与判分是否被其它 Run 的 binding 引用；存在引用则零删除并列出依赖。
 因此重判后仍被新 Run 引用的原执行不能被单独删除。
 
-删除在同一事务移除该 Run 的行并写入删除标记。标记只有 Run ID 与 revision，其形状从 `niceeval.record.4` 起固定，后续格式都能读取。
+删除在同一事务移除该 Run 的行并写入删除标记。标记只有 Run ID 与 revision。
 边界见[删除不变量](../run/architecture/README.md#删除不变量)。
 
 导入与导出按同一组表复制所选 Run、被引用的 Attempt 与判分。相同 ID 而摘要不同即为冲突，整次导入回滚。

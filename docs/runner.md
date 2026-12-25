@@ -30,7 +30,7 @@ Run Core 的 Member action 保存 reuse、adoption 或 rename 的上下文和理
 
 1. `experimentHost` 进入 Runner。Runner 为每个目标 Run 分配 `RunId`、`startedAt` 和完整 expected Planned attempts。每个 Planned attempt 将当前 zero-based attempt number 直接写入 durable `attemptOrdinal`，不从顺序推断。
 2. Runner 在同一 `PublicationCutoff` 下读取候选历史 Run。它不提供跨 Invocation 的全局冻结快照，并发封口的 Run 可以整体进入或整体不进入本次 reuse planning。
-3. Coordination（协调）处理 execution deduplication（执行去重）、同一 Experiment 的 dispatch claim（派发占用）、全局与 Experiment 并发名额，以及 build / lease（构建 / 租约）。这些运行态与已发布事实写入同一个 `.niceeval/record.sqlite`，由行状态、writer generation 与 cutoff 隔离。
+3. Coordination（协调）处理 execution deduplication（执行去重）、同一 Experiment 的 dispatch claim（派发占用）、全局与 Experiment 并发名额，以及 build / lease（构建 / 租约）。这些运行态与已发布事实写入同一个 `.niceeval/record-4.sqlite`，由行状态、writer generation 与 cutoff 隔离。
 4. 派发前，Runner 构建 gaps 需要的 BuildKey，并为 `RunPrepared` Provider 的配对结算[准备图](concepts.md#before-cache-preparation-graph)。派发按配对放行：一个配对的终端节点及全部祖先结算后即可派发，不等待无关分支（见 [Before cache](feature/sandbox/architecture/before-cache.md#运行事实归属)）。
 5. 执行时，Runner 取得 Sandbox，驱动 Agent，登记 Assertion，并形成 AssertionResult 与对应评估类型的 grading。
 6. 每个 Attempt 在短事务内提交 immutable closure 与 Planned attempt binding，并推进单调 publication revision。Run 收口时在同一事务内提交终态与剩余 absence reason。
@@ -40,7 +40,7 @@ Run Core 的 Member action 保存 reuse、adoption 或 rename 的上下文和理
 
 ## Coordination（协调）与 Record
 
-Record 是 durable fact（持久事实）面。它在项目内唯一 `.niceeval/record.sqlite` 中保存每个 Run 的创建、Attempt 发布、Planned attempt binding 与终态收口。多个 Invocation 可以并发追加，因为每次写操作只走带 generation 校验的短事务。
+Record 是 durable fact（持久事实）面。它在项目内唯一 `.niceeval/record-4.sqlite` 中保存每个 Run 的创建、Attempt 发布、Planned attempt binding 与终态收口。多个 Invocation 可以并发追加，因为每次写操作只走带 generation 校验的短事务。
 
 Coordination 是运行协调面。它拥有执行去重、同一 Experiment 的 dispatch claim、`maxConcurrency`、build 和 lease。这些协调行不进入公开读取结果，也不由 reader 或终态反推。
 
