@@ -1,6 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
 import { PassThrough, Readable } from "node:stream";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { decodeInspectionDocument } from "niceeval/inspection";
@@ -398,40 +397,4 @@ test("Show renders archive provenance and interleaves streamed scopes while JSON
   expect(cut).toContain("niceeval.trace-stream-cut");
   expect(cut).toContain("Tick marker 0");
   expect(await show(hit.eventId)).toContain("arena-replay");
-});
-
-
-// @feature docs/feature/inspection/cli.md#按导入-key-查找
-test("a sealed Record produced before index publication supports historical keys, seeking, and detail", async () => {
-  // The fixture was created by the NiceEval CLI built from c899cbe6c and contains 74 array events.
-  const fixture = await readFile(new URL("fixtures/execution-trace-navigation/record-3-without-index.sqlite.gz", import.meta.url));
-  const recordPath = join(project.cwd, "historical.sqlite");
-  await writeFile(recordPath, gunzipSync(fixture));
-  await withInspectionQuery({ cwd: project.cwd, recordPath }, async (query) => {
-    const locator = "@1TFHGJDDX8MF7";
-    const traceId = "historical";
-    const index = { state: "not-published", reason: "historical" };
-    const lookup = await query.inspect({
-      kind: "attempt.trace.keys", locator, traceId, keys: ["historical-39", "absent", "historical-0"],
-    });
-    expect(lookup.index).toEqual(index);
-    expect(lookup.rows.map(({ kind, key }) => [kind, key])).toEqual([
-      ["event", "historical-39"], ["missing", "absent"], ["event", "historical-0"],
-    ]);
-    const target = lookup.rows[0];
-    if (target?.kind !== "event") throw new Error("Expected a historical event identity.");
-    const request = { kind: "attempt.trace", locator, traceId, fromEventId: target.eventId } as const;
-    const { trace: { execution: first } } = await query.inspect(request);
-    expect(first.index).toEqual(index);
-    expect(first.traces[0]?.scopes).toEqual([{ scopeId: "fixture", label: "Historical scope", boundary: null }]);
-    expect(first.events.map(({ ordinal }) => ordinal)).toEqual(Array.from({ length: 32 }, (_, i) => i + 39));
-    expect(first.continuation).toEqual(expect.any(String));
-    const { trace: { execution: last } } = await query.inspect({ ...request, continuation: first.continuation });
-    expect(last.events.map(({ ordinal }) => ordinal)).toEqual([71, 72, 73]);
-    expect(last.continuation).toBeUndefined();
-    const detail = await query.inspect({
-      kind: "attempt.trace.detail", locator, selector: { kind: "execution-event", eventId: target.eventId },
-    });
-    expect(detail.detail).toMatchObject({ kind: "execution-event", index, event: { key: "historical-39" } });
-  });
 });

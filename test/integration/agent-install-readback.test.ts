@@ -1,10 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gunzipSync } from "node:zlib";
 import fc from "fast-check";
 import { withInspectionQuery } from "niceeval/inspection/host";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { omitAttachmentFamily } from "./fixtures/record-harness/omit-attachment.ts";
 import { createLifecycleProject, runCli, showAttempt } from "./fixtures/lifecycle-sandbox/harness.ts";
 
 const outcomes = [
@@ -184,26 +183,19 @@ describe.each([
   });
 });
 
-describe("a same-format historical Record", () => {
-  let cwd: string | undefined;
+describe("a Record without Agent install facts", () => {
+  let fixture: Awaited<ReturnType<typeof runInstall>>;
   beforeAll(async () => {
-    cwd = await mkdtemp(join(tmpdir(), "niceeval-historical-agent-install-"));
-    const fixture = await readFile(
-      new URL("fixtures/execution-trace-navigation/record-3-without-index.sqlite.gz", import.meta.url),
-    );
-    const directory = join(cwd, ".niceeval");
-    await mkdir(directory);
-    await writeFile(join(directory, "record.sqlite"), gunzipSync(fixture));
+    fixture = await runInstall(["hit"]);
+    omitAttachmentFamily(join(fixture.project.cwd, ".niceeval", "record.sqlite"), "niceeval.agent-install");
   });
-  afterAll(async () => {
-    if (cwd !== undefined) await rm(cwd, { force: true, recursive: true });
-  });
+  afterAll(async () => fixture?.project.dispose());
 
   // @feature docs/feature/adapters/README.md#attempt-install-readback
-  test("Inspection reads an Attempt written before Agent install publication as not-recorded", async () => {
-    if (cwd === undefined) throw new Error("Historical project was not prepared");
-    const { attempt } = await withInspectionQuery({ cwd }, (query) =>
-      query.inspect({ kind: "attempt.get", locator: "@1TFHGJDDX8MF7" }),
+  test("Inspection reports the missing installation facts as not-recorded", async () => {
+    const { project, locator } = fixture;
+    const { attempt } = await withInspectionQuery({ cwd: project.cwd }, (query) =>
+      query.inspect({ kind: "attempt.get", locator }),
     );
     expect(attempt.agentInstall).toEqual(unavailable);
   });

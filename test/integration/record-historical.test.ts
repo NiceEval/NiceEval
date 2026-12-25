@@ -10,7 +10,7 @@ import { runHost } from "niceeval/run/host";
 import { createRecordProject } from "./fixtures/record-harness/project.ts";
 
 const config = { maxConcurrency: 2, maxRetries: 0 };
-const predecessors = ["0.15", "0.15-hooks", "0.16", "0.17", "0.17-nohooks", "0.18", "record-1"] as const;
+const predecessors = ["0.15", "0.15-hooks", "0.16", "0.17", "0.17-nohooks", "0.18", "record-1", "record-3"] as const;
 const fixture = (name: string) => new URL(`./fixtures/record-historical/predecessors/${name}/record.sqlite`, import.meta.url);
 
 async function projectWith(write: (record: string) => Promise<void>) {
@@ -77,7 +77,7 @@ test.for(["list", "get", "delete", "recover"] as const)(
         }
       }),
       operation === "list"
-        ? { numRuns: 2, examples: [["0.18", "00000000-0000-4000-8000-000000000000"]] }
+        ? { numRuns: 2, examples: [["0.18", "00000000-0000-4000-8000-000000000000"], ["record-3", "00000000-0000-4000-8000-000000000000"]] }
         : { numRuns: 1 },
     );
   },
@@ -113,6 +113,7 @@ test("an unreadable Record file keeps a classified read failure and its original
 // @feature docs/feature/run/README.md#historical-results
 test.for([
   { label: "0.18 regression", examples: [["0.18"]] as ["0.18"][] },
+  { label: "Record 3", examples: [["record-3"]] as ["record-3"][] },
   { label: "exploration", examples: [] },
 ])(
   "planning or running an Experiment over a predecessor Record fails without executing or touching it ($label)",

@@ -127,17 +127,26 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
   }
 }
 
+/** The deadline of the first write for a new Run, sent alone or together with its Invocation Session. */
+function admissionDeadline(request: StorageWorkerRequest): number | undefined {
+  if (request.operation === "invocation" && request.command._tag === "invocation-create")
+    return request.command.input.deadlineEpochMs;
+  if (request.operation === "run" && request.command._tag === "run-create")
+    return request.command.input.deadlineEpochMs;
+  return undefined;
+}
+
 function assertMutationAuthority(connection: RecordDatabase, request: StorageWorkerRequest): void {
   if (!isWorkerMutation(request)) return;
   const state = recordStatement(connection, "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1").get();
   // Invocation admission and Run maintenance own their atomic reopen. Keep
   // rejecting draining databases before dispatch.
   const reopensPortable =
+    admissionDeadline(request) !== undefined ||
     (request.operation === "run" &&
       (request.command._tag === "run-delete" ||
         request.command._tag === "run-import" ||
-        request.command._tag === "run-recover")) ||
-    (request.operation === "invocation" && request.command._tag === "invocation-create");
+        request.command._tag === "run-recover"));
   if (
     state === undefined ||
     (state.barrier_state !== "open" && !(reopensPortable && state.barrier_state === "portable"))
@@ -282,7 +291,8 @@ if (!isMainThread && parentPort !== null) {
   };
 
   const execute = async (request: StorageWorkerRequest): Promise<StorageWorkerResult> => {
-    if (request.operation === "invocation" && request.command._tag === "invocation-create") {
+    const admissionDeadlineEpochMs = admissionDeadline(request);
+    if (admissionDeadlineEpochMs !== undefined) {
       // No Run exists yet. Admission may wait for a gate, but must never reopen
       // a draining database or write through a maintenance freeze.
       while (true) {
@@ -292,8 +302,7 @@ if (!isMainThread && parentPort !== null) {
         ).get();
         if (state?.barrier_state !== "draining") {
           try {
-            assertMutationAuthority(requireConnection(), request);
-            return executeInvocation(requireConnection(), request.command);
+            return await dispatch(request);
           } catch (cause) {
             // A different connection may enter draining after the read above.
             // Only retry this uncommitted admission transaction, never a Run.
@@ -301,20 +310,24 @@ if (!isMainThread && parentPort !== null) {
               state === undefined ||
               !(cause instanceof SqliteRecordError) ||
               cause.code !== "record-command-conflict" ||
-              !["invocation", "reopen", "create-invocation"].includes(cause.operation)
+              !["invocation", "run", "reopen", "create-invocation"].includes(cause.operation)
             )
               throw cause;
           }
         }
-        if (Date.now() >= request.command.input.deadlineEpochMs)
+        if (Date.now() >= admissionDeadlineEpochMs)
           throw sqliteError(
             "record-write-busy",
-            "invocation",
-            "Invocation admission timed out waiting for the portable gate",
+            request.operation,
+            "Run admission timed out waiting for the portable gate",
           );
         await setTimeout(10);
       }
     }
+    return dispatch(request);
+  };
+
+  const dispatch = async (request: StorageWorkerRequest): Promise<StorageWorkerResult> => {
     if (request.operation !== "initialize" && request.operation !== "close") {
       assertMutationAuthority(requireConnection(), request);
     }

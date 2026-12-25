@@ -1,6 +1,5 @@
 // @concord-file
 // @concord-implements docs/feature/run/architecture/storage.md
-import { randomUUID } from "node:crypto";
 import { Result } from "effect";
 import type { SQLInputValue } from "node:sqlite";
 import { canonicalizeRunContext } from "../../record/model/run-context.ts";
@@ -11,6 +10,7 @@ import {
   openRecordReader,
   openRecordWriter,
   recordStatement,
+  reopenProjectDatabaseOnConnection,
   requiredRecordRow,
   type RecordDatabase,
 } from "../../record/sqlite/database.ts";
@@ -233,26 +233,7 @@ function merge(
       else throw new RunStorageError("run-id-collision", `Run ${runId} already exists with different content`);
     }
     if (imported.length === 0) return { imported, alreadyPresent };
-    const barrier = text(
-      requiredRecordRow(
-        recordStatement(target, "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1").get(),
-      ),
-      "barrier_state",
-    );
-    if (barrier === "draining")
-      throw sqliteError("record-command-conflict", "import-runs", "ProjectDatabase portable gate is draining");
-    if (barrier === "portable") {
-      const generation = randomUUID();
-      recordStatement(
-        target,
-        `UPDATE ne19_record_metadata SET barrier_state='open',storage_generation=?,portable_generation=NULL,
-        portable_revision=NULL,portable_gate_id=NULL WHERE singleton=1`,
-      ).run(generation);
-      recordStatement(
-        target,
-        "UPDATE ne19_coordination_state SET operational_generation=?,revision=revision+1 WHERE singleton=1",
-      ).run(generation);
-    }
+    reopenProjectDatabaseOnConnection(target);
     // Revisions belong to the destination clock. A constant offset keeps their order.
     const offset = currentRevision(target);
     const end = offset + currentRevision(source);

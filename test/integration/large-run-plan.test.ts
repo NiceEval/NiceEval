@@ -92,16 +92,8 @@ test("a Run retains all 4,097 planned slots through publication and sealing", as
   expect(run.slots.filter(({ publication }) => publication.state === "published").length).toBeGreaterThan(0);
   const exported = new DatabaseSync(join(cwd!, "plan.sqlite"), { readOnly: true });
   try {
-    const runPayload = exported.prepare("SELECT core_payload AS payload FROM ne19_runs WHERE run_id=?").get(runId);
-    const publicationPayload = exported
-      .prepare("SELECT closure_payload AS payload FROM ne19_attempt_publications WHERE origin_run_id=?")
-      .get(runId);
-    for (const row of [runPayload, publicationPayload]) {
-      expect(row?.payload).toBeInstanceOf(Uint8Array);
-      const pointer = JSON.parse(new TextDecoder().decode(row?.payload as Uint8Array))["$niceeval.record.run-value"];
-      expect(pointer.byteLength).toBeGreaterThan(1024 * 1024);
-      expect(pointer.digest).toMatch(/^[0-9a-f]{64}$/u);
-    }
+    const planned = exported.prepare("SELECT slot_id FROM ne19_planned_attempts WHERE run_id=? ORDER BY ordinal").all(runId);
+    expect(planned.map((row) => row.slot_id)).toEqual(active.slots.map((slot) => slot.slotId));
   } finally {
     exported.close();
   }

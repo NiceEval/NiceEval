@@ -3,10 +3,14 @@
 // @concord-implements docs/feature/run/architecture/lifecycle.md
 // @concord-implements docs/feature/inspection/architecture.md#run-inspection-insight
 
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { Effect } from "effect";
 import { encodeRunContext } from "../../record/model/run-context.ts";
-import { recordStatement, type RecordDatabase } from "../../record/sqlite/database.ts";
+import {
+  recordStatement,
+  reopenProjectDatabaseOnConnection,
+  type RecordDatabase,
+} from "../../record/sqlite/database.ts";
 import { recoverRunCaseLocksOnConnection } from "../../record/sqlite/case-repository.ts";
 import { exactProcessState } from "../../coordination/platform/node-process-identity.ts";
 import {
@@ -224,7 +228,7 @@ export function createRunOnConnection(connection: RecordDatabase, input: CreateR
   requireIsoInstant(input.startedAt, "startedAt");
   validatePlannedAttempts(input.plannedAttempts);
   return withImmediateTransaction(connection, input.deadlineEpochMs, "create-run", () => {
-    requireOpenBarrier(connection);
+    reopenProjectDatabaseOnConnection(connection);
     if (runHeader(connection, input.runId) !== undefined)
       throw new RunStorageError("run-storage-invalid", `Run ${input.runId} already exists`);
     if (deletionRevision(connection, input.runId) !== undefined)
@@ -666,28 +670,10 @@ function incomingReferences(connection: RecordDatabase, runId: string): readonly
 export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteRunInput): DeleteRunReceipt {
   requireIdentity(input.runId, "runId");
   return withImmediateTransaction(connection, input.deadlineEpochMs, "delete-run", () => {
-    const barrier = recordStatement(
-      connection,
-      "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1",
-    ).get();
-    if (barrier === undefined || text(barrier, "barrier_state") === "draining") {
-      throw new RunStorageError("run-storage-invalid", "ProjectDatabase writer barrier is not open");
-    }
-    if (text(barrier, "barrier_state") === "portable") {
-      const generation = randomUUID();
-      recordStatement(
-        connection,
-        `UPDATE ne19_record_metadata SET barrier_state='open',storage_generation=?,portable_generation=NULL,
-        portable_revision=NULL,portable_gate_id=NULL WHERE singleton=1 AND barrier_state='portable'`,
-      ).run(generation);
-      recordStatement(
-        connection,
-        "UPDATE ne19_coordination_state SET operational_generation=?,revision=revision+1 WHERE singleton=1",
-      ).run(generation);
-    }
     const deleted = deletionRevision(connection, input.runId);
     if (deleted !== undefined)
       return { runId: input.runId, cutoff: cutoffAt(connection, deleted), alreadyDeleted: true };
+    reopenProjectDatabaseOnConnection(connection);
     const run = runHeader(connection, input.runId);
     if (run === undefined) throw new RunStorageError("run-not-found", `Run ${input.runId} does not exist`);
     if (run.terminalState === undefined)

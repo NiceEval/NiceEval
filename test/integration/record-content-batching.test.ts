@@ -15,7 +15,7 @@ const { Record, RecordBytesContentSchema, makeRecordHost, makeRecordRoot, NodeRe
 const { ExperimentIdSchema, UtcMillisSchema, RunIdSchema } =
   require("./src/record/codec/identifiers.ts") as typeof import("../../packages/niceeval/src/record/codec/identifiers.ts");
 // Arrange the same lifecycle fence used by the Experiment Host; content writes and reads use Record Host APIs.
-const { createRunResource, closeRunResource } =
+const { createRun, closeRun } =
   require("./src/run/storage/sqlite.ts") as typeof import("../../packages/niceeval/src/run/storage/sqlite.ts");
 const definition = Record.run({
   family: "test.batched-content",
@@ -43,21 +43,18 @@ beforeAll(async () => {
   const root = makeRecordRoot(rootPath);
   if (root._tag === "Failure") throw new Error("Invalid fixture root");
   observed = await Effect.runPromise(Effect.gen(function* () {
-    const run = yield* host.createRun({
-      root: root.success, runId, writerGeneration, experimentId, startedAt, expectedSlots: [],
-      context: { experimentId, execution: { adapter: null, model: null, reasoningEffort: null, flags: {} }, labels: {} },
-    });
-    yield* createRunResource(rootPath, {
+    yield* createRun(rootPath, {
       runId, writerGeneration, invocationId: "content-batching", experimentId,
-      startedAt: new Date(startedAt).toISOString(), expectedSlots: [], deadlineEpochMs: Date.now() + 30_000,
+      context: { experimentId, execution: { adapter: null, model: null, reasoningEffort: null, flags: {} }, labels: {} },
+      startedAt: new Date(startedAt).toISOString(), plannedAttempts: [], deadlineEpochMs: Date.now() + 30_000,
     });
+    const run = yield* host.openRunWriter({ root: root.success, runId, writerGeneration });
     yield* run.records.write(definition, (build) => ({
       values: values.map((value) => build.content.stream(Stream.fromIterable([
         value.subarray(0, 3), value.subarray(3),
       ]))),
     }));
-    yield* run.seal({ completedAt: startedAt });
-    yield* closeRunResource(rootPath, {
+    yield* closeRun(rootPath, {
       runId, writerGeneration, state: "completed", completedAt: new Date(startedAt).toISOString(),
       absences: [], deadlineEpochMs: Date.now() + 30_000,
     });
@@ -91,7 +88,7 @@ test("row and byte batching retains every empty and non-empty Content across str
 function seal(path: string) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    return db.prepare("SELECT logical_seal_identity FROM ne19_runs WHERE run_id=?").get(runId);
+    return db.prepare("SELECT seal_digest FROM ne19_runs WHERE run_id=?").get(runId);
   } finally {
     db.close();
   }
@@ -100,7 +97,7 @@ function seal(path: string) {
 // @feature docs/feature/run/README.md
 test("batched streaming writes and portable replay retain the exact same logical Seal", () => {
   const original = seal(join(cwd, ".niceeval", "record.sqlite"));
-  expect(original).toMatchObject({ logical_seal_identity: expect.stringMatching(/^[0-9a-f]{64}$/u) });
+  expect(original).toMatchObject({ seal_digest: expect.stringMatching(/^[0-9a-f]{64}$/u) });
   expect(seal(exported)).toEqual(original);
   expect(seal(join(importedRoot, ".niceeval", "record.sqlite"))).toEqual(original);
 });
@@ -111,14 +108,12 @@ test("a producer failure after a persisted batch cannot publish a partial Run", 
   const root = makeRecordRoot(rootPath);
   if (root._tag === "Failure") throw new Error("Invalid fixture root");
   await Effect.runPromise(Effect.gen(function* () {
-    const run = yield* host.createRun({
-      root: root.success, runId, writerGeneration, experimentId, startedAt, expectedSlots: [],
-      context: { experimentId, execution: { adapter: null, model: null, reasoningEffort: null, flags: {} }, labels: {} },
-    });
-    yield* createRunResource(rootPath, {
+    yield* createRun(rootPath, {
       runId, writerGeneration, invocationId: "failed-content-batching", experimentId,
-      startedAt: new Date(startedAt).toISOString(), expectedSlots: [], deadlineEpochMs: Date.now() + 30_000,
+      context: { experimentId, execution: { adapter: null, model: null, reasoningEffort: null, flags: {} }, labels: {} },
+      startedAt: new Date(startedAt).toISOString(), plannedAttempts: [], deadlineEpochMs: Date.now() + 30_000,
     });
+    const run = yield* host.openRunWriter({ root: root.success, runId, writerGeneration });
     const failure = new Error("producer failed after a batch");
     const written = yield* Effect.result(run.records.write(definition, (build) => ({
       values: [build.content.stream(Stream.concat(
@@ -127,8 +122,11 @@ test("a producer failure after a persisted batch cannot publish a partial Run", 
       ))],
     })));
     expect(written._tag).toBe("Failure");
-    const sealed = yield* Effect.result(run.seal({ completedAt: startedAt }));
-    expect(sealed._tag).toBe("Failure");
+    const closed = yield* Effect.result(closeRun(rootPath, {
+      runId, writerGeneration, state: "completed", completedAt: new Date(startedAt).toISOString(),
+      absences: [], deadlineEpochMs: Date.now() + 30_000,
+    }));
+    expect(closed._tag).toBe("Failure");
     const reader = yield* host.openRead({ root: root.success });
     const selection = yield* reader.selectRuns();
     expect(selection.runRefs).toEqual([]);

@@ -69,7 +69,8 @@ async function deleteAndCheck(cwd: string, id: string, alive: Set<string>) {
   const before = referencedOrigin ? await readFile(record) : undefined;
   const result = await Effect.runPromise(Effect.result(runHost.delete({ cwd, runId: id })));
   if (!alive.has(id)) {
-    expect(Result.isFailure(result) && result.failure.code).toBe("run-not-found");
+    // Deleting a deleted Run again succeeds and changes nothing.
+    expect(Result.isSuccess(result)).toBe(true);
   } else if (referencedOrigin) {
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) {

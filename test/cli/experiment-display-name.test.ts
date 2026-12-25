@@ -1,8 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
-import { gunzipSync } from "node:zlib";
 import { Effect, Result } from "effect";
 import fc from "fast-check";
 import { experimentDisplayName } from "../../packages/niceeval/src/experiment/presentation.ts";
@@ -11,6 +10,7 @@ import { decodeInspectionDocument } from "niceeval/inspection";
 import { runHost } from "niceeval/run/host";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { runCliInProcess } from "../../packages/niceeval/src/cli/in-process.ts";
+import { omitAttachmentFamily } from "../integration/fixtures/record-harness/omit-attachment.ts";
 import { createRecordProject } from "../integration/fixtures/record-harness/project.ts";
 
 const displayName = "Baseline 基准";
@@ -74,7 +74,6 @@ let defaultShow: string;
 let referenceShow: string;
 let historicalShow: string;
 let historicalCwd: string;
-let historicalRun: { runId: string; experimentId: string };
 let firstRunId: string;
 let secondRunId: string;
 let firstLocator: string;
@@ -151,15 +150,10 @@ beforeAll(async () => {
   historicalCwd = await mkdtemp(join(tmpdir(), "niceeval-display-name-history-"));
   const directory = join(historicalCwd, ".niceeval");
   await mkdir(directory);
-  const fixture = new URL(
-    "../integration/fixtures/execution-trace-navigation/record-3-without-index.sqlite.gz",
-    import.meta.url,
-  );
-  await writeFile(join(directory, "record.sqlite"), gunzipSync(await readFile(fixture)));
-  const [previous] = (await Effect.runPromise(runHost.list({ cwd: historicalCwd }))).runs;
-  if (previous === undefined) throw new Error("Expected a same-format historical Run");
-  historicalRun = previous;
-  historicalShow = success(await cli(["show", `run:${previous.runId}`, "--json"], historicalCwd));
+  const record = join(directory, "record.sqlite");
+  await copyFile(join(cwd, ".niceeval", "record.sqlite"), record);
+  omitAttachmentFamily(record, "niceeval.experiment-presentation");
+  historicalShow = success(await cli(["show", `run:${firstRunId}`, "--json"], historicalCwd));
 });
 
 // @feature docs/feature/experiment-authoring-display-names/README.md#presentation-snapshot
@@ -222,9 +216,9 @@ test("uses the current title in Preview and execution while preserving history a
 test("reads an older Run with the full ID fallback", () => {
   expect(selectedRuns(historicalShow)).toEqual([
     {
-      runId: historicalRun.runId,
-      experimentId: historicalRun.experimentId,
-      displayName: historicalRun.experimentId,
+      runId: firstRunId,
+      experimentId,
+      displayName: experimentId,
       displayNameState: "fallback-missing",
     },
   ]);

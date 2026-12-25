@@ -31,7 +31,7 @@ const commands = [
 test.for(commands.map((argv) => ({ argv })))("$argv refuses a predecessor Record with a rerun hint, runs nothing, and keeps the original bytes", async ({ argv }) => {
   await fc.assert(
     fc.asyncProperty(
-      fc.constantFrom("0.15", "0.15-hooks", "0.16", "0.17", "0.17-nohooks", "0.18", "record-1"),
+      fc.constantFrom("0.15", "0.15-hooks", "0.16", "0.17", "0.17-nohooks", "0.18", "record-1", "record-3"),
       async (predecessor) => {
         const record = join(cwd, ".niceeval", "record.sqlite");
         await copyFile(new URL(`../integration/fixtures/record-historical/predecessors/${predecessor}/record.sqlite`, import.meta.url), record);
@@ -45,6 +45,6 @@ test.for(commands.map((argv) => ({ argv })))("$argv refuses a predecessor Record
         expect(await readdir(join(cwd, ".niceeval"))).toEqual(["record.sqlite"]);
       },
     ),
-    { numRuns: 3, examples: [["0.18"]] },
+    { numRuns: 3, examples: [["0.18"], ["record-3"]] },
   );
 });

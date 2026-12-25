@@ -25,7 +25,7 @@ export function holdProjectDatabaseWriteLock(durationMs: number): void {
 }
 
 export function rejectAttemptPublication(): void {
-  const publicationTable = "ne19_attempt_publications";
+  const publicationTable = "ne19_attempts";
   const triggerName = "reject_attempt_publication";
   const rejectionMessage = "fixture rejected attempt publication";
   const database = new DatabaseSync(projectDatabasePath());
@@ -41,7 +41,7 @@ export function rejectAttemptPublication(): void {
     }
 
     database.exec(`CREATE TRIGGER ${triggerName}
-      BEFORE INSERT ON ${publicationTable}
+      BEFORE UPDATE OF phase ON ${publicationTable} WHEN NEW.phase='published'
       BEGIN SELECT RAISE(ABORT, '${rejectionMessage}'); END`);
 
     const trigger = database

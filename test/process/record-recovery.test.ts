@@ -22,14 +22,14 @@ const start = (cwd: string, args: readonly string[], nodeArgs: readonly string[]
   });
 
 function pauseBeforeFirstRunWrite(cwd: string): readonly string[] {
-  // begin-run is dispatched after writer admission commits. Pause the CLI
-  // before it can send the batch or release its ticket on the way out.
+  // The first Run Attachment is dispatched after writer admission commits. Pause the CLI
+  // before it can send the command or release its ticket on the way out.
   const preload = `
     import { writeFileSync } from "node:fs";
     import { Worker } from "node:worker_threads";
     const postMessage = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, ...args) {
-      if (message?.operation === "begin-run") {
+      if (message?.operation === "admit-attachment") {
         writeFileSync(${JSON.stringify(join(cwd, "gates/entered"))}, "1");
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
       }
