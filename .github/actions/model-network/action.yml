@@ -45,11 +45,18 @@ runs:
           url="${!name:-}"
           [ -n "$url" ] || continue
           host="$(node -p 'new URL(process.argv[1]).hostname' "$url")"
-          for attempt in 1 2 3 4 5; do
-            if docker run --rm busybox:1.37 nslookup -type=a "$host" > /dev/null 2>&1; then continue 2; fi
+          # A runner that has just joined can need a while before its private DNS answers.
+          deadline=$((SECONDS + 90))
+          until answer="$(timeout 15 docker run --rm busybox:1.37 nslookup -type=a "$host" 2>&1)"; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              # Name the failing side without printing the private host or its addresses.
+              reason="$(grep -oE 'NXDOMAIN|SERVFAIL|REFUSED|timed out' <<< "$answer" | head -1 || true)"
+              if resolvectl query --cache=no "$host" > /dev/null 2>&1; then side=succeeds; else side='fails too'; fi
+              echo "::error::Docker containers cannot resolve the host in $name (${reason:-no answer}; lookup on the runner $side)."
+              exit 1
+            fi
+            sudo resolvectl flush-caches
             sleep 3
           done
-          echo "::error::Docker containers cannot resolve the host in $name."
-          exit 1
         done
         echo 'Docker containers resolve every model host.'
