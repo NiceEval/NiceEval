@@ -9,6 +9,7 @@
 要从空结果开始，删除整个 `.niceeval/` 目录。
 
 diff、命令输出或 Judge 审计不在归档中。人读输出显示 `not kept in the archive`，`--json` 的状态为 `not-archived`，不使用 `not-recorded`。
+单份对话解压后超过 256 MiB 时不归档，写出时给出 `archive-conversation-too-large` 警告，成绩不受影响。
 
 ## `niceeval run upgrade`
 
@@ -24,7 +25,7 @@ niceeval run upgrade [--dry] [--json]
 
 | code | 含义与下一步 |
 | --- | --- |
-| `store-in-use` | 旧库带有未合并的写入。先用写出它的版本完成或恢复运行 |
+| `store-in-use` | 另一个进程仍打开旧库，先结束它；或旧库带有未合并的写入，先用写出它的版本完成或恢复运行。消息说明是哪一种 |
 | `archive-missing` | 旧库没有归档，不能升级。把旧库移出项目后重新运行 |
 | `store-newer` | 结果库由更新的格式写出。升级 NiceEval，不能用旧版本替换它 |
 | `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试 |

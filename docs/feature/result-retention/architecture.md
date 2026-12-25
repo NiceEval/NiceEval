@@ -40,7 +40,8 @@ interface ArchivedRun {
 interface ArchivedConditions {
   readonly displayName?: string;
   readonly labels: Readonly<Record<string, JsonValue>>;
-  readonly adapter: string;
+  /** Adapter 声明的名称。没有声明身份时省略。 */
+  readonly adapter?: string;
   readonly model?: string;
   readonly reasoningEffort?: string;
   readonly flags: Readonly<Record<string, JsonValue>>;
@@ -81,8 +82,10 @@ interface ArchivedAttempt {
   readonly outputTokens: number | null;
   readonly costs: readonly ArchivedCost[];
   readonly costComplete: boolean;
-  /** 解压后内容的字节数与 sha256。对话没有采集时省略。 */
+  /** 解压后内容的字节数与 sha256。 */
   readonly conversation?: { readonly bytes: number; readonly sha256: string };
+  /** 对话已采集，但超过大小上限而没有写入。与 conversation 互斥；两者都省略表示没有采集。 */
+  readonly conversationOmitted?: "too-large";
 }
 
 interface ArchivedConversation {
@@ -118,6 +121,8 @@ interface ArchivedGrading {
   readonly cause: "executed" | "replayed" | "judge-only";
   readonly baseGradingId?: string;
   readonly verdict: "passed" | "failed" | "scored" | "errored" | "skipped";
+  /** 判分执行了 `t.skip(reason)` 时出现，不论 Verdict 由什么决定。原因已经脱敏。 */
+  readonly skip?: { readonly reason: string; readonly truncated: boolean };
   readonly score?: number;
   readonly rawScore?: number;
   readonly zeroedByGate?: boolean;
@@ -141,6 +146,14 @@ Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接
 
 对话按次序保存全部用户与 Agent 消息，正文不裁剪。工具调用保存名称、结果与 `show` 显示的输入输出摘要，不保存完整输出。
 
+### 大小上限
+
+`run.json` 与每份解压后的对话各不超过 256 MiB，写入与读取使用同一上限。后续版本只能提高它。
+
+- 对话超过上限时省略这份对话，写入 `conversationOmitted`，成绩照常归档。命令给出 `archive-conversation-too-large` 警告，列出 Attempt；Run 的归档状态仍为 `ready`。
+- `run.json` 超过上限时按[写入失败](#写入失败)处理，不写出残缺的成绩。
+- 读取对话时，解压到声明的 `bytes` 即停止。声明值超过上限，或实际长度与声明不同，目录无效。
+
 归档只读取已封存的事实，脱敏规则与 Record 相同，不接触运行时原值。它不含期望值、实际值与失败正文。文件只对当前用户可读写。
 
 ## 写入时机
@@ -148,12 +161,15 @@ Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接
 1. Run 收口事务提交后，Host 从已封存事实生成同目录的临时目录。
 2. 重新读取并校验 `digest` 与每份对话的 sha256，再以原子改名交付。
 
+临时目录名为 `.<run-id>~<随机>`，它不是合法 Run ID，不会被当作归档。重写某个 Run 的归档时先清除它残留的临时目录。
+两个进程同时补写时，后完成的一方发现目标已是有效归档，即视为成功。
+
 `run recover` 与 `run import` 使 Run 进入终态后执行相同步骤。
 新的引用 Run 只写自己的目录，不改写 origin Run 的归档。
 
 ## 删除
 
-`run delete` 在事务提交后先删除 `run.json`，再删除目录中的其余文件。没有 `run.json` 的目录不是归档，不会被载入。
+`run delete` 在事务提交后先删除 `run.json`，再删除目录中的其余文件与该 Run 残留的临时目录，因为其中可能有对话。没有 `run.json` 的目录不是归档，不会被载入。
 
 结果库的删除标记始终优先于归档目录，有标记的 Run 不载入。清理被中断或失败时，残留目录由下列任一动作清除：
 
@@ -218,6 +234,10 @@ Run 按 `createdRevision`、`startedAt`、`runId` 排序，并取得新的 revis
 Inspection 直接采用归档中的 Verdict、Score 与对话，不重新折叠。读取归档没有保存的 family 得到 `not-archived`，不显示成“没有发生”。
 
 摘要不符、版本不认识或引用的归档不存在时，该目录无效。只缺少对话文件时目录仍有效，对话为 `not-archived`；对话存在而摘要不符时目录无效。
+因过大而省略的对话也是 `not-archived`；原执行没有采集的对话是 `not-recorded`。
+
+Run 目录、`run.json`、`conversations` 或对话文件是符号链接、FIFO 等非普通目录或文件时，该目录无效，不跟随也不打开。
+名称不是合法 Run ID 的条目不属于归档，载入时忽略。
 写命令报告全部无效目录并零写入。只读命令排除无效 Run 及引用它的 Run，并逐项说明。
 
 ## `run upgrade`
@@ -225,10 +245,12 @@ Inspection 直接采用归档中的 Verdict、Score 与对话，不重新折叠�
 `run upgrade` 只读取旧库的格式标记与删除标记，不读取其它表，也不修改它的字节。
 
 1. 确认旧库格式不早于 `niceeval.record.4`，也不比当前格式新。
-   再确认它没有非空 WAL 或 journal，目标文件名未被占用，且除已删除的 Run 外至少有一个有效归档。
+   再确认它没有非空 WAL 或 journal，并取得旧库的 SQLite 独占锁；取不到说明仍有进程打开它，返回 `store-in-use`。
+   同时确认目标文件名未被占用，且除已删除的 Run 外至少有一个有效归档。
 2. 在临时位置建立新库，载入归档并验证。
 3. 删除已删除 Run 的残留归档。任一目录删不掉时停止，不改名。
 4. 把旧库改名为 `record-<旧格式号>.sqlite`，再把新库改名为 `record.sqlite`。
+   独占锁保持到旧库改名之后，并在新库改名之前释放，使旧连接的 WAL 不会与新库混用。
 
 任一步失败时旧库内容不变。两次改名之间终止时结果库不存在，下一条写命令从归档建立同样的新库。旧库不会被自动删除。
 
