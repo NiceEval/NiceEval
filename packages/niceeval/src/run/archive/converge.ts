@@ -218,6 +218,11 @@ function unfinishedBecause(
   runId: string,
   cause: RunOwnerNotStopped | RunStorageCommandError,
 ): readonly [string, string] {
+  if (cause._tag === "RunOwnerNotStopped" && cause.owner === "possible-clone")
+    return [
+      "it was started under another host name, so it may still run on a machine that this one is a clone of",
+      `If it has stopped, run: niceeval run recover ${runId}.`,
+    ];
   if (cause._tag === "RunOwnerNotStopped")
     return [
       cause.owner === "active"
@@ -272,7 +277,7 @@ const settleUnfinishedOrigins = Effect.fnUntraced(function* (recordStorageRoot: 
         const run = yield* readRunResource(recordStorageRoot, runId);
         if (run?.state === "active" || run?.state === "recovering") {
           yield* waiting(wait, (deadlineEpochMs) =>
-            closeAbandonedRun(recordStorageRoot, run, { settleDamagedState: false, deadlineEpochMs }),
+            closeAbandonedRun(recordStorageRoot, run, { settleDamagedState: false, deadlineEpochMs, automatic: true }),
           );
           settledOrigins.add(originKey(recordStorageRoot, runId));
         }

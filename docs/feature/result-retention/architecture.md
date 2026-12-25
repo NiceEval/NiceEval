@@ -189,7 +189,7 @@ Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接
 每次收口与每次写打开都检查这样的来源 Run，不等到升级时才发现：
 
 - 能证明 owner 已终止时，按 [Run recovery](../run/architecture/lifecycle.md#崩溃与-recovery) 的同一规则收口为 `interrupted`，再写出它的归档。恢复后的 Run 若又引用其它未收口的 Run，继续处理；
-- owner 仍在运行、无法证明已终止，或 Run 已损坏时，不改变它，并立即给出 `archive-pending` 警告。警告写明来源 Run、引用它的 Run、原因与 `run recover <run-id>`；损坏的 Run 只能删除，改为给出 `run delete`。之后的写命令再次检查。
+- owner 仍在运行、无法证明已终止、可能在本机的克隆原机上运行，或 Run 已损坏时，不改变它，并立即给出 `archive-pending` 警告。警告写明来源 Run、引用它的 Run、原因与 `run recover <run-id>`；损坏的 Run 只能删除，改为给出 `run delete`。之后的写命令再次检查。
 
 没有被终态 Run 引用的未收口 Run 不自动恢复。
 
