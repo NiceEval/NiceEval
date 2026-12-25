@@ -2540,8 +2540,10 @@ const LIVE_FACTORIES = createBuiltinSandboxFactories({
       providerPlanningError(
         "sandbox.target-platform-unavailable",
         "docker",
-        cause instanceof Error ? cause.message : String(cause),
-        ["Make the Docker control plane available or set DOCKER_DEFAULT_PLATFORM."],
+        `Cannot determine the Docker build platform, which is part of the result identity. ${cause instanceof Error ? cause.message : String(cause)}`,
+        [
+          "Start Docker, or set DOCKER_DEFAULT_PLATFORM to the platform the existing results were built for (for example linux/amd64).",
+        ],
         normalizeExternalCause(cause),
       ),
   }),

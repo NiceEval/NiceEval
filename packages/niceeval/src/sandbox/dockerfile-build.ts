@@ -16,6 +16,7 @@ import {
   type SandboxBuildWork,
 } from "./build-coordinator.ts";
 import { computeCaseKey, type BuildKey, type CaseKey } from "./identity.ts";
+import { runDockerQuery } from "./docker-cli.ts";
 import { dockerTaskBuildAuthorityFingerprintEffect, makeTaskBuildCacheService } from "./docker-task-build-cache.ts";
 import {
   DOCKERFILE_MATERIALIZER_REVISION,
@@ -270,7 +271,7 @@ function e2bBuildName(buildKey: BuildKey): string {
 }
 
 async function defaultDockerImageExists(tag: string): Promise<boolean> {
-  return await commandSucceeded("docker", ["image", "inspect", tag]);
+  return (await runDockerQuery(["image", "inspect", tag])).exitCode === 0;
 }
 
 async function defaultRunDockerBuild(
@@ -325,15 +326,6 @@ async function dockerIgnorePatterns(contextDir: string): Promise<string[]> {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !line.startsWith("#"));
-}
-
-async function commandSucceeded(command: string, args: readonly string[]): Promise<boolean> {
-  try {
-    await runBuildCommand(command, args, new AbortController().signal);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 const BUILD_STDERR_LIMIT = 64 * 1024;

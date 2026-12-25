@@ -274,6 +274,8 @@ function capabilityIssues(
   return issues;
 }
 
+const MAX_PLANNING_CAUSES_IN_MESSAGE = 3;
+
 function planningError(issues: SandboxPhysicalPlanningIssues): SandboxPhysicalPlanningError {
   const counts = new Map<string, number>();
   for (const issue of issues) {
@@ -281,30 +283,19 @@ function planningError(issues: SandboxPhysicalPlanningIssues): SandboxPhysicalPl
     counts.set(code, (counts.get(code) ?? 0) + 1);
   }
   const breakdown = [...counts].map(([code, count]) => `${code}=${count}`).join(", ");
+  // One cause usually blocks every pair, so each distinct cause is written once with its fix.
+  const causes = [...new Set(issues.map((issue) => [issue.summary, ...issue.actions].join(" ")))];
+  const shown = causes.slice(0, MAX_PLANNING_CAUSES_IN_MESSAGE);
+  const hidden = causes.length - shown.length;
   return new SandboxPhysicalPlanningError({
     code: "sandbox.physical-planning-failed",
     issues,
     message:
       `Sandbox physical planning failed for ${issues.length} pairs` +
       `${breakdown === "" ? "" : ` (${breakdown})`}. ` +
-      "No provider build or Sandbox creation was started.",
+      `No provider build or Sandbox creation was started. ${shown.join(" ")}` +
+      `${hidden === 0 ? "" : ` (+${hidden} more causes)`}`,
   });
-}
-
-/** CLI 面向作者的完整规划反馈：保留每条 pair、provider code 与可执行修法。 */
-export function formatSandboxPhysicalPlanningError(error: SandboxPhysicalPlanningError): string {
-  const lines: string[] = [];
-  for (const issue of error.issues) {
-    lines.push(`${issue.providerCode}: ${issue.summary}`);
-    lines.push(`  pair: ${issue.pair.experimentId} × ${issue.pair.evalId} (${issue.pair.agentName})`);
-    lines.push(`  template: ${issue.templateOwner.kind} ${JSON.stringify(issue.templateOwner.id)} at ${issue.baseDir}`);
-    for (const action of issue.actions) lines.push(`  fix: ${action}`);
-    lines.push("");
-  }
-  lines.push(
-    `${error.issues.length} unavailable Sandbox plans found. ` + "No provider build or Sandbox creation was started.",
-  );
-  return lines.join("\n");
 }
 
 /**

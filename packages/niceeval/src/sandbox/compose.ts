@@ -50,6 +50,7 @@ import type { Sandbox } from "./types.ts";
 import type { ScopedFeedback } from "../types.ts";
 import { customSandboxBackend } from "./backend.ts";
 import type { DockerSandbox } from "./docker.ts";
+import { runDockerQuery } from "./docker-cli.ts";
 import { dockerfileBaseIdentity } from "./dockerfile-identity.ts";
 
 /**
@@ -112,50 +113,41 @@ export function normalizeBuildPlatform(value: string): string {
   return `${os}/${normalizedArch()}`;
 }
 
+/** 控制面没有应答时，同一轮规划的其余 pair 复用这次失败，不逐个再等一遍超时。 */
+const FAILED_PLATFORM_PROBE_REUSE_MS = 30_000;
+
 let dockerPlatformProbe: Promise<string> | undefined;
 
 /**
- * 目标平台从构建执行环境得出:优先用户显式指定的 `DOCKER_DEFAULT_PLATFORM`,
- * 其次 daemon 自报的 os/arch,都拿不到才回落到宿主架构(容器恒为 linux)。
- * 探测结果进 BuildKey,同一个值再传给构建器,身份与事实同源。
+ * 目标平台从构建执行环境得出:优先用户显式指定的 `DOCKER_DEFAULT_PLATFORM`,其次 daemon 自报的 os/arch。
+ * 探测结果进 BuildKey 与执行身份,同一个值再传给构建器,身份与事实同源。问不到 daemon 时失败,
+ * 不用宿主架构代答:猜错会得出另一个身份,把已有结果误判为需要重跑。
  */
-export async function detectDockerBuildPlatform(opts?: {
-  readonly env?: NodeJS.ProcessEnv;
-  /** 注入探测通道(测试用);默认问本机 docker daemon。 */
-  readonly probe?: () => Promise<string | undefined>;
-}): Promise<string> {
-  const env = opts?.env ?? process.env;
-  const pinned = env[DOCKER_PLATFORM_ENV];
+export async function detectDockerBuildPlatform(): Promise<string> {
+  const pinned = process.env[DOCKER_PLATFORM_ENV];
   if (pinned) return normalizeBuildPlatform(pinned);
-  if (opts?.probe) {
-    const probed = await opts.probe();
-    return normalizeBuildPlatform(probed ?? hostBuildPlatform());
+  if (dockerPlatformProbe === undefined) {
+    const probe = probeDockerServerPlatform();
+    dockerPlatformProbe = probe;
+    // 长驻进程(view)在 Docker 恢复后要能重新探测,失败不永久缓存。
+    probe.catch(() => {
+      setTimeout(() => {
+        dockerPlatformProbe = undefined;
+      }, FAILED_PLATFORM_PROBE_REUSE_MS).unref();
+    });
   }
-  dockerPlatformProbe ??= probeDockerServerPlatform().then((probed) =>
-    normalizeBuildPlatform(probed ?? hostBuildPlatform()),
-  );
   return dockerPlatformProbe;
 }
 
-function hostBuildPlatform(): string {
-  return `linux/${process.arch}`;
-}
-
-function probeDockerServerPlatform(): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const child = spawn("docker", ["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"], {
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    let out = "";
-    child.stdout?.on("data", (c: Buffer) => {
-      out += c.toString();
-    });
-    child.on("error", () => resolve(undefined));
-    child.on("close", (code) => {
-      const value = out.trim();
-      resolve(code === 0 && value.includes("/") ? value : undefined);
-    });
-  });
+async function probeDockerServerPlatform(): Promise<string> {
+  const result = await runDockerQuery(["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"]);
+  const value = result.stdout.trim();
+  if (result.exitCode !== 0 || !/^[^/\s]+\/[^/\s]+$/u.test(value)) {
+    throw new Error(
+      `Docker did not report its server platform: ${result.stderr.trim() || `docker version exited ${result.exitCode}`}`,
+    );
+  }
+  return normalizeBuildPlatform(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -788,8 +780,6 @@ interface ComposeBuildCollectionOptions {
   /** 显式指定目标平台;省略时从构建执行环境探测。 */
   readonly platform?: string;
   readonly env?: Readonly<globalThis.Record<string, string>>;
-  /** 注入平台探测通道(测试用)。 */
-  readonly platformProbe?: () => Promise<string | undefined>;
 }
 
 /** 从 Compose 声明收集 BuildKey 与协调器 works(仅有 `build:` 的服务)。 */
@@ -839,7 +829,7 @@ function collectComposeBuildsInternal(
     const platform = opts.platform
       ? normalizeBuildPlatform(opts.platform)
       : yield* Effect.tryPromise({
-          try: () => detectDockerBuildPlatform(opts.platformProbe ? { probe: opts.platformProbe } : undefined),
+          try: () => detectDockerBuildPlatform(),
           catch: (cause) => composeCollectionError("identity", cause),
         });
     const works: SandboxBuildWork[] = [];
@@ -1679,22 +1669,12 @@ async function composeServiceImageId(
 }
 
 async function dockerImageExists(tag: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const child = spawn("docker", ["image", "inspect", tag], { stdio: "ignore" });
-    child.on("error", () => resolve(false));
-    child.on("close", (code) => resolve(code === 0));
-  });
+  return (await runDockerQuery(["image", "inspect", tag])).exitCode === 0;
 }
 
 async function dockerTag(imageId: string, tag: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn("docker", ["tag", imageId, tag], { stdio: "ignore" });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`docker tag ${imageId} ${tag} failed (exit ${code})`));
-    });
-  });
+  const { exitCode } = await runDockerQuery(["tag", imageId, tag]);
+  if (exitCode !== 0) throw new Error(`docker tag ${imageId} ${tag} failed (exit ${exitCode})`);
 }
 
 function slug(s: string): string {

@@ -39,6 +39,8 @@ export default defineExperiment({
 
 评估用例和 Experiment 都没有选择 Sandbox 时，运行会在创建任何 Sandbox 之前报错，NiceEval 不会替你猜一个 Provider。
 
+使用 `dockerSandbox()` 或 `dockerComposeSandbox()` 时，运行实验和用 `niceeval show` 查看结果都要知道 Docker 的目标平台，因为它决定已有结果是否仍然适用。Docker 没有应答时命令会说明原因并退出；启动 Docker，或把 `DOCKER_DEFAULT_PLATFORM` 设为结果对应的平台（例如 `linux/amd64`）后再执行。
+
 Provider 的 SDK 不随 NiceEval 一起安装。用哪个就装哪个，用不到的依赖（以及它们的原生构建脚本）不会进入你的项目：
 
 | Provider | 安装命令 |
