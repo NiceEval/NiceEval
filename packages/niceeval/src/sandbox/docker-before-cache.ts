@@ -1,8 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { beforeCacheFailureCause, beforeCacheFailureDetail } from "./remote-snapshot/failure.ts";
 import { normalizeExternalCause } from "../shared/external-cause.ts";
-import { readFileSync } from "node:fs";
-import { hostname } from "node:os";
 import Docker from "dockerode";
 import { Effect } from "effect";
 import { beforeCacheReplacementScope } from "./before-cache-replacement.ts";
@@ -28,11 +26,11 @@ import {
   type DockerCacheDomainHandle,
 } from "./docker-task-build-cache.ts";
 import {
-  type DockerHolderIdentity,
   type DockerBeforeCacheEntryRow as RepositoryBeforeCacheEntryRow,
   type DockerBeforeCacheManifestFields,
   type DockerBeforeCacheHoldRow,
 } from "./docker-cache-repository.ts";
+import { currentDockerCacheHolder, dockerCacheHolderState } from "./docker-cache-holder.ts";
 import { dockerCacheRepository, iterateDockerDeleteLocks } from "./docker-cache-repository-live.ts";
 
 const CACHE_KIND = "sandbox-before-cache";
@@ -93,17 +91,6 @@ interface ValidatedManifest {
 
 function replacementScope(input: BeforeCacheStep, executionDomainId: string, baseReference: string): string {
   return beforeCacheReplacementScope({ provider: "docker", executionDomainId, baseReference }, input);
-}
-
-interface HolderIdentity {
-  readonly hostId: string;
-  readonly bootId: string;
-  readonly pid: number;
-  readonly processStart: string;
-}
-
-function repositoryHolder(holder: HolderIdentity): DockerHolderIdentity {
-  return { hostId: holder.hostId, bootId: holder.bootId, pid: holder.pid, processStart: holder.processStart };
 }
 
 function repositoryManifest(manifest: ValidatedManifest): DockerBeforeCacheManifestFields {
@@ -292,7 +279,7 @@ async function reconcileBeforeCacheDomainAtStartup(domain: DockerCacheDomainHand
     snapshot.entries.filter((entry) => entry.state === "deleting").map((entry) => [entry.entryId, entry]),
   );
   for await (const lock of iterateDockerDeleteLocks(domain.domainId, CACHE_KIND)) {
-    if (processIdentityIsLive(lock.holderPid, lock.holderBootId, lock.holderProcessStart)) continue;
+    if (dockerCacheHolderState(lock) !== "dead") continue;
     const entry = deletingEntries.get(lock.entryId);
     let state: "indexed" | "tombstoned" | "unverified" = "unverified";
     if (entry?.generation === lock.entryGeneration && entry.imageId === lock.imageId) {
@@ -317,14 +304,7 @@ async function reconcileBeforeCacheDomainAtStartup(domain: DockerCacheDomainHand
   const unverifiableLeaseIds: string[] = [];
   for (const lease of snapshot.leases) {
     if (Date.parse(lease.expiresAt) + LEASE_RECONCILE_GRACE_MS >= now) continue;
-    if (
-      lease.holderHostId !== hostname() ||
-      processIdentityIsLive(lease.holderPid, lease.holderBootId, lease.holderProcessStart)
-    ) {
-      unverifiableLeaseIds.push(lease.leaseId);
-    } else {
-      deleteLeaseIds.push(lease.leaseId);
-    }
+    (dockerCacheHolderState(lease) === "dead" ? deleteLeaseIds : unverifiableLeaseIds).push(lease.leaseId);
   }
   if (deleteLeaseIds.length > 0 || unverifiableLeaseIds.length > 0) {
     await dockerCacheRepository.request({
@@ -414,23 +394,6 @@ async function openBeforeCacheDomain(): Promise<DockerCacheDomainHandle> {
   }
   await reconciliation;
   return domain;
-}
-
-function holderIdentity(pid = process.pid): HolderIdentity {
-  const bootId = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-  const stat = readFileSync(`/proc/${pid}/stat`, "utf8").trim();
-  const processStart = stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/u)[19];
-  if (bootId.length === 0 || processStart === undefined) throw new Error("cannot verify local process identity");
-  return { hostId: hostname(), bootId, pid, processStart };
-}
-
-function processIdentityIsLive(pid: number, bootId: string, processStart: string): boolean {
-  try {
-    const actual = holderIdentity(pid);
-    return actual.bootId === bootId && actual.processStart === processStart;
-  } catch {
-    return false;
-  }
 }
 
 function labelsFor(domain: DockerCacheDomainHandle, row: BeforeCacheEntryRow): Readonly<Record<string, string>> {
@@ -617,7 +580,7 @@ async function acquireIndexedLease(
   expectedEntryId?: string,
 ): Promise<BeforeCacheLease | undefined> {
   const domain = await openBeforeCacheDomain();
-  const holder = holderIdentity();
+  const holder = currentDockerCacheHolder();
   const leaseId = randomUUID();
   const now = Date.now();
   const acquired = await dockerCacheRepository.request({
@@ -628,7 +591,7 @@ async function acquireIndexedLease(
     ...(expectedEntryId === undefined ? {} : { expectedEntryId }),
     leaseId,
     operationId: operation.operationId,
-    holder: repositoryHolder(holder),
+    holder,
     now: new Date(now).toISOString(),
     expiresAt: new Date(now + LEASE_TTL_MS).toISOString(),
   });
@@ -896,7 +859,7 @@ async function reserveEntry(
     }
 > {
   const domain = await openBeforeCacheDomain();
-  const holder = holderIdentity();
+  const holder = currentDockerCacheHolder();
   const leaseId = randomUUID();
   const now = new Date();
   const reserved = await dockerCacheRepository.request({
@@ -907,7 +870,7 @@ async function reserveEntry(
     replacementScope: replacementScope(input, domain.domainId, baseReference),
     operationId: input.operationId,
     leaseId,
-    holder: repositoryHolder(holder),
+    holder,
     now: now.toISOString(),
     protectedUntil: new Date(now.getTime() + MINIMUM_AGE_MS).toISOString(),
     expiresAt: new Date(now.getTime() + LEASE_TTL_MS).toISOString(),
@@ -981,7 +944,7 @@ async function reclaimSupersededDockerImages(scope?: string, exceptEntryId?: str
       domainId: domain.domainId,
       entryId: candidate.entry_id,
       planId,
-      holder: repositoryHolder(holderIdentity()),
+      holder: currentDockerCacheHolder(),
       createdAt: new Date().toISOString(),
     });
     if (!reserved.reserved) continue;
