@@ -58,6 +58,7 @@ import {
   createRunOnConnection,
   currentPublicationCutoffOnConnection,
   deleteRunOnConnection,
+  placeRunArchiveOnConnection,
   readRunArchiveIndexOnConnection,
   readRunDamageOnConnection,
   publishExecutionOnConnection,
@@ -110,6 +111,8 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
         request.command._tag !== "run-read" &&
         request.command._tag !== "run-damage" &&
         request.command._tag !== "run-archive-index" &&
+        // Takes the write lock, but changes files only.
+        request.command._tag !== "run-archive-place" &&
         request.command._tag !== "run-export" &&
         request.command._tag !== "run-list"
       );
@@ -258,6 +261,8 @@ function executeRun(connection: RecordDatabase, command: RunCommand): StorageWor
       return readRunDamageOnConnection(connection, command.runId);
     case "run-archive-index":
       return readRunArchiveIndexOnConnection(connection);
+    case "run-archive-place":
+      return placeRunArchiveOnConnection(connection, command.input);
     case "run-delete":
       return deleteRunOnConnection(connection, command.input, command.archiveRoot);
     case "run-read":

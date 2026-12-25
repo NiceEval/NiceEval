@@ -401,7 +401,9 @@ describe("importing a store whose Runs cannot all be copied", () => {
     const before = contents(cwd);
     const remove = (runId: string) => invokeCli(cwd, ["run", "delete", runId, "--yes", "--json"]);
     const refused = await remove("run-p");
-    expect(refused.stderr).toMatch(/^run-referenced: .*run-q/u);
+    expect(refused.stderr).toMatch(/^run-referenced: .*run-q/mu);
+    // The archive of run-q cannot be loaded without run-p, and nothing can close run-p.
+    expect(refused.stderr).toMatch(/^warning: archive-pending\n.*run-p .*run-q.*niceeval run delete run-p/u);
     expect(contents(cwd)).toEqual(before);
     for (const runId of ["run-q", "run-p"]) {
       const deleted = await remove(runId);

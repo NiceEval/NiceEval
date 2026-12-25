@@ -35,6 +35,7 @@ import {
 import { normalizeExternalCause, type ExternalCause } from "../../shared/external-cause.ts";
 import { withImmediateTransaction } from "../../record/sqlite/transaction.ts";
 import {
+  placeRunArchive,
   projectArchiveRoot,
   RunArchiveFileError,
   withdrawRunArchive,
@@ -995,6 +996,36 @@ export function readRunArchiveIndexOnConnection(connection: RecordDatabase): Run
   };
 }
 
+/** What came of a staging directory that was to become the archive of a Run. */
+export type RunArchivePlaced =
+  | { readonly state: "placed" | "run-deleted" }
+  | { readonly state: "failed"; readonly path: string; readonly code: string; readonly message: string };
+
+/**
+ * Deletion takes the archive away inside its transaction. Giving an archive its name under the same write lock means
+ * that a deleted Run cannot get one afterwards, wherever a process ends. No row changes.
+ */
+export function placeRunArchiveOnConnection(connection: RecordDatabase, input: PlaceRunArchiveInput): RunArchivePlaced {
+  const { runId, archiveRoot, stage, deadlineEpochMs } = input;
+  return withImmediateTransaction(connection, deadlineEpochMs, "place-run-archive", () => {
+    if (runHeader(connection, runId)?.terminalState === undefined) return { state: "run-deleted" };
+    try {
+      placeRunArchive(archiveRoot, runId, stage);
+      return { state: "placed" };
+    } catch (cause) {
+      if (!(cause instanceof RunArchiveFileError)) throw cause;
+      return { state: "failed", path: cause.path, code: cause.code, message: cause.message };
+    }
+  });
+}
+
+export interface PlaceRunArchiveInput {
+  readonly runId: string;
+  readonly archiveRoot: string;
+  readonly stage: string;
+  readonly deadlineEpochMs: number;
+}
+
 export type RunStorageCommandError = RunStorageError | SqliteRecordError | ExternalCause;
 
 function decodeWorkerRunError(cause: unknown): RunStorageCommandError {
@@ -1046,6 +1077,9 @@ export function deleteRun(recordStorageRoot: string, input: DeleteRunInput) {
 
 export function readRunArchiveIndex(recordStorageRoot: string) {
   return runCommand<RunArchiveIndex>(recordStorageRoot, { _tag: "run-archive-index" });
+}
+export function placeStagedRunArchive(recordStorageRoot: string, input: PlaceRunArchiveInput) {
+  return runCommand<RunArchivePlaced>(recordStorageRoot, { _tag: "run-archive-place", input });
 }
 export function readRunDamage(recordStorageRoot: string, runId: string) {
   return runCommand<RunDamage | undefined>(recordStorageRoot, { _tag: "run-damage", runId });

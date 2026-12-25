@@ -30,6 +30,8 @@ import {
   removeUnfinishedRunArchives,
   restoreRunArchive,
   placeNewStore,
+  placeRunArchive,
+  type RunArchiveFileError,
   withdrawRunArchive,
   writeRunArchive,
   type ArchivedConversation,
@@ -146,11 +148,21 @@ const talk = (text: string): ArchivedConversation => ({
   ],
 });
 
+/** What the result store does inside a transaction for a Run that exists. */
+const placeIn = (root: string, runId: string) => (stage: string) =>
+  Effect.try({
+    try: () => (placeRunArchive(root, runId, stage), "placed" as const),
+    catch: (cause) => cause as RunArchiveFileError,
+  });
+
 const write = (root: string, run: ArchivedRunContent, text = "hello") =>
   Effect.runPromise(
     Effect.result(
-      writeRunArchive(root, run, (attemptId) =>
-        Effect.succeed(attemptId.endsWith("-0") ? talk(text) : undefined),
+      writeRunArchive(
+        root,
+        run,
+        (attemptId) => Effect.succeed(attemptId.endsWith("-0") ? talk(text) : undefined),
+        placeIn(root, run.runId),
       ),
     ),
   );
@@ -379,9 +391,13 @@ test("only the current user can read an archive, and rewriting replaces a damage
 test("a conversation above the size limit is left out and reported, the results are kept", async ({ root }) => {
   const run = content("run-1");
   const receipt = await Effect.runPromise(
-    writeRunArchive(root, run, (id) => Effect.succeed(talk(id.endsWith("-0") ? "x".repeat(4096) : "short")), {
-      maximumConversationBytes: 4096,
-    }),
+    writeRunArchive(
+      root,
+      run,
+      (id) => Effect.succeed(talk(id.endsWith("-0") ? "x".repeat(4096) : "short")),
+      placeIn(root, "run-1"),
+      { maximumConversationBytes: 4096 },
+    ),
   );
   expect(receipt.omittedConversations).toEqual(["run-1-attempt-0"]);
   const read = Result.getOrThrow(readRunArchive(root, "run-1"));
@@ -402,7 +418,7 @@ test("a loaded archive is written again from its own bytes, unknown fields inclu
   const before = await readFile(join(root, "run-1", "run.json"));
   const read = Result.getOrThrow(readRunArchive(root, "run-1"));
   await rm(root, { recursive: true });
-  await Effect.runPromise(restoreRunArchive(root, read));
+  await Effect.runPromise(restoreRunArchive(root, read, placeIn(root, "run-1")));
   expect(await readFile(join(root, "run-1", "run.json"))).toEqual(before);
   expect(Result.getOrThrow(readRunArchive(root, "run-1"))).toEqual(read);
 });
@@ -449,7 +465,14 @@ test("a failed write reports the file system error and leaves no partial archive
   expect(await readdir(root)).toEqual([]);
 
   const failing = await Effect.runPromise(
-    Effect.exit(writeRunArchive(root, content("run-1"), () => Effect.die("conversation reader stopped"))),
+    Effect.exit(
+      writeRunArchive(
+        root,
+        content("run-1"),
+        () => Effect.die("conversation reader stopped"),
+        placeIn(root, "run-1"),
+      ),
+    ),
   );
   expect(failing._tag).toBe("Failure");
   expect(await readdir(root)).toEqual([]);

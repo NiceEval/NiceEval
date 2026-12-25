@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { archivedFilesOf } from "../../inspection/archived.ts";
 import { loadSelectedInspectionRuns } from "../../inspection/facts.ts";
 import { openInspectionSource, type InspectionFactSource } from "../../inspection/source.ts";
@@ -6,6 +6,7 @@ import { ProjectStateDatabase, type ProjectStateDatabaseService } from "../../re
 import { recordSqlitePath } from "../../record/sqlite/project-store.ts";
 import { closeAbandonedRun, type RunOwnerNotStopped } from "../recovery.ts";
 import {
+  placeStagedRunArchive,
   readRunArchiveIndex,
   readRunResource,
   type RunArchiveIndex,
@@ -21,6 +22,7 @@ import {
   RunArchiveFileError,
   runsWithArchiveFiles,
   writeRunArchive,
+  type RunArchivePlacement,
 } from "./index.ts";
 import { reportArchiveNotice } from "./notices.ts";
 
@@ -33,13 +35,17 @@ function reasonOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-const reportPending = (runId: string, cause: unknown) =>
-  reportArchiveNotice({
+const reportPending = Effect.fnUntraced(function* (recordStorageRoot: string, runId: string, cause: unknown) {
+  // Its deletion in another process also removes the files that were being written.
+  const index = yield* Effect.result(readRunArchiveIndex(recordStorageRoot));
+  if (index._tag === "Success" && index.success.deleted.includes(runId)) return;
+  yield* reportArchiveNotice({
     code: "archive-pending",
     runId,
     message: `The archive of Run ${runId} was not written: ${reasonOf(cause)}. ${PENDING_ADVICE}`,
     data: cause instanceof RunArchiveFileError ? { path: cause.path, cause: cause.code } : { cause: reasonOf(cause) },
   });
+});
 
 const removeDeleted = (archiveRoot: string, runId: string) =>
   removeRunArchive(archiveRoot, runId).pipe(
@@ -56,7 +62,24 @@ const removeDeleted = (archiveRoot: string, runId: string) =>
     ),
   );
 
-const writeOne = Effect.fnUntraced(function* (source: InspectionFactSource, archiveRoot: string, runId: string) {
+const placeInStore =
+  (
+    recordStorageRoot: string,
+    runId: string,
+  ): RunArchivePlacement<RunArchiveFileError | RunStorageCommandError, ProjectStateDatabase> =>
+  (stage) =>
+    Effect.gen(function* () {
+      const archiveRoot = projectArchiveRoot(recordStorageRoot);
+      const deadlineEpochMs = (yield* Clock.currentTimeMillis) + 30_000;
+      const placed = yield* placeStagedRunArchive(recordStorageRoot, { runId, archiveRoot, stage, deadlineEpochMs });
+      if (placed.state !== "failed") return placed.state;
+      const { path, code, message } = placed;
+      return yield* new RunArchiveFileError({ runId, operation: "write", path, code, message });
+    });
+
+const writeOne = Effect.fnUntraced(function* (source: InspectionFactSource, recordStorageRoot: string, runId: string) {
+  const archiveRoot = projectArchiveRoot(recordStorageRoot);
+  const place = placeInStore(recordStorageRoot, runId);
   const loaded = yield* Effect.try({
     try: () => {
       source.beginOperation();
@@ -68,10 +91,13 @@ const writeOne = Effect.fnUntraced(function* (source: InspectionFactSource, arch
   });
   // Deleted meanwhile.
   if (loaded === undefined) return;
-  if (loaded.files !== undefined) return yield* restoreRunArchive(archiveRoot, loaded.files);
+  if (loaded.files !== undefined) return yield* restoreRunArchive(archiveRoot, loaded.files, place);
   const content = yield* Effect.try({ try: () => buildRunArchive(source, runId), catch: (cause) => cause });
-  const { omittedConversations } = yield* writeRunArchive(archiveRoot, content.run, (attemptId) =>
-    Effect.try({ try: () => content.conversationOf(attemptId), catch: (cause) => cause }),
+  const { omittedConversations } = yield* writeRunArchive(
+    archiveRoot,
+    content.run,
+    (attemptId) => Effect.try({ try: () => content.conversationOf(attemptId), catch: (cause) => cause }),
+    place,
   );
   if (omittedConversations.length === 0) return;
   const locators = content.run.attempts
@@ -87,7 +113,6 @@ const writeOne = Effect.fnUntraced(function* (source: InspectionFactSource, arch
 
 const writeArchives = Effect.fnUntraced(function* (recordStorageRoot: string, runIds: readonly string[]) {
   if (runIds.length === 0) return;
-  const archiveRoot = projectArchiveRoot(recordStorageRoot);
   yield* Effect.scoped(
     Effect.gen(function* () {
       const source = yield* openInspectionSource({
@@ -95,13 +120,15 @@ const writeArchives = Effect.fnUntraced(function* (recordStorageRoot: string, ru
         databasePath: recordSqlitePath(recordStorageRoot),
       });
       for (const runId of runIds)
-        yield* writeOne(source, archiveRoot, runId).pipe(Effect.catch((cause) => reportPending(runId, cause)));
+        yield* writeOne(source, recordStorageRoot, runId).pipe(
+          Effect.catch((cause) => reportPending(recordStorageRoot, runId, cause)),
+        );
     }),
-  ).pipe(Effect.catch((cause) => Effect.forEach(runIds, (runId) => reportPending(runId, cause), { discard: true })));
-  // Another process may have deleted a Run after its facts were read.
-  const index = yield* Effect.result(readRunArchiveIndex(recordStorageRoot));
-  if (index._tag === "Success")
-    for (const runId of runIds) if (index.success.deleted.includes(runId)) yield* removeDeleted(archiveRoot, runId);
+  ).pipe(
+    Effect.catch((cause) =>
+      Effect.forEach(runIds, (runId) => reportPending(recordStorageRoot, runId, cause), { discard: true }),
+    ),
+  );
 });
 
 const settledOrigins = new Set<string>();
@@ -113,11 +140,27 @@ export const takeSettledOrigin = (recordStorageRoot: string, runId: string): boo
 
 const reportedOrigins = new WeakMap<ProjectStateDatabaseService, Set<string>>();
 
-function whyUnfinished(cause: RunOwnerNotStopped | RunStorageCommandError): string {
-  if (cause._tag !== "RunOwnerNotStopped") return reasonOf(cause);
-  return cause.owner === "active"
-    ? "the process that writes it is still running"
-    : "nothing proves that its owner stopped";
+const RETRY_ADVICE = (runId: string) =>
+  `Once it has stopped, the next command that writes results tries again, or run: niceeval run recover ${runId}.`;
+
+/** Why the Run is still unfinished, and what can be done about it. */
+function unfinishedBecause(
+  runId: string,
+  cause: RunOwnerNotStopped | RunStorageCommandError,
+): readonly [string, string] {
+  if (cause._tag === "RunOwnerNotStopped")
+    return [
+      cause.owner === "active"
+        ? "the process that writes it is still running"
+        : "nothing proves that its owner stopped",
+      RETRY_ADVICE(runId),
+    ];
+  if (cause._tag === "RunStorageError" && cause.code === "run-damaged")
+    return [
+      "attachments it needs are missing",
+      `It can only be deleted, after the Runs that use its results: niceeval run delete ${runId}.`,
+    ];
+  return [reasonOf(cause), RETRY_ADVICE(runId)];
 }
 
 const reportUnfinishedOrigin = Effect.fnUntraced(function* (
@@ -128,14 +171,13 @@ const reportUnfinishedOrigin = Effect.fnUntraced(function* (
   const reported = reportedOrigins.get(database) ?? new Set();
   if (reported.has(runId)) return;
   reportedOrigins.set(database, reported.add(runId));
-  const reason = whyUnfinished(cause);
+  const [reason, advice] = unfinishedBecause(runId, cause);
   yield* reportArchiveNotice({
     code: "archive-pending",
     runId,
     message:
       `Run ${runId} is unfinished and has no archive, but archived Runs use its results: ${dependentRunIds.join(", ")}. ` +
-      `It was not recovered: ${reason}. Once it has stopped, the next command that writes results tries again, ` +
-      `or run: niceeval run recover ${runId}. Do this before upgrading NiceEval.`,
+      `It was not recovered: ${reason}. ${advice} Do this before upgrading NiceEval.`,
     data: { cause: reason, dependentRunIds: [...dependentRunIds] },
   });
 });
