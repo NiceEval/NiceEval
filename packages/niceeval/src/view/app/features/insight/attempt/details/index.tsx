@@ -1,3 +1,4 @@
+import { showCommand } from "@niceeval/inspection/addressing.ts";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -96,7 +97,7 @@ function VerdictCauses({ attempt }: { readonly attempt: Attempt }): ReactElement
       ))}
       {causes.items[0] === undefined ? null : (
         <p>
-          <code>{`niceeval show ${attempt.locator} ${causes.items[0].entryId} --full`}</code>
+          <code>{showCommand({ locator: attempt.locator, id: causes.items[0].entryId }, { full: true })}</code>
         </p>
       )}
       {causes.hasMore || causes.omittedGroupCount > 0 ? (

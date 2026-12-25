@@ -44,7 +44,7 @@ import type {
   UsageView,
 } from "./model.ts";
 import { projectMetric } from "./model.ts";
-import { inspectionShellWord } from "../inspection/addressing.ts";
+import { showCommand } from "../inspection/addressing.ts";
 import { isTextMediaType } from "../inspection/artifacts.ts";
 import { decodeBase64Bytes } from "../inspection/bytes.ts";
 import { displayTextHasForbiddenCharacter } from "../record/family/execution-traces/schema.ts";
@@ -274,7 +274,7 @@ const compactContinuation = (
           entries: [
             {
               key: "See more",
-              value: `niceeval show exp:${experimentId}`,
+              value: showCommand({ experimentIds: [experimentId] }),
             },
           ],
         },
@@ -511,7 +511,10 @@ function undeterminedPanel(project: InspectionProjectResult): TerminalBlock[] {
                   {
                     kind: "keyValue" as const,
                     entries: [
-                      { key: "More", value: `${latest.length - EXAMPLE_LIMIT}; niceeval show exp:${experimentId}` },
+                      {
+                        key: "More",
+                        value: `${latest.length - EXAMPLE_LIMIT}; ${showCommand({ experimentIds: [experimentId] })}`,
+                      },
                     ],
                   },
                 ]
@@ -550,7 +553,9 @@ export function currentProjectNextCommands(project: InspectionProjectResult): re
   const count = experiments.length > 3 ? 2 : 3;
   const commands = experiments.slice(0, count).map((experiment) => `niceeval exp ${experiment.experimentId} --dry`);
   if (experiments.length > 3)
-    commands.push(`+${experiments.length - count} more: niceeval show exp:${experiments[count]!.experimentId}`);
+    commands.push(
+      `+${experiments.length - count} more: ${showCommand({ experimentIds: [experiments[count]!.experimentId] })}`,
+    );
   return commands;
 }
 
@@ -1434,13 +1439,16 @@ function failedGateBlocks(value: AttemptView, record: string | undefined): Termi
           ...(gate.truncated ? [{ key: "Preview", value: "truncated; open the evidence for the full text" }] : []),
         ],
       },
-      { kind: "command", command: diagnosticShowCommand(value.locator, `${gate.entryId} --full`, record) },
+      { kind: "command", command: showCommand({ locator: value.locator, id: gate.entryId }, { full: true, record }) },
     ]),
     ...(hidden === 0
       ? []
       : ([
           { kind: "keyValue", entries: [{ key: "More failed gates", value: String(hidden) }] },
-          { kind: "command", command: diagnosticShowCommand(value.locator, "assertions --unmet", record) },
+          {
+            kind: "command",
+            command: showCommand({ locator: value.locator, aspect: "assertions" }, { unmet: true, record }),
+          },
         ] satisfies TerminalPanelContentBlock[])),
   ];
 }
@@ -1470,7 +1478,7 @@ function agentInstallBlocks(install: AttemptView["agentInstall"]): TerminalPanel
 }
 
 function attemptDiagnosticBlocks(value: AttemptView, record?: string): TerminalPanelContentBlock[] {
-  const executionCommand = diagnosticShowCommand(value.locator, "execution", record);
+  const executionCommand = showCommand({ locator: value.locator, aspect: "execution" }, { record });
   const items = value.diagnostics?.items ?? [];
   const failures = items.filter((item) => item.kind !== "advisory");
   const advisories = items.filter((item) => item.kind === "advisory");
@@ -1497,7 +1505,7 @@ function attemptDiagnosticBlocks(value: AttemptView, record?: string): TerminalP
         },
         {
           kind: "command",
-          command: diagnosticShowCommand(value.locator, diagnostic.evidenceId, record),
+          command: showCommand({ locator: value.locator, id: diagnostic.evidenceId }, { record }),
         },
       );
     }
@@ -1520,11 +1528,6 @@ function attemptDiagnosticBlocks(value: AttemptView, record?: string): TerminalP
   if (value.diagnostics?.hasMore)
     blocks.push({ kind: "keyValue", entries: [{ key: "More diagnostics", value: executionCommand }] });
   return blocks;
-}
-
-function diagnosticShowCommand(locator: string, target: string, record: string | undefined): string {
-  const recordArg = record === undefined ? "" : ` --record ${inspectionShellWord(record)}`;
-  return `niceeval show ${locator} ${target}${recordArg}`;
 }
 
 export function renderSources(value: SourcesView): string {
@@ -1707,7 +1710,7 @@ function displayDetailBlocks(block: ExecutionDisplayDetailBlock, locator: string
   const lines = displayLines(block, eventId, TERMINAL_OPTIONS.width);
   const blocks: TerminalBlock[] = [{ kind: "raw", text: lines.join("\n") }];
   if (block.kind === "image") {
-    blocks.push({ kind: "raw", text: `niceeval show ${locator} ${block.artifactId}` });
+    blocks.push({ kind: "raw", text: showCommand({ locator, id: block.artifactId }) });
   }
   return blocks;
 }
@@ -2056,7 +2059,7 @@ export function renderTrace(value: TraceView, record?: string): string {
               { key: "Summary", value: safeEventText(event.summary) },
               ...event.evidence.map((evidence) => ({
                 key: "Audit",
-                value: `niceeval show ${value.locator} ${evidence.evidenceId}`,
+                value: showCommand({ locator: value.locator, id: evidence.evidenceId }),
               })),
             ],
           },
@@ -2176,7 +2179,7 @@ export function renderTrace(value: TraceView, record?: string): string {
         .filter((diagnostic) => diagnostic.code === "cache-degraded")
         .flatMap((diagnostic): TerminalPanelContentBlock[] => [
           { kind: "keyValue", entries: [{ key: "Cache degradation", value: diagnostic.summary }] },
-          { kind: "command", command: diagnosticShowCommand(value.locator, diagnostic.evidenceId, record) },
+          { kind: "command", command: showCommand({ locator: value.locator, id: diagnostic.evidenceId }, { record }) },
         ]),
     ],
   });
@@ -2755,7 +2758,10 @@ export function renderTiming(
                 : [
                     {
                       key: "Next",
-                      value: `niceeval show ${value.locator} timing --continuation ${value.continuation}`,
+                      value: showCommand(
+                        { locator: value.locator, aspect: "timing" },
+                        { continuation: value.continuation },
+                      ),
                     },
                   ]),
             ],

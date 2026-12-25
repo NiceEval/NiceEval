@@ -1,3 +1,4 @@
+import { showCommand } from "@niceeval/inspection/addressing.ts";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -49,7 +50,7 @@ export function Assertions({
   if (recorded === "invalid")
     return (
       <p role="alert">
-        {t("attempt.assertionsInvalid")} <code>{`niceeval show ${locator} assertions`}</code>
+        {t("attempt.assertionsInvalid")} <code>{showCommand({ locator, aspect: "assertions" })}</code>
       </p>
     );
   const selected = [...rows.attention, ...rows.settled].filter((row) => row.entryId === selectedId);
@@ -94,7 +95,7 @@ export function Assertions({
             {rows.unread.map((row) => (
               <li key={row.entryId}>
                 <strong>{row.name}</strong> · {t(`attempt.unresolved.${row.state}`, { reason: row.reason })}{" "}
-                <code>{`niceeval show ${locator} ${row.entryId}`}</code>
+                <code>{showCommand({ locator, id: row.entryId })}</code>
               </li>
             ))}
           </ul>

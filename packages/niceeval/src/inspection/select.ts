@@ -5,6 +5,7 @@
 // @concord-implements docs/feature/insight/README.md
 import { assertionTitle } from "../assertions/record/title.ts";
 import { assertionCursor } from "./assertion-page.ts";
+import { showCommand } from "./addressing.ts";
 import { inspectionLinks } from "./links.ts";
 import { archivedAttemptOf, archivedGradingOf, archivedScore } from "./archived.ts";
 import { inspectRunPresentation } from "./experiment-presentation.ts";
@@ -255,7 +256,12 @@ function withinReadDeadline<A>(facts: InspectionFactSource, operation: Inspectio
     const entryId = "entryId" in operation ? operation.entryId : operation.kind;
     const correction: `niceeval show ${string}` | "upgrade-or-report" =
       "locator" in operation
-        ? `niceeval show ${operation.locator}${"entryId" in operation ? ` ${operation.entryId}` : operation.kind === "attempt.assertions" ? " assertions" : ""}`
+        ? showCommand({
+            locator: operation.locator,
+            ...("entryId" in operation
+              ? { id: operation.entryId }
+              : { aspect: operation.kind === "attempt.assertions" ? "assertions" : undefined }),
+          })
         : "upgrade-or-report";
     throw new InspectionOperationError(
       {
@@ -586,7 +592,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
               failure: {
                 code: cause.code,
                 reason: cause.reason,
-                correction: `niceeval show ${operation.locator} ${entryId}` as const,
+                correction: showCommand({ locator: operation.locator, id: entryId }),
               },
             };
           }

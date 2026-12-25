@@ -43,7 +43,8 @@ agent 只需要知道 `niceeval show --json`，之后顺着每份 document 的 [
 | `diff` | `attempt.diff` | `fc_` → 带 `changeId` 的 `attempt.diff`，显示 unified diff |
 | `artifacts` | `attempt.artifacts` | 产物 ID → `attempt.artifact` |
 
-ID 前缀与方面的对应关系由 Inspection 拥有的一张表决定，`show` 与 `view` 共用这张表。
+对象、方面、ID 前缀与各处可用的 flag 由 Inspection 的一份声明决定（`src/inspection/addressing.ts`）。
+`show`、`view` 与 `compare` 用它解析地址；帮助、`links` 与输出里建议的命令也由它生成，因此每条建议的命令都能原样执行。
 给出 ID 时可以省略方面词：`niceeval show @1RSAXZ5EHJH2V fc_3f90…` 与 `niceeval show @1RSAXZ5EHJH2V diff fc_3f90…` 等价。
 给出的方面词与 ID 前缀不符，或 ID 前缀不在表中时，命令失败并列出该对象可用的方面。
 
@@ -505,29 +506,30 @@ explanation 与 failure document 不带 `links`；failure 的下一步由 correc
 
 ```sh
 niceeval show [--reference] [--all] [--json]
-niceeval show --record <file> [--include-history] [--json]
-niceeval show exp:<experiment-id>... [--record <file>] [--include-history] [--json]
-niceeval show exp:<experiment-id>... assertions [--eval <eval-id-prefix>] [--include-history] [--json]
-niceeval show run:<run-id>... [--record <file>] [--json]
+niceeval show --record <file> [--all] [--include-history] [--json]
+niceeval show exp:<experiment-id>... [--include-history] [--continuation <token>] [--json]
+niceeval show exp:<experiment-id>... assertions [--eval <eval-id-prefix>] [--include-history] [--continuation <token>] [--json]
+niceeval show run:<run-id>... [--compact] [--json]
 niceeval show runs [--include-history] [--continuation <token>] [--json]
 niceeval show @<locator> [--json]
-niceeval show @<locator> assertions [--json]
-niceeval show @<locator> ae_<id> [--full] [--json]
+niceeval show @<locator> assertions [--unmet] [--json]
+niceeval show @<locator> ae_<id> [--full] [--continuation <token>] [--json]
 niceeval show @<locator> ae_<id> image <image-id> --output <file>
 niceeval show @<locator> source [--json]
 niceeval show @<locator> execution [--trace <trace-id> [--from <eventId>]] [--actor <id>] [--type <event-type>] [--outcome <outcome>] [--continuation <token>] [--json]
 niceeval show @<locator> execution keys --trace <trace-id> [--key <key>]... [--continuation <token>] [--json]
 niceeval show @<locator> <trace 稳定 ID> [--json]
-niceeval show @<locator> timing [--json]
-niceeval show @<locator> usage [--reprice <pricing-file>] [--json]
-niceeval show @<locator> diff [--json]
-niceeval show @<locator> fc_<id> [--json]
-niceeval show @<locator> artifacts [--json]
-niceeval show @<locator> <artifact-id> [--json]
+niceeval show @<locator> ev_<id> [--continuation <token>] [--json]
+niceeval show @<locator> timing [--continuation <token>] [--json]
+niceeval show @<locator> usage [--reprice <pricing-file>] [--continuation <token>] [--json]
+niceeval show @<locator> diff [--continuation <token>] [--json]
+niceeval show @<locator> fc_<id> [--continuation <token>] [--json]
+niceeval show @<locator> artifacts [--continuation <token>] [--json]
+niceeval show @<locator> <artifact-id> [--continuation <token>] [--json]
 niceeval show @<locator> <artifact-id> --output <file>
 ```
 
-每一行都可以加 `--explain`（断言图片除外）。上表省略了可省的方面词：`show @<locator> diff fc_<id>` 与 `show @<locator> fc_<id>` 是同一条命令。
+每一行都可以加 `--record <file>`；除 `--output` 外都可以加 `--explain`。上表省略了可省的方面词：`show @<locator> diff fc_<id>` 与 `show @<locator> fc_<id>` 是同一条命令。
 
 人在终端里找到想看的内容后，加 `--json` 就得到同一批数据的机器形态，把 `show` 换成 `view` 就在浏览器打开同一个位置；
 三者用同一套对象、方面与 ID，不需要改写成另一种语法。默认输出文本，`--json` 输出结构化文档。
@@ -685,6 +687,7 @@ argv 错误、source 无法打开等无法形成 document 的失败与文本模�
 
 文本模式在输出末尾给出一行 `Open: niceeval view <对象> [<方面>] [<ID>]`，对象、方面与 ID 与本次命令相同：省略对象时为 `niceeval view`。
 方面专属 flag、`--all` 与 `--json` 不带入。`runs` 没有对应的页面，省略这一行。`--record` 读取的是搬迁文件，没有对应的 View，省略这一行；断言图片与 `--reprice` 同样省略。
+`execution keys` 没有自己的页面，这一行打开 `@<locator> execution`。
 [`niceeval view`](../insight/cli.md#niceeval-view) 接受与 `show` 相同的对象、方面与 ID，打开对应位置。
 
 ### 展示块呈现
@@ -728,11 +731,13 @@ Events 的全部人读字符串按码点去掉控制字符与双向格式控制�
 | `--reprice <file>` | `usage` |
 | `--eval <prefix>` | `exp:` 的 `assertions` |
 | `--full` | 单条断言 `ae_<id>` |
+| `--unmet` | `@<locator> assertions`，且不与 `--json` 同用 |
+| `--compact` | `run:`，且不与 `--json` 同用 |
 | `--output <file>` | 断言图片 `image <image-id>`，或一项产物 `<artifact-id>` |
 | `--continuation <token>` | 任何带 `next-page` link 的输出，原样交给 operation |
 | `--reference` | 省略对象的当前结果 |
 | `--include-history` | `runs`、`exp:`、`exp:` 的 `assertions` 或省略对象的外部 Record。续读保留相同选项。 |
-| `--all` | 省略对象的当前结果，且不与 `--json` 同用 |
+| `--all` | 省略对象的当前结果或外部 Record，且不与 `--json`、`--explain` 同用 |
 
 `execution` 的下一页必须保留同一筛选；trace 稳定 ID 定位一项详情，不接受列表筛选，详情正文超出一页时同样用 `--continuation` 续读。
 

@@ -1,14 +1,18 @@
 // @concord-file
 // @concord-implements docs/feature/insight/README.md
 // @concord-implements docs/feature/inspection/architecture.md#run-inspection-insight
-import { parseInspectionAddress } from "../../inspection/addressing.ts";
-import { showOperations, selectTraceDetailByStableId } from "../../show/contribution.ts";
+import {
+  acceptsInspectionSelection,
+  inspectionSelection,
+  parseInspectionAddress,
+} from "../../inspection/addressing.ts";
+import { inspectionUsageLines, optionHelpLines } from "../../inspection/cli/help.ts";
+import { inspectionOperations } from "../../inspection/operations.ts";
 import { openHostOwnedInspectionSource } from "../../inspection/source.ts";
 import { selectInspectionOperation } from "../../inspection/select.ts";
-import { ExperimentIdSchema, ArtifactIdSchema } from "../../record/codec/identifiers.ts";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
-import { Effect, Result, Schema, Scope } from "effect";
+import { Effect, Scope } from "effect";
 
 import {
   CliArguments,
@@ -21,8 +25,6 @@ import { CliFeatureError, type CliCommandContribution } from "../../cli/contribu
 import { externalCliFailure, cliFailureDisplay } from "../../cli/feature-failure.ts";
 import { CurrentTargetUnavailable } from "../../experiment/host/current.ts";
 import type { ExternalCause } from "../../shared/external-cause.ts";
-import { RunIdSchema } from "../../record/codec/identifiers.ts";
-import type { RunId } from "../../record/model/identifiers.ts";
 import { openHostOwnedRecordReadSession } from "../../record/sqlite/index.ts";
 import { acquireProjectReadStore } from "../../record/sqlite/project-read-store.ts";
 import { publicationCutoffIdentity } from "../../run/storage/cutoff.ts";
@@ -51,7 +53,10 @@ export const VIEW_CLI_OPTIONS = Object.freeze({
 const VIEW_HELP = `niceeval view — open the first-party human View
 
 Usage:
-  niceeval view [@<locator> | exp:<id>... | run:<id>...] [<aspect>] [<ID>] [--no-open] [--port <port>] [--json]
+${inspectionUsageLines("view", VIEW_CLI_OPTIONS)}
+
+Options:
+${optionHelpLines(VIEW_CLI_OPTIONS)}
 `;
 
 type Requirements =
@@ -130,18 +135,21 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
       yield* write("stdout", VIEW_HELP);
       return 0;
     }
-    const address = yield* Effect.try({
-      try: () => parseInspectionAddress(parsed.positionals),
+    const selection = yield* Effect.try({
+      try: () => {
+        const address = parseInspectionAddress(parsed.positionals);
+        const kind = inspectionSelection(address);
+        return { address, kind, operations: inspectionOperations(address, kind) };
+      },
       catch: (cause) => failure("parse address", cause),
     });
-    if (address.imageId !== undefined)
-      return yield* usage("View accepts an Attempt, Experiment, Run, or current results address.");
-    if (address.runs)
+    const { address, kind, operations } = selection;
+    if (kind === "runs")
       return yield* usage(
         "View has no Run list. Open one Run with niceeval view run:<run-id>, or list Runs with niceeval show runs.",
       );
-    const runIds = parseRunIds(address.runIds);
-    if (typeof runIds === "string") return yield* usage(runIds);
+    if (!acceptsInspectionSelection("view", kind))
+      return yield* usage("View accepts an Attempt, Experiment, Run, or current results address.");
     const port = parsePort(parsed.values.port);
     if (typeof port === "string") return yield* usage(port);
     const facts = yield* invocationFacts();
@@ -157,78 +165,19 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
       const project = yield* ProjectConfiguration;
       const built = yield* buildRecordGeneration(sourcePath(), facts.cwd, project, currentCapable, false);
       const initial = built.generation;
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const source = yield* openHostOwnedInspectionSource(initial.recordPath);
-          const experimentIds = address.experimentIds.map((id) => Schema.decodeUnknownSync(ExperimentIdSchema)(id));
-          if (address.id !== undefined && address.aspect === "execution") {
-            yield* Effect.try({
-              try: () => selectTraceDetailByStableId(source, address.locator!, address.id!),
-              catch: (cause) => failure("validate address", cause),
-            });
-          } else {
-            const selectedOperations = () => {
-              if (address.aspect === "artifacts")
-                return [
-                  address.id === undefined
-                    ? { kind: "attempt.artifacts" as const, locator: address.locator! }
-                    : {
-                        kind: "attempt.artifact" as const,
-                        locator: address.locator!,
-                        artifactId: Schema.decodeUnknownSync(ArtifactIdSchema)(address.id),
-                      },
-                ];
-              if (runIds.length > 0) return showOperations({ kind: "runs", runIds });
-              if (experimentIds.length > 0)
-                return showOperations(
-                  address.aspect === "assertions"
-                    ? {
-                        kind: "assertion-matrix",
-                        experimentIds,
-                        evalIdPrefix: undefined,
-                      }
-                    : { kind: "experiments", experimentIds },
-                );
-              if (address.locator === undefined) return showOperations({ kind: "overview", current: false });
-              if (address.aspect === "assertions")
-                return showOperations({
-                  kind: "attempt",
-                  locator: address.locator,
-                  slice: "assertions",
-                  entryId: address.id,
-                  projection: "compact",
-                });
-              if (address.aspect === "execution")
-                return showOperations({
-                  kind: "attempt",
-                  locator: address.locator,
-                  slice: "execution",
-                  actorId: undefined,
-                  eventType: undefined,
-                  outcome: undefined,
-                  continuation: undefined,
-                });
-              if (address.aspect === "diff")
-                return showOperations({
-                  kind: "attempt",
-                  locator: address.locator,
-                  slice: "diff",
-                  changeId: address.id,
-                });
-              return showOperations({ kind: "attempt", locator: address.locator, slice: address.aspect ?? "summary" });
-            };
-            const operations = selectedOperations();
-            if (parsed.positionals.length > 0)
-              for (const operation of operations)
-                yield* Effect.try({
-                  try: () => selectInspectionOperation(source, operation),
-                  catch: (cause) => failure("validate address", cause),
-                });
-          }
-        }),
-      ).pipe(
-        Effect.mapError((cause) => (cause instanceof CliFeatureError ? cause : failure("validate selection", cause))),
-      );
+      if (kind !== "current")
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const source = yield* openHostOwnedInspectionSource(initial.recordPath);
+            for (const operation of operations)
+              yield* Effect.try({
+                try: () => selectInspectionOperation(source, operation),
+                catch: (cause) => failure("validate address", cause),
+              });
+          }),
+        ).pipe(
+          Effect.mapError((cause) => (cause instanceof CliFeatureError ? cause : failure("validate selection", cause))),
+        );
       function selectedEntryPath(): string {
         if (address.locator !== undefined) return `/attempt/${encodeURIComponent(address.locator.slice(1))}`;
         const [experimentId] = address.experimentIds;
@@ -237,10 +186,10 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
         return "/";
       }
       const entryPath = selectedEntryPath();
-      const selection = new URLSearchParams();
-      if (address.aspect !== undefined) selection.set("aspect", address.aspect);
-      if (address.id !== undefined) selection.set("id", address.id);
-      for (const id of address.experimentIds) selection.append("experiment", id);
+      const query = new URLSearchParams();
+      if (address.aspect !== undefined) query.set("aspect", address.aspect);
+      if (address.id !== undefined) query.set("id", address.id);
+      for (const id of address.experimentIds) query.append("experiment", id);
 
       const scope = yield* Effect.scope;
       const runtime = yield* ViewApplicationRuntime;
@@ -249,8 +198,8 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
         initial,
         port,
         refreshEnabled: true,
-        initialRunIds: runIds,
-        initialPath: entryPath + (selection.size === 0 ? "" : `?${selection}`),
+        initialRunIds: address.runIds,
+        initialPath: entryPath + (query.size === 0 ? "" : `?${query}`),
         refreshSource: {
           cutoffIdentity: () => operationalCutoffAt(sourcePath()).pipe(Effect.map((cutoff) => cutoff.identity)),
           build: () =>
@@ -393,16 +342,6 @@ function invocationFacts() {
   return Effect.flatMap(CliInvocationFacts, ({ facts }) => facts).pipe(
     Effect.mapError((cause) => failure("read invocation facts", cause)),
   );
-}
-
-function parseRunIds(values: readonly string[]): readonly RunId[] | string {
-  const output: RunId[] = [];
-  for (const candidate of values) {
-    const decoded = Schema.decodeUnknownResult(RunIdSchema)(candidate);
-    if (Result.isFailure(decoded)) return `Invalid run: ID ${JSON.stringify(candidate)}.`;
-    output.push(decoded.success);
-  }
-  return output;
 }
 
 function parsePort(value: string | boolean | string[] | undefined): number | string {
