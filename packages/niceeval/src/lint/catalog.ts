@@ -30,6 +30,7 @@ export type LintRuleId =
   | "sandbox/compose-unsafe-config"
   | "sandbox/compose-fixed-host-port"
   | "sandbox/setup-in-test"
+  | "sandbox/multi-step-setup"
   | "security/secret-env-in-prompt-or-layer"
   | "experiment/duplicate-config"
   | "experiment/mixed-evaluation-kind"
@@ -331,6 +332,12 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     defaultSeverity: "warning",
     tasteRef: "T-12",
     summary: "Two checks in one Eval share the same group and static label.",
+  }),
+  Object.freeze({
+    id: "sandbox/multi-step-setup",
+    defaultSeverity: "warning",
+    tasteRef: "T-36",
+    summary: "One setup script packs several slow steps that should each be a .before(...).",
   }),
 ]);
 

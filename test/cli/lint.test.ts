@@ -719,11 +719,11 @@ function evalFile(body: string, imports = "", definition = "defineEval") {
   return `import { ${definition} } from "niceeval";\n${imports}export default ${definition}({\n  async test(t) {\n${body}\n  },\n});\n`;
 }
 
-/** Every line marked `// hit` must be reported, and no other line may be. */
+/** Every line that holds a `hit` comment must be reported, and no other line may be. */
 async function expectMarkedHits(files: Readonly<Record<string, string>>, rule: string) {
   const hits = await ruleHits(await createTempProject(files), rule);
   const expected = Object.entries(files).flatMap(([file, source]) =>
-    source.split("\n").flatMap((line, index) => (line.includes("// hit") ? [`${file}:${index + 1}`] : [])),
+    source.split("\n").flatMap((line, index) => (/\/[/*] hit/u.test(line) ? [`${file}:${index + 1}`] : [])),
   );
   expect(hits.map((item) => `${item.file}:${item.line}`).toSorted()).toEqual(expected.toSorted());
   expect(hits.every((item) => item.severity === "warning")).toBe(true);
@@ -859,4 +859,57 @@ export default {
     "assertion/duplicate-label",
   );
   expect(hits[0]?.message).toContain('Label "done" is already used on line 5');
+});
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("a setup script is reported from its second slow step on", async () => {
+  const setup = (body: string) => `import { defineEvalGroup } from "niceeval";
+import { sandboxLayer, shell } from "niceeval/sandbox";
+${body}
+`;
+  await expectMarkedHits(
+    {
+      "evals/packed/eval-group.ts": setup(`export default defineEvalGroup({
+  sandbox: sandboxLayer()
+    .before(shell("npm ci && npm run build")) // hit
+    .before(shell({ // hit
+      command: [
+        "set -eu",
+        "if command -v apt-get; then",
+        "  sudo apt-get -qq install -y curl",
+        "fi",
+        "curl -sSf https://sh.rustup.rs | sh -s -- -y",
+      ].join("\\n"),
+    }))
+    .before(async (sandbox) => {
+      await sandbox.runShellOrThrow(/* hit */ \`git clone https://example.invalid/a.git \\\\
+  app
+CI=1 pnpm --dir app install || true; cargo build\`);
+    }),
+  evals: [],
+});`),
+      "evals/split/eval-group.ts": setup(`const python = shell(\`python3 - <<'PY'
+npm install
+npm run build
+PY
+node -e 'npm install; npm run build'\`);
+export default defineEvalGroup({
+  sandbox: sandboxLayer()
+    .before(python)
+    .before(shell(\`set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+curl -fsSL https://example.invalid/tool.tar.gz -o "$d/tool.tar.gz"
+echo "abc  $d/tool.tar.gz" | sha256sum -c -
+tar -xzf "$d/tool.tar.gz" -C "$d" # then npm install, npm run build
+install -m 0755 "$d/tool" /usr/local/bin/tool\`))
+    .before(shell("npm ci || npm install"))
+    .before(shell("if command -v apk; then apk add git; else apt-get update && apt-get install -y git; fi")),
+  evals: [],
+});`),
+      "evals/in-test.eval.ts": evalFile(`    await t.sandbox.runShellOrThrow("npm ci && npm run build");
+    t.sandbox.noChanges();`),
+    },
+    "sandbox/multi-step-setup",
+  );
 });

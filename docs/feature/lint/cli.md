@@ -71,6 +71,7 @@ niceeval lint --help
 | `config/hardcoded-remote-url` | [T-13](../../taste.md#t-13) | `niceeval.config.ts` 中 `Remote({ url })` 硬编码非本机地址字面量 |
 | `sandbox/compose-fixed-host-port` | [T-11](../../taste.md#t-11) | Compose 服务绑定固定宿主端口 `HOST:CONTAINER`，并发运行时可能冲突 |
 | `sandbox/setup-in-test` | [T-36](../../taste.md#t-36) | 首次 `t.send()` 之前在 `test(t)` 内执行 `git clone` 或包管理安装命令 |
+| `sandbox/multi-step-setup` | [T-36](../../taste.md#t-36) | 一段准备脚本里有[两个以上慢步骤](#一段脚本里的慢步骤)，应拆成多个 `.before(...)` |
 | `experiment/duplicate-config` | [T-13](../../taste.md#t-13) | 两个不同 Experiment 规范化后的可执行 AST 完全相同 |
 | `experiment/timeout-truncates-eval` | [T-7](../../taste.md#t-7) | Experiment 的静态 `timeoutMs` 小于其选中 Eval 的静态 `timeoutMs` |
 | `taste/manual-collection-count` | [T-17](../../taste.md#t-17) | `.check(items.filter(...).length, ...)` 或局部 `.filter()` 计数而非 `countWhere` |
@@ -130,6 +131,27 @@ niceeval lint --help
 
 从题面里提取或选择答案的题，改用 `equals(...)` 检查完整回复，或让题面之外的事实决定答案。
 
+### 一段脚本里的慢步骤
+
+`sandbox/multi-step-setup` 检查 `niceeval/sandbox` 的 `shell(...)`，以及直接传给 `.before(...)` 的函数里的 `runShell()` 与 `runShellOrThrow()`。
+`test(t)` 里的命令不检查。
+
+它只数值得单独缓存的慢步骤，数到两个就报告：
+
+- 安装依赖或系统软件包，例如 `npm ci`、`uv pip install`、`apt-get install`、`cargo install`；
+- 用管道执行远程安装脚本，例如 `curl … | sh`；
+- 克隆仓库；
+- 构建，例如 `pnpm run build`、`cargo build`、`docker build`、`make`。
+
+不按行数或命令数判断。下载、校验、解压、安装同一个工具常有十来行，却只是一步，拆开反而要在步骤之间传递临时目录。
+两个慢步骤已经有代价：改动或失败发生在后一步时，前一步也要重做。
+
+以下内容不计入：
+
+- heredoc 与引号里的文字，例如内嵌的 Python、Node 脚本或 Dockerfile；
+- `a || b` 里的备选命令，两者合计一步；
+- 不同包管理器各装一次系统软件包，合计一步。
+
 ### 同一个工厂只报一条
 
 `taste/wrapped-definition` 按工厂函数合并：多个入口文件调用同一个工厂时，只在按路径排序的第一个文件报一条，说明里写出其它文件数。
@@ -155,7 +177,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 43 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 44 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

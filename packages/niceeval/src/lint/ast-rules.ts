@@ -33,6 +33,7 @@ import { lintAnswerInPrompt } from "./answer-in-prompt.ts";
 import { collectInlineEvalTests, type EmitDiagnostic } from "./eval-body.ts";
 import { lintMissingChecks } from "./missing-checks.ts";
 import { lintDuplicateLabels } from "./duplicate-labels.ts";
+import { lintSetupSteps } from "./setup-steps.ts";
 import { isSuppressed, parseSuppressions, type SuppressionIndex } from "./suppressions.ts";
 
 export type LintFileKind = "eval" | "eval-group" | "experiment" | "config" | "helper";
@@ -1175,6 +1176,12 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
     walkConfig(program, false);
     return diagnostics.toSorted(compareDiagnostics);
   }
+
+  lintSetupSteps({
+    program,
+    topLevelConsts: topLevelConstInits,
+    emit: (offset, message, suggestion) => emit("sandbox/multi-step-setup", offset, message, suggestion),
+  });
 
   // Helper/adapter-specific + shared rules
   const checkSecretEnvCall = (node: SyntaxNode, ctx: WalkContext): void => {
