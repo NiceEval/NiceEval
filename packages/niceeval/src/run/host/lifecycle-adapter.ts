@@ -4,6 +4,7 @@ import { DateTime, Effect } from "effect";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import type { RunStorageCommandError } from "../storage/sqlite.ts";
 
+import { archiveRuns, convergeRunArchives, removeDeletedRunArchive } from "../archive/converge.ts";
 import {
   currentPublicationCutoff,
   deleteRun,
@@ -16,7 +17,7 @@ import {
 
 import type { RunDeleteReceipt, RunRecoverReceipt } from "./types.ts";
 import { RunDeleteError, RunRecoverError } from "./types.ts";
-import { projectStoreExists, recordSqlitePath } from "../../record/sqlite/project-store.ts";
+import { projectResultsExist } from "../../record/sqlite/project-read-store.ts";
 
 // Only this Host can reconstruct its per-Run proof. Completed and abandoned Runs
 // need no process-local entry. The set covers only outstanding SQLite commands.
@@ -44,7 +45,7 @@ function storageRoot(cwd: string): string {
 }
 
 function databaseExists(root: string): boolean {
-  return projectStoreExists(recordSqlitePath(root));
+  return projectResultsExist(root);
 }
 
 function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandError): RunDeleteError {
@@ -81,6 +82,14 @@ function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandE
             code: "run-active",
             message: cause.message,
             cause,
+          });
+        case "run-archive-delete-failed":
+          return new RunDeleteError({
+            operation: "delete",
+            code: reason._tag,
+            message: cause.message,
+            cause,
+            archive: { path: cause.archivePath ?? "", cause: cause.archiveCause ?? "unknown" },
           });
         case "run-lease-recovery-required":
           return new RunDeleteError({ operation: "delete", code: reason._tag, message: cause.message, cause });
@@ -174,6 +183,7 @@ function recoverFailure(runId: string, cause: RunRecoverError | RunStorageComman
         case "absence-coverage-invalid":
         case "run-state-mismatch":
         case "run-delete-reference-conflict":
+        case "run-archive-delete-failed":
         case "run-lease-recovery-required":
         case "run-session-recovery-required":
         case "recovery-evidence-required":
@@ -217,12 +227,14 @@ export const sqliteRunLifecycleAdapter: RunLifecycleAdapter = Object.freeze({
     }
     return Effect.flatMap(DateTime.now, (now) =>
       Effect.gen(function* () {
+        yield* convergeRunArchives(root);
         // Deleting an already deleted Run succeeds and changes nothing.
         yield* deleteRun(root, {
           runId,
           deletedAt: DateTime.formatIso(now),
           deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
         });
+        yield* removeDeletedRunArchive(root, runId);
         return { runId, state: "deleted" as const };
       }).pipe(Effect.mapError((cause) => deleteFailure(runId, cause))),
     );
@@ -254,6 +266,7 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
   }
   return Effect.flatMap(DateTime.now, (now) =>
     Effect.gen(function* () {
+      yield* convergeRunArchives(root);
       const cutoff = yield* currentPublicationCutoff(root);
       const run = yield* readRunResource(root, runId, cutoff);
       if (run === undefined) {
@@ -344,6 +357,7 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
         Effect.ensuring(Effect.sync(() => activeRecoveries.delete(actorProof))),
         Effect.uninterruptible,
       );
+      if (closed !== undefined) yield* archiveRuns(root, [runId]);
       if (!leaseRecovery) yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
       return { runId, state: closed?.state ?? run.state };
     }).pipe(Effect.mapError((cause) => recoverFailure(runId, cause))),

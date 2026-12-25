@@ -49,7 +49,7 @@ import { toolCommandPreview, toolCommandText, type InspectionToolCommandPreview 
 const CONTENT_PAGE_SIZE = 64;
 
 type AssertionsRead =
-  | { readonly state: "not-recorded" }
+  | { readonly state: "not-recorded" | "not-archived" }
   | { readonly state: "invalid"; readonly issues: readonly InspectionJson[] }
   | {
       readonly state: "available";
@@ -509,8 +509,8 @@ function decodeAssertionDetail(input: unknown): AssertionDetailResult {
 }
 
 function readCurrentAssertions(input: InspectionAssertionsRead): AssertionsRead {
-  if (input.state === "not-recorded") {
-    return { state: "not-recorded" as const };
+  if (input.state === "not-recorded" || input.state === "not-archived") {
+    return { state: input.state };
   }
   if (input.state !== "available") {
     return { state: "invalid" as const, issues: input.issues };

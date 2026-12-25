@@ -1,5 +1,6 @@
 import type { ExperimentHostRequirements } from "./requirements.ts";
 import { getExperimentExecutionSource } from "../../runner/experiment-modules.ts";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { decodeJsonValue } from "../../shared/json-value.ts";
 
@@ -12,7 +13,7 @@ import { readStateOrigins } from "../../record/sqlite/state-repository.ts";
 import type { StateLineage } from "../../state/protocol.ts";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import { acceptLocators, acceptRun, planAcceptRun, planAcceptLocators } from "../../runner/accept.ts";
-import { activateFeedbackSink, type FeedbackSink } from "../../runner/feedback/sink.ts";
+import { activateFeedbackSink, type DiagnosticInput, type FeedbackSink } from "../../runner/feedback/sink.ts";
 import { computeExitCode } from "../../runner/feedback/json.ts";
 import { DiscoveryError, discoverEvals, discoverExperimentSelection } from "../../runner/discover.ts";
 import { acquireFreshImportGeneration, type FreshImportGeneration } from "../../fresh-import.ts";
@@ -83,7 +84,7 @@ import type {
   ExperimentHostSelectionInput,
   ExperimentHostSelectionProblem,
 } from "./types.ts";
-import { projectStoreExists, recordSqlitePath } from "../../record/sqlite/project-store.ts";
+import { recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 export function operationError(operation: ExperimentHostOperation, cause: unknown): ExperimentHostError {
   if (cause instanceof ExperimentHostError) return cause;
@@ -611,7 +612,7 @@ function dryStateGroups(root: string, target: ProjectTargetPlan) {
   return Effect.try({
     try: (): ExperimentHostDryPlan["groups"] => {
       const path = recordSqlitePath(root);
-      if (![...groups.values()].some(({ lineages }) => lineages.length > 0) || !projectStoreExists(path)) {
+      if (![...groups.values()].some(({ lineages }) => lineages.length > 0) || !existsSync(path)) {
         return [...groups.values()].map(({ experimentId, evalGroupId, lineages }) => ({
           experimentId,
           evalGroupId,
@@ -826,7 +827,9 @@ function multiplexFeedbackSink(
   feedback: FeedbackSink | undefined,
   session: SessionTracker | undefined,
   isFeedbackStarted: () => boolean,
-): FeedbackSink {
+): FeedbackSink & { readonly deliverEarlyDiagnostics: () => void } {
+  /** Problems found while the plan is made, such as an archive that cannot be written. */
+  let early: DiagnosticInput[] = [];
   const forward = <A extends unknown[]>(method: (sink: FeedbackSink, ...args: A) => void, ...args: A): void => {
     if (!isFeedbackStarted() || feedback === undefined) return;
     method(feedback, ...args);
@@ -837,7 +840,14 @@ function multiplexFeedbackSink(
       if (isFeedbackStarted() && feedback?.pausePrompt) feedback.pausePrompt(text);
       else process.stderr.write(`${text}\n`);
     },
-    diagnostic: (input) => forward((sink, value) => sink.diagnostic(value), input),
+    diagnostic: (input) => {
+      if (isFeedbackStarted()) feedback?.diagnostic(input);
+      else early.push(input);
+    },
+    deliverEarlyDiagnostics: () => {
+      for (const input of early) feedback?.diagnostic(input);
+      early = [];
+    },
     interrupted: () => forward((sink) => sink.interrupted()),
     reporterError: (input) => forward((sink, value) => sink.reporterError(value), input),
     failure: (input) => forward((sink, value) => sink.failure(value), input),
@@ -1012,6 +1022,7 @@ export function runInvocation(
                     reusedFailures: current.reusedFailures,
                   });
                   feedbackStarted = true;
+                  sink.deliverEarlyDiagnostics();
                 }),
             }).pipe(
               Effect.tapError((cause) =>

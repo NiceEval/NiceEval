@@ -239,13 +239,14 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--orphaned` | `niceeval run recover` | boolean | 恢复已冻结候选集中可证明 owner 已终止的 Run。 |
 | `--run` | `niceeval run export` | string[] | 选择要导出的精确 Run ID；可重复传入。 |
 | `--out` | `niceeval run export` | string | 将导出的单文件 Record 写到指定路径。 |
-| `--overwrite` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | boolean | Atomically replace an existing file at --out during export. |
-| `--public` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | boolean | Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record. |
-| `--env-file` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | string | Path to an env file whose secret values are redacted during --public export (defaults to .env). |
+| `--overwrite` | `niceeval run export` | boolean | Atomically replace an existing file at --out during export. |
+| `--public` | `niceeval run export` | boolean | Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record. |
+| `--env-file` | `niceeval run export` | string | Path to an env file whose secret values are redacted during --public export (defaults to .env). |
 | `--invocation` | `niceeval run list` | string | 按一个精确的 Invocation ID 筛选 Run。 |
-| `--json` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | boolean | 以 JSON 输出 Run 结果。 |
+| `--dry` | `niceeval run upgrade` | boolean | 列出将建立的结果库与会载入的 Run，不写入。 |
+| `--json` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export`、`niceeval run upgrade` | boolean | 以 JSON 输出 Run 结果。 |
 | `--yes` | `niceeval run recover`、`niceeval run delete` | boolean | 确认 Run 恢复或删除。 |
-| `--help` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | boolean | 打印 Run 命令的帮助。 |
+| `--help` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export`、`niceeval run upgrade` | boolean | 打印 Run 命令的帮助。 |
 | `--json` | `niceeval show`、`niceeval compare` | boolean | 写出该命令的机器文档或事件流。 |
 | `--explain` | `niceeval show` | boolean | Explain the facts read by this selection. |
 | `--record` | `niceeval show` | string | 读取一个外部 canonical SQLite Record。 |

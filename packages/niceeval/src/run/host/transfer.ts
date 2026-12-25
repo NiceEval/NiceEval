@@ -7,7 +7,9 @@ import { collectEnvRedactionSecrets } from "../../inspection/reader.ts";
 import { startExternalRecordImport } from "../../record/sqlite/external-record-import.ts";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
-import type { PublicExportConfig, RunImportReceipt } from "../storage/transfer.ts";
+import { archiveRuns, convergeRunArchives } from "../archive/converge.ts";
+import { refuseArchivedExport, type PublicExportConfig, type RunImportReceipt } from "../storage/transfer.ts";
+import { acquireProjectReadStore } from "../../record/sqlite/project-read-store.ts";
 import { isProjectStoreFile, recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 export interface ExportRunsOptions {
@@ -130,8 +132,10 @@ export const importRuns = Effect.fn("run.import")(function* (cwd: string, path: 
       );
       const generation = yield* Effect.tryPromise({ try: () => capture.result, catch: transferFailure });
       const service = yield* ProjectStateDatabase;
-      const facets = yield* service.bind(resolve(cwd, ".niceeval"));
-      return yield* Effect.tryPromise({
+      const root = resolve(cwd, ".niceeval");
+      const facets = yield* service.bind(root);
+      yield* convergeRunArchives(root);
+      const receipt = yield* Effect.tryPromise({
         try: () =>
           facets.run.execute<RunImportReceipt>({
             _tag: "run-import",
@@ -140,6 +144,8 @@ export const importRuns = Effect.fn("run.import")(function* (cwd: string, path: 
           }),
         catch: transferFailure,
       });
+      yield* archiveRuns(root, receipt.imported);
+      return receipt;
     }),
   );
 });
@@ -180,6 +186,13 @@ export const exportRuns = Effect.fn("run.export")(function* (
         try: () => validateExportDestination(path, recordRoot, overwrite),
         catch: transferFailure,
       });
+      // Binding the project would create its store from the archives, so a selection that cannot be exported stops here.
+      const store = yield* acquireProjectReadStore(recordRoot).pipe(Effect.mapError(transferFailure));
+      if (store.kind === "archive")
+        yield* Effect.try({
+          try: () => refuseArchivedExport(store.path, runIds, experimentPrefixes, Date.now() + 5 * 60_000),
+          catch: transferFailure,
+        });
       yield* Effect.tryPromise({
         try: () => mkdir(dirname(path), { recursive: true }),
         catch: transferFailure,

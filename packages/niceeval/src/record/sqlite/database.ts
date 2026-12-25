@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { constants, DatabaseSync, type SQLOutputValue, type StatementSync } from "node:sqlite";
@@ -8,6 +8,15 @@ import { sqliteError } from "./errors.ts";
 import { assertProjectStoreReadable, assertProjectStoreWritable, RECORD_SQLITE_FILE } from "./project-store.ts";
 import { RECORD_SQLITE_FORMAT } from "./types.ts";
 
+import {
+  loadRunArchives,
+  placeNewStore,
+  planRunArchives,
+  refuseInvalidArchives,
+  runArchiveRoot,
+  type ArchivedRun,
+  type RunArchiveInvalid,
+} from "../../run/archive/index.ts";
 import { currentProcessOwnerIdentity, exactProcessState } from "../../coordination/platform/node-process-identity.ts";
 
 const MINIMUM_NODE = [24, 15, 0] as const;
@@ -154,6 +163,12 @@ function assertLegacyCoordinationEntriesAbsent(path: string): void {
       );
     }
   }
+}
+
+/** Files of versions that kept their state outside the store, which no version can move into it. */
+export function assertLegacyStateAbsent(path: string): void {
+  assertLegacyRecordAbsent(path);
+  assertLegacyCoordinationEntriesAbsent(path);
 }
 
 function configureCommon(db: DatabaseSync): void {
@@ -334,14 +349,29 @@ export function validateExactSchema(connection: RecordDatabase): void {
   }
 }
 
+export interface CreatedStore {
+  /** False when another process created the store first; its content is then the one that counts. */
+  readonly placed: boolean;
+  readonly runs: readonly ArchivedRun[];
+  readonly invalid: readonly RunArchiveInvalid[];
+}
+
+const BOOTSTRAP_PREFIX = ".record-bootstrap-";
+
 /**
- * Publish the initial file only after the complete SQLite bootstrap commits.
- * The temporary path is on the same filesystem. A no-replace link lets
- * concurrent creators converge on the first committed file.
+ * Creates a store in a private directory on the same file system, loads the archives in the creating transaction
+ * and gives the finished file its real name without replacing another one. An interrupted creation leaves no store,
+ * only a private directory that the next creation removes.
  */
-function bootstrapRecordDatabase(path: string): void {
-  const directory = mkdtempSync(join(dirname(path), ".record-bootstrap-"));
-  const candidate = join(directory, RECORD_SQLITE_FILE);
+export function createRecordDatabase(
+  path: string,
+  archives?: { readonly root: string; readonly invalid: "refuse" | "skip" },
+): CreatedStore {
+  const { runs, invalid } = archives === undefined ? { runs: [], invalid: [] } : planRunArchives(archives.root);
+  if (archives?.invalid === "refuse") refuseInvalidArchives(archives.root, invalid);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const directory = mkdtempSync(join(dirname(path), BOOTSTRAP_PREFIX));
+  const candidate = join(directory, basename(path));
   try {
     const db = new DatabaseSync(candidate, {
       allowExtension: false,
@@ -349,6 +379,7 @@ function bootstrapRecordDatabase(path: string): void {
       enableForeignKeyConstraints: true,
       readBigInts: true,
     });
+    const connection: RecordDatabase = { db, path: candidate, mode: "writer", statements: new Map() };
     try {
       configureCommon(db);
       db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
@@ -367,19 +398,27 @@ function bootstrapRecordDatabase(path: string): void {
         `INSERT INTO ne19_coordination_state(singleton,revision,operational_generation,next_writer_sequence)
         VALUES (1,0,?,1)`,
       ).run(generation);
+      if (archives !== undefined) loadRunArchives(connection, archives.root, runs);
       db.exec(RECORD_SQLITE_TRIGGERS_SQL);
       db.exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);");
     } finally {
-      db.close();
+      closeRecordDatabase(connection);
     }
-    try {
-      linkSync(candidate, path);
-    } catch (cause) {
-      if (!(cause instanceof Error) || Reflect.get(cause, "code") !== "EEXIST") throw cause;
-    }
+    const placed = placeNewStore(candidate, path) === "placed";
+    if (placed) removeUnfinishedStores(dirname(path));
+    return { placed, runs, invalid };
+  } catch (cause) {
+    // The process that was first removes the directories of the others.
+    if (pathExists(path)) return { placed: false, runs, invalid };
+    throw cause;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+function removeUnfinishedStores(directory: string): void {
+  for (const name of readdirSync(directory))
+    if (name.startsWith(BOOTSTRAP_PREFIX)) rmSync(join(directory, name), { recursive: true, force: true });
 }
 
 /**
@@ -417,14 +456,21 @@ function assertNotPredecessorRecord(path: string): void {
   }
 }
 
-export function openRecordWriter(path: string, busyTimeoutMs = 5_000): RecordDatabase {
+/** `onCreated` runs when this call created a missing store. Only a project's own store starts from its archives. */
+export function openRecordWriter(
+  path: string,
+  busyTimeoutMs = 5_000,
+  onCreated?: (store: CreatedStore) => void,
+): RecordDatabase {
   assertRecordSqliteRuntime();
-  assertLegacyRecordAbsent(path);
-  assertLegacyCoordinationEntriesAbsent(path);
+  assertLegacyStateAbsent(path);
   assertProjectStoreWritable(path);
   if (!pathExists(path)) {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    bootstrapRecordDatabase(path);
+    const created = createRecordDatabase(
+      path,
+      basename(path) === RECORD_SQLITE_FILE ? { root: runArchiveRoot(dirname(path)), invalid: "refuse" } : undefined,
+    );
+    if (created.placed) onCreated?.(created);
   }
   const metadata = lstatSync(path);
   if (!metadata.isFile() || metadata.isSymbolicLink()) {
@@ -453,11 +499,14 @@ export function openRecordWriter(path: string, busyTimeoutMs = 5_000): RecordDat
 }
 
 /** Host admission path: reject legacy coordination before any in-place migration mutation. */
-export async function openHostOwnedRecordWriter(path: string, busyTimeoutMs = 5_000): Promise<RecordDatabase> {
+export async function openHostOwnedRecordWriter(
+  path: string,
+  busyTimeoutMs = 5_000,
+  onCreated?: (store: CreatedStore) => void,
+): Promise<RecordDatabase> {
   assertRecordSqliteRuntime();
-  assertLegacyRecordAbsent(path);
-  assertLegacyCoordinationEntriesAbsent(path);
-  return openRecordWriter(path, busyTimeoutMs);
+  assertLegacyStateAbsent(path);
+  return openRecordWriter(path, busyTimeoutMs, onCreated);
 }
 
 export function openRecordReader(path: string): RecordDatabase {

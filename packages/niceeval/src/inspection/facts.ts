@@ -95,7 +95,8 @@ export type InspectionAssertionsRead =
       readonly issues: readonly InspectionJson[];
     }
   | {
-      readonly state: "not-recorded" | "unsupported" | "failed";
+      /** `not-archived`: the Run came from its archive, which keeps the conclusion but not these facts. */
+      readonly state: "not-recorded" | "not-archived" | "unsupported" | "failed";
       readonly attachment: DecodedInspectionAttachment | undefined;
       readonly issues: readonly InspectionJson[];
     };
@@ -562,6 +563,8 @@ export function runAttachment(run: LoadedInspectionRun, family: string): Decoded
 export function readInspectionAssertions(resolved: ResolvedInspectionAttempt): InspectionAssertionsRead {
   const attachment = attemptAttachment(resolved, NiceEvalRecordAttachments.assertions.family);
   if (attachment === undefined) {
+    if (resolved.grading.run.physical.source === "archive")
+      return { state: "not-archived" as const, issues: [], attachment: undefined };
     return {
       state: "not-recorded" as const,
       issues: [issue("assertions-not-recorded", resolved.locator)],

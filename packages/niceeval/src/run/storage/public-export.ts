@@ -1,7 +1,6 @@
 // @concord-file
 // @concord-implements docs/feature/run/cli.md
 import { createHash } from "node:crypto";
-import { Result } from "effect";
 import {
   assertNoUnredactedSecrets,
   redactPublicText,
@@ -9,23 +8,16 @@ import {
   type PublicRedactionOptions,
   type PublicRedactionSecret,
 } from "../../inspection/redaction.ts";
-import { RecordAttachmentCanonicalLimits } from "../../record/attachment/protocol.ts";
-import { canonicalizeRecordJson } from "../../record/definition/canonical.ts";
-import {
-  ATTACHMENT_INLINE_BYTES,
-  ATTACHMENT_INVENTORY_HANDLE,
-  ATTACHMENT_PAYLOAD_HANDLE,
-  attachmentInventoryPointerBytes,
-  attachmentPayloadPointerBytes,
-} from "../../record/sqlite/attachment-payload.ts";
+import { RECORD_ATTACHMENT_OWNERS } from "../../record/model/core.ts";
+import { ATTACHMENT_PAYLOAD_HANDLE } from "../../record/sqlite/attachment-payload.ts";
 import { recordStatement, type RecordDatabase } from "../../record/sqlite/database.ts";
 import { sqliteError } from "../../record/sqlite/errors.ts";
-import { attachmentLogicalIdentity, contentId as recordContentId } from "../../record/sqlite/seal.ts";
-import { RECORD_SQLITE_CHUNK_BYTES, type PersistedContentMetadata } from "../../record/sqlite/types.ts";
-import { encodeRecordJsonUtf8 } from "../../record/writer/limits.ts";
-import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
-
-type Row = Record<string, SQLOutputValue>;
+import {
+  attachmentJsonBytes,
+  insertCompleteAttachment,
+  type CompleteAttachment,
+} from "../../record/sqlite/insert-attachment.ts";
+import { oneOf, optionalInteger, optionalText, text, type Row } from "../../record/sqlite/rows.ts";
 
 /** Options for producing a redacted, pruned, valid portable Record for public distribution. */
 export interface PublicExportConfig {
@@ -61,14 +53,6 @@ const SKIP_DIFF_PATH_PATTERNS: readonly RegExp[] = [
 
 function digestBytes(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
-}
-
-function canonicalJsonBytes(value: unknown, label: string): Uint8Array {
-  const canonical = canonicalizeRecordJson(value, RecordAttachmentCanonicalLimits);
-  if (Result.isFailure(canonical)) {
-    throw sqliteError("record-content-invalid", "public-export", `Failed to canonicalize ${label}`);
-  }
-  return encodeRecordJsonUtf8(canonical.success);
 }
 
 /** Surrogate-safe string truncation preserving valid UTF-16/UTF-8 text. */
@@ -115,47 +99,6 @@ function readSourceAttachmentPayload(source: RecordDatabase, row: Row): Uint8Arr
   const external = readSourceContentBytes(source, attachmentId, ATTACHMENT_PAYLOAD_HANDLE);
   if (external !== undefined) return external;
   return row.canonical_payload as Uint8Array;
-}
-
-interface PendingContent {
-  readonly logicalHandle: string;
-  readonly bytes: Uint8Array;
-  readonly meta: PersistedContentMetadata;
-}
-
-function buildPendingContent(attachmentId: string, logicalHandle: string, bytes: Uint8Array): PendingContent {
-  const cid = recordContentId(attachmentId, logicalHandle);
-  const overallDigest = digestBytes(bytes);
-  const chunkCount = bytes.byteLength === 0 ? 0 : Math.ceil(bytes.byteLength / RECORD_SQLITE_CHUNK_BYTES);
-  return {
-    logicalHandle,
-    bytes,
-    meta: {
-      contentId: cid,
-      logicalHandle,
-      byteLength: bytes.byteLength,
-      digest: overallDigest,
-      chunkCount,
-    },
-  };
-}
-
-function flushPendingContent(target: RecordDatabase, attachmentId: string, pending: PendingContent): void {
-  const { meta, bytes } = pending;
-  recordStatement(
-    target,
-    "INSERT INTO ne19_contents(content_id,attachment_id,logical_handle,byte_length,overall_digest,chunk_count) VALUES (?,?,?,?,?,?)",
-  ).run(meta.contentId, attachmentId, meta.logicalHandle, meta.byteLength, meta.digest, meta.chunkCount);
-
-  const insertChunk = recordStatement(
-    target,
-    "INSERT INTO ne19_content_chunks(content_id,ordinal,bytes,chunk_digest) VALUES (?,?,?,?)",
-  );
-  for (let ordinal = 0; ordinal < meta.chunkCount; ordinal += 1) {
-    const start = ordinal * RECORD_SQLITE_CHUNK_BYTES;
-    const slice = bytes.subarray(start, Math.min(bytes.byteLength, start + RECORD_SQLITE_CHUNK_BYTES));
-    insertChunk.run(meta.contentId, ordinal, slice, digestBytes(slice));
-  }
 }
 
 function stripAssertionContentMaterials(value: unknown): unknown {
@@ -239,7 +182,7 @@ function transformFileEndpoint(
   endpoint: unknown,
   redactionOptions: PublicRedactionOptions,
   maxDiffFileBytes: number,
-  pendingContents: Map<string, PendingContent>,
+  pendingContents: Map<string, Uint8Array>,
 ): unknown {
   if (endpoint === null || typeof endpoint !== "object") return endpoint;
   const ep = endpoint as Record<string, unknown>;
@@ -278,7 +221,7 @@ function transformFileEndpoint(
   assertNoUnredactedSecrets(cleanText, redactionOptions.secrets ?? [], `file-changes:${path}`);
   const cleanBytes = new TextEncoder().encode(cleanText);
   if (!pendingContents.has(handle)) {
-    pendingContents.set(handle, buildPendingContent(attachmentId, handle, cleanBytes));
+    pendingContents.set(handle, cleanBytes);
   }
   return {
     ...ep,
@@ -329,7 +272,7 @@ export function publicAttachmentWriter(config: PublicExportConfig): {
       );
     }
 
-    const pendingContents = new Map<string, PendingContent>();
+    const pendingContents = new Map<string, Uint8Array>();
     let transformed: unknown;
 
     if (family === "niceeval.assertions") {
@@ -396,7 +339,7 @@ export function publicAttachmentWriter(config: PublicExportConfig): {
           assertNoUnredactedSecrets(cleanText, config.secrets, `sources:${String(item.path ?? handle)}`);
           const cleanBytes = new TextEncoder().encode(cleanText);
           if (!pendingContents.has(handle)) {
-            pendingContents.set(handle, buildPendingContent(attachmentId, handle, cleanBytes));
+            pendingContents.set(handle, cleanBytes);
           }
           return {
             ...item,
@@ -418,101 +361,38 @@ export function publicAttachmentWriter(config: PublicExportConfig): {
         const cleanText = redactPublicText(new TextDecoder("utf-8").decode(srcBytes), redactionOptions);
         assertNoUnredactedSecrets(cleanText, config.secrets, `${family}:${handle}`);
         const cleanBytes = new TextEncoder().encode(cleanText);
-        pendingContents.set(handle, buildPendingContent(attachmentId, handle, cleanBytes));
+        pendingContents.set(handle, cleanBytes);
       }
     }
 
-    const payloadBytes = canonicalJsonBytes(transformed, `${family}:${attachmentId}`);
-    assertNoUnredactedSecrets(decoder.decode(payloadBytes), config.secrets, `${family}:${attachmentId}`);
-
-    const pendingRefs: Array<{
-      ordinal: number;
-      owner: string;
-      family: string;
-      payload: SQLInputValue;
-      digest: string;
-    }> = [];
-    let refOrdinal = 0;
+    const label = `${family}:${attachmentId}`;
+    assertNoUnredactedSecrets(decoder.decode(attachmentJsonBytes(transformed, label)), config.secrets, label);
+    const references: CompleteAttachment["references"][number][] = [];
     for (const ref of recordStatement(
       source,
       "SELECT * FROM ne19_attachment_references WHERE attachment_id=? ORDER BY ordinal",
-    ).iterate(attachmentId) as Iterable<Row>) {
-      const targetFamily = String(ref.target_family);
-      if (DROPPED_PUBLIC_FAMILIES.has(targetFamily)) continue;
-      pendingRefs.push({
-        ordinal: refOrdinal,
-        owner: String(ref.target_owner_kind),
-        family: targetFamily,
-        payload: ref.canonical_payload! as SQLInputValue,
-        digest: String(ref.reference_digest),
+    ).iterate(attachmentId)) {
+      const target = text(ref, "target_family");
+      if (DROPPED_PUBLIC_FAMILIES.has(target)) continue;
+      references.push({
+        owner: text(ref, "target_owner_kind"),
+        family: target,
+        payload: ref.canonical_payload!,
+        digest: text(ref, "reference_digest"),
       });
-      refOrdinal += 1;
     }
-
-    const allPending: PendingContent[] = [...pendingContents.values()];
-    const contentsMeta: PersistedContentMetadata[] = allPending.map((p) => p.meta);
-    let storedCanonicalPayload: Uint8Array = payloadBytes;
-    if (payloadBytes.byteLength > ATTACHMENT_INLINE_BYTES) {
-      const payloadContent = buildPendingContent(attachmentId, ATTACHMENT_PAYLOAD_HANDLE, payloadBytes);
-      allPending.push(payloadContent);
-      contentsMeta.push(payloadContent.meta);
-      storedCanonicalPayload = attachmentPayloadPointerBytes;
-    }
-
-    const canonicalDigest = digestBytes(storedCanonicalPayload);
-    const rawInventoryBytes = canonicalJsonBytes(
-      {
-        references: pendingRefs.map(({ ordinal, owner, family: targetFamily, digest }) => ({
-          ordinal,
-          owner,
-          family: targetFamily,
-          digest,
-        })),
-        contents: contentsMeta,
-      },
-      `inventory:${family}:${attachmentId}`,
-    );
-    const inventoryDigest = digestBytes(rawInventoryBytes);
-    let storedInventoryBytes: Uint8Array = rawInventoryBytes;
-    if (rawInventoryBytes.byteLength > ATTACHMENT_INLINE_BYTES) {
-      const invContent = buildPendingContent(attachmentId, ATTACHMENT_INVENTORY_HANDLE, rawInventoryBytes);
-      allPending.push(invContent);
-      storedInventoryBytes = attachmentInventoryPointerBytes(invContent.meta);
-    }
-    const logicalIdentity = attachmentLogicalIdentity(attachmentId, canonicalDigest, inventoryDigest);
-
-    // Insert parent attachment row first to satisfy foreign key constraints.
-    recordStatement(
-      target,
-      `INSERT INTO ne19_attachments(attachment_id,owner_kind,run_id,attempt_id,grading_id,family,family_revision,
-        logical_identity,canonical_payload,canonical_digest,logical_inventory,inventory_digest)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-    ).run(
+    insertCompleteAttachment(target, {
       attachmentId,
-      row.owner_kind!,
-      row.run_id!,
-      row.attempt_id ?? null,
-      row.grading_id ?? null,
+      owner: oneOf(row, "owner_kind", RECORD_ATTACHMENT_OWNERS),
+      runId: text(row, "run_id"),
+      attemptId: optionalText(row, "attempt_id"),
+      gradingId: optionalText(row, "grading_id"),
       family,
-      row.family_revision ?? null,
-      logicalIdentity,
-      storedCanonicalPayload,
-      canonicalDigest,
-      storedInventoryBytes,
-      inventoryDigest,
-    );
-
-    for (const ref of pendingRefs) {
-      recordStatement(
-        target,
-        `INSERT INTO ne19_attachment_references(attachment_id,ordinal,target_owner_kind,target_family,canonical_payload,reference_digest)
-         VALUES (?,?,?,?,?,?)`,
-      ).run(attachmentId, ref.ordinal, ref.owner, ref.family, ref.payload, ref.digest);
-    }
-
-    for (const pending of allPending) {
-      flushPendingContent(target, attachmentId, pending);
-    }
+      familyRevision: optionalInteger(row, "family_revision"),
+      value: transformed,
+      references,
+      contents: [...pendingContents].map(([logicalHandle, bytes]) => ({ logicalHandle, bytes })),
+    });
   };
   return { redact, write };
 }

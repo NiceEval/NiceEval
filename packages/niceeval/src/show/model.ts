@@ -20,9 +20,9 @@ export type Verdict = PublicVerdict;
 export type MembershipAction = RecordMembershipAction;
 export type AttemptOutcome = RecordAttemptOutcome;
 export type AgentTurnOutcome = ReceiptAgentTurnOutcome;
-export type SectionState = "available" | "not-recorded" | "partial" | "unavailable";
+export type SectionState = "available" | "not-recorded" | "not-archived" | "partial" | "unavailable";
 export type ProjectionState = "complete" | "partial" | "not-recorded" | "invalid";
-export type SourceState = "available" | "not-recorded" | "invalid";
+export type SourceState = "available" | "not-recorded" | "not-archived" | "invalid";
 export type ScoredValue = InspectionScoredValue;
 export type SourceContent =
   | { readonly state: "available"; readonly text: string }

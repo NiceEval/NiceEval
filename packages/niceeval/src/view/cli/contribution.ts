@@ -23,7 +23,8 @@ import { CurrentTargetUnavailable } from "../../experiment/host/current.ts";
 import type { ExternalCause } from "../../shared/external-cause.ts";
 import { RunIdSchema } from "../../record/codec/identifiers.ts";
 import type { RunId } from "../../record/model/identifiers.ts";
-import { openHostOwnedRecordReadSession, acquireProjectRecordReadSession } from "../../record/sqlite/index.ts";
+import { openHostOwnedRecordReadSession } from "../../record/sqlite/index.ts";
+import { acquireProjectReadStore } from "../../record/sqlite/project-read-store.ts";
 import { publicationCutoffIdentity } from "../../run/storage/cutoff.ts";
 import { startExternalRecordImport } from "../../record/sqlite/external-record-import.ts";
 import { ProjectConfiguration, type ProjectConfigurationService } from "../../cli/project-configuration.ts";
@@ -146,10 +147,15 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
     const facts = yield* invocationFacts();
     const execute = Effect.gen(function* () {
       const json = parsed.values.json === true;
-      const sourcePath = recordSqlitePath(resolve(facts.cwd, ".niceeval"));
+      const root = resolve(facts.cwd, ".niceeval");
+      const store = yield* acquireProjectReadStore(root).pipe(
+        Effect.mapError((cause) => failure("open Record source", cause)),
+      );
+      // A store that a later write creates replaces the archives it was loaded from.
+      const sourcePath = () => (existsSync(recordSqlitePath(root)) ? recordSqlitePath(root) : store.path);
       const currentCapable = parsed.positionals.length === 0 && existsSync(resolve(facts.cwd, "niceeval.config.ts"));
       const project = yield* ProjectConfiguration;
-      const built = yield* buildRecordGeneration(sourcePath, facts.cwd, project, currentCapable, false);
+      const built = yield* buildRecordGeneration(sourcePath(), facts.cwd, project, currentCapable, false);
       const initial = built.generation;
       yield* Effect.scoped(
         Effect.gen(function* () {
@@ -246,9 +252,9 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
         initialRunIds: runIds,
         initialPath: entryPath + (selection.size === 0 ? "" : `?${selection}`),
         refreshSource: {
-          cutoffIdentity: () => operationalCutoffAt(facts.cwd).pipe(Effect.map((cutoff) => cutoff.identity)),
+          cutoffIdentity: () => operationalCutoffAt(sourcePath()).pipe(Effect.map((cutoff) => cutoff.identity)),
           build: () =>
-            buildRecordGeneration(sourcePath, facts.cwd, project, currentCapable, true).pipe(
+            buildRecordGeneration(sourcePath(), facts.cwd, project, currentCapable, true).pipe(
               Effect.provideService(Scope.Scope, scope),
               Effect.map((next) => next.generation),
             ),
@@ -343,17 +349,18 @@ function buildRecordGeneration(
   });
 }
 
-function operationalCutoffAt(cwd: string) {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const session = yield* acquireProjectRecordReadSession(resolve(cwd, ".niceeval")).pipe(
-        Effect.mapError((cause) => failure("open operational sealed cutoff", cause)),
-      );
-      return yield* Effect.try({
+function operationalCutoffAt(path: string) {
+  return Effect.acquireUseRelease(
+    Effect.try({
+      try: () => openHostOwnedRecordReadSession(path),
+      catch: (cause) => failure("open operational sealed cutoff", cause),
+    }),
+    (session) =>
+      Effect.try({
         try: () => ({ identity: publicationCutoffIdentity(session.publicationCutoff()) }),
         catch: (cause) => failure("read operational sealed cutoff", cause),
-      });
-    }),
+      }),
+    (session) => Effect.sync(() => session.close()),
   );
 }
 

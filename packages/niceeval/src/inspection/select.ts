@@ -6,6 +6,7 @@
 import { assertionTitle } from "../assertions/record/title.ts";
 import { assertionCursor } from "./assertion-page.ts";
 import { inspectionLinks } from "./links.ts";
+import { archivedAttemptOf, archivedGradingOf, archivedScore } from "./archived.ts";
 import { inspectRunPresentation } from "./experiment-presentation.ts";
 import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
 import { stoppedAssertion } from "./stop.ts";
@@ -1354,12 +1355,16 @@ function summarizeAttempt(
   resolved: ResolvedInspectionAttempt,
   assertions: ReturnType<typeof readInspectionAssertions>,
 ): Pick<InspectionAttemptResult, "verdict" | "score"> {
+  const archived = archivedGradingOf(resolved);
   return {
     verdict: attemptVerdict(resolved, assertions) ?? null,
-    score: assertionScore(
-      assertions.state === "available" ? assertions.value.entries : [],
-      assertions.state === "available" ? assertions.value.evaluationKind : undefined,
-    ),
+    score:
+      archived === undefined
+        ? assertionScore(
+            assertions.state === "available" ? assertions.value.entries : [],
+            assertions.state === "available" ? assertions.value.evaluationKind : undefined,
+          )
+        : archivedScore(archived),
   };
 }
 
@@ -1445,7 +1450,7 @@ function assertionIndex(
 ): InspectionAttemptResult["assertions"] {
   if (assertions.state !== "available") {
     return {
-      state: assertions.state === "not-recorded" ? "not-recorded" : "invalid",
+      state: assertions.state === "not-recorded" || assertions.state === "not-archived" ? assertions.state : "invalid",
       entries: [],
     };
   }
@@ -1462,9 +1467,23 @@ function assertionIndex(
   };
 }
 
-type AttemptSectionState = "available" | "not-recorded" | "partial" | "unavailable";
+type AttemptSectionState = "available" | "not-recorded" | "not-archived" | "partial" | "unavailable";
+
+const SECTIONS_NOT_ARCHIVED: InspectionAttemptResult["sections"] = {
+  assertions: { state: "not-archived" },
+  trace: { state: "not-archived" },
+  sources: { state: "not-archived" },
+  diff: { state: "not-archived" },
+  artifacts: { state: "not-archived" },
+  timing: { state: "not-archived" },
+  usage: { state: "not-archived" },
+  conversation: { state: "not-archived" },
+  commands: { state: "not-archived" },
+  diagnostics: { state: "not-archived" },
+};
 
 function attemptSections(resolved: ResolvedInspectionAttempt): InspectionAttemptResult["sections"] {
+  if (archivedAttemptOf(resolved) !== undefined) return SECTIONS_NOT_ARCHIVED;
   const assertions = attachmentSectionState(
     attemptAttachment(resolved, NiceEvalRecordAttachments.assertions.family),
     NiceEvalCurrentRecordAttachments.assertions.revision,
@@ -1716,7 +1735,9 @@ function runDetail(
             : "partial";
         }
         if (coverageFacts.length > 0) return "partial";
-        return assertions.state === "not-recorded" ? "not-recorded" : "invalid";
+        return assertions.state === "not-recorded" || assertions.state === "not-archived"
+          ? assertions.state
+          : "invalid";
       }
       const usage = projectAttemptUsage(traceAttachments(resolved));
       const memberLimitations: Member["limitations"] = [
@@ -1806,11 +1827,12 @@ function aggregateRunOverviewState(
   if (states.length === 0 || states.every((state) => state === "complete")) return "complete";
   if (states.every((state) => state === "unavailable")) return "unavailable";
   if (states.every((state) => state === "not-recorded")) return "not-recorded";
+  if (states.every((state) => state === "not-archived")) return "not-archived";
   if (states.every((state) => state === "invalid")) return "invalid";
   return "partial";
 }
 
-function assertionScore(
+export function assertionScore(
   entries: readonly {
     readonly contribution: import("../assertions/record/model.ts").ScoreContribution;
     readonly decision: { readonly gate: import("../assertions/record/model.ts").GateDisposition };

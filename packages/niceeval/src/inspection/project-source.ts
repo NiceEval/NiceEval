@@ -32,8 +32,10 @@ import {
   operationalInspectionSource,
   type InspectionFactSource,
 } from "./source.ts";
+import { archivedIdentityManifests } from "../run/archive/index.ts";
+import { archivedAttemptOf, archivedGradingOf, archivedRunOf } from "./archived.ts";
 import { bindDeclaredRuns, bindProjectInput, type CurrentResultSource } from "./project-input.ts";
-import { projectStoreExists, recordSqlitePath } from "../record/sqlite/project-store.ts";
+import { projectResultsExist } from "../record/sqlite/project-read-store.ts";
 
 /** Opens the reader and lists the Run resources at the cutoff that every later read shares. */
 const openProjectReader = Effect.fn("openProjectReader")(function* (
@@ -44,7 +46,7 @@ const openProjectReader = Effect.fn("openProjectReader")(function* (
   const recordPath = input.recordPath;
   let source: InspectionFactSource;
   const resources: ReadableRunResource[] = [];
-  if (input.recordPath === undefined && !projectStoreExists(recordSqlitePath(root))) {
+  if (input.recordPath === undefined && !projectResultsExist(root)) {
     source = yield* openInspectionSource(operationalInspectionSource(input.cwd));
   } else {
     const session =
@@ -204,12 +206,21 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
               },
             },
       ),
+    readArchivedResult: (attempt) =>
+      Effect.try({
+        try: () => {
+          const grading = archivedGradingOf(attempt.resolved!);
+          const executed = archivedAttemptOf(attempt.resolved!);
+          return grading === undefined || executed === undefined ? undefined : { attempt: executed, grading };
+        },
+        catch: inspectionSourceError,
+      }),
     readAssertions: (attempt) =>
       Effect.try({
         try: () => {
           const read = readInspectionAssertions(attempt.resolved!);
           if (read.state === "available") return { state: "available" as const, value: read.value };
-          if (read.state === "not-recorded") return { state: "not-recorded" as const };
+          if (read.state === "not-recorded" || read.state === "not-archived") return { state: "not-recorded" as const };
           if (read.state === "unsupported")
             return {
               state: "unsupported" as const,
@@ -229,6 +240,12 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
           const runId = run.document.runId;
           const loaded = runsById.get(runId);
           let manifests = manifestsByRun.get(runId);
+          const archived = loaded === undefined ? undefined : archivedRunOf(loaded);
+          if (manifests === undefined && archived !== undefined)
+            manifestsByRun.set(
+              runId,
+              (manifests = new Map(archivedIdentityManifests(archived).map((entry) => [entry.evalId, entry]))),
+            );
           if (manifests === undefined) {
             const definition = NiceEvalRecordAttachments.identityManifests;
             const attachment = loaded === undefined ? undefined : runAttachment(loaded, definition.family);

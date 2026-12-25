@@ -34,6 +34,12 @@ import {
 } from "../../record/sqlite/state-repository.ts";
 import { normalizeExternalCause, type ExternalCause } from "../../shared/external-cause.ts";
 import { withImmediateTransaction } from "../../record/sqlite/transaction.ts";
+import {
+  projectArchiveRoot,
+  RunArchiveFileError,
+  withdrawRunArchive,
+  type WithdrawnRunArchive,
+} from "../archive/index.ts";
 import { currentRevision, insertActiveRun, nextRevision } from "./active-run.ts";
 import { RunStorageError } from "./errors.ts";
 import { createRunWriterGeneration, observeRunWriterTermination } from "./owner-identity.ts";
@@ -523,8 +529,7 @@ function stopAtDamage(connection: RecordDatabase, input: Exclude<RecoverRunInput
     throw new RunStorageError(
       "run-damaged",
       `Run ${input.runId} cannot be closed because attachments it needs are missing`,
-      [],
-      missing,
+      { missing },
     );
   finishRunStateRecovery(connection, input.runId, input.recoveryWriterGeneration, nextRevision(connection));
   return true;
@@ -704,7 +709,41 @@ function requireDeletableDamage(connection: RecordDatabase, run: RunHeader): voi
 // @concord-code
 // @concord-implements docs/feature/run/architecture/README.md
 // @concord-implements docs/feature/run/architecture/lifecycle.md
-export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteRunInput): DeleteRunReceipt {
+export function deleteRunOnConnection(
+  connection: RecordDatabase,
+  input: DeleteRunInput,
+  archiveRoot: string,
+): DeleteRunReceipt {
+  let withdrawn: WithdrawnRunArchive | undefined;
+  try {
+    return deleteRunRows(connection, input, () => {
+      withdrawn = withdrawBeforeDeletion(archiveRoot, input.runId);
+    });
+  } catch (cause) {
+    try {
+      withdrawn?.restore();
+    } catch {
+      // The Run still exists, so the next write open writes its archive again. The first failure says what went wrong.
+    }
+    throw cause;
+  }
+}
+
+function withdrawBeforeDeletion(archiveRoot: string, runId: string): WithdrawnRunArchive {
+  try {
+    return withdrawRunArchive(archiveRoot, runId);
+  } catch (cause) {
+    if (!(cause instanceof RunArchiveFileError)) throw cause;
+    throw new RunStorageError(
+      "run-archive-delete-failed",
+      `Run ${runId} was not deleted because its archive could not be removed: ${cause.path}: ${cause.code}`,
+      { archivePath: cause.path, archiveCause: cause.code },
+    );
+  }
+}
+
+/** `beforeCommit` runs once every check has passed and all rows are gone, so a failure in it keeps the Run. */
+function deleteRunRows(connection: RecordDatabase, input: DeleteRunInput, beforeCommit: () => void): DeleteRunReceipt {
   requireIdentity(input.runId, "runId");
   requireIsoInstant(input.deletedAt, "deletedAt");
   return withImmediateTransaction(connection, input.deadlineEpochMs, "delete-run", () => {
@@ -743,11 +782,9 @@ export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteR
     }
     const dependencies = incomingReferences(connection, input.runId);
     if (dependencies.length > 0) {
-      throw new RunStorageError(
-        "run-delete-reference-conflict",
-        `Run ${input.runId} has incoming Attempt references`,
+      throw new RunStorageError("run-delete-reference-conflict", `Run ${input.runId} has incoming Attempt references`, {
         dependencies,
-      );
+      });
     }
     if (damaged) recoverRunCaseLocksOnConnection(connection, input.runId);
     const revision = nextRevision(connection);
@@ -759,6 +796,7 @@ export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteR
     recordStatement(connection, "DELETE FROM ne19_runs WHERE run_id=?").run(input.runId);
     if (damaged)
       recoverFinishedInvocationOnConnection(connection, run.invocationId, input.deletedAt, input.deadlineEpochMs);
+    beforeCommit();
     return { runId: input.runId, cutoff: cutoffAt(connection, revision), alreadyDeleted: false };
   });
 }
@@ -922,6 +960,23 @@ export function listRunResourcesOnConnection(
   };
 }
 
+/** Which Runs must have an archive, and which must not. */
+export interface RunArchiveIndex {
+  readonly terminal: readonly string[];
+  readonly deleted: readonly string[];
+}
+
+export function readRunArchiveIndexOnConnection(connection: RecordDatabase): RunArchiveIndex {
+  const ids = (sql: string) =>
+    recordStatement(connection, sql)
+      .all()
+      .map((row) => text(row, "run_id"));
+  return {
+    terminal: ids("SELECT run_id FROM ne19_runs WHERE terminal_state IS NOT NULL ORDER BY created_revision"),
+    deleted: ids("SELECT run_id FROM ne19_run_tombstones ORDER BY run_id"),
+  };
+}
+
 export type RunStorageCommandError = RunStorageError | SqliteRecordError | ExternalCause;
 
 function decodeWorkerRunError(cause: unknown): RunStorageCommandError {
@@ -967,9 +1022,13 @@ export function recoverRun(recordStorageRoot: string, input: RecoverRunInput) {
   return runCommand<RecoverRunReceipt | undefined>(recordStorageRoot, { _tag: "run-recover", input });
 }
 export function deleteRun(recordStorageRoot: string, input: DeleteRunInput) {
-  return runCommand<DeleteRunReceipt>(recordStorageRoot, { _tag: "run-delete", input });
+  const archiveRoot = projectArchiveRoot(recordStorageRoot);
+  return runCommand<DeleteRunReceipt>(recordStorageRoot, { _tag: "run-delete", input, archiveRoot });
 }
 
+export function readRunArchiveIndex(recordStorageRoot: string) {
+  return runCommand<RunArchiveIndex>(recordStorageRoot, { _tag: "run-archive-index" });
+}
 export function readRunDamage(recordStorageRoot: string, runId: string) {
   return runCommand<RunDamage | undefined>(recordStorageRoot, { _tag: "run-damage", runId });
 }

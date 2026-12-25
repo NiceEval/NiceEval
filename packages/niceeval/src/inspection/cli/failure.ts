@@ -143,6 +143,7 @@ export function inspectionSourceFailureDetail(cause: InspectionSourceError): Ins
   });
   switch (failure._tag) {
     case "import-source-in-use":
+    case "store-in-use":
     case "record-write-busy":
       return detail("inspection-operation-failed", "retry");
     case "record-resource-limit-exceeded":
@@ -151,6 +152,7 @@ export function inspectionSourceFailureDetail(cause: InspectionSourceError): Ins
       return detail("inspection-source-invalid", "upgrade-or-report");
     case "record-schema-unsupported":
     case "store-newer":
+    case "archive-invalid":
     case "record-database-invalid":
     case "record-command-conflict":
     case "record-seal-incomplete":

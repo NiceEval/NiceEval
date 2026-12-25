@@ -14,12 +14,15 @@ import {
   requiredRecordRow,
   type RecordDatabase,
 } from "../../record/sqlite/database.ts";
+import { archivedRunRecordAttachment } from "../../record/family/archived-run/definition.ts";
 import { sqliteError } from "../../record/sqlite/errors.ts";
+import { readContentChunkPage } from "../../record/sqlite/pages.ts";
 import { validatePortableRecordDatabase } from "../../record/sqlite/portable-capture.ts";
 import { bytes, integer, optionalText, text, type Row } from "../../record/sqlite/rows.ts";
 import { withImmediateTransaction } from "../../record/sqlite/transaction.ts";
+import { readStoredArchivedRun, type StoredRunArchiveSource } from "../archive/index.ts";
 import { currentRevision } from "./active-run.ts";
-import { RunStorageError } from "./errors.ts";
+import { RunStorageError, type ArchivedRunOrigin } from "./errors.ts";
 import type { RunImportSkip } from "../protocol.ts";
 import { publicAttachmentWriter, type PublicExportConfig } from "./public-export.ts";
 
@@ -44,27 +47,58 @@ function insert(connection: RecordDatabase, table: string, row: Record<string, S
   ).run(...Object.values(row));
 }
 
-function requireTransferable(source: RecordDatabase, runId: string): void {
+/** The archive that a loaded Run came from, or undefined for a Run that can be copied. */
+function requireTransferable(source: RecordDatabase, runId: string): ArchivedRunOrigin | undefined {
   const run = recordStatement(
     source,
     "SELECT source,terminal_state,experiment_id,context_payload FROM ne19_runs WHERE run_id=?",
   ).get(runId);
   if (run === undefined) throw new RunStorageError("run-not-found", `Run ${runId} does not exist`);
   if (text(run, "source") === "archive")
-    throw new RunStorageError("run-archived", `Run ${runId} was rebuilt from its archive and has no complete evidence`);
+    return { runId, niceevalVersion: readStoredArchivedRun(storedArchive(source, runId), runId).value.niceevalVersion };
   if (run.terminal_state === null)
     throw new RunStorageError("run-not-active", `Run ${runId} must be completely sealed before transfer`);
   const context = canonicalizeRunContext(JSON.parse(Buffer.from(bytes(run, "context_payload")).toString("utf8")));
   if (Result.isFailure(context) || context.success.experimentId !== text(run, "experiment_id"))
     throw sqliteError("record-content-invalid", "transfer-runs", `Run ${runId} context is invalid`);
+  return undefined;
+}
+
+function storedArchive(source: RecordDatabase, runId: string): StoredRunArchiveSource {
+  return {
+    contents: recordStatement(
+      source,
+      `SELECT c.content_id,c.logical_handle FROM ne19_contents c JOIN ne19_attachments a USING(attachment_id)
+      WHERE a.run_id=? AND a.family=?`,
+    )
+      .all(runId, archivedRunRecordAttachment.family)
+      .map((row) => ({ contentId: text(row, "content_id"), logicalHandle: text(row, "logical_handle") })),
+    readPage: (contentId, afterOrdinal, pageSize) => readContentChunkPage(source, contentId, afterOrdinal, pageSize),
+  };
+}
+
+function archivedRunsError(archivedRuns: readonly ArchivedRunOrigin[]): RunStorageError {
+  return new RunStorageError(
+    "run-archived",
+    archivedRuns
+      .map(
+        ({ runId, niceevalVersion }) =>
+          `${runId} was loaded from the archive and has no full evidence.\n` +
+          `Export it with niceeval@${niceevalVersion} from the project copy that still has its original store.`,
+      )
+      .join("\n"),
+    { archivedRuns },
+  );
 }
 
 /** The selected Runs, and every Run that executed or graded a result they bind. */
 function selectedClosure(source: RecordDatabase, selected: readonly string[], deadline: number): readonly string[] {
   const result = new Set(selected);
+  const archived: ArchivedRunOrigin[] = [];
   for (const runId of result) {
     checkDeadline(deadline);
-    requireTransferable(source, runId);
+    const origin = requireTransferable(source, runId);
+    if (origin !== undefined) archived.push(origin);
     for (const row of recordStatement(
       source,
       `SELECT a.run_id FROM ne19_bindings b JOIN ne19_attempts a ON a.attempt_id=b.attempt_id WHERE b.run_id=?
@@ -73,6 +107,7 @@ function selectedClosure(source: RecordDatabase, selected: readonly string[], de
     ).iterate(runId, runId))
       result.add(text(row, "run_id"));
   }
+  if (archived.length > 0) throw archivedRunsError(archived);
   return [...result];
 }
 
@@ -382,6 +417,42 @@ function selectExperimentExportRuns(
   };
 }
 
+interface ExportSelection {
+  readonly runIds: readonly string[];
+  readonly experimentIds: readonly string[];
+  readonly closure: readonly string[];
+}
+
+function selectExport(
+  source: RecordDatabase,
+  selected: readonly string[],
+  experimentPrefixes: readonly string[],
+  deadline: number,
+): ExportSelection {
+  const fromExperiments =
+    experimentPrefixes.length > 0
+      ? selectExperimentExportRuns(source, experimentPrefixes, deadline)
+      : { runIds: [], experimentIds: [] };
+  const runIds = [...new Set([...selected, ...fromExperiments.runIds])];
+  if (runIds.length === 0) throw new RunStorageError("run-not-found", "Export requires at least one matching Run");
+  return { runIds, experimentIds: fromExperiments.experimentIds, closure: selectedClosure(source, runIds, deadline) };
+}
+
+/** Says why a store that holds only archives cannot export the selection: it is unknown, or has no full evidence. */
+export function refuseArchivedExport(
+  path: string,
+  selected: readonly string[],
+  experimentPrefixes: readonly string[],
+  deadline: number,
+): void {
+  const source = openRecordReader(path);
+  try {
+    selectExport(source, selected, experimentPrefixes, deadline);
+  } finally {
+    closeRecordDatabase(source);
+  }
+}
+
 export function exportRunsOnConnection(
   source: RecordDatabase,
   selected: readonly string[],
@@ -396,17 +467,10 @@ export function exportRunsOnConnection(
   try {
     source.db.exec("BEGIN");
     try {
-      const fromExperiments =
-        experimentPrefixes.length > 0
-          ? selectExperimentExportRuns(source, experimentPrefixes, deadline)
-          : { runIds: [], experimentIds: [] };
-      effectiveSelected = [...new Set([...selected, ...fromExperiments.runIds])];
-      if (effectiveSelected.length === 0) {
-        throw new RunStorageError("run-not-found", "Export requires at least one matching Run");
-      }
-      const closure = selectedClosure(source, effectiveSelected, deadline);
+      const { runIds, experimentIds, closure } = selectExport(source, selected, experimentPrefixes, deadline);
+      effectiveSelected = runIds;
       merge(source, target, effectiveSelected, deadline, publicExport);
-      const expSet = new Set<string>(fromExperiments.experimentIds);
+      const expSet = new Set<string>(experimentIds);
       const expStmt = recordStatement(source, "SELECT experiment_id FROM ne19_runs WHERE run_id=?");
       for (const runId of closure) {
         const row = expStmt.get(runId);

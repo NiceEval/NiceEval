@@ -3,7 +3,8 @@
 // @concord-implements docs/feature/experiments/library/README.md
 
 import { getExperimentExecutionSource } from "./experiment-modules.ts";
-import { readIdentityExplanation } from "./identity-explanation-read.ts";
+import { archivedDuration, readArchivedResult } from "./archived-result.ts";
+import { readIdentityExplanation, readIdentityManifests } from "./identity-explanation-read.ts";
 import { formatIdentityExplanation } from "./feedback/identity-explanation.ts";
 import { moduleReuseEligibility } from "./module-graph.ts";
 import { executionDigestForManifestOrigin, isSourceOnlyChange, type IdentityExplanation } from "./manifest.ts";
@@ -67,6 +68,7 @@ import {
 import { RecordEntropy } from "../record/platform/services.ts";
 import type { RecordReaderOpenError, RecordReaderReadError } from "../record/reader/errors.ts";
 import type { RecordWriteError } from "../record/writer/types.ts";
+import { archiveRuns, convergeRunArchives } from "../run/archive/converge.ts";
 import {
   asRunStorageError,
   closeRun,
@@ -799,11 +801,8 @@ export function resolveAdoptionAttempt(
     if (originSlot === undefined) {
       return yield* Effect.fail(sourceCoreInvalid(`Source locator "${sourceLocator.text}" has no origin Member.`));
     }
-    const manifest = yield* reader.read(originRun.value.owner, NiceEvalRecordAttachments.identityManifests);
-    if (
-      manifest.state === "available" &&
-      manifest.value.entries.some((entry) => entry.evalId === originSlot.evalId && entry.config.state !== undefined)
-    ) {
+    const manifests = yield* readIdentityManifests(reader, originRun.value);
+    if (manifests.some((entry) => entry.evalId === originSlot.evalId && entry.config.state !== undefined)) {
       return yield* Effect.fail(
         adoptionError("state-adoption-unsupported", `Source locator "${sourceLocator.text}" used Sandbox State.`),
       );
@@ -864,6 +863,13 @@ export function readAdoptionAttemptFacts(
         adoptionError("adoption-source-verdict-unavailable", "Source Attempt/Core is unavailable."),
       );
     }
+    const archived = yield* readArchivedResult(reader, attempt.value);
+    if (archived !== undefined)
+      return {
+        outcome: attempt.value.document.outcome,
+        verdict: archived.grading.verdict,
+        scoreComplete: archived.grading.score !== undefined,
+      };
     const assertions = yield* reader.read(attempt.value.grading.owner, NiceEvalRecordAttachments.assertions);
     if (assertions.state !== "available") {
       const detail = assertions.state === "invalid" ? "invalid" : assertions.state;
@@ -908,8 +914,12 @@ export function readAdoptionExecutionDuration(
         ),
       );
     }
-    const activities = yield* reader.read(attempt.value.owner, NiceEvalRecordAttachments.runnerActivities.attempt);
-    if (activities.state !== "available") {
+    const archived = yield* readArchivedResult(reader, attempt.value);
+    const activities =
+      archived === undefined
+        ? yield* reader.read(attempt.value.owner, NiceEvalRecordAttachments.runnerActivities.attempt)
+        : undefined;
+    if (activities !== undefined && activities.state !== "available") {
       const detail = activities.state === "invalid" ? "invalid" : activities.state;
       return yield* Effect.fail(
         adoptionError(
@@ -918,7 +928,8 @@ export function readAdoptionExecutionDuration(
         ),
       );
     }
-    const duration = readAttemptExecutionDuration(activities.value);
+    const duration =
+      activities === undefined ? archivedDuration(archived!) : readAttemptExecutionDuration(activities.value);
     if (duration.state !== "available") {
       return yield* Effect.fail(
         adoptionError(
@@ -1247,7 +1258,7 @@ export function commitExplicitAdoptionRunPlans(
   if (storageRoot === undefined) {
     return Effect.fail(asRunStorageError(new Error("Adoption Record root is unavailable to Run storage.")));
   }
-  return Effect.forEach(
+  const commitPlans = Effect.forEach(
     plans,
     (plan) =>
       Effect.gen(function* () {
@@ -1309,10 +1320,13 @@ export function commitExplicitAdoptionRunPlans(
             })),
           deadlineEpochMs: Date.now() + 30_000,
         });
+        yield* archiveRuns(storageRoot, [String(runId)]);
         return receiptForPlan(plan, runId);
       }),
     { concurrency: 1 },
-  ).pipe(
+  );
+  return convergeRunArchives(storageRoot).pipe(
+    Effect.andThen(commitPlans),
     Effect.scoped,
     Effect.mapError((cause) =>
       cause instanceof RunStorageError

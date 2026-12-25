@@ -64,7 +64,8 @@ export function AttemptDetails({
       ) : null}
       {shows("timing") ? <Timeline locator={locator} locale={locale} /> : null}
       {shows("usage") ? <UsageSection locator={locator} /> : null}
-      {aspect === "diff" || (aspect === undefined && attempt.sections.diff.state !== "not-recorded") ? (
+      {aspect === "diff" ||
+      (aspect === undefined && !["not-recorded", "not-archived"].includes(attempt.sections.diff.state)) ? (
         <FileChanges
           locator={locator}
           selectedId={aspect === "diff" ? selectedId : undefined}

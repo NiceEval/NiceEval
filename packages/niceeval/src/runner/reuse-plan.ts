@@ -24,6 +24,7 @@ import { RunIdSchema, ExperimentIdSchema, UtcMillisSchema } from "../record/code
 import { RecordSlotIdentitySchema } from "../record/codec/core.ts";
 import type { ReadableRunResource } from "../run/storage/types.ts";
 import { foldRecordedAttemptScore } from "../eval/record/score.ts";
+import { archivedDuration, readArchivedResult, type ArchivedResult } from "./archived-result.ts";
 import { hasProvenNoExperimentHooks } from "./rename-identity.ts";
 import type { ModuleReuseEligibility } from "./module-graph.ts";
 
@@ -605,6 +606,7 @@ function planTargetSlot(input: {
             : Effect.fail(error),
         ),
       ),
+    readArchivedResult: (attempt) => readArchivedResult(input.reader, attempt),
     readAssertions: (attempt) =>
       planningAttachment(input.reader.read(attempt.grading.owner, NiceEvalRecordAttachments.assertions), "assertions"),
     readActivities: (attempt) =>
@@ -683,6 +685,8 @@ export interface CurrentAssessmentInput<
     target: Target,
   ) => Effect.Effect<HistoricalIdentityComparison, Error>;
   readonly readAttempt: (ref: Ref) => Effect.Effect<RecordCoreRead<Attempt>, Error>;
+  /** The sealed conclusion of an Attempt that was loaded from an archive, which has no Assertions or Activities. */
+  readonly readArchivedResult: (attempt: Attempt) => Effect.Effect<ArchivedResult | undefined, Error>;
   readonly readAssertions: (attempt: Attempt) => Effect.Effect<RecordAttachmentRead<AssertionsAttachment>, Error>;
   readonly readActivities: (
     attempt: Attempt,
@@ -900,8 +904,9 @@ export function assessCurrentTargetSlot<
         : mismatch;
     }
     const explainedIdentity = identityComparison.explanation === undefined ? [] : [identityComparison];
-    const assertions = yield* input.readAssertions(readAttempt.value);
-    if (assertions.state !== "available") {
+    const archived = yield* input.readArchivedResult(readAttempt.value);
+    const assertions = archived === undefined ? yield* input.readAssertions(readAttempt.value) : undefined;
+    if (assertions !== undefined && assertions.state !== "available") {
       const problem = attachmentProblem(assertions);
       return gapSlot(input.target, {
         reason: problem.reason,
@@ -916,12 +921,16 @@ export function assessCurrentTargetSlot<
       });
     }
     const skip = readAttempt.value.grading.document.skip;
-    const verdict = recordedAttemptVerdict({
-      outcome: document.outcome,
-      skip,
-      assertions: assertions.value,
-      evaluationKind: input.target.evaluationKind,
-    });
+    const recorded =
+      assertions === undefined
+        ? undefined
+        : {
+            outcome: document.outcome,
+            skip,
+            assertions: assertions.value,
+            evaluationKind: input.target.evaluationKind,
+          };
+    const verdict = recorded === undefined ? archived!.grading.verdict : recordedAttemptVerdict(recorded);
     if (readAttempt.value.document.outcome !== "completed") {
       return gapSlot(input.target, {
         reason: "attempt-outcome-ineligible",
@@ -943,13 +952,12 @@ export function assessCurrentTargetSlot<
       });
     }
     if (input.target.evaluationKind === "score" && verdict !== "skipped") {
-      const score = foldRecordedAttemptScore({
-        outcome: document.outcome,
-        skip,
-        assertions: assertions.value,
-        evaluationKind: input.target.evaluationKind,
-      });
-      if (Result.isFailure(score) || score.success.state !== "complete")
+      const score = recorded === undefined ? undefined : foldRecordedAttemptScore(recorded);
+      const complete =
+        score === undefined
+          ? archived!.grading.score !== undefined
+          : Result.isSuccess(score) && score.success.state === "complete";
+      if (!complete)
         return gapSlot(input.target, {
           reason: "score-incomplete",
           scope: "slot",
@@ -972,8 +980,8 @@ export function assessCurrentTargetSlot<
         comparisons: [...explainedIdentity, verdictComparison(verdict, "ineligible")],
       });
     }
-    const activities = yield* input.readActivities(readAttempt.value);
-    if (activities.state !== "available") {
+    const activities = archived === undefined ? yield* input.readActivities(readAttempt.value) : undefined;
+    if (activities !== undefined && activities.state !== "available") {
       const problem = attachmentProblem(activities);
       return gapSlot(input.target, {
         reason: problem.reason,
@@ -993,7 +1001,8 @@ export function assessCurrentTargetSlot<
         ],
       });
     }
-    const durationRead = readAttemptExecutionDuration(activities.value);
+    const durationRead =
+      activities === undefined ? archivedDuration(archived!) : readAttemptExecutionDuration(activities.value);
     if (durationRead.state !== "available") {
       return gapSlot(input.target, {
         reason: "source-attachment-unavailable",

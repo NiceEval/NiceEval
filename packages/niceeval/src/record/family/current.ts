@@ -1,3 +1,4 @@
+import { archivedRunRecordAttachment } from "./archived-run/definition.ts";
 import { identityManifestsRecordAttachment } from "./identity-manifests/definition.ts";
 import { experimentPresentationRecordAttachment } from "./experiment-presentation/definition.ts";
 import { evalPresentationRecordAttachment } from "./eval-presentation/definition.ts";
@@ -50,6 +51,7 @@ export const NiceEvalRecordAttachments = Object.freeze({
   experimentPresentation: experimentPresentationRecordAttachment,
   evalPresentation: evalPresentationRecordAttachment,
   sources: sourcesRecordAttachment,
+  archivedRun: archivedRunRecordAttachment,
   artifacts: Object.freeze({
     attempt: attemptArtifactsRecordAttachment,
     run: runArtifactsRecordAttachment,
@@ -84,6 +86,7 @@ export const NiceEvalCurrentRecordAttachments = Object.freeze({
   experimentPresentation: current(experimentPresentationRecordAttachment),
   evalPresentation: current(evalPresentationRecordAttachment),
   sources: current(sourcesRecordAttachment),
+  archivedRun: current(archivedRunRecordAttachment),
   artifacts: Object.freeze({
     attempt: current(attemptArtifactsRecordAttachment),
     run: current(runArtifactsRecordAttachment),

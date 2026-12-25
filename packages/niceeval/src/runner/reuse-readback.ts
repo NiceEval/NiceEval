@@ -16,6 +16,7 @@ import { foldRecordedAttemptScore, type ScorePayload, type ScorePayloadBuildErro
 import { foldRecordedAttemptVerdict } from "../eval/record/verdict.ts";
 import { projectSourcesAttachment } from "../sources/projector.ts";
 import type { Verdict } from "../shared/types.ts";
+import { readArchivedResult, type ArchivedResult } from "./archived-result.ts";
 import { readFailedAssertions, readRecordedAssertions, type RecordedAssertions } from "./failed-assertions.ts";
 import {
   type ExecutionReusePlan,
@@ -166,20 +167,47 @@ function readSourceAttempt(input: {
     );
 }
 
+interface AttemptDetails {
+  readonly recorded: RecordedAssertions | ArchivedResult;
+  readonly assertions: CurrentRecordRead<Verdict>;
+  readonly score: CurrentReusedAttemptScore;
+  readonly executionErrors: CurrentRecordRead<readonly CurrentReusedExecutionError[]>;
+}
+
+function archivedDetails(
+  archived: ArchivedResult,
+  evaluationKind: ExecutionReusePlanSource["evaluationKind"],
+): AttemptDetails {
+  const { verdict, score, rawScore, zeroedByGate } = archived.grading;
+  const attachment: CurrentRecordRead<ScorePayload> =
+    score === undefined
+      ? { state: "not-recorded" }
+      : {
+          state: "available",
+          value: {
+            state: "complete",
+            earned: score,
+            rawEarned: rawScore ?? score,
+            zeroedByGate: zeroedByGate ?? false,
+          },
+        };
+  return {
+    recorded: archived,
+    assertions: { state: "available", value: verdict },
+    score: evaluationKind === "score" ? { state: "applicable", attachment } : { state: "not-applicable" },
+    // Archives do not keep diagnostics.
+    executionErrors: { state: "not-recorded" },
+  };
+}
+
 function detailsFor(input: {
   readonly reader: RecordReadSession;
   readonly attempt: ReadableAttempt;
   readonly evaluationKind: ExecutionReusePlanSource["evaluationKind"];
-}): Effect.Effect<
-  {
-    readonly recorded: RecordedAssertions;
-    readonly assertions: CurrentRecordRead<Verdict>;
-    readonly score: CurrentReusedAttemptScore;
-    readonly executionErrors: CurrentRecordRead<readonly CurrentReusedExecutionError[]>;
-  },
-  RecordReaderReadError | CurrentReuseReadbackPlanInvalid
-> {
+}): Effect.Effect<AttemptDetails, RecordReaderReadError | CurrentReuseReadbackPlanInvalid> {
   return Effect.gen(function* () {
+    const archived = yield* readArchivedResult(input.reader, input.attempt);
+    if (archived !== undefined) return archivedDetails(archived, input.evaluationKind);
     const assertions = yield* readRecordedAssertions(input.reader, input.attempt);
     const assertionRead: CurrentRecordRead<Verdict> =
       assertions.state === "available"
@@ -247,7 +275,8 @@ export function readCurrentReusedAttempt(input: {
       attempt,
       evaluationKind: input.slot.source.evaluationKind,
     });
-    if (details.recorded.state !== "available" || details.assertions.state !== "available") {
+    const { recorded } = details;
+    if (("state" in recorded && recorded.state !== "available") || details.assertions.state !== "available") {
       return yield* Effect.fail(invalid("source-verdict-unavailable"));
     }
     if (
@@ -258,7 +287,7 @@ export function readCurrentReusedAttempt(input: {
       return yield* Effect.fail(invalid("source-verdict-ineligible"));
     }
     const failedAssertions =
-      details.assertions.value === "failed" ? yield* readFailedAssertions(input.reader, attempt, details.recorded) : [];
+      details.assertions.value === "failed" ? yield* readFailedAssertions(input.reader, attempt, recorded) : [];
     return {
       state: "reused" as const,
       target: targetOf(input.slot),

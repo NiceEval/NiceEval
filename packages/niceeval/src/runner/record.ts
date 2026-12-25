@@ -24,8 +24,9 @@ import { recordRootPaths, type RecordRoot } from "../record/platform/root.ts";
 import { encodeRunContext } from "../record/model/run-context.ts";
 import type { RecordReferenceInvalid } from "../record/errors/record-errors.ts";
 import { RecordRootInvalid } from "../record/platform/errors.ts";
-import { projectStoreExists, recordSqlitePath } from "../record/sqlite/project-store.ts";
-import type { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts";
+import { archiveRuns, convergeRunArchives } from "../run/archive/converge.ts";
+import { projectResultsExist } from "../record/sqlite/project-read-store.ts";
+import { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts";
 import type { RecordReaderOpenError, RecordReaderReadError } from "../record/reader/errors.ts";
 import type { RecordWriteError } from "../record/writer/types.ts";
 import {
@@ -354,8 +355,7 @@ export function withRunnerCurrentReusePreview<A, E, R>(input: {
       };
       const rootPath = recordRootPaths(input.recordRoot)?.portableRoot;
       if (rootPath === undefined) return yield* Effect.fail(new RecordRootInvalid({ code: "record-root-invalid" }));
-      const recordDatabase = recordSqlitePath(rootPath);
-      if (!projectStoreExists(recordDatabase)) {
+      if (!projectResultsExist(rootPath)) {
         const reusePlan = yield* planProjectTargetReuseWithoutSources({ target, policy: input.reuse.policy });
         return yield* input.use({
           reusePlan,
@@ -499,10 +499,13 @@ export function openRunnerRecordCoordinator<E>(input: {
     const target = { invocationId, runs: candidates.map((candidate) => candidate.target) };
     const { reusePlan, carriedResults } = yield* Effect.scoped(
       Effect.gen(function* () {
-        if (!projectStoreExists(recordSqlitePath(rootPath))) {
+        if (!projectResultsExist(rootPath)) {
           const reusePlan = yield* planProjectTargetReuseWithoutSources({ target, policy: input.reuse.policy });
           return { reusePlan, carriedResults: [] };
         }
+        // Creates a missing store from the archives, so the plan refers to Runs that this Invocation can bind.
+        yield* (yield* ProjectStateDatabase).bind(rootPath);
+        yield* convergeRunArchives(rootPath);
         const reader = yield* recordHost.openRead({ root: input.recordRoot });
         const reusePlan = yield* planProjectTargetReuse({ reader, target, policy: input.reuse.policy });
         const carriedResults = yield* readCurrentExecutionReusePlanResults({ reader, plan: reusePlan }).pipe(
@@ -1140,6 +1143,7 @@ export function openRunnerRecordCoordinator<E>(input: {
                 absences,
                 deadlineEpochMs: Date.now() + 30_000,
               }).pipe(Effect.mapError(() => publishStateInvalid(recordRun.session.runId)));
+              yield* archiveRuns(rootPath, [String(recordRun.session.runId)]);
               return { runId: recordRun.session.runId };
             });
 

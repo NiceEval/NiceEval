@@ -97,7 +97,7 @@ export function RecordingDetails({ attempt }: { readonly attempt: Attempt }): Re
             <a href={`#/run/${encodeURIComponent(attempt.originRun.runId)}`}>{attempt.originRun.runId}</a>
           </dd>
         </div>
-        {(["partial", "unavailable", "not-recorded"] as const).map((state) => {
+        {(["partial", "unavailable", "not-archived", "not-recorded"] as const).map((state) => {
           const names = states.filter(([, section]) => section.state === state).map(([name]) => name);
           return names.length === 0 ? null : (
             <div key={state}>

@@ -54,6 +54,8 @@ export interface StorageWorkerClient {
   readonly invocation: <A extends StorageWorkerResult>(command: InvocationCommand) => Promise<A>;
   readonly run: <A extends StorageWorkerResult>(command: RunCommand) => Promise<A>;
   readonly admission: <A extends StorageWorkerResult>(command: AdmissionInput) => Promise<A>;
+  /** Runs that came from the archives because opening created the store. */
+  readonly loadedRuns: number;
   readonly closed: boolean;
   readonly close: () => Promise<void>;
 }
@@ -197,11 +199,12 @@ export async function makeStorageWorkerClient(
     });
   };
 
+  let loadedRuns: number;
   const abortInitialization = () => fail(initializationSignal?.reason);
   initializationSignal?.addEventListener("abort", abortInitialization, { once: true });
   try {
     initializationSignal?.throwIfAborted();
-    await request<undefined>({ operation: "initialize", databasePath, busyTimeoutMs });
+    loadedRuns = await request<number>({ operation: "initialize", databasePath, busyTimeoutMs });
     initializationSignal?.throwIfAborted();
     if (closed) throw new Error("Record storage worker closed during initialization");
   } catch (cause) {
@@ -212,6 +215,7 @@ export async function makeStorageWorkerClient(
     initializationSignal?.removeEventListener("abort", abortInitialization);
   }
   return {
+    loadedRuns,
     admitAttempt: async (input: AdmitAttemptInput) => {
       await request<undefined>({ operation: "admit-attempt", input });
     },

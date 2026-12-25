@@ -8,10 +8,24 @@ niceeval show run:<run-id> [--record <file>] [--json]
 niceeval run delete <run-id> [--yes] [--json]
 niceeval run recover <run-id> [--yes] [--json]
 niceeval run recover --orphaned [--yes] [--json]
+niceeval run upgrade [--dry] [--json]
 niceeval run import <record-file> [--json]
 niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--overwrite] [--public] [--env-file <file>] [--json]
 niceeval exp status [--experiment <prefix>] [--all] [--json]
 niceeval exp status <invocation-id> [--json]
+```
+
+`run upgrade` 的行为与错误见[结果保留](../result-retention/cli.md#niceeval-run-upgrade)。
+
+`import`、`recover` 与 `delete` 按要求完成、但归档需要处理时，警告写入 stderr，退出码不变。它们的 `--json` document 另带可选的 `warnings`：
+
+```ts
+interface RunWarning {
+  readonly code: "archive-pending" | "archive-conversation-too-large" | "archive-cleanup-pending" | "archive-invalid" | "store-newer";
+  readonly message: string;
+  readonly runId?: string;
+  readonly data?: Readonly<Record<string, JsonValue>>;
+}
 ```
 
 凡显式传入 Run ID 都要求 exact identity，不接受前缀、`latest` 或隐式当前 Run。`recover --orphaned` 是显式的集合恢复入口，按下文冻结完整 ID 集合，不把 selector 当作 Run ID。
@@ -78,6 +92,7 @@ expected/published/missing、Planned attempt bindings、Attempt locators、absen
 Run 与 Attempt locator。命令没有 `--force`、cascade 或按 selector 批量删除。
 
 删除从结果库擦除该 Run 的内容，并删除它的归档目录。腾出的空间供后续写入使用，结果库文件不一定变小。
+成功的 `--json` 输出为 `{ operation: "run.delete", runId: string, state: "deleted" }`。
 归档目录不能移除时返回 `run-archive-delete-failed` 且零删除，处理方法见[删除 Run 的归档](../result-retention/cli.md#删除-run-的归档)。
 
 若关联租约集合仍为 active/recovering，返回 `run-lease-recovery-required`、零删除、非零退出；先按 [State 恢复](../state/cli.md#中断后恢复) 处理整个集合。

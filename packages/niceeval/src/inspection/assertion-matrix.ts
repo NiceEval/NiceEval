@@ -25,7 +25,7 @@ const EntrySchema = Schema.Struct({
 const CellSchema = Schema.Union([
   Schema.Struct({ state: Schema.Literal("absent") }),
   Schema.Struct({ state: Schema.Literal("available"), entries: Schema.Array(EntrySchema) }),
-  Schema.Struct({ state: Schema.Literals(["not-recorded", "unsupported", "failed"]) }),
+  Schema.Struct({ state: Schema.Literals(["not-recorded", "not-archived", "unsupported", "failed"]) }),
 ]);
 export const MatrixColumnSchema = Schema.Struct({
   experimentId: Schema.String,
@@ -65,7 +65,7 @@ export interface MatrixInput {
   readonly column: MatrixColumn;
   readonly assertions:
     | { readonly state: "available"; readonly entries: readonly Entry[] }
-    | { readonly state: "not-recorded" | "unsupported" | "failed" };
+    | { readonly state: "not-recorded" | "not-archived" | "unsupported" | "failed" };
 }
 
 type MatrixEntry = typeof EntrySchema.Type;

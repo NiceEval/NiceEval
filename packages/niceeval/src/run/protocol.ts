@@ -65,7 +65,7 @@ export const RunOwnerObservationSchema = Schema.Union([
   }),
 ]);
 
-export const RunSummarySchema = Schema.Struct({
+const RunFactsSchema = Schema.Struct({
   runId: Schema.String,
   invocationId: Schema.String,
   experimentId: Schema.String,
@@ -77,7 +77,14 @@ export const RunSummarySchema = Schema.Struct({
   owner: Schema.optional(RunOwnerObservationSchema),
 });
 
-export const RunDetailSchema = RunSummarySchema.pipe(
+export const RunSummarySchema = RunFactsSchema.pipe(
+  Schema.fieldsAssign({
+    /** Present only for terminal Runs in the project's own store; an observation of the project directory, not a result. */
+    archive: Schema.optional(Schema.Literals(["ready", "pending"])),
+  }),
+);
+
+export const RunDetailSchema = RunFactsSchema.pipe(
   Schema.fieldsAssign({
     slots: Schema.Array(RunSlotSchema),
     sandboxState: RunSandboxStateSchema,
@@ -88,6 +95,21 @@ export const PublicationCutoffSchema = Schema.Struct({
   identity: Schema.String,
   revision: NonNegativeIntegerSchema,
 });
+
+/** Something that needs attention although the command did what it was asked to do. */
+export const RunWarningSchema = Schema.Struct({
+  code: Schema.Literals([
+    "archive-pending",
+    "archive-conversation-too-large",
+    "archive-cleanup-pending",
+    "archive-invalid",
+    "store-newer",
+  ]),
+  message: Schema.String,
+  runId: Schema.optionalKey(Schema.String),
+  data: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+});
+const warnings = Schema.optionalKey(Schema.Array(RunWarningSchema));
 
 export const RunListDocumentSchema = Schema.Struct({
   operation: Schema.Literal("run.list"),
@@ -124,6 +146,7 @@ export const RunImportDocumentSchema = Schema.Struct({
   alreadyPresent: Schema.Array(Schema.String),
   /** Runs that stay only in the source Record. */
   skipped: Schema.Array(RunImportSkipSchema),
+  warnings,
 });
 export const RunExportDocumentSchema = Schema.Struct({
   operation: Schema.Literal("run.export"),
@@ -142,6 +165,7 @@ export const RunRecoverOrphanedDocumentSchema = Schema.Struct({
       reason: Schema.optional(Schema.String),
     }),
   ),
+  warnings,
 });
 
 /** Decode the actual terminal state after exact Run recovery or terminal residue repair. */
@@ -149,6 +173,64 @@ export const RunRecoverDocumentSchema = Schema.Struct({
   operation: Schema.Literal("run.recover"),
   runId: Schema.String,
   state: Schema.Literals(["completed", "interrupted", "failed"]),
+  warnings,
+});
+
+/** Decode the confirmation that a Run is deleted; a warning names archive files that could not be removed yet. */
+export const RunDeleteDocumentSchema = Schema.Struct({
+  operation: Schema.Literal("run.delete"),
+  runId: Schema.String,
+  state: Schema.Literal("deleted"),
+  warnings,
+});
+
+/** Decode the refusal to delete a Run whose archive cannot be removed; neither has changed. */
+export const RunArchiveDeleteFailedDocumentSchema = Schema.Struct({
+  operation: Schema.Literal("run.delete"),
+  outcome: Schema.Literal("failed"),
+  error: Schema.Struct({
+    code: Schema.Literal("run-archive-delete-failed"),
+    runId: Schema.String,
+    path: Schema.String,
+    cause: Schema.String,
+  }),
+});
+
+/** Decode the refusal to export Runs that were loaded from archives, each with the version that has its evidence. */
+export const RunArchivedDocumentSchema = Schema.Struct({
+  operation: Schema.Literal("run.export"),
+  outcome: Schema.Literal("failed"),
+  error: Schema.Struct({
+    code: Schema.Literal("run-archived"),
+    runs: Schema.Array(Schema.Struct({ runId: Schema.String, niceevalVersion: Schema.String })),
+    olderStore: Schema.optionalKey(Schema.String),
+  }),
+});
+
+/** Decode the store that `run upgrade` created, found, or with `--dry` would create. */
+export const RunUpgradeDocumentSchema = Schema.Struct({
+  operation: Schema.Literal("run.upgrade"),
+  outcome: Schema.Literals(["created", "already-current", "would-create"]),
+  store: Schema.String,
+  /** The Runs from `.niceeval/archive`, with the number of Attempts each executed; empty when already current. */
+  runs: Schema.Array(
+    Schema.Struct({ runId: Schema.String, experimentId: Schema.String, attempts: NonNegativeIntegerSchema }),
+  ),
+  olderStores: Schema.Array(Schema.String),
+});
+
+/** Decode why `run upgrade` created no store. */
+export const RunUpgradeFailedDocumentSchema = Schema.Struct({
+  operation: Schema.Literal("run.upgrade"),
+  outcome: Schema.Literal("failed"),
+  error: Schema.Struct({
+    code: Schema.String,
+    message: Schema.String,
+    /** Only for `archive-invalid`. */
+    archives: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ runId: Schema.String, reason: Schema.String, message: Schema.String })),
+    ),
+  }),
 });
 
 /** Decode the refusal to recover a Run that can never close. */
@@ -164,6 +246,11 @@ export const RunDamagedDocumentSchema = Schema.Struct({
 
 export const RunDocumentSchema = Schema.Union([
   RunDamagedDocumentSchema,
+  RunDeleteDocumentSchema,
+  RunArchiveDeleteFailedDocumentSchema,
+  RunArchivedDocumentSchema,
+  RunUpgradeDocumentSchema,
+  RunUpgradeFailedDocumentSchema,
   RunRecoverDocumentSchema,
   RunImportDocumentSchema,
   RunExportDocumentSchema,
@@ -190,6 +277,18 @@ export type PublicationCutoff = Schema.Schema.Type<typeof PublicationCutoffSchem
 export type RunImportDocument = Schema.Schema.Type<typeof RunImportDocumentSchema>;
 /** Reports that a Run can never close, with the attachments it needs. */
 export type RunDamagedDocument = Schema.Schema.Type<typeof RunDamagedDocumentSchema>;
+/** Reports something that needs attention after a Run command succeeded. */
+export type RunWarning = Schema.Schema.Type<typeof RunWarningSchema>;
+/** Confirms that a Run is deleted. */
+export type RunDeleteDocument = Schema.Schema.Type<typeof RunDeleteDocumentSchema>;
+/** Reports that a Run was not deleted because its archive cannot be removed. */
+export type RunArchiveDeleteFailedDocument = Schema.Schema.Type<typeof RunArchiveDeleteFailedDocumentSchema>;
+/** Reports that selected Runs have no full evidence to export. */
+export type RunArchivedDocument = Schema.Schema.Type<typeof RunArchivedDocumentSchema>;
+/** Reports the result store that `run upgrade` created, found or would create. */
+export type RunUpgradeDocument = Schema.Schema.Type<typeof RunUpgradeDocumentSchema>;
+/** Reports why `run upgrade` created no result store. */
+export type RunUpgradeFailedDocument = Schema.Schema.Type<typeof RunUpgradeFailedDocumentSchema>;
 /** Names a Run that `run import` left in the source Record, and why. */
 export type RunImportSkip = Schema.Schema.Type<typeof RunImportSkipSchema>;
 /** Carries a page of Run summaries and optional continuation; Run creation makes an active Run discoverable before Attempts finish. */

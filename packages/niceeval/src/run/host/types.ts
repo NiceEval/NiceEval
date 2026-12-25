@@ -85,10 +85,13 @@ export class RunDeleteError extends Data.TaggedError("RunDeleteError")<{
     | "run-lease-recovery-required"
     | "run-session-recovery-required"
     | "run-owner-termination-unproven"
+    | "run-archive-delete-failed"
     | "run-lifecycle-adapter-unavailable"
     | "run-delete-failed";
   readonly message: string;
   readonly cause: RunStorageCommandError | undefined;
+  /** Only for `run-archive-delete-failed`: the directory that could not be removed, and the system error code. */
+  readonly archive?: { readonly path: string; readonly cause: string };
 }> {}
 
 /** Reports refused or failed recovery; owner termination must be established before an abandoned Run can be recovered. */
