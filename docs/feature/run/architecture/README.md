@@ -53,13 +53,16 @@ Run Core 只保存声明；Experiment policy 决定它是否足以支持[改名�
 ## Attempt 终态事实
 
 Attempt Core 的 `outcome` 为 `completed`、`errored`、`cancelled` 或 `interrupted`。新写入的 `cancelled` 同时保存 `terminal`。
-作者调用 `t.skip(reason)` 时保存 `{ kind: "explicit-skip", reason: SafeText }`。实际取消保存 `{ kind: "cancelled" }`。
+`terminal.kind` 为 `explicit-skip` 或 `cancelled`，分别表示作者调用 `t.skip(reason)` 与实际取消。
 信号中断沿用 `errored` 或 `interrupted`，终态依照相应的封存路径确定。
 
-更高优先级的执行错误或 gate 决定终态时，Core 用 `explicitSkipReason?: SafeText` 单独保存已经发生的 skip。`terminal` 仅用于 `cancelled`。
-两个位置的原因都在 Attempt 封存时按已登记的敏感值脱敏，使用 256 UTF-8 字节的诊断文本预算。裁剪时保存 `skipReasonTruncated: true`。
+Attempt 只保存执行如何结束。skip 原因由判分保存，因为重判可能改变是否 skip：
 
-这些可选字段属于现有 Core JSON。历史 payload 保留原始字节，读取规则见 [Verdict 架构](../../verdict/architecture.md#core-终态的读取)。
+- 判分执行了 `t.skip(reason)` 时保存 `explicitSkipReason`，不论最终由哪个条件决定 Verdict；
+- 原因在判分封存时按已登记的敏感值脱敏，使用 256 UTF-8 字节的诊断文本预算。裁剪时同时保存 `skipReasonTruncated: true`；
+- 每个已发布的 Attempt 都有首份判分，因此原因总有唯一的保存位置。
+
+折叠规则见 [Verdict 架构](../../verdict/architecture.md#core-终态的读取)。
 它们不影响 `executionIdentityDigest`、`slotId` 与 locator。
 
 ## Attempt publication
@@ -155,10 +158,13 @@ Attempts、判分的 incoming references。
 reference 先提交时，delete 拒绝并列出依赖 Run 与 AttemptLocator；delete 先提交时，后续 binding 返回
 `source-run-deleted`。删除 reference-only binding 不影响 origin Attempt。v1 不提供 force 或 cascade。
 
-成功删除在 canonical SQLite 的一个事务中移除该 Run 的可删 rows，并发布带 revision 的 deletion tombstone。
+成功删除在 canonical SQLite 的一个事务中移除该 Run 的 State execution 事实，并发布带 revision 的 deletion tombstone。
+Run、Attempt、判分与附件的 rows 保留，使已经固定的较早 cutoff 仍能完整读取。因此删除不回收磁盘空间，也不擦除内容。
 提交后删除该 Run 的归档；中途崩溃由下一次写打开补删。
 事务回滚时公开事实不变；提交后新 cutoff 不再看到该 Run 或其 origin Attempts。删除始终保持 reference 检查的线性化边界，
 不建立 private database、不替换 canonical 文件。
+
+已删除的 Run 发出的引用不再算作 incoming reference。它不能成为引用来源或导出对象，导入也拒绝相同的 Run ID。
 
 ## Portable gate 与不可信输入
 

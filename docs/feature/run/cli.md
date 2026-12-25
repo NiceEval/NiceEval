@@ -74,6 +74,7 @@ expected/published/missing、Planned attempt bindings、Attempt locators、absen
 
 `run delete` 只接受终态 Run。目标仍为 `active` 时提示先 recover；存在 incoming reference 时零删除，并列出依赖
 Run 与 Attempt locator。命令没有 `--force`、cascade 或按 selector 批量删除。
+删除后的 Run 不再出现在新的读取中，其归档目录一并删除。结果库文件不会变小，其中的内容也没有擦除。
 若关联租约集合仍为 active/recovering，返回 `run-lease-recovery-required`、零删除、非零退出；先按 [State 恢复](../state/cli.md#中断后恢复) 处理整个集合。
 目标是其 Invocation 最后一个未删除的 Run、而 Session 仍未终结时，返回 `run-session-recovery-required`、零删除、非零退出；owner 已终止时先 `run recover <run-id>` 终结 Session，见 [删除与 retention](architecture/lifecycle.md#删除与-retention)。
 

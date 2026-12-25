@@ -99,7 +99,7 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 断言停止使后续消息不再发送时，剩余的推进类交互没有被消费，结果是 `interaction-missing`，必须重跑。
 原执行因断言提前停止，而新判据允许继续时，新的消息没有记录，同样必须重跑。
 
-重放在得出不一致时立即停止，不发布判分。已发生的 Judge 用量计入本次 Invocation，随后该位置按 `run` 处理。
+重放在得出不一致时立即停止，不发布判分。已发生的 Judge 用量计入本次 Invocation，并[保存在当前 Run](../result-retention/data-model.md#发布与-cutoff)，随后该位置按 `run` 处理。
 
 ## 只重新求值 Judge
 
@@ -129,6 +129,8 @@ interface GradingDocument {
   readonly baseGradingId?: string;
   /** 本次判分中 `t.skip(reason)` 的脱敏原因。 */
   readonly explicitSkipReason?: string;
+  /** 原因超过诊断文本预算而被裁剪时为 true。 */
+  readonly skipReasonTruncated?: true;
 }
 ```
 

@@ -28,7 +28,7 @@ Run create、未发布 aggregate、已发布 Attempt、case lock、Invocation Se
 
 受控 Invocation 收尾在交付成功前取得 project-wide portable gate；它完整拒绝仍在活动的工作，绝不替其它 Invocation 收口或清除其 rows。
 Host 关闭 writer、checkpoint、truncate WAL，再以内建只读路径重开 canonical Record，验证新 baseline 与领域不变量。
-新 baseline 强制 `secure_delete=ON`。只有物理删除与 hostile reopen 都通过，命令才交付同一个可移动文件。
+新 baseline 强制 `secure_delete=ON`。只有未发布数据的物理删除与 hostile reopen 都通过，命令才交付同一个可移动文件。
 
 Record 只有存储本身的一个格式标记。打开时先核对标记，再建立 reader 或 writer。
 标记不符的 Record 明确拒绝，原件保持不变。只读命令改读[归档](../result-retention/architecture.md#读取优先级)；没有归档时提示重跑。
