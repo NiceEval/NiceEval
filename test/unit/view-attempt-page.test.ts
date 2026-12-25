@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { expect, test } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
 import {
+  ArchivedParts,
   attemptDuration,
   attemptNumber,
 } from "../../packages/niceeval/src/view/app/features/insight/attempt/details/summary.tsx";
@@ -168,4 +169,26 @@ test("Attempt numbers start at 1", () => {
     originRun: { plannedAttempts: [{ plannedAttemptId: "slot-1", attemptOrdinal: 0 }] },
   } as unknown as Attempt;
   expect(attemptNumber(attempt)).toBe(1);
+});
+
+// @feature docs/feature/insight/README.md#first-party-review
+test("an archived Attempt names what is not archived, and a recorded one does not", () => {
+  const sections = {
+    conversation: { state: "available" },
+    commands: { state: "not-recorded" },
+    diff: { state: "not-archived" },
+    timing: { state: "not-archived" },
+  };
+  const text = (source?: "archive") => renderToStaticMarkup(createElement(ArchivedParts, { attempt: { source, sections } }));
+  expect(text()).toBe("");
+  expect(text("archive").match(/archivedPart\.(diff|timing|commands|conversation)/g)).toEqual([
+    "archivedPart.diff",
+    "archivedPart.timing",
+  ]);
+});
+
+// @feature docs/feature/insight/README.md#first-party-review
+test("an archived Attempt keeps its total duration without activities", () => {
+  const timing = { state: "not-archived", totalDurationMs: 1500.5, activities: [], hasMore: false } as unknown as Timing;
+  expect(attemptDuration(timing)).toEqual({ ms: 1500.5, partial: false });
 });

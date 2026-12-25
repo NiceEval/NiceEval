@@ -58,6 +58,7 @@ Attempt 的地址是 `#/attempt/<attempt>`，指定一份判分时是 `#/attempt
 详情过大的断言先显示名称与结果，读者点击后加载完整内容。
 
 Attempt 序号从 1 开始，与机器字段 `attemptOrdinal` 相差 1。
+结果来自归档时，页面顶部说明来源，Attempt 列出未归档的部分，见[归档能显示什么](../result-retention/cli.md#archive-readout)。
 未记录、损坏或无法显示的断言逐条列出原因，不从页面消失。partial、unavailable 与 truncated 始终是可见事实。
 
 ## 预设调试能力：Match 判定、Trace 瀑布图与 Diff

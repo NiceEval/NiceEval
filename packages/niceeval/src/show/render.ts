@@ -3959,7 +3959,7 @@ export function renderAssertions(
       meta: undefined,
       attachNext: false,
       kind: "divider",
-      title: "Read from the archive, which keeps no Assertion evidence",
+      title: "Assertion evidence is not archived",
     });
   const counts = assertionRoleCounts(roles);
   if (counts !== "") blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: counts });

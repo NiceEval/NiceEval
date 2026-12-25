@@ -33,7 +33,7 @@ export function describeArchiveSource({
     other === undefined
       ? "This project has no result store."
       : `.niceeval/${basename(other.path)} was written by ${other.newer ? "a newer" : "an earlier"} version.`;
-  return `Reading ${runs} archived runs. ${reason}`;
+  return `Reading ${runs} archived ${runs === 1 ? "run" : "runs"}. ${reason}`;
 }
 
 /** Whether a read has anything to open: a store of any format, or archives. */

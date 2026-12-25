@@ -2,7 +2,7 @@
 
 ## 读取归档
 
-本格式的结果库不存在时，`show`、`compare`、`view` 与 `run list` 改读归档，命令首行说明来源。
+本格式的结果库不存在时，`show`、`compare`、`view` 与 `run list` 改读归档。文本输出的首行说明来源，View 在页面顶部说明；`--json` 不加这一行，来源见 `source.kind: "project-archive"`。
 结果库存在时只读结果库。全部组合见[读取优先级](architecture.md#读取优先级)。
 
 有旧库而没有归档时，只读命令拒绝，并说明旧结果只能用写出它的版本查看。
@@ -10,8 +10,20 @@
 项目没有任何结果库而有归档时，写命令先建立新库并输出 `Loaded <n> runs from .niceeval/archive`。`--json` 把这行写入 stderr。
 要从空结果开始，删除整个 `.niceeval/` 目录。
 
-diff、命令输出或 Judge 审计不在归档中。人读输出显示 `not kept in the archive`，`--json` 的状态为 `not-archived`，不使用 `not-recorded`。
+diff、命令输出或 Judge 审计不在归档中。人读输出显示 `not archived`，View 显示“未归档”，`--json` 的状态为 `not-archived`，不使用 `not-recorded`。
 单份对话解压后超过 256 MiB 时不归档，写出时给出 `archive-conversation-too-large` 警告，成绩不受影响。
+
+### 归档能显示什么 {#archive-readout}
+
+| 内容 | 显示 |
+| --- | --- |
+| Verdict、Score、逐项断言的结果与测量值 | 照常显示；断言证据为 `not-archived` |
+| 对话 | 在 `show @<locator> execution` 与 View 的对话中显示，Turn 与工具调用可按 ID 打开 |
+| 总耗时、token 与费用 | 照常显示；分步耗时与逐次调用用量为 `not-archived` |
+| 源文件、diff、artifacts、命令与 diagnostics | `not-archived` |
+
+运行时没有采集对话的 Attempt 仍显示 `not-recorded`，因为缺少对话不是归档造成的。
+载入新库的 Run 也按此显示，并在 Run 与 Attempt 上标出来源为归档。
 
 ## `niceeval run upgrade`
 
