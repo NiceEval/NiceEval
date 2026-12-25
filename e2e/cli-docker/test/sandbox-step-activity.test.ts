@@ -15,7 +15,13 @@ const SHELL_COMMAND = "printf 'sandbox-shell-ready\\n' > /tmp/sandbox-shell-read
 test.concurrent("脚本准备按冻结内容执行，TTY 显示动作名并保留完整命令供查询", async () => {
   await cliE2E.case("sandbox-step-activity", async ({ paths, commands: { niceeval } }) => {
     const debug = async () => {
-      const receipt = await niceeval.run(["exp", "sandbox-step-activity", "sandbox-step-activity/display", "--dry=steps", "--json"]);
+      const receipt = await niceeval.run([
+        "exp",
+        "sandbox-step-activity",
+        "sandbox-step-activity/display",
+        "--dry=steps",
+        "--json",
+      ]);
       expect(receipt.exitCode, receipt.diagnostic()).toBe(0);
       return decodeDebugPlanDocument(receipt.json<unknown>());
     };
@@ -151,7 +157,13 @@ test.concurrent.each([
           ),
         );
       await writeFile(evalPath, source);
-      const receipt = await niceeval.run(["exp", "sandbox-step-activity", "sandbox-step-activity/display", "--dry=steps", "--json"]);
+      const receipt = await niceeval.run([
+        "exp",
+        "sandbox-step-activity",
+        "sandbox-step-activity/display",
+        "--dry=steps",
+        "--json",
+      ]);
       expect(receipt.exitCode, receipt.diagnostic()).not.toBe(0);
       expect(receipt.stdout).toBe("");
       expect(receipt.stderr).toContain(
