@@ -14,7 +14,7 @@ import {
   type ScoreMatch,
 } from "niceeval/expect";
 
-const limits: { readonly maxCalls?: number; readonly maxMaterialBytes?: number } = {};
+const limits = {};
 const quality = defineGrade({ rubric: "Rate the clarity of the answer.", ...limits });
 // A Judge is a ScoreMatch, not a separate kind accepted by another check overload.
 const ordinaryMatch: ScoreMatch<unknown> = quality;
