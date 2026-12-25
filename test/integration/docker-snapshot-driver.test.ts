@@ -169,6 +169,14 @@ describe("Docker prefixes in the shared snapshot ledger", () => {
     expect(daemon.containers.size).toBe(0);
   });
 
+  test("rescheduling an action without changing it keeps its snapshot", async () => {
+    const step = stepFor(daemon.addImage({ tag: plan.image }), "k1");
+    const first = await invocation("first", ({ prepare }) => prepare(step));
+    const rescheduled = { ...step, declaration: { ...step.declaration, changeFrequency: 2 } };
+    expect(await invocation("second", ({ prepare }) => prepare(rescheduled))).toEqual(first);
+    expect(daemon.requests.filter((request) => request === "POST /commit")).toHaveLength(1);
+  });
+
   test("a changed action replaces the old snapshot and leaves the user's image alone", async () => {
     const base = daemon.addImage({ tag: plan.image });
     await invocation("first", ({ prepare }) => prepare(stepFor(base, "k1")));
