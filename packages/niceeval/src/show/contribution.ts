@@ -37,6 +37,7 @@ import { omitUndefined } from "../shared/omit-undefined.ts";
 import { openCurrentProjectSource } from "../inspection/project-source.ts";
 import {
   renderComparison,
+  comparisonEvidenceNote,
   comparisonRegressions,
   renderAttempt,
   renderAssertions,
@@ -146,7 +147,10 @@ Execution: --trace <trace-id> [--from <eventId>], --actor <id>, --type <type>, -
 Execution keys: niceeval show @<locator> execution keys --trace <trace-id> [--key <key>]... [--continuation <token>].
 Usage: --reprice <file>. Assertions: --unmet. Assertion ID: --full. Run: --compact.
 `;
-const COMPARE_HELP = `niceeval compare <run>... -- <run>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]\n`;
+const COMPARE_HELP = `niceeval compare <object>... -- <object>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+
+Objects: run:<id>, a bare Run ID, or exp:<id> for the results that show exp:<id> selects.
+`;
 type Requirements = CliArguments | CliInvocationFacts | CliOutput | ProjectConfiguration;
 type Error = CliFeatureError<InspectionCliCause>;
 const failure = (operation: string, cause: unknown, exitCode = 1): Error => {
@@ -216,11 +220,31 @@ const write = (channel: "stdout" | "stderr", value: string) =>
   ).pipe(Effect.mapError((cause) => failure(`write ${channel}`, cause)));
 const usage = (message: string) => write("stderr", `${message}\n`).pipe(Effect.as(1));
 
+interface ComparisonSelection {
+  readonly runIds: readonly Schema.Schema.Type<typeof RunIdSchema>[];
+  readonly experimentIds: readonly Schema.Schema.Type<typeof ExperimentIdSchema>[];
+}
+
+function comparisonAddress({ runIds, experimentIds }: ComparisonSelection): readonly string[] {
+  return [...runIds.map((id) => `run:${id}`), ...experimentIds.map((id) => `exp:${id}`)];
+}
+
+function parseComparisonSelection(positionals: readonly string[]): ComparisonSelection | string {
+  const experiments = positionals.filter((value) => value.startsWith("exp:"));
+  const runIds = parseRunIds(
+    positionals.filter((value) => !value.startsWith("exp:")).map((value) => value.replace(/^run:/, "")),
+  );
+  if (typeof runIds === "string") return runIds;
+  const experimentIds = parseExperimentIds(experiments.map((value) => value.slice("exp:".length)));
+  if (typeof experimentIds === "string") return experimentIds;
+  return { runIds, experimentIds };
+}
+
 function runShow(
   argv: readonly string[],
   comparison?: {
-    leftRunIds: readonly Schema.Schema.Type<typeof RunIdSchema>[];
-    rightRunIds: readonly Schema.Schema.Type<typeof RunIdSchema>[];
+    left: ComparisonSelection;
+    right: ComparisonSelection;
     mode: "paired" | "exact" | "side-by-side";
     maxRegressions: number | undefined;
   },
@@ -376,8 +400,6 @@ function runShow(
     )
       return yield* usage("--include-history requires runs, exp:<id>, or an external Record overview.");
     const compare = comparison !== undefined;
-    const leftRunIds = comparison?.leftRunIds ?? [];
-    const rightRunIds = comparison?.rightRunIds ?? [];
     const mode = comparison?.mode ?? "paired";
     const maxRegressions = comparison?.maxRegressions;
     const facts = yield* Effect.flatMap(CliInvocationFacts, ({ facts }) => facts).pipe(
@@ -396,12 +418,16 @@ function runShow(
           runIds.length === 0 &&
           experimentIds.length === 0 &&
           typeof parsed.values.record !== "string";
+        const selectedExperimentIds =
+          comparison === undefined
+            ? experimentIds
+            : [...new Set([...comparison.left.experimentIds, ...comparison.right.experimentIds])];
         const localSelection =
-          (runs || experimentIds.length > 0) &&
+          (runs || selectedExperimentIds.length > 0) &&
           !includeHistory &&
           typeof parsed.values.record !== "string" &&
           existsSync(resolve(facts.cwd, "niceeval.config.ts"));
-        const currentExperimentRead = localSelection && experimentIds.length > 0;
+        const currentExperimentRead = localSelection && selectedExperimentIds.length > 0;
         const prepare =
           current || localSelection
             ? Effect.gen(function* () {
@@ -419,7 +445,7 @@ function runShow(
                 return yield* openCurrentProjectSource({
                   cwd: facts.cwd,
                   config,
-                  ...(currentExperimentRead ? { experimentIds } : {}),
+                  ...(currentExperimentRead ? { experimentIds: selectedExperimentIds } : {}),
                   recordedExperimentsOnly: runs,
                 });
               })
@@ -504,7 +530,7 @@ function runShow(
             (document) => document.outcome === "success" && document.operation === "attempt.get",
           );
           if (homepage && attempt?.outcome === "success" && attempt.operation === "attempt.get") {
-            const cause = attempt.attempt.verdictCauses?.items[0];
+            const cause = attempt.attempt.verdictCauses?.items[0] ?? attempt.attempt.failedGates?.items[0];
             if (cause !== undefined) preferred.push(`niceeval show ${locator} ${cause.entryId} --full${recordFlag}`);
             preferred.push(
               `niceeval show ${locator} assertions${recordFlag}`,
@@ -542,11 +568,7 @@ function runShow(
           const readAddress =
             comparison === undefined
               ? viewAddress
-              : [
-                  ...comparison.leftRunIds.map((id) => `run:${id}`),
-                  "--",
-                  ...comparison.rightRunIds.map((id) => `run:${id}`),
-                ];
+              : [...comparisonAddress(comparison.left), "--", ...comparisonAddress(comparison.right)];
           const current = `niceeval ${comparison === undefined ? "show" : "compare"}${readAddress.length === 0 ? "" : " " + readAddress.map(inspectionShellWord).join(" ")}${flags.length === 0 ? "" : " " + flags.map(inspectionShellWord).join(" ")}${recordFlag}`;
           const nextLines =
             commands.length <= 3
@@ -942,13 +964,19 @@ function runShow(
           );
           return 0;
         }
-        if (compare) {
+        if (comparison !== undefined) {
+          const experiments = (side: ComparisonSelection) =>
+            side.experimentIds.length === 0 ? undefined : side.experimentIds;
           const document = yield* select("runs.compare", () =>
             selectInspectionOperation(opened, {
               kind: "runs.compare",
               mode,
-              leftRunIds,
-              rightRunIds,
+              leftRunIds: comparison.left.runIds,
+              rightRunIds: comparison.right.runIds,
+              ...omitUndefined({
+                leftExperimentIds: experiments(comparison.left),
+                rightExperimentIds: experiments(comparison.right),
+              }),
             }),
           );
           if (json) yield* writeJson(document);
@@ -969,7 +997,10 @@ function runShow(
           if (!json) yield* writeText(renderComparison(document.comparison, attempts));
           const regressed = comparisonRegressions(document.comparison, attempts);
           if (comparisonGateExitCode(regressed, maxRegressions) === 1) {
-            yield* write("stderr", `Regression gate failed: ${regressed} regressed; maximum ${maxRegressions}.\n`);
+            yield* write(
+              "stderr",
+              `Regression gate failed: ${regressed} regressed; maximum ${maxRegressions}.\n${comparisonEvidenceNote(document.comparison)}`,
+            );
             return 1;
           }
           return 0;
@@ -1250,7 +1281,7 @@ export const showCliCommand: CliCommandContribution<Requirements, Error> = Objec
 
 export const compareCliCommand: CliCommandContribution<Requirements, Error> = Object.freeze({
   name: "compare",
-  summary: "compare two groups of Runs",
+  summary: "compare two groups of Runs or Experiments",
   options: COMPARE_CLI_OPTIONS,
   run: (argv: readonly string[]) =>
     Effect.gen(function* () {
@@ -1269,11 +1300,11 @@ export const compareCliCommand: CliCommandContribution<Requirements, Error> = Ob
         try: () => parser.parse(argv.slice(separator + 1), COMPARE_CLI_OPTIONS),
         catch: (cause) => failure("parse compare", cause),
       });
-      const leftRunIds = parseRunIds(left.positionals.map((id) => id.replace(/^run:/, "")));
-      const rightRunIds = parseRunIds(right.positionals.map((id) => id.replace(/^run:/, "")));
-      if (typeof leftRunIds === "string") return yield* usage(leftRunIds);
-      if (typeof rightRunIds === "string") return yield* usage(rightRunIds);
-      if (!leftRunIds.length || !rightRunIds.length) return yield* usage(COMPARE_HELP);
+      const leftSelection = parseComparisonSelection(left.positionals);
+      const rightSelection = parseComparisonSelection(right.positionals);
+      if (typeof leftSelection === "string") return yield* usage(leftSelection);
+      if (typeof rightSelection === "string") return yield* usage(rightSelection);
+      if (!left.positionals.length || !right.positionals.length) return yield* usage(COMPARE_HELP);
       const values = { ...left.values, ...right.values };
       const mode = values.mode ?? "paired";
       if (mode !== "paired" && mode !== "exact" && mode !== "side-by-side")
@@ -1288,8 +1319,8 @@ export const compareCliCommand: CliCommandContribution<Requirements, Error> = Ob
       if (mode === "side-by-side" && maxRegressions !== undefined)
         return yield* usage("--max-regressions requires paired or exact mode.");
       return yield* runShow(values.json === true ? ["--json"] : [], {
-        leftRunIds,
-        rightRunIds,
+        left: leftSelection,
+        right: rightSelection,
         mode,
         maxRegressions,
       });

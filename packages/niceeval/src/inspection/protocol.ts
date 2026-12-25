@@ -2,6 +2,7 @@
 // @concord-implements docs/feature/inspection/README.md
 // @concord-implements docs/feature/inspection/architecture.md
 // @concord-implements docs/feature/inspection/use-case/inspection-check-completeness.md
+import { EvalDifferenceSchema } from "./compare-evals.ts";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -155,14 +156,20 @@ const ComparisonMemberSchema = Schema.Struct({
   attemptOrdinal: Schema.Number,
   locator: Schema.String,
 });
+const ComparisonSideSchema = Schema.Struct({
+  experimentIds: Schema.Array(Schema.String),
+  runs: Schema.Array(InspectionRunCoreSchema),
+  members: Schema.Array(ComparisonMemberSchema),
+});
 const RunsCompareResultSchema = Schema.Struct({
   mode: Schema.Literals(["side-by-side", "exact", "paired"]),
-  left: Schema.Struct({ runs: Schema.Array(InspectionRunCoreSchema), members: Schema.Array(ComparisonMemberSchema) }),
-  right: Schema.Struct({ runs: Schema.Array(InspectionRunCoreSchema), members: Schema.Array(ComparisonMemberSchema) }),
+  left: ComparisonSideSchema,
+  right: ComparisonSideSchema,
   exactMemberSet: Schema.Boolean,
   pairs: Schema.Array(
     Schema.Struct({ key: Schema.String, left: ComparisonMemberSchema, right: ComparisonMemberSchema }),
   ),
+  evalDifference: Schema.NullOr(EvalDifferenceSchema),
 });
 
 const spec = <
@@ -406,9 +413,11 @@ export const inspectionProtocolRegistry = Object.freeze({
       mode: Schema.Literals(["side-by-side", "exact", "paired"]),
       leftRunIds: RunIdsSchema,
       rightRunIds: RunIdsSchema,
+      leftExperimentIds: Schema.optional(ProjectExperimentIdsSchema),
+      rightExperimentIds: Schema.optional(ProjectExperimentIdsSchema),
     }),
     result: { comparison: RunsCompareResultSchema },
-    factKinds: ["core"],
+    factKinds: ["core", "assertions"],
   }),
 });
 

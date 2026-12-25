@@ -80,6 +80,12 @@ pnpm exec niceeval show @1K1P0VJAPVJ12
 
 ```text
 Attempt @1K1P0VJAPVJ12 · failed
+  Failed because 1 gates did not pass
+  Gate      调用天气工具
+  Expected  "get_weather"
+  Actual    "search"
+  niceeval show @1K1P0VJAPVJ12 ae_5c8e2a0f7d3b1e6c9a4f --full
+
   Experiment  my-agent
   Eval        refund-policy
   Outcome     completed
@@ -105,6 +111,8 @@ Next
   niceeval show @1K1P0VJAPVJ12 usage
   niceeval show @1K1P0VJAPVJ12 diff
 ```
+
+开头先列出没有通过的断言、期望和实际，以及读取完整证据的命令。断言没有保存期望或实际时显示 `not recorded`。
 
 `Next` 列出了能继续看的方面，按你要回答的问题选：
 
@@ -219,5 +227,8 @@ pnpm --silent exec niceeval compare <baseline-run-id> -- <candidate-run-id> --mo
 | `paired`（默认） | 按同一道评估用例逐题配对，最适合看“这次改动让哪些题变好或变差” |
 | `exact` | 要求两边题目集合完全一致，不同即报错，适合发布门禁 |
 | `side-by-side` | 两边各自展示结果、不算差值，适合题目集合不同的并排查看 |
+
+先看输出中的 `Difference across Evals`。它按题计算差值和 95% 区间，再给出候选更好、更差或证据不足。
+同一个 Agent 重跑一次，也可能有几道题由通过变成失败。结论是 `inconclusive` 时，先增加题数或每题的采样次数。
 
 比较结果保留各自的分母、未配对项与缺失项，缺失不会被当成零分或失败。要在仓库首页展示徽章与成绩表，见[在 GitHub README 中添加徽章与评估结果](/zh/tutorials/readme-badges)。

@@ -83,6 +83,11 @@ niceeval 不需要专门的 CI 档——日志页给人看,默认的人读文本
    ```
 
 3. 检查逐题配对结果。若候选 Run 在对照版本原本通过的题目上出现失败（`regressed`），命令输出退化题目明细并以退出码 `1` 阻断发布；若仅有偶发波动且 `regressed` 数量未超门限，则判定通过。
+4. 门禁失败时，先看同一输出的 `Difference across Evals`，再决定是否阻断。
+
+单次采样的退化数对随机波动很敏感。两个相同的 Agent、20 题各 1 次、单题通过率 90% 时，`--max-regressions 0` 约有 85% 的概率失败。
+按题结论考虑了这种波动。结论为 `inconclusive` 时，文本说明证据不足，退出码仍只由 `--max-regressions` 决定。
+机器读取时用 `--json` 取 `comparison.evalDifference`，规则见[按题比较的区间](../../inspection/architecture.md#paired-eval-difference)。
 
 ## 边界
 

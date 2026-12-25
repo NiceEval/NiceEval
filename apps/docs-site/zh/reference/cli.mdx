@@ -114,10 +114,17 @@ niceeval show exp:baseline exp:candidate assertions --eval install/db-gpt
 
 ```sh
 niceeval compare run:<baseline-id> -- run:<candidate-id> --mode paired --max-regressions 0
+niceeval compare exp:<baseline-id> -- exp:<candidate-id>
 ```
 
-左右两组各至少一个 Run，组内用空格分开。模式为 `paired`、`side-by-side` 或 `exact`。
-`--max-regressions` 只用于 paired 或 exact；回退数量超过上限时命令失败。追加 `--json` 读取相同比较的机器结果。
+左右两组各至少一个 Run 或 Experiment，组内用空格分开。`exp:<id>` 使用 `show exp:<id>` 显示的结果，输出会列出实际读取的 Run。
+模式为 `paired`、`side-by-side` 或 `exact`。
+
+`paired` 与 `exact` 按题汇总两侧的通过率或得分，给出平均差值、95% 区间和结论：`better`、`worse` 或 `inconclusive`。
+`inconclusive` 表示证据不足，不表示两边一样；增加题数或每题的 `attempts` 后再比较。
+执行出错、跳过和缺失的 Attempt 单独计数，不算失败。机器结果在 `comparison.evalDifference`。
+
+`--max-regressions` 只用于 paired 或 exact；它只数单次由通过变为失败的 Attempt，超过上限时命令失败，不受按题结论影响。追加 `--json` 读取相同比较的机器结果。
 
 ## `niceeval view`
 

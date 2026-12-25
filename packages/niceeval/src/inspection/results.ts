@@ -441,6 +441,22 @@ const VerdictCausesSchema = Schema.Struct({
   omittedCount: Schema.Number,
   omittedGroupCount: Schema.Number,
 });
+const FailedGatesSchema = Schema.Struct({
+  items: Schema.Array(
+    Schema.Struct({
+      entryId: Schema.String,
+      label: Schema.String,
+      groupPath: Schema.Array(Schema.String),
+      /** Null when the matcher did not retain the operand. */
+      expected: Schema.NullOr(Schema.String),
+      actual: Schema.NullOr(Schema.String),
+      detail: Schema.NullOr(Schema.String),
+      truncated: Schema.Boolean,
+    }),
+  ),
+  total: Schema.Number,
+  omittedCount: Schema.Number,
+});
 
 export const InspectionAttemptResultSchema = Schema.Struct({
   sandboxState: AttemptStateResultSchema,
@@ -450,6 +466,7 @@ export const InspectionAttemptResultSchema = Schema.Struct({
     Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literals(["not-recorded", "invalid"]) }),
   ]),
   verdictCauses: Schema.optional(VerdictCausesSchema),
+  failedGates: Schema.optional(FailedGatesSchema),
   terminal: Schema.optionalKey(
     Schema.Union([
       Schema.Struct({ kind: Schema.Literal("explicit-skip"), reason: Schema.String, truncated: Schema.Boolean }),

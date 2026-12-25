@@ -94,7 +94,12 @@ niceeval show @1K1P0VJAPVJ12
 
 ```sh
 niceeval compare <left-run-id> -- <right-run-id> --mode paired
+niceeval compare exp:harness/stable -- exp:harness/canary
 ```
+
+第二种写法比较两个 Experiment 当前选中的结果，输出写明实际使用的 Run。需要可复现的结论时，改用这些 Run ID。
+
+先看 `Difference across Evals` 的结论，再看单次退化。`inconclusive` 时增加题数或每题采样数，不把它写成“没有差别”。
 
 `side-by-side` 分别交付两组结果，不产生 delta。`exact` 要求 member domain 与 exact member set 相同。
 `paired` 使用第一方 pairing key，保留两侧和配对分母、unmatched、excluded、missing、issues 与 Evidence。

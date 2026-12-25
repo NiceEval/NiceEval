@@ -6,7 +6,7 @@
 
 ```sh
 niceeval show [<对象>...] [<方面>] [<ID>] [--json] [--explain] [--all] [--continuation <token>] [方面专属 flag]
-niceeval compare <run>... -- <run>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+niceeval compare <对象>... -- <对象>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
 niceeval view [<对象>] [<方面>] [<ID>]
 ```
 
@@ -52,7 +52,7 @@ Run、Run 列表与当前结果没有方面。
 
 断言图片写作 `niceeval show @<locator> ae_<id> image <image-id> --output <file>`，只把字节写入文件，不向终端输出二进制。
 
-比较两组 Run 不是“看一个对象”，因此是独立动词 `niceeval compare`，左右两组用 `--` 分开，见[比较两组 Run](#比较两组-run)。
+比较两组 Run 或 Experiment 不是“看一个对象”，因此是独立动词 `niceeval compare`，左右两组用 `--` 分开，见[比较两组 Run](#比较两组-run)。
 
 ## 当前 Results
 
@@ -583,7 +583,7 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
 - 一个或多个 `run:<id>` 逐个调用 exact `run.get`，并且只消费这一份闭合 result。
   它显示指定 Run 的 identity、时间、denominator、Member/Attempt locators、Verdict、score、coverage、usage 与 limitations。
   重复对象的输入顺序不是业务排序 authority。
-- `@<locator>` 在同一读取 cut 调用 `attempt.get` 和 `attempt.usage`，首先显示该 Attempt 的总费用，再显示精确身份、Verdict、score、coverage、Assertion
+- `@<locator>` 在同一读取 cut 调用 `attempt.get` 和 `attempt.usage`。有质量门失败时先列出这些断言，然后显示该 Attempt 的总费用，再显示精确身份、Verdict、score、coverage、Assertion
   摘要、section states 与 limitations。末尾 `Next` 优先给出 assertions 与 execution，其余入口由同一读取的 `--json` 列出。
 
   `attempt.get` 的 result 直接带 `diagnostics.items`：每项的 phase、code、有界 summary、是否截断与可展开的 Evidence ID。
@@ -606,6 +606,11 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
   文本视图在 Verdict 下写 `Stopped at <label>; later steps did not run`，Experiment 与 Results 表在该 Attempt 的 Verdict 后标注 `stopped`。
   errored Attempt 的诊断阶段是 `sandbox.prepare`、`sandbox.command` 或 `agent.install` 时，末尾 `Next` 优先给出 `execution` 里对应命令输出的命令。
   overview 与 `execution` 的 `cache-degraded` 诊断显示具名降级 reason 与受影响的 Before 节点；若有远端调用错误，给出可展开的稳定 ID。
+  Verdict 为 `failed`，或 Score Eval 因质量门失败归零时，result 带 `failedGates`，列出 `decision.gate` 为 `failed` 的断言。
+  每项给出 entryId、label、groupPath、`expected`、`actual`、`detail` 与 `truncated`。列表最多 20 项，另给 `total` 与 `omittedCount`。
+  期望与实际取自封存时已脱敏的判定说明。matcher 没有保存某个操作数时该字段为 `null`，文本写 `not recorded`，不从源码推断。
+  文本视图把这些断言放在费用之前，最多显示 5 项。每项附上读取完整证据的命令，其余用 `assertions --unmet` 读取。
+
 - `@<locator> assertions` 调用 `attempt.assertions`，显示断言条目的判定、分值、结构化理由与聚焦证据。
   `@<locator> ae_<id>` 选择单项断言；默认以 compact 紧凑摘要交付，加 `--full` 包含完整原始材料与上下文行。
 - `exp:<id>... assertions` 调用 `experiments.assertions`，按 Eval 把各 Experiment 的断言条目排成判据矩阵，见[跨 Experiment 的判据矩阵](#跨-experiment-的判据矩阵)。
@@ -730,10 +735,17 @@ Events 的全部人读字符串按码点去掉控制字符与双向格式控制�
 ## 比较两组 Run
 
 ```sh
-niceeval compare <run-id>... -- <run-id>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+niceeval compare <对象>... -- <对象>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+niceeval compare exp:harness/stable -- exp:harness/canary
 ```
 
-`compare` 调用固定 Inspection 操作 `runs.compare`，比较两组已封口的 Run。`--` 左侧是对照版本，右侧是候选，各至少一项。
+`compare` 调用固定 Inspection 操作 `runs.compare`。`--` 左侧是对照版本，右侧是候选，各至少一项。
+对象是 `run:<id>`、不带前缀的 Run ID 或 `exp:<id>`，同一侧可以混用。
+
+`exp:<id>` 选中的结果与 `show exp:<id>` 相同：各计划位置在最新 Run 中的结果。本机有项目配置时，去掉当前声明已不支持的位置。
+输出列出两侧实际使用的 Run，机器结果在 `left.runs`、`right.runs` 与 `experimentIds` 中给出。
+Experiment 没有可用结果时，命令以 `inspection-selection-missing` 失败并写出该 `exp:<id>`，不改用更早的 Run。
+
 `--mode` 默认为 `paired`，亦可选 `side-by-side` 或 `exact`。`--json` 写一行 `runs.compare` 的 document，规则同 [machine 输出与错误面](#machine-输出与错误面)。
 
 `paired` 模式按 `(evalId, attemptOrdinal)` 逐题配对，呈现两侧 Verdict、Score、Transition、得分差与成本差。
@@ -744,7 +756,27 @@ Transition 列区分 `stable-passed`、`stable-failed`、`regressed`、`improved
 ### 跨 Experiment 的判据矩阵
 
 校准评分判据时，作者要回答三个问题：哪条判据在所有候选上都是零分或满分，哪条只在某个候选上丢分，哪条没有被求值。
+
+同一序号的两次采样没有对应关系，单次 `passed → failed` 可能只是随机波动。因此 `paired` 与 `exact` 还按题汇总，写出以下内容：
+
+- 候选减对照的平均差值、95% 区间与结论 `better`、`worse` 或 `inconclusive`。
+- 参与比较的题数，以及两侧每题的采样数。
+- 未计入的 `errored`、`skipped`、缺失与无完整得分的 Attempt，两侧共用的 Attempt，以及没有配对的题。
+
+通过率与得分分别给出结论。机器结果是 `comparison.evalDifference`，`side-by-side` 时为 `null`。
+没有可配对的题时 `metrics` 为空，文本写 `inconclusive`。方法、假设与局限见[按题比较的区间](architecture.md#paired-eval-difference)。
+
+```text
+Difference across Evals · pass rate
+
+Conclusion            inconclusive (insufficient evidence that either side is better)
+Candidate - baseline  -10.0 percentage points; 95% interval -31.2 to +15.4
+Evals compared        20
+Samples per Eval      1 baseline; 1 candidate
+```
+
 单个 Attempt 的断言列表回答不了这些问题。`experiments.assertions` 在一个 `PublicationCutoff` 下读取一组 Experiment，
+门限只数单次退化，不读取按题结论。门禁失败而结论是 `inconclusive` 时，错误输出说明证据不足。
 按 Eval 把它们的断言条目排成「判据 × Planned attempt」矩阵。
 
 ```sh

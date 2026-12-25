@@ -1185,6 +1185,7 @@ export function renderAttempt(
       title: `Attempt ${value.locator}`,
       meta: value.verdict ?? value.outcome,
       blocks: [
+        ...failedGateBlocks(value, record),
         ...(value.totalCosts === undefined ? [] : totalCostBlocks(value.totalCosts)),
         {
           kind: "keyValue",
@@ -1309,6 +1310,42 @@ export function renderAttempt(
       ],
     },
   ]);
+}
+
+const VISIBLE_FAILED_GATES = 5;
+
+function failedGateBlocks(value: AttemptView, record: string | undefined): TerminalPanelContentBlock[] {
+  const gates = value.failedGates;
+  if (gates === undefined) return [];
+  const visible = gates.items.slice(0, VISIBLE_FAILED_GATES);
+  const hidden = gates.total - visible.length;
+  return [
+    {
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title: `${value.verdict === "scored" ? "Score zeroed" : "Failed"} because ${gates.total} gates did not pass`,
+    },
+    ...visible.flatMap((gate): TerminalPanelContentBlock[] => [
+      {
+        kind: "keyValue",
+        entries: [
+          { key: "Gate", value: [...gate.groupPath, gate.label].join(" / ") },
+          { key: "Expected", value: gate.expected ?? "not recorded" },
+          { key: "Actual", value: gate.actual ?? "not recorded" },
+          ...(gate.detail === null ? [] : [{ key: "Detail", value: gate.detail }]),
+          ...(gate.truncated ? [{ key: "Preview", value: "truncated; open the evidence for the full text" }] : []),
+        ],
+      },
+      { kind: "command", command: diagnosticShowCommand(value.locator, `${gate.entryId} --full`, record) },
+    ]),
+    ...(hidden === 0
+      ? []
+      : ([
+          { kind: "keyValue", entries: [{ key: "More failed gates", value: String(hidden) }] },
+          { kind: "command", command: diagnosticShowCommand(value.locator, "assertions --unmet", record) },
+        ] satisfies TerminalPanelContentBlock[])),
+  ];
 }
 
 function agentInstallBlocks(install: AttemptView["agentInstall"]): TerminalPanelContentBlock[] {
@@ -3426,6 +3463,88 @@ function classifyEvalTriage(
   };
 }
 
+const CONCLUSIONS = {
+  better: "candidate is better (the 95% interval is above zero)",
+  worse: "candidate is worse (the 95% interval is below zero)",
+  inconclusive: "inconclusive (insufficient evidence that either side is better)",
+} as const;
+
+const signedPoints = (value: number): string => `${value > 0 ? "+" : ""}${(value * 100).toFixed(1)}`;
+
+/** Shown beside a failed gate, whose exact transitions do not account for sampling noise. */
+export function comparisonEvidenceNote(comparison: Comparison): string {
+  const value = comparison.evalDifference;
+  if (value === null || value.metrics.some(({ conclusion }) => conclusion !== "inconclusive")) return "";
+  return "Evidence is insufficient: the difference across Evals is inconclusive, so these regressions may be sampling noise.\n";
+}
+
+function evalDifferenceBlocks(value: NonNullable<Comparison["evalDifference"]>): TerminalBlock[] {
+  const samples = ({ min, max }: { readonly min: number; readonly max: number }) =>
+    min === max ? String(min) : `${min}-${max}`;
+  const excluded = (side: "left" | "right") => {
+    const { errored, skipped, missing, unscored } = value.excluded[side];
+    return `${errored} errored; ${skipped} skipped; ${missing} missing; ${unscored} unscored`;
+  };
+  return [
+    ...(value.metrics.length === 0
+      ? [
+          { meta: undefined, attachNext: false, kind: "divider" as const, title: "Difference across Evals" },
+          {
+            kind: "keyValue" as const,
+            entries: [
+              {
+                key: "Conclusion",
+                value: "inconclusive (insufficient evidence: no Eval has usable samples on both sides)",
+              },
+            ],
+          },
+        ]
+      : value.metrics.flatMap((metric): TerminalBlock[] => [
+          {
+            meta: undefined,
+            attachNext: false,
+            kind: "divider",
+            title: `Difference across Evals · ${metric.metric === "pass-rate" ? "pass rate" : "score"}`,
+          },
+          {
+            kind: "keyValue",
+            entries: [
+              { key: "Conclusion", value: CONCLUSIONS[metric.conclusion] },
+              {
+                key: "Candidate - baseline",
+                value: `${signedPoints(metric.difference)} percentage points; 95% interval ${signedPoints(metric.interval.lower)} to ${signedPoints(metric.interval.upper)}`,
+              },
+              { key: "Evals compared", value: String(metric.evalCount) },
+              {
+                key: "Samples per Eval",
+                value: `${samples(metric.samplesPerEval.left)} baseline; ${samples(metric.samplesPerEval.right)} candidate`,
+              },
+            ],
+          },
+        ])),
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Not counted, baseline", value: excluded("left") },
+        { key: "Not counted, candidate", value: excluded("right") },
+        ...(value.excluded.sharedAttempts === 0
+          ? []
+          : [{ key: "Shared Attempts", value: `${value.excluded.sharedAttempts} reused by both sides; not counted` }]),
+        ...(value.excluded.evalsWithoutPair === 0
+          ? []
+          : [{ key: "Evals without a pair", value: String(value.excluded.evalsWithoutPair) }]),
+      ],
+    },
+  ];
+}
+
+function comparisonRuns(side: Comparison["left"]): string {
+  const runs = side.runs.map((run) => `run:${run.runId}`).join(", ");
+  return side.experimentIds.length === 0
+    ? runs
+    : `${runs} (selected by ${side.experimentIds.map((id) => `exp:${id}`).join(", ")})`;
+}
+
 export function renderComparison(comparison: Comparison, attempts: ComparisonAttempts): string {
   const erroredPairs =
     comparison.mode === "side-by-side"
@@ -3436,6 +3555,15 @@ export function renderComparison(comparison: Comparison, attempts: ComparisonAtt
         ).length;
   const blocks: TerminalBlock[] = [
     { meta: undefined, attachNext: false, kind: "divider", title: `Run comparison · ${comparison.mode}` },
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Baseline", value: comparisonRuns(comparison.left) },
+        { key: "Candidate", value: comparisonRuns(comparison.right) },
+      ],
+    },
+    ...(comparison.evalDifference === null ? [] : evalDifferenceBlocks(comparison.evalDifference)),
+    { meta: undefined, attachNext: false, kind: "divider", title: "Attempt pairs" },
     {
       kind: "keyValue",
       entries: [
