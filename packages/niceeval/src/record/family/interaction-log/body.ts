@@ -80,6 +80,8 @@ const TurnResult = Schema.Struct({
   observed: Schema.Unknown,
   /** Every physical Agent call of this Turn, rejected retries included. */
   usageContributions: Schema.Array(Schema.Unknown),
+  /** Agent calls that a retry replaced, with their events. A Judge that reads the history must know of them. */
+  rejectedSends: Schema.Array(Schema.Struct({ sendAttempt: Count, events: Schema.Array(Schema.Unknown) })),
 });
 
 export const INTERACTION_BODY_SCHEMAS = {

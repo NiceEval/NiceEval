@@ -206,6 +206,11 @@ export class RunSession implements AgentSession {
   }
 }
 
+export interface RejectedSend {
+  readonly sendAttempt: number;
+  readonly events: readonly StreamEvent[];
+}
+
 export interface SessionDeps {
   agent: Agent;
   /** Per-Attempt domain object returned by `defineAgent({ create(ctx) })`, exposed on `send(input, ctx).app`. */
@@ -328,6 +333,7 @@ export class SessionManager {
   evidenceCoverage: ResolvedEvidenceCoverage;
   /** 自动重试吸收的物理 send 失败；不混进 allEvents。 */
   readonly retryAttempts: RetryAttemptRecord[] = [];
+  private readonly rejectedSendsByTurn = new Map<TurnId, RejectedSend[]>();
   private readonly usageContributions: AgentUsageContribution[] = [];
 
   /** A call-time copy; terminal replacement never changes an earlier pending cut. */
@@ -412,6 +418,11 @@ export class SessionManager {
 
   observedTurnState(snapshot: ObservedTurnSnapshot): ObservedTurnState | undefined {
     return this.observedTurnStates.get(snapshot);
+  }
+
+  /** Events of the physical calls that a retry replaced, in call order. Default history cannot include them. */
+  rejectedSends(turnId: TurnId): readonly RejectedSend[] {
+    return this.rejectedSendsByTurn.get(turnId) ?? [];
   }
 
   /** Absorbed retry events have no sealed observed identities to include in default history. */
@@ -618,6 +629,9 @@ export class SessionManager {
         classifier: this.deps.agent.classifySendFailure,
         onRetryAttempt: ({ sendAttempt, startedAt, durationMs, failure, classification }) => {
           const process = failure.process;
+          const rejected = this.rejectedSendsByTurn.get(turnId) ?? [];
+          rejected.push({ sendAttempt, events: failure.events ?? [] });
+          this.rejectedSendsByTurn.set(turnId, rejected);
           this.retryAttempts.push({
             sessionIndex: session.index,
             turnIndex,

@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test as base } from "vitest";
 import {
@@ -34,6 +34,7 @@ import {
   type SealedInteractionLog,
 } from "../../packages/niceeval/src/runner/interaction-log/recorder.ts";
 import { interactionDigest } from "../../packages/niceeval/src/runner/interaction-log/sandbox.ts";
+import { makeSendFailure } from "../../packages/niceeval/src/context/send-failures.ts";
 import { SandboxCommandExitError } from "../../packages/niceeval/src/sandbox/operations.ts";
 import { createSensitiveTextRedactor } from "../../packages/niceeval/src/sandbox/redaction.ts";
 import type { CommandResult, Sandbox } from "../../packages/niceeval/src/sandbox/types.ts";
@@ -128,6 +129,7 @@ const test = base.extend<{ harness: Harness; judge: ResolvedJudgeConfig | undefi
     harness.sandbox = memorySandbox(files, (script) => harness.commandResult(script));
     const agent = defineSandboxAgent({
       name: "memory",
+      classifySendFailure: () => ({ retryable: true, reason: "busy" }),
       install: { identity: { agent: "memory", version: "1", revision: "1" }, probe: shell("true") },
       send: async (input, ctx) => {
         // The Agent works in the same Sandbox. None of this is the author's doing.
@@ -147,7 +149,13 @@ const test = base.extend<{ harness: Harness; judge: ResolvedJudgeConfig | undefi
       resources: {} as never,
       judge,
       redactEvidenceText: createSensitiveTextRedactor(registered),
-      requestEffect: (effect) => Effect.runPromise(effect),
+      requestEffect: (effect) =>
+        Effect.runPromise(
+          Effect.flatMap(Clock.Clock, (clock) =>
+            // The wait before a retry ends at once.
+            Effect.provideService(effect, Clock.Clock, Object.create(clock, { sleep: { value: () => Effect.void } })),
+          ),
+        ),
       executeStop: (effect) => Effect.runPromise(effect),
       elapsedMs: () => 12.5,
       evaluationKind: "score",
@@ -482,6 +490,27 @@ test("an Adapter that keeps changing the state it returns changes neither the au
     usage: { inputTokens: 10 },
     usageContributions: [{ usage: { inputTokens: 10 } }],
   });
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("the events of a call that a retry replaced stay with their Turn", async ({ harness }) => {
+  const refusal = { type: "error" as const, message: "overloaded" };
+  await harness.t.send("zero");
+  let calls = 0;
+  harness.reply = () => {
+    calls += 1;
+    if (calls <= 2)
+      throw makeSendFailure({ acceptance: "rejected", message: "busy", events: calls === 1 ? [refusal] : [] });
+    return { status: "completed", events: [assistant("done")] };
+  };
+  await harness.t.send("one");
+  expect(only(harness.seal(), "turn").map(({ result }) => result.rejectedSends)).toEqual([
+    [],
+    [
+      { sendAttempt: 0, events: [refusal] },
+      { sendAttempt: 1, events: [] },
+    ],
+  ]);
 });
 
 // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
