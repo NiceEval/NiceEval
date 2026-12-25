@@ -240,6 +240,10 @@ test("accepting a whole Run into another Experiment keeps the rename proof and r
     expect(result.code, options.join(" ")).toBe(1);
     expect(result.stdout + result.stderr).toMatch(reason);
   }
+  // Every preview ends with the exact command that applies it.
+  const unchanged = await invokeCli(cwd, ["exp", "accept", "--run", runId, "--dry"]);
+  expect(unchanged.code, unchanged.stderr).toBe(0);
+  expect(unchanged.stdout).toContain(`niceeval exp accept --run ${runId}`);
   const preview = await invokeCli(cwd, ["exp", "accept", "--run", runId, "--to", "moved", "--dry"]);
   expect(preview.code, preview.stderr).toBe(0);
   expect(preview.stdout).toContain(`niceeval exp accept --run ${runId} --to moved\n`);
