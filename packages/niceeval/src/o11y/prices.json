@@ -1,6 +1,6 @@
 {
   "$source": "models.dev",
-  "$asOf": 1798153909165,
+  "$asOf": 1798168255043,
   "$modelRequest": 0,
   "$note": "per-1M-token USD prices; vendored snapshot from models.dev with LiteLLM first-party fallbacks. contextWindows: positive safe-integer token limits from models.dev limit.context (first-party provider precedence), falling back to LiteLLM max_input_tokens (never max_tokens).",
   "prices": {
@@ -9210,9 +9210,9 @@
       "cacheRead": 0.00864
     },
     "google/gemma-4-26b-a4b-it:thinking": {
-      "in": 0.075,
-      "out": 0.225,
-      "cacheRead": 0.0375
+      "in": 0.06375,
+      "out": 0.19125,
+      "cacheRead": 0.031875
     },
     "google/gemma-4-31B-it": {
       "in": 0.280375,
@@ -17347,11 +17347,13 @@
     },
     "reka/reka-edge-2603": {
       "in": 0.105,
-      "out": 0.105
+      "out": 0.105,
+      "cacheRead": 0
     },
     "reka/reka-flash-3": {
       "in": 0.105,
-      "out": 0.21
+      "out": 0.21,
+      "cacheRead": 0
     },
     "rekaai/reka-edge": {
       "in": 0.1058,
@@ -19765,6 +19767,11 @@
       "out": 4.4,
       "cacheRead": 0.3,
       "cacheWrite": 1.2
+    },
+    "z-ai/glm-5.4-abliterated": {
+      "in": 1,
+      "out": 2,
+      "cacheRead": 0.156
     },
     "z-ai/glm-5.4:thinking": {
       "in": 1.4,
@@ -26648,7 +26655,6 @@
     "empiriolabs/step-3-5-flash-2603": 262144,
     "empiriolabs/step-3-7-flash": 262144,
     "empiriolabs/step-5": 1048576,
-    "empiriolabs/step-5-preview": 1024000,
     "empiriolabs/stepaudio-2-5-chat": 262144,
     "empiriolabs/stepaudio-3-chat": 262144,
     "empiriolabs/text-embedding-v4": 8192,
@@ -27037,6 +27043,7 @@
     "fireworks_ai/accounts/fireworks/models/glm-5p3": 1048576,
     "fireworks_ai/accounts/fireworks/models/glm-5p3-flash": 1048576,
     "fireworks_ai/accounts/fireworks/models/glm-5p3-spot": 1048576,
+    "fireworks_ai/accounts/fireworks/models/glm-5p4": 1048576,
     "fireworks_ai/accounts/fireworks/models/gpt-oss-120b": 131072,
     "fireworks_ai/accounts/fireworks/models/gpt-oss-20b": 131072,
     "fireworks_ai/accounts/fireworks/models/gpt-oss-safeguard-120b": 131072,
@@ -31815,7 +31822,6 @@
     "mistral/codestral-latest": 256000,
     "mistral/codestral-mamba-latest": 256000,
     "mistral/deepseek-v4-1-flash-1017": 1048576,
-    "mistral/deepseek-v4-1-flash-1214": 1048576,
     "mistral/deepseek-v4.1-flash-1017": 1048576,
     "mistral/devstral-2512": 262144,
     "mistral/devstral-latest": 256000,
@@ -31847,8 +31853,8 @@
     "mistral/mistral-5-flash": 1048576,
     "mistral/mistral-5-nano": 1048576,
     "mistral/mistral-code-agent-latest": 256000,
-    "mistral/mistral-code-fim-latest": 128000,
-    "mistral/mistral-code-latest": 128000,
+    "mistral/mistral-code-fim-latest": 256000,
+    "mistral/mistral-code-latest": 256000,
     "mistral/mistral-embed": 8000,
     "mistral/mistral-embed-2312": 8192,
     "mistral/mistral-large-2512": 262144,
@@ -32710,6 +32716,7 @@
     "nano-gpt/tencent/hy3": 262144,
     "nano-gpt/tencent/hy4": 1048576,
     "nano-gpt/tencent/hy4-flash": 1000000,
+    "nano-gpt/tencent/hy4.1-flash": 1048576,
     "nano-gpt/thinkingmachines/inkling": 1048000,
     "nano-gpt/thinkingmachines/inkling-2-mini": 1048576,
     "nano-gpt/thinkingmachines/inkling-2-small": 1048576,
@@ -32775,6 +32782,7 @@
     "nano-gpt/z-ai/glm-5.3-uncensored": 1048576,
     "nano-gpt/z-ai/glm-5.3:thinking": 1048576,
     "nano-gpt/z-ai/glm-5.4": 1048576,
+    "nano-gpt/z-ai/glm-5.4-abliterated": 1048576,
     "nano-gpt/z-ai/glm-5.4:thinking": 1048576,
     "nano-gpt/z-ai/glm-5:thinking": 200000,
     "nano-gpt/z-ai/glm-5v-turbo": 202800,
@@ -33429,6 +33437,7 @@
     "oathbreaker/oathbreaker-deepseek-v4.1-flash-fast": 524288,
     "oathbreaker/oathbreaker-glm-5.3": 1048576,
     "oathbreaker/oathbreaker-glm-5.3-flash": 1048576,
+    "oathbreaker/oathbreaker-glm-5.4": 1048576,
     "oathbreaker/oathbreaker-kimi-k3.1-pro": 524288,
     "oathbreaker/oathbreaker-qwen4-35b-a3b": 524288,
     "obliteratus-kimi-k3-1-pro": 1000000,
@@ -34145,7 +34154,9 @@
     "opencode/seaglass-alpha-free": 1048576,
     "opencode/space-bunny-free": 1048576,
     "opencode/step-5-preview-free": 1000000,
+    "opencode/subq-savant-1.4": 4194304,
     "opencode/subq-savant-1.4-free": 4194304,
+    "opencode/subq-savant-1.5": 4194304,
     "opencode/text-embedding-3-large": 8192,
     "opencode/text-embedding-3-small": 8192,
     "opencode/tidepool-alpha-free": 1048576,
@@ -39329,6 +39340,7 @@
     "z-ai/glm-5.3:tee": 1048576,
     "z-ai/glm-5.3:thinking": 1048576,
     "z-ai/glm-5.4": 1000000,
+    "z-ai/glm-5.4-abliterated": 1048576,
     "z-ai/glm-5.4:thinking": 1048576,
     "z-ai/glm-5:thinking": 200000,
     "z-ai/glm-5v-turbo": 202752,
