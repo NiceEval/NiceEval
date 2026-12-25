@@ -41,7 +41,6 @@ description: "用 show 和 view 读取运行记录。"
 | `source-slot-missing` | 最近来源 Run 没有这个 Attempt 槽位 | 常见于增加次数；核对 `--dry --json` 后重跑缺口 |
 | `source-member-missing` | 来源 Run 有计划槽位，但没有已发布的 Attempt 成员 | 可能尚在执行或已中断；先 `niceeval show run:<run-id>`，结束后重跑缺口 |
 | `source-core-invalid` | 来源的核心记录或关联不合法 | 保留证据，用 `niceeval show run:<run-id>` 取证并报告；不要改写 Record |
-| `source-publication-unavailable` | 来源 Attempt 的发布证据不可用 | 用 `niceeval show @<locator>` 取证；确认运行结束后重跑缺口 |
 | `source-attachment-unavailable` | 沿用所需附件未记录或缺失 | 用 `niceeval show @<locator> assertions` 和 `timing` 取证，再重跑 |
 | `source-attachment-unsupported` | 当前安装版本不支持来源附件 | 核对安装版本，用 `niceeval show @<locator>` 保存诊断并报告 |
 | `source-attachment-invalid` | 所需附件内容无效 | 保留记录，用 `niceeval show @<locator>` 取证并报告 |

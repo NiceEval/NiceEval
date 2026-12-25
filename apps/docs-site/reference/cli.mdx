@@ -41,7 +41,6 @@ When `locked` also appears, wait for the lock holder to finish before assessing 
 | `source-slot-missing` | The latest source Run has no such Attempt slot | Often caused by increasing the Attempt count; check `--dry --json`, then rerun the gap |
 | `source-member-missing` | The source Run has a planned slot but no published Attempt member | It may still be running or have been interrupted; inspect `niceeval show run:<run-id>` first, then rerun the gap once it ends |
 | `source-core-invalid` | The source's core records or relations are invalid | Preserve evidence, inspect with `niceeval show run:<run-id>`, and report it; do not rewrite the Record |
-| `source-publication-unavailable` | The source Attempt's publication evidence is unavailable | Collect evidence with `niceeval show @<locator>`; confirm the run has ended before rerunning the gap |
 | `source-attachment-unavailable` | An attachment required for reuse was not recorded or is missing | Collect evidence with `niceeval show @<locator> assertions` and `timing`, then rerun |
 | `source-attachment-unsupported` | The installed version does not support a source attachment | Check the installed version, save diagnostics with `niceeval show @<locator>`, and report it |
 | `source-attachment-invalid` | A required attachment has invalid contents | Preserve the records, collect evidence with `niceeval show @<locator>`, and report it |
