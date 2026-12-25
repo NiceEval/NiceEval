@@ -34,49 +34,49 @@
       "from": "examples/zh/tier1/ai-sdk-v7",
       "to": "examples/zh/tier2/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "2014e41bdee6e73b9590f953db7164f521af678c"
+      "baseTree": "11e0d4f76f40ed07fd2ae624440f7aa31d3787b8"
     },
     {
       "from": "examples/zh/tier1/codex-sdk",
       "to": "examples/zh/tier2/codex-sdk",
       "contract": "overlay",
-      "baseTree": "97f469199e323c2e8b8750ee02dda73b775bf74c"
+      "baseTree": "2f286a911876979633b41f857fd2b2312197c725"
     },
     {
       "from": "examples/zh/tier1/langgraph",
       "to": "examples/zh/tier2/langgraph",
       "contract": "overlay",
-      "baseTree": "79a7ab8ddae3df4c2c47a25aac6158c293597bf7"
+      "baseTree": "254db9e9c151aa41914ac256e56f164ef341838c"
     },
     {
       "from": "examples/zh/tier2/ai-sdk-v7",
       "to": "examples/zh/tier3/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "bff2ca40fc119281289aef87d8f727886498b264"
+      "baseTree": "3c27f953a0c90e73ae9562cd93807da2d471fe60"
     },
     {
       "from": "examples/zh/tier2/codex-sdk",
       "to": "examples/zh/tier3/codex-sdk",
       "contract": "overlay",
-      "baseTree": "9aa72f9049a49c30a7a317f94550b58794caf8c1"
+      "baseTree": "65d7875eafca6207f9c1fd9a2f90edccd32c921c"
     },
     {
       "from": "examples/zh/tier2/langgraph",
       "to": "examples/zh/tier3/langgraph",
       "contract": "overlay",
-      "baseTree": "2ddba2d5f7993216ff3d35e0ac6e63ad76868e56"
+      "baseTree": "ffe5cb2d4ed5d95672b551b013935516ce1f3cb1"
     },
     {
       "from": "examples/zh/tier1/claude-sdk",
       "to": "examples/zh/tier3/claude-sdk",
       "contract": "overlay",
-      "baseTree": "8686a46364e6d5926577fb959a226444f1e3ba32"
+      "baseTree": "457f11f9325be55abb7520d1ef229074f6d7c2f9"
     },
     {
       "from": "examples/zh/tier1/pi-sdk",
       "to": "examples/zh/tier3/pi-sdk",
       "contract": "overlay",
-      "baseTree": "d8761ffccf4c27697ecaf08c43be8cc4752fddcf"
+      "baseTree": "738f82d4297d8d818a0cda9edc7c388ea8723c12"
     }
   ]
 }
