@@ -750,12 +750,6 @@ Experiment 没有可用结果时，命令以 `inspection-selection-missing` 失�
 
 `paired` 模式按 `(evalId, attemptOrdinal)` 逐题配对，呈现两侧 Verdict、Score、Transition、得分差与成本差。
 Transition 列区分 `stable-passed`、`stable-failed`、`regressed`、`improved` 与 `incomparable`。
-指定 `--max-regressions <n>` 时，若退化题数超过门限则以非零退出，用于 CI 对照版本发布门禁（见 [REL-6](../../../user-story.md#周芷宁在发布前选出更合适的-agent-配置)）。
-文本输出的 `Next` 与 document 的 `links` 指向两侧的 Run 与发生变化的 Attempt。
-
-### 跨 Experiment 的判据矩阵
-
-校准评分判据时，作者要回答三个问题：哪条判据在所有候选上都是零分或满分，哪条只在某个候选上丢分，哪条没有被求值。
 
 同一序号的两次采样没有对应关系，单次 `passed → failed` 可能只是随机波动。因此 `paired` 与 `exact` 还按题汇总，写出以下内容：
 
@@ -775,7 +769,7 @@ Evals compared        20
 Samples per Eval      1 baseline; 1 candidate
 ```
 
-单个 Attempt 的断言列表回答不了这些问题。`experiments.assertions` 在一个 `PublicationCutoff` 下读取一组 Experiment，
+指定 `--max-regressions <n>` 时，若退化题数超过门限则以非零退出，用于 CI 对照版本发布门禁（见 [REL-6](../../../user-story.md#周芷宁在发布前选出更合适的-agent-配置)）。
 门限只数单次退化，不读取按题结论。门禁失败而结论是 `inconclusive` 时，错误输出说明证据不足。
 按 Eval 把它们的断言条目排成「判据 × Planned attempt」矩阵。
 
@@ -783,6 +777,12 @@ Samples per Eval      1 baseline; 1 candidate
 niceeval show exp:harness/v0.19.0 exp:harness/canary assertions
 niceeval show exp:install/v0.20.0 exp:install/canary assertions --eval install/db-gpt
 ```
+文本输出的 `Next` 与 document 的 `links` 指向两侧的 Run 与发生变化的 Attempt。
+
+### 跨 Experiment 的判据矩阵
+
+校准评分判据时，作者要回答三个问题：哪条判据在所有候选上都是零分或满分，哪条只在某个候选上丢分，哪条没有被求值。
+单个 Attempt 的断言列表回答不了这些问题。`experiments.assertions` 在一个 `PublicationCutoff` 下读取一组 Experiment，
 
 request 是 `{ kind: "experiments.assertions", experimentIds, evalIdPrefix?, continuation? }`；`continuation` 来自上一页 result，绑定同一 Experiment 集合、筛选与 cutoff。`experimentIds` 至少一项，去重后按 ID 排序；
 任一 ID 未命中时整次失败。`evalIdPrefix` 按 Eval ID 的路径前缀筛选，省略时包含全部 Eval。
@@ -1106,7 +1106,8 @@ Open: niceeval view exp:main
 component、renderer、静态导出、显示位置 handle 或其它作者面。机器输出只有 `--json` 一种，它不新增 operation 或 result shape。
 CLI 不探测 locale，只输出由 Inspection CLI presenter 直接拥有的英语文本，不建立中文或英语 message catalog。
 
-读取失败保留底层 Record 错误分类、操作与原因。旧格式明确提示保留原存储后重新运行，不建议不存在的迁移命令；忙碌读取和资源限额表示本次读取未完成，不推断已发布数据损坏。
+读取失败保留底层 Record 错误分类、操作与原因。结果库格式不符时改读归档；没有归档时拒绝读取，处理办法见[结果保留 CLI](../result-retention/cli.md#读取归档)。
+忙碌读取和资源限额表示本次读取未完成，不推断已发布数据损坏。
 
 ## Judge 用量与总费用
 
