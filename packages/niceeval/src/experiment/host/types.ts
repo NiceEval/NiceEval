@@ -108,7 +108,6 @@ function isRunnerRecordCause(cause: unknown): cause is RunnerRecordOpenError | R
     case "record-resource-limit-exceeded":
     case "record-io-error":
     case "record-permission-denied":
-    case "record-maintenance-busy":
     case "record-coordination-deadline-invalid":
     case "record-coordination-timed-out":
     case "record-coordination-canceled":
