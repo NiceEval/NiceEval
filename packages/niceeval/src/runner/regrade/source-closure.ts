@@ -1038,22 +1038,35 @@ function sharedState(program: SyntaxNode): SyntaxNode | undefined {
   return nodes(program.body).find((statement) => !allowed(statement));
 }
 
+const pathIn = ({ root }: EvalModuleProjection, path: string): string => relative(root, path).split(sep).join("/");
+
+const closedAlone = new WeakMap<EvalModuleProjection, boolean>();
+/** An Eval that is closed never changes a module, whoever else loads it. */
+function isClosedAlone(projection: EvalModuleProjection): boolean {
+  const known = closedAlone.get(projection) ?? sourceClosureIssues(projection, new Set()).length === 0;
+  closedAlone.set(projection, known);
+  return known;
+}
+
 /**
  * Every reason why this Eval's source cannot be replayed, in source order. No issue means the source is closed.
  * `agentModules` comes from `agentModulePaths`. Undefined means unknown, which never counts as nothing shared.
+ * `loaded` holds the other Evals of the process. One of them that is not closed may change a module they share.
  */
 export function sourceClosureIssues(
   projection: EvalModuleProjection,
   agentModules: ReadonlySet<string> | undefined,
+  loaded: readonly EvalModuleProjection[] = [],
 ): readonly SourceClosureIssue[] {
   const byPath = new Map(projection.modules.map((fact) => [fact.path, fact]));
   const ownMembers = definedMembers(projection.modules);
   const issues: (SourceClosureIssue & { readonly start: number })[] = [];
   const add = (fact: ModuleFact, at: SyntaxNode, code: SourceClosureIssue["code"], summary: string): void => {
-    const path = relative(projection.root, fact.path).split(sep).join("/");
+    const path = pathIn(projection, fact.path);
     issues.push({ code, summary, source: { path, line: sourcePosition(fact.source, at.start).line }, start: at.start });
   };
   const start: SyntaxNode = { type: "Program", start: 0, end: 0 };
+  const changers = loaded.filter(({ entry }) => entry !== projection.entry);
   const entry = projection.modules[0];
   if (agentModules === undefined && entry !== undefined)
     add(
@@ -1073,15 +1086,17 @@ export function sourceClosureIssues(
     for (const issue of closure.issues) add(fact, issue.node, "source-not-closed", issue.summary);
     const shared = agentModules?.has(fact.path) ? sharedState(fact.program) : undefined;
     if (shared !== undefined) add(fact, shared, "state-shared-with-agent", "holds state that the Agent also loads");
+    const state = changers.length === 0 ? undefined : sharedState(fact.program);
+    const changer = state && changers.find((other) => other.modules.includes(fact) && !isClosedAlone(other));
+    if (state !== undefined && changer !== undefined)
+      add(fact, state, "source-not-closed", `holds state that ${pathIn(changer, changer.entry!)} may change`);
     return { fact, closure };
   });
   // The text of an assertion error depends on whether the terminal shows colours, so nobody may read it.
   if (checked.some(({ closure }) => closure.usesAssert))
     for (const { fact, closure } of checked)
       for (const at of closure.catches) add(fact, at, "source-not-closed", "may read the text of an assertion error");
-  const order = new Map(
-    projection.modules.map((fact, index) => [relative(projection.root, fact.path).split(sep).join("/"), index]),
-  );
+  const order = new Map(projection.modules.map((fact, index) => [pathIn(projection, fact.path), index]));
   return issues
     .toSorted((a, b) => order.get(a.source.path)! - order.get(b.source.path)! || a.start - b.start)
     .filter(

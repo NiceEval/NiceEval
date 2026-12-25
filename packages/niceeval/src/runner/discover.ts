@@ -48,7 +48,14 @@ import type {
 import { hashEvalSource, normalizeEvalSource } from "../record/source-hash.ts";
 import { digestOf } from "../sandbox/identity.ts";
 import { canonicalProjectRoot } from "../shared/project-root.ts";
-import { ProjectModuleGraph, attachEvalModules, evalModules, rootedModuleIdentity } from "./module-graph.ts";
+import {
+  ProjectModuleGraph,
+  attachEvalModules,
+  attachLoadedModules,
+  evalModules,
+  rootedModuleIdentity,
+  type EvalModuleProjection,
+} from "./module-graph.ts";
 import { parseSource, sourcePosition } from "./source-normalization.ts";
 import { DeclaredIdError, parseDeclaredId } from "./definition-id.ts";
 import { attachExperimentModules } from "./experiment-modules.ts";
@@ -968,6 +975,7 @@ export function discoverEvals(
       const claimed = new Map<AnyEvalDefinition, string>();
       const annotated = new Map<AnyEvalDefinition, DiscoveredEval>();
       const issues: DiscoveryIssue[] = [];
+      const groupProjections: EvalModuleProjection[] = [];
       const memberSourcePaths = new Set(evals.map((item) => item.sourcePath));
       for (const { file, id } of groupEntries) {
         const label = relative(root, file).split(sep).join("/");
@@ -1006,6 +1014,7 @@ export function discoverEvals(
               "Make the Eval Group entry and its project-local helper modules readable.",
             ]),
         });
+        groupProjections.push(groupProjection);
         const groupSources = yield* Effect.try({
           try: () =>
             rootedModuleIdentity(groupProjection, {
@@ -1100,7 +1109,10 @@ export function discoverEvals(
         });
       }
       if (issues.length > 0) return yield* Effect.fail(discoveryError(issues));
-      return evals.map((item) => annotated.get(item.definition) ?? item);
+      return attachLoadedModules(
+        evals.map((item) => annotated.get(item.definition) ?? item),
+        [...new Set(evals.map((item) => evalModules(item)!)), ...groupProjections],
+      );
     });
   if (options.generation !== undefined) return discoverWith(options.generation.import, options.generation.modules);
   return Effect.scoped(

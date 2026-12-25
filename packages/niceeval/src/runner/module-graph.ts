@@ -69,6 +69,17 @@ export function attachEvalModules(evalDef: DiscoveredEval, projection: EvalModul
   return evalDef;
 }
 export const evalModules = (evalDef: DiscoveredEval): EvalModuleProjection | undefined => projections.get(evalDef);
+const loadedProjections = new WeakMap<DiscoveredEval, readonly EvalModuleProjection[]>();
+/** Discovery loads every Eval and Eval Group into one process, where they share module instances. */
+export function attachLoadedModules(
+  evals: readonly DiscoveredEval[],
+  projections: readonly EvalModuleProjection[],
+): readonly DiscoveredEval[] {
+  for (const evalDef of evals) loadedProjections.set(evalDef, projections);
+  return evals;
+}
+export const loadedModules = (evalDef: DiscoveredEval): readonly EvalModuleProjection[] | undefined =>
+  loadedProjections.get(evalDef);
 export const dynamicModuleFacts = (evalDef: DiscoveredEval): readonly UnresolvedModule[] =>
   evalModules(evalDef)?.unresolved ?? [];
 const idName = (node: unknown): string | undefined =>

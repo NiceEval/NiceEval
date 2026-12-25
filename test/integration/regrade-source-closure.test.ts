@@ -31,8 +31,12 @@ async function issues(files: Files, agentModules: readonly string[] = []) {
     await mkdir(dirname(join(cwd, name)), { recursive: true });
     await writeFile(join(cwd, name), content);
   }
-  const projection = new ProjectModuleGraph(cwd).capture(join(cwd, "a.eval.ts"));
-  return sourceClosureIssues(projection, new Set(agentModules.map((name) => join(cwd, name))));
+  const graph = new ProjectModuleGraph(cwd);
+  const loaded = Object.keys(files)
+    .filter((name) => name.endsWith(".eval.ts") || name === "eval-group.ts")
+    .map((name) => graph.capture(join(cwd, name)));
+  const projection = graph.capture(join(cwd, "a.eval.ts"));
+  return sourceClosureIssues(projection, new Set(agentModules.map((name) => join(cwd, name))), loaded);
 }
 
 const HEAD = `import { defineEval } from "niceeval";
@@ -501,5 +505,43 @@ export const agent = defineAgent({
     expect(sourceClosureIssues(closed, undefined)).toMatchObject([
       { code: "state-shared-with-agent", source: { path: "a.eval.ts", line: 1 } },
     ]);
+  });
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+describe("state shared with another Eval of the process", () => {
+  const files = (other: string, limits = `export const limits = { max: 5 };`) => ({
+    "limits.ts": limits,
+    "a.eval.ts": evalWith(`t.check(limits.max, equals(5));`, `import { limits } from "./limits.ts";`),
+    ...{ "b.eval.ts": other },
+  });
+  const reads = `import { limits } from "./limits.ts";`;
+
+  test.each([
+    ["changes it", evalWith(`limits.max = 1;`, reads)],
+    ["changes it through a helper", evalWith(`Object.assign(limits, { max: 1 });`, reads)],
+    ["hands it to code that is not checked", evalWith(`change(limits);`, `${reads}\nimport { change } from "node:fs";`)],
+  ])("rejects an Eval when another one %s", async (_name, other) => {
+    expect(await issues(files(other))).toContainEqual({
+      code: "source-not-closed",
+      summary: "holds state that b.eval.ts may change",
+      source: { path: "limits.ts", line: 1 },
+    });
+  });
+
+  test("rejects an Eval when an Eval Group changes it", async () => {
+    const { "b.eval.ts": _, ...own } = files("");
+    const group = `${reads}\nimport a from "./a.eval.ts";\nlimits.max = 1;\nexport default { evals: [a] };`;
+    expect(await issues({ ...own, "eval-group.ts": group })).toContainEqual(
+      expect.objectContaining({ summary: "holds state that eval-group.ts may change" }),
+    );
+  });
+
+  test.each([
+    ["only reads it", files(evalWith(`t.check(limits.max, equals(4));`, reads))],
+    ["is not closed but does not load it", files(evalWith(`t.check(Date.now(), equals(1));`))],
+    ["is not closed and shares only functions", files(evalWith(`t.check(Date.now() > max(), equals(true));`, `import { max } from "./limits.ts";`), `export const max = () => 5; export const limits = "none";`)],
+  ])("accepts an Eval when another one %s", async (_name, sources) => {
+    expect(await issues(sources)).toEqual([]);
   });
 });

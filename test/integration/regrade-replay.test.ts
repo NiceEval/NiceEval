@@ -174,6 +174,8 @@ const BLOCKED: Readonly<Record<string, Change & { readonly judge?: string; reado
   },
   usedToFetch: { of: "fetches", body: GO, code: "source-not-closed" },
   usedToShareState: { of: "shares", body: GO, code: "state-shared-with-agent" },
+  // The other Eval ran in the same process and lowered the limit, so the original grading is not this Eval's own.
+  sharedWithAnotherEval: { of: "readsLimit", code: "source-not-closed" },
   readsTime: { of: "go", body: `${GO} t.check(Date.now() > 0, equals(true));`, code: "source-not-closed" },
   throws: { of: "go", body: `${GO} null.missing;`, code: "replay-failed" },
   unusedCheck: { of: "go", body: `${GO} turn.grade("How polite?");`, code: "replay-failed" },
@@ -567,12 +569,5 @@ describe("replaying recorded executions", () => {
       notes: [{ label: "size", value: 3 }],
       sources: { captureFailed: false, sends: [expect.anything()], entries: [expect.anything()] },
     });
-  });
-
-  // Known limitation: the other Eval of the process changed what the original grading read.
-  // @feature docs/feature/replayable-grading/architecture.md#重放
-  test("a replay grades from fresh modules, not from what another Eval left behind", async () => {
-    expect(executed.get("readsLimit")!.verdict).toBe("failed");
-    expect((await regraded({ of: "readsLimit" })).verdict).toBe("passed");
   });
 });
