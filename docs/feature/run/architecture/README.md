@@ -52,11 +52,13 @@ Run Core 只保存声明；Experiment policy 决定它是否足以支持[改名�
 
 ## Attempt 终态事实
 
-Attempt Core 的 `outcome` 为 `completed`、`errored`、`cancelled` 或 `interrupted`。新写入的 `cancelled` 同时保存 `terminal`。
-`terminal.kind` 为 `explicit-skip` 或 `cancelled`，分别表示作者调用 `t.skip(reason)` 与实际取消。
-信号中断沿用 `errored` 或 `interrupted`，终态依照相应的封存路径确定。
+Attempt Core 的 `outcome` 为 `completed`、`errored`、`cancelled` 或 `interrupted`，只说明执行如何结束：
 
-Attempt 只保存执行如何结束。skip 原因由判分保存，因为重判可能改变是否 skip：
+- 作者调用 `t.skip(reason)` 后正常收尾的执行是 `completed`；
+- `cancelled` 只表示实际取消；
+- 信号中断沿用 `errored` 或 `interrupted`，依照相应的封存路径确定。
+
+Attempt 不保存 skip。它由判分保存：
 
 - 判分执行了 `t.skip(reason)` 时保存 `explicitSkipReason`，不论最终由哪个条件决定 Verdict；
 - 原因在判分封存时按已登记的敏感值脱敏，使用 256 UTF-8 字节的诊断文本预算。裁剪时同时保存 `skipReasonTruncated: true`；

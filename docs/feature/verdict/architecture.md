@@ -30,10 +30,9 @@ Verdict 不从最后一个 Turn、当前源码或 score 值猜测。`errored` �
 
 ## Core 终态的读取
 
-显式 skip 只由当前判分的 `explicitSkipReason` 决定。原因随判分保存，重判可以增加或去掉 skip，不改写 Attempt。
+显式 skip 只由当前判分的 `explicitSkipReason` 决定。原因随判分保存，不改写 Attempt。
 
-Core `cancelled` 携带 `terminal.kind: "explicit-skip"` 时，执行本身不构成 execution error，也不单独产生 `skipped`。
-`terminal.kind: "cancelled"` 表示实际取消，按 execution error 折叠。
+Core `cancelled` 只表示实际取消，按 execution error 折叠。
 较高优先级的条件仍决定 Verdict，此时判分照常保留 `explicitSkipReason`。
 
 ## Score Eval 的 Assertion score facts

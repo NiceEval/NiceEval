@@ -15,7 +15,7 @@ Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N
 | --- | --- | --- |
 | `runs` | 身份、Invocation、Experiment、冻结的 Run Context、writer generation、终态、`created_revision`、`close_revision`、`seal_digest`、来源 `executed` 或 `archive` | 创建一次，收口时更新终态 |
 | `planned_attempts` | Slot ID、次序、Eval ID、Attempt 序号、执行身份、判分身份 | 随 Run 创建，之后不变 |
-| `attempts` | 身份、locator、origin Slot、generation、阶段、outcome、[终态事实](../run/architecture/README.md#attempt-终态事实)、`closure_digest`、`published_revision` | 开始时建立，发布时冻结 |
+| `attempts` | 身份、locator、origin Slot、generation、阶段、[outcome](../run/architecture/README.md#attempt-终态事实)、`closure_digest`、`published_revision` | 开始时建立，发布时冻结 |
 | `gradings` | 判分 ID、Attempt、所属 Run、判分身份、来源、上一份判分 ID、[显式 skip 原因](../run/architecture/README.md#attempt-终态事实)及其裁剪标记、阶段、`closure_digest`、`published_revision` | 判分时建立，发布时冻结 |
 | `bindings` | Slot、Attempt、判分、action、`binding_revision` | 发布或沿用时写一次 |
 | `absences` | Slot、原因、`absence_revision` | Run 收口时写一次 |
@@ -23,6 +23,7 @@ Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N
 
 `recoveries`、删除标记与发布时钟沿用[Run 架构](../run/architecture/README.md)的含义。
 Invocation、锁、租约与 State 表的形状由各自的 owner 定义，指向 Run、Slot 或 Attempt 的外键改为引用本页的表。
+Session 保存的 Run ID 不是外键，使 Run 可以删除；该 ID 必须存在于 `runs` 或删除标记中。
 
 判分以 `(attempt_id, grading_id)` 为主键。上一份判分 ID 只说明来历，不是外键，也不阻止删除。
 `runs` 的 Invocation 对来源为 `archive` 的 Run 只是保存的 ID，不要求存在对应 Session。
