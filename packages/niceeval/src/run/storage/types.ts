@@ -168,7 +168,7 @@ export type RunSlotPublication =
       readonly absenceRevision: number;
     };
 
-interface ReadableRunResourceBase {
+export interface ReadableRunResourceBase {
   readonly sandboxState: RunSandboxState;
   readonly runId: string;
   readonly invocationId: string;
