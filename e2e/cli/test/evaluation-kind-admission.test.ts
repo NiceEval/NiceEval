@@ -24,7 +24,10 @@ export default defineExperiment({
     const receipt = await niceeval.run(["exp", "mixed-evaluation-kinds", "--json"]);
 
     expect(receipt.exitCode, receipt.diagnostic()).not.toBe(0);
-    expect(receipt.stdout).toBe("");
+    expect(receipt.json<unknown>()).toEqual({
+      event: "preflight-failed",
+      diagnostics: [{ severity: "error", message: expect.stringContaining('Experiment "mixed-evaluation-kinds"') }],
+    });
     expect(receipt.stderr).toContain('Experiment "mixed-evaluation-kinds"');
     expect(receipt.stderr).toContain("pass (1): greet/hello");
     expect(receipt.stderr).toContain("score (1): deliberate-score/scored");
