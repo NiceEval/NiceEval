@@ -211,11 +211,13 @@ test("a confirmed command whose spool disappears retires the Machine and is neve
   const process = await started;
   await vi.waitFor(async () => expect(await launches()).toBe("launched\n"));
   const supervisor = Number(await readFile(join(first!.spool, "pid"), "utf8"));
-  // The supervisor runs the target in its own group; stop both before removing their spool.
-  const children = spawn("pkill", ["-KILL", "-P", String(supervisor)]);
+  // The supervisor runs the target in its own group. Freeze it so that it cannot report the target's
+  // exit, and kill the target while it is still findable as a child.
+  globalThis.process.kill(supervisor, "SIGSTOP");
   first!.disconnect();
-  globalThis.process.kill(supervisor, "SIGKILL");
+  const children = spawn("pkill", ["-KILL", "-P", String(supervisor)]);
   await new Promise((resolve) => children.once("close", resolve));
+  globalThis.process.kill(supervisor, "SIGKILL");
   await rm(first!.spool, { recursive: true, force: true });
   await expect(process.wait()).rejects.toThrow(/retiring the Machine/);
   expect(retire).toHaveBeenCalledTimes(1);
