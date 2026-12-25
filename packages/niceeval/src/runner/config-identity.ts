@@ -59,6 +59,12 @@ export type JudgeConfigIdentity =
       readonly timeoutMs: number;
       readonly maxResponseBytes: number;
       readonly supportsImages?: boolean;
+      /** Present only when the author sets it; a catalog value is audit data. */
+      readonly contextWindow?: number;
+      /** Names only. A value may be a credential, and a digest of a short secret can be guessed. */
+      readonly headers?: readonly string[];
+      /** Header name to environment variable name. */
+      readonly headersEnv?: Readonly<globalThis.Record<string, string>>;
       readonly protocol: ResolvedJudgeConfig["protocol"];
     };
 
@@ -133,6 +139,13 @@ function orderedConfigIdentity(identity: ConfigIdentity): ConfigIdentity {
             timeoutMs: identity.judgeRuntime.timeoutMs,
             maxResponseBytes: identity.judgeRuntime.maxResponseBytes,
             ...(identity.judgeRuntime.supportsImages === true ? { supportsImages: true } : {}),
+            ...(identity.judgeRuntime.contextWindow === undefined
+              ? {}
+              : { contextWindow: identity.judgeRuntime.contextWindow }),
+            ...(identity.judgeRuntime.headers === undefined ? {} : { headers: [...identity.judgeRuntime.headers] }),
+            ...(identity.judgeRuntime.headersEnv === undefined
+              ? {}
+              : { headersEnv: { ...identity.judgeRuntime.headersEnv } }),
             protocol: { ...identity.judgeRuntime.protocol },
           },
     agentInstalls: identity.agentInstalls.map((entry) => copyJson(entry)),
@@ -194,9 +207,28 @@ function judgeIdentity(judge: ResolvedJudgeConfig | undefined): JudgeConfigIdent
         timeoutMs: judge.timeoutMs,
         maxResponseBytes: judge.maxResponseBytes,
         ...(judge.supportsImages === true ? { supportsImages: true } : {}),
+        ...(judge.contextWindow === undefined ? {} : { contextWindow: judge.contextWindow }),
+        ...(judge.headers === undefined ? {} : { headers: Object.keys(judge.headers).sort() }),
+        ...(judge.headersEnv === undefined ? {} : { headersEnv: judge.headersEnv }),
         protocol: judge.protocol,
       };
 }
+
+/** Judge settings that never reach the text a simulated user writes. */
+const NOT_IN_REPLIES = ["credential", "timeoutMs"] as const;
+
+/** The model configuration that writes simulated user replies. */
+export function replyModelIdentity(judge: JudgeConfigIdentity) {
+  if (judge._tag === "Unconfigured") return judge;
+  return Object.fromEntries(Object.entries(judge).filter(([key]) => !NOT_IN_REPLIES.some((name) => name === key)));
+}
+
+/** True for a `judgeRuntime.*` path that `replyModelIdentity` keeps. */
+export const isReplyModelPath = (path: string): boolean => {
+  const [group, field] = path.split(".", 2);
+  return group === "judgeRuntime" && !NOT_IN_REPLIES.some((name) => name === field);
+};
+
 /** 本次解析后配置的身份投影。 */
 export function configIdentityForRun(
   run: AgentRun,
@@ -290,6 +322,11 @@ function flatten(identity: ConfigIdentity): Map<string, JsonValue> {
     put("judgeRuntime.timeoutMs", identity.judgeRuntime.timeoutMs);
     put("judgeRuntime.maxResponseBytes", identity.judgeRuntime.maxResponseBytes);
     if (identity.judgeRuntime.supportsImages === true) put("judgeRuntime.supportsImages", true);
+    if (identity.judgeRuntime.contextWindow !== undefined)
+      put("judgeRuntime.contextWindow", identity.judgeRuntime.contextWindow);
+    if (identity.judgeRuntime.headers !== undefined) put("judgeRuntime.headers", [...identity.judgeRuntime.headers]);
+    if (identity.judgeRuntime.headersEnv !== undefined)
+      put("judgeRuntime.headersEnv", { ...identity.judgeRuntime.headersEnv });
     put("judgeRuntime.protocol.kind", identity.judgeRuntime.protocol.kind);
     if (identity.judgeRuntime.protocol.kind === "chat-completions")
       put("judgeRuntime.protocol.maxOutputTokens", identity.judgeRuntime.protocol.maxOutputTokens);
