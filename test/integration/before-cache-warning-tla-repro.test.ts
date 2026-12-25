@@ -24,6 +24,7 @@ import {
   sandboxProviderPlan,
   type SandboxLayer,
   type BeforeCachePreparer,
+  type SandboxPlannedTarget,
 } from "../../packages/niceeval/src/sandbox/layer.ts";
 import { createLifecycleProject, runCli } from "./fixtures/lifecycle-sandbox/harness.ts";
 import { selectInspectionOperation, withOperational } from "./fixtures/adapter-trace-usage-harness/harness.ts";
@@ -36,6 +37,7 @@ function providerFixture(
   image: string,
   stop: () => void,
   providedPreparer?: BeforeCachePreparer<void>,
+  target?: SandboxPlannedTarget,
 ) {
   const template = sandboxLayerStateOf(layer).template;
   const replacementScope = { provider: mode, executionDomainId: "fixture", baseReference: "repo" };
@@ -77,6 +79,7 @@ function providerFixture(
           };
           return sandboxProviderPlan({
             ...original,
+            target: target ?? original.target,
             provider: mode,
             runtimePlan: undefined,
             interruptibleAcquisition: false,
@@ -176,8 +179,13 @@ describe.each(["consumer", "staging", "retry"] as const)("restoring a selected s
       },
       capture: () => Effect.die("fixture prefixes are settled by lookup"),
     };
+    // Only retry runs on the Instabox instance; the other scenarios fall back to the fixture's host Sandbox.
+    const target: SandboxPlannedTarget | undefined =
+      scenario === "retry"
+        ? { platform: { _tag: "Linux", os: "linux", arch: "x64", libc: "gnu" }, source: "provider-defined" }
+        : undefined;
     Reflect.set(process, Symbol.for(project.cwd), (layer: SandboxLayer<"template-bearing">) =>
-      providerFixture(layer, "remote", 1, "fixture", () => {}, preparer),
+      providerFixture(layer, "remote", 1, "fixture", () => {}, preparer, target),
     );
     await writeFile(join(project.cwd, "experiments/lifecycle.ts"), `
 import { defineExperiment } from "niceeval";
