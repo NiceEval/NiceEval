@@ -26,8 +26,8 @@ plan 与运行开头显示求值结果：
 
 ```text
 SANDBOX RETENTION  retain failed · release auto · idle 24h · local waterline 20
-  vercel  suspend, provider expiry 24h
   docker  destroy, dormant state has no provider expiry
+  e2b     destroy, dormant state has no provider expiry
 ```
 
 ## 管理命令
@@ -62,9 +62,9 @@ or `niceeval sandbox delete` to destroy.
 
 ```text
 ID        PROVIDER  STATE    CHECKPOINT                    EXPIRES
-rtn_8f3a  vercel    dormant  saved after Attempt @1efw5…   in 18h
+rtn_8f3a  e2b       dormant  saved after Attempt @1efw5…   no provider expiry
 rtn_91c2  docker    dormant  used by 4 attempts             no provider expiry
-rtn_a10e  vercel    unknown  cleanup did not finish         check Provider console
+rtn_a10e  e2b       unknown  cleanup did not finish         check Provider console
 ```
 
 每项同时显示 cleanup complete/incomplete、最近错误、active deadline 与下一步命令。

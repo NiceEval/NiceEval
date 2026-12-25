@@ -1,7 +1,18 @@
 # 失败后进入收尾 Sandbox
 
-一条使用 bounded managed Provider 的 Eval 在本地运行失败。
-用户不需要在运行前猜中失败，也不需要带留存 flag：
+一条使用 E2B 的 Eval 在本地运行失败。
+没有内置 Provider 满足 `auto`，默认策略会销毁失败的 Sandbox。项目先一次性声明停驻，并接受 dormant 数据没有服务端到期：
+
+```ts
+// niceeval.config.ts
+export default defineConfig({
+  sandboxRetention: {
+    release: "retain",
+  },
+});
+```
+
+之后用户不需要在运行前猜中失败，也不需要带留存 flag：
 
 ```bash
 niceeval exp local onboarding/tool-first
@@ -10,8 +21,8 @@ niceeval exp local onboarding/tool-first
 运行开头先显示求值策略与 Provider 能力：
 
 ```text
-SANDBOX RETENTION  retain failed · release auto · idle 24h
-  vercel  suspend, provider expiry 24h
+SANDBOX RETENTION  retain failed · release retain · idle 24h
+  e2b  suspend, no provider expiry
 ```
 
 Attempt 完成后，Runner 先写完 Verdict 证据，再执行 Agent teardown、cleanup 与 Sandbox lifecycle teardown。
@@ -28,7 +39,7 @@ niceeval sandbox list
 ```
 
 ```text
-rtn_8f3a  vercel  dormant  fresh post-teardown · cleanup complete · @1efw5…  in 23h
+rtn_8f3a  e2b  dormant  fresh post-teardown · cleanup complete · @1efw5…  no provider expiry
 ```
 
 再进入 Sandbox：
@@ -45,7 +56,7 @@ guarantee: filesystem only · active until 2026-08-08T10:00:00Z
 ```
 
 用户可以检查 workdir 外安装、忽略文件和最终 PATH，也可以手工重跑准备命令。
-shell 退出后 Sandbox 重新停驻，Provider 到期时间从本次使用刷新。
+shell 退出后 Sandbox 重新停驻。不再需要时用 `niceeval sandbox delete rtn_8f3a` 销毁。
 
 Verdict 时的 Agent 行为、归因 diff 与命令证据仍从 Record 读取：
 

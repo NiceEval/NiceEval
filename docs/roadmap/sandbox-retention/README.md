@@ -20,6 +20,9 @@ Retention policy 先回答“哪些 Sandbox 实例值得留下”，再回答“
 Provider 还必须证明 active failsafe、服务端硬到期、稳定逻辑身份、detached 管理和完整资源发现。
 缺一项就销毁。
 
+没有内置 Provider 满足全部条件，因此 `auto` 的结果等同于 `destroy`。
+要留下现场，必须显式声明 `release: "retain"`。
+
 停驻实例只保证是 **post-teardown checkpoint**。
 Agent teardown、已登记 cleanup 与 Sandbox lifecycle teardown 都先执行；随后才停驻物理资源。
 它适合检查完整 filesystem、workdir 外状态和手工重跑命令，不是 Verdict 瞬间快照。
@@ -28,7 +31,7 @@ Agent teardown、已登记 cleanup 与 Sandbox lifecycle teardown 都先执行�
 
 | 调用位置 | `retain` | `release` | 结果 |
 |---|---|---|---|
-| 本地调用 | `failed` | `auto` | 只让失败类候选通过 Provider 能力门 |
+| 本地调用 | `failed` | `auto` | 失败类候选进入 Provider 能力门；没有内置 Provider 通过，全部销毁 |
 | CI | `failed` | `destroy` | 所有物理 Sandbox 都销毁 |
 | 项目显式配置 | `failed` 或 `all` | `auto`、`retain` 或 `destroy` | 按签入策略求值 |
 
