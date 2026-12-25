@@ -38,6 +38,7 @@ niceeval lint
 | `niceeval exp --dry=check` | 发现并求值配置、校验 Sandbox template 唯一性与运行前 link | Experiment / Eval 选择器 |
 | `niceeval lint` | 纯静态检查 Eval、Experiment、配置、本地适配器与 Compose YAML 写法及跨文件约束 | 可选路径或前缀、`--rule`、`--strict`、`--json` |
 
+`exp` 的[启动前检查](../experiments/cli/README.md#preflight)复用两条断言规则，但只拦下必然 `errored` 的写法；其余问题仍由 `lint` 报告。
 两者都只在准备与运行之前工作，不创建 Sandbox、不建立 Run，也不写入 Record。
 
 ## 范围与不做什么
