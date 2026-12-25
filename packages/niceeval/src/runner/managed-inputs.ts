@@ -104,7 +104,7 @@ export function managedInputNormalization(
         declare(boundNames(spec.local));
         const local = name(spec.local);
         if (node.importKind === "type" || spec.importKind === "type" || local === undefined) continue;
-        if (module !== "niceeval" && module !== "niceeval/sandbox") continue;
+        if (module !== "niceeval" && module !== "niceeval/loaders" && module !== "niceeval/sandbox") continue;
         const api = name(spec.imported) ?? literal(spec.imported);
         if (spec.type === "ImportNamespaceSpecifier") bindings.set(local, { api: "", namespace: true, module });
         else if (api !== undefined) bindings.set(local, { api, namespace: false, module });
@@ -151,7 +151,7 @@ export function managedInputNormalization(
     if (local !== undefined) {
       const binding = bindings.get(local);
       if (declarations.get(local) !== 1 || binding?.namespace !== false) return undefined;
-      if (binding.module === "niceeval" && loaders.has(binding.api)) return binding.api;
+      if (binding.module === "niceeval/loaders" && loaders.has(binding.api)) return binding.api;
       if (binding.module === "niceeval/sandbox" && binding.api === "registerSandboxContent") return binding.api;
       return undefined;
     }
@@ -160,7 +160,7 @@ export function managedInputNormalization(
     const object = name(callee.object);
     const binding = object === undefined ? undefined : bindings.get(object);
     if (object !== undefined && declarations.get(object) === 1 && binding !== undefined) {
-      if (binding.namespace && binding.module === "niceeval" && method !== undefined && loaders.has(method))
+      if (binding.namespace && binding.module === "niceeval/loaders" && method !== undefined && loaders.has(method))
         return method;
       if (
         binding.module === "niceeval/sandbox" &&
@@ -356,6 +356,79 @@ export function managedInputNormalization(
     const values = field.value.elements.map(literal);
     return values.some((value) => value === undefined) ? undefined : (values as string[]);
   };
+  /**
+   * A loader call whose files are known from the source. Undefined keeps the call's
+   * own text: discovery registers every file a loader reads, by path and content,
+   * so an unproven call is still complete and its Eval can still be reused.
+   */
+  const loaderRead = (
+    api: string,
+    node: SyntaxNode,
+    parent: SyntaxNode | undefined,
+    grandparent: SyntaxNode | undefined,
+  ): { readonly locator: SyntaxNode; readonly input: ManagedInputFact } | undefined => {
+    const args = nodes(node.arguments);
+    const first = args[0];
+    if (node.optional === true || first === undefined) return undefined;
+    if (api === "loadCriteria" || api === "loadPrivate") {
+      // These APIs return project-relative names. Only discard-result calls
+      // prove that their selected host names have no other observer.
+      const discarded =
+        parent?.type === "ExpressionStatement" ||
+        (parent?.type === "AwaitExpression" && grandparent?.type === "ExpressionStatement");
+      const patterns = args.map((arg) => (api === "loadCriteria" ? criteriaPattern(arg) : literal(arg)));
+      if (!discarded || patterns.some((pattern) => pattern === undefined)) return undefined;
+      const compiled = compilePatterns(patterns as string[]);
+      let selected: string[];
+      let contentDigests: (readonly [string, string])[];
+      try {
+        selected = expandLoaderPatterns(ownerRoot, compiled);
+        contentDigests = selected.map((path) => {
+          const absolute = resolve(ownerRoot, path);
+          return [absolute, digest(inside(ownerRoot, absolute))] as const;
+        });
+      } catch {
+        // The loader reads the same files during discovery and reports the failure there.
+        return undefined;
+      }
+      if (unmatchedIncludes(compiled, selected).length > 0) return undefined;
+      const bases = enumerationBases(compiled).map((base) => resolve(ownerRoot, base));
+      let base = bases[0] ?? ownerRoot;
+      while (
+        bases.some((candidate) => {
+          const path = relative(base, candidate);
+          return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+        })
+      )
+        base = dirname(base);
+      const identity = {
+        operation: api,
+        files: contentDigests.map(([path, digest]) => [relative(base, path).split(sep).join("/"), digest]),
+      };
+      return {
+        locator: { ...first, end: args[args.length - 1]!.end },
+        input: {
+          kind: api === "loadCriteria" ? "criteria" : "private",
+          paths: contentDigests.map(([path]) => path),
+          contentDigests,
+          identity,
+        },
+      };
+    }
+    const locator = locatorExpression(first);
+    if (args.length !== (api === "loadText" ? 1 : 2)) return undefined;
+    const path = location(locator, ownerRoot);
+    if (path === undefined) return undefined;
+    try {
+      const sha256 = digest(inside(ownerRoot, path));
+      return {
+        locator,
+        input: { kind: "data", paths: [path], contentDigests: [[path, sha256]], identity: { operation: api, sha256 } },
+      };
+    } catch {
+      return undefined;
+    }
+  };
   const visit = (node: SyntaxNode, parent?: SyntaxNode, grandparent?: SyntaxNode): void => {
     try {
       if (
@@ -420,91 +493,50 @@ export function managedInputNormalization(
         }
         const api = apiOf(node.callee);
         const args = nodes(node.arguments);
-        if (api !== undefined) {
+        if (api !== undefined && loaders.has(api)) {
+          const read = loaderRead(api, node, parent, grandparent);
+          if (read !== undefined) {
+            replace(read.locator, read.input.identity);
+            inputs.push(read.input);
+          }
+        } else if (api !== undefined) {
           const first = args[0];
           if (node.optional === true || first === undefined) {
             uncertain(node);
             return;
           }
-          if (api === "loadCriteria" || api === "loadPrivate") {
-            // These APIs return project-relative names. Only discard-result calls
-            // prove that their selected host names have no other observer.
-            const discarded =
-              parent?.type === "ExpressionStatement" ||
-              (parent?.type === "AwaitExpression" && grandparent?.type === "ExpressionStatement");
-            const patterns = args.map((arg) => (api === "loadCriteria" ? criteriaPattern(arg) : literal(arg)));
-            if (!discarded || patterns.some((pattern) => pattern === undefined)) {
-              uncertain(node);
-              return;
-            }
-            const compiled = compilePatterns(patterns as string[]);
-            const selected = expandLoaderPatterns(ownerRoot, compiled);
-            const missing = unmatchedIncludes(compiled, selected);
-            if (missing.length > 0) {
-              uncertain(node);
-              return;
-            }
-            const bases = enumerationBases(compiled).map((base) => resolve(ownerRoot, base));
-            let base = bases[0] ?? ownerRoot;
-            while (
-              bases.some((candidate) => {
-                const path = relative(base, candidate);
-                return path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
-              })
-            )
-              base = dirname(base);
-            const paths = selected.map((path) => resolve(ownerRoot, path));
-            const contentDigests = paths.map((path) => [path, digest(inside(ownerRoot, path))] as const);
-            const identity = {
-              operation: api,
-              files: contentDigests.map(([path, digest]) => [relative(base, path).split(sep).join("/"), digest]),
-            };
-            replace({ ...first, end: args[args.length - 1]!.end }, identity);
-            inputs.push({ kind: api === "loadCriteria" ? "criteria" : "private", paths, contentDigests, identity });
-            return;
-          }
-          const content = api === "registerSandboxContent" || api.startsWith("content:");
           const locator = locatorExpression(first);
-          const expected = api === "loadText" || api.startsWith("content:") ? 1 : 2;
-          if ((!content && args.length !== expected) || (content && args.length !== 1 && args.length !== 2)) {
+          if (args.length !== 1 && args.length !== 2) {
             uncertain(node);
             return;
           }
           if (
-            content &&
             args.length === 2 &&
             (api !== "registerSandboxContent" || !importMetaUrl(args[1]) || literal(locator) === undefined)
           ) {
             uncertain(node);
             return;
           }
-          if (content && literal(locator) !== undefined && args.length !== 2) {
+          if (literal(locator) !== undefined && args.length !== 2) {
             uncertain(node);
             return;
           }
-          const path = location(locator, content ? dirname(file) : ownerRoot);
+          const path = location(locator, dirname(file));
           if (path === undefined) {
             uncertain(node);
             return;
           }
           inside(ownerRoot, path);
-          if (content) {
-            const handle = registerSandboxContent(pathToFileURL(path));
-            if (
-              (api === "content:file" && handle.kind !== "file") ||
-              (api === "content:directory" && handle.kind !== "directory")
-            )
-              throw new Error(`${api} received ${handle.kind} content`);
-            const identity = { operation: api, kind: handle.kind, digest: handle.digest };
-            replace(locator, identity);
-            if (args.length === 2) replace(args[1]!, { locator: "definition-url" });
-            inputs.push({ kind: "content", paths: [path], contentDigests: [], identity });
-          } else {
-            const sha256 = digest(path);
-            const identity = { operation: api, sha256 };
-            replace(locator, identity);
-            inputs.push({ kind: "data", paths: [path], contentDigests: [[path, sha256]], identity });
-          }
+          const handle = registerSandboxContent(pathToFileURL(path));
+          if (
+            (api === "content:file" && handle.kind !== "file") ||
+            (api === "content:directory" && handle.kind !== "directory")
+          )
+            throw new Error(`${api} received ${handle.kind} content`);
+          const identity = { operation: api, kind: handle.kind, digest: handle.digest };
+          replace(locator, identity);
+          if (args.length === 2) replace(args[1]!, { locator: "definition-url" });
+          inputs.push({ kind: "content", paths: [path], contentDigests: [], identity });
         }
       }
       for (const child of childNodes(node)) visit(child, node, parent);

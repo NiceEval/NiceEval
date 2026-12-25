@@ -30,6 +30,7 @@ const BASE = {
   threshold: "1",
   // Loaded by the Eval
   answer: "42",
+  answers: "answers",
 };
 type Project = typeof BASE;
 type Field = keyof Project;
@@ -77,7 +78,7 @@ let base: Awaited<ReturnType<typeof identify>>;
 
 async function writeProject(project: Project) {
   await Promise.all([
-    writeFile(join(cwd, "answers.json"), JSON.stringify({ answer: project.answer })),
+    writeFile(join(cwd, `${project.answers}.json`), JSON.stringify({ answer: project.answer })),
     writeFile(
       join(cwd, "experiments", "runs.ts"),
       `import { defineExperiment } from "niceeval";
@@ -102,7 +103,7 @@ export default defineExperiment({
 import { equals } from "niceeval/expect";
 import { loadJson } from "niceeval/loaders";
 import { defineSandboxCommand, sandboxLayer, shell } from "niceeval/sandbox";
-const answers = await loadJson("answers.json", (value) => value);
+const answers = await loadJson("${project.answers}.json", (value) => value);
 export default defineEval({
   tags: [${JSON.stringify(project.tag)}],
   metadata: { owner: ${JSON.stringify(project.owner)} },
@@ -172,6 +173,12 @@ test.for(Object.entries({ ...EXECUTION, ...GRADING }))("a changed %s moves the i
     expect(next.execution).toBe(base.execution);
     expect(next.grading).not.toBe(base.grading);
   }
+});
+
+// @feature docs/feature/replayable-grading/README.md#identity-classification
+test("renaming a loaded file moves neither identity", async () => {
+  expect(await identify({ answers: "renamed" })).toEqual(base);
+  expect((await identify({ answers: "renamed", answer: "43" })).grading).not.toBe(base.grading);
 });
 
 // @feature docs/feature/replayable-grading/README.md#identity-classification
