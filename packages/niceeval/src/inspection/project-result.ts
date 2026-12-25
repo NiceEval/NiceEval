@@ -39,7 +39,15 @@ export const InspectionProjectGapReasonSchema = Schema.Literals([
   "timeout-exceeded",
   "adoption-unproven",
   "stateful-input",
+  "applicability-unknown",
 ]);
+
+/** Why the current project could not compute what this position would run, and how to fix it. */
+const ApplicabilityBlockerSchema = Schema.Struct({
+  code: Schema.String,
+  summary: Schema.String,
+  actions: Schema.Array(Schema.String),
+});
 
 export const InspectionProjectPlannedAttemptSchema = Schema.Union([
   Schema.Struct({
@@ -56,16 +64,18 @@ export const InspectionProjectPlannedAttemptSchema = Schema.Union([
     state: Schema.Literal("gap"),
     reason: InspectionProjectGapReasonSchema,
     explanation: Schema.optionalKey(IdentityExplanationSchema),
+    blocker: Schema.optionalKey(ApplicabilityBlockerSchema),
     issues: Schema.Array(ProjectIssueSchema),
     sourceRunId: Schema.NullOr(RunIdSchema),
-    /** The Attempt already recorded for the current identity that still cannot fill this position. */
+    /** The latest Attempt that is not known to belong to another identity and still cannot fill this position. */
     latestAttempt: Schema.NullOr(LatestAttemptSchema),
     previous: Schema.NullOr(PreviousResultSchema),
   }).check(
     Schema.makeFilter(
       (value) =>
-        (value.reason !== "identity-mismatch" && value.reason !== "adoption-unproven") ||
-        value.explanation !== undefined,
+        ((value.reason !== "identity-mismatch" && value.reason !== "adoption-unproven") ||
+          value.explanation !== undefined) &&
+        (value.reason === "applicability-unknown") === (value.blocker !== undefined),
     ),
   ),
 ]);

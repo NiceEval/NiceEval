@@ -14,13 +14,15 @@ export function selectInspectionProject(
 ): InspectionProjectResult {
   const selectedIds = new Set(experimentIds ?? input.target.experiments.map((experiment) => experiment.experimentId));
   const assessments = input.assessments.filter((slot) => selectedIds.has(slot.experimentId));
+  const unplanned = input.target.unplanned.filter((slot) => selectedIds.has(slot.experimentId));
   // Select historical entrances before aggregation; they never contribute quality.
   const previous = new Map<string, InspectionProjectResult["history"][number]>();
-  const historical = (includeHistory ? [...input.runs] : []).sort(
+  const recorded = [...input.runs].sort(
     (left, right) =>
       (left.physical.createdRevision ?? 0) - (right.physical.createdRevision ?? 0) ||
       compare(left.run.runId, right.run.runId),
   );
+  const historical = includeHistory ? recorded : [];
   for (const run of historical)
     for (const slot of run.run.expectedSlots) {
       const member = run.members.find((member) => member.slotId === slot.slotId);
@@ -63,9 +65,23 @@ export function selectInspectionProject(
     }
   }
   const currentPositions = new Set(
-    input.target.slots.map((slot) => logicalKey(slot.experimentId, slot.evalId, slot.attempt)),
+    [...input.target.slots, ...input.target.unplanned].map((slot) =>
+      logicalKey(slot.experimentId, slot.evalId, slot.attempt),
+    ),
   );
-  const plannedAttempts = assessments.map((slot) => {
+  function latestPublished(runs: FrozenProjectInput["runs"], position: Position) {
+    for (const run of runs.toReversed()) {
+      if (run.run.experimentId !== position.experimentId) continue;
+      const resolved = recordedPosition(input, run, position)?.resolved;
+      if (resolved !== undefined) return { sourceRunId: run.run.runId, resolved };
+    }
+    return undefined;
+  }
+  function previousResult(position: Position) {
+    const published = latestPublished(historical, position);
+    return published === undefined ? null : { sourceRunId: published.sourceRunId, locator: published.resolved.locator };
+  }
+  const assessed = assessments.map((slot) => {
     const position = {
       experimentId: slot.experimentId as InspectionProjectResult["plannedAttempts"][number]["experimentId"],
       evalId: slot.evalId as InspectionProjectResult["plannedAttempts"][number]["evalId"],
@@ -86,17 +102,6 @@ export function selectInspectionProject(
           action: slot.source.action,
         },
       };
-    const publishedPrevious =
-      [...historical].reverse().flatMap((run) => {
-        if (run.run.experimentId !== slot.experimentId) return [];
-        const expected = run.run.expectedSlots.find(
-          (expected) => expected.evalId === slot.evalId && expected.attemptOrdinal === slot.attempt,
-        );
-        const member =
-          expected === undefined ? undefined : run.members.find((member) => member.slotId === expected.slotId);
-        const resolved = member === undefined ? undefined : resolveInspectionMemberAttempt(input.runs, run, member);
-        return resolved === undefined ? [] : [{ sourceRunId: run.run.runId, locator: resolved.locator }];
-      })[0] ?? null;
     const resource = input.resources.find((resource) => resource.runId === slot.sourceBarrier?.runId);
     const reason =
       slot.reason === "source-member-missing" && resource?.state === "active" ? "pending" : gapReason(slot.reason);
@@ -106,7 +111,7 @@ export function selectInspectionProject(
       reason,
       sourceRunId: !includeHistory && isSuperseded(slot) ? null : (slot.sourceBarrier?.runId ?? null),
       latestAttempt: latestAttempt(input, slot),
-      previous: publishedPrevious,
+      previous: previousResult(slot),
       ...(explanation === undefined ? {} : { explanation }),
       issues: [
         ...slot.issues.map((issue) => ({ code: issue.code, path: [...issue.path] })),
@@ -114,6 +119,29 @@ export function selectInspectionProject(
       ],
     };
   });
+  // Without an execution identity nothing proves these results stale, so the latest one stays readable.
+  const uncompared = unplanned.map((slot) => {
+    const latest = latestPublished(recorded, slot);
+    return {
+      experimentId: slot.experimentId as InspectionProjectResult["plannedAttempts"][number]["experimentId"],
+      evalId: slot.evalId as InspectionProjectResult["plannedAttempts"][number]["evalId"],
+      attemptOrdinal: slot.attempt,
+      state: "gap" as const,
+      reason: "applicability-unknown" as const,
+      blocker: slot.blocker,
+      sourceRunId: latest?.sourceRunId ?? null,
+      latestAttempt:
+        latest === undefined
+          ? null
+          : {
+              locator: latest.resolved.locator,
+              verdict: attemptVerdict(latest.resolved, undefined, slot.evaluationKind) ?? null,
+            },
+      previous: previousResult(slot),
+      issues: [],
+    };
+  });
+  const plannedAttempts = [...assessed, ...uncompared].sort(comparePositions);
   const overview = aggregateProjectPositions(input, selectedIds, assessments);
   const covered = plannedAttempts.filter((slot) => slot.state === "reuse").length;
   const history = [...previous.values()]
@@ -122,12 +150,7 @@ export function selectInspectionProject(
         !currentPositions.has(logicalKey(slot.experimentId, slot.evalId, slot.attemptOrdinal)) &&
         (experimentIds === undefined || selectedIds.has(slot.experimentId)),
     )
-    .sort(
-      (left, right) =>
-        compare(left.experimentId, right.experimentId) ||
-        compare(left.evalId, right.evalId) ||
-        left.attemptOrdinal - right.attemptOrdinal,
-    );
+    .sort(comparePositions);
   return Schema.decodeUnknownSync(InspectionProjectResultSchema)({
     targetIdentity: input.target.identity,
     coverage: { expected: plannedAttempts.length, covered, gaps: plannedAttempts.length - covered },
@@ -139,6 +162,21 @@ export function selectInspectionProject(
   });
 }
 
+interface Position {
+  readonly experimentId: string;
+  readonly evalId: string;
+  readonly attempt: number;
+}
+
+function recordedPosition(input: FrozenProjectInput, target: FrozenProjectInput["runs"][number], position: Position) {
+  const slot = target.run.expectedSlots.find(
+    (expected) => expected.evalId === position.evalId && expected.attemptOrdinal === position.attempt,
+  );
+  const member = target.members.find((member) => member.slotId === slot?.slotId);
+  const resolved = member === undefined ? undefined : resolveInspectionMemberAttempt(input.runs, target, member);
+  return slot && member && resolved ? { target, slot, member, resolved } : undefined;
+}
+
 // Attempts recorded under another identity stay behind the explicit history request.
 function latestAttempt(
   input: FrozenProjectInput,
@@ -147,11 +185,7 @@ function latestAttempt(
   const candidate = slot.candidate;
   if (candidate === undefined || isSuperseded(slot)) return null;
   const run = input.runs.find((run) => run.run.runId === candidate.sourceRunId);
-  const expected = run?.run.expectedSlots.find(
-    (expected) => expected.evalId === slot.evalId && expected.attemptOrdinal === slot.attempt,
-  );
-  const member = run?.members.find((member) => member.slotId === expected?.slotId);
-  const resolved = run && member ? resolveInspectionMemberAttempt(input.runs, run, member) : undefined;
+  const resolved = run === undefined ? undefined : recordedPosition(input, run, slot)?.resolved;
   if (resolved === undefined) return null;
   return {
     locator: candidate.locator,
@@ -167,26 +201,28 @@ export function aggregateProjectPositions(
   assessments: FrozenProjectInput["assessments"],
   recordedPlans?: FrozenProjectInput["runs"],
 ) {
-  function targetFor(slot: FrozenProjectInput["assessments"][number]) {
-    if (recordedPlans !== undefined) {
-      if (isSuperseded(slot)) return undefined;
-      return recordedPlans.find((run) => run.run.experimentId === slot.experimentId);
-    }
+  const planFor = (position: Position) => recordedPlans?.find((run) => run.run.experimentId === position.experimentId);
+  // A recorded plan keeps the positions it declared, even when the current project cannot compare them.
+  const unplanned = input.target.unplanned.filter(
+    (slot) =>
+      selectedIds.has(slot.experimentId) &&
+      (recordedPlans === undefined ||
+        planFor(slot)?.run.expectedSlots.some(
+          (expected) => expected.evalId === slot.evalId && expected.attemptOrdinal === slot.attempt,
+        )),
+  );
+  function targetFor(slot: (typeof assessments)[number] | (typeof unplanned)[number]) {
+    if (!("state" in slot)) return planFor(slot);
+    if (recordedPlans !== undefined) return isSuperseded(slot) ? undefined : planFor(slot);
     if (slot.state !== "reuse") return undefined;
     return input.runs.find((run) => run.run.runId === slot.source.sourceRunId);
   }
   const overview = aggregateInspectionCurrentSlots(
-    assessments.map((slot) => {
+    [...assessments, ...unplanned].map((slot) => {
       const experiment = input.target.experiments.find((experiment) => experiment.experimentId === slot.experimentId)!;
       const target = targetFor(slot);
-      const expected = target?.run.expectedSlots.find(
-        (expected) => expected.evalId === slot.evalId && expected.attemptOrdinal === slot.attempt,
-      );
-      const member = target?.members.find((member) => member.slotId === expected?.slotId);
-      const resolved = target && member ? resolveInspectionMemberAttempt(input.runs, target, member) : undefined;
-      const recorded =
-        target && expected && member && resolved ? { target, slot: expected, member, resolved } : undefined;
-      if (recordedPlans === undefined && slot.state === "reuse" && !recorded)
+      const recorded = target === undefined ? undefined : recordedPosition(input, target, slot);
+      if (recordedPlans === undefined && target !== undefined && !recorded)
         throw new Error("Current result is missing its assessed Attempt");
       return {
         experimentId: slot.experimentId,
@@ -250,6 +286,18 @@ function gapReason(
       return "evidence-unavailable";
   }
 }
+type OrderedPosition = Pick<
+  InspectionProjectResult["plannedAttempts"][number],
+  "experimentId" | "evalId" | "attemptOrdinal"
+>;
+function comparePositions(left: OrderedPosition, right: OrderedPosition): number {
+  return (
+    compare(left.experimentId, right.experimentId) ||
+    compare(left.evalId, right.evalId) ||
+    left.attemptOrdinal - right.attemptOrdinal
+  );
+}
+
 function compare(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;

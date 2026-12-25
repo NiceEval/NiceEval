@@ -29,6 +29,7 @@ Header 右上角先显示 `Experiments` selector，再显示 `Language`。Result
 当前 Results 的每个位置直接显示判定或分数，并链接到对应 Attempt。失败与错误排在最前，含有它们的 Experiment 默认展开。
 执行出错的 Attempt 虽然不能计入当前结果，仍显示判定、入口和需要重跑的原因。未选中的 Experiment 有失败时，概览下方列出名称、数量与链接。
 需要运行的位置使用 [Inspection 的人读短语](../inspection/cli.md#当前-results)，不显示内部原因码。
+无法判断是否仍然适用的位置单独计数，保留最近一次结果的判定与入口。造成它的原因和处理办法在概览中各写一次。
 
 Experiment、Eval 与 Attempt 行的 token 和单一 cost 列读取同一个 Inspection selector。父行按 origin Attempt 与 call identity
 并集聚合，不因引用或展示分页重复计量；partial 与 unknown 在每一层保持可见。

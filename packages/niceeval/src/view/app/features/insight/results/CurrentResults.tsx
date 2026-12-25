@@ -6,7 +6,7 @@ import { CopyButton } from "../components/CopyButton.tsx";
 import { Grid } from "../components/primitives/index.tsx";
 import { formatMetricScalar, metricStateText } from "../components/format.ts";
 import type { Locale } from "../shell/types.ts";
-import { currentExperimentRows, type ClosedOverview, type CurrentResultRow } from "./model.ts";
+import { currentBlockers, currentExperimentRows, type ClosedOverview, type CurrentResultRow } from "./model.ts";
 
 type Project = InspectionSuccessDocumentFor<"project.get">["project"];
 type ProjectSlot = Project["plannedAttempts"][number];
@@ -121,6 +121,8 @@ export function CurrentResults({
   const history = project.history;
   const verdicts = project.totals.verdict.tally;
   const experiments = currentExperimentRows(project);
+  const blockers = currentBlockers(project);
+  const unknown = experiments.reduce((total, group) => total + group.unknown, 0);
   const sourceReviewed = project.plannedAttempts.filter(isSourceReviewedSlot).length;
   const quality = project.totals.evaluationKind === "pass" ? project.totals.verdict.passRate : project.totals.score;
   return (
@@ -147,8 +149,14 @@ export function CurrentResults({
           ) : null}
           <div className="niceeval-kpi">
             <span className="niceeval-kpi-label">{t("current.gaps")}</span>
-            <span className="niceeval-kpi-value">{project.coverage.gaps}</span>
+            <span className="niceeval-kpi-value">{project.coverage.gaps - unknown}</span>
           </div>
+          {unknown > 0 ? (
+            <div className="niceeval-kpi">
+              <span className="niceeval-kpi-label">{t("current.unknown")}</span>
+              <span className="niceeval-kpi-value">{unknown}</span>
+            </div>
+          ) : null}
           <div className="niceeval-kpi">
             <span className="niceeval-kpi-label">{t("current.failing")}</span>
             <span className="niceeval-kpi-value">{experiments.reduce((total, { failing }) => total + failing, 0)}</span>
@@ -189,6 +197,21 @@ export function CurrentResults({
             </span>
           </div>
         </Grid>
+        {blockers.length === 0 ? null : (
+          <section aria-label={t("current.blockers")}>
+            <h3>{t("current.blockers")}</h3>
+            <ul>
+              {blockers.map((blocker) => (
+                <li key={JSON.stringify(blocker)}>
+                  {blocker.summary}
+                  {blocker.actions.map((action) => (
+                    <div key={action}>{action}</div>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {otherFailures.length === 0 ? null : (
           <p>
             {t("current.otherFailures")}{" "}
@@ -249,12 +272,18 @@ export function CurrentResults({
             </tbody>
           </table>
         </div>
-        {experiments.map(({ experiment, rows, covered, gaps, failing }) => (
+        {experiments.map(({ experiment, rows, covered, gaps, unknown, failing }) => (
           <section key={experiment.experimentId} aria-label={experiment.experimentId}>
             <details open={failing > 0}>
               <summary>
                 <strong>{experiment.experimentId}</strong> · {t("current.covered")} {covered}/{rows.length} ·{" "}
                 {t("current.gaps")} {gaps}
+                {unknown > 0 ? (
+                  <>
+                    {" "}
+                    · {t("current.unknown")} {unknown}
+                  </>
+                ) : null}
                 {failing > 0 ? (
                   <span className="niceeval-verdict-failed">
                     {" "}

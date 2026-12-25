@@ -117,6 +117,16 @@ function isFailing({ verdict }: CurrentResultRow): boolean {
   return verdict === "failed" || verdict === "errored";
 }
 
+function blockerOf(slot: CurrentSlot) {
+  return slot.state === "gap" ? slot.blocker : undefined;
+}
+
+/** One cause usually blocks many positions, so each distinct cause is listed once. */
+export function currentBlockers(project: CurrentProject) {
+  const blockers = project.plannedAttempts.flatMap((slot) => blockerOf(slot) ?? []);
+  return [...new Map(blockers.map((blocker) => [JSON.stringify(blocker), blocker])).values()];
+}
+
 /**
  * Groups already closed project.get slots for presentation; no recorded member is reselected.
  * Failures come first, and the contract order is otherwise preserved.
@@ -152,7 +162,15 @@ export function currentExperimentRows(project: CurrentProject) {
         .map(closeRow)
         .sort((left, right) => Number(isFailing(right)) - Number(isFailing(left)));
       const covered = rows.filter(({ slot }) => slot.state === "reuse").length;
-      return { experiment, rows, covered, gaps: rows.length - covered, failing: rows.filter(isFailing).length };
+      const unknown = rows.filter(({ slot }) => blockerOf(slot) !== undefined).length;
+      return {
+        experiment,
+        rows,
+        covered,
+        gaps: rows.length - covered - unknown,
+        unknown,
+        failing: rows.filter(isFailing).length,
+      };
     })
     .sort((left, right) => Number(right.failing > 0) - Number(left.failing > 0));
 }

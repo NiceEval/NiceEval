@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
 import {
   closeOverview,
+  currentBlockers,
   currentExperimentRows,
   overviewData,
 } from "../../packages/niceeval/src/view/app/features/insight/results/model.ts";
@@ -114,6 +115,33 @@ describe("View results verdicts", () => {
       ["never", null, null],
     ]);
     expect(groups[1]!.rows[0]).toMatchObject({ verdict: "scored", score: { value: 4 } });
+  });
+
+  // @feature docs/feature/insight/README.md#first-party-review
+  test("positions that cannot be compared are not counted as needing a run, and each cause is named once", () => {
+    const blocker = { code: "docker-unavailable", summary: "Docker is not running.", actions: ["Start Docker."] };
+    const gap = (attemptOrdinal: number, extra: object) => ({
+      experimentId: "mixed",
+      evalId: "math",
+      attemptOrdinal,
+      state: "gap",
+      issues: [],
+      sourceRunId: null,
+      previous: null,
+      latestAttempt: null,
+      ...extra,
+    });
+    const project = {
+      experiments: [experiment("mixed")],
+      cells: [],
+      plannedAttempts: [
+        gap(0, { reason: "applicability-unknown", blocker }),
+        gap(1, { reason: "applicability-unknown", blocker: { ...blocker } }),
+        gap(2, { reason: "no-result" }),
+      ],
+    } as unknown as Project;
+    expect(currentExperimentRows(project)[0]).toMatchObject({ covered: 0, gaps: 1, unknown: 2 });
+    expect(currentBlockers(project)).toEqual([blocker]);
   });
 
   // @feature docs/feature/insight/README.md#first-party-review
