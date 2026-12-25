@@ -164,6 +164,7 @@ HITL `waiting` 可以保留等待输入的 Agent 状态，但它必须静止。�
 正常命令执行成功后，关闭 transport / PTY / 会话本身不得顺带杀死作者启动的任务服务。反过来，命令 timeout、取消、Attempt interruption 或 Agent runtime cancellation 时，Provider 必须在 Promise settle 前确认**该受管命令树**已终止；若 Provider 无法精确终止命令树，就退休并停止整个 Sandbox。只关闭输出流后宣称取消成功是非法实现。
 
 before、send 与 after 的 Promise callback 由所属 Attempt fiber 在边界适配。
+公开 callback 返回 Effect 时，Runner 不执行它，并以说明改法的错误结束该 callback；`after` 按 cleanup failure 记为诊断。
 内置 Adapter 可以登记私有 Effect 实现，Runner 直接执行它；这个实现不进入公开类型或 package export。
 
 Promise rejection 在 Session 的 send choke point 规范化；内部 Effect failure 同样在该点处理。

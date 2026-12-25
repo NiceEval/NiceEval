@@ -26,15 +26,22 @@ export function attachAgentEffects<AgentType extends Agent>(agent: AgentType, va
   return agent;
 }
 
-/** Adapts the public Promise callback once; legacy Effect values remain an untyped runtime fallback. */
+/** Runs a public Agent callback. Callbacks are Promise-only, so an Effect would otherwise be dropped without running. */
 export function authorCallbackEffect<Value>(
   callback: () => Promise<Value> | Value,
 ): Effect.Effect<Value, unknown, never> {
   return Effect.suspend(() => {
-    const result: unknown = callback();
-    if (Effect.isEffect(result)) return result as Effect.Effect<Value, unknown, never>;
+    const result = callback();
     return Effect.tryPromise({
-      try: () => Promise.resolve(result as Value),
+      try: async () => {
+        const value = await result;
+        if (Effect.isEffect(value)) {
+          throw new TypeError(
+            "An Agent callback returned an Effect, which NiceEval does not run. Make the callback async, or return Effect.runPromise(effect, { signal: ctx.signal }).",
+          );
+        }
+        return value;
+      },
       catch: (cause) => cause,
     });
   });
