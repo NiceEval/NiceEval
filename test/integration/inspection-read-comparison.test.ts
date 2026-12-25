@@ -15,6 +15,7 @@ import {
   operationalInspectionSource,
   selectInspectionOperation,
 } from "../../packages/niceeval/src/inspection/index.ts";
+import { bindProjectInput, projectInput } from "../../packages/niceeval/src/inspection/project-input.ts";
 import { openCurrentProjectSource } from "../../packages/niceeval/src/inspection/project-source.ts";
 import { judgeUsageChatResponse, startJudgeUsageEmulator } from "./fixtures/inspection-core/judge-http.ts";
 import { startModelEmulator } from "./fixtures/model-emulator.ts";
@@ -1675,6 +1676,48 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
           action: "accepted",
           relation: "reference",
         });
+      }, ["current-pass"]);
+    });
+
+    // @feature docs/feature/inspection/README.md#exact-read-and-comparison
+    test("project.get keeps positions whose Sandbox could not be planned readable but uncounted", async () => {
+      await withCurrentProject(cwd, (facts) => {
+        const input = projectInput(facts)!;
+        const blocker = { code: "docker-unavailable", summary: "Docker is not running.", actions: ["Start Docker."] };
+        const blocked = (slot: { experimentId: string; evalId: string }) =>
+          slot.experimentId === "current-pass" && slot.evalId === "first";
+        bindProjectInput(facts, {
+          ...input,
+          assessments: input.assessments.filter((slot) => !blocked(slot)),
+          target: {
+            ...input.target,
+            slots: input.target.slots.filter((slot) => !blocked(slot)),
+            unplanned: input.target.slots
+              .filter(blocked)
+              .map(({ experimentId, evalId, attempt, evaluationKind }) => ({
+                experimentId, evalId, attempt, evaluationKind, blocker,
+              })),
+          },
+        });
+        const experimentIds = ["current-pass" as ExperimentId];
+        const { project } = selectInspectionOperation(facts, { kind: "project.get", experimentIds });
+        expect(project.plannedAttempts.map((slot) => [slot.evalId, slot.attemptOrdinal])).toEqual([
+          ["changed", 0], ["changed", 1], ["first", 0], ["first", 1],
+        ]);
+        expect(project.coverage).toEqual({ expected: 4, covered: 2, gaps: 2 });
+        expect(project.totals.denominator).toMatchObject({ expected: 4 });
+        expect(project.totals.verdict.tally.passed).toBe(2);
+        expect(project.plannedAttempts[3]).toMatchObject({
+          state: "gap", reason: "applicability-unknown", blocker, previous: null,
+          sourceRunId: expect.any(String), latestAttempt: { locator: siblingLocator, verdict: "passed" },
+        });
+        expect(project.plannedAttempts[0]).not.toHaveProperty("blocker");
+
+        const withHistory = selectInspectionOperation(facts, {
+          kind: "project.get", experimentIds, includeHistory: true,
+        }).project;
+        expect(withHistory.plannedAttempts[3]).toMatchObject({ previous: { locator: siblingLocator } });
+        expect(withHistory.history.filter((slot) => slot.evalId === "first")).toEqual([]);
       }, ["current-pass"]);
     });
 
