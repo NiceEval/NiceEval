@@ -29,7 +29,7 @@
    ).gate(0.8).label("草稿语气");
    ```
 
-2. Judge 材料由作者选择。逐轮判断可以各登记一次；需要评价多轮关系时，在 `t` 上提问，它读取整个 Attempt 的全部 Session；只看主 Session 用 `t.main`：
+2. Judge 材料由作者选择。逐轮判断可以各登记一次；需要评价多轮关系时，在 `t` 上提问，它默认读取主 Session；`evidence` 从整个 Attempt 选取，`t.judge(t, rubric)` 读取全部 Session：
 
    ```typescript
    const first = await t.send("列出风险。");
@@ -52,7 +52,7 @@
 
 - Judge 材料在 Assertion 登记时快照。后续修改源对象不会改变已登记请求。
 - 多轮材料使用命名对象表达各段内容的角色，不用 `JSON.stringify` 拼接成无结构文本。
-- `t.newSession()` 的事件仍会汇入根级 `t.*` 聚合 Assertion，但不改变 `t.main.reply` 与 `t.main.events`。
+- `t.newSession()` 的事件仍会汇入根级 `t.*` 聚合 Assertion，但不改变 `t.reply` 与 `t.events`。
 - 就地写的标准用 `judge` 或 `grade`，现成裁判与复用的定义用 `check(material, match)`。
 
 ## 相关阅读

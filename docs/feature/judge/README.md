@@ -9,7 +9,7 @@ Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge` 判断是否�
 | 就地写标准，按程度评分 | `t.grade("rubric")`、`t.grade(value, { rubric, anchors })` |
 | 使用现成裁判或复用的定义 | `t.check(value, match)` |
 
-`t`、`t.main`、Session 与 Turn 都有 `judge` 和 `grade`。不写材料时读取接收者范围内的对话，见[默认材料](#default-material)。
+`t`、Session 与 Turn 都有 `judge` 和 `grade`。不写材料时读取接收者范围内的对话，见[默认材料](#default-material)。
 它们与 `t.check` 使用同一条准备、登记、执行与封口路径。
 
 现成裁判包含事实一致性、上下文忠实度、指令遵循与两答案比较。
@@ -64,7 +64,8 @@ TypeSafe System One 使用自己的 `/systemone` 协议。它支持 `score`、`c
 
 ### 默认材料 {#default-material}
 
-观察请求材料的来源范围。`t` 读取整个 Attempt 的全部 Session，`t.main` 只读主 Session，Session 与 Turn 只读自身。
+观察请求材料的来源范围。`t` 读取主 Session，Session 与 Turn 只读自身。
+把 `t` 本身作为材料时读取整个 Attempt 的全部 Session；`evidence` 在 `t` 上同样从全部 Session 选取。
 登记之后发生的对话不进入材料。动作包括跨会话发送、从不同接收者登记和解构方法。
 
 ### 失败与取消 {#failures-and-cancellation}

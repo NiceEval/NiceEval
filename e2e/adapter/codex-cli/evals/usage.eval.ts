@@ -21,7 +21,7 @@ export default defineEval({
 
     await t.group("实际模型从 Codex session 侧写核对,不只信请求参数", async () => {
       const probe = await t.sandbox.runShell(
-        `f=$(find ~/.codex/sessions -name "*${t.main.sessionId}*.jsonl" | head -1); test -n "$f" && grep -o '"model":"[^"]*"' "$f" | sort -u`,
+        `f=$(find ~/.codex/sessions -name "*${t.sessionId}*.jsonl" | head -1); test -n "$f" && grep -o '"model":"[^"]*"' "$f" | sort -u`,
       );
       t.check(probe.exitCode, equals(0));
       t.check(probe.stdout, includes(`"model":"${t.model}"`));

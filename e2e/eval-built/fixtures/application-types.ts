@@ -227,8 +227,8 @@ defineEval({  async test(t) {
   // Without explicit material, the inline rubric reads the receiver's conversation.
   turn.judge("The reply greets the user.").gate(1);
   turn.grade("Rate how friendly the reply is.").gate(0.7);
-  t.main.judge("The main Session greets the user.").gate(1);
-  t.main.check({ conversation: t.main, context: { language: "English" } }, quality).gate(0.7);
+  t.judge("The main Session greets the user.").gate(1);
+  t.check({ conversation: t, context: { language: "English" } }, quality).gate(0.7);
   // @ts-expect-error Thresholds belong to a check, not the reusable Judge.
   quality.atLeast(0.7);
   // @ts-expect-error A gate already declares the single measurement condition.

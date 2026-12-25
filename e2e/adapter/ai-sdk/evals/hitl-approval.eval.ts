@@ -38,8 +38,8 @@ export default defineEval({
     approved.succeeded();
     t.calledTool(toolMatch("calculate", { status: "completed" }));
     t.check(
-      t.main.events,
-      satisfies<typeof t.main.events>("assistant 回复包含计算器结果", (events) =>
+      t.events,
+      satisfies<typeof t.events>("assistant 回复包含计算器结果", (events) =>
         events.some((event) => event.type === "message" && event.role === "assistant" && /126/.test(event.text)),
       ),
     );

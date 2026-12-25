@@ -216,7 +216,6 @@ function receiverKind(raw: unknown, receivers: ReadonlyMap<string, ReceiverKind>
   if (node.type === "MemberExpression" && node.optional !== true) {
     const owner = receiverKind(node.object, receivers);
     const member = uncomputedMemberProperty(node);
-    if (member === "main" && owner === "context") return "session";
     if (member === "sandbox" && owner === "context") return "sandbox";
     if (member === "sandbox" && owner === "turn") return "turnSandbox";
     return undefined;

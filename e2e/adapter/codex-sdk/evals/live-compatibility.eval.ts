@@ -43,7 +43,7 @@ export default defineEval({
     );
     t.check(first.usage.inputTotalTokens, greaterThan(0));
     t.check(first.usage.outputTokens, greaterThan(0));
-    t.check(t.main.sessionId, isDefined<string | undefined>("thread.started must be captured as the session id"));
+    t.check(t.sessionId, isDefined<string | undefined>("thread.started must be captured as the session id"));
 
     const resumed = await t.send(
       `Continue this same thread without running a command. Acknowledge this resume probe: ${sentinel}.`,

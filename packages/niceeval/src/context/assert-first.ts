@@ -530,13 +530,13 @@ export interface GradeFunction<Kind extends RuntimeKind> {
   ): MeasurementAssertionHandle<Kind>;
 }
 
-/** Without explicit material, judges the conversation of its receiver: this Turn, this Session, or every Session of the Attempt. */
+/** Without explicit material, judges the conversation of its receiver: this Turn, this Session, or the main Session for `t`. */
 export interface ScopedJudgeFunction<Kind extends RuntimeKind, Context = unknown> extends JudgeFunction<Kind, Context> {
   (rubric: string, options?: ScopedJudgeRubricOptions): MeasurementAssertionHandle<Kind>;
   (rubric: string, options: JudgeEvidenceOptions<"history" | ToolMatch | EventMatch>): MeasurementAssertionHandle<Kind>;
 }
 
-/** Without explicit material, scores the conversation of its receiver: this Turn, this Session, or every Session of the Attempt. */
+/** Without explicit material, scores the conversation of its receiver: this Turn, this Session, or the main Session for `t`. */
 export interface ScopedGradeFunction<Kind extends RuntimeKind> extends GradeFunction<Kind> {
   (rubric: string, options?: ScopedGradeRubricOptions): MeasurementAssertionHandle<Kind>;
   (options: ScopedAnchorGradeOptions): MeasurementAssertionHandle<Kind>;
@@ -544,12 +544,15 @@ export interface ScopedGradeFunction<Kind extends RuntimeKind> extends GradeFunc
 }
 
 /**
- * `t` drives the main Session, and its facts, checks and Judges cover every Session of the Attempt.
- * Read one Session's own reply, events and ID from `main` or from the handle that `newSession()` returns.
+ * `t` drives the main Session: its reply, events and ID, and the conversation that `judge` and `grade` read by default.
+ * Its scoped assertions, `evidence` selections and usage cover every Session of the Attempt.
  */
 export type AssertFirstTestContext<Kind extends RuntimeKind> = {
-  /** The Session that `t.send()` and the other `t` drive methods use. */
-  readonly main: AssertFirstSessionHandle<Kind>;
+  /** The last assistant reply of the main Session. */
+  readonly reply: string;
+  readonly sessionId: string | undefined;
+  /** The events of the main Session so far. */
+  readonly events: readonly StreamEvent[];
   user(definition: UserDefinition): UserHandle<Kind>;
   user(instructions: string, options?: UserOptions): UserHandle<Kind>;
   /** 登记当前 Attempt 后续封存证据需要隐藏的原文。每个值至少 8 个字符，实际发送内容保持原样。 */
@@ -3400,9 +3403,17 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         .filter(([, descriptor]) => "value" in descriptor)
         .map(([key, descriptor]) => [key, descriptor.value]),
     ),
-    main: primary,
-    judge: createScopedJudge<RuntimeKind, "attempt">(check, rootFrame, () => context),
-    grade: createScopedGrade<RuntimeKind>(() => context),
+    judge: createScopedJudge<RuntimeKind, "attempt">(check, rootFrame, () => primary),
+    grade: createScopedGrade<RuntimeKind>(() => primary),
+    get reply() {
+      return primary.reply;
+    },
+    get sessionId() {
+      return primary.sessionId;
+    },
+    get events() {
+      return primary.events;
+    },
     get elapsedMs() {
       return core.context.elapsedMs;
     },
@@ -3496,15 +3507,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   };
   if (deps.evaluationKind === "score")
     Object.defineProperty(base, "score", { value: (runtime as AssertionsRuntime<"score">).t.score, enumerable: true });
-  // These read the main Session only. Without types, a missing member would make a check fail silently.
-  for (const name of ["reply", "events", "sessionId"]) {
-    Object.defineProperty(base, name, {
-      enumerable: false,
-      get() {
-        throw new TypeError(`t.${name} was removed. Use t.main.${name}, or the Turn or Session you want to read.`);
-      },
-    });
-  }
   const context: object = bindConversationMaterial(freezeObserved(AUTHOR_SURFACE.context, base), () =>
     projectConversation(
       sessions.filter((scope) => scope.turns.length > 0).map((scope) => scope.turns.map(conversationTurn)),

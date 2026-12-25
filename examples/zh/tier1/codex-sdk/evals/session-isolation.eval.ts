@@ -15,7 +15,7 @@ export default defineEval({
     await t.send("我最喜欢的颜色是蓝色,记住这个偏好。这轮不用跑命令也不用建文件。");
     const recall = await t.send("我刚才说我最喜欢的颜色是什么?");
     t.check(recall.reply, pattern(/蓝/));
-    t.check(t.main.reply, includes("蓝"));
+    t.check(t.reply, includes("蓝"));
 
     const fresh = t.newSession();
     await fresh.send("我最喜欢的颜色是什么?");

@@ -431,7 +431,7 @@ export default defineEval({
     t.calledTool(toolMatch("shell", { status: "completed" }));
     t.check(first.usage.inputTotalTokens, greaterThan(0));
     t.check(first.usage.outputTokens, greaterThan(0));
-    t.check(t.main.sessionId, isDefined());
+    t.check(t.sessionId, isDefined());
     t.check(await t.sandbox.readText("notes.txt"), includes(${JSON.stringify(marker)}));
 
     const second = await t.send("TASK_RECALL: repeat the marker.");
@@ -540,7 +540,7 @@ export default defineEval({
     t.calledTool(toolMatch("shell", { status: "completed" }));
     t.check(coding.usage.inputTotalTokens, greaterThan(0));
     t.check(coding.usage.outputTokens, greaterThan(0));
-    t.check(t.main.sessionId, isDefined());
+    t.check(t.sessionId, isDefined());
     t.check(await t.sandbox.readText("hello.txt"), includes(${JSON.stringify(marker)}));
 
     const waiting = await t.send("TASK_CODEX_HITL: ask which runtime to use.");

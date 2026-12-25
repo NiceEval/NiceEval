@@ -513,7 +513,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
               );
               t.check(first.usage.inputTotalTokens, greaterThan(0));
               t.check(first.usage.outputTokens, greaterThan(0));
-              t.check(t.main.sessionId, isDefined<string | undefined>("aiSdkAgent captures sessionId"));
+              t.check(t.sessionId, isDefined<string | undefined>("aiSdkAgent captures sessionId"));
 
               const recall = await t.send("recall-aisdk-marker");
               await recall.succeeded().require();

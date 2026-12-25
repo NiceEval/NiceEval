@@ -18,15 +18,12 @@ import { defineJudge, equals } from "niceeval/expect";
 export default defineEval({ async test(t) {
   await t.send("alpha");
   await t.newSession().send("beta");
-  t.judge("Attempt rubric").gate(1).label("root judge");
-  t.check(t, defineJudge("Attempt definition")).gate(1).label("root check");
-  t.main.judge("Main rubric").gate(1).label("main judge");
-  t.check(t.main.reply, equals("reply to alpha")).label("main reply");
-  const read = [];
-  for (const name of ["reply", "events", "sessionId"]) {
-    try { t[name]; } catch (error) { read.push(error.message); }
-  }
-  t.check(read.map((message) => /Use t\\.main\\./.test(message)), equals([true, true, true])).label("root reads");
+  t.judge("Main rubric").gate(1).label("main judge");
+  t.judge(t, "Attempt rubric").gate(1).label("attempt judge");
+  t.check(t, defineJudge("Attempt definition")).gate(1).label("attempt check");
+  t.check(t.reply, equals("reply to alpha")).label("main reply");
+  const texts = t.events.filter((event) => event.type === "message" && event.role === "assistant").map((event) => event.text);
+  t.check(texts, equals(["reply to alpha"])).label("main events");
 } });
 `,
   "pass-judge-rejects": `import { defineEval } from "niceeval";
@@ -165,7 +162,7 @@ describe("author API scope", () => {
   };
 
   // @feature docs/feature/judge/README.md#default-material
-  test("t judges every Session, and t.main judges one", async () => {
+  test("t judges the main Session, and t as material covers every Session", async () => {
     const { locator, attempt, entries } = await read("pass-judge-scope");
     const inputs = new Map<string, { kind: string; text?: string }[]>();
     for (const entry of entries) {
@@ -174,9 +171,9 @@ describe("author API scope", () => {
     }
     const replies = (label: string) =>
       inputs.get(label)!.flatMap((record) => (record.kind === "final-reply" ? [record.text] : []));
-    expect(replies("root judge")).toEqual(["reply to alpha", "reply to beta"]);
-    expect(inputs.get("root check")).toEqual(inputs.get("root judge"));
-    expect(inputs.get("root judge")!.filter((record) => record.kind === "session")).toHaveLength(2);
+    expect(replies("attempt judge")).toEqual(["reply to alpha", "reply to beta"]);
+    expect(inputs.get("attempt check")).toEqual(inputs.get("attempt judge"));
+    expect(inputs.get("attempt judge")!.filter((record) => record.kind === "session")).toHaveLength(2);
     expect(replies("main judge")).toEqual(["reply to alpha"]);
     expect(inputs.get("main judge")!.some((record) => record.kind === "session")).toBe(false);
     expect(attempt.verdict).toBe("passed");

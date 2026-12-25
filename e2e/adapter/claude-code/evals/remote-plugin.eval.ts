@@ -31,8 +31,8 @@ export default defineEval({
     );
     t.check(turn.reply, includes(LIVE_MARKER));
     t.check(
-      t.main.events,
-      satisfies<typeof t.main.events>(
+      t.events,
+      satisfies<typeof t.events>(
         "no failed tool or subagent actions",
         (events) => !events.some((event) => event.type === "operation.finished" && event.status === "failed"),
       ),

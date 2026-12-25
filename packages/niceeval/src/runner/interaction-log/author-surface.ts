@@ -67,7 +67,9 @@ const diffAssertions = {
 export const AUTHOR_SURFACE = {
   context: {
     ...scopeAssertions,
-    main: "handle",
+    reply: "derived",
+    sessionId: "derived",
+    events: "derived",
     sandbox: "handle",
     user: "handle",
     newSession: "session",

@@ -60,8 +60,8 @@ export default defineEval({
       ),
     );
     t.check(
-      t.main.events,
-      satisfies<typeof t.main.events>("no skill.loaded event", (events) =>
+      t.events,
+      satisfies<typeof t.events>("no skill.loaded event", (events) =>
         events.every((event) => event.type !== "skill.loaded"),
       ),
     );

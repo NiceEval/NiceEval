@@ -21,7 +21,7 @@ turn.usage;     // { inputTokens, outputTokens, ... }, only if the Adapter repor
 turn.succeeded().label("Turn completed"); // This turn did not fail or remain on an unanswered HITL request
 ```
 
-`t.main` is the main session, the conversation that `t.send()` uses. `t.main.reply` is its last assistant message, and `t.main.events` is its full accumulated event stream. `t` itself has neither field, because it represents the whole Attempt, which can contain several sessions.
+The conversation that `t.send()` uses is the main session. `t.reply` is its last assistant message, and `t.events` is its full accumulated event stream.
 
 When the application answers with a structured object, the Adapter puts it in `turn.data`. Check its shape with `matches`, which accepts a Standard Schema such as zod, and its values with `equals`:
 
@@ -70,7 +70,7 @@ Whether multi-turn `t.send()` calls truly continue their context depends on whet
 ```ts
 await t.send("My name is Xiaoming.");
 await t.send("What is my name?");
-t.check(t.main.reply, includes("Xiaoming"));         // The main session remembers
+t.check(t.reply, includes("Xiaoming"));         // The main session remembers
 
 const fresh = t.newSession();
 await fresh.send("What is my name?");

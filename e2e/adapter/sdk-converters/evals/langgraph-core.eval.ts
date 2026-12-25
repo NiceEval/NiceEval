@@ -45,7 +45,7 @@ export default defineEval({
           ),
       ),
     );
-    t.check(t.main.sessionId, equals("langgraph-core-runtime-v3"));
+    t.check(t.sessionId, equals("langgraph-core-runtime-v3"));
     t.check(turn.usage.inputTokens, atLeast(8));
     t.check(turn.usage.inputTokens, atMost(8));
     t.check(turn.usage.cacheReadTokens, atLeast(3));

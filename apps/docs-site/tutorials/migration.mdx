@@ -10,14 +10,16 @@ This page summarizes breaking changes and migration steps from newest to oldest.
 
 The old forms have no aliases. After upgrading, run a type check first, then use `niceeval exp --dry` to see which results need to rerun.
 
-### `t` represents the whole Attempt
+### Main Session
 
-| Previous form | New form |
+`t.reply`, `t.events`, `t.sessionId`, `t.judge("criterion")`, and `t.grade("criterion")` read the main Session, as in 0.23.
+
+Only 0.24.2 had `t.main`, and it is removed. When you upgrade from 0.24.2:
+
+| 0.24.2 form | Current form |
 | --- | --- |
-| `t.reply`, `t.events`, `t.sessionId` | `t.main.reply`, `t.main.events`, `t.main.sessionId` |
-| `t.judge("criterion")`, `t.grade("criterion")` that should see only the main Session | `t.main.judge("criterion")`, `t.main.grade("criterion")` |
-
-`t.judge("criterion")` and `t.grade("criterion")` still work, but now read every Session of the Attempt. Evals with a single Session are unaffected.
+| `t.main.reply`, `t.main.judge("criterion")`, and so on | Drop `.main`: `t.reply`, `t.judge("criterion")` |
+| `t.judge("criterion")`, `t.grade("criterion")` that should see every Session | `t.judge(t, "criterion")`, `t.grade(t, "criterion")` |
 
 ### Judge
 

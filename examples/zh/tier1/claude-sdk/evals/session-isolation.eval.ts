@@ -11,7 +11,7 @@ export default defineEval({
     await t.send("我叫小明,帮我记住这个名字。");
     const recall = await t.send("我刚才说我叫什么名字?");
     t.check(recall.reply, includes("小明"));
-    t.check(t.main.reply, includes("小明"));
+    t.check(t.reply, includes("小明"));
 
     const fresh = t.newSession();
     await fresh.send("我叫什么名字?");

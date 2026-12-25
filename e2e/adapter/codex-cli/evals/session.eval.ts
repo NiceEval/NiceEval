@@ -12,7 +12,7 @@ export default defineEval({
 
     // 首轮结束后,ctx.session.capture() 应该已经把 thread.started 回传的 id 记下来了。
     t.check(
-      t.main.sessionId,
+      t.sessionId,
       isDefined<string | undefined>("thread.started 的 thread_id 应该已经被 ctx.session.capture() 记下"),
     );
 

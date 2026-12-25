@@ -58,7 +58,7 @@ export default defineEval({
           ),
       ),
     );
-    t.check(t.main.sessionId, equals("codex-sdk-completed-thread"));
+    t.check(t.sessionId, equals("codex-sdk-completed-thread"));
     t.check(completed.usage.inputTokens, atLeast(13));
     t.check(completed.usage.inputTokens, atMost(13));
     t.check(completed.usage.cacheReadTokens, atLeast(8));

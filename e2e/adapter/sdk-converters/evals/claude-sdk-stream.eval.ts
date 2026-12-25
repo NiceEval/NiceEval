@@ -72,7 +72,7 @@ export default defineEval({
         ),
       ),
     );
-    t.check(t.main.sessionId, equals("claude-sdk-converter-session"));
+    t.check(t.sessionId, equals("claude-sdk-converter-session"));
     t.check(turn.usage.inputTokens, atLeast(100));
     t.check(turn.usage.inputTokens, atMost(100));
     t.check(turn.usage.cacheReadTokens, atLeast(30));

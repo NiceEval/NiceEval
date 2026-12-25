@@ -305,7 +305,7 @@ Agent 的 `test(t)` 暴露会话 `TestContext`，其中方法能否读到完整�
 `check`、日志、skip、signal 与 Attempt 生命周期属于公共评估能力。
 下面的会话与观测能力属于 Agent 应用，不约束其它应用的方法名或数据模型：
 
-- 任何 Agent → scope Assertion，以及 `t.send` / `t.main` / `t.newSession`。多轮取决于 `send` 是否接上 `ctx.session` 的续接存取器，不取决于声明。
+- 任何 Agent → scope Assertion，以及 `t.send` / `t.newSession`。多轮取决于 `send` 是否接上 `ctx.session` 的续接存取器，不取决于声明。
 - `send` 吐出 `action.*` 事件 → `turn.calledTool` / `turn.toolOrder` / `turn.usedNoTools` 有数据可断；跨 Turn 的顺序断言放在 `session`，`t` 只保留全 Attempt 的出现与计数聚合。没吐事件时，正断言自然不命中，负断言按事件出处的完整性证明判断可信度（见[断言证据与完整性](feature/adapters/architecture/evidence.md)）。
 - `defineSandboxAgent` 构造(`kind: "sandbox"`)→ `t.sandbox`:文件 IO、宿主传输与归因断言。
   `writeText` / `readText` / `writeBytes` / `readBytes`、`upload*` / `download*`、`runCommand` / `runShell`,以及 `fileChanged` / `notInDiff` 等归因断言都收在这一个命名空间下。

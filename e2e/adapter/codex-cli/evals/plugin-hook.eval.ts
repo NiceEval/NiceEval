@@ -42,7 +42,7 @@ export default defineEval({
 
     await t.group("hook 证据:SessionStart 钩子的输出真的落进了 Codex 自己的 session 记录", async () => {
       const probe = await t.sandbox.runShell(
-        `f=$(find ~/.codex/sessions -name "*${t.main.sessionId}*.jsonl" | head -1); test -n "$f" && cat "$f"`,
+        `f=$(find ~/.codex/sessions -name "*${t.sessionId}*.jsonl" | head -1); test -n "$f" && cat "$f"`,
       );
       t.check(probe.exitCode, equals(0));
       t.check(probe.stdout, includes(HOOK_SENTINEL));

@@ -11,7 +11,7 @@ function recallEval(topic: string, prompt: string) {
     async test(t) {
       const turn = await t.send(prompt);
       await turn.succeeded().require();
-      t.check(t.main.reply, recallMatch());
+      t.check(t.reply, recallMatch());
       t.note("Recall latency", ms(512));
       t.note("Recall details", { topic });
       t.note("Missing observation", null);
@@ -43,7 +43,7 @@ export default {
           }).exactly(1),
         )
         .label("Assistant message event");
-      t.check(t.main.reply, recallMatch());
+      t.check(t.reply, recallMatch());
       t.check(
         {
           command: "pnpm test",

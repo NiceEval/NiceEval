@@ -8,7 +8,8 @@ Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge`、`defineGrade
 | `x.judge(value, rubric)`、`x.judge(rubric)` | 就地判断是否满足，得到 `0` 或 `1` |
 | `x.grade(value, rubric)`、`x.grade(rubric)` | 就地按程度评分，可带 anchors 或清单 |
 
-`x` 是 `t`、`t.main`、Session 或 Turn。省略 `value` 时，`t` 使用整个 Attempt 全部 Session 的对话，其余接收者只用自身的对话。
+`x` 是 `t`、Session 或 Turn。省略 `value` 时，`t` 使用主 Session 的对话，其余接收者只用自身的对话。
+评价整个 Attempt 的全部 Session 时写 `t.judge(t, rubric)` 或 `t.grade(t, rubric)`。
 `judge` 与 `grade` 不接受现成的 Match，传入时报错并指向 `check`。
 
 ## 定义与调用

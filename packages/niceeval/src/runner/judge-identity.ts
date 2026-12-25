@@ -104,8 +104,8 @@ export function judgeApiIdentity(source: readonly (readonly [string, string])[])
   return {
     // Behavior 1: defineJudge() answers 0 or 1; it used to return a continuous score.
     ...(uses(/\bdefineJudge\b/u) ? { judgeDefinition: { behavior: 1 } } : {}),
-    // Behavior 1: t.judge() and t.grade() read every Session; they used to read the main one.
-    ...(callsJudge && uses(/\bnewSession\b/u) ? { attemptJudge: { behavior: 1 } } : {}),
+    // Behavior 1 read every Session. Behavior 2: t.judge() and t.grade() read the main Session.
+    ...(callsJudge && uses(/\bnewSession\b/u) ? { attemptJudge: { behavior: 2 } } : {}),
     ...(uses(/\.\s*judge\s*\([^;]*\{[^{}]*\bevidence\b/u)
       ? { judgeEvidence: { content: hashIdentityPayload(JUDGE_EVIDENCE_RUBRIC) } }
       : {}),

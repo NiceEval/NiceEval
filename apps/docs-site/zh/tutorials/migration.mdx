@@ -10,14 +10,16 @@ description: "按版本倒序汇总作者 API、命令收敛以及 NiceEval 0.20
 
 旧写法没有保留别名。升级后先运行类型检查，再用 `niceeval exp --dry` 核对哪些结果需要重跑。
 
-### `t` 代表整个 Attempt
+### 主 Session
 
-| 旧写法 | 新写法 |
+`t.reply`、`t.events`、`t.sessionId` 以及 `t.judge("标准")`、`t.grade("标准")` 都读取主 Session，与 0.23 相同。
+
+只有 0.24.2 使用过 `t.main`，它已经移除。从 0.24.2 升级时：
+
+| 0.24.2 的写法 | 现在的写法 |
 | --- | --- |
-| `t.reply`、`t.events`、`t.sessionId` | `t.main.reply`、`t.main.events`、`t.main.sessionId` |
-| 只看主 Session 的 `t.judge("标准")`、`t.grade("标准")` | `t.main.judge("标准")`、`t.main.grade("标准")` |
-
-`t.judge("标准")` 和 `t.grade("标准")` 仍可使用，读取的是整个 Attempt 的全部 Session。只有一条 Session 的评估不受影响。
+| `t.main.reply`、`t.main.judge("标准")` 等 | 去掉 `.main`：`t.reply`、`t.judge("标准")` |
+| 评价全部 Session 的 `t.judge("标准")`、`t.grade("标准")` | `t.judge(t, "标准")`、`t.grade(t, "标准")` |
 
 ### Judge
 

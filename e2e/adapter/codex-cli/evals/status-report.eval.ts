@@ -28,8 +28,8 @@ export default defineEval({
     );
     await turn.succeeded().require();
     t.check(
-      t.main.events,
-      satisfies<typeof t.main.events>("no failed tool or subagent actions", (events) =>
+      t.events,
+      satisfies<typeof t.events>("no failed tool or subagent actions", (events) =>
         events.every((event) => event.type !== "operation.finished" || event.status !== "failed"),
       ),
     );
@@ -73,8 +73,8 @@ export default defineEval({
         ),
       );
       t.check(
-        t.main.events,
-        satisfies<typeof t.main.events>("no skill.loaded event", (events) =>
+        t.events,
+        satisfies<typeof t.events>("no skill.loaded event", (events) =>
           events.every((event) => event.type !== "skill.loaded"),
         ),
       );

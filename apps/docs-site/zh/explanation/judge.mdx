@@ -20,7 +20,8 @@ turn.grade("说明风险的完整程度。").gate(0.8).label("风险说明");
 - `judge` 判断是否满足，得到 `0` 或 `1`。
 - `grade` 按程度评分，得到 `0` 到 `1` 之间的数，可以带分档说明或清单。
 
-`t`、`t.main`、Session 和 Turn 上都有这两个方法。`turn` 只看这一轮，Session 只看自己的对话，`t` 看整个 Attempt 的全部 Session，`t.main` 只看主 Session。
+`t`、Session 和 Turn 上都有这两个方法。`turn` 只看这一轮，Session 只看自己的对话，`t` 看 `t.send()` 使用的主 Session。
+要一起评价全部 Session，把 `t` 作为材料传入：`t.judge(t, "标准")`。
 需要补充背景时传 `context`，例如 `turn.judge("报告的结果与 verified 一致。", { context: { verified } })`。
 
 ## 声明可复用的评分定义

@@ -17,8 +17,8 @@ export default defineEval({
         }),
       );
       t.check(
-        t.main.events,
-        satisfies<typeof t.main.events>("assistant 回复提及天气", (events) =>
+        t.events,
+        satisfies<typeof t.events>("assistant 回复提及天气", (events) =>
           events.some(
             (event) =>
               event.type === "message" && event.role === "assistant" && /°C|气温|天气|晴|多云|雨|阴/.test(event.text),

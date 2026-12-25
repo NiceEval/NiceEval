@@ -108,16 +108,8 @@ function satisfiedByPrompt(raw: unknown, segments: PromptSegments, bindings: Bin
   }
 }
 
-/** `t` and `t.main` are the same Session; every other Session is named by its variable. */
-function sessionKey(raw: unknown, contextParam: string): string | undefined {
-  const node = unwrap(raw);
-  if (node?.type === "MemberExpression") {
-    return identifierName(node.object) === contextParam && uncomputedMemberProperty(node) === "main"
-      ? contextParam
-      : undefined;
-  }
-  return identifierName(node);
-}
+/** `t` is the main Session; every other Session is named by its variable. */
+const sessionKey = (raw: unknown): string | undefined => identifierName(unwrap(raw));
 
 /**
  * Finds checks on a Turn's reply that the same Turn's own prompt already satisfies.
@@ -161,7 +153,7 @@ export function lintAnswerInPrompt(input: {
         drives.push({
           call: node,
           block: blocks.at(-1) ?? test,
-          session: sessionKey(called.receiver, contextParam) ?? "",
+          session: sessionKey(called.receiver) ?? "",
           segments: singleTurn ? promptSegments(args[0], bindings) : undefined,
         });
       } else if ((called.method === "check" || called.method === "require") && args.length >= 2) {
@@ -189,7 +181,7 @@ export function lintAnswerInPrompt(input: {
     if (node?.type !== "MemberExpression" || uncomputedMemberProperty(node) !== "reply") return undefined;
     const turn = awaitedDrive(node.object);
     if (turn !== undefined) return turn;
-    const session = sessionKey(node.object, contextParam);
+    const session = sessionKey(node.object);
     if (session === undefined) return undefined;
     const latest = drives.filter((drive) => drive.session === session && drive.call.start < check.start).at(-1);
     return latest !== undefined && blocks.includes(latest.block) ? latest : undefined;

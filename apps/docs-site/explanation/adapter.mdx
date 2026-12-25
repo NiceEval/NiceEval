@@ -278,7 +278,7 @@ Once `send` returns, the Adapter's work is done; everything else is the Runner's
 
 | Turn field | What the Runner does with it | Where the eval author sees it |
 |---|---|---|
-| `events` | Appends it to this session line and normalizes it into messages and logical tool occurrences. The last assistant `message` also updates that Session's `reply` | Scoped assertions such as `turn.calledTool()` and `turn.event(...)`; `t.main.events` can be inspected directly |
+| `events` | Appends it to this session line and normalizes it into messages and logical tool occurrences. The last assistant `message` also updates that Session's `reply` | Scoped assertions such as `turn.calledTool()` and `turn.event(...)`; `t.events` can be inspected directly |
 | `status` | Records this turn's final state. On `"waiting"`, it collects this turn's `input.requested` into the pending list | `t.succeeded()` or `t.check(turn.status, equals("waiting"))`. After `"waiting"`, continue with `t.respond()` |
 | `usage` | Adds it up per turn for the session line and the whole run | `maxTokens` / `maxCost` assertions and usage in reports |
 | `data` | Saves it with the turn, without validating it | `t.check(turn.data, equals(...))` or `matches(...)` |
@@ -295,7 +295,7 @@ Sandbox Agent, and only its callbacks get a `SandboxAgentContext` with a real `s
 | What it unlocks on `t` | What proves it | What you write |
 |---|---|---|
 | `t.send`, `t.sendFile`, `t.check`… | Every Agent has them | Nothing |
-| Multiple `t.send()` calls, `t.main`, `t.newSession()` | `send` uses the `ctx.session` continuation accessors (typed key or `id` + `capture()`); without them every turn is a new conversation | Nothing; the accessors are already on `ctx` |
+| Multiple `t.send()` calls, `t.newSession()` | `send` uses the `ctx.session` continuation accessors (typed key or `id` + `capture()`); without them every turn is a new conversation | Nothing; the accessors are already on `ctx` |
 | `t.respond()`, status checks, and other HITL | send has returned `"waiting"` + an `input.requested` event | Nothing; doing it means having it |
 | Positive assertions such as `turn.calledTool()` / `turn.toolOrder()` | events contain paired `operation.started` / `operation.finished` | Nothing; if the events exist, you can assert |
 | Negative assertions such as `t.notCalledTool()` / `t.usedNoTools()` being **trustworthy** | Events come from an official converter with a completeness proof | Nothing; the proof travels with the converter's return value |

@@ -123,11 +123,11 @@ async test(t) {
 
 | 对象 | 常用字段 |
 |---|---|
-| `t.main` | 主 session，字段与下一行相同 |
+| `t` | 主 session 的 `reply`、`sessionId`、`events` |
 | session | `reply`、`sessionId`、该 session 的 `events` |
 | turn | `message`、`data`、`status`、`events`、`inputRequests`、`usage` |
 
-`t` 自身没有 `reply`、`events`、`sessionId`，读取时报错并指向 `t.main`。`t` 上的断言、`judge`、`grade` 与用量都覆盖本 Attempt 的全部 session。
+`t.judge` 与 `t.grade` 默认也读取主 session。`t` 上的断言与用量覆盖本 Attempt 的全部 session。
 `turn.status` 为 `completed`、`failed` 或 `waiting`；`turn.usage` 是否存在取决于 Adapter 能否提供。
 
 `turn.inputRequests` 是该 Turn 事件流里全部 `input.requested` 的 request，按事件顺序排列，只读且深冻结。

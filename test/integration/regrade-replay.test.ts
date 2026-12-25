@@ -64,7 +64,7 @@ const UNCHANGED = {
       t.check([first.reply, other.reply, printed.stdout, printed.stderr, printed.exitCode], equals(["did write a.txt", "did write b.txt", "out", "err", 3]));
       t.check([await t.sandbox.readText("c.txt"), await t.sandbox.pathExists("none"), bytes.length, bytes.slice(0, 2).join()], equals(["from the author", false, 15, "102,114"]));
       t.check(t.sandbox.workdir.length > 0, equals(true));
-      t.check(t.main.events.length, equals(4));
+      t.check(t.events.length, equals(4));
       t.check(first.usage.inputTokens, equals(7));
       t.calledTool("lookup");
       t.sandbox.fileChanged("a.txt");

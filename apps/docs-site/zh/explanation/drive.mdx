@@ -21,7 +21,7 @@ turn.usage;     // { inputTokens, outputTokens, ... },adapter 报了才有
 turn.succeeded().label("本轮完成"); // 这一轮没失败、也没卡在未回答的 HITL 上
 ```
 
-`t.main` 是主 session，也就是 `t.send()` 使用的那条对话。`t.main.reply` 是它最后一条 assistant 消息，`t.main.events` 是它已累积的完整事件流。`t` 自己没有这两个字段，因为它代表整个 Attempt，里面可以有多条 session。
+`t.send()` 使用的那条对话是主 session。`t.reply` 是它最后一条 assistant 消息，`t.events` 是它已累积的完整事件流。
 
 应用用结构化对象回答时，Adapter 把它放进 `turn.data`。用 `matches` 检查形状（接受 Standard Schema，例如 zod），用 `equals` 检查取值：
 
@@ -81,7 +81,7 @@ t.calledTool("send_email").label("已发送");
 ```ts
 await t.send("我叫小明。");
 await t.send("我叫什么?");
-t.check(t.main.reply, includes("小明"));         // 主 session 记住了
+t.check(t.reply, includes("小明"));         // 主 session 记住了
 
 const fresh = t.newSession();
 await fresh.send("我叫什么?");

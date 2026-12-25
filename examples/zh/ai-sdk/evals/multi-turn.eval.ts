@@ -8,7 +8,7 @@ const weatherAnswerQuality = defineGrade({
 
 // 这条 eval 验证同一个 session 里连续发消息时，agent 能保持会话并在需要时调用工具。
 //
-// 第一轮是纯文本算术，检查上一轮回复会被 t.main.reply 正确暴露出来。
+// 第一轮是纯文本算术，检查上一轮回复会被 t.reply 正确暴露出来。
 // 第二轮切到实时天气，检查同一会话里的后续问题仍能触发 get_weather。
 export default defineEval({
   description: "测试 agent 在多轮对话中保持会话并按需调用工具的能力",

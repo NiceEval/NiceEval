@@ -738,7 +738,7 @@ test("a reply check is reported only when the prompt of the same Turn already sa
       "evals/echo.eval.ts": evalFile(
         `    const turn = await t.send(PROMPT);
     t.check(turn.reply, includes("marker-926")); // hit
-    t.check(t.main.reply, pattern(/MARKER-\\d+/i)); // hit
+    t.check(t.reply, pattern(/MARKER-\\d+/i)); // hit
     await t.require(turn.reply, and(includes("marker"), pattern(/926/))); // hit
     const reply = turn.reply;
     t.check(reply, or(includes("elsewhere"), includes("echo"))); // hit
@@ -752,7 +752,7 @@ test("a reply check is reported only when the prompt of the same Turn already sa
         `    await t.send("My name is Ada");
     const recall = await t.send("What is my name?");
     t.check(recall.reply, includes("Ada"));
-    t.check(t.main.reply, includes("Ada"));
+    t.check(t.reply, includes("Ada"));
     const turn = await t.send(PROMPT);
     const output = await t.sandbox.runShell("cat out.txt");
     t.check(output.stdout, includes("marker-926"));
@@ -766,7 +766,7 @@ test("a reply check is reported only when the prompt of the same Turn already sa
     const guided = await t.send("Ask me for the colour blue", { user: "blue" });
     t.check(guided.reply, includes("blue"));
     if (t.model) await t.send("The code is violet");
-    t.check(t.main.reply, includes("violet"));`,
+    t.check(t.reply, includes("violet"));`,
         imports,
       ),
     },

@@ -15,7 +15,7 @@ const BLOCKED_SCORE = {
   turn: [`const turn = await t.send("go");`, `turn.noFailedActions().label("clean"); // PROBLEM`],
   inline: [`(await t.send("go")).succeeded(); // PROBLEM`],
   session: [`const other = t.newSession();`, `await other.send("go");`, `other.usedNoTools(); // PROBLEM`],
-  main: [`await t.send("go");`, `t.main.succeeded(); // PROBLEM`, `t.main.usedNoTools(); // PROBLEM`],
+  main: [`await t.send("go");`, `t.succeeded(); // PROBLEM`, `t.usedNoTools(); // PROBLEM`],
   sandbox: [`await t.send("go");`, `t.sandbox.inDiff(/x/); // PROBLEM`],
   helper: [`note(t);`, `t.check(1, equals(1)); // PROBLEM`],
   "after-stop": [

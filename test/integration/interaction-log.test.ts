@@ -234,7 +234,7 @@ test("every way to drive the Agent is recorded once, in call order, without the 
   await other.send("ask two");
   await other.respondAll("no");
   await t.sendFile(join(harness.baseDir, "note.png"), "look");
-  await t.main.send("break", { allowFailed: true });
+  await t.send("break", { allowFailed: true });
 
   const log = harness.seal();
   expect(log.interactions.map((entry) => entry.kind)).toEqual([
@@ -407,14 +407,14 @@ const refusals: Record<string, { run(harness: Harness): Promise<unknown>; secret
   "a session fact read during a send": {
     run: async ({ t }) => {
       const pending = t.send("one");
-      void t.main.reply;
+      void t.reply;
       await pending;
     },
     expected: { code: "interaction-overlapped", detail: "facts-during-turn", interactions: [1] },
   },
   "a check taken from the Session before a send and called during it": {
     run: async ({ t }) => {
-      const { succeeded } = t.main;
+      const { succeeded } = t;
       const pending = t.send("one");
       succeeded();
       await pending;
@@ -863,7 +863,7 @@ test("a simulated user that cannot answer leaves a trace even when the author ca
 // @feature docs/feature/replayable-grading/README.md#replay-identity
 test("work after the test, such as an onCleanup callback, is not part of the log", async ({ harness }) => {
   await harness.t.send("one");
-  void harness.t.main.reply;
+  void harness.t.reply;
   harness.recorder.finishTest();
   await harness.t.sandbox.startShell("cleanup");
   expect(only(harness.seal(), "turn")).toHaveLength(1);
@@ -1027,17 +1027,13 @@ test("touching the business object of a Direct Agent blocks the log, ignoring it
   ]);
 });
 
-/** `t.reply` and similar removed members only throw a hint. */
-const REMOVED = ["events", "reply", "sessionId"];
-
 // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
 test("every member of the real author objects has a registered role", async ({ harness }) => {
   const { t } = harness;
   const members = (value: object) => Reflect.ownKeys(value).filter((key) => typeof key === "string").sort();
   const roles = (table: object) => Object.keys(table).sort();
   const turn = await t.send("one");
-  expect(members(t).filter((key) => !REMOVED.includes(key as string))).toEqual(roles(AUTHOR_SURFACE.context));
-  expect(members(t.main)).toEqual(roles(AUTHOR_SURFACE.session));
+  expect(members(t)).toEqual(roles(AUTHOR_SURFACE.context));
   expect(members(t.newSession())).toEqual(roles(AUTHOR_SURFACE.session));
   expect(members(turn)).toEqual(roles(AUTHOR_SURFACE.turn));
   expect(members(turn.sandbox)).toEqual(roles(AUTHOR_SURFACE.turnSandbox));

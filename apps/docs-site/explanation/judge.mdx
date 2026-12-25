@@ -20,7 +20,8 @@ turn.grade("How completely the risks are explained.").gate(0.8).label("Risk expl
 - `judge` decides whether the criterion is met and gives `0` or `1`.
 - `grade` scores how well it is met and gives a number from `0` to `1`. It can take anchors or a checklist.
 
-`t`, `t.main`, Session, and Turn all have both methods. `turn` sees only that turn, a Session sees only its own conversation, `t` sees every Session of the Attempt, and `t.main` sees only the main Session.
+`t`, Session, and Turn all have both methods. `turn` sees only that turn, a Session sees only its own conversation, and `t` sees the main Session that `t.send()` uses.
+To judge every Session together, pass `t` as the material: `t.judge(t, "criterion")`.
 Pass `context` to add background, for example `turn.judge("The reported result matches verified.", { context: { verified } })`.
 
 ## Declare a reusable definition

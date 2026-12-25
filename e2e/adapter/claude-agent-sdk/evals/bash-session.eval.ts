@@ -41,7 +41,7 @@ export default defineEval({
     t.check(first.usage.inputTotalTokens, greaterThan(0));
     t.check(first.usage.outputTokens, greaterThan(0));
     t.check(
-      t.main.sessionId,
+      t.sessionId,
       isDefined<string | undefined>("Claude Agent SDK system/init session_id captured before the first result"),
     );
 
@@ -52,7 +52,7 @@ export default defineEval({
     t.check(resumed.usage.inputTotalTokens, greaterThan(0));
     t.check(resumed.usage.outputTokens, greaterThan(0));
     t.check(
-      t.main.sessionId,
+      t.sessionId,
       isDefined<string | undefined>("Claude Agent SDK session_id remains captured at the resumed result terminal"),
     );
   },

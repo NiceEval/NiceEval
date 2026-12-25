@@ -25,8 +25,8 @@ export default defineEval({
       ),
     );
     t.check(
-      t.main.events,
-      satisfies<typeof t.main.events>("no skill.loaded event", (events) =>
+      t.events,
+      satisfies<typeof t.events>("no skill.loaded event", (events) =>
         events.every((event) => event.type !== "skill.loaded"),
       ),
     );
@@ -39,8 +39,8 @@ export default defineEval({
       satisfies<typeof session1.events>("no tool calls", (events) => noToolCalls(events)),
     );
     t.check(
-      t.main.events,
-      satisfies<typeof t.main.events>("no tool calls", (events) => noToolCalls(events)),
+      t.events,
+      satisfies<typeof t.events>("no tool calls", (events) => noToolCalls(events)),
     );
   },
 });

@@ -135,10 +135,10 @@ test(t: TestContext): EvalTestReturn;
 | 写在 | 读取范围 |
 | --- | --- |
 | `turn` | 这一轮 |
-| `session`、`t.main` | 这条 Session；`t.main` 是 `t.send()` 使用的主 Session |
-| `t` | 整个 Attempt 的全部 Session |
+| `session` | 这条 Session |
+| `t` | `judge` 和 `grade` 默认读主 Session；其它断言读整个 Attempt 的全部 Session |
 
-`t.send()`、`t.respond()` 等发送方法始终使用主 Session。主 Session 的最后回复、事件和 ID 在 `t.main.reply`、`t.main.events` 和 `t.main.sessionId`。
+`t.send()`、`t.respond()` 等发送方法始终使用主 Session。主 Session 的最后回复、事件和 ID 在 `t.reply`、`t.events` 和 `t.sessionId`。要让 Judge 评价全部 Session，写 `t.judge(t, "标准")`。
 
 断言默认怎样影响结果，取决于评估的类型：
 
@@ -156,13 +156,27 @@ test(t: TestContext): EvalTestReturn;
 
 {/* 本区块由 pnpm run repo docs reference 从源码注释生成,勿手改;要改文案,改对应源码的 TSDoc/JSDoc(映射见 packages/repo-tools/src/docs/reference-compiler.ts) */}
 
-#### `main`
+#### `reply`
 
 ```ts
-readonly main: SessionHandle<Kind>;
+readonly reply: string;
 ```
 
-The Session that `t.send()` and the other `t` drive methods use.
+The last assistant reply of the main Session.
+
+#### `sessionId`
+
+```ts
+readonly sessionId: string | undefined;
+```
+
+#### `events`
+
+```ts
+readonly events: readonly StreamEvent[];
+```
+
+The events of the main Session so far.
 
 #### `user`
 

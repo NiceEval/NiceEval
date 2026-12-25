@@ -43,7 +43,7 @@ export default defineEval({
           ),
       ),
     );
-    t.check(t.main.sessionId, equals("pi-agent-completed-session"));
+    t.check(t.sessionId, equals("pi-agent-completed-session"));
     t.check(completed.usage.inputTokens, atLeast(10));
     t.check(completed.usage.inputTokens, atMost(10));
     t.check(completed.usage.outputTokens, atLeast(5));
