@@ -122,6 +122,8 @@ NiceEval 只读取当前存储格式。格式不符时，命令保留原文件�
 pnpm exec niceeval show run:<run-id>
 ```
 
+有失败时，`NEXT` 首行是重跑失败的命令，形如 `niceeval exp <实验> --rerun`。如果失败是沿用的，摘要会显示 `Reused failures: N (not run again)`，表示这次没有重新执行。
+
 沿用的题和重跑的题都会出现在这个 Run 里，通过率按完整的一批题计算。
 运行期间也可用 `show run:<run-id>` 读取已发布的 Attempt；尚未完成的位置显示为 `pending`。
 想看每格当前阶段与 Sandbox 实例时，用 `niceeval invocation show <invocation-id>`。

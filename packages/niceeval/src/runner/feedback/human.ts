@@ -1,4 +1,3 @@
-import { assertionFeedbackLines } from "./assertions.ts";
 // Human profile renderer(见 docs/feature/experiments/cli/README.md「人在终端里怎么用」)。
 //
 // 两个变体,由 `io.stderr.isTTY` 在构造时选一次(profile 是消费者模型,TTY 只是传输能力 ——
@@ -342,7 +341,7 @@ export interface HumanRendererOptions {
 /** 按 `io.stderr.isTTY` 派发:构造时选一次,运行期不再切换。 */
 export function createHumanRenderer(options: HumanRendererOptions): FeedbackRenderer {
   const { io, command } = options;
-  return io.stderr.isTTY ? createDashboardRenderer(io, command) : createPlainRenderer(io);
+  return io.stderr.isTTY ? createDashboardRenderer(io, command) : createPlainRenderer(io, command);
 }
 
 // ───────────────────────── 共享:永久事件 → 文本行(纯函数,两种模式同一份文案) ─────────────────────────
@@ -355,6 +354,7 @@ export function renderDurableLines(
   event: DurableFeedbackEvent,
   state: RunFeedbackState,
   panel: { mode: PanelMode; width: number },
+  command: string,
 ): string[] {
   switch (event.type) {
     case "plan":
@@ -454,7 +454,7 @@ export function renderDurableLines(
     case "summary":
       return buildSummaryLines(event, state, panel);
     case "receipt":
-      return buildReceiptLines(event, state, panel);
+      return buildReceiptLines(event, state, panel, command);
     default: {
       // 穷尽性检查:新增 DurableFeedbackEvent 变体时这里编译期报错提醒补上对应分支。
       const exhaustive: never = event;
@@ -473,8 +473,14 @@ export function renderDurableLines(
  *   给启动期用法/配置错误——两个 OS stream 被 CI runner 或 agent 工具层分开缓冲时会打乱顺序,
  *   单流才能保证事件序就是发生序(见 memory/exp-output-two-forms-ruling.md 的补充裁决)。
  */
-function writeDurable(io: FeedbackIO, event: DurableFeedbackEvent, state: RunFeedbackState, allStdout: boolean): void {
-  const lines = renderDurableLines(event, state, panelCapabilityForFeedback(io));
+function writeDurable(
+  io: FeedbackIO,
+  event: DurableFeedbackEvent,
+  state: RunFeedbackState,
+  allStdout: boolean,
+  command: string,
+): void {
+  const lines = renderDurableLines(event, state, panelCapabilityForFeedback(io), command);
   if (lines.length === 0) return;
   const text = `${lines.join("\n")}\n`;
   if (allStdout || event.type === "summary" || event.type === "receipt") io.stdout.write(text);
@@ -663,11 +669,16 @@ function buildSummaryLines(
   const unsettledBeforeCaches =
     beforeCaches.total - beforeCaches.hit - beforeCaches.prepared - beforeCaches.degraded - beforeCaches.failed;
   const unsettledBeforeCachesText = unsettledBeforeCaches > 0 ? ` · ${unsettledBeforeCaches} not settled` : "";
+  // Reused failures were set by the plan; only fresh ones were appended after it.
+  const reusedFailures = state.failures.length - state.freshFailureCount;
   const summaryRows: PanelRow[] = [
     {
       kind: "line",
       text: summaryReading(),
     },
+    ...(reusedFailures > 0
+      ? [{ kind: "line" as const, text: `Reused failures: ${reusedFailures} (not run again)` }]
+      : []),
     { kind: "line", text: formatSummaryCostLine(state) },
     {
       kind: "line",
@@ -694,22 +705,6 @@ function buildSummaryLines(
         footerCommand: undefined,
         capWidth: true,
         rows: buildResultsPanelRows(resultItems),
-        width: panel.width,
-        mode: panel.mode,
-      }),
-    );
-  }
-
-  for (const result of summary.results) {
-    const lines = assertionFeedbackLines(result);
-    if (lines.length === 0) continue;
-    blocks.push(
-      renderPanel({
-        title: `Assertions ${result.locator ?? result.id}`,
-        meta: undefined,
-        footerCommand: undefined,
-        capWidth: true,
-        rows: lines.map((text) => ({ kind: "line" as const, text })),
         width: panel.width,
         mode: panel.mode,
       }),
@@ -1005,11 +1000,13 @@ function warningCodeLabel(code: string, count: number): string {
   return count > 1 ? `${code} ×${count}` : code;
 }
 
-/** `NEXT` 面板只由 receipt 的真实 created Run ID 给出公开读取命令。 */
+/** `NEXT` 面板最多三行:有失败时先给只重跑失败项的命令,再用 receipt 的真实 created Run ID 给出
+ *  公开读取命令。`command` 是本次的选择,重跑因此不会扩大范围。 */
 function buildReceiptLines(
   event: DurableFeedbackEvent & { type: "receipt" },
   state: RunFeedbackState,
   panel: { mode: PanelMode; width: number },
+  command: string,
 ): string[] {
   const runs = event.receipt.createdRunIds;
   const experimentIds = new Map([...state.runIdsByExperiment].map(([experimentId, runId]) => [runId, experimentId]));
@@ -1019,17 +1016,17 @@ function buildReceiptLines(
       ? []
       : [`${experimentDisplayLabel(experimentOutputFields(experimentId, state.displayNames))} → ${runId}`];
   });
-  const receiptRows: PanelRow[] = [
-    ...runs.map((runId): PanelRow => ({ kind: "line", text: runId })),
-    { kind: "line", text: `publicationCutoff ${event.receipt.publicationCutoff}` },
-  ];
+  const receiptRows = runs.map((runId): PanelRow => ({ kind: "line", text: runId }));
   const nextRows: PanelRow[] = [];
   const first = runs[0];
   if (first === undefined) {
     nextRows.push({ kind: "line", text: "No Runs were created for this invocation." });
   } else {
+    const failed = state.failures.length > 0;
+    if (failed) nextRows.push({ kind: "line", text: `rerun: ${command} --rerun` });
     nextRows.push({ kind: "line", text: `show: niceeval show run:${first}` });
-    nextRows.push({ kind: "line", text: `view: niceeval view run:${first}` });
+    // With failures in several Runs, the full list is worth more than a second way to open the first.
+    if (!failed || runs.length === 1) nextRows.push({ kind: "line", text: `view: niceeval view run:${first}` });
     if (runs.length > 1) {
       nextRows.push({
         kind: "line",
@@ -1038,7 +1035,7 @@ function buildReceiptLines(
     }
   }
   const sections = [
-    { title: "RECEIPT", rows: receiptRows },
+    ...(receiptRows.length === 0 ? [] : [{ title: "RECEIPT", rows: receiptRows }]),
     { title: "NEXT", rows: nextRows },
   ];
   return [
@@ -1421,7 +1418,7 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
       ) {
         return;
       }
-      writeDurable(io, event, state, false);
+      writeDurable(io, event, state, false, command);
     },
     activity(text) {
       // 运行级瞬时通知(judge 预检、provider 一次性通知……):coordinator 已按
@@ -1564,7 +1561,7 @@ function formatLockWaitRow(wait: ActiveLockWait, io: FeedbackIO, columns: number
 // 动态区域,两个 OS stream 被 CI runner 或 agent 工具层分开缓冲时交错写会打乱真实发生顺序,
 // 单流才能保证事件序就是发生序。
 
-function createPlainRenderer(io: FeedbackIO): FeedbackRenderer {
+function createPlainRenderer(io: FeedbackIO, command: string): FeedbackRenderer {
   // Progress uses the coordinator's existing tick and latest active state. No
   // renderer-owned timers or queued historical details survive an Attempt.
   const progress = new Map<AttemptKey, { text: string; at: number }>();
@@ -1572,7 +1569,7 @@ function createPlainRenderer(io: FeedbackIO): FeedbackRenderer {
   return {
     appendDurable(event, state) {
       lastDurableAtMs = event.at;
-      writeDurable(io, event, state, true);
+      writeDurable(io, event, state, true, command);
     },
     activity(text) {
       // 运行级瞬时通知按永久行追加(非 TTY 没有可覆盖的动态区域),并重置 heartbeat 计时——

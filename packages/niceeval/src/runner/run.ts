@@ -11,7 +11,7 @@ import {
   declaredBeforeCachePositions,
   observeAttemptBeforeCacheConflicts,
 } from "./before-cache-collisions.ts";
-import { captureAssertionFeedback } from "./feedback/assertions.ts";
+import { failedAssertionsOf, readReusedFailedAssertions } from "./failed-assertions.ts";
 import { Effect, Cause, Data, Deferred, Result, Exit, Option, Scope, Semaphore, Latch, Fiber } from "effect";
 import { adapterIdentity } from "../adapter.ts";
 import { agentHostServicesOf } from "../agents/host-services.ts";
@@ -72,7 +72,6 @@ import { ReusableSandboxPool } from "./sandbox-pool.ts";
 import { liveSandboxRuntimeServices } from "../sandbox/runtime.ts";
 import { detectReuseFailureClusters, reuseFailureClusterMessage } from "./reuse-diagnostics.ts";
 import { selectedEvalsForRun } from "./eval-selection.ts";
-import { registerExperimentTeardown, unregisterExperimentTeardown } from "./experiment-cleanup-registry.ts";
 import { cleanupCallback } from "./cleanup-timeout.ts";
 import { resolveAttemptTimeout } from "./timeout.ts";
 import { hostname } from "node:os";
@@ -408,8 +407,21 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
       // Readback is the sole authority for the externally visible carry count.
       // In particular, the CLI must not guess this before the frozen current view
       // has rejected every non-reusable source.
-      const reusedFailures = reusedAttempts.flatMap((readback) => {
-        const failure = failureDetailFromCurrentReusedAttempt(readback, runForReusedAttempt(readback));
+      const reusedFailedAttempts = reusedAttempts.filter((readback) => readback.verdict === "failed");
+      // The reason only explains the result, so a failed read falls back to the bare verdict.
+      const reusedFailedAssertions =
+        reusedFailedAttempts.length === 0
+          ? undefined
+          : yield* readReusedFailedAssertions(
+              recordRoot,
+              reusedFailedAttempts.map((readback) => readback.source.attempt),
+            ).pipe(Effect.catch(() => Effect.succeed(undefined)));
+      const reusedFailures = reusedFailedAttempts.flatMap((readback) => {
+        const failure = failureDetailFromCurrentReusedAttempt(
+          readback,
+          reusedFailedAssertions?.get(readback.source.attempt.attemptId) ?? [],
+          runForReusedAttempt(readback),
+        );
         return failure === undefined ? [] : [failure];
       });
       if (opts.onCurrentRecordReusePlan !== undefined) {
@@ -1198,7 +1210,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
        * Dormant → Active(setup 进行中/成功/失败) → TearingDown → TornDown
        *        ↘ UntriggeredComplete（所有 attempt 都在触发点前结算）
        *
-       * TearingDown/TornDown 仍携带 setup 与 pendingAttempts，因为强清 drain 可以在 setup 或
+       * TearingDown/TornDown 仍携带 setup 与 pendingAttempts，因为中断后的收尾可以在 setup 或
        * attempt 尚在飞时先取得收尾执行权；后续 attempt 恢复时仍须读到 setup 的失败结果。
        */
       type ExperimentLifecycle =
@@ -1694,7 +1706,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                 }
                 if (current._tag === "TearingDown") return current.completion;
 
-                // 正常路径、强清 drain 与崩溃路径共同把 Active 原子转成 TearingDown；后到者只 await
+                // 正常路径与中断后的收尾共同把 Active 原子转成 TearingDown；后到者只 await
                 // 同一个 Deferred，因此不双跑、也不空转。
                 const completion = yield* Deferred.make<void, unknown>();
                 const experimentId = run.experimentId ?? run.adapter?.name ?? "";
@@ -1858,8 +1870,6 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                           state._tag === "TearingDown" ? state.pendingAttempts : current.pendingAttempts;
                         const setup = state._tag === "TearingDown" ? state.setup : current.setup;
                         cell.state = { _tag: "TornDown", pendingAttempts, setup: setupOutcomeOf(setup) };
-                        // settle 后才注销：drain 在执行体在飞时仍能看见本项。
-                        yield* unregisterExperimentTeardown(experimentId);
                         if (run.experimentId && !hasLease(run)) {
                           yield* removeTeardownRegistrationIfPresentEffect(
                             coordinationRoot,
@@ -2059,19 +2069,12 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                       cell.sharedStateClaim = yield* acquireSharedStateClaim(run, experimentId);
                     }
                     const completion = yield* Deferred.make<void, unknown>();
-                    // 先写 Active、再登记和启动 worker：随后任何 attempt 或强清都会复用同一个 Effect 完成点。
+                    // 先写 Active 再启动 worker：随后任何 attempt 都会复用同一个 Effect 完成点。
                     cell.state = {
                       _tag: "Active",
                       pendingAttempts: current.pendingAttempts,
                       setup: { _tag: "InProgress", completion },
                     };
-                    if (run.teardown || hasLease(run)) {
-                      yield* registerExperimentTeardown(experimentId, () =>
-                        runExperimentTeardown(run, cell).pipe(
-                          Effect.provideService(ProjectStateDatabase, projectStateDatabase),
-                        ),
-                      );
-                    }
                     let setupStartedAt: number | undefined;
                     const setupBody = Effect.gen(function* () {
                       // startup gate 已补做已有遗留收尾；sharedState 时此处已经持有同 key exact authority。
@@ -3372,8 +3375,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                         attempt: a.attempt,
                         startedAt: new Date().toISOString(),
                         durationMs: 0,
-                        factResults: [],
-                        factUses: [],
+                        failedAssertions: [],
                         evaluationKind: a.evalDef.evaluationKind,
                         ...(a.evalDef.evaluationKind === "score"
                           ? { scoreResult: scoreFactOutcomeForAttemptError(blockedError) }
@@ -3451,7 +3453,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                               attemptState,
                             );
                             if (published !== undefined) result.locator = published.locator;
-                            captureAssertionFeedback(result, sealedEvaluation);
+                            result.failedAssertions = failedAssertionsOf(result, sealedEvaluation);
                             results.push(result);
                             reportAttemptLifecycle({
                               type: "attempt:complete",
@@ -3579,7 +3581,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                 lastErrorCode.delete(a.key);
               }
 
-              captureAssertionFeedback(result, sealedEvaluation);
+              result.failedAssertions = failedAssertionsOf(result, sealedEvaluation);
               results.push(result);
               // 反馈层的永久失败通知(见 sink.ts 的 FailureInput / docs/feature/experiments/
               // cli.md「什么动态更新,什么逐条追加」表的「failed / errored + locator」行)——
@@ -3587,7 +3589,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
               // 的省略规则一致),且只报真正计入 results 的 attempt(上面的并发去重分支已经
               // return 掉、不会走到这里,不会为一条被丢弃的重复 attempt 误报失败)。
               if (locator) {
-                const failure = failureDetailFromResult(result, sealedEvaluation, a.run.displayName);
+                const failure = failureDetailFromResult(result, a.run.displayName);
                 if (failure) reportFailure(failure);
               }
               yield* reportMutex.withPermits(1)(

@@ -33,13 +33,11 @@ import type { StateBinding } from "../state/definition.ts";
 import type { SandboxLayer } from "../sandbox/layer.ts";
 import type { LinkedRunPlan } from "../sandbox/plan.ts";
 import type {
-  EvaluationFactResult,
+  FailedAssertion,
   DiffArtifact,
   ResolvedJudgeConfig,
   PrimaryFactSummary,
   ScoreFactAttemptOutcome,
-  ScoreFactUseResult,
-  VerdictFactUseResult,
 } from "../assertions/types.ts";
 import type { JudgeProvider, JudgeProviderIdentity, JudgeSelection } from "../judge/provider.ts";
 import type { ScoreTestContext, TestContext } from "../context/types.ts";
@@ -441,9 +439,8 @@ export interface EvalResult {
   durationMs: number;
   /** 自 sandbox.create 起、排除并发排队和收尾的执行耗时；旧记录缺失时携带保守回退 durationMs。 */
   executionMs?: number;
-  /** The complete native Fact graph, persisted directly in result.json. */
-  factResults: readonly EvaluationFactResult[];
-  factUses: readonly (VerdictFactUseResult | ScoreFactUseResult)[];
+  /** Every Assertion that made this Attempt fail or error, in declaration order; empty for other verdicts. */
+  failedAssertions: readonly FailedAssertion[];
   /** Structured Score Fact outcome for score Eval terminal semantics. */
   scoreResult?: ScoreFactAttemptOutcome;
   /**

@@ -20,7 +20,7 @@ niceeval 不需要专门的 CI 档——日志页给人看,默认的人读文本
 4. 归档文件：`--junit` 是整次运行的最终聚合，收尾时写临时文件并原子替换目标——CI 归档到的要么是完整文件，要么不存在。
    Run create 后立即可见；每个 Attempt 以独立 transaction 原子发布 closure、publication identity 与 Planned attempt binding。`SIGINT` 保留已发布 Attempt，并以 `interrupted-before-publication` 收口其余 Planned attempt。
    需要 JSON 汇总时，归档 receipt，再以 `createdRunIds` 执行 `niceeval show run:<run-id> --json`。
-5. JUnit 交给平台做测试注解；完整业务数据以 cutoff 内的 Run 与 Attempt 事实为准。
+5. JUnit 交给平台做测试注解，失败项写明断言名称、期望值、实际值与源码位置；完整业务数据以 cutoff 内的 Run 与 Attempt 事实为准。
 
 同一份人读结束反馈让日志读者看到门禁为何结束。正常完成有稳定的结果表和精确下钻：
 
@@ -56,6 +56,12 @@ niceeval 不需要专门的 CI 档——日志页给人看,默认的人读文本
 │ ✗ @1MEMY3VCQ6B5B  provider-errors/vercel  [agent]                    │
 │   error: 403 Forbidden — Team access is required                     │
 │   details: niceeval show @1MEMY3VCQ6B5B                              │
+╰──────────────────────────────────────────────────────────────────────╯
+
+╭─ NEXT ───────────────────────────────────────────────────────────────╮
+│ rerun: niceeval exp ci --rerun                                       │
+│ show: niceeval show run:8f3d6f62-1d34-4cf3-99c7-84ba3c483706         │
+│ view: niceeval view run:8f3d6f62-1d34-4cf3-99c7-84ba3c483706         │
 ╰──────────────────────────────────────────────────────────────────────╯
 ```
 

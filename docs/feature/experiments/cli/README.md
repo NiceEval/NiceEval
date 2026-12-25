@@ -325,6 +325,9 @@ Attempt 已经创建时，断言不通过仍可按稳定失败形态聚合；exe
 `FAILURES` 的 `entries` 表示展示条目数，不表示错误种类数；同形断言可占一个条目，每条执行错误独占一个条目。
 超出条目上限时显示 `+N more entries — see NEXT`，不给出不带选择的命令。
 
+沿用的失败与首次运行显示同样的断言原因。摘要另给一行 `Reused failures: N (not run again)`，说明这些失败没有重新执行。
+Human 不输出 `publicationCutoff`，也不逐条列出已通过的断言；前者由 `--json` 的 receipt 提供，后者用 `show` 读取。
+
 下一步命令先给终端入口。结束反馈出现在 CI 日志、SSH 会话和 Coding Agent 的输出里，这些读者通常没有浏览器；
 `show` 在同一个终端里读取同一份 Inspection result，`view` 作为浏览器入口并列给出，不作为唯一下一步。
 
@@ -334,8 +337,9 @@ Attempt 已经创建时，断言不通过仍可按稳定失败形态聚合；exe
 [Attempt 失败输出案例](output/attempt-failures.md)。
 
 Human 最多显示五个 run configuration block；其余项显示准确省略数。
-整条命令只有末尾一个 `NEXT`，最多三行。优先给出代表 Run 的 `show` 与 `view`；其它 Run 用一行
+整条命令只有末尾一个 `NEXT`，最多三行。没有失败时给出代表 Run 的 `show` 与 `view`；其它 Run 用一行
 `+N more — niceeval run list --invocation <invocation-id>` 指向完整清单。
+有失败时首行是 `rerun: niceeval exp <同一选择> --rerun`，随后是 `show`；第三行在单 Run 时为 `view`，多 Run 时为完整清单。
 合法零分必须显示成 `0 score · complete`，不能省略或当成 unavailable。
 
 Attempt 创建前的共享失败另列 `ERRORS`，包括共享任务构建与[派发前 Sandbox 准备](#派发前-sandbox-准备)。Human 显示所属 run configuration、没有启动的 Attempt 数量、
@@ -413,6 +417,9 @@ Attempt 开始、阶段变化、工具调用或自述说明（commentary）各�
 progress 与 diagnostic 形状服务当前 Invocation，不是 Run 事实解码协议。机器调用方以进程退出状态和最后的 receipt 判断命令是否结束，再用 `createdRunIds` 与 `publicationCutoff` 读取业务数据。
 
 CI 用退出状态判断门禁，使用 `--junit` 输出平台注解。JUnit 由临时文件原子替换生成，不成为 Run 或 Attempt 事实 owner。
+
+每个失败或出错的 `testcase` 只有一个 `<failure>` 或 `<error>`，列出导致该结果的每条断言：名称、期望值、实际值、原因与源码位置，取不到的项省略。
+文本先移除 XML 1.0 不允许的控制字符，再转义。JUnit 只包含本次实际执行的 Attempt，沿用的结果不写入。
 
 ## 参数影响
 
