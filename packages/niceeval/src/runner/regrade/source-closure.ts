@@ -42,7 +42,7 @@ import {
  * Increase it whenever a source that this check used to accept would now be rejected, including by a shorter allow list:
  * the old acceptance was wrong. A change that only accepts more, or only rewords a summary, keeps the number.
  */
-export const SOURCE_CLOSURE_BEHAVIOR = 1;
+export const SOURCE_CLOSURE_BEHAVIOR = 2;
 
 export interface SourceClosureIssue {
   readonly code: "source-not-closed" | "state-shared-with-agent";
@@ -566,6 +566,8 @@ class ModuleClosure {
             undefined;
       if (name !== undefined && !allowed.has(name)) this.reject(specifier, `imports ${name} from ${module}`);
       if (name === undefined && !module.startsWith("node:")) this.reject(specifier, `imports all of ${module}`);
+      else if (name === undefined && this.reach.isPassedOn(specifier))
+        this.reject(specifier, `passes on all of ${module}`);
     }
   }
 

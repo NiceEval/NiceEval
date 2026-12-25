@@ -339,6 +339,14 @@ const one = (source: string): Files => ({ "a.eval.ts": source });
 const HELPER = `import { homedir } from "node:os"; export const home = () => homedir(); export const size = () => 1;`;
 const CONFIG = `export const root = process.env.ROOT; export const limit = 3;`;
 
+/** An Eval that calls what `h.ts` exports. */
+const passedOn = (source: string, load = `import { where } from "./h.ts";`, call = "where()"): Files => ({
+  "a.eval.ts": evalWith(`t.check(${call}, equals("a"));`, load),
+  "h.ts": source,
+});
+const EVAL_A = `defineEval({ async test(t) { t.check(1, equals(1)); } })`;
+const EVAL_B = `defineEval({ async test(t) { t.check(1, equals(2)); } })`;
+
 /** What the check accepts because test(t) cannot reach it, or because its result is fixed. */
 const PAIRS: Record<string, Pair> = {
   "an environment variable in a field": {
@@ -509,6 +517,72 @@ const PAIRS: Record<string, Pair> = {
       "that reads its own definition": one(
         `${HEAD}const self = defineEval({ metadata: { at: Date.now() }, async test(t) { t.check(self.metadata.at, equals(1)); } });\nexport default self;`,
       ),
+    },
+  },
+  "a built-in function that a project module exports again": {
+    safe: {
+      "a.eval.ts": evalWith(`t.check(sha("sha256").update("a").digest("hex"), equals(join("a", "b")));`, `import { join, sha } from "./h.ts";`),
+      "h.ts": `import { createHash } from "node:crypto";\nimport { join } from "node:path";\nimport { hostname } from "node:os";\nexport { createHash as sha, join };`,
+    },
+    unsafe: {
+      "the host name": passedOn(`import { hostname } from "node:os"; export { hostname as where };`),
+      "a file": passedOn(`import { readFileSync } from "node:fs"; export { readFileSync as where };`),
+      "a random ID": passedOn(`import { randomUUID } from "node:crypto"; export { randomUUID as where };`),
+      "as the default export": passedOn(`import { hostname } from "node:os"; export { hostname as default };`, `import where from "./h.ts";`),
+      "through a second module": {
+        ...passedOn(`export * from "./os.ts";`),
+        "os.ts": `import { hostname } from "node:os"; export { hostname as where };`,
+      },
+      "from the module as an object": passedOn(
+        `import { hostname } from "node:os"; export { hostname as where };`,
+        `import * as h from "./h.ts";`,
+        `h.where()`,
+      ),
+      "as a whole module": passedOn(`import * as os from "node:os"; export { os };`, `import { os } from "./h.ts";`, `os.hostname()`),
+      "as a default object": passedOn(`import os from "node:os"; export { os };`, `import { os } from "./h.ts";`, `os.hostname()`),
+      "in a module loaded by test(t)": passedOn(
+        `import { hostname } from "node:os"; export { hostname as where };`,
+        "",
+        `(await import("./h.ts")).where()`,
+      ),
+    },
+  },
+  "a list of Evals": {
+    safe: one(
+      `${HEAD}${ROOT}\nconst first = defineEval({ metadata: { root }, async test(t) { t.check(1, equals(1)); } });
+const more = [defineEval({ tags: [root], async test(t) { t.check(2, equals(2)); } })];
+export default [first, ...more, ...(LIMIT > 1 ? [defineEval({ metadata: { at: Date.now() }, async test() {} })] : [])] as const;
+const LIMIT = 2;`,
+    ),
+    unsafe: {
+      "chosen by the environment": one(`${HEAD}export default process.env.STRICT ? ${EVAL_A} : ${EVAL_B};`),
+      "chosen from constants": one(
+        `${HEAD}const a = ${EVAL_A};\nconst b = ${EVAL_B};\nexport default process.env.STRICT ? a : b;`,
+      ),
+      "chosen into a constant": one(
+        `${HEAD}const strict = process.env.STRICT;\nconst chosen = strict ? ${EVAL_A} : ${EVAL_B};\nexport { chosen as default };`,
+      ),
+      "with one left out": one(`${HEAD}const env = process.env.STRICT;\nexport default [...(env ? [${EVAL_A}] : []), ${EVAL_B}];`),
+      "chosen by time": one(`${HEAD}const all = [${EVAL_A}, ${EVAL_B}];\nexport default all[Date.now() % 2];`),
+      "chosen by name": one(`${HEAD}const E = { a: ${EVAL_A}, b: ${EVAL_B} };\nexport default E[process.env.WHICH];`),
+      "chosen by a function": one(
+        `${HEAD}const pick = (a, b) => (process.env.STRICT ? a : b);\nexport default pick(${EVAL_A}, ${EVAL_B});`,
+      ),
+      "chosen by a compared field": one(
+        `${HEAD}const a = defineEval({ metadata: { at: process.env.STRICT }, async test() {} });\nexport default a.metadata.at ? a : ${EVAL_B};`,
+      ),
+      "chosen in another module": {
+        "a.eval.ts": `${HEAD}import { chosen } from "./b.ts";\nconst own = ${EVAL_A};\nexport default [own, chosen];`,
+        "b.ts": `${HEAD}export const chosen = process.env.STRICT ? ${EVAL_A} : ${EVAL_B};`,
+      },
+    },
+  },
+  "Evals under names": {
+    safe: one(`${HEAD}${ROOT}\nconst a = defineEval({ metadata: { root }, async test() {} });\nexport default { a, b: defineEval({ tags: [root], async test() {} }) };`),
+    unsafe: {
+      "with a name from the environment": one(`${HEAD}export default { [process.env.NAME ?? "a"]: ${EVAL_A} };`),
+      "with one left out": one(`${HEAD}export default { a: ${EVAL_A}, ...(process.env.STRICT ? { b: ${EVAL_B} } : {}) };`),
+      "chosen under one name": one(`${HEAD}export default { a: process.env.STRICT ? ${EVAL_A} : ${EVAL_B} };`),
     },
   },
   "a digest": {
