@@ -964,6 +964,8 @@ export function listRunResourcesOnConnection(
 export interface RunArchiveIndex {
   readonly terminal: readonly string[];
   readonly deleted: readonly string[];
+  /** Runs without a terminal state whose Attempts or gradings a terminal Run uses. */
+  readonly unfinishedOrigins: readonly { readonly runId: string; readonly dependentRunIds: readonly string[] }[];
 }
 
 export function readRunArchiveIndexOnConnection(connection: RecordDatabase): RunArchiveIndex {
@@ -974,6 +976,22 @@ export function readRunArchiveIndexOnConnection(connection: RecordDatabase): Run
   return {
     terminal: ids("SELECT run_id FROM ne19_runs WHERE terminal_state IS NOT NULL ORDER BY created_revision"),
     deleted: ids("SELECT run_id FROM ne19_run_tombstones ORDER BY run_id"),
+    unfinishedOrigins: ids("SELECT run_id FROM ne19_runs WHERE terminal_state IS NULL ORDER BY created_revision")
+      .map((runId) => ({
+        runId,
+        dependentRunIds: recordStatement(
+          connection,
+          `SELECT b.run_id FROM ne19_attempts a JOIN ne19_bindings b ON b.attempt_id=a.attempt_id
+            JOIN ne19_runs d ON d.run_id=b.run_id AND d.terminal_state IS NOT NULL WHERE a.run_id=?
+          UNION SELECT b.run_id FROM ne19_gradings g
+            JOIN ne19_bindings b ON b.attempt_id=g.attempt_id AND b.grading_id=g.grading_id
+            JOIN ne19_runs d ON d.run_id=b.run_id AND d.terminal_state IS NOT NULL WHERE g.run_id=?
+          ORDER BY 1`,
+        )
+          .all(runId, runId)
+          .map((row) => text(row, "run_id")),
+      }))
+      .filter(({ dependentRunIds }) => dependentRunIds.length > 0),
   };
 }
 

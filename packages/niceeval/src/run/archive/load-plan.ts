@@ -20,9 +20,6 @@ export function planArchiveLoad(archives: readonly ArchivedRun[]): ArchiveLoadPl
       compare(left.runId, right.runId),
   );
   const invalid = new Map<string, RunArchiveInvalid>();
-  const reject = (runId: string, reason: "reference-missing" | "duplicate-id", message: string) =>
-    invalid.set(runId, new RunArchiveInvalid({ runId, reason, message }));
-
   const attemptOwner = new Map<string, string>();
   const gradingOwner = new Map<string, string>();
   const gradingKey = (attemptId: string, gradingId: string) => `${attemptId}/${gradingId}`;
@@ -31,7 +28,9 @@ export function planArchiveLoad(archives: readonly ArchivedRun[]): ArchiveLoadPl
     const gradingIds = run.gradings.map(({ attemptId, gradingId }) => gradingKey(attemptId, gradingId));
     const taken = attemptIds.find((id) => attemptOwner.has(id)) ?? gradingIds.find((id) => gradingOwner.has(id));
     if (taken !== undefined) {
-      reject(run.runId, "duplicate-id", `${taken} already belongs to another archived Run`);
+      const { runId } = run;
+      const message = `${taken} already belongs to another archived Run`;
+      invalid.set(runId, new RunArchiveInvalid({ runId, reason: "duplicate-id", message }));
       continue;
     }
     for (const id of attemptIds) attemptOwner.set(id, run.runId);
@@ -42,14 +41,15 @@ export function planArchiveLoad(archives: readonly ArchivedRun[]): ArchiveLoadPl
   const runs: ArchivedRun[] = [];
   let waiting = candidates.filter(({ runId }) => !invalid.has(runId));
   /** The first reference that no loaded Run provides yet. */
-  const missing = (run: ArchivedRun) => {
+  const missing = (run: ArchivedRun): { readonly what: string; readonly runId: string | undefined } | undefined => {
     for (const { result } of run.slots) {
       if ("absenceReason" in result || result.action === "executed") continue;
       if (attemptOwner.get(result.attemptId) !== result.originRunId || !loaded.has(result.originRunId))
-        return `Attempt ${result.attemptId} of Run ${result.originRunId}`;
+        return { what: `Attempt ${result.attemptId} of Run ${result.originRunId}`, runId: result.originRunId };
       if (result.action === "regraded") continue;
       const owner = gradingOwner.get(gradingKey(result.attemptId, result.gradingId));
-      if (owner === undefined || !loaded.has(owner)) return `grading ${result.gradingId} of ${result.attemptId}`;
+      if (owner === undefined || !loaded.has(owner))
+        return { what: `grading ${result.gradingId} of ${result.attemptId}`, runId: owner };
     }
     return undefined;
   };
@@ -67,7 +67,19 @@ export function planArchiveLoad(archives: readonly ArchivedRun[]): ArchiveLoadPl
     progress = later.length < waiting.length;
     waiting = later;
   }
-  for (const run of waiting) reject(run.runId, "reference-missing", `${missing(run)} is not in the archive`);
+  for (const run of waiting) {
+    const { runId } = run;
+    const { what, runId: missingRunId } = missing(run)!;
+    invalid.set(
+      runId,
+      new RunArchiveInvalid({
+        runId,
+        reason: "reference-missing",
+        message: `${what} is not in the archive`,
+        missingRunId,
+      }),
+    );
+  }
   return {
     runs,
     invalid: candidates.flatMap(({ runId }) => {

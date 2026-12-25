@@ -34,6 +34,8 @@ export class RunArchiveInvalid extends Data.TaggedError("RunArchiveInvalid")<{
   readonly runId: string;
   readonly reason: RunArchiveInvalidReason;
   readonly message: string;
+  /** Only for `reference-missing`: the Run whose archive is needed, unless only a grading ID is known. */
+  readonly missingRunId?: string | undefined;
 }> {}
 
 const text = (identifier: string, accepts: (value: string) => boolean) =>

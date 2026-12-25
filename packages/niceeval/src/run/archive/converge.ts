@@ -4,7 +4,13 @@ import { loadSelectedInspectionRuns } from "../../inspection/facts.ts";
 import { openInspectionSource, type InspectionFactSource } from "../../inspection/source.ts";
 import { ProjectStateDatabase, type ProjectStateDatabaseService } from "../../record/sqlite/project-state-database.ts";
 import { recordSqlitePath } from "../../record/sqlite/project-store.ts";
-import { readRunArchiveIndex } from "../storage/sqlite.ts";
+import { closeAbandonedRun, type RunOwnerNotStopped } from "../recovery.ts";
+import {
+  readRunArchiveIndex,
+  readRunResource,
+  type RunArchiveIndex,
+  type RunStorageCommandError,
+} from "../storage/sqlite.ts";
 import { buildRunArchive } from "./build.ts";
 import {
   isRunArchiveReady,
@@ -79,11 +85,7 @@ const writeOne = Effect.fnUntraced(function* (source: InspectionFactSource, arch
   });
 });
 
-/**
- * Archives Runs that just became terminal. It never fails: the store already holds the results, so a problem is
- * only reported, and the next write open tries again.
- */
-export const archiveRuns = Effect.fnUntraced(function* (recordStorageRoot: string, runIds: readonly string[]) {
+const writeArchives = Effect.fnUntraced(function* (recordStorageRoot: string, runIds: readonly string[]) {
   if (runIds.length === 0) return;
   const archiveRoot = projectArchiveRoot(recordStorageRoot);
   yield* Effect.scoped(
@@ -102,11 +104,85 @@ export const archiveRuns = Effect.fnUntraced(function* (recordStorageRoot: strin
     for (const runId of runIds) if (index.success.deleted.includes(runId)) yield* removeDeleted(archiveRoot, runId);
 });
 
+const settledOrigins = new Set<string>();
+const originKey = (recordStorageRoot: string, runId: string) => JSON.stringify([recordStorageRoot, runId]);
+
+/** Whether this process recovered the Run on its own, so that a request to recover it is already fulfilled. */
+export const takeSettledOrigin = (recordStorageRoot: string, runId: string): boolean =>
+  settledOrigins.delete(originKey(recordStorageRoot, runId));
+
+const reportedOrigins = new WeakMap<ProjectStateDatabaseService, Set<string>>();
+
+function whyUnfinished(cause: RunOwnerNotStopped | RunStorageCommandError): string {
+  if (cause._tag !== "RunOwnerNotStopped") return reasonOf(cause);
+  return cause.owner === "active"
+    ? "the process that writes it is still running"
+    : "nothing proves that its owner stopped";
+}
+
+const reportUnfinishedOrigin = Effect.fnUntraced(function* (
+  { runId, dependentRunIds }: RunArchiveIndex["unfinishedOrigins"][number],
+  cause: RunOwnerNotStopped | RunStorageCommandError,
+) {
+  const database = yield* ProjectStateDatabase;
+  const reported = reportedOrigins.get(database) ?? new Set();
+  if (reported.has(runId)) return;
+  reportedOrigins.set(database, reported.add(runId));
+  const reason = whyUnfinished(cause);
+  yield* reportArchiveNotice({
+    code: "archive-pending",
+    runId,
+    message:
+      `Run ${runId} is unfinished and has no archive, but archived Runs use its results: ${dependentRunIds.join(", ")}. ` +
+      `It was not recovered: ${reason}. Once it has stopped, the next command that writes results tries again, ` +
+      `or run: niceeval run recover ${runId}. Do this before upgrading NiceEval.`,
+    data: { cause: reason, dependentRunIds: [...dependentRunIds] },
+  });
+});
+
+/**
+ * An archive can only be loaded together with the Runs whose results it uses. Such a Run can be unfinished, because
+ * published Attempts are usable at once. It is recovered here if its owner is proven to have stopped, by the same
+ * rules as `run recover`, and otherwise left alone and reported.
+ */
+const settleUnfinishedOrigins = Effect.fnUntraced(function* (recordStorageRoot: string) {
+  const tried = new Set<string>();
+  for (;;) {
+    const index = yield* Effect.result(readRunArchiveIndex(recordStorageRoot));
+    if (index._tag === "Failure") return;
+    // A Run that was just recovered can itself use results of an unfinished Run.
+    const origins = index.success.unfinishedOrigins.filter(({ runId }) => !tried.has(runId));
+    if (origins.length === 0) return;
+    for (const origin of origins) {
+      const { runId } = origin;
+      tried.add(runId);
+      yield* Effect.gen(function* () {
+        const run = yield* readRunResource(recordStorageRoot, runId);
+        if (run?.state === "active" || run?.state === "recovering") {
+          yield* closeAbandonedRun(recordStorageRoot, run, { settleDamagedState: false });
+          settledOrigins.add(originKey(recordStorageRoot, runId));
+        }
+        yield* writeArchives(recordStorageRoot, [runId]);
+      }).pipe(Effect.catch((cause) => reportUnfinishedOrigin(origin, cause)));
+    }
+  }
+});
+
+/**
+ * Archives Runs that just became terminal. It never fails: the store already holds the results, so a problem is
+ * only reported, and the next write open tries again.
+ */
+export const archiveRuns = Effect.fnUntraced(function* (recordStorageRoot: string, runIds: readonly string[]) {
+  yield* writeArchives(recordStorageRoot, runIds);
+  yield* settleUnfinishedOrigins(recordStorageRoot);
+});
+
 const converged = new WeakSet<ProjectStateDatabaseService>();
 
 /**
- * Brings the archive directory in line with the store: every terminal Run has an archive and no deleted Run has
- * one. Runs once for each write open and never fails. Archives the store does not know stay untouched.
+ * Brings the archive directory in line with the store: every terminal Run has an archive, no deleted Run has one,
+ * and no archive refers to a Run that could be archived but is not. Runs once for each write open and never fails.
+ * Archives the store does not know stay untouched.
  */
 export const convergeRunArchives = Effect.fnUntraced(function* (recordStorageRoot: string) {
   const database = yield* ProjectStateDatabase;

@@ -92,13 +92,33 @@ export class InvalidRunArchives extends Error {
 /** A store that starts from archives gets all of them or is not created. */
 export function refuseInvalidArchives(root: string, invalid: readonly RunArchiveInvalid[]): void {
   if (invalid.length === 0) return;
+  const known = new Set(invalid.map(({ runId }) => runId));
+  // A Run that uses an invalid archive becomes loadable with that archive, so it needs no advice of its own.
+  const incomplete = invalid.some(
+    ({ reason, missingRunId }) =>
+      reason === "reference-missing" && (missingRunId === undefined || !known.has(missingRunId)),
+  );
+  const damaged = invalid.some(({ reason }) => reason !== "reference-missing");
   throw sqliteError(
     "archive-invalid",
     "load-archives",
-    `No result store was created because these archives are invalid:\n` +
-      `${invalid.map(({ runId, message }) => `  ${join(root, runId)}: ${message}`).join("\n")}\n` +
-      `Restore them or move them out of ${root}, then retry. ` +
-      "If only a conversation is damaged, delete its file to keep the results.",
+    [
+      "No result store was created because these archives are invalid:",
+      ...invalid.map(({ runId, message }) => `  ${join(root, runId)}: ${message}`),
+      ...(incomplete
+        ? [
+            "A Run whose results are used by another Run has no archive, usually because it was killed before it finished.",
+            "First run, with the NiceEval version that wrote the store of these Runs: niceeval run recover --orphaned",
+          ]
+        : []),
+      ...(damaged
+        ? [
+            `Restore the damaged archives or move them out of ${root}. ` +
+              "If only a conversation is damaged, delete its file to keep the results.",
+          ]
+        : []),
+      "Then retry.",
+    ].join("\n"),
     new InvalidRunArchives(invalid),
   );
 }
