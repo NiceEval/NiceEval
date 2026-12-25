@@ -624,10 +624,7 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   force: "同时清理未验证的孤儿候选项。",
   "src/cli/program.ts#APPLICATION_CLI_OPTIONS#help": "打印根命令索引。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#all": "清理当前账号域下全部无活跃 hold 的 ready 远端 snapshot。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#json": "以 JSON 输出 Sandbox 维护与缓存结果。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#apply": "按计划 ID 执行已预览的 Incus artifact 回收。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#unused-for":
-    "预览超过指定时长未使用的 Incus artifact，例如 30d。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#json": "以 JSON 输出 Sandbox 缓存结果。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#provider":
     "按远端 snapshot Provider 筛选（instabox、e2b、opensandbox）。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#project": "按项目名筛选远端 snapshot 缓存条目。",

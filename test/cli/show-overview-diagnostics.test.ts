@@ -2,12 +2,11 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 import fc from "fast-check";
-import { decodeExpTerminalEvent, experimentHost } from "niceeval/experiment/host";
+import { experimentHost } from "niceeval/experiment/host";
 import { narrowInspectionSuccess } from "niceeval/inspection";
 import { runHost } from "niceeval/run/host";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { invokeCli, showJsonDocuments } from "../integration/fixtures/judge-harness/harness.ts";
-import { createIncusProject, type IncusProject } from "../integration/fixtures/lifecycle-incus/project.ts";
 import { createRecordProject } from "../integration/fixtures/record-harness/project.ts";
 
 const ERROR_HEAD = "The provider rejected the request";
@@ -111,60 +110,5 @@ describe("saved execution error diagnostics", () => {
     const detail = narrowInspectionSuccess(detailDocument!, "attempt.trace.detail");
     if (!detail.success) throw new Error(detail.reason);
     expect(detail.value).toMatchObject({ detail: { kind: "diagnostic", summary: message } });
-  });
-});
-
-describe("saved Before cache diagnostics", () => {
-  let project: IncusProject;
-  let env: Record<string, string>;
-  let locator: string;
-
-  beforeAll(async () => {
-    project = await createIncusProject({
-      artifactStorageReserveBytes: 1024,
-      artifactEstimatedBytes: 2048,
-      state: { instances: {}, volumes: {}, storageResources: { space: { total: 4096, used: 4000 } } },
-    });
-    env = Object.fromEntries(
-      Object.entries(project.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
-    );
-    await project.writeExperiment({ actionId: "storage-prefix" });
-    const run = await project.niceeval(["exp", "incus", "probe", "--rerun=all", "--json"]);
-    expect(run.exitCode, run.stderr).toBe(1);
-    const receipt = run.stdout
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line))
-      .find((line) => line.type === "receipt");
-    const terminal = decodeExpTerminalEvent(receipt);
-    expect(terminal.summary.beforeCaches?.degraded).toBe(1);
-    const [document] = await showJsonDocuments(project.cwd, [`run:${terminal.receipt.createdRunIds[0]!}`], env);
-    const detail = narrowInspectionSuccess(document!, "run.get");
-    if (!detail.success) throw new Error(detail.reason);
-    const publication = detail.value.run.plannedAttempts[0]?.publication;
-    if (publication?.state !== "published") throw new Error(`Could not publish fixture: ${JSON.stringify(publication)}`);
-    locator = publication.attemptLocator;
-  }, 30_000);
-
-  afterAll(async () => {
-    await project?.dispose();
-  });
-
-  // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-  // @issue docs/issues/show-cache-degraded-reason.md
-  test("both show slices expose the named Before cache degradation and its saved evidence", async () => {
-    const [document] = await showJsonDocuments(project.cwd, [locator, "execution"], env);
-    const trace = narrowInspectionSuccess(document!, "attempt.trace");
-    if (!trace.success) throw new Error(trace.reason);
-    const diagnostic = trace.value.trace.diagnostics.items.find((item) => item.code === "cache-degraded");
-    expect(diagnostic?.summary).toContain("snapshot-uncertain");
-    expect(diagnostic?.summary).toContain("storage-prefix");
-    for (const slice of [[], ["execution"]]) {
-      const human = await invokeCli(project.cwd, ["show", locator, ...slice], env);
-      expect(human.code, human.stderr).toBe(0);
-      expect(human.stdout).toContain("snapshot-uncertain");
-      expect(human.stdout).toContain("storage-prefix");
-      expect(human.stdout).toContain(`niceeval show ${locator} ${diagnostic?.evidenceId}`);
-    }
   });
 });

@@ -9,7 +9,6 @@ import {
   sandboxTemplateIdentity,
   type SandboxProviderPlan,
   type SandboxProviderPlanningError,
-  type DockerExecutionRequirement,
   type SandboxTemplateDeclaration,
   type SandboxTemplatePlanningInput,
 } from "./layer.ts";
@@ -56,7 +55,6 @@ export type SandboxPhysicalCapabilityRequirement =
   | { readonly _tag: "Reuse" }
   | { readonly _tag: "Retention" }
   | { readonly _tag: "SessionDuration"; readonly milliseconds: number }
-  | { readonly _tag: "DockerExecution"; readonly docker: DockerExecutionRequirement }
   | { readonly _tag: "WorkspaceAccess" };
 
 /**
@@ -177,37 +175,6 @@ function capabilityIssues(
           ["Select a Sandbox provider with State support."],
         ),
       );
-      continue;
-    }
-    if (requirement._tag === "DockerExecution") {
-      const provided = plan.capabilities.dockerExecution;
-      const capacitySatisfied =
-        provided?.capacity._tag === "Attested"
-          ? provided.capacity.bytes >= requirement.docker.minimumDataBytes
-          : provided?.capacity.acceptedByExperiment === true;
-      const composeSatisfied = requirement.docker.compose === "not-required" || provided?.compose === "v2";
-      if (
-        provided === undefined ||
-        provided.api !== requirement.docker.api ||
-        provided.isolation !== requirement.docker.isolation ||
-        provided.daemon !== "sandbox-private" ||
-        !composeSatisfied ||
-        !capacitySatisfied
-      ) {
-        issues.push(
-          capabilityIssue(
-            pair,
-            baseDir,
-            "sandbox-capability-unsatisfied",
-            `Provider ${JSON.stringify(plan.provider)} cannot satisfy Docker execution requirement ` +
-              `${JSON.stringify(requirement.docker)}; provided ${JSON.stringify(provided ?? null)}.`,
-            [
-              "Select a Sandbox Provider that proves the requested Docker API, Compose, dedicated kernel, and data capacity.",
-              "For the isolated development Incus domain only, set acceptDevelopmentDomain: true explicitly; this does not attest capacity or make the run reference-comparable.",
-            ],
-          ),
-        );
-      }
       continue;
     }
     if (requirement._tag === "Reuse" && plan.capabilities.reuse._tag === "Unsupported") {
@@ -373,21 +340,6 @@ function commandFingerprintIdentity(command: SandboxCommandFingerprint): JsonVal
       };
 }
 
-function requirementIdentity(entry: LinkedSandboxPair["requirements"][number]): JsonValue {
-  return {
-    owner: { kind: entry.owner.kind, id: entry.owner.id },
-    requirement: {
-      _tag: entry.requirement._tag,
-      docker: {
-        api: entry.requirement.docker.api,
-        compose: entry.requirement.docker.compose,
-        isolation: entry.requirement.docker.isolation,
-        minimumDataBytes: entry.requirement.docker.minimumDataBytes,
-      },
-    },
-  };
-}
-
 function linkedRunPublishableIdentity(plan: LinkedRunPlan): JsonValue {
   if (plan._tag === "Direct") {
     return {
@@ -409,7 +361,6 @@ function linkedRunPublishableIdentity(plan: LinkedRunPlan): JsonValue {
     templateOwner: { kind: plan.pair.templateOwner.kind, id: plan.pair.templateOwner.id },
     template: sandboxTemplateIdentity(plan.pair.template),
     commands: plan.pair.fingerprint.commands.map(commandFingerprintIdentity),
-    ...(plan.pair.requirements.length === 0 ? {} : { requirements: plan.pair.requirements.map(requirementIdentity) }),
     ...((plan.pair.fingerprint.after?.length ?? 0) === 0
       ? {}
       : { after: plan.pair.fingerprint.after!.map(commandFingerprintIdentity) }),
@@ -432,7 +383,6 @@ type CapturedLinkedRunRenameIdentity =
       readonly templateOwner: SandboxLayerOwnerRef;
       readonly template: JsonValue;
       readonly commands: readonly SandboxCommandFingerprint[];
-      readonly requirements: LinkedSandboxPair["requirements"];
       readonly after: readonly SandboxCommandFingerprint[];
       readonly providerPlan: JsonValue;
       readonly rebuildable: boolean;
@@ -465,7 +415,7 @@ function renamedCommandFingerprintIdentity(command: SandboxCommandFingerprint, e
 function firstPartySandboxIdentity(plan: Extract<LinkedRunPlan, { readonly _tag: "Sandbox" }>): boolean {
   // Current owner definitions reserve the `custom` case domain for an author
   // create/materialize callback whose closure cannot be reconstructed. Every
-  // other branded template (including first-party Incus `vm`) is constructed
+  // other branded template is constructed
   // by a repository-owned factory and exposes a complete frozen plan identity.
   return plan.providerPlan.provider === plan.pair.template.provider && plan.providerPlan.caseKind !== "custom";
 }
@@ -480,7 +430,6 @@ function captureLinkedRunRenameIdentity(plan: LinkedRunPlan): CapturedLinkedRunR
     };
   }
   const commands = plan.pair.fingerprint.commands;
-  const requirements = plan.pair.requirements;
   const after = plan.pair.fingerprint.after ?? [];
   const hasOpaqueIdentity =
     commands.some((command) => command.kind === "opaque") ||
@@ -497,7 +446,6 @@ function captureLinkedRunRenameIdentity(plan: LinkedRunPlan): CapturedLinkedRunR
     },
     template: sandboxTemplateIdentity(plan.pair.template),
     commands,
-    requirements,
     after,
     providerPlan: providerPlanRecordIdentity(plan.providerPlan),
     rebuildable: firstPartySandboxIdentity(plan) && !hasOpaqueIdentity,
@@ -529,22 +477,6 @@ function renamedLinkedRunIdentity(
     templateOwner: renamedOwnerIdentity(captured.templateOwner, experimentId),
     template: captured.template,
     commands: captured.commands.map((command) => renamedCommandFingerprintIdentity(command, experimentId)),
-    ...(captured.requirements.length === 0
-      ? {}
-      : {
-          requirements: captured.requirements.map((entry) => ({
-            owner: renamedOwnerIdentity(entry.owner, experimentId),
-            requirement: {
-              _tag: entry.requirement._tag,
-              docker: {
-                api: entry.requirement.docker.api,
-                compose: entry.requirement.docker.compose,
-                isolation: entry.requirement.docker.isolation,
-                minimumDataBytes: entry.requirement.docker.minimumDataBytes,
-              },
-            },
-          })),
-        }),
     ...(captured.after.length === 0
       ? {}
       : { after: captured.after.map((command) => renamedCommandFingerprintIdentity(command, experimentId)) }),

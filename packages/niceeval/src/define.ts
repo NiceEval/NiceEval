@@ -695,7 +695,7 @@ function decodeJsonRecord(value: unknown, label: string): Readonly<globalThis.Re
 function assertSandboxLayer(value: unknown, factory: string): void {
   if (value !== undefined && !isSandboxLayer(value)) {
     throw new TypeError(
-      `${factory} sandbox must be a SandboxLayer created by a niceeval/sandbox factory (for example dockerSandbox(), dockerComposeSandbox(), e2bSandbox(), or vercelSandbox()).`,
+      `${factory} sandbox must be a SandboxLayer created by a niceeval/sandbox factory (for example dockerSandbox(), dockerComposeSandbox(), e2bSandbox(), or instaboxSandbox()).`,
     );
   }
 }
@@ -753,7 +753,7 @@ export function defineConfig(config: Config): Config {
 
 /**
  * 自定义沙箱 provider:`create` 直接返回一个实现 `Sandbox` 接口的实例,不需要 niceeval 内置支持
- * 这个 provider 名字。用于接入 docker/vercel/e2b 之外的运行环境(自建 VM、Modal、Fly 等)。
+ * 这个 provider 名字。用于接入内置 Provider 之外的运行环境(自建 VM、Modal、Fly 等)。
  */
 export function defineSandbox(def: CustomProviderSandboxOptions): SandboxLayer<"template-bearing"> {
   return customProviderSandbox(def);

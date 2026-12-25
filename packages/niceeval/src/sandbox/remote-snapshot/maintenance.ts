@@ -3,7 +3,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Clock, Effect, Result } from "effect";
 import { userDatabaseHost, type UserDatabase } from "../../user-database/index.ts";
-import { parseUnusedDuration } from "../incus/maintenance.ts";
 import {
   deleteInstaboxSnapshotById,
   instaboxExecutionDomainId,
@@ -82,12 +81,21 @@ interface RemoteProviderAdapter {
 const isRemoteSnapshotStateFilter = (value: string): value is RemoteSnapshotStateFilter =>
   (REMOTE_SNAPSHOT_STATES as readonly string[]).includes(value);
 
-function parseOlderThan(raw: string): number {
-  try {
-    return parseUnusedDuration(raw);
-  } catch {
-    throw new CacheMaintenanceFailure(2, "--older-than requires a positive duration such as 7d, 24h, or 30m");
-  }
+const DURATION_UNIT_MS: Readonly<Record<string, number>> = {
+  ms: 1,
+  s: 1000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000,
+  w: 604_800_000,
+};
+
+function parseOlderThan(raw: string): Effect.Effect<number, CacheMaintenanceFailure> {
+  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d|w)$/u.exec(raw);
+  const duration = match === null ? NaN : Number(match[1]) * (DURATION_UNIT_MS[match[2]!] ?? NaN);
+  return Number.isSafeInteger(duration) && duration > 0
+    ? Effect.succeed(duration)
+    : Effect.fail(new CacheMaintenanceFailure(2, "--older-than requires a positive duration such as 7d, 24h, or 30m"));
 }
 
 const resolveProviderAdapter = Effect.fn("sandboxCache.resolveProviderAdapter")(function* (
@@ -479,7 +487,7 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
       new CacheMaintenanceFailure(2, "--untracked pruning is currently only supported for provider instabox."),
     );
   }
-  const olderThanMs = options.olderThan === undefined ? undefined : parseOlderThan(options.olderThan);
+  const olderThanMs = options.olderThan === undefined ? undefined : yield* parseOlderThan(options.olderThan);
   const now = yield* Clock.currentTimeMillis;
 
   const activeItems = yield* listLedger(database, normalizedProvider?.moduleId, false, now);

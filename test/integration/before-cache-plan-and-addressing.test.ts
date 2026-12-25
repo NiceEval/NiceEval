@@ -21,11 +21,11 @@ describe("before-cache plan alignment, concurrency default, and inspection addre
     await writeFile(
       join(dir, "evals", "env-barrier.eval.ts"),
       `import { defineEval } from "niceeval";
-import { command, sandboxRequirements, shell } from "niceeval/sandbox";
+import { command, sandboxLayer, shell } from "niceeval/sandbox";
 
 export default defineEval({
   description: "env barrier regression",
-  sandbox: sandboxRequirements({}).before(
+  sandbox: sandboxLayer().before(
     shell({ id: "plain-prep", command: "echo ok" }),
     command("echo", ["with-env"], { id: "env-step", env: { FOO: "bar" } }),
     shell({ id: "after-env", command: "echo after" }),

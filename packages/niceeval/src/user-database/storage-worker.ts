@@ -6,7 +6,6 @@ import { constants, DatabaseSync } from "node:sqlite";
 import { isMainThread, parentPort, workerData } from "node:worker_threads";
 import { normalizeExternalCause } from "../shared/external-cause.ts";
 import { isDockerCacheRepositoryRequest } from "../sandbox/docker-cache-repository.ts";
-import { isIncusRepositoryRequest } from "../sandbox/incus/repository.ts";
 import { isBeforeCacheSnapshotRepositoryRequest } from "../sandbox/remote-snapshot/ledger.ts";
 import {
   UserDatabaseBusy,
@@ -327,7 +326,6 @@ function decodeRequest(value: unknown): UserDatabaseWorkerRequest | undefined {
   return kind === "repository" &&
     (isDurableStateRequest(request) ||
       isDockerCacheRepositoryRequest(request) ||
-      isIncusRepositoryRequest(request) ||
       isBeforeCacheSnapshotRepositoryRequest(request))
     ? { id, kind, request }
     : undefined;

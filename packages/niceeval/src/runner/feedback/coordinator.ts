@@ -269,7 +269,6 @@ export function createFeedbackCoordinator(options: FeedbackCoordinatorOptions): 
       sandboxId: input.sandboxId,
       nativeCommand: input.nativeCommand,
       cleanCommand: input.cleanCommand,
-      expiresAt: input.expiresAt,
     });
   }
 

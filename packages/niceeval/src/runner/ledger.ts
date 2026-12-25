@@ -17,7 +17,7 @@ import { DEFAULT_LEDGER_EXPORT_DIR, DEFAULT_LEDGER_GIT_DIR } from "../sandbox/le
 
 /**
  * ledger 的私有 git 目录:workdir 之外、runner 控制;agent 的工具默认不会去 /tmp 翻它。这是
- * 沙箱内 provider(docker/e2b/vercel)的固定值——每个实例都是全新隔离文件系统。
+ * 沙箱内 provider(docker/e2b)的固定值——每个实例都是全新隔离文件系统。
  */
 export const LEDGER_GIT_DIR = DEFAULT_LEDGER_GIT_DIR;
 

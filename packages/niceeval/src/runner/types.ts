@@ -1819,7 +1819,6 @@ export interface KeptNotice {
   sandboxId: string;
   nativeCommand: string;
   cleanCommand: string;
-  expiresAt: string | undefined;
 }
 
 /** 一次 run 的初始计划。复用只暴露数量；失败明细仅用于静态初始化终局清单。 */
@@ -1946,7 +1945,6 @@ export type DurableFeedbackEvent =
       sandboxId: string;
       nativeCommand: string;
       cleanCommand: string;
-      expiresAt: string | undefined;
     }
   /**
    * 实验级钩子(`ExperimentDef.before` / 它返回的 after)的起止,由 runner 在钩子真正

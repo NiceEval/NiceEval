@@ -1,4 +1,4 @@
-// 本地目录文件采集(uploadDirectory 用),docker / vercel / e2b / incus 共用一份。
+// 本地目录文件采集(uploadDirectory 用),各 Provider 共用一份。
 // 默认 lstat：拒绝 symlink，也不跟随 source root 外的文件。
 
 import { lstat, readdir, readFile, realpath } from "node:fs/promises";

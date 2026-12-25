@@ -7,7 +7,7 @@
 //   capture: tar czf /tmp/__fe_cp_<uuid>.tar.gz <paths>  →  readBytes
 //   restore: writeBytes → /tmp/__fe_rs_<uuid>.tar.gz  →  tar xzf -C /
 //
-// tar / binary file I/O 在所有 Linux sandbox(Docker、Vercel、e2b、Modal…)里都支持,
+// tar / binary file I/O 在所有 Linux sandbox(Docker、e2b、Modal…)里都支持,
 // 这段代码对任意 provider 的 Sandbox 实现无改动即可使用。
 
 import { randomUUID } from "node:crypto";

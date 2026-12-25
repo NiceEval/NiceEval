@@ -407,7 +407,6 @@ export function createJsonRenderer(options: JsonRendererOptions): FeedbackRender
             sandboxId: event.sandboxId,
             nativeCommand: event.nativeCommand,
             cleanCommand: event.cleanCommand,
-            ...(event.expiresAt === undefined ? {} : { expiresAt: event.expiresAt }),
           });
           return;
         }

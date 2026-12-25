@@ -1,4 +1,4 @@
-// vercel / e2b / incus 共用的 downloadDirectory 两阶段模板,与 uploadDirectory 对称:
+// 多个 Provider 共用的 downloadDirectory 两阶段模板,与 uploadDirectory 对称:
 // Phase 1 只做 find -print0(NUL 分隔相对路径);Phase 2 经 readOne 逐文件独立读取二进制。
 // 写回本地磁盘前拒绝绝对路径、..、NUL，并验证 resolved destination 仍在 target root。
 

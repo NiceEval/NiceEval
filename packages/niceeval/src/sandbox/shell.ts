@@ -1,4 +1,4 @@
-// shell 拼接工具:单引号转义与 find 脚本构造,docker / vercel / e2b / checkpoint 共用。
+// shell 拼接工具:单引号转义与 find 脚本构造,docker / e2b / checkpoint 共用。
 
 /** 单引号包裹 + 转义,把一个参数安全嵌进 shell 命令串。 */
 export function shellQuote(s: string): string {

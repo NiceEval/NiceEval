@@ -1,5 +1,5 @@
 // E2B 沙箱 provider:用 e2b SDK 把 E2B microVM 当隔离工作区跑 eval。
-// 契约对齐 ../types.ts 的 Sandbox 接口,与 DockerSandbox / VercelSandbox 可互换。
+// 契约对齐 ../types.ts 的 Sandbox 接口,与 DockerSandbox 可互换。
 //
 // 鉴权:E2B_API_KEY(team 级,e2b CLI `e2b auth login` 后也写在 ~/.e2b)。
 // 模板:opts.template 选 e2b 模板名/ID;省略用 e2b 默认 "base"。预制模板(烘焙好
@@ -689,7 +689,7 @@ export class E2BSandbox implements SandboxProviderBackend, SandboxReuseCapabilit
         throw cancellationReason;
       }
       // e2b 在退出码非 0 时【抛】CommandExitError;但 Sandbox 契约要求【返回】带 exitCode 的结果
-      // (与 docker / vercel 一致)——否则 agent 命令 / build / 测试一旦非 0 退出就会炸,而不是被判分。
+      // (与 docker 一致)——否则 agent 命令 / build / 测试一旦非 0 退出就会炸,而不是被判分。
       if (e instanceof CommandExitError) {
         try {
           await completion.finish();
@@ -800,8 +800,8 @@ export class E2BSandbox implements SandboxProviderBackend, SandboxReuseCapabilit
   }
 
   /**
-   * 递归下载沙箱内一个目录到本地磁盘,与 uploadDirectory 对称:两阶段模板(与 vercel provider
-   * 共用)——find 列路径 + 逐文件 files.read(bytes) 独立读取,写回本地磁盘。
+   * 递归下载沙箱内一个目录到本地磁盘,与 uploadDirectory 对称:两阶段模板
+   * ——find 列路径 + 逐文件 files.read(bytes) 独立读取,写回本地磁盘。
    */
   async downloadFile(sourcePath: string, target: string | URL): Promise<void> {
     const destination = resolveLocalPath(undefined, target);

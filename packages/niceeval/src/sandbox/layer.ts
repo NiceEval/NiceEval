@@ -55,7 +55,6 @@ import type {
   SandboxRuntimeMaterializeContext,
 } from "./runtime.ts";
 import { DOCKER_SANDBOX_WORKDIR, localDockerSupportsState } from "./docker-state.ts";
-import type { IncusProviderError } from "./incus/errors.ts";
 import { remoteSnapshotPreparer } from "./remote-snapshot/preparer.ts";
 import { e2bSnapshotDriver } from "./e2b-snapshot-driver.ts";
 
@@ -85,22 +84,6 @@ export interface SandboxLayer<Kind extends SandboxLayerKind = SandboxLayerKind> 
     ...more: readonly (SandboxAfterAction | SandboxCleanupCommand)[]
   ): SandboxLayer<Kind>;
 }
-
-/** Docker execution is an Eval requirement, not a request for a particular Provider. */
-export interface DockerExecutionRequirement {
-  readonly api: "docker/v1";
-  readonly compose: "v2" | "not-required";
-  readonly isolation: "dedicated-kernel/v1";
-  readonly minimumDataBytes: number;
-}
-
-/** Declares Docker execution requirements for a command-only layer; it does not create or select an execution environment. */
-export interface SandboxRequirementsOptions {
-  readonly docker?: DockerExecutionRequirement | undefined;
-}
-
-/** Declares a required runtime capability without selecting a provider; the chosen template must satisfy it during linking. */
-export type SandboxRequirement = { readonly _tag: "DockerExecution"; readonly docker: DockerExecutionRequirement };
 
 /** Selects a Compose workspace service as the Sandbox template; extend PATH through pathPrepend and keep credential values in credentialEnv. */
 export interface DockerComposeSandboxOptions {
@@ -214,7 +197,7 @@ export interface DockerSandboxCommonOptions {
   readonly pathPrepend?: readonly string[] | undefined;
 }
 
-/** Declares a Docker Sandbox template and resource policy; use Incus for nested Docker with a dedicated kernel. */
+/** Declares a Docker Sandbox template and resource policy. */
 export interface DockerSandboxOptions extends DockerSandboxCommonOptions {
   readonly resources?: DockerSandboxResources | undefined;
 }
@@ -224,14 +207,6 @@ export interface E2BSandboxOptions {
   readonly template: string;
   /** 覆盖整个 Sandbox 的默认执行身份;省略时沿用 template 的默认用户。 */
   readonly user?: string | undefined;
-  readonly lifetimeMs?: number | undefined;
-  /** 按序前置到受管 `PATH` 的目录;省略 = 不改 PATH(见 docs/feature/sandbox/library/README.md)。 */
-  readonly pathPrepend?: readonly string[] | undefined;
-}
-
-/** Selects a Vercel snapshot as the starting point; lifetimeMs is milliseconds and pathPrepend extends the managed PATH. */
-export interface VercelSandboxOptions {
-  readonly snapshotId: string;
   readonly lifetimeMs?: number | undefined;
   /** 按序前置到受管 `PATH` 的目录;省略 = 不改 PATH(见 docs/feature/sandbox/library/README.md)。 */
   readonly pathPrepend?: readonly string[] | undefined;
@@ -412,29 +387,8 @@ export interface SandboxProviderCapabilities {
   /** Static upper bound. The materialized backend still decides runtime eligibility. */
   readonly beforeCache: SandboxBeforeCacheCapability;
   readonly sessionLimit: SandboxRuntimeSessionLimit;
-  /** Omitted providers cannot satisfy a DockerExecution requirement. */
-  readonly dockerExecution: DockerExecutionCapability | undefined;
   /** Omitted or Unsupported providers cannot satisfy workspaceAccess: { collection: "required" }. */
   readonly workspaceAccess?: SandboxRuntimeWorkspaceAccess | undefined;
-}
-
-export type DockerExecutionCapacity =
-  | { readonly _tag: "Attested"; readonly bytes: number }
-  | {
-      readonly _tag: "Unattested";
-      /** Explicit Experiment opt-in; never counts as a reference capacity attestation. */
-      readonly acceptedByExperiment: boolean;
-      readonly reason: string;
-    };
-
-export interface DockerExecutionCapability {
-  readonly api: "docker/v1";
-  readonly compose: "v2" | "unavailable";
-  readonly isolation: "dedicated-kernel/v1";
-  readonly daemon: "sandbox-private";
-  readonly executionDomain: "reference" | "development";
-  readonly executionDomainId: string;
-  readonly capacity: DockerExecutionCapacity;
 }
 
 /**
@@ -620,11 +574,7 @@ export interface SandboxProviderPlanInput<Plan> {
   readonly privateFingerprintIdentity: JsonValue;
 }
 
-export type SandboxProviderPlanningCause =
-  | ComposeBuildCollectionError
-  | DockerfileBuildIdentityError
-  | IncusProviderError
-  | ExternalCause;
+export type SandboxProviderPlanningCause = ComposeBuildCollectionError | DockerfileBuildIdentityError | ExternalCause;
 
 export class SandboxProviderPlanningError extends Data.TaggedError("SandboxProviderPlanningError")<{
   readonly code: string;
@@ -673,12 +623,10 @@ export interface BuiltinSandboxFactories {
   readonly dockerfileSourceLayer: (options: DockerfileSourceOptions) => SandboxLayer<"template-bearing">;
   readonly dockerImageSourceLayer: (options: DockerImageSourceOptions) => SandboxLayer<"template-bearing">;
   readonly e2bSandbox: (options: E2BSandboxOptions) => SandboxLayer<"template-bearing">;
-  readonly vercelSandbox: (options: VercelSandboxOptions) => SandboxLayer<"template-bearing">;
 }
 
 export interface CommandOnlySandboxLayerState {
   readonly kind: "command-only";
-  readonly requirements: readonly SandboxRequirement[];
   readonly commands: readonly SandboxCommandDeclaration[];
   readonly before: readonly SandboxBeforeDeclaration[];
   readonly after: readonly SandboxAfterDeclaration[];
@@ -689,7 +637,6 @@ export interface CommandOnlySandboxLayerState {
 export interface TemplateBearingSandboxLayerState {
   readonly kind: "template-bearing";
   readonly template: SandboxTemplateDeclaration;
-  readonly requirements: readonly SandboxRequirement[];
   readonly commands: readonly SandboxCommandDeclaration[];
   readonly before: readonly SandboxBeforeDeclaration[];
   readonly after: readonly SandboxAfterDeclaration[];
@@ -947,29 +894,6 @@ export function sandboxProviderPlan<Plan>(input: SandboxProviderPlanInput<Plan>)
       retention: { _tag: capabilities.retention._tag },
       reuse: capabilities.reuse,
       sessionLimit: capabilities.sessionLimit,
-      ...(capabilities.dockerExecution === undefined
-        ? {}
-        : {
-            dockerExecution: {
-              api: capabilities.dockerExecution.api,
-              compose: capabilities.dockerExecution.compose,
-              isolation: capabilities.dockerExecution.isolation,
-              daemon: capabilities.dockerExecution.daemon,
-              executionDomain: capabilities.dockerExecution.executionDomain,
-              executionDomainId: capabilities.dockerExecution.executionDomainId,
-              capacity:
-                capabilities.dockerExecution.capacity._tag === "Attested"
-                  ? {
-                      _tag: "Attested",
-                      bytes: capabilities.dockerExecution.capacity.bytes,
-                    }
-                  : {
-                      _tag: "Unattested",
-                      acceptedByExperiment: capabilities.dockerExecution.capacity.acceptedByExperiment,
-                      reason: capabilities.dockerExecution.capacity.reason,
-                    },
-            },
-          }),
     },
     // Keep the old identity slot stable while carry eligibility is no longer a
     // provider/template concern. The marker is fingerprint data only.
@@ -1055,13 +979,6 @@ function freezeProviderCapabilities(capabilities: SandboxProviderCapabilities): 
   ) {
     throw new TypeError("sandbox provider persistent before-cache coverage is not a supported sandboxState value");
   }
-  const dockerExecution = capabilities.dockerExecution;
-  if (
-    dockerExecution?.capacity._tag === "Attested" &&
-    (!Number.isSafeInteger(dockerExecution.capacity.bytes) || dockerExecution.capacity.bytes <= 0)
-  ) {
-    throw new TypeError("sandbox provider Docker execution capacity must be a positive safe integer");
-  }
   function sessionLimit(): SandboxProviderCapabilities["sessionLimit"] {
     switch (capabilities.sessionLimit._tag) {
       case "Unlimited":
@@ -1110,34 +1027,6 @@ function freezeProviderCapabilities(capabilities: SandboxProviderCapabilities): 
                   ),
                 }),
         }),
-    dockerExecution:
-      dockerExecution === undefined
-        ? undefined
-        : Object.freeze({
-            api: dockerExecution.api,
-            compose: dockerExecution.compose,
-            isolation: dockerExecution.isolation,
-            daemon: dockerExecution.daemon,
-            executionDomain: dockerExecution.executionDomain,
-            executionDomainId: nonEmptyString(
-              dockerExecution.executionDomainId,
-              "sandbox provider Docker executionDomainId",
-            ),
-            capacity:
-              dockerExecution.capacity._tag === "Attested"
-                ? Object.freeze({
-                    _tag: "Attested" as const,
-                    bytes: dockerExecution.capacity.bytes,
-                  })
-                : Object.freeze({
-                    _tag: "Unattested" as const,
-                    acceptedByExperiment: dockerExecution.capacity.acceptedByExperiment,
-                    reason: nonEmptyString(
-                      dockerExecution.capacity.reason,
-                      "sandbox provider Docker execution unattested reason",
-                    ),
-                  }),
-          }),
   });
 }
 
@@ -1422,7 +1311,6 @@ function providerPlanningError(
 function createLayer(state: CommandOnlySandboxLayerState): SandboxLayer<"command-only">;
 function createLayer(state: TemplateBearingSandboxLayerState): SandboxLayer<"template-bearing">;
 function createLayer(state: SandboxLayerState): SandboxLayer {
-  const requirements = state.requirements;
   const frozenCommands = state.commands;
   const frozenBefore = state.before;
   const frozenAfter = state.after;
@@ -1432,7 +1320,6 @@ function createLayer(state: SandboxLayerState): SandboxLayer {
     state.kind === "command-only"
       ? {
           kind: "command-only" as const,
-          requirements,
           commands: frozenCommands,
           before: frozenBefore,
           after: frozenAfter,
@@ -1442,7 +1329,6 @@ function createLayer(state: SandboxLayerState): SandboxLayer {
       : {
           kind: "template-bearing" as const,
           template: state.template,
-          requirements,
           commands: frozenCommands,
           before: frozenBefore,
           after: frozenAfter,
@@ -1454,12 +1340,10 @@ function createLayer(state: SandboxLayerState): SandboxLayer {
     readonly commands: readonly SandboxCommandDeclaration[];
     readonly before: readonly SandboxBeforeDeclaration[];
     readonly after: readonly SandboxAfterDeclaration[];
-    readonly requirements: readonly SandboxRequirement[];
   }): SandboxLayer =>
     frozenState.kind === "command-only"
       ? createLayer({
           kind: "command-only",
-          requirements: next.requirements,
           commands: next.commands,
           before: next.before,
           after: next.after,
@@ -1469,7 +1353,6 @@ function createLayer(state: SandboxLayerState): SandboxLayer {
       : createLayer({
           kind: "template-bearing",
           template: frozenState.template,
-          requirements: next.requirements,
           commands: next.commands,
           before: next.before,
           after: next.after,
@@ -1531,7 +1414,6 @@ function createLayer(state: SandboxLayerState): SandboxLayer {
 export function sandboxLayer(...actions: readonly (SandboxAction | SandboxCommand)[]): SandboxLayer<"command-only"> {
   const empty = createLayer({
     kind: "command-only",
-    requirements: [],
     commands: [],
     before: [],
     after: [],
@@ -1567,7 +1449,6 @@ export function appendCommandOnlySandboxLayer(
     throw new TypeError("SandboxLayer composition addition must be command-only.");
   }
   const combined = {
-    requirements: [...baseState.requirements, ...additionState.requirements],
     commands: [...baseState.commands, ...additionState.commands],
     before: [...baseState.before, ...additionState.before],
     after: [...baseState.after, ...additionState.after],
@@ -1599,57 +1480,6 @@ export function defineSandboxTemplate(definition: SandboxTemplateDefinition): Sa
   return createLayer({
     kind: "template-bearing",
     template: declaration,
-    requirements: [],
-    commands: [],
-    before: [],
-    after: [],
-    setupHooks: [],
-    teardownHooks: [],
-  });
-}
-
-/** Declare physical capabilities that the selected Sandbox Provider must prove before creation. */
-// @concord-code
-// @concord-implements docs/feature/sandbox-nested-docker/README.md
-// @concord-implements docs/feature/sandbox-nested-docker/library.md
-// @concord-implements docs/feature/sandbox-nested-docker/use-case/nested-docker-capability.md
-export function sandboxRequirements(options: SandboxRequirementsOptions = {}): SandboxLayer<"command-only"> {
-  assertRecord(options, "sandboxRequirements options");
-  assertOnlyKeys(options, ["docker"], "sandboxRequirements options");
-  const requirements: SandboxRequirement[] = [];
-  if (options.docker !== undefined) {
-    const docker: unknown = options.docker;
-    assertRecord(docker, "sandboxRequirements docker");
-    assertOnlyKeys(docker, ["api", "compose", "isolation", "minimumDataBytes"], "sandboxRequirements docker");
-    if (docker.api !== "docker/v1") {
-      throw new TypeError("sandboxRequirements docker.api must be docker/v1");
-    }
-    if (docker.compose !== "v2" && docker.compose !== "not-required") {
-      throw new TypeError("sandboxRequirements docker.compose must be v2 or not-required");
-    }
-    if (docker.isolation !== "dedicated-kernel/v1") {
-      throw new TypeError("sandboxRequirements docker.isolation must be dedicated-kernel/v1");
-    }
-    if (
-      typeof docker.minimumDataBytes !== "number" ||
-      !Number.isSafeInteger(docker.minimumDataBytes) ||
-      docker.minimumDataBytes <= 0
-    ) {
-      throw new TypeError("sandboxRequirements docker.minimumDataBytes must be a positive safe integer");
-    }
-    requirements.push({
-      _tag: "DockerExecution" as const,
-      docker: {
-        api: docker.api,
-        compose: docker.compose,
-        isolation: docker.isolation,
-        minimumDataBytes: docker.minimumDataBytes,
-      },
-    });
-  }
-  return createLayer({
-    kind: "command-only",
-    requirements,
     commands: [],
     before: [],
     after: [],
@@ -1757,12 +1587,6 @@ export interface E2BProviderPlan {
   readonly pathPrepend: readonly string[];
 }
 
-export interface VercelProviderPlan {
-  readonly snapshotId: string;
-  readonly lifetime: SandboxProviderLifetime;
-  readonly pathPrepend: readonly string[];
-}
-
 export interface CustomProviderPlan {
   readonly name: string;
 }
@@ -1786,7 +1610,6 @@ const dockerComposeProviderModule = {
     reason: "Docker Compose state spans a container group and mounted resources.",
   },
   capabilities: {
-    dockerExecution: undefined,
     retention: { _tag: "DestroyOnly" },
     reuse: { _tag: "Supported" },
     sessionLimit: { _tag: "Unlimited" },
@@ -1804,7 +1627,6 @@ const dockerfileProviderModule = {
   id: "niceeval/dockerfile",
   beforeCache: { _tag: "AttemptCaptured", coverage: sandboxState.all, requiresUserDatabase: true },
   capabilities: {
-    dockerExecution: undefined,
     retention: { _tag: "Suspendable" },
     reuse: { _tag: "Supported" },
     sessionLimit: { _tag: "Unlimited" },
@@ -1838,7 +1660,6 @@ const dockerImageProviderModule = {
   id: "niceeval/docker-image",
   beforeCache: { _tag: "AttemptCaptured", coverage: sandboxState.all, requiresUserDatabase: true },
   capabilities: {
-    dockerExecution: undefined,
     retention: { _tag: "Suspendable" },
     reuse: { _tag: "Supported" },
     sessionLimit: { _tag: "Unlimited" },
@@ -1867,7 +1688,6 @@ const e2bProviderModule = {
     preparer: remoteSnapshotPreparer(e2bSnapshotDriver),
   },
   capabilities: {
-    dockerExecution: undefined,
     retention: { _tag: "Suspendable" },
     reuse: { _tag: "Supported" },
     sessionLimit: {
@@ -1879,27 +1699,6 @@ const e2bProviderModule = {
     Effect.flatMap(loadProviderRuntime(), (runtime) => runtime.materializeE2BProviderPlan(plan, context)),
   collectBuildPreparation: noBuildPreparation,
 } as const satisfies SandboxProviderModule<E2BProviderPlan>;
-
-const vercelProviderModule = {
-  id: "niceeval/vercel-snapshot",
-  beforeCache: {
-    _tag: "Unsupported",
-    reason: "Vercel Sandbox does not expose a NiceEval before-cache capture contract.",
-  },
-  capabilities: {
-    dockerExecution: undefined,
-    retention: { _tag: "Suspendable" },
-    reuse: { _tag: "Supported" },
-    sessionLimit: {
-      _tag: "ProviderValidated",
-      reason:
-        "Vercel validates lifetimeMs against the active project plan when the sandbox session is created or extended.",
-    },
-  },
-  materialize: (plan, context) =>
-    Effect.flatMap(loadProviderRuntime(), (runtime) => runtime.materializeVercelProviderPlan(plan, context)),
-  collectBuildPreparation: noBuildPreparation,
-} as const satisfies SandboxProviderModule<VercelProviderPlan>;
 
 function customProviderModule(
   name: string,
@@ -1916,7 +1715,6 @@ function customProviderModule(
       reason: "custom provider has no declared before-cache capture contract",
     },
     capabilities: {
-      dockerExecution: undefined,
       retention: { _tag: "DestroyOnly" },
       reuse: options?.reuse ?? { _tag: "Unsupported", reason: "custom provider has no reset contract" },
       sessionLimit: { _tag: "Unlimited" },
@@ -1938,7 +1736,6 @@ function customCaseProviderModule(
       reason: "custom case has no declared before-cache capture contract",
     },
     capabilities: {
-      dockerExecution: undefined,
       retention: { _tag: "DestroyOnly" },
       reuse: { _tag: "Unsupported", reason: "custom case has no reset contract" },
       sessionLimit: { _tag: "Unlimited" },
@@ -2200,7 +1997,6 @@ export function createBuiltinSandboxFactories(services: BuiltinSandboxPlannerSer
                   ),
               });
               const build = yield* resolveDockerfileBuildIdentity({
-                provider: "docker",
                 context: plannedContext._tag === "Url" ? new URL(plannedContext.value) : plannedContext.value,
                 dockerfile,
                 buildArgs,
@@ -2476,60 +2272,6 @@ export function createBuiltinSandboxFactories(services: BuiltinSandboxPlannerSer
         },
       });
     },
-
-    vercelSandbox(options: VercelSandboxOptions) {
-      assertRecord(options, "vercelSandbox options");
-      assertOnlyKeys(options, ["snapshotId", "lifetimeMs", "pathPrepend"], "vercelSandbox options");
-      const snapshotId = nonEmptyString(options.snapshotId, "vercelSandbox options.snapshotId");
-      const plannedLifetime = lifetime(options.lifetimeMs, "vercelSandbox options.lifetimeMs");
-      const pathPrepend = pathPrependList(options.pathPrepend, "vercelSandbox options.pathPrepend");
-      const identity: JsonValue = {
-        provider: "vercel",
-        kind: "snapshot",
-        snapshotId,
-        lifetime: plannedLifetime,
-        ...pathPrependIdentityField(pathPrepend),
-      };
-      return defineSandboxTemplate({
-        provider: "vercel",
-        kind: "snapshot",
-        publishableIdentity: { lifetime: plannedLifetime, ...pathPrependIdentityField(pathPrepend) },
-        privateFingerprintIdentity: identity,
-        commandPlanLocator: opaqueConfiguredLocator(
-          "vercel-snapshot-locator-unsafe-to-display",
-          "Vercel snapshot locator is omitted because provider identifiers may contain credentials",
-        ),
-        leakGate: { _tag: "None" },
-        plan: () => {
-          return Effect.succeed(
-            sandboxProviderPlan({
-              provider: "vercel",
-              plannerRevision: "vercel-snapshot-1",
-              caseKind: "prebuilt",
-              target: standardLinuxTarget(),
-              scheduling: sharedScheduling("vercel", 1),
-              module: vercelProviderModule,
-              build: providerBuildPlan({
-                caseKind: "prebuilt",
-                materializerRevision: "vercel-snapshot-1",
-                buildKeys: [],
-                caseParams: { snapshotId, lifetime: plannedLifetime, ...pathPrependIdentityField(pathPrepend) },
-              }),
-              runtimePlan: { snapshotId, lifetime: plannedLifetime, pathPrepend },
-              publishableIdentity: { lifetime: plannedLifetime, ...pathPrependIdentityField(pathPrepend) },
-              privateFingerprintIdentity: {
-                snapshotId,
-                lifetime: plannedLifetime,
-                ...pathPrependIdentityField(pathPrepend),
-              },
-
-              interruptibleAcquisition: false,
-              identityMarker: undefined,
-            }),
-          );
-        },
-      });
-    },
   });
 }
 
@@ -2555,8 +2297,6 @@ const dockerfileSourceLayer = LIVE_FACTORIES.dockerfileSourceLayer;
 const dockerImageSourceLayer = LIVE_FACTORIES.dockerImageSourceLayer;
 /** Declares an E2B template as the Sandbox starting point. It creates a declaration rather than immediately allocating a live instance. */
 export const e2bSandbox = LIVE_FACTORIES.e2bSandbox;
-/** Declares a Vercel snapshot as the Sandbox starting point. Supply the snapshot ID rather than a live Sandbox instance ID. */
-export const vercelSandbox = LIVE_FACTORIES.vercelSandbox;
 
 /** Declares a single-container Docker Sandbox from an existing image or a Dockerfile. */
 // @concord-code
@@ -2565,7 +2305,9 @@ export const vercelSandbox = LIVE_FACTORIES.vercelSandbox;
 export function dockerSandbox(options: DockerSandboxOptions): SandboxLayer<"template-bearing"> {
   assertRecord(options, "dockerSandbox options");
   if ("dockerAccess" in options) {
-    throw new TypeError("dockerSandbox options.dockerAccess is not supported. Use incusSandbox() for nested Docker.");
+    throw new TypeError(
+      "dockerSandbox options.dockerAccess is not supported. NiceEval has no public nested Docker declaration.",
+    );
   }
   assertOnlyKeys(
     options,
@@ -2799,7 +2541,6 @@ export function isSandboxLayer(value: unknown): value is SandboxLayer {
   return (
     (kind === "command-only" || kind === "template-bearing") &&
     state?.kind === kind &&
-    Array.isArray(state.requirements) &&
     Array.isArray(state.commands) &&
     Array.isArray(state.before) &&
     Array.isArray(state.after) &&

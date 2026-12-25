@@ -54,7 +54,6 @@ import {
   type SandboxProviderLifetime,
   type SandboxProviderPlan,
   type SandboxRuntimeDeadlineDeclaration,
-  type VercelProviderPlan,
 } from "./layer.ts";
 import { digestOf, isPureDataIdentity, type BuildKey } from "./identity.ts";
 import type { LinkedRunPlan } from "./plan.ts";
@@ -686,35 +685,6 @@ export function materializeE2BProviderPlan(
   );
 }
 
-export function materializeVercelProviderPlan(
-  plan: VercelProviderPlan,
-  context: SandboxRuntimeMaterializeContext,
-): Effect.Effect<MaterializedSandboxCase, SandboxRuntimeMaterializationError> {
-  return materializationEffect(
-    context,
-    Effect.gen(function* () {
-      yield* admitImmediately(context);
-      const { VercelSandbox, classifyProvisionError } = yield* providerBoundaryEffect(() => import("./vercel.ts"));
-      const backend = yield* withProvisionRetry(
-        providerBoundaryEffect(() =>
-          VercelSandbox.create({
-            ...deadlineOptions(context.deadline),
-            runtime: "node24",
-            snapshotId: plan.snapshotId,
-            ...lifetimeOptions(plan.lifetime),
-            pathPrepend: plan.pathPrepend,
-            feedback: context.feedback,
-          }),
-        ),
-        classifyProvisionError,
-        boundProvisionSlot(context),
-        context.feedback,
-      );
-      return wrapSingleSandbox(backend, context, { snapshotId: plan.snapshotId });
-    }),
-  );
-}
-
 export function materializeCustomProviderPlan(
   plan: CustomProviderPlan,
   context: SandboxRuntimeMaterializeContext,
@@ -938,7 +908,6 @@ export function collectDockerfileProviderBuildPreparation(
 ): Effect.Effect<Option.Option<SandboxRuntimeBuildPreparation>, SandboxRuntimeMaterializationError> {
   return Effect.gen(function* () {
     const collection = yield* collectDockerfileBuildFromIdentity({
-      provider: "docker",
       profile: evalId,
       context: plan.context,
       dockerfile: plan.dockerfile,

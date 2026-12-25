@@ -539,7 +539,7 @@ export class ReusableSandboxPool {
           new Error(
             `sandboxReuse needs the "${capabilities.provider}" provider to confirm sandbox lifetime, but it does not implement ` +
               "ensureLifetime(minRemainingMs). Only a provider can prove the lifetime is set on its own backend; the runner " +
-              "will not keep local books for it. Use a provider that implements it (docker / e2b / vercel), or drop sandboxReuse.",
+              "will not keep local books for it. Use a provider that implements it (docker / e2b), or drop sandboxReuse.",
           ),
         );
       }

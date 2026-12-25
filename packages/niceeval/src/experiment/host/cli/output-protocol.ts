@@ -24,8 +24,6 @@ export const ExpKeptEventSchema = Schema.Struct({
   sandboxId: Schema.String,
   nativeCommand: Schema.String,
   cleanCommand: Schema.String,
-  // JSON event keys are observable; providers without an expiry omit this key.
-  expiresAt: Schema.optionalKey(Schema.String),
 });
 
 /** Reports one retained Sandbox with the provider-native commands to enter and destroy it; NiceEval keeps no registry for it. */

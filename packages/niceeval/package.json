@@ -167,7 +167,6 @@
     "@types/ssh2": "1.15.6",
     "@types/ws": "8.18.2",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@vercel/sandbox": "3.9.1",
     "@vitejs/plugin-react": "^6.3.0",
     "braintrust": "^3.43.0",
     "concurrently": "^10.0.7",
@@ -198,7 +197,6 @@
     "@alibaba-group/opensandbox": "^1.1.1",
     "@opentelemetry/exporter-trace-otlp-http": ">=0.200.0",
     "@opentelemetry/sdk-trace-node": ">=2.0.0",
-    "@vercel/sandbox": ">=2.0.0",
     "ai": ">=5.0.0",
     "braintrust": ">=0.0.150",
     "dockerode": ">=4.0.0",
@@ -211,9 +209,6 @@
       "optional": true
     },
     "@ai-sdk/otel": {
-      "optional": true
-    },
-    "@vercel/sandbox": {
       "optional": true
     },
     "ai": {

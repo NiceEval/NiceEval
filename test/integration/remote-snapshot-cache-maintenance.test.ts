@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { userDatabaseHost } from "../../packages/niceeval/src/user-database/index.ts";
@@ -115,6 +116,60 @@ test("snapshot description formats concise single-line metadata without control 
   );
   expect(desc.length).toBeLessThanOrEqual(240);
   expect(/[\r\n]/u.test(desc)).toBe(false);
+});
+
+// @feature docs/feature/sandbox/cli.md#远端-snapshot-before-cache-库存与清理
+describe("a user database written by an earlier release", () => {
+  let home = "";
+  beforeAll(async () => {
+    home = await mkdtemp(join(tmpdir(), "niceeval-user-database-format-"));
+    vi.stubEnv("NICEEVAL_HOME", home);
+    const database = new DatabaseSync(join(home, "niceeval.sqlite"));
+    // Captured from a release that still had the Incus Provider. This file is the only ledger of
+    // paid snapshots, so a mismatch here means existing users can no longer list or delete them.
+    database.exec(await readFile(new URL("./fixtures/user-database/current-format.sql", import.meta.url), "utf8"));
+    database.exec(`
+      INSERT INTO __niceeval_user_database_format VALUES ('niceeval-user-database/current');
+      INSERT INTO before_cache_snapshots
+        (artifact_id, provider, execution_domain_id, before_cache_key, base_identity, declaration_json,
+         replacement_scope, generation, snapshot_name, snapshot_id, state, created_at, published_at)
+      VALUES ('artifact', 'niceeval/instabox-snapshot', 'account', 'key', 'base', '{}',
+              'scope', 1, 'niceeval-fixture-prefix-aaaaaaaaaa', 'sn_paid', 'ready', 1, 1);
+    `);
+    database.close();
+  });
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    if (home !== "") await rm(home, { recursive: true, force: true });
+  });
+
+  const maintain = (options: { readonly action: "ls" | "prune"; readonly olderThan?: string }) =>
+    Effect.runPromise(
+      runSandboxCacheMaintenance({
+        provider: undefined,
+        project: undefined,
+        states: [],
+        olderThan: undefined,
+        all: false,
+        remote: false,
+        untracked: false,
+        dry: false,
+        json: true,
+        ...options,
+      }),
+    );
+
+  test("still lists its paid snapshots", async () => {
+    const listed = await maintain({ action: "ls" });
+    expect(listed.exitCode, listed.stderr).toBe(0);
+    expect(JSON.parse(listed.stdout).entries).toMatchObject([{ snapshotId: "sn_paid", state: "ready" }]);
+  });
+
+  test("rejects an invalid --older-than as a usage error", async () => {
+    const rejected = await maintain({ action: "prune", olderThan: "invalid" });
+    expect(rejected).toMatchObject({ exitCode: 2, stdout: "" });
+    expect(rejected.stderr).toContain("--older-than requires a positive duration");
+  });
 });
 
 // @feature docs/feature/sandbox/cli.md#远端-snapshot-before-cache-库存与清理

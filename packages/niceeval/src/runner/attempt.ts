@@ -71,7 +71,7 @@ import { resolveAttemptTimeout, type TimeoutSource } from "./timeout.ts";
 import { applyCommandDeadline, SandboxCommandTimeoutError } from "../sandbox/deadline.ts";
 import { ExperimentFatalError } from "../shared/failure-class.ts";
 import type { ExternalCause } from "../shared/external-cause.ts";
-import { computeExpiresAt, nativeEnterCommand, retainedSandboxCommands, suspendSandbox } from "../sandbox/keep.ts";
+import { nativeEnterCommand, retainedSandboxCommands, suspendSandbox } from "../sandbox/keep.ts";
 import {
   AgentInstallError,
   SandboxTargetVerificationError,
@@ -2059,7 +2059,6 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                       provider: providerName,
                       sandboxId: sandbox.sandboxId,
                       ...commands,
-                      expiresAt: computeExpiresAt(providerName, new Date().toISOString()),
                     });
                   });
                 }

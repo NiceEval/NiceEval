@@ -1,19 +1,10 @@
 // rerun: pnpm e2e test --repo lifecycle -- --run test/sandbox-setup-prefix-cache.test.ts
 
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import type { ProcessReceipt, InspectionSuccessDocumentFor } from "@niceeval/testkit";
-import {
-  command,
-  only,
-  pollUntil,
-  waitForPathOrProcessExit,
-  withProcess,
-  withProjectCopy,
-  withTempDir,
-} from "@niceeval/testkit";
+import { command, only, pollUntil, withProcess, withProjectCopy, withTempDir } from "@niceeval/testkit";
 import { decodeDockerCacheInventoryDocument } from "niceeval/sandbox";
 import { expect, test } from "vitest";
 import { inspectAttempt } from "./inspection.ts";
@@ -31,17 +22,6 @@ interface BeforeCacheEvidence {
   readonly fixture: string;
   readonly demand: string;
   readonly sandboxId: string;
-}
-
-interface IncusJournalRecord {
-  readonly event: string;
-  readonly detail: {
-    readonly branch?: string;
-    readonly method?: string;
-    readonly path?: string;
-    readonly project?: string;
-    readonly argv?: readonly string[];
-  };
 }
 
 type BeforeCacheSummary = ReturnType<ProcessReceipt["expTerminal"]>["summary"]["beforeCaches"];
@@ -170,23 +150,6 @@ async function releaseResumeGate(containerId: string, root: string, afterLayer: 
 
 function evidenceLayerTokens(evidence: BeforeCacheEvidence): readonly string[] {
   return [evidence.fixtureToken, evidence.middleToken, evidence.envToken];
-}
-
-async function readIncusJournal(path: string): Promise<readonly IncusJournalRecord[]> {
-  try {
-    return (await readFile(path, "utf8"))
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as IncusJournalRecord);
-  } catch (cause) {
-    if (typeof cause === "object" && cause !== null && Reflect.get(cause, "code") === "ENOENT") return [];
-    throw cause;
-  }
-}
-
-function incusExecCount(records: readonly IncusJournalRecord[], marker: string): number {
-  return records.filter((record) => record.event === "exec" && record.detail.argv?.join(" ").includes(marker)).length;
 }
 
 interface InvokeOptions {
@@ -839,215 +802,3 @@ test.concurrent("SIGINT 在任一已发布 Docker setup 层后取消，重试从
     });
   });
 }, 600_000);
-
-// @use-case docs/feature/sandbox/use-case/sandbox-shared-branch-preparation.md
-// @regression memory/incus-clone-volume-admission-race.md
-
-test.concurrent("共享准备前缀只发布一次，并在全局派发屏障前并行准备独立后缀", async () => {
-  await withProjectCopy(projectCopy, async ({ root }) => {
-    await withTempDir("niceeval-e2e-incus-prefix-dag-", async (runtimeRoot) => {
-      const binDir = join(runtimeRoot, "bin");
-      const descriptor = join(runtimeRoot, "incus-provider.json");
-      const state = join(runtimeRoot, "incus-state.json");
-      const journalPath = join(runtimeRoot, "incus-journal.ndjson");
-      const gateRoot = join(runtimeRoot, "gates");
-      const fakeIncus = resolve("fixtures/fake-incus.mjs");
-      const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-      await mkdir(binDir, { recursive: true });
-      await mkdir(gateRoot, { recursive: true });
-      const wrapper = join(binDir, "incus");
-      await writeFile(
-        wrapper,
-        `#!/usr/bin/env node\nawait import(${JSON.stringify(pathToFileURL(fakeIncus).href)});\n`,
-        "utf8",
-      );
-      await chmod(wrapper, 0o755);
-      await writeFile(
-        descriptor,
-        `${JSON.stringify({
-          schemaVersion: "niceeval.incus-provider/v2",
-          domains: [
-            {
-              name: "development",
-              status: "configured",
-              executionDomainId: "e2e-incus-prefix-dag",
-              project: "niceeval-eval-dev",
-              storagePool: "niceeval-sandbox-dev",
-              network: "niceeval-dev",
-              storage: "development-dir",
-              quota: "unattested",
-              maxInstances: 8,
-              artifactProject: "niceeval-artifacts-dev",
-              artifactMaxInstances: 8,
-              artifactStorageReserveBytes: 1024 ** 3,
-              artifactEstimatedBytes: 1024 ** 3,
-              dockerDataBytes: 1024 ** 3,
-              workdir: "/home/sandbox/workspace",
-              user: "node",
-              hostGateway: "10.0.0.1",
-              trustedBaseImages: [`niceeval/docker-execution-v1@sha256:${digest}`],
-            },
-          ],
-        })}\n`,
-        "utf8",
-      );
-      await writeFile(
-        join(root, "experiments/incus-prefix-dag.ts"),
-        `
-import { defineExperiment } from "niceeval";
-import { actionRef, incusSandbox, shell } from "niceeval/sandbox";
-import { quickAgent } from "../agents/deterministic.ts";
-const sandbox = incusSandbox({
-  image: "niceeval/docker-execution-v1@sha256:${digest}",
-  project: "niceeval-eval-dev",
-  storagePool: "niceeval-sandbox-dev",
-  acceptDevelopmentDomain: true,
-  resources: { dockerDataBytes: ${1024 ** 3} },
-}).before(shell({ id: "prefix-one", command: "true # niceeval-e2e-prefix-one", changeFrequency: 10 }))
-  .before(shell({ id: "prefix-two", command: "true # niceeval-e2e-prefix-two", changeFrequency: 20, dependsOn: [actionRef("prefix-one")] }));
-export default defineExperiment({
-  adapter: quickAgent,
-  sandbox,
-  evals: ["prefix-branch-three", "prefix-branch-four"],
-  attempts: 1,
-});
-`,
-        "utf8",
-      );
-      await writeFile(
-        join(root, "evals/prefix-branch-three.eval.ts"),
-        `
-import { defineEval } from "niceeval";
-import { actionRef, sandboxLayer, shell } from "niceeval/sandbox";
-export default defineEval({
-  sandbox: sandboxLayer().before(shell({ id: "prefix-three", command: "true # niceeval-e2e-prefix-branch-three", changeFrequency: 30, dependsOn: [actionRef("prefix-two")] })),
-  async test(t) { await (await t.send("three")).succeeded().orStop(); },
-});
-`,
-        "utf8",
-      );
-      await writeFile(
-        join(root, "evals/prefix-branch-four.eval.ts"),
-        `
-import { defineEval } from "niceeval";
-import { actionRef, sandboxLayer, shell } from "niceeval/sandbox";
-export default defineEval({
-  sandbox: sandboxLayer().before(shell({ id: "prefix-four", command: "true # niceeval-e2e-prefix-branch-four", changeFrequency: 40, dependsOn: [actionRef("prefix-two")] })),
-  async test(t) { await (await t.send("four")).succeeded().orStop(); },
-});
-`,
-        "utf8",
-      );
-
-      const baseEnv: NodeJS.ProcessEnv = {
-        ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ""}`,
-        NICEEVAL_HOME: join(runtimeRoot, "user"),
-        XDG_STATE_HOME: join(runtimeRoot, "xdg-state"),
-        NICEEVAL_INCUS_DESCRIPTOR: descriptor,
-        NICEEVAL_E2E_FAKE_INCUS_STATE: state,
-        NICEEVAL_E2E_FAKE_INCUS_JOURNAL: journalPath,
-        NICEEVAL_E2E_FAKE_INCUS_GATE_ROOT: gateRoot,
-      };
-      const receipt = await withProcess(
-        [binary, "exp", "incus-prefix-dag", "--rerun", "all", "--max-concurrency", "2", "--json"],
-        { cwd: root, env: baseEnv, processGroup: true, timeoutMs: 270_000, graceMs: 10_000 },
-        async (controlled) => {
-          try {
-            try {
-              await waitForPathOrProcessExit(
-                join(gateRoot, "children-ready"),
-                controlled.done,
-                "Incus child rendezvous",
-              );
-            } catch (cause) {
-              const events = await readIncusJournal(journalPath);
-              const started = events
-                .filter((event) => event.event === "prefix-child-started")
-                .map((event) => event.detail.branch);
-              const ready = events.some((event) => event.event === "prefix-children-ready");
-              const recentQueries = events
-                .filter((event) => event.event === "query")
-                .slice(-12)
-                .map(({ detail }) => `${detail.method} ${detail.path}?project=${detail.project}`);
-              throw new Error(
-                `Incus rendezvous: children=${JSON.stringify(started)}, ready=${ready}, recentQueries=${JSON.stringify(recentQueries)}`,
-                { cause },
-              );
-            }
-            const atChildrenBarrier = await readIncusJournal(journalPath);
-
-            expect(
-              atChildrenBarrier.filter((event) => event.event === "clone-volume-inventory").length,
-              "parallel admission must observe the cloned disk before its allocation metadata PATCH",
-            ).toBeGreaterThanOrEqual(2);
-
-            expect(incusExecCount(atChildrenBarrier, "niceeval-e2e-prefix-one")).toBe(1);
-            expect(incusExecCount(atChildrenBarrier, "niceeval-e2e-prefix-two")).toBe(1);
-            expect(
-              incusExecCount(atChildrenBarrier, "node --version"),
-              "Attempt dispatch must wait for every final prefix",
-            ).toBe(0);
-            const commonPublishIndexes = atChildrenBarrier.flatMap((record, index) =>
-              record.event === "query" &&
-              record.detail.method === "POST" &&
-              record.detail.path === "/1.0/instances" &&
-              record.detail.project === "niceeval-artifacts-dev"
-                ? [index]
-                : [],
-            );
-            expect(commonPublishIndexes, "both shared ancestors must be committed exactly once").toHaveLength(2);
-            const parentCleanupIndexes = atChildrenBarrier.flatMap((record, index) =>
-              record.event === "query" &&
-              record.detail.method === "DELETE" &&
-              record.detail.project === "niceeval-eval-dev"
-                ? [index]
-                : [],
-            );
-            expect(
-              parentCleanupIndexes.length,
-              "both shared-prefix prepare scopes must be released",
-            ).toBeGreaterThanOrEqual(2);
-            const childStartIndexes = atChildrenBarrier.flatMap((record, index) =>
-              record.event === "prefix-child-started" ? [index] : [],
-            );
-            expect(
-              childStartIndexes,
-              "both independent suffixes must start before the fixture releases either one",
-            ).toHaveLength(2);
-            const barrierReadyIndex = atChildrenBarrier.findIndex((record) => record.event === "prefix-children-ready");
-            expect(
-              Math.max(...childStartIndexes),
-              "the rendezvous becomes ready only after both children start",
-            ).toBeLessThan(barrierReadyIndex);
-            expect(
-              Math.max(...commonPublishIndexes, ...parentCleanupIndexes),
-              "shared parent publication and scope cleanup must precede both children",
-            ).toBeLessThan(Math.min(...childStartIndexes));
-            expect(
-              atChildrenBarrier.some((record) => record.event === "prefix-child-released"),
-              "neither child may pass the rendezvous before explicit release",
-            ).toBe(false);
-          } finally {
-            await writeFile(join(gateRoot, "release-children"), "release\n", "utf8");
-          }
-          return controlled.done;
-        },
-      );
-      expect(
-        receipt.exitCode,
-        "the fake provider deliberately fails agent.install after pre-dispatch preparation",
-      ).not.toBe(0);
-      const completedJournal = await readIncusJournal(journalPath);
-      const barrierReadyIndex = completedJournal.findIndex((record) => record.event === "prefix-children-ready");
-      const childReleaseIndexes = completedJournal.flatMap((record, index) =>
-        record.event === "prefix-child-released" ? [index] : [],
-      );
-      expect(childReleaseIndexes, "explicit release must unblock both prepared suffixes").toHaveLength(2);
-      expect(
-        Math.min(...childReleaseIndexes),
-        "children can leave the rendezvous only after it becomes ready",
-      ).toBeGreaterThan(barrierReadyIndex);
-    });
-  });
-}, 360_000);

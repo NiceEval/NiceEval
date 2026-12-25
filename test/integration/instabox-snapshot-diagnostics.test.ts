@@ -12,7 +12,7 @@ const statuses = [
   { status: 403, code: "permission_denied" },
   { status: 404, code: "not_found" },
 ] as const;
-const observations = new Map<number, { trace: string; snapshotName: string }>();
+const observations = new Map<number, { trace: string; snapshotName: string; locator: string; human: readonly string[] }>();
 
 for (const { status, code } of statuses) {
   beforeAll(async () => {
@@ -133,7 +133,13 @@ evals: "*",
         expect(locator).toEqual(expect.any(String));
         const show = await runCli(project.cwd, ["show", locator, "execution", "--json"]);
         expect(show.code, show.stderr || show.stdout).toBe(0);
-        observations.set(status, { trace: show.stdout, snapshotName });
+        const human: string[] = [];
+        for (const slice of [[], ["execution"]]) {
+          const shown = await runCli(project.cwd, ["show", locator, ...slice]);
+          expect(shown.code, shown.stderr || shown.stdout).toBe(0);
+          human.push(shown.stdout);
+        }
+        observations.set(status, { trace: show.stdout, snapshotName, locator, human });
       } finally {
         probe.mockRestore();
         vi.unstubAllGlobals();
@@ -173,4 +179,22 @@ test("the public execution trace explains an accepted snapshot's failed status r
     }),
     { examples: [[statuses[0]]], numRuns: 6 },
   );
+});
+
+// @feature docs/feature/inspection/README.md#exact-read-and-comparison
+test("both show slices name the degraded Before cache and link to its saved evidence", () => {
+  for (const { status } of statuses) {
+    const { trace, locator, human } = observations.get(status)!;
+    const document = decodeInspectionDocument(JSON.parse(trace));
+    if (!document.success) throw new Error(document.reason);
+    const result = narrowInspectionSuccess(document.value, "attempt.trace");
+    if (!result.success) throw new Error(result.reason);
+    const diagnostic = result.value.trace.diagnostics.items.find((item) => item.code === "cache-degraded");
+    expect(diagnostic?.summary).toContain("fixture-prefix");
+    for (const output of human) {
+      expect(output).toContain("snapshot-uncertain");
+      expect(output).toContain("fixture-prefix");
+      expect(output).toContain(`niceeval show ${locator} ${diagnostic?.evidenceId}`);
+    }
+  }
 });

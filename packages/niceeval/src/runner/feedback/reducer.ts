@@ -400,7 +400,6 @@ export function reduceRunFeedback(state: RunFeedbackState, event: RunFeedbackEve
             sandboxId: event.sandboxId,
             nativeCommand: event.nativeCommand,
             cleanCommand: event.cleanCommand,
-            expiresAt: event.expiresAt,
           },
         ],
       };

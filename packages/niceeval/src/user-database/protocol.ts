@@ -7,11 +7,6 @@ import type {
   DockerCacheResultFor,
 } from "../sandbox/docker-cache-repository.ts";
 import type {
-  IncusRepositoryRequest,
-  IncusRepositoryResult,
-  IncusRepositoryResultFor,
-} from "../sandbox/incus/repository.ts";
-import type {
   BeforeCacheSnapshotRepositoryRequest,
   BeforeCacheSnapshotRepositoryResult,
 } from "../sandbox/remote-snapshot/ledger.ts";
@@ -34,14 +29,13 @@ export type DurableStateRequest =
   | { readonly repository: typeof DURABLE_STATE_REPOSITORY; readonly operation: "list" };
 
 /**
- * Closed, first-party transport vocabulary. Adding Docker, E2B, or Incus state
+ * Closed, first-party transport vocabulary. Adding Provider state
  * means adding a concrete request family and a statically composed handler.
  * There is deliberately no runtime registration or SQL-bearing request.
  */
 export type UserDatabaseRepositoryRequest =
   | DurableStateRequest
   | DockerCacheRepositoryRequest
-  | IncusRepositoryRequest
   | BeforeCacheSnapshotRepositoryRequest;
 
 export type UserDatabaseRepositoryResult =
@@ -57,7 +51,6 @@ export type UserDatabaseRepositoryResult =
       readonly entries: readonly DurableStateEntry[];
     }
   | DockerCacheRepositoryResult
-  | IncusRepositoryResult
   | BeforeCacheSnapshotRepositoryResult;
 
 export type UserDatabaseResultFor<Request extends UserDatabaseRepositoryRequest> = Request extends DurableStateRequest
@@ -70,11 +63,9 @@ export type UserDatabaseResultFor<Request extends UserDatabaseRepositoryRequest>
     >
   : Request extends DockerCacheRepositoryRequest
     ? DockerCacheResultFor<Request>
-    : Request extends IncusRepositoryRequest
-      ? IncusRepositoryResultFor<Request>
-      : Request extends BeforeCacheSnapshotRepositoryRequest
-        ? BeforeCacheSnapshotRepositoryResult
-        : never;
+    : Request extends BeforeCacheSnapshotRepositoryRequest
+      ? BeforeCacheSnapshotRepositoryResult
+      : never;
 
 export type UserDatabaseWorkerRequest =
   | { readonly id: number; readonly kind: "repository"; readonly request: UserDatabaseRepositoryRequest }
