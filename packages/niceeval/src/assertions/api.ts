@@ -427,6 +427,8 @@ export interface SealedAssertionEntry {
   readonly control: import("./record/model.ts").AssertionControl;
   readonly observed: AssertionObserved;
   readonly matcherArtifact: MatcherQueryArtifact | undefined;
+  /** The earlier grading whose Judge result this entry repeats. Absent when this grading asked the Judge. */
+  readonly judgedIn?: string;
 }
 
 /**
@@ -618,6 +620,8 @@ export interface MeasurementAssertionRegistration extends AssertionRegistrationB
   readonly terminalEvidence: () => readonly AssertionMaterial[];
   /** Terminal producer facts frozen by the shared Assertion sealing path. */
   readonly terminalDetail: () => AssertionSnapshotObject | undefined;
+  /** The grading whose Judge calls produced this result, when this evaluation sent none. */
+  readonly terminalJudgedIn?: () => string | undefined;
   readonly evaluate: () => Effect.Effect<MeasurementAssertionEvaluation, unknown, never>;
 }
 

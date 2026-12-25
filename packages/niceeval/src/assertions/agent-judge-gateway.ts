@@ -67,6 +67,18 @@ type ReviewStep = { readonly message: string } & (
 );
 const stepPrompt = (step: ReviewStep) =>
   canonical({ kind: step.kind, message: step.message, ...(step.kind === "grade" ? { anchors: step.anchors } : {}) });
+/** The part of a review's definition that comes from NiceEval and the model instead of the author. */
+export function agentJudgeBehavior(profile: ResolvedJudgeConfig | undefined) {
+  return {
+    contextWindow:
+      profile?.contextWindow ?? (profile === undefined ? undefined : builtinContextWindow(profile.model)) ?? null,
+    algorithmRevision: AGENT_JUDGE_ALGORITHM_REVISION,
+    content: agentJudgeIdentity().content,
+    gradeParameters,
+    binaryParameters,
+  };
+}
+
 /** Attempt-local owner of a single real pi conversation and its shared evidence. */
 export class AgentJudgeSession {
   private readonly snapshot: ReturnType<typeof snapshotJudgeMaterial>;
@@ -140,12 +152,7 @@ export class AgentJudgeSession {
       version: "1",
       config: canonical({
         ...omitUndefined({ ...judge, instructions: judge.instructions === "" ? undefined : judge.instructions }),
-        contextWindow:
-          profile?.contextWindow ?? (profile === undefined ? undefined : builtinContextWindow(profile.model)) ?? null,
-        algorithmRevision: AGENT_JUDGE_ALGORITHM_REVISION,
-        content: agentJudgeIdentity().content,
-        gradeParameters,
-        binaryParameters,
+        ...agentJudgeBehavior(profile),
       }),
       limits: omitUndefined({
         maxTurns: judge.maxTurns,

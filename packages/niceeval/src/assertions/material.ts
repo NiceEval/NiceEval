@@ -35,6 +35,7 @@ import {
 import { redactJsonEvidence, type RedactEvidenceText } from "../sandbox/redaction.ts";
 import { captureFullAssertionSnapshot, fullAssertionContentOf } from "./full-content.ts";
 import { prepareManagedScoreMatch } from "./score-match-gateway.ts";
+import type { PriorJudgeResults } from "./prior-judge-results.ts";
 import { JUDGE_EVIDENCE_RUBRIC } from "./judge-evidence.prompt.ts";
 import { optionsFor, type JudgePresetOptions } from "./judge-presets.ts";
 import type { ResolvedJudgeConfig } from "./types.ts";
@@ -793,6 +794,40 @@ export function validateMaterialQAInputs(
   exactLlmOptions(declared.llm);
 }
 
+/** @internal The Judge behind judge(question, { evidence }). Its material is the selected group. */
+export function defineEvidenceJudge(
+  config: { readonly source: string; readonly predicate: string; readonly question: string },
+  options: JudgePresetOptions | undefined,
+): ScoreMatch<unknown> {
+  return defineBuiltinScoreMatch<unknown, unknown>({
+    ...optionsFor("judge-evidence", options ?? {}),
+    config: { rubric: JUDGE_EVIDENCE_RUBRIC, ...config },
+    score: (material, ctx) =>
+      Effect.gen(function* () {
+        const { items } = material as { readonly items: readonly MaterialItem<unknown>[] };
+        const resultClassified = yield* ctx.llm.classify({
+          rubric: JUDGE_EVIDENCE_RUBRIC,
+          choices: ["satisfied", "not-satisfied", "insufficient-evidence"],
+          evidenceIds: items.map((item) => item.id),
+          material: material as never,
+        });
+        return resultClassified.choice === "insufficient-evidence"
+          ? {
+              state: "unavailable" as const,
+              reason: "insufficient-evidence",
+              rationale: resultClassified.rationale,
+              citations: resultClassified.citations,
+            }
+          : {
+              state: "measured" as const,
+              measurement: resultClassified.choice === "satisfied" ? 1 : 0,
+              rationale: resultClassified.rationale,
+              citations: resultClassified.citations,
+            };
+      }),
+  });
+}
+
 export function materialQARegistration(
   prepared: PreparedMaterial,
   question: string,
@@ -802,6 +837,7 @@ export function materialQARegistration(
   usage?: import("../o11y/judge-usage.ts").JudgeUsageEntry,
   promptCache?: import("../judge/prompt-cache.ts").JudgePromptCache,
   redactEvidenceText?: RedactEvidenceText,
+  priorResults?: PriorJudgeResults,
 ): MeasurementAssertionRegistration {
   validateMaterialQAInputs(question, options);
   const selected = selection(prepared, "qa");
@@ -840,38 +876,8 @@ export function materialQARegistration(
         ),
     };
   }
-  let selectedMaterial: {
-    readonly question: string;
-    readonly items: readonly MaterialItem<unknown>[];
-    readonly receipt: AssertionCollectionReceipt;
-  };
   let gateway: ReturnType<typeof prepareManagedScoreMatch> | undefined;
-  const definition = defineBuiltinScoreMatch<unknown, unknown>({
-    ...optionsFor("judge-evidence", options ?? {}),
-    config: { rubric: JUDGE_EVIDENCE_RUBRIC, source: prepared.source, predicate: prepared.predicate, question },
-    score: (_, ctx) =>
-      Effect.gen(function* () {
-        const resultClassified = yield* ctx.llm.classify({
-          rubric: JUDGE_EVIDENCE_RUBRIC,
-          choices: ["satisfied", "not-satisfied", "insufficient-evidence"],
-          evidenceIds: selectedMaterial.items.map((item) => item.id),
-          material: selectedMaterial as never,
-        });
-        return resultClassified.choice === "insufficient-evidence"
-          ? {
-              state: "unavailable" as const,
-              reason: "insufficient-evidence",
-              rationale: resultClassified.rationale,
-              citations: resultClassified.citations,
-            }
-          : {
-              state: "measured" as const,
-              measurement: resultClassified.choice === "satisfied" ? 1 : 0,
-              rationale: resultClassified.rationale,
-              citations: resultClassified.citations,
-            };
-      }),
-  });
+  const definition = defineEvidenceJudge({ source: prepared.source, predicate: prepared.predicate, question }, options);
   const managed = managedScoreMatchOf(definition)!;
   const evaluate = Effect.fn("materialQA")(function* () {
     const result = yield* selected.run();
@@ -893,7 +899,7 @@ export function materialQARegistration(
         receipt: selected.terminal(),
         detail: undefined,
       };
-    selectedMaterial = { question, items: result.items, receipt: result.receipt };
+    const selectedMaterial = { question, items: result.items, receipt: result.receipt };
     try {
       assertJSON(selectedMaterial);
     } catch (error) {
@@ -906,16 +912,17 @@ export function materialQARegistration(
         receipt: selected.terminal(),
       };
     }
-    // The source belongs to subject; only the selected group enters the LLM material budget.
+    // The source belongs to subject; the audit seals the selected group, which is what the Judge reads.
     gateway = prepareManagedScoreMatch({
       match: definition,
       options: managed,
-      material: { question },
+      material: selectedMaterial,
       judge,
       signal,
       usage,
       promptCache,
       redactEvidenceText,
+      priorResults,
     });
     const evaluation = yield* gateway.evaluate();
     return { ...evaluation, receipt: selected.terminal() };
@@ -927,6 +934,7 @@ export function materialQARegistration(
     terminalCriterion: () => gateway?.terminalCriterion?.() ?? gateway?.criterion ?? criterion,
     terminalEvidence: () => gateway?.terminalEvidence() ?? [],
     terminalReceipt: selected.terminal,
+    terminalJudgedIn: () => gateway?.terminalJudgedIn(),
     terminalDetail: () =>
       selectionProblem === undefined ? { question } : { question, ...problemDetail(selectionProblem) },
     evaluate,
@@ -968,6 +976,7 @@ export function contextScoreRegistration(
   usage?: import("../o11y/judge-usage.ts").JudgeUsageEntry,
   promptCache?: import("../judge/prompt-cache.ts").JudgePromptCache,
   redactEvidenceText?: RedactEvidenceText,
+  priorResults?: PriorJudgeResults,
 ): MeasurementAssertionRegistration {
   if (prepared.kind !== "context-score") throw new TypeError("Context Score registration requires a ScoreMatch");
   const match = prepared.match as ScoreMatch<unknown>;
@@ -988,6 +997,7 @@ export function contextScoreRegistration(
       usage,
       promptCache,
       redactEvidenceText,
+      priorResults,
     });
     return {
       ...registration,

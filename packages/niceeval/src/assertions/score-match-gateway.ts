@@ -47,6 +47,8 @@ import {
   responseByteCap,
   retryAfterMs,
 } from "./judge-transport.ts";
+import { conversationPaths } from "./conversation-material.ts";
+import { judgeCallRequest, type PriorJudgeResults } from "./prior-judge-results.ts";
 import {
   canonicalScoreMatchAuditJson as canonical,
   scoreMatchDefinitionDigest,
@@ -536,6 +538,10 @@ function decodeTypesafeOutput<K extends Exclude<Operation, "extract">>(
 
 class JudgeUsageClosedError extends Error {}
 
+export interface ManagedScoreMatchRegistration extends MeasurementAssertionRegistration {
+  readonly terminalJudgedIn: () => string | undefined;
+}
+
 /** A managed Match contributes one ordinary measurement entry and terminal Content. */
 export function prepareManagedScoreMatch(input: {
   readonly match: ScoreMatch<unknown>;
@@ -546,7 +552,8 @@ export function prepareManagedScoreMatch(input: {
   readonly promptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;
   readonly usage: import("../o11y/judge-usage.ts").JudgeUsageEntry | undefined;
-}): MeasurementAssertionRegistration {
+  readonly priorResults?: PriorJudgeResults | undefined;
+}): ManagedScoreMatchRegistration {
   const { options, redactEvidenceText } = input;
   const redactJson = (value: string) => redactJsonEvidence(value, redactEvidenceText, canonical);
   const redactAuditText = (value: string) =>
@@ -584,13 +591,22 @@ export function prepareManagedScoreMatch(input: {
   let evaluationStarted = false;
   const pending = new Set<Fiber.Fiber<unknown, unknown>>();
   let sealed: readonly AssertionMaterial[] | undefined;
+  const conversations = conversationPaths(material);
+  const prior = input.priorResults?.take({
+    name: options.name,
+    definitionDigest: definition.digest,
+    input: captured,
+    images,
+  });
+  let reusedCalls = 0;
   const audit = (): ScoreMatchAuditAny => {
+    const captureFacts = { input: captured, ...(conversations.length === 0 ? {} : { conversations }) };
     if (images.length > 0)
       return {
         kind: "images",
 
         definition,
-        input: captured,
+        ...captureFacts,
         images: images.map(({ imageId, evidenceIndex, mediaType, byteLength, sha256, paths, label }) => ({
           imageId,
           evidenceIndex,
@@ -608,7 +624,7 @@ export function prepareManagedScoreMatch(input: {
         kind: "typed",
 
         definition,
-        input: captured,
+        ...captureFacts,
         calls: calls as TypeSafeAuditCall[],
         result,
       } as TypedScoreMatchAudit;
@@ -616,7 +632,7 @@ export function prepareManagedScoreMatch(input: {
       kind: "chat",
 
       definition,
-      input: captured,
+      ...captureFacts,
       calls: calls as ScoreMatchAuditCall[],
       result,
     };
@@ -654,8 +670,14 @@ export function prepareManagedScoreMatch(input: {
         }
       }
     }
+    const changed =
+      redactDefinition.config !== definitionBase.config ||
+      redactDefinition.version !== definitionBase.version ||
+      redacted.input !== value.input ||
+      (redacted.kind === "images" && value.kind === "images" && canonical(redacted.images) !== canonical(value.images));
     return {
       ...redacted,
+      ...(changed ? { redacted: true as const } : {}),
       definition: { ...redactDefinition, digest: scoreMatchDefinitionDigest(redactDefinition) },
     };
   };
@@ -760,6 +782,24 @@ export function prepareManagedScoreMatch(input: {
         });
         if (fitted.state === "unavailable") return reject(failure("unavailable", fitted.code, fitted.message));
         if (fitted.material !== prepared.options.material) prepared = requestFor(fitted.material);
+      }
+      const reused = prior?.audit.calls[calls.length];
+      // The author's callback may have changed, so each call must still ask the model the same thing.
+      if (
+        reusedCalls === calls.length &&
+        reused?.state === "admitted" &&
+        reused.result.state === "completed" &&
+        reused.operation === operation &&
+        judgeCallRequest(reused) ===
+          judgeCallRequest(
+            prepared.imageAudit.kind === "none"
+              ? { request: prepared.request }
+              : { requestTemplate: prepared.imageAudit.requestTemplate },
+          )
+      ) {
+        reusedCalls += 1;
+        calls.push(reused);
+        return Effect.succeed(JSON.parse(reused.result.output) as PrimitiveResult<K>);
       }
       const responseCap =
         profile.protocol.kind === "chat-completions"
@@ -1105,6 +1145,8 @@ export function prepareManagedScoreMatch(input: {
     },
     terminalDetail: () => undefined,
     terminalReceipt: () => undefined,
+    terminalJudgedIn: () =>
+      reusedCalls > 0 && reusedCalls === calls.length && result.state === "measured" ? prior?.gradingId : undefined,
     coverage: { state: "complete" },
     limitations: [],
   };

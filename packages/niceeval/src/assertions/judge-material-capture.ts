@@ -4,10 +4,12 @@
 import {
   conversationMaterialOf,
   copyConversationProjection,
+  markConversationProjection,
   trimConversationMaterial,
 } from "./conversation-material.ts";
 import type { JsonValue } from "../shared/types.ts";
-import { isJudgeImage, readJudgeImage, type JudgeImage, type JudgeMaterial } from "../judge/image.ts";
+import { jsonPointerSegments, jsonPointerValue, type ScoreMatchAuditAny } from "./score-match-audit.ts";
+import { isJudgeImage, judgeImage, readJudgeImage, type JudgeImage, type JudgeMaterial } from "../judge/image.ts";
 
 function compareCodeUnits(left: string, right: string): number {
   if (left < right) return -1;
@@ -205,6 +207,27 @@ export function projectJudgeMaterial(
   if (parts.length > 4 || parts.reduce((sum, image) => sum + image.byteLength, 0) > 8 * 1024 * 1024)
     throw new TypeError("LLM step exceeds the Judge Provider input limit of 4 image references or 8 MiB");
   return { json, parts };
+}
+
+/** The material a sealed audit describes, equal to what its Judge received before fitting it to the model. */
+export function restoreJudgeMaterial(audit: ScoreMatchAuditAny, imageBytes: readonly Uint8Array[]): JudgeMaterial {
+  const root: { material: unknown } = { material: JSON.parse(audit.input) };
+  for (const path of audit.conversations ?? [])
+    markConversationProjection(jsonPointerValue(root.material, path) as object);
+  for (const { evidenceIndex, mediaType, label, paths } of audit.kind === "images" ? audit.images : []) {
+    const body = imageBytes[evidenceIndex];
+    if (body === undefined) throw new TypeError("A sealed Judge image has no bytes");
+    // One image used at several places stays one image.
+    const image = judgeImage({ body, mediaType, ...(label === undefined ? {} : { label }) });
+    for (const path of paths) {
+      const segments = ["material", ...jsonPointerSegments(path)];
+      const last = segments.pop()!;
+      let parent = root as Record<string, unknown>;
+      for (const segment of segments) parent = parent[segment] as Record<string, unknown>;
+      parent[last] = image;
+    }
+  }
+  return root.material as JudgeMaterial;
 }
 
 export function chunkUtf8(value: string): readonly string[] {

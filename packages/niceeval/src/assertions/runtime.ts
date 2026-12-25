@@ -85,6 +85,7 @@ import {
   type ToolMatch,
 } from "./match.ts";
 import { mapEvidenceText, type RedactEvidenceText } from "../sandbox/redaction.ts";
+import type { PriorJudgeResults } from "./prior-judge-results.ts";
 import { prepareManagedScoreMatch } from "./score-match-gateway.ts";
 import {
   agentJudgeDefinitionOf,
@@ -298,6 +299,7 @@ interface AssertionEntry {
   readonly terminalEvidence: () => readonly AssertionMaterial[];
   readonly terminalSubject?: (() => AssertionMaterial) | undefined;
   readonly terminalCriterion: () => AssertionCriterion;
+  readonly terminalJudgedIn?: (() => string | undefined) | undefined;
   optionalConfigured: boolean;
   recordOnlyConfigured: boolean;
   gateConfigured: boolean;
@@ -1079,6 +1081,7 @@ class AssertionsRuntimeImplementation {
   private readonly judgePromptCache: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   private readonly redactEvidenceText: RedactEvidenceText | undefined;
   private readonly judgeTiming: import("../runner/timing.ts").TimingRecorder | undefined;
+  private readonly priorJudgeResults: PriorJudgeResults | undefined;
   constructor(
     evaluationKind: AssertionEvaluationKind,
     executeStop: AssertionStopExecutor,
@@ -1088,6 +1091,7 @@ class AssertionsRuntimeImplementation {
     judgeTiming?: import("../runner/timing.ts").TimingRecorder,
     judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache,
     redactEvidenceText?: RedactEvidenceText,
+    priorJudgeResults?: PriorJudgeResults,
   ) {
     this.evaluationKind = evaluationKind;
     this.executeStop = executeStop;
@@ -1097,6 +1101,7 @@ class AssertionsRuntimeImplementation {
     this.judgeUsage = judgeUsage;
     this.judgeTiming = judgeTiming;
     this.judgePromptCache = judgePromptCache;
+    this.priorJudgeResults = priorJudgeResults;
     const check = (...args: readonly unknown[]) => this.checkFor(check, args);
     const base = {
       evaluationKind,
@@ -1264,6 +1269,7 @@ class AssertionsRuntimeImplementation {
           this.judgeUsage?.forEntry(entryIndex),
           this.judgePromptCache,
           this.redactEvidenceText,
+          this.priorJudgeResults,
         );
         this.managedJudgeEntryIndexes.add(entryIndex);
         return this.registerMeasurement(registration);
@@ -1277,6 +1283,7 @@ class AssertionsRuntimeImplementation {
           this.judgeUsage?.forEntry(entryIndex),
           this.judgePromptCache,
           this.redactEvidenceText,
+          this.priorJudgeResults,
         ),
       );
     };
@@ -1418,6 +1425,7 @@ class AssertionsRuntimeImplementation {
           redactEvidenceText: this.redactEvidenceText,
           usage: this.judgeUsage === undefined ? undefined : this.judgeUsage.forEntry(this.entries.length),
           signal: this.signal,
+          priorResults: this.priorJudgeResults,
         }),
       );
     }
@@ -1445,6 +1453,31 @@ class AssertionsRuntimeImplementation {
       interruptedMatcherArtifact: undefined,
     });
     return new MeasurementHandle(this, entry);
+  }
+
+  /** Registers a Judge entry of an earlier grading so that this runtime evaluates and seals it again. */
+  registerSealedJudge(sealed: SealedJudgeRegistration): void {
+    const registration = prepareManagedScoreMatch({
+      match: sealed.match,
+      options: managedScoreMatchOf(sealed.match)!,
+      material: sealed.material,
+      judge: this.judge,
+      promptCache: this.judgePromptCache,
+      redactEvidenceText: this.redactEvidenceText,
+      usage: this.judgeUsage?.forEntry(this.entries.length),
+      signal: this.signal,
+    });
+    const index = this.entries.length;
+    const handle = this.registerMeasurement({
+      ...registration,
+      coverage: sealed.coverage,
+      limitations: sealed.limitations,
+      terminalReceipt: () => sealed.receipt,
+      terminalDetail: () => sealed.detail,
+    });
+    if (sealed.contextual) this.contextualEntries.add(this.entries[index]!);
+    if (sealed.minimum !== undefined) handle.gate(sealed.minimum);
+    if (sealed.points !== undefined) handle.score(sealed.points);
   }
 
   registerBoolean<Refined>(definition: BooleanAssertionRegistration<Refined>): BooleanHandle {
@@ -1485,6 +1518,7 @@ class AssertionsRuntimeImplementation {
       terminalCriterion: definition.terminalCriterion,
       terminalDetail: definition.terminalDetail,
       terminalSubject: definition.terminalSubject,
+      terminalJudgedIn: definition.terminalJudgedIn,
       terminalEvidence: definition.terminalEvidence,
       evaluate: () =>
         Effect.suspend(definition.evaluate).pipe(
@@ -1905,6 +1939,7 @@ class AssertionsRuntimeImplementation {
       readonly terminalEvidence: () => readonly AssertionMaterial[];
       readonly terminalSubject?: (() => AssertionMaterial) | undefined;
       readonly terminalCriterion: () => AssertionCriterion;
+      readonly terminalJudgedIn?: (() => string | undefined) | undefined;
     } & (
       | { readonly kind: "direct-score"; readonly directScorePoints: number }
       | { readonly kind: "boolean" | "measurement" }
@@ -1926,6 +1961,7 @@ class AssertionsRuntimeImplementation {
       terminalEvidence: input.terminalEvidence,
       terminalSubject: input.terminalSubject,
       terminalCriterion: input.terminalCriterion,
+      terminalJudgedIn: input.terminalJudgedIn,
       optionalConfigured: false,
       recordOnlyConfigured: false,
       gateConfigured: false,
@@ -2340,11 +2376,14 @@ class AssertionsRuntimeImplementation {
       }
       return { kind: "direct-score" as const, state: "unavailable" as const };
     }
+    const evidenceMaterials = this.evidenceFor(entry);
+    const judgedIn = entry.terminalJudgedIn?.();
     return {
       display,
+      ...(judgedIn === undefined ? {} : { judgedIn }),
       criterion: entry.terminalCriterion(),
       subject,
-      evidence: this.evidenceFor(entry),
+      evidence: evidenceMaterials,
       coverage: material.coverage,
       limitations: material.limitations,
       result: this.resultFor(entry, settlement, redactOperandText ?? ((value) => value)),
@@ -2677,6 +2716,7 @@ export function createAssertionsRuntime(input: {
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;
+  readonly priorJudgeResults?: PriorJudgeResults | undefined;
 }): AssertionsRuntime<"pass">;
 export function createAssertionsRuntime(input: {
   readonly evaluationKind: "score";
@@ -2687,6 +2727,7 @@ export function createAssertionsRuntime(input: {
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;
+  readonly priorJudgeResults?: PriorJudgeResults | undefined;
 }): AssertionsRuntime<"score">;
 export function createAssertionsRuntime(input: {
   readonly evaluationKind: AssertionEvaluationKind;
@@ -2697,6 +2738,7 @@ export function createAssertionsRuntime(input: {
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;
+  readonly priorJudgeResults?: PriorJudgeResults | undefined;
 }): AssertionsRuntime<AssertionEvaluationKind> {
   if (input.evaluationKind !== "pass" && input.evaluationKind !== "score") {
     throw new TypeError('Assertions runtime evaluationKind must be "pass" or "score"');
@@ -2710,8 +2752,31 @@ export function createAssertionsRuntime(input: {
     input.judgeTiming,
     input.judgePromptCache,
     input.redactEvidenceText,
+    input.priorJudgeResults,
   );
   return runtime as unknown as AssertionsRuntime<AssertionEvaluationKind>;
+}
+
+/** @internal Everything about a sealed Judge entry that its new result depends on. */
+export interface SealedJudgeRegistration {
+  readonly match: ScoreMatch<unknown>;
+  readonly material: import("../judge/image.ts").JudgeMaterial;
+  readonly coverage: AssertionCoverage;
+  readonly limitations: readonly AssertionLimitation[];
+  readonly contextual: boolean;
+  readonly receipt: import("./api.ts").AssertionCollectionReceipt | undefined;
+  readonly detail: AssertionSnapshotObject | undefined;
+  readonly minimum: number | undefined;
+  readonly points: number | undefined;
+}
+
+/** @internal */
+export function registerSealedJudge(
+  runtime: AssertionsRuntime<"pass"> | AssertionsRuntime<"score">,
+  sealed: SealedJudgeRegistration,
+): void {
+  if (!(runtime instanceof AssertionsRuntimeImplementation)) throw new TypeError("Unknown Assertion runtime");
+  runtime.registerSealedJudge(sealed);
 }
 
 /** @internal Core preset dispatch shares the exact owning runtime. */

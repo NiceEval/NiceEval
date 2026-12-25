@@ -90,6 +90,20 @@ function projectTurns(turns: readonly ConversationTurn[], records: JsonValue[]):
   }
 }
 
+/** JSON Pointers of the projections inside captured material. */
+export function conversationPaths(value: unknown, path = ""): readonly string[] {
+  if (value === null || typeof value !== "object") return [];
+  if (projections.has(value)) return [path];
+  return Object.entries(value).flatMap(([key, child]) =>
+    conversationPaths(child, `${path}/${key.replace(/~/gu, "~0").replace(/\//gu, "~1")}`),
+  );
+}
+
+/** Material read back from an audit names its projections, because plain JSON cannot. */
+export function markConversationProjection(value: object): void {
+  projections.add(value);
+}
+
 /** Trim only authenticated projections; arbitrary author data and protected records stay intact. */
 export function trimConversationMaterial<T>(material: T, maximumBytes: number, encode: (value: T) => string): T {
   if (maximumBytes === Infinity || !containsConversationMaterial(material)) return material;

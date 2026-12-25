@@ -62,6 +62,10 @@ export interface ScoreMatchAudit {
     };
   };
   readonly input: string;
+  /** Present when secrets were removed from the definition or input, which no longer equal what the model received. */
+  readonly redacted?: true;
+  /** JSON Pointers into input that hold NiceEval conversations. Only these may be trimmed to fit a model. */
+  readonly conversations?: readonly string[];
   readonly calls: readonly ScoreMatchAuditCall[];
   readonly result:
     | { readonly state: "measured"; readonly value: number }
@@ -760,6 +764,36 @@ function validTypeSafeCall(value: unknown, ordinal: number): value is TypeSafeAu
   return failure(result) || (result?.state === "interrupted" && exact(result, ["state"]) !== undefined);
 }
 
+/** Undefined when the pointer names nothing; a JSON document itself holds no undefined. */
+export function jsonPointerValue(document: unknown, pointer: string): unknown {
+  let value = document;
+  for (const segment of jsonPointerSegments(pointer)) {
+    if (typeof value !== "object" || value === null || !Object.hasOwn(value, segment)) return undefined;
+    value = (value as Record<string, unknown>)[segment];
+  }
+  return value;
+}
+
+export function jsonPointerSegments(pointer: string): readonly string[] {
+  return (pointer === "" ? [] : pointer.slice(1).split("/")).map((part) =>
+    part.replace(/~1/gu, "/").replace(/~0/gu, "~"),
+  );
+}
+
+function validConversations(value: unknown, input: string): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    new Set(value).size === value.length &&
+    value.every(
+      (path) =>
+        typeof path === "string" &&
+        (path === "" || path.startsWith("/")) &&
+        record(jsonPointerValue(JSON.parse(input), path))?.kind === "conversation-material",
+    )
+  );
+}
+
 function validImages(
   value: unknown,
   input: string,
@@ -810,14 +844,7 @@ function validImages(
       referenceCount += 1;
       totalBytes += bytes.length;
       if (referenceCount > 4 || totalBytes > 8 * 1024 * 1024) return undefined;
-      let pointed: unknown = inputValue;
-      for (const segment of (path === "" ? [] : path.slice(1).split("/")).map((part) =>
-        part.replace(/~1/gu, "/").replace(/~0/gu, "~"),
-      )) {
-        if (typeof pointed !== "object" || pointed === null || !(segment in pointed)) return undefined;
-        pointed = (pointed as Record<string, unknown>)[segment];
-      }
-      if (pointed !== `niceeval-image:${item.imageId}`) return undefined;
+      if (jsonPointerValue(inputValue, path) !== `niceeval-image:${item.imageId}`) return undefined;
     }
     result.set(item.imageId, { descriptor: item, bytes });
   }
@@ -951,12 +978,11 @@ export function readScoreMatchAudit(
       return { state: "invalid" };
     const parsed = JSON.parse(content) as unknown;
     if (canonicalScoreMatchAuditJson(parsed) !== content) return { state: "invalid" };
-    const audit = exact(
-      parsed,
-      record(parsed)?.kind === "images"
-        ? ["kind", "definition", "input", "images", "calls", "result"]
-        : ["kind", "definition", "input", "calls", "result"],
-    );
+    const audit = exact(parsed, [
+      ...["kind", "definition", "input", "calls", "result"],
+      ...(record(parsed)?.kind === "images" ? ["images"] : []),
+      ...["redacted", "conversations"].filter((key) => Object.hasOwn(record(parsed) ?? {}, key)),
+    ]);
     const definition = exact(audit?.definition, ["version", "config", "digest", "limits"]);
     const decodedLimits = decodeAuditLimits(definition?.limits);
     if (decodedLimits._tag === "Failure") return { state: "invalid" };
@@ -993,6 +1019,8 @@ export function readScoreMatchAudit(
       audit.calls.length === 0;
     if (
       typeof audit.input !== "string" ||
+      (audit.redacted !== undefined && audit.redacted !== true) ||
+      (audit.conversations !== undefined && !validConversations(audit.conversations, audit.input)) ||
       (limits.maxMaterialBytes !== undefined &&
         utf8ByteLength(audit.input) > limits.maxMaterialBytes &&
         !initialMaterialRejected) ||
