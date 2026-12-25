@@ -9,18 +9,14 @@ import type {
   AdmitAttachmentInput,
   AdmitAttemptInput,
   AdmitContentInput,
+  AdmitGradingInput,
   DiscardAttemptInput,
-  BeginRunInput,
-  FenceRunFinalizationInput,
-  PrepareRunFinalizationInput,
-  PreparedRunFinalization,
-  RunFinalization,
-  SealRunInput,
+  DiscardGradingInput,
+  FinalizeAttachmentInput,
+  SealAttemptInput,
+  SealGradingInput,
   StageAttachmentReferencesInput,
   StageCollectionItemsInput,
-  StageSealEntriesInput,
-  StageSealEntriesResult,
-  StageRunCoreInput,
 } from "./types.ts";
 import type { AdmissionInput } from "../../coordination/platform/node-record-admission-protocol.ts";
 import type { StateLeaseAuthority, StateLeaseRegistryCommand } from "./state-lease-repository.ts";
@@ -114,18 +110,13 @@ export type RunCommand =
       readonly deadlineEpochMs: number;
     }
   | { readonly _tag: "run-cutoff" }
-  | { readonly _tag: "run-create"; readonly input: import("../../run/storage/types.ts").CreateRunResourceInput }
-  | {
-      readonly _tag: "run-publish-attempt";
-      readonly input: import("../../run/storage/types.ts").PublishOriginAttemptInput;
-    }
-  | {
-      readonly _tag: "run-bind-reference";
-      readonly input: import("../../run/storage/types.ts").BindAttemptReferenceInput;
-    }
-  | { readonly _tag: "run-close"; readonly input: import("../../run/storage/types.ts").CloseRunResourceInput }
-  | { readonly _tag: "run-recover"; readonly input: import("../../run/storage/types.ts").RecoverRunResourceInput }
-  | { readonly _tag: "run-delete"; readonly input: import("../../run/storage/types.ts").DeleteRunResourceInput }
+  | { readonly _tag: "run-create"; readonly input: import("../../run/storage/types.ts").CreateRunRows }
+  | { readonly _tag: "run-publish-execution"; readonly input: import("../../run/storage/types.ts").PublishExecutionInput }
+  | { readonly _tag: "run-publish-regrade"; readonly input: import("../../run/storage/types.ts").PublishRegradeInput }
+  | { readonly _tag: "run-bind-reference"; readonly input: import("../../run/storage/types.ts").BindReferenceInput }
+  | { readonly _tag: "run-close"; readonly input: import("../../run/storage/types.ts").CloseRunInput }
+  | { readonly _tag: "run-recover"; readonly input: import("../../run/storage/types.ts").RecoverRunInput }
+  | { readonly _tag: "run-delete"; readonly input: import("../../run/storage/types.ts").DeleteRunInput }
   | {
       readonly _tag: "run-read";
       readonly runId: string;
@@ -134,11 +125,6 @@ export type RunCommand =
   | {
       readonly _tag: "run-list";
       readonly input: Parameters<typeof import("../../run/storage/sqlite.ts").listRunResourcesOnConnection>[1];
-    }
-  | {
-      readonly _tag: "run-read-attempt";
-      readonly attemptId: string;
-      readonly cutoff: import("../../run/storage/types.ts").PublicationCutoff | undefined;
     };
 
 export type StorageWorkerRequest =
@@ -148,27 +134,24 @@ export type StorageWorkerRequest =
       readonly databasePath: string;
       readonly busyTimeoutMs: number;
     }
-  | { readonly id: number; readonly operation: "begin-run"; readonly input: BeginRunInput }
   | { readonly id: number; readonly operation: "admit-attempt"; readonly input: AdmitAttemptInput }
   | { readonly id: number; readonly operation: "discard-attempt"; readonly input: DiscardAttemptInput }
+  | { readonly id: number; readonly operation: "seal-attempt"; readonly input: SealAttemptInput }
+  | { readonly id: number; readonly operation: "admit-grading"; readonly input: AdmitGradingInput }
+  | { readonly id: number; readonly operation: "discard-grading"; readonly input: DiscardGradingInput }
+  | { readonly id: number; readonly operation: "seal-grading"; readonly input: SealGradingInput }
   | { readonly id: number; readonly operation: "append-run-sources"; readonly input: AppendRunSourcesInput }
   | { readonly id: number; readonly operation: "admit-attachment"; readonly input: AdmitAttachmentInput }
+  | { readonly id: number; readonly operation: "finalize-attachment"; readonly input: FinalizeAttachmentInput }
   | { readonly id: number; readonly operation: "stage-content-batch"; readonly input: StageContentBatchInput }
   | { readonly id: number; readonly operation: "admit-content"; readonly input: AdmitContentInput }
-  | { readonly id: number; readonly operation: "stage-final-metadata"; readonly input: StageRunCoreInput }
-  | { readonly id: number; readonly operation: "stage-publication-metadata"; readonly input: StageRunCoreInput }
-  | { readonly id: number; readonly operation: "prepare-finalization"; readonly input: PrepareRunFinalizationInput }
-  | { readonly id: number; readonly operation: "fence-finalization"; readonly input: FenceRunFinalizationInput }
   | {
       readonly id: number;
       readonly operation: "stage-attachment-references";
       readonly input: StageAttachmentReferencesInput;
     }
   | { readonly id: number; readonly operation: "stage-collection-items"; readonly input: StageCollectionItemsInput }
-  | { readonly id: number; readonly operation: "stage-seal-entries"; readonly input: StageSealEntriesInput }
   | { readonly id: number; readonly operation: "append-content-chunks"; readonly input: AppendContentChunksInput }
-  | { readonly id: number; readonly operation: "publish-run-seal"; readonly input: SealRunInput }
-  | { readonly id: number; readonly operation: "read-record-core" }
   | {
       readonly id: number;
       readonly operation: "registry";
@@ -183,9 +166,6 @@ export type StorageWorkerRequest =
 
 export type StorageWorkerResult =
   | readonly Uint8Array[]
-  | RunFinalization
-  | PreparedRunFinalization
-  | StageSealEntriesResult
   | number
   | boolean
   | object
@@ -213,7 +193,7 @@ export const StorageWorkerFailureSchema = Schema.Union([
     dependencies: Schema.Array(
       Schema.Struct({
         dependentRunId: Schema.String,
-        dependentSlotId: Schema.String,
+        dependentSlotId: Schema.UndefinedOr(Schema.String),
         attemptId: Schema.String,
         attemptLocator: Schema.String,
       }),

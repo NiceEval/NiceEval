@@ -6,7 +6,7 @@ import { closeRecordDatabase, openRecordReader, validateExactSchema, type Record
 import { encodeStorageWorkerFailure } from "./worker-protocol.ts";
 import { sqliteError } from "./errors.ts";
 import { captureSingleFileRecord, projectRecordReadMode, validatePortableRecordDatabase } from "./portable-capture.ts";
-import { verifyAllSealedRuns } from "./storage.ts";
+import { verifyAllClosedRuns } from "./closure.ts";
 import type { RecordImportSourceKind } from "./external-record-import.ts";
 
 interface ExternalRecordImportInput {
@@ -106,7 +106,7 @@ function validateGeneration(input: ExternalRecordImportInput, requirePortable: b
     validateExactSchema(generation);
     const sealedRunCount = requirePortable
       ? validatePortableRecordDatabase(generation, input.deadlineEpochMs)
-      : verifyAllSealedRuns(generation, false, input.deadlineEpochMs);
+      : verifyAllClosedRuns(generation, false, input.deadlineEpochMs);
     deadline(input, "validation");
     return sealedRunCount;
   } finally {

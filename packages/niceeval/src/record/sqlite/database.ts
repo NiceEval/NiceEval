@@ -3,7 +3,7 @@ import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { constants, DatabaseSync, type SQLOutputValue, type StatementSync } from "node:sqlite";
-import { RECORD_SQLITE_BASELINE_SQL, RECORD_SQLITE_PREPARED_SEAL_TEMP_SQL } from "./schema.ts";
+import { RECORD_SQLITE_BASELINE_SQL, RECORD_SQLITE_TABLES_SQL, RECORD_SQLITE_TRIGGERS_SQL } from "./schema.ts";
 import { sqliteError } from "./errors.ts";
 import { RECORD_SQLITE_FORMAT } from "./types.ts";
 import { currentProcessOwnerIdentity, exactProcessState } from "../../coordination/platform/node-process-identity.ts";
@@ -63,10 +63,6 @@ export function requiredRecordRow(row: Record<string, SQLOutputValue> | undefine
 
 function currentStatement(db: DatabaseSync, sql: string): StatementSync {
   return db.prepare(sql);
-}
-
-function currentExec(db: DatabaseSync, sql: string): void {
-  db.exec(sql);
 }
 
 function nodeVersionTuple(): readonly number[] {
@@ -199,13 +195,6 @@ function writableAuthorizer() {
 }
 
 function readerAuthorizer(action: number, arg1: string | null, arg2: string | null, dbName: string | null): number {
-  if (dbName === "temp") {
-    const preparedTable = arg1 === "niceeval_prepared_seal_raw" || arg1 === "niceeval_prepared_seal_ordered";
-    return preparedTable &&
-      (action === constants.SQLITE_READ || action === constants.SQLITE_INSERT || action === constants.SQLITE_DELETE)
-      ? constants.SQLITE_OK
-      : constants.SQLITE_DENY;
-  }
   if (dbName !== null && dbName !== "main") return constants.SQLITE_DENY;
   if (READ_DENIED.has(action)) return constants.SQLITE_DENY;
   if (
@@ -380,18 +369,19 @@ function bootstrapRecordDatabase(path: string): void {
       requireSecureDelete(db);
       const generation = randomUUID();
       db.exec("BEGIN IMMEDIATE");
-      db.exec(RECORD_SQLITE_BASELINE_SQL);
+      db.exec(RECORD_SQLITE_TABLES_SQL);
       currentStatement(
         db,
         `INSERT INTO ne19_record_metadata(singleton,format,storage_generation,
-        created_at,barrier_state,portable_generation,portable_revision,portable_gate_id,record_payload,record_digest)
-        VALUES (1,?,?,?,'open',NULL,NULL,NULL,NULL,NULL)`,
+        created_at,barrier_state,portable_generation,portable_revision,portable_gate_id)
+        VALUES (1,?,?,?,'open',NULL,NULL,NULL)`,
       ).run(RECORD_SQLITE_FORMAT, generation, new Date().toISOString());
       currentStatement(
         db,
         `INSERT INTO ne19_coordination_state(singleton,revision,operational_generation,next_writer_sequence)
         VALUES (1,0,?,1)`,
       ).run(generation);
+      db.exec(RECORD_SQLITE_TRIGGERS_SQL);
       db.exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);");
     } finally {
       db.close();
@@ -512,9 +502,6 @@ function openRecordReaderAfterRuntimeAdmission(path: string, snapshotBusyTimeout
   try {
     configureCommon(db);
     requireSecureDelete(db);
-    // The main database is opened read-only. These two private TEMP tables are
-    // the only writable reader state and are required for bounded Seal sort.
-    db.exec(RECORD_SQLITE_PREPARED_SEAL_TEMP_SQL);
     db.setAuthorizer(readerAuthorizer);
     if (snapshotBusyTimeoutMs !== undefined) db.exec("BEGIN");
     validateExactSchema(connection);
@@ -545,14 +532,9 @@ export function checkpointRecordDatabase(connection: RecordDatabase): void {
 export function reopenProjectDatabaseOnConnection(connection: RecordDatabase): void {
   const row = currentStatement(
     connection.db,
-    `SELECT m.barrier_state,c.barrier_status FROM ne19_record_metadata m
-    JOIN ne19_coordination_state c ON c.singleton=m.singleton WHERE m.singleton=1`,
-  ).get() as Record<string, SQLOutputValue> | undefined;
-  if (
-    row === undefined ||
-    decodeText(row.barrier_state, "barrier_state") === "draining" ||
-    row.barrier_status === "active"
-  ) {
+    "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1",
+  ).get();
+  if (row === undefined || decodeText(row.barrier_state, "barrier_state") === "draining") {
     throw sqliteError("record-command-conflict", "reopen", "ProjectDatabase portable gate is draining");
   }
   if (decodeText(row.barrier_state, "barrier_state") === "portable") {
@@ -644,7 +626,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
     const admittedActive = currentStatement(
       connection.db,
       `SELECT
-      (SELECT count(*) FROM ne19_run_resources WHERE terminal_state IS NULL)+
+      (SELECT count(*) FROM ne19_runs WHERE terminal_state IS NULL)+
       (SELECT count(*) FROM ne19_invocation_sessions WHERE state IN ('active','recovering'))+
       (SELECT count(*) FROM ne19_case_locks)+
       (SELECT count(*) FROM ne19_teardown_obligations)+
@@ -691,8 +673,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
       const fenced = currentStatement(
         connection.db,
         `UPDATE ne19_coordination_state SET barrier_id=?,barrier_nonce=?,barrier_host=?,
-        barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,barrier_deadline=?,barrier_requested_at=?,
-        barrier_lease_expires_at=?,barrier_status='active',barrier_active_at=?,revision=revision+1
+        barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,revision=revision+1
         WHERE singleton=1 AND barrier_id=? AND barrier_nonce=?`,
       ).run(
         gateId,
@@ -701,10 +682,6 @@ export function makeProjectDatabasePortable(path: string): boolean {
         gateOwner.pid,
         gateOwner.bootId,
         gateOwner.processStart,
-        admissionDrainDeadline,
-        Date.now(),
-        admissionDrainDeadline,
-        Date.now(),
         previous.barrier_id,
         previous.barrier_nonce,
       );
@@ -725,8 +702,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
       const established = currentStatement(
         connection.db,
         `UPDATE ne19_coordination_state SET barrier_id=?,barrier_nonce=?,barrier_host=?,
-        barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,barrier_deadline=?,barrier_requested_at=?,
-        barrier_lease_expires_at=?,barrier_status='active',barrier_active_at=?,revision=revision+1
+        barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,revision=revision+1
         WHERE singleton=1 AND barrier_id IS NULL`,
       ).run(
         gateId,
@@ -735,10 +711,6 @@ export function makeProjectDatabasePortable(path: string): boolean {
         gateOwner.pid,
         gateOwner.bootId,
         gateOwner.processStart,
-        admissionDrainDeadline,
-        Date.now(),
-        admissionDrainDeadline,
-        Date.now(),
       );
       if (Number(entered.changes) !== 1 || Number(established.changes) !== 1) {
         throw sqliteError("record-command-conflict", "portable-gate", "ProjectDatabase barrier is not open");
@@ -755,8 +727,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
       currentStatement(
         connection.db,
         `UPDATE ne19_coordination_state SET barrier_id=NULL,barrier_nonce=NULL,barrier_host=NULL,
-        barrier_pid=NULL,barrier_boot_id=NULL,barrier_process_start=NULL,barrier_deadline=NULL,
-        barrier_requested_at=NULL,barrier_lease_expires_at=NULL,barrier_status=NULL,barrier_active_at=NULL,
+        barrier_pid=NULL,barrier_boot_id=NULL,barrier_process_start=NULL,
         revision=revision+1 WHERE singleton=1 AND barrier_id=? AND barrier_nonce=?`,
       ).run(gateId, gateNonce);
       connection.db.exec("COMMIT");
@@ -792,7 +763,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
     connection.db.exec("BEGIN IMMEDIATE");
     const active = currentStatement(
       connection.db,
-      "SELECT count(*) AS count FROM ne19_run_resources WHERE terminal_state IS NULL",
+      "SELECT count(*) AS count FROM ne19_runs WHERE terminal_state IS NULL",
     ).get() as Record<string, SQLOutputValue>;
     if (decodeInteger(active.count, "active_runs") !== 0) {
       throw sqliteError("record-command-conflict", "portable-gate", "active Run owners prevent portable close");
@@ -811,20 +782,15 @@ export function makeProjectDatabasePortable(path: string): boolean {
         "invocation coordination work prevents portable close",
       );
     }
-    currentExec(
-      connection.db,
-      `DELETE FROM ne19_runs WHERE status!='sealed' AND NOT EXISTS
-      (SELECT 1 FROM ne19_attempt_publications WHERE origin_run_id=ne19_runs.run_id); DELETE FROM ne19_coordination_tickets;`,
-    );
+    currentStatement(connection.db, "DELETE FROM ne19_coordination_tickets").run();
     currentStatement(
       connection.db,
       `UPDATE ne19_coordination_state SET revision=revision+1,next_writer_sequence=1,
       writer_ticket_id=NULL,writer_sequence=NULL,writer_host=NULL,writer_pid=NULL,writer_deadline=NULL,
       writer_boot_id=NULL,writer_process_start=NULL,
       writer_enqueued_at=NULL,writer_nonce=NULL,writer_admitted_at=NULL,writer_lease_expires_at=NULL,
-      barrier_id=NULL,barrier_nonce=NULL,barrier_host=NULL,barrier_pid=NULL,barrier_deadline=NULL,
-      barrier_boot_id=NULL,barrier_process_start=NULL,
-      barrier_requested_at=NULL,barrier_lease_expires_at=NULL,barrier_status=NULL,barrier_active_at=NULL
+      barrier_id=NULL,barrier_nonce=NULL,barrier_host=NULL,barrier_pid=NULL,
+      barrier_boot_id=NULL,barrier_process_start=NULL
       WHERE singleton=1`,
     ).run();
     const clock = currentStatement(
@@ -865,10 +831,9 @@ export function makeProjectDatabasePortable(path: string): boolean {
     const active = currentStatement(
       reader.db,
       `SELECT
-      (SELECT count(*) FROM ne19_run_resources WHERE terminal_state IS NULL)+
-      (SELECT count(*) FROM ne19_runs r WHERE status!='sealed' AND
-        (EXISTS (SELECT 1 FROM ne19_attempts a WHERE a.origin_run_id=r.run_id AND a.publication_state!='published') OR
-         EXISTS (SELECT 1 FROM ne19_run_resources rr WHERE rr.run_id=r.run_id AND rr.terminal_state IS NULL)))+
+      (SELECT count(*) FROM ne19_runs WHERE terminal_state IS NULL)+
+      (SELECT count(*) FROM ne19_attempts WHERE phase!='published')+
+      (SELECT count(*) FROM ne19_gradings WHERE phase!='published')+
       (SELECT count(*) FROM ne19_coordination_tickets) AS count`,
     ).get() as Record<string, SQLOutputValue>;
     const invocationWork = currentStatement(

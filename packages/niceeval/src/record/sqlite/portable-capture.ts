@@ -5,7 +5,7 @@ import { basename, dirname } from "node:path";
 import type { SQLOutputValue } from "node:sqlite";
 import { sqliteError } from "./errors.ts";
 import type { RecordDatabase } from "./database.ts";
-import { verifyAllSealedRuns } from "./storage.ts";
+import { verifyAllClosedRuns } from "./closure.ts";
 import { validatePortableState } from "./state-repository.ts";
 
 const CAPTURE_CHUNK_BYTES = 256 * 1024;
@@ -202,9 +202,9 @@ export function validatePortableRecordDatabase(connection: RecordDatabase, deadl
     .get() as Record<string, SQLOutputValue> | undefined;
   const active = connection.db
     .prepare(`SELECT
-    (SELECT count(*) FROM ne19_run_resources WHERE terminal_state IS NULL)+
-    (SELECT count(*) FROM ne19_runs WHERE status!='sealed')+
-    (SELECT count(*) FROM ne19_attempts WHERE publication_state!='published')+
+    (SELECT count(*) FROM ne19_runs WHERE terminal_state IS NULL)+
+    (SELECT count(*) FROM ne19_attempts WHERE phase!='published')+
+    (SELECT count(*) FROM ne19_gradings WHERE phase!='published')+
     (SELECT count(*) FROM ne19_coordination_tickets) AS count`)
     .get() as Record<string, SQLOutputValue>;
   const invocationWork = connection.db
@@ -240,6 +240,13 @@ export function validatePortableRecordDatabase(connection: RecordDatabase, deadl
   ) {
     fail("Private generation does not prove a portable idle ProjectDatabase");
   }
+  // Sessions outlive a deleted Run, so this is not a foreign key; the Run must still be stored or deleted here.
+  const unknownRun = connection.db
+    .prepare(`SELECT run_id FROM ne19_invocation_session_experiments e
+    WHERE NOT EXISTS (SELECT 1 FROM ne19_runs WHERE run_id=e.run_id)
+      AND NOT EXISTS (SELECT 1 FROM ne19_run_tombstones WHERE run_id=e.run_id) LIMIT 1`)
+    .get();
+  if (unknownRun !== undefined) fail("An Invocation Session names a Run this Record neither stores nor deleted");
   validatePortableState(connection, integer(clock.revision, "publication_revision"), deadlineEpochMs);
-  return verifyAllSealedRuns(connection, true, deadlineEpochMs);
+  return verifyAllClosedRuns(connection, true, deadlineEpochMs);
 }

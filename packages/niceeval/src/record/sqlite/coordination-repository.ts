@@ -3,6 +3,7 @@ import { currentProcessOwnerIdentity, exactProcessState } from "../../coordinati
 import type { SessionRecordPayload } from "../../runner/session.ts";
 import { recordStatement, reopenProjectDatabaseOnConnection, type RecordDatabase } from "./database.ts";
 import { sqliteError } from "../../record/sqlite/errors.ts";
+import { insertActiveRun, type ActiveRunRows } from "../../run/storage/active-run.ts";
 import { withImmediateTransaction } from "./transaction.ts";
 
 type Row = Readonly<Record<string, SQLOutputValue>>;
@@ -25,18 +26,7 @@ export interface CaseLockProjection {
   readonly heartbeatAt: string;
 }
 
-export interface InvocationRunInput {
-  readonly runId: string;
-  readonly experimentId: string;
-  readonly writerGeneration: string;
-  readonly startedAt: string;
-  readonly expectedSlots: readonly {
-    readonly slotId: string;
-    readonly evalId: string;
-    readonly attemptOrdinal: number;
-    readonly executionIdentityDigest: string;
-  }[];
-}
+export type InvocationRunInput = Omit<ActiveRunRows, "invocationId">;
 
 export interface CreateInvocationInput {
   readonly invocationId: string;
@@ -149,42 +139,14 @@ export function createInvocationOnConnection(
       input.startedAt,
       input.startedAt,
     );
-    const insertRun = recordStatement(
-      connection,
-      `INSERT INTO ne19_run_resources(run_id,invocation_id,experiment_id,started_at,
-      initial_writer_generation,current_writer_generation,terminal_state,completed_at,created_revision,close_revision)
-      VALUES (?,?,?,?,?,?,NULL,NULL,?,NULL)`,
-    );
     const insertExperiment = recordStatement(
       connection,
       `INSERT INTO ne19_invocation_session_experiments(invocation_id,experiment_id,run_id,ordinal)
       VALUES (?,?,?,?)`,
     );
-    const insertSlot = recordStatement(
-      connection,
-      `INSERT INTO ne19_run_expected_slots(run_id,slot_id,ordinal,eval_id,attempt_ordinal,execution_identity_digest)
-      VALUES (?,?,?,?,?,?)`,
-    );
-    input.runs.forEach((run, runOrdinal) => {
-      recordStatement(connection, "UPDATE ne19_run_publication_clock SET revision=revision+1 WHERE singleton=1").run();
-      const revision = recordStatement(
-        connection,
-        "SELECT revision FROM ne19_run_publication_clock WHERE singleton=1",
-      ).get() as Row;
-      insertRun.run(
-        run.runId,
-        input.invocationId,
-        run.experimentId,
-        run.startedAt,
-        run.writerGeneration,
-        run.writerGeneration,
-        integer(revision, "revision"),
-      );
-      recordStatement(connection, "INSERT INTO state_run VALUES (?)").run(run.runId);
-      insertExperiment.run(input.invocationId, run.experimentId, run.runId, runOrdinal);
-      run.expectedSlots.forEach((slot, ordinal) =>
-        insertSlot.run(run.runId, slot.slotId, ordinal, slot.evalId, slot.attemptOrdinal, slot.executionIdentityDigest),
-      );
+    input.runs.forEach((run, ordinal) => {
+      insertActiveRun(connection, { ...run, invocationId: input.invocationId });
+      insertExperiment.run(input.invocationId, run.experimentId, run.runId, ordinal);
     });
     const insertQueued = recordStatement(
       connection,
@@ -320,15 +282,9 @@ export function recoverFinishedInvocationOnConnection(
   if (session === undefined || (session.state !== "active" && session.state !== "recovering")) return;
   const pending = recordStatement(
     connection,
-    "SELECT 1 FROM ne19_run_resources WHERE invocation_id=? AND terminal_state IS NULL LIMIT 1",
+    "SELECT 1 FROM ne19_runs WHERE invocation_id=? AND terminal_state IS NULL LIMIT 1",
   ).get(invocationId);
   if (pending !== undefined) return;
-  const unfinished = recordStatement(
-    connection,
-    `SELECT 1 FROM ne19_run_resources r JOIN ne19_runs a ON a.run_id=r.run_id
-    WHERE r.invocation_id=? AND a.status!='sealed' LIMIT 1`,
-  ).get(invocationId);
-  if (unfinished !== undefined) return;
   // Heartbeat age is never evidence. Reobserve the exact durable Session owner
   // under the same write transaction that will commit the final Run terminal.
   if (exactProcessState(session.owner) !== "dead") {

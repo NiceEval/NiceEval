@@ -194,10 +194,9 @@ function runBelongsToSet(
   return recordStatement(
     connection,
     `SELECT r.terminal_state
-    FROM ne19_run_resources r JOIN ne19_invocation_session_experiments e ON e.run_id=r.run_id
+    FROM ne19_runs r JOIN ne19_invocation_session_experiments e ON e.run_id=r.run_id
     WHERE r.run_id=? AND r.invocation_id=? AND r.experiment_id=?
-      AND e.invocation_id=r.invocation_id AND e.experiment_id=r.experiment_id
-      AND NOT EXISTS (SELECT 1 FROM ne19_run_deletion_tombstones d WHERE d.run_id=r.run_id)`,
+      AND e.invocation_id=r.invocation_id AND e.experiment_id=r.experiment_id`,
   ).get(set.runId, set.invocationId, set.experimentId);
 }
 
