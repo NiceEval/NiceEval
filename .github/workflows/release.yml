@@ -359,20 +359,40 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           node .github/scripts/promote-init.ts --push "$TAG"
 
-  # GITHUB_TOKEN 推到 main 不会级联触发 release-site.yml 的 push 事件；
-  # 这里显式经 workflow_call 发布刚推送的 commit，且不重跑刚刚通过的 e2e/property。
+  # GITHUB_TOKEN 推到 main 不会级联触发 release-site.yml 的 push 事件，要显式 dispatch。
+  # 必须在 main 上 dispatch：Tailscale 与发布器只信任 refs/heads/main 上的 release-site.yml，
+  # 从 tag 上 workflow_call 会被拒绝。released_tag 让它不重跑刚刚通过的 e2e/property。
   deploy-site:
     name: Deploy promoted site
     needs: [prepare-release, promote-init]
     if: ${{ needs.promote-init.outputs.promoted == 'true' }}
-    uses: ./.github/workflows/release-site.yml
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
     permissions:
-      contents: read
-      actions: read
-      packages: write
-      id-token: write
-    with:
-      ref: ${{ needs.promote-init.outputs.promoted_commit }}
+      actions: write
+    steps:
+      - name: Dispatch the site release on main and wait for it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          response="$(gh api --method POST \
+            -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/release-site.yml/dispatches" \
+            -f ref=main -f "inputs[released_tag]=$TAG")"
+          run_id="$(jq -er '.workflow_run_id' <<< "$response")"
+          echo "Site release: $(jq -r '.html_url' <<< "$response")" | tee -a "$GITHUB_STEP_SUMMARY"
+          while true; do
+            # A failed read is retried; the job timeout bounds the wait.
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" \
+              --jq '"\(.status) \(.conclusion)"' || true)"
+            case "$state" in
+              'completed success') exit 0 ;;
+              'completed '*) echo "::error::Site release ended: $state"; exit 1 ;;
+            esac
+            sleep 15
+          done
 
   verify-init:
     name: Verify promoted stable installation guide

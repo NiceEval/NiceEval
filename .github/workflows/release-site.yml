@@ -21,12 +21,11 @@ on:
         description: Deploy the published image
         type: boolean
         default: true
-  workflow_call:
-    inputs:
-      ref:
-        description: Commit SHA on main to build and deploy (used after automated INIT promotion)
-        required: true
+      released_tag:
+        description: Stable tag whose release run already passed the suites (set by release.yml; skips them here)
+        required: false
         type: string
+        default: ''
 
 permissions:
   contents: read
@@ -37,7 +36,7 @@ concurrency:
 
 jobs:
   e2e-suite:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy && inputs.released_tag == ''
     uses: ./.github/workflows/e2e-suite.yml
     permissions:
       actions: read
@@ -57,24 +56,21 @@ jobs:
       TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
 
   property-suite:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.deploy && inputs.released_tag == ''
     uses: ./.github/workflows/property-suite.yml
     permissions:
       contents: read
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
-  # A called workflow sees its caller's event name, so only `ref` tells a call apart.
+  # Tailscale and the deployer trust only this workflow file running on refs/heads/main.
+  # A release runs on its tag, so it dispatches this workflow on main and cannot call it.
   build:
     if: >-
-      (inputs.ref != '' &&
-        vars.APP_RELEASE_TS_CLIENT_ID != '' &&
-        vars.APP_RELEASE_TS_AUDIENCE != '' &&
-        vars.APP_RELEASE_DEPLOYER_URL != '') ||
-      (github.ref == 'refs/heads/main' &&
-        ((github.event_name == 'push' && vars.APP_RELEASE_TS_CLIENT_ID != '' &&
-          vars.APP_RELEASE_TS_AUDIENCE != '' && vars.APP_RELEASE_DEPLOYER_URL != '') ||
-         (github.event_name == 'workflow_dispatch' && inputs.deploy)))
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && vars.APP_RELEASE_TS_CLIENT_ID != '' &&
+        vars.APP_RELEASE_TS_AUDIENCE != '' && vars.APP_RELEASE_DEPLOYER_URL != '') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 35
     permissions:
@@ -88,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - id: plan
         uses: CorrectRoadH/app-release-action@171b6f2794ffad7b8ffc57ee4407877d32d47f2f
@@ -104,7 +100,7 @@ jobs:
             - name: app
               dockerfile: apps/site/Dockerfile
               build-args: |
-                GIT_SHA=${{ inputs.ref || github.sha }}
+                GIT_SHA=${{ github.sha }}
       - id: build
         uses: CorrectRoadH/app-release-action@171b6f2794ffad7b8ffc57ee4407877d32d47f2f
         with:
@@ -117,17 +113,16 @@ jobs:
             - name: app
               dockerfile: apps/site/Dockerfile
               build-args: |
-                GIT_SHA=${{ inputs.ref || github.sha }}
+                GIT_SHA=${{ github.sha }}
 
   release:
     needs: [e2e-suite, property-suite, build]
     if: >-
       !cancelled() &&
       needs.build.result == 'success' &&
-      (inputs.ref != '' ||
-       (github.ref == 'refs/heads/main' &&
-        (github.event_name == 'push' ||
-         (needs.e2e-suite.result == 'success' && needs.property-suite.result == 'success'))))
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || inputs.released_tag != '' ||
+       (needs.e2e-suite.result == 'success' && needs.property-suite.result == 'success'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     permissions:
@@ -159,7 +154,7 @@ jobs:
             - name: app
               dockerfile: apps/site/Dockerfile
               build-args: |
-                GIT_SHA=${{ inputs.ref || github.sha }}
+                GIT_SHA=${{ github.sha }}
 
   build-only:
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.deploy
