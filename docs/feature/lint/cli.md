@@ -75,7 +75,7 @@ niceeval lint --help
 | `taste/redundant-succeeded-label` | [T-23](../../taste.md#t-23) | `*.succeeded()` 链上写复读方法名的 `.label()` |
 | `taste/wrapped-definition` | [T-35](../../taste.md#t-35) | 入口默认导出包在自定义工厂函数里，或向 `defineExperiment(...)` 传入工厂调用 |
 | `taste/loop-registered-assertions` | [T-37](../../taste.md#t-37) | 在 `for...of`、`for` 或 `.forEach()` 遍历静态数组时登记断言或裁判检查 |
-| `taste/manual-waiting-loop` | [T-39](../../taste.md#t-39) | 手写 `status === "waiting"` 分支，或在等待分支内及非 `{ request, optionId }` 形态下调用 `.respond()` |
+| `taste/manual-waiting-loop` | [T-39](../../taste.md#t-39) | 手写 `status === "waiting"` 分支或在其中调用 `.respond()`；或回答了同一 `test(t)` 从未用 `requireInputRequest` 断言、也未写明 `{ request, optionId }` 的请求 |
 | `taste/judge-protocol-in-rubric` | [T-39](../../taste.md#t-39) | `.judge()` 含 `Y/N` 协议词或 0-1 口述打分，或无 `anchors` 的 `.grade()` 含 0-1 口述打分 |
 | `taste/judge-truncated-or-filtered-material` | [T-9](../../taste.md#t-9) | 传给 `judge` / `grade` 的材料被 `.slice()` 截断或直接过滤发言与事件集合 |
 | `taste/single-item-grade-checklist` | [T-39](../../taste.md#t-39) | `.grade([单项])` 使用仅含一项的数组检查表 |

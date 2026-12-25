@@ -20,7 +20,7 @@ test("共享 BuildKit 容量只作为未验证 Provider observation 展示", asy
     const niceevalHome = join(paths.projectRoot, "niceeval-home");
     const rootHelp = await niceeval.run(["--help"]);
     expect(rootHelp.exitCode, rootHelp.diagnostic()).toBe(0);
-    expect(rootHelp.stdout).toContain("niceeval docker");
+    expect(rootHelp.stdout).toMatch(/^Maintenance: .*\bdocker\b.*`niceeval <command> --help`/mu);
     expect(rootHelp.stdout).not.toContain("niceeval cache");
 
     const dockerHelp = await niceeval.run(["docker", "--help"]);
