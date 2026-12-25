@@ -1,5 +1,4 @@
 import { createHmac, generateKeySync, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { DateTime, Effect } from "effect";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
@@ -17,6 +16,7 @@ import {
 
 import type { RunDeleteReceipt, RunRecoverReceipt } from "./types.ts";
 import { RunDeleteError, RunRecoverError } from "./types.ts";
+import { projectStoreExists, recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 // Only this Host can reconstruct its per-Run proof. Completed and abandoned Runs
 // need no process-local entry. The set covers only outstanding SQLite commands.
@@ -44,7 +44,7 @@ function storageRoot(cwd: string): string {
 }
 
 function databaseExists(root: string): boolean {
-  return existsSync(resolve(root, "record.sqlite"));
+  return projectStoreExists(recordSqlitePath(root));
 }
 
 function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandError): RunDeleteError {

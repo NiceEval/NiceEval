@@ -1573,7 +1573,7 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
     if (sibling?.state !== "published") throw new Error("Expected the original sibling Attempt");
     siblingLocator = sibling.attemptLocator;
     await runProjectExperiment(cwd, "current-score");
-    await copyFile(join(cwd, ".niceeval", "record.sqlite"), join(cwd, "portable.sqlite"));
+    await copyFile(join(cwd, ".niceeval", "record-4.sqlite"), join(cwd, "portable.sqlite"));
 
     const gateSym = Symbol.for("niceeval.test.inspection-gates");
     const gates = new Map<string, { entered: () => void; release: Promise<void> }>();

@@ -140,7 +140,7 @@ describe("Docker build platform", () => {
     )!.runId;
     const [run, record] = await Promise.all([
       runWithDocker("hang-run", UNRESPONSIVE, ["show", `run:${platformRunId}`]),
-      runWithDocker("hang-record", UNRESPONSIVE, ["show", "--record", ".niceeval/record.sqlite"]),
+      runWithDocker("hang-record", UNRESPONSIVE, ["show", "--record", ".niceeval/record-4.sqlite"]),
     ]);
     const locator = await runWithDocker("hang-locator", UNRESPONSIVE, ["show", /@\w+/u.exec(run.stdout)![0]]);
     exactReads = { runs: hangRuns, run, record, locator };

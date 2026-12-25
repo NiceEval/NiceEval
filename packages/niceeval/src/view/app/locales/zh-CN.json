@@ -85,6 +85,7 @@
     "run.source.executed": "本次执行",
     "run.source.carried": "沿用自",
     "run.source.accepted": "采纳自",
+    "run.source.regraded": "重判自",
     "run.source.not-dispatched": "未启动",
     "run.source.interrupted": "已中断",
     "run.source.pending": "等待结果",

@@ -596,10 +596,11 @@ export function verifyClosedRun(connection: RecordDatabase, runId: string, deadl
     connection,
     `SELECT b.slot_id FROM ne19_bindings b JOIN ne19_attempts a ON a.attempt_id=b.attempt_id
     JOIN ne19_gradings g ON g.attempt_id=b.attempt_id AND g.grading_id=b.grading_id
+    JOIN ne19_planned_attempts p ON p.run_id=b.run_id AND p.slot_id=b.slot_id
     WHERE b.run_id=? AND NOT CASE b.action
-      WHEN 'executed' THEN a.run_id=b.run_id AND a.slot_id=b.slot_id AND g.run_id=b.run_id AND g.cause='executed'
+      WHEN 'executed' THEN g.grading_identity_digest=p.grading_identity_digest AND a.run_id=b.run_id AND a.slot_id=b.slot_id AND g.run_id=b.run_id AND g.cause='executed'
         AND a.published_revision=b.binding_revision AND g.published_revision=b.binding_revision
-      WHEN 'regraded' THEN g.run_id=b.run_id AND g.cause!='executed'
+      WHEN 'regraded' THEN g.grading_identity_digest=p.grading_identity_digest AND g.run_id=b.run_id AND g.cause!='executed'
         AND a.published_revision<b.binding_revision AND g.published_revision=b.binding_revision
       ELSE a.run_id!=b.run_id AND g.run_id!=b.run_id
         AND a.published_revision<=g.published_revision AND g.published_revision<b.binding_revision END

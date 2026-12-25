@@ -1,7 +1,6 @@
 import { sourceHashesForIdentity } from "./sources.ts";
 import { explainIdentityMismatch } from "../runner/manifest.ts";
 import { publicationCutoffIdentity } from "../run/storage/cutoff.ts";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Effect, Result } from "effect";
 import { prepareCurrentTarget, prepareDeclaredPositions, assessCurrentTarget } from "../experiment/host/current.ts";
@@ -34,6 +33,7 @@ import {
   type InspectionFactSource,
 } from "./source.ts";
 import { bindDeclaredRuns, bindProjectInput, type CurrentResultSource } from "./project-input.ts";
+import { projectStoreExists, recordSqlitePath } from "../record/sqlite/project-store.ts";
 
 /** Opens the reader and lists the Run resources at the cutoff that every later read shares. */
 const openProjectReader = Effect.fn("openProjectReader")(function* (
@@ -44,7 +44,7 @@ const openProjectReader = Effect.fn("openProjectReader")(function* (
   const recordPath = input.recordPath;
   let source: InspectionFactSource;
   const resources: ReadableRunResource[] = [];
-  if (input.recordPath === undefined && !existsSync(resolve(root, "record.sqlite"))) {
+  if (input.recordPath === undefined && !projectStoreExists(recordSqlitePath(root))) {
     source = yield* openInspectionSource(operationalInspectionSource(input.cwd));
   } else {
     const session =

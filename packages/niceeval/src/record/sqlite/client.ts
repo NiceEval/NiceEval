@@ -2,7 +2,6 @@ import { Worker } from "node:worker_threads";
 import { createRequire } from "node:module";
 import { SqliteRecordError } from "./errors.ts";
 import { RunStorageError } from "../../run/storage/errors.ts";
-import { recordSqlitePath } from "./database.ts";
 import type {
   StageContentBatchInput,
   AppendContentChunksInput,
@@ -31,6 +30,7 @@ import {
   type StorageWorkerResult,
 } from "./worker-protocol.ts";
 import type { AdmissionInput } from "../../coordination/platform/node-record-admission-protocol.ts";
+import { recordSqlitePath } from "./project-store.ts";
 
 export interface StorageWorkerClient {
   readonly appendRunSources: (input: AppendRunSourcesInput) => Promise<void>;

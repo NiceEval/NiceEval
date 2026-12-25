@@ -244,21 +244,25 @@ function requireSealed(row: Row | undefined, digest: string, subject: string): v
 
 function publishGrading(
   connection: RecordDatabase,
-  input: { readonly runId: string; readonly attemptId: string; readonly gradingId: string },
+  input: { readonly runId: string; readonly slotId: string; readonly attemptId: string; readonly gradingId: string },
   digest: string,
   expected: "executed" | "regraded",
   revision: number,
 ): void {
   const grading = recordStatement(
     connection,
-    "SELECT run_id,cause,phase,closure_digest FROM ne19_gradings WHERE attempt_id=? AND grading_id=?",
-  ).get(input.attemptId, input.gradingId);
+    `SELECT run_id,cause,phase,closure_digest,grading_identity_digest=(SELECT grading_identity_digest
+      FROM ne19_planned_attempts WHERE run_id=? AND slot_id=?) planned
+    FROM ne19_gradings WHERE attempt_id=? AND grading_id=?`,
+  ).get(input.runId, input.slotId, input.attemptId, input.gradingId);
   requireSealed(grading, digest, `Grading ${input.gradingId}`);
   if (
     text(grading!, "run_id") !== input.runId ||
     (text(grading!, "cause") === "executed") !== (expected === "executed")
   )
     throw invalid(`Grading ${input.gradingId} was not written for this publication`);
+  if (integer(grading!, "planned") !== 1)
+    throw invalid(`Grading ${input.gradingId} has another grading identity than its planned position`);
   recordStatement(
     connection,
     "UPDATE ne19_gradings SET phase='published',published_revision=? WHERE attempt_id=? AND grading_id=?",

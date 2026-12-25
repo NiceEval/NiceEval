@@ -4,11 +4,11 @@ import { link, lstat, mkdir, mkdtemp, realpath, rename, rm, stat } from "node:fs
 import { basename, dirname, join, resolve } from "node:path";
 import { Effect } from "effect";
 import { collectEnvRedactionSecrets } from "../../inspection/reader.ts";
-import { recordSqlitePath } from "../../record/sqlite/database.ts";
 import { startExternalRecordImport } from "../../record/sqlite/external-record-import.ts";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
 import type { PublicExportConfig } from "../storage/transfer.ts";
+import { isProjectStoreFile, recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 export interface ExportRunsOptions {
   readonly public?: boolean;
@@ -70,16 +70,11 @@ async function validateExportDestination(path: string, recordRoot: string, overw
     canonicalTargetPath(path),
     canonicalTargetPath(sourceDatabasePath),
   ]);
-  if (
-    canonicalOut === canonicalSource ||
-    canonicalOut === `${canonicalSource}-wal` ||
-    canonicalOut === `${canonicalSource}-shm` ||
-    canonicalOut === `${canonicalSource}-journal`
-  ) {
+  if (dirname(canonicalOut) === dirname(canonicalSource) && isProjectStoreFile(basename(canonicalOut))) {
     throw new SqliteRecordError(
       "record-command-conflict",
       "export-runs",
-      `Export output path cannot target the project Record database: ${path}`,
+      `Export output path cannot use a result store name in the project .niceeval directory: ${path}`,
     );
   }
 

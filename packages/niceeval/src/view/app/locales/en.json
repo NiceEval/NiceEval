@@ -85,6 +85,7 @@
     "run.source.executed": "Executed here",
     "run.source.carried": "Reused from",
     "run.source.accepted": "Accepted from",
+    "run.source.regraded": "Regraded from",
     "run.source.not-dispatched": "Not started",
     "run.source.interrupted": "Interrupted",
     "run.source.pending": "Pending",

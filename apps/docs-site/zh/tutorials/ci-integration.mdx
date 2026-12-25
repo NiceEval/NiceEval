@@ -34,7 +34,7 @@ pnpm exec niceeval exp ci --json --junit ./artifacts/niceeval-junit.xml
 - `--json` 的 NDJSON 输出：前面的行描述运行进度和诊断，最后一行是 receipt。
 - JUnit 文件：给 CI 平台读取并展示。
 
-JUnit 只是交给 CI 平台的展示格式。失败的用例会写明断言名称、期望值、实际值和源码位置；沿用的结果同样计入 `tests`，其中失败的也计入 `failures`；它们带有 `reused` 和 `source-locator` 属性，后者指向来源 Attempt，耗时记为 0。判定、用量、断言和诊断仍保存在项目的 `.niceeval/record.sqlite` 里，事后查看都从那里读。
+JUnit 只是交给 CI 平台的展示格式。失败的用例会写明断言名称、期望值、实际值和源码位置；沿用的结果同样计入 `tests`，其中失败的也计入 `failures`；它们带有 `reused` 和 `source-locator` 属性，后者指向来源 Attempt，耗时记为 0。判定、用量、断言和诊断仍保存在项目的 `.niceeval/record-4.sqlite` 里，事后查看都从那里读。
 
 ## 在 GitHub Actions 里配置
 

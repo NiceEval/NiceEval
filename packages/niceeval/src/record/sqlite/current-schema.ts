@@ -477,13 +477,7 @@ function runRows(name: string, table: string): readonly string[] {
   return [
     refuse(`${name}_closed_insert`, "INSERT", table, runClosed("NEW.run_id"), "Run is closed"),
     refuse(`${name}_immutable_update`, "UPDATE", table, "TRUE", "row is immutable"),
-    refuse(
-      `${name}_closed_delete`,
-      "DELETE",
-      table,
-      `${runClosed("OLD.run_id")} AND ${notDeleting("OLD.run_id")}`,
-      "Run is closed",
-    ),
+    refuse(`${name}_immutable_delete`, "DELETE", table, notDeleting("OLD.run_id"), "row is immutable"),
   ];
 }
 
@@ -532,13 +526,7 @@ export const RECORD_SQLITE_TRIGGERS_SQL = [
     "TRUE",
     "Run identity is immutable",
   ),
-  refuse(
-    "runs_closed_delete",
-    "DELETE",
-    "ne19_runs",
-    `OLD.terminal_state IS NOT NULL AND ${notDeleting("OLD.run_id")}`,
-    "Run is closed",
-  ),
+  refuse("runs_delete", "DELETE", "ne19_runs", notDeleting("OLD.run_id"), "Run has no tombstone"),
   refuse("run_tombstones_update", "UPDATE", "ne19_run_tombstones", "TRUE", "tombstones are permanent"),
   refuse("run_tombstones_delete", "DELETE", "ne19_run_tombstones", "TRUE", "tombstones are permanent"),
   ...runRows("planned_attempts", "ne19_planned_attempts"),

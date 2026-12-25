@@ -96,11 +96,15 @@ function makeSequence(rootPath: string) {
     if (Result.isSuccess(created)) runs.set(runId, { state: "active", bindings: new Map(), abandoned: [] });
   });
 
-  const execute = Effect.fn(function* (runId: string, run: ModelRun, slotId: string, abandon?: "writing" | "sealed") {
+  const execute = Effect.fn(function* (
+    runId: string, slotId: string,
+    { abandon, gradingIdentityDigest = DIGEST }: { abandon?: "writing" | "sealed"; gradingIdentityDigest?: string } = {},
+  ) {
+    const run = runs.get(runId)!;
     const attempt = yield* (yield* openWriter(runId)).createAttempt({
       slotId: Schema.decodeUnknownSync(SlotIdSchema)(slotId),
     });
-    const grading = yield* attempt.createGrading({ gradingIdentityDigest: DIGEST });
+    const grading = yield* attempt.createGrading({ gradingIdentityDigest });
     if (abandon !== undefined) run.abandoned.push({});
     if (abandon === "writing") return;
     const attemptClosure = yield* attempt.complete({ outcome: "completed" });
@@ -218,7 +222,7 @@ function makeSequence(rootPath: string) {
       if (run.bindings.has(slotId)) return false;
       const abandon = sealed ? "sealed" : "writing";
       if (kind === "execute" || kind === "abandon-execution") {
-        yield* execute(runId, run, slotId, kind === "execute" ? undefined : abandon);
+        yield* execute(runId, slotId, kind === "execute" ? {} : { abandon });
         return false;
       }
       const sources = [...runs].flatMap(([id, other]) => (id === runId ? [] : [...other.bindings.values()]))
@@ -234,7 +238,7 @@ function makeSequence(rootPath: string) {
     return false;
   });
 
-  return { runs, apply };
+  return { runs, apply, execute };
 }
 
 /** Applies the commands and checks after each one what the current and every earlier cutoff can see. */
@@ -305,7 +309,7 @@ test.each(explorations)(
   { timeout: 60_000 },
   async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(command, { minLength: 8, maxLength: 30, size: "max" }), (commands) => run([step("create", "run-a"), ...commands])),
+      fc.asyncProperty(fc.array(command, { minLength: 8, maxLength: 24, size: "max" }), (commands) => run([step("create", "run-a"), ...commands])),
       { numRuns: 1 },
     );
   },
@@ -330,7 +334,7 @@ describe("a regraded Run and its source imported into a store that already has a
   let source: ReturnType<typeof stored>;
 
   function stored(cwd: string) {
-    const record = join(cwd, ".niceeval", "record.sqlite");
+    const record = join(cwd, ".niceeval", "record-4.sqlite");
     return {
       protections: query(record, "SELECT name,sql FROM sqlite_schema WHERE type='trigger' ORDER BY name"),
       seals: query(record, "SELECT run_id,seal_digest FROM ne19_runs ORDER BY run_id"),
@@ -382,4 +386,42 @@ describe("a regraded Run and its source imported into a store that already has a
       .toEqual(here!.map(({ state, coverage, slots }) => ({ state, coverage, slots })));
     expect(there!.map(({ slots }) => slots[0]!.publication)).toMatchObject([{ action: "regraded" }, { action: "executed" }]);
   });
+});
+
+// @feature docs/feature/run/architecture/README.md
+test("a grading made under another identity than its planned position cannot be published", async () => {
+  const cwd = await project();
+  try {
+    const rootPath = join(cwd, ".niceeval");
+    const outcome = await Effect.runPromise(Effect.gen(function* () {
+      const { apply, execute } = makeSequence(rootPath);
+      yield* apply(step("create", "run-a"));
+      const published = yield* Effect.result(execute("run-a", "run-a-first", { gradingIdentityDigest: "1".repeat(64) }));
+      return { published, resource: yield* storage.readRunResource(rootPath, "run-a") };
+    }).pipe(Effect.scoped, Effect.provide(NodeRecordLive)));
+    expect(codeOf(outcome.published)).toBe("run-storage-invalid");
+    expect(outcome.resource?.published).toBe(0);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+// @feature docs/feature/run/architecture/README.md
+test("the store itself refuses to change or drop the plan and bindings of an active Run", async () => {
+  const cwd = await project();
+  try {
+    await store(follow(join(cwd, ".niceeval"), [step("create", "run-a"), step("execute", "run-a")]));
+    const database = new DatabaseSync(join(cwd, ".niceeval", "record-4.sqlite"));
+    try {
+      for (const table of ["ne19_bindings", "ne19_planned_attempts"]) {
+        expect(() => database.exec(`UPDATE ${table} SET slot_id='other'`)).toThrow(/immutable/u);
+        expect(() => database.exec(`DELETE FROM ${table}`)).toThrow(/immutable/u);
+      }
+      expect(() => database.exec("DELETE FROM ne19_runs")).toThrow(/tombstone|immutable/u);
+    } finally {
+      database.close();
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
 });

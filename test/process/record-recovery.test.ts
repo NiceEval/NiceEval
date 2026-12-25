@@ -79,7 +79,7 @@ test("after SIGKILL recovery closes the Session and preserves readable published
     });
     expect(closed.slots.map((slot) => slot.executionIdentityDigest)).toEqual(beforeRecovery.slots.map((slot) => slot.executionIdentityDigest));
     const portable = join(cwd, "portable.sqlite");
-    await copyFile(join(cwd, ".niceeval/record.sqlite"), portable);
+    await copyFile(join(cwd, ".niceeval/record-4.sqlite"), portable);
     const sourceAfter = await invokeCli(cwd, ["show", published.attemptLocator, "source", "--record", portable, "--json"]);
     expect(sourceAfter.code, sourceAfter.stderr || sourceAfter.stdout).toBe(0);
     expect(JSON.parse(sourceAfter.stdout)).toMatchObject({ sources: { state: "available", items: expect.arrayContaining([
@@ -149,7 +149,7 @@ test.each(["during an Eval", "with an admitted writer"] as const)("exact Run rec
       ]),
     });
     const portable = join(cwd, "portable.sqlite");
-    await copyFile(join(cwd, ".niceeval/record.sqlite"), portable);
+    await copyFile(join(cwd, ".niceeval/record-4.sqlite"), portable);
     const portableRuns = await invokeCli(cwd, ["run", "list", "--record", portable, "--json"]);
     expect(portableRuns.code, portableRuns.stderr || portableRuns.stdout).toBe(0);
     expect(decodeRunDocument(JSON.parse(portableRuns.stdout))).toMatchObject({

@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { constants, DatabaseSync, type SQLOutputValue, type StatementSync } from "node:sqlite";
 import { RECORD_SQLITE_BASELINE_SQL, RECORD_SQLITE_TABLES_SQL, RECORD_SQLITE_TRIGGERS_SQL } from "./schema.ts";
 import { sqliteError } from "./errors.ts";
+import { assertProjectStoreReadable, assertProjectStoreWritable, RECORD_SQLITE_FILE } from "./project-store.ts";
 import { RECORD_SQLITE_FORMAT } from "./types.ts";
+
 import { currentProcessOwnerIdentity, exactProcessState } from "../../coordination/platform/node-process-identity.ts";
 
 const MINIMUM_NODE = [24, 15, 0] as const;
@@ -65,6 +67,9 @@ function currentStatement(db: DatabaseSync, sql: string): StatementSync {
   return db.prepare(sql);
 }
 
+const OTHER_FORMAT =
+  "This Record was written by an older version of NiceEval. Read it with the version that wrote it; this version does not change it.";
+
 function nodeVersionTuple(): readonly number[] {
   return process.versions.node.split(".").map((part) => Number(part));
 }
@@ -96,19 +101,9 @@ function assertImmutableRecordReaderRuntime(): void {
   assertMinimumNode(MINIMUM_IMMUTABLE_READER_NODE, "Immutable Project Record reader");
 }
 
-/** Resolves the one ProjectDatabase while preserving custom non-project roots. */
-export function recordSqlitePath(recordStorageRoot: string): string {
-  if (recordStorageRoot.length === 0)
-    throw sqliteError("record-database-invalid", "locate", "Record storage root is empty");
-  const resolvedRoot = resolve(recordStorageRoot);
-  return basename(resolvedRoot) === "record" && basename(dirname(resolvedRoot)) === ".niceeval"
-    ? join(dirname(resolvedRoot), "record.sqlite")
-    : join(resolvedRoot, "record.sqlite");
-}
-
 function legacyRecordSqlitePath(path: string): string | undefined {
   const parent = dirname(path);
-  return basename(path) === "record.sqlite" && basename(parent) === ".niceeval"
+  return basename(path) === RECORD_SQLITE_FILE && basename(parent) === ".niceeval"
     ? join(parent, "record", "record.sqlite")
     : undefined;
 }
@@ -146,7 +141,7 @@ function assertLegacyRecordAbsent(path: string): void {
 
 function assertLegacyCoordinationEntriesAbsent(path: string): void {
   const parent = dirname(path);
-  if (basename(path) !== "record.sqlite" || basename(parent) !== ".niceeval") return;
+  if (basename(path) !== RECORD_SQLITE_FILE || basename(parent) !== ".niceeval") return;
   for (const name of ["locks", "sessions", "teardowns", "shared-state-leases", "sandboxes"] as const) {
     const legacy = join(parent, name);
     if (!pathExists(legacy)) continue;
@@ -289,22 +284,13 @@ function validateCurrentRecordDomain(connection: RecordDatabase): void {
       FROM ne19_record_metadata WHERE singleton=1`,
     ).get() as Record<string, SQLOutputValue> | undefined;
   } catch (cause) {
-    throw sqliteError(
-      "record-schema-unsupported",
-      "validate-schema",
-      "This Record was written by an older version of NiceEval. Rerun the experiment or remove this Record storage.",
-      cause,
-    );
+    throw sqliteError("record-schema-unsupported", "validate-schema", OTHER_FORMAT, cause);
   }
   if (metadata === undefined) {
     throw sqliteError("record-schema-unsupported", "validate-schema", "ProjectDatabase identity is missing");
   }
   if (decodeText(metadata.format, "record_metadata.format") !== RECORD_SQLITE_FORMAT) {
-    throw sqliteError(
-      "record-schema-unsupported",
-      "validate-schema",
-      "This Record was written by an older version of NiceEval. Rerun the experiment or remove this Record storage.",
-    );
+    throw sqliteError("record-schema-unsupported", "validate-schema", OTHER_FORMAT);
   }
   const barrierState = decodeText(metadata.barrier_state, "record_metadata.barrier_state");
   if (barrierState !== "open" && barrierState !== "draining" && barrierState !== "portable") {
@@ -355,7 +341,7 @@ export function validateExactSchema(connection: RecordDatabase): void {
  */
 function bootstrapRecordDatabase(path: string): void {
   const directory = mkdtempSync(join(dirname(path), ".record-bootstrap-"));
-  const candidate = join(directory, "record.sqlite");
+  const candidate = join(directory, RECORD_SQLITE_FILE);
   try {
     const db = new DatabaseSync(candidate, {
       allowExtension: false,
@@ -427,11 +413,7 @@ function assertNotPredecessorRecord(path: string): void {
     if (db?.isOpen) db.close();
   }
   if (verdict === "older") {
-    throw sqliteError(
-      "record-schema-unsupported",
-      "validate-schema",
-      "This Record was written by an older version of NiceEval. Rerun the experiment or remove this Record storage.",
-    );
+    throw sqliteError("record-schema-unsupported", "validate-schema", OTHER_FORMAT);
   }
 }
 
@@ -439,6 +421,7 @@ export function openRecordWriter(path: string, busyTimeoutMs = 5_000): RecordDat
   assertRecordSqliteRuntime();
   assertLegacyRecordAbsent(path);
   assertLegacyCoordinationEntriesAbsent(path);
+  assertProjectStoreWritable(path);
   if (!pathExists(path)) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     bootstrapRecordDatabase(path);
@@ -489,6 +472,7 @@ export function openImmutableRecordReader(path: string, snapshotBusyTimeoutMs?: 
 
 function openRecordReaderAfterRuntimeAdmission(path: string, snapshotBusyTimeoutMs?: number): RecordDatabase {
   assertLegacyRecordAbsent(path);
+  assertProjectStoreReadable(path);
   assertNotPredecessorRecord(path);
   const db = new DatabaseSync(path, {
     allowExtension: false,

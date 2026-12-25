@@ -187,7 +187,7 @@ describe("a Record without Agent install facts", () => {
   let fixture: Awaited<ReturnType<typeof runInstall>>;
   beforeAll(async () => {
     fixture = await runInstall(["hit"]);
-    omitAttachmentFamily(join(fixture.project.cwd, ".niceeval", "record.sqlite"), "niceeval.agent-install");
+    omitAttachmentFamily(join(fixture.project.cwd, ".niceeval", "record-4.sqlite"), "niceeval.agent-install");
   });
   afterAll(async () => fixture?.project.dispose());
 

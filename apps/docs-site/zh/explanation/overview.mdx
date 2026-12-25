@@ -47,7 +47,7 @@ Runner 按 Experiment 选出评估用例，展开成一批 Attempt，按并发�
 
 ## Record：结果留下来，供对比和追查
 
-每个 Attempt 跑完，结果连同对话、工具调用、文件改动、耗时和花费，一起保存在项目的 `.niceeval/record.sqlite`，这就是 Record。
+每个 Attempt 跑完，结果连同对话、工具调用、文件改动、耗时和花费，一起保存在项目的 `.niceeval/record-4.sqlite`，这就是 Record。
 
 结果留下来有两个用处。一是追查：回到某一次失败，看被测对象实际做了什么。二是沿用：再次运行时，没受改动影响的结果直接沿用，只重跑受影响的部分，见[重跑与沿用](/zh/tutorials/rerun-and-cache)。
 

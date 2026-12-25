@@ -6,7 +6,7 @@ description: "用 show 和 view 读取运行记录。"
 
 运行评估用 `niceeval exp`。读取结果有三条路：脚本和 CI 用 `niceeval show --json` 取 JSON，人和 Coding Agent 在终端用 `niceeval show` 逐层查看，在浏览器里审阅用 `niceeval view`。
 
-三条路读的是同一份运行记录 `.niceeval/record.sqlite`。每次读取开始时，NiceEval 会固定一个可见边界：此刻已经写入的结果都能看到，之后写入的不会混进这次读取。所属 Run 还在运行时，已经写入的 Attempt 也能读到。
+三条路读的是同一份运行记录 `.niceeval/record-4.sqlite`。每次读取开始时，NiceEval 会固定一个可见边界：此刻已经写入的结果都能看到，之后写入的不会混进这次读取。所属 Run 还在运行时，已经写入的 Attempt 也能读到。
 
 把 `niceeval exp` 的输出接到管道时，stdout 仍会显示进度。每行带上 Experiment、评估用例和 Attempt 序号。同一个 Attempt 每秒最多输出一次，内容没变就不重复输出。直接在终端里运行时显示动态面板。脚本要读结构化结果时加 `--json`。
 
@@ -158,7 +158,7 @@ niceeval view @<locator> fc_<id>
 | 让脚本或 CI 取得稳定的 JSON | `niceeval show --json` |
 | 人或 Coding Agent 在终端查看总览、Run、Experiment 或 Attempt 的摘要 | `niceeval show` |
 | 在浏览器里审阅总览或某个 Run | `niceeval view` |
-| 在另一台机器上读取同一份结果 | 复制 `.niceeval/record.sqlite`，再用 `--record` 指定它 |
+| 在另一台机器上读取同一份结果 | 复制 `.niceeval/record-4.sqlite`，再用 `--record` 指定它 |
 
 ## 发现和恢复 Run
 

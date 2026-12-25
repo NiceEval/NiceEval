@@ -1,11 +1,12 @@
 import { Context, Effect, Layer } from "effect";
 import { SqliteRecordError } from "./errors.ts";
 import { makeStorageWorkerClient, type StorageWorkerClient } from "./client.ts";
-import { finalizeInvocationPortable, recordSqlitePath } from "./database.ts";
+import { finalizeInvocationPortable } from "./database.ts";
 import type { SharedStateGenerationRow, TeardownObligationRow } from "./registry-repository.ts";
 import type { StateLeaseAuthority, StateLeaseRegistryCommand } from "./state-lease-repository.ts";
 import type { StateCommand } from "./state-repository.ts";
 import type { StorageWorkerResult } from "./worker-protocol.ts";
+import { recordSqlitePath } from "./project-store.ts";
 
 const OPERATION_DEADLINE_MS = 5_000;
 

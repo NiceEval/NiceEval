@@ -11,7 +11,7 @@ import { createRecordProject } from "./fixtures/record-harness/project.ts";
 
 /** Every stored row, keyed by table and content, so an insert and an update both appear as one new row. */
 function storedRows(cwd: string): Map<string, number> {
-  const database = new DatabaseSync(join(cwd, ".niceeval", "record.sqlite"), { readOnly: true });
+  const database = new DatabaseSync(join(cwd, ".niceeval", "record-4.sqlite"), { readOnly: true });
   try {
     database.exec("BEGIN");
     const tables = database.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all();

@@ -6,7 +6,7 @@ description: "Read run records with show and view."
 
 Run evaluations with `niceeval exp`. There are three ways to read results: scripts and CI use `niceeval show --json` to get JSON, people and coding agents use `niceeval show` to drill down in a terminal, and `niceeval view` is for review in a browser.
 
-All three read the same run record, `.niceeval/record.sqlite`. At the start of every read, NiceEval fixes a visibility boundary: results already written at that moment are visible, and anything written afterward does not leak into this read. Attempts already written are readable even while their Run is still running.
+All three read the same run record, `.niceeval/record-4.sqlite`. At the start of every read, NiceEval fixes a visibility boundary: results already written at that moment are visible, and anything written afterward does not leak into this read. Attempts already written are readable even while their Run is still running.
 
 When you pipe the output of `niceeval exp`, stdout still shows progress. Each line carries the Experiment, the Eval, and the Attempt number. The same Attempt prints at most once per second, and nothing is repeated when the content has not changed. Run directly in a terminal, it shows a live panel. Add `--json` when a script needs structured results.
 
@@ -158,7 +158,7 @@ All three paths read the same results, but each owns its own layout and presenta
 | Give a script or CI stable JSON | `niceeval show --json` |
 | Let a person or coding agent view a summary of the overview, a Run, an Experiment, or an Attempt in a terminal | `niceeval show` |
 | Review the overview or a Run in a browser | `niceeval view` |
-| Read the same results on another machine | Copy `.niceeval/record.sqlite`, then point to it with `--record` |
+| Read the same results on another machine | Copy `.niceeval/record-4.sqlite`, then point to it with `--record` |
 
 ## Find and recover Runs
 

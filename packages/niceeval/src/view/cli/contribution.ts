@@ -35,6 +35,7 @@ import { buildViewGeneration } from "../render.ts";
 import type { ViewGeneration, ViewTarget } from "../revision.ts";
 import { openViewServer } from "../server.ts";
 import { ViewApplicationRuntime } from "../application-runtime.ts";
+import { recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 const help = (summary: string) => Object.freeze({ summary, visibility: "public" as const });
 const option = (value: CliOptionDefinition): CliOptionDefinition => Object.freeze(value);
@@ -141,7 +142,7 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
     const facts = yield* invocationFacts();
     const execute = Effect.gen(function* () {
       const json = parsed.values.json === true;
-      const sourcePath = resolve(facts.cwd, ".niceeval/record.sqlite");
+      const sourcePath = recordSqlitePath(resolve(facts.cwd, ".niceeval"));
       const currentCapable = parsed.positionals.length === 0 && existsSync(resolve(facts.cwd, "niceeval.config.ts"));
       const project = yield* ProjectConfiguration;
       const built = yield* buildRecordGeneration(sourcePath, facts.cwd, project, currentCapable, false);

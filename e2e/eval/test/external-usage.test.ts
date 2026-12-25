@@ -188,7 +188,7 @@ test.concurrent("外部调用用量保留失败重试未知值且重复上报不
       missing: [],
     });
 
-    const overview = await niceeval.run(["show", "--record", ".niceeval/record.sqlite", "--json"]);
+    const overview = await niceeval.run(["show", "--record", ".niceeval/record-4.sqlite", "--json"]);
     expect(overview.exitCode, overview.diagnostic()).toBe(0);
     const cell = only(
       overview.inspectionSuccess("overview.get").overview.cells,

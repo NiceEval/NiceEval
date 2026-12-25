@@ -1,19 +1,13 @@
 import type { ExperimentHostRequirements } from "./requirements.ts";
 import { getExperimentExecutionSource } from "../../runner/experiment-modules.ts";
 import { resolve } from "node:path";
-import { existsSync } from "node:fs";
 import { decodeJsonValue } from "../../shared/json-value.ts";
 
 import { Clock, Effect, Exit, Result } from "effect";
 
 import { makeRecordRoot, recordRootPaths, type RecordRoot } from "../../record/platform/root.ts";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
-import {
-  closeRecordDatabase,
-  openRecordReader,
-  recordSqlitePath,
-  validateExactSchema,
-} from "../../record/sqlite/database.ts";
+import { closeRecordDatabase, openRecordReader, validateExactSchema } from "../../record/sqlite/database.ts";
 import { readStateOrigins } from "../../record/sqlite/state-repository.ts";
 import type { StateLineage } from "../../state/protocol.ts";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
@@ -89,6 +83,7 @@ import type {
   ExperimentHostSelectionInput,
   ExperimentHostSelectionProblem,
 } from "./types.ts";
+import { projectStoreExists, recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 export function operationError(operation: ExperimentHostOperation, cause: unknown): ExperimentHostError {
   if (cause instanceof ExperimentHostError) return cause;
@@ -616,7 +611,7 @@ function dryStateGroups(root: string, target: ProjectTargetPlan) {
   return Effect.try({
     try: (): ExperimentHostDryPlan["groups"] => {
       const path = recordSqlitePath(root);
-      if (![...groups.values()].some(({ lineages }) => lineages.length > 0) || !existsSync(path)) {
+      if (![...groups.values()].some(({ lineages }) => lineages.length > 0) || !projectStoreExists(path)) {
         return [...groups.values()].map(({ experimentId, evalGroupId, lineages }) => ({
           experimentId,
           evalGroupId,

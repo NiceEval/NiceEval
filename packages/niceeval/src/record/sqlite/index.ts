@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { closeRecordDatabase, openImmutableRecordReader, recordSqlitePath } from "./database.ts";
+import { closeRecordDatabase, openImmutableRecordReader } from "./database.ts";
 import { sqliteError } from "./errors.ts";
 import { readAttemptSandboxState } from "./state-repository.ts";
 import type { AttemptStateResult } from "../../state/protocol.ts";
@@ -34,6 +34,7 @@ import {
 } from "../../run/storage/sqlite.ts";
 import { publicationCutoffIdentity } from "../../run/storage/cutoff.ts";
 import type { PublicationCutoff, ReadableRunResource } from "../../run/storage/types.ts";
+import { recordSqlitePath } from "./project-store.ts";
 
 export { makeStorageWorkerClient, type StorageWorkerClient } from "./client.ts";
 export {

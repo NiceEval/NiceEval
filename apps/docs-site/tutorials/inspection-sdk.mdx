@@ -4,13 +4,13 @@ sidebarTitle: "Inspection SDK"
 description: "Use withInspectionReader from niceeval/inspection/host to read Runs, Experiment snapshots, and redacted Attempt details from local or portable Records."
 ---
 
-`niceeval show` and `niceeval view` cover daily inspection. When you want to sync benchmark tables into `README.md`, generate cross-release charts, or power static scoreboards like [NiceEval-Eval](/examples/showcase-niceeval-eval) and [Obsidian Task Center](/examples/showcase-obsidian-task-center), do not query `.niceeval/record.sqlite` directly with SQL—internal tables may evolve across versions.
+`niceeval show` and `niceeval view` cover daily inspection. When you want to sync benchmark tables into `README.md`, generate cross-release charts, or power static scoreboards like [NiceEval-Eval](/examples/showcase-niceeval-eval) and [Obsidian Task Center](/examples/showcase-obsidian-task-center), do not query `.niceeval/record-4.sqlite` directly with SQL—internal tables may evolve across versions.
 
 Use `withInspectionReader` from `niceeval/inspection/host`. It pins a read session to a single publication cutoff, exposes typed high-level readers, and supports built-in redaction and size bounds.
 
 ## Open a reader and list Runs
 
-`withInspectionReader` opens either the project's default `.niceeval/record.sqlite` or a portable file exported with `niceeval run export --public`, and closes it automatically when your callback settles:
+`withInspectionReader` opens either the project's default `.niceeval/record-4.sqlite` or a portable file exported with `niceeval run export --public`, and closes it automatically when your callback settles:
 
 ```ts
 import { withInspectionReader } from "niceeval/inspection/host";

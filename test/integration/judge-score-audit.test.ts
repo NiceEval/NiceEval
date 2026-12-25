@@ -463,7 +463,7 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
     const relocatedDir = await mkdtemp(join(tmpdir(), "niceeval-relocated-record-"));
     try {
       const portable = join(relocatedDir, "portable.sqlite");
-      await copyFile(join(imageCwd, ".niceeval", "record.sqlite"), portable);
+      await copyFile(join(imageCwd, ".niceeval", "record-4.sqlite"), portable);
       await rm(join(imageCwd, "screenshot.png"));
       await rm(join(imageCwd, ".niceeval"), { recursive: true, force: true });
 

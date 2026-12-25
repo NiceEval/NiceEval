@@ -96,10 +96,10 @@ function seal(path: string) {
 
 // @feature docs/feature/run/README.md
 test("batched streaming writes and portable replay retain the exact same logical Seal", () => {
-  const original = seal(join(cwd, ".niceeval", "record.sqlite"));
+  const original = seal(join(cwd, ".niceeval", "record-4.sqlite"));
   expect(original).toMatchObject({ seal_digest: expect.stringMatching(/^[0-9a-f]{64}$/u) });
   expect(seal(exported)).toEqual(original);
-  expect(seal(join(importedRoot, ".niceeval", "record.sqlite"))).toEqual(original);
+  expect(seal(join(importedRoot, ".niceeval", "record-4.sqlite"))).toEqual(original);
 });
 
 // @feature docs/architecture.md#数据规模完整保存有界呈现

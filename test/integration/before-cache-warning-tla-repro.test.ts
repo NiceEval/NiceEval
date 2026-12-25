@@ -736,7 +736,7 @@ export default defineExperiment({ adapter: agent, sandbox, evals: "*" });`,
       }
     }
     refusedEvents = project.events.length;
-    refusedRecord = existsSync(join(project.cwd, ".niceeval", "record.sqlite"));
+    refusedRecord = existsSync(join(project.cwd, ".niceeval", "record-4.sqlite"));
     refusedBytes = await readFile(databasePath);
 
     bypass = await runCli(project.cwd, [...argv, "--rerun", "all", "--sandbox-before-cache", "bypass", "--json"]);

@@ -3,7 +3,6 @@
 // @concord-implements docs/feature/run/cli.md
 // @concord-implements docs/feature/inspection/architecture.md
 
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { DateTime, Effect, Result, Schema } from "effect";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
@@ -41,6 +40,7 @@ import {
   type RunResult,
   type RunSummary,
 } from "./types.ts";
+import { projectStoreExists, recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 const CONTINUATION_OPERATION = "run.list";
 const EMPTY_CUTOFF = Object.freeze({
@@ -66,7 +66,7 @@ function recordStorageRoot(cwd: string): string {
 }
 
 function recordDatabaseExists(cwd: string): boolean {
-  return existsSync(resolve(recordStorageRoot(cwd), "record.sqlite"));
+  return projectStoreExists(recordSqlitePath(recordStorageRoot(cwd)));
 }
 
 interface RawRunHost {

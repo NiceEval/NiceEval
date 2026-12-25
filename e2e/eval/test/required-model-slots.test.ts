@@ -67,7 +67,7 @@ test.concurrent("共享用途要求在计划前拒绝缺失且同一 Eval 可复
     );
     const sdk = await command([process.execPath]).run(["required-purposes-sdk.mjs"], { cwd: paths.projectRoot });
     expect(sdk.exitCode, sdk.diagnostic()).toBe(0);
-    await expect(access(join(paths.projectRoot, ".niceeval/record.sqlite"))).rejects.toThrow();
+    await expect(access(join(paths.projectRoot, ".niceeval/record-4.sqlite"))).rejects.toThrow();
     await writeFile(
       experiment,
       `

@@ -74,7 +74,7 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 
 | 错误 | 下一步 |
 | --- | --- |
-| 找不到项目的结果文件 | 确认在项目目录里运行，并检查 `.niceeval/record.sqlite` 是否存在。 |
+| 找不到项目的结果文件 | 确认在项目目录里运行，并检查 `.niceeval/record-4.sqlite` 是否存在。 |
 | `--record` 指定的文件被拒绝 | 确认它是运行结束后复制的完整单文件，复制期间没有别的进程在写。不要删除还没合并的 WAL 文件。外部文件会经过完整性和数据一致性校验。 |
 | `record-schema-unsupported`，或提示结果由旧版 NiceEval 写入 | 当前版本不读取其它格式，也不会改动原文件。按[读取历史 Record](#读取历史-record)处理。 |
 | 数据库无效或已损坏 | 保留原文件。NiceEval 不会修补它，也不会只读一部分。 |
@@ -84,7 +84,7 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 
 ## 读取历史 Record
 
-当前版本只读写自己的结果格式。遇到旧版本写入的 `.niceeval/record.sqlite`，`show`、`view`、`run list` 和 `exp` 都会报错退出，`show --record` 指定旧文件时也一样。原文件保持不变，不会自动升级。
+当前版本只读写自己的结果格式。遇到旧版本写入的 `.niceeval/record-4.sqlite`，`show`、`view`、`run list` 和 `exp` 都会报错退出，`show --record` 指定旧文件时也一样。原文件保持不变，不会自动升级。
 
 这里的格式版本是结果文件内部的标识，和 NiceEval 的 npm 包版本无关。不要修改数据库里的版本字段来绕过检查。
 

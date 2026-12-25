@@ -169,7 +169,7 @@ test("a group accumulates across attempts and resumes from the last committed ch
     expect(new Set(contexts.map(({ executionId }) => executionId)).size).toBe(1);
     expect(contexts.map(({ earlierAttempts }) => earlierAttempts).sort()).toEqual([0, 1]);
     const portable = join(cwd, "portable.sqlite");
-    await copyFile(join(cwd, ".niceeval", "record.sqlite"), portable);
+    await copyFile(join(cwd, ".niceeval", "record-4.sqlite"), portable);
     const offline = await invokeCli(cwd, ["show", published[0]!, "--record", portable, "--json"]);
     expect(offline.code, offline.stderr).toBe(0);
     expect(JSON.parse(offline.stdout.trim().split("\n")[0]!).attempt.sandboxState.context).toEqual(contexts[0]);

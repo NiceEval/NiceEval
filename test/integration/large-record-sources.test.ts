@@ -89,7 +89,7 @@ afterAll(async () => {
 test("an exported and imported Run retains the full Sources inventory and source digests", () => {
   const [first, second] = exportedFiles.map(readSeal);
   expect(first?.seal).toMatchObject({ seal_digest: expect.stringMatching(/^[a-f0-9]{64}$/u) });
-  expect(first).toEqual(readSeal(join(cwd!, ".niceeval", "record.sqlite")));
+  expect(first).toEqual(readSeal(join(cwd!, ".niceeval", "record-4.sqlite")));
   expect(second).toEqual(first);
   const inlineInventory = first?.inlineInventory;
   expect(inlineInventory?.logical_inventory).toBeInstanceOf(Uint8Array);

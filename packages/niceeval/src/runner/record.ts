@@ -3,7 +3,6 @@ import { attemptNotesForResult } from "./attempt-notes.ts";
 import { agentInstallFactsForResult } from "./agent-install-facts.ts";
 import { judgeUsageForResult } from "./judge-usage.ts";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 
 import { Cause, Effect, Result, Exit, Option, Schema, Semaphore, Stream } from "effect";
 
@@ -25,7 +24,7 @@ import { recordRootPaths, type RecordRoot } from "../record/platform/root.ts";
 import { encodeRunContext } from "../record/model/run-context.ts";
 import type { RecordReferenceInvalid } from "../record/errors/record-errors.ts";
 import { RecordRootInvalid } from "../record/platform/errors.ts";
-import { recordSqlitePath } from "../record/sqlite/index.ts";
+import { projectStoreExists, recordSqlitePath } from "../record/sqlite/project-store.ts";
 import type { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts";
 import type { RecordReaderOpenError, RecordReaderReadError } from "../record/reader/errors.ts";
 import type { RecordWriteError } from "../record/writer/types.ts";
@@ -356,7 +355,7 @@ export function withRunnerCurrentReusePreview<A, E, R>(input: {
       const rootPath = recordRootPaths(input.recordRoot)?.portableRoot;
       if (rootPath === undefined) return yield* Effect.fail(new RecordRootInvalid({ code: "record-root-invalid" }));
       const recordDatabase = recordSqlitePath(rootPath);
-      if (!existsSync(recordDatabase)) {
+      if (!projectStoreExists(recordDatabase)) {
         const reusePlan = yield* planProjectTargetReuseWithoutSources({ target, policy: input.reuse.policy });
         return yield* input.use({
           reusePlan,
@@ -500,7 +499,7 @@ export function openRunnerRecordCoordinator<E>(input: {
     const target = { invocationId, runs: candidates.map((candidate) => candidate.target) };
     const { reusePlan, carriedResults } = yield* Effect.scoped(
       Effect.gen(function* () {
-        if (!existsSync(recordSqlitePath(rootPath))) {
+        if (!projectStoreExists(recordSqlitePath(rootPath))) {
           const reusePlan = yield* planProjectTargetReuseWithoutSources({ target, policy: input.reuse.policy });
           return { reusePlan, carriedResults: [] };
         }

@@ -151,7 +151,7 @@ beforeAll(async () => {
   const directory = join(historicalCwd, ".niceeval");
   await mkdir(directory);
   const record = join(directory, "record.sqlite");
-  await copyFile(join(cwd, ".niceeval", "record.sqlite"), record);
+  await copyFile(join(cwd, ".niceeval", "record-4.sqlite"), record);
   omitAttachmentFamily(record, "niceeval.experiment-presentation");
   historicalShow = success(await cli(["show", `run:${firstRunId}`, "--json"], historicalCwd));
 });

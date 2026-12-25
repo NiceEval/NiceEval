@@ -7,7 +7,7 @@ description: "理解运行结果保存在哪里，以及 show 和 view 三个查
 一次运行结束后，你可能在终端看结果，也可能在浏览器里翻对话，或者让 CI 脚本读 JSON。三种方式看到的是同一份结果，只是排版不同。这一页说明结果保存在哪里、怎样被读出来，以及三个查看入口各管什么。
 
 ```text
-项目里的 .niceeval/record.sqlite（已发布的 Run 和 Attempt）
+项目里的 .niceeval/record-4.sqlite（已发布的 Run 和 Attempt）
         ↓
 NiceEval 内置的固定查询
         ↓
@@ -16,7 +16,7 @@ query（JSON） | show（终端） | view（浏览器）
 
 ## 结果保存在一个文件里
 
-每个项目的运行结果都保存在 `.niceeval/record.sqlite`，这就是 Record。`niceeval exp` 开始时创建 Run，并记下这次计划要跑的所有 Attempt。每个 Attempt 跑完就单独发布，马上可以读到，不必等整个 Run 结束。已发布的 Attempt 和已结束的 Run 都不会再被修改。
+每个项目的运行结果都保存在 `.niceeval/record-4.sqlite`，这就是 Record。`niceeval exp` 开始时创建 Run，并记下这次计划要跑的所有 Attempt。每个 Attempt 跑完就单独发布，马上可以读到，不必等整个 Run 结束。已发布的 Attempt 和已结束的 Run 都不会再被修改。
 
 运行完整结束后，这个文件本身就可以复制或归档。要读别人交给你的副本时，给 `show` 加 `--record <file>`；NiceEval 会先完整校验这个文件，再只读打开。
 

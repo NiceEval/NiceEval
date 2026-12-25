@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const projectDatabasePath = (): string => join(process.cwd(), ".niceeval", "record.sqlite");
+const projectDatabasePath = (): string => join(process.cwd(), ".niceeval", "record-4.sqlite");
 
 /**
  * Runner-only fault seam for failures that must occur below the public CLI.
@@ -59,7 +59,7 @@ export function rejectAttemptPublication(): void {
 
 /** Remove only this fixture's fault before observing the public read boundary. */
 export function clearAttemptPublicationFault(projectRoot: string): void {
-  const database = new DatabaseSync(join(projectRoot, ".niceeval", "record.sqlite"));
+  const database = new DatabaseSync(join(projectRoot, ".niceeval", "record-4.sqlite"));
   try {
     database.exec("PRAGMA busy_timeout=5000; DROP TRIGGER reject_attempt_publication");
   } finally {
