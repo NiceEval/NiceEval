@@ -34,6 +34,7 @@ import {
 } from "../../run/storage/sqlite.ts";
 import { publicationCutoffIdentity } from "../../run/storage/cutoff.ts";
 import type { PublicationCutoff, ReadableRunResource } from "../../run/storage/types.ts";
+import { acquireProjectReadStore } from "./project-read-store.ts";
 import { recordSqlitePath } from "./project-store.ts";
 
 export { makeStorageWorkerClient, type StorageWorkerClient } from "./client.ts";
@@ -260,27 +261,21 @@ function openPinnedRecordReadSession(
   }
 }
 
-export function openOperationalRecordReadSession(
-  recordStorageRoot: string,
-  deadlineEpochMs = Date.now() + RECORD_SQLITE_VALIDATION_DEADLINE_MS,
-  operationScoped = false,
-): PinnedRecordReadSession {
-  return openPinnedRecordReadSession(
-    recordSqlitePath(recordStorageRoot),
-    "canonical",
-    deadlineEpochMs,
-    operationScoped,
-  );
-}
-
-/** Read admission never binds a project writer or mutates historical input. */
+/** Read admission never binds a project writer or changes the project. */
 export const acquireProjectRecordReadSession = Effect.fn("acquireProjectRecordReadSession")(function* (
   recordStorageRoot: string,
   options: { readonly operationScoped: boolean | undefined } = { operationScoped: undefined },
 ) {
+  const { path } = yield* acquireProjectReadStore(recordStorageRoot);
   return yield* Effect.acquireRelease(
     Effect.try({
-      try: () => openOperationalRecordReadSession(recordStorageRoot, undefined, options.operationScoped),
+      try: () =>
+        openPinnedRecordReadSession(
+          path,
+          "canonical",
+          Date.now() + RECORD_SQLITE_VALIDATION_DEADLINE_MS,
+          options.operationScoped,
+        ),
       catch: (cause) => cause,
     }),
     (session) => Effect.sync(() => session.close()),

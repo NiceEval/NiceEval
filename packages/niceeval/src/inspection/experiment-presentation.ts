@@ -1,5 +1,6 @@
 import { NiceEvalCurrentRecordAttachments } from "../record/family/current.ts";
 import type { InspectionPresentationIssue, InspectionRunSummary } from "./experiment-presentation-schema.ts";
+import { archivedRunOf } from "./archived.ts";
 import { runAttachment, type LoadedInspectionRun } from "./facts.ts";
 import { readCurrentAttachment } from "./trace.ts";
 
@@ -13,6 +14,13 @@ export function inspectRunPresentation(
     issue: { code: "experiment-presentation-unavailable" as const, runId: identity.runId, problems },
   });
   if (run === undefined) return unavailable(["run-presentation-not-published"]);
+  const archived = archivedRunOf(run);
+  if (archived !== undefined) {
+    const { displayName } = archived.conditions;
+    return displayName === undefined
+      ? { summary: { ...fallback, displayNameState: "fallback-missing" } }
+      : { summary: { ...identity, displayName, displayNameState: "recorded" } };
+  }
   const persistence = NiceEvalCurrentRecordAttachments.experimentPresentation;
   const attachment = runAttachment(run, persistence.attachment.family);
   if (attachment === undefined) return { summary: { ...fallback, displayNameState: "fallback-missing" } };

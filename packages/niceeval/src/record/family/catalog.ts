@@ -1,3 +1,4 @@
+import { archivedRunRecordAttachmentPersistence } from "./archived-run/persistence.ts";
 import { identityManifestsRecordAttachmentPersistence } from "./identity-manifests/persistence.ts";
 import { experimentPresentationRecordAttachmentPersistence } from "./experiment-presentation/persistence.ts";
 import { evalPresentationRecordAttachmentPersistence } from "./eval-presentation/persistence.ts";
@@ -56,4 +57,5 @@ export const NiceEvalRecordAttachmentPersistences = Object.freeze([
   sourcesRecordAttachmentPersistence,
   attemptArtifactsRecordAttachmentPersistence,
   runArtifactsRecordAttachmentPersistence,
+  archivedRunRecordAttachmentPersistence,
 ] as const);

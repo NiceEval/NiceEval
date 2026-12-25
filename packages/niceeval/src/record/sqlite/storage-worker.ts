@@ -58,6 +58,7 @@ import {
   createRunOnConnection,
   currentPublicationCutoffOnConnection,
   deleteRunOnConnection,
+  readRunArchiveIndexOnConnection,
   readRunDamageOnConnection,
   publishExecutionOnConnection,
   publishRegradeOnConnection,
@@ -108,6 +109,7 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
         request.command._tag !== "run-cutoff" &&
         request.command._tag !== "run-read" &&
         request.command._tag !== "run-damage" &&
+        request.command._tag !== "run-archive-index" &&
         request.command._tag !== "run-export" &&
         request.command._tag !== "run-list"
       );
@@ -254,8 +256,10 @@ function executeRun(connection: RecordDatabase, command: RunCommand): StorageWor
       return recoverRunOnConnection(connection, command.input);
     case "run-damage":
       return readRunDamageOnConnection(connection, command.runId);
+    case "run-archive-index":
+      return readRunArchiveIndexOnConnection(connection);
     case "run-delete":
-      return deleteRunOnConnection(connection, command.input);
+      return deleteRunOnConnection(connection, command.input, command.archiveRoot);
     case "run-read":
       return readRunResourceOnConnection(connection, command.runId, command.cutoff);
     case "run-list":
@@ -287,6 +291,7 @@ function responseTransferList(value: unknown): readonly ArrayBuffer[] {
 
 if (!isMainThread && parentPort !== null) {
   let connection: RecordDatabase | undefined;
+  let loadedRuns = 0;
   let queue = Promise.resolve();
 
   const requireConnection = (): RecordDatabase => {
@@ -338,8 +343,10 @@ if (!isMainThread && parentPort !== null) {
     switch (request.operation) {
       case "initialize":
         if (connection !== undefined) throw new Error("Record storage worker is already initialized");
-        connection = await openHostOwnedRecordWriter(request.databasePath, request.busyTimeoutMs);
-        return undefined;
+        connection = await openHostOwnedRecordWriter(request.databasePath, request.busyTimeoutMs, ({ runs }) => {
+          loadedRuns = runs.length;
+        });
+        return loadedRuns;
       case "admit-attempt":
         admitAttempt(requireConnection(), request.input);
         return undefined;

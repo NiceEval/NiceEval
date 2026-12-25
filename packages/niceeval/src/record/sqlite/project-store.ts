@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { sqliteError } from "./errors.ts";
 import { RECORD_SQLITE_FORMAT } from "./types.ts";
@@ -30,21 +30,39 @@ export function recordSqlitePath(recordStorageRoot: string): string {
     : join(resolvedRoot, RECORD_SQLITE_FILE);
 }
 
-/** The store of another format with the highest number, judged by file name alone; it is never opened. */
-function otherStore(path: string): { readonly path: string; readonly newer: boolean } | undefined {
-  const directory = dirname(path);
-  if (basename(path) !== RECORD_SQLITE_FILE || !existsSync(directory)) return undefined;
-  const numbers = new Map<number, string>();
-  for (const name of readdirSync(directory)) {
-    const number = storeNumber(name);
-    if (number !== undefined && number !== FORMAT_NUMBER) numbers.set(number, name);
-  }
-  if (numbers.size === 0) return undefined;
-  const highest = Math.max(...numbers.keys());
-  return { path: join(directory, numbers.get(highest)!), newer: highest > FORMAT_NUMBER };
+export interface OtherStore {
+  readonly path: string;
+  readonly newer: boolean;
 }
 
-function refuseOtherStore(other: { readonly path: string; readonly newer: boolean }): never {
+/** Every store file of another format, from the highest number to the lowest. */
+function otherStores(path: string): readonly OtherStore[] {
+  const directory = dirname(path);
+  if (basename(path) !== RECORD_SQLITE_FILE || !existsSync(directory)) return [];
+  return readdirSync(directory)
+    .flatMap((name) => {
+      const number = storeNumber(name);
+      return number === undefined || number === FORMAT_NUMBER ? [] : [{ number, name }];
+    })
+    .sort((left, right) => right.number - left.number)
+    .map(({ number, name }) => ({ path: join(directory, name), newer: number > FORMAT_NUMBER }));
+}
+
+/** The stores that only earlier versions can read, from the highest number to the lowest. */
+export const olderStores = (path: string): readonly string[] =>
+  otherStores(path).flatMap((store) => (store.newer ? [] : [store.path]));
+
+/** The store of another format with the highest number, judged by file name alone; it is never opened. */
+export const otherStore = (path: string): OtherStore | undefined => otherStores(path)[0];
+
+/** The non-empty journal next to a store: writes that are not merged, possibly of a Run that is still going. */
+export function unmergedWrites(store: string): string | undefined {
+  return [`${store}-wal`, `${store}-journal`].find(
+    (path) => (lstatSync(path, { throwIfNoEntry: false })?.size ?? 0) > 0,
+  );
+}
+
+export function refuseOtherStore(other: OtherStore): never {
   if (other.newer)
     throw sqliteError(
       "store-newer",

@@ -22,7 +22,9 @@ niceeval run upgrade [--dry] [--json]
 命令建立当前格式的结果库，并载入全部归档。它不运行 Agent 或 Judge，不打开、移动或删除旧库。
 `--dry` 列出旧库、将建立的文件与可载入的 Run，不写入。当前格式的结果库已经存在时，命令以退出码 0 返回 `already-current`。
 
-项目只有旧库时，`exp`、`exp accept` 等写命令拒绝执行，并提示 `run upgrade`。
+目录中有更新格式的库时，无论当前格式的库是否存在，都以 `store-newer` 拒绝。
+
+项目只有旧库时，`exp`、`exp accept` 等写命令拒绝执行，并提示 `run upgrade`。它们的 `--dry` 只读取归档，照常显示计划，不写入。
 
 没有归档的旧库也可以升级，此时载入 0 个 Run：
 
@@ -36,6 +38,30 @@ Next  niceeval exp <experiment> --dry   see what would run again
 
 `niceeval.record.3` 及更早的结果库从不写归档，它们的结果不会载入。
 载入的 Run 只来自归档。旧库中没有归档的 Run 无法由新版本发现，因此命令始终提示旧库仍保留。
+
+`--json` 输出一个 document，由 `decodeRunDocument` 严格解码。路径相对于项目目录：
+
+```ts
+interface RunUpgradeDocument {
+  readonly operation: "run.upgrade";
+  readonly outcome: "created" | "already-current" | "would-create";
+  readonly store: string;
+  /** attempts 是该 Run 自己执行的 Attempt 数。 */
+  readonly runs: readonly { readonly runId: string; readonly experimentId: string; readonly attempts: number }[];
+  readonly olderStores: readonly string[];
+}
+
+interface RunUpgradeFailedDocument {
+  readonly operation: "run.upgrade";
+  readonly outcome: "failed";
+  readonly error: {
+    readonly code: string;
+    readonly message: string;
+    /** 只在 code 为 archive-invalid 时出现。 */
+    readonly archives?: readonly { readonly runId: string; readonly reason: string; readonly message: string }[];
+  };
+}
+```
 
 | code | 含义与下一步 |
 | --- | --- |

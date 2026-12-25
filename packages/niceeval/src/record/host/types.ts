@@ -355,7 +355,7 @@ export interface RunWriteSession {
 export interface RecordHostSDK {
   readonly openRead: (input: {
     readonly root: RecordRoot;
-  }) => Effect.Effect<RecordReadSession, RecordReaderOpenError, import("effect").Scope.Scope | ProjectStateDatabase>;
+  }) => Effect.Effect<RecordReadSession, RecordReaderOpenError, import("effect").Scope.Scope>;
   readonly openRunWriter: (
     request: OpenRunWriterRequest,
   ) => Effect.Effect<

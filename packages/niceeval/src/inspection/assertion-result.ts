@@ -495,7 +495,7 @@ export const AssertionDetailResultSchema = Schema.toType(
     }),
     Schema.Struct({
       entryId: Schema.String,
-      state: Schema.Literals(["not-recorded", "invalid"]),
+      state: Schema.Literals(["not-recorded", "not-archived", "invalid"]),
       issues: Schema.optional(
         Schema.Array(Schema.Struct({ code: RecordAttachmentIssueCodeSchema, path: Schema.Array(Schema.String) })),
       ),

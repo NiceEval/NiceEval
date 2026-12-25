@@ -129,7 +129,7 @@ const CostMetricSchema = Schema.Struct({
 const OverviewCoverageSchema = Schema.Union([
   Schema.Struct({
     identity: Schema.Struct({ kind: Schema.Literal("attempt"), locator: Schema.String }),
-    state: Schema.Literals(["not-recorded", "unsupported", "failed"]),
+    state: Schema.Literals(["not-recorded", "not-archived", "unsupported", "failed"]),
   }),
   Schema.Struct({
     identity: Schema.Struct({ kind: Schema.Literal("attempt"), locator: Schema.String }),
@@ -185,7 +185,10 @@ export const PlannedAttemptMetricsSchema = Schema.Struct({
         state: Schema.Literal("available"),
         value: Schema.NullOr(Schema.Struct({ entryId: Schema.String, label: Schema.String })),
       }),
-      Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literal("not-recorded") }),
+      Schema.Struct({
+        state: Schema.Literal("unavailable"),
+        reason: Schema.Literals(["not-recorded", "not-archived"]),
+      }),
     ]),
   ),
   verdict: Schema.NullOr(Schema.Literals(["passed", "failed", "scored", "errored", "skipped"])),
@@ -382,7 +385,7 @@ const AttemptLimitationSchema = Schema.Union([
   }),
 ]);
 const SectionStateSchema = Schema.Struct({
-  state: Schema.Literals(["available", "not-recorded", "partial", "unavailable"]),
+  state: Schema.Literals(["available", "not-recorded", "not-archived", "partial", "unavailable"]),
 });
 const SectionsSchema = Schema.Struct({
   assertions: SectionStateSchema,
@@ -397,7 +400,7 @@ const SectionsSchema = Schema.Struct({
   diagnostics: SectionStateSchema,
 });
 const AssertionIndexSchema = Schema.Struct({
-  state: Schema.Literals(["available", "not-recorded", "invalid"]),
+  state: Schema.Literals(["available", "not-recorded", "not-archived", "invalid"]),
   entries: Schema.Array(
     Schema.Struct({
       entryId: Schema.String,
@@ -411,7 +414,7 @@ const AssertionIndexSchema = Schema.Struct({
   ),
 });
 const AssertionEvidenceSchema = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("not-recorded"), entryCount: Schema.Literal(0) }),
+  Schema.Struct({ state: Schema.Literals(["not-recorded", "not-archived"]), entryCount: Schema.Literal(0) }),
   Schema.Struct({
     state: Schema.Literal("available"),
     entryCount: Schema.Number,
@@ -476,7 +479,7 @@ export const InspectionAttemptResultSchema = Schema.Struct({
       state: Schema.Literal("available"),
       value: Schema.NullOr(Schema.Struct({ entryId: Schema.String, label: Schema.String })),
     }),
-    Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literal("not-recorded") }),
+    Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literals(["not-recorded", "not-archived"]) }),
   ]),
   core: InspectionAttemptCoreSchema,
   locator: Schema.String,
@@ -1524,7 +1527,14 @@ export const InspectionAttemptUsageResultSchema = Schema.Struct({
 );
 export type InspectionAttemptUsageResult = Schema.Schema.Type<typeof InspectionAttemptUsageResultSchema>;
 
-const RunOverviewStateSchema = Schema.Literals(["complete", "partial", "not-recorded", "invalid", "unavailable"]);
+const RunOverviewStateSchema = Schema.Literals([
+  "complete",
+  "partial",
+  "not-recorded",
+  "not-archived",
+  "invalid",
+  "unavailable",
+]);
 const RunOverviewCoverageSchema = Schema.Struct({
   state: RunOverviewStateSchema,
   facts: Schema.Array(AttemptCoverageFactSchema),

@@ -39,7 +39,7 @@ export function Assertions({
   locale,
 }: {
   readonly locator: string;
-  readonly recorded: "available" | "not-recorded" | "invalid";
+  readonly recorded: "available" | "not-recorded" | "not-archived" | "invalid";
   readonly rows: AssertionRows;
   readonly positions: ReadonlyMap<string, SourcePosition>;
   readonly selectedId: string | undefined;

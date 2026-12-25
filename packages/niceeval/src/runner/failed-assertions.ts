@@ -18,6 +18,7 @@ import { NiceEvalRecordAttachments } from "../record/family/catalog.ts";
 import type { ReadableAttempt, RecordReadSession } from "../record/host/types.ts";
 import type { SourceLoc, Verdict } from "../shared/types.ts";
 import { attemptTerminalOf } from "../shared/verdict.ts";
+import type { ArchivedResult } from "./archived-result.ts";
 import type { RunnerAttemptSourceCaptureSnapshot } from "./source-producer.ts";
 import type { EvalResult } from "./types.ts";
 
@@ -80,9 +81,22 @@ export function readRecordedAssertions(reader: RecordReadSession, attempt: Reada
 export function readFailedAssertions(
   reader: RecordReadSession,
   attempt: ReadableAttempt,
-  assertions: Extract<RecordedAssertions, { readonly state: "available" }>,
+  assertions: Extract<RecordedAssertions, { readonly state: "available" }> | ArchivedResult,
 ) {
   return Effect.gen(function* () {
+    if ("grading" in assertions)
+      return assertions.grading.assertions
+        .filter(({ gate, result }) => gate && result === "failed")
+        .map(
+          ({ label, measurement }): FailedAssertion => ({
+            title: label,
+            matcher: undefined,
+            expected: undefined,
+            received: measurement === undefined ? undefined : String(measurement),
+            reason: undefined,
+            location: undefined,
+          }),
+        );
     const failed = assertions.value.entries.filter((entry) => decided(entry, "failed"));
     if (failed.length === 0) return [];
     const turns = yield* reader.read(attempt.owner, NiceEvalRecordAttachments.agentTurns);

@@ -1,7 +1,7 @@
 import { importRuns, exportRuns } from "../host/transfer.ts";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
 import { RunStorageError } from "../storage/errors.ts";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { Effect, Result, Schema } from "effect";
 import type { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 
@@ -20,17 +20,27 @@ import { canonicalJsonValue } from "../../inspection/canonical.ts";
 import { rawRunHost } from "../host/runtime.ts";
 import {
   RunStateSchema,
+  type RunArchiveDeleteFailedDocument,
+  type RunArchivedDocument,
   type RunDamagedDocument,
+  type RunDeleteDocument,
   type RunImportDocument,
   type RunListDocument,
   type RunRecoverOrphanedDocument,
+  type RunRecoverDocument,
   type RunState,
+  type RunUpgradeDocument,
+  type RunUpgradeFailedDocument,
+  type RunWarning,
 } from "../protocol.ts";
 import type { MissingAttachment } from "../../record/sqlite/closure.ts";
 import { readRunDamage } from "../storage/index.ts";
-import { projectStoreExists, recordSqlitePath } from "../../record/sqlite/project-store.ts";
+import { olderStores, projectStoreExists, recordSqlitePath } from "../../record/sqlite/project-store.ts";
 import type { RunImportReceipt } from "../storage/transfer.ts";
 import { RunDeleteError, RunReadError, RunRecoverError } from "../host/index.ts";
+import { upgradeProjectStore, type RunUpgradeReceipt } from "../host/upgrade.ts";
+import { InvalidRunArchives } from "../archive/index.ts";
+import { RunArchiveNotices, type RunArchiveNotice } from "../archive/notices.ts";
 
 const help = (summary: string) => Object.freeze({ summary, visibility: "public" as const });
 const option = (value: CliOptionDefinition): CliOptionDefinition => Object.freeze(value);
@@ -80,6 +90,10 @@ export const RUN_CLI_OPTIONS = Object.freeze({
   invocation: option({
     type: "string",
     help: help("Filter Run discovery by one exact Invocation ID."),
+  }),
+  dry: option({
+    type: "boolean",
+    help: help("Show what upgrade would create and load, without writing anything."),
   }),
   json: option({ type: "boolean", help: help("Print machine-readable JSON.") }),
   yes: option({ type: "boolean", help: help("Confirm delete or recover.") }),
@@ -228,12 +242,136 @@ Delete it with: niceeval run delete ${runId}
 `;
 }
 
-function recoverOne(cwd: string, runId: string, json: boolean) {
+type WarningsField = { readonly warnings?: readonly RunWarning[] };
+
+/** People see a notice on stderr when it happens. A JSON document of a command that writes repeats the warnings. */
+const collectNotices = Effect.gen(function* () {
+  const output = yield* CliOutput;
+  const warnings: RunWarning[] = [];
+  const report = ({ code, message, runId, data }: RunArchiveNotice) => {
+    if (code !== "archives-loaded")
+      warnings.push({
+        code,
+        message,
+        ...(runId === undefined ? {} : { runId }),
+        ...(data === undefined ? {} : { data }),
+      });
+    const text = code === "archives-loaded" ? message : `warning: ${code}\n${message}`;
+    return output.writeStderr(`${text}\n`).pipe(Effect.ignore);
+  };
+  const field = (): WarningsField => (warnings.length === 0 ? {} : { warnings });
+  return { report, field };
+});
+
+function archivedExportRefusal(cwd: string, cause: SqliteRecordError, json: boolean) {
+  const refusal = cause.cause;
+  if (!(refusal instanceof RunStorageError) || refusal.code !== "run-archived") return undefined;
+  const olderStore = olderStores(recordSqlitePath(resolve(cwd, ".niceeval")))[0];
+  const older = olderStore === undefined ? {} : { olderStore: relative(cwd, olderStore) };
+  if (json)
+    return writeJson({
+      operation: "run.export",
+      outcome: "failed",
+      error: { code: "run-archived", runs: refusal.archivedRuns, ...older },
+    } satisfies RunArchivedDocument);
+  const hint = "olderStore" in older ? `This project still has an older store: ${older.olderStore}\n` : "";
+  return write("stderr", `error: run-archived\n${refusal.message}\n${hint}`);
+}
+
+function deleteOne(cwd: string, runId: string, json: boolean, warnings: () => WarningsField) {
+  return Effect.gen(function* () {
+    const result = yield* Effect.result(rawRunHost.delete({ cwd, runId }));
+    if (Result.isSuccess(result)) {
+      const receipt = result.success;
+      if (json) yield* writeJson({ operation: "run.delete", ...receipt, ...warnings() } satisfies RunDeleteDocument);
+      else yield* write("stdout", `Deleted Run ${receipt.runId}.\n`);
+      return 0;
+    }
+    const { archive } = result.failure;
+    if (archive === undefined) return yield* Effect.fail(failure("delete", result.failure, json));
+    const path = relative(cwd, archive.path);
+    const code = "run-archive-delete-failed";
+    if (json)
+      yield* writeJson({
+        operation: "run.delete",
+        outcome: "failed",
+        error: { code, runId, path, cause: archive.cause },
+      } satisfies RunArchiveDeleteFailedDocument);
+    else
+      yield* write(
+        "stderr",
+        `error: ${code}
+${runId} was not deleted because its archive could not be removed:
+  ${path}: ${archive.cause}
+Fix the directory permissions, then run: niceeval run delete ${runId}
+`,
+      );
+    return 1;
+  });
+}
+
+function upgradeText(cwd: string, { outcome, store, runs, olderStores: older }: RunUpgradeReceipt): string {
+  const path = relative(cwd, store);
+  if (outcome === "already-current") return `${path} already exists. Nothing was changed.\n`;
+  const dry = outcome === "would-create";
+  const attempts = runs.reduce((sum, run) => sum + run.attempts, 0);
+  const stores = older.map((other) => relative(cwd, other)).join(", ");
+  return `${[
+    `${dry ? "Would create" : "Created"} ${path}`,
+    runs.length === 0
+      ? `${dry ? "Would load" : "Loaded"} 0 runs: .niceeval/archive has no archived runs`
+      : `${dry ? "Would load" : "Loaded"} ${runs.length} runs, ${attempts} attempts from .niceeval/archive`,
+    ...(dry ? runs.map((run) => `  ${run.runId}  ${run.experimentId}  ${run.attempts} attempts`) : []),
+    ...(older.length === 0
+      ? []
+      : [
+          runs.length === 0
+            ? `Results in ${stores} can only be viewed with the NiceEval version that wrote them.`
+            : `Results in ${stores} that were not archived can only be viewed with the NiceEval version that wrote them.`,
+        ]),
+    dry ? "Next  niceeval run upgrade" : "Next  niceeval exp <experiment> --dry   see what would run again",
+  ].join("\n")}\n`;
+}
+
+function upgrade(cwd: string, dry: boolean, json: boolean) {
+  return Effect.gen(function* () {
+    const result = yield* Effect.result(upgradeProjectStore(cwd, { dry }));
+    if (Result.isSuccess(result)) {
+      const { store, olderStores: older, ...receipt } = result.success;
+      if (json)
+        yield* writeJson({
+          operation: "run.upgrade",
+          ...receipt,
+          store: relative(cwd, store),
+          olderStores: older.map((path) => relative(cwd, path)),
+        } satisfies RunUpgradeDocument);
+      else yield* write("stdout", upgradeText(cwd, result.success));
+      return 0;
+    }
+    const { code, message, cause } = result.failure;
+    if (json)
+      yield* writeJson({
+        operation: "run.upgrade",
+        outcome: "failed",
+        error: {
+          code,
+          message,
+          ...(cause instanceof InvalidRunArchives
+            ? { archives: cause.archives.map(({ runId, reason, message }) => ({ runId, reason, message })) }
+            : {}),
+        },
+      } satisfies RunUpgradeFailedDocument);
+    else yield* write("stderr", `error: ${code}\n${message}\n`);
+    return 1;
+  });
+}
+
+function recoverOne(cwd: string, runId: string, json: boolean, warnings: () => WarningsField) {
   return Effect.gen(function* () {
     const result = yield* Effect.result(rawRunHost.recover({ cwd, runId }));
     if (Result.isSuccess(result)) {
       const receipt = result.success;
-      if (json) yield* writeJson({ operation: "run.recover", ...receipt });
+      if (json) yield* writeJson({ operation: "run.recover", ...receipt, ...warnings() } satisfies RunRecoverDocument);
       else yield* write("stdout", `Recovered Run ${receipt.runId} as ${receipt.state}.\n`);
       return 0;
     }
@@ -318,6 +456,7 @@ Usage:
   niceeval run delete <run-id> [--yes] [--json]
   niceeval run recover <run-id> [--yes] [--json]
   niceeval run recover --orphaned [--yes] [--json]
+  niceeval run upgrade [--dry] [--json]
   niceeval run import <record-file> [--json]
   niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--overwrite] [--public] [--env-file <file>] [--json]
 `,
@@ -325,15 +464,44 @@ Usage:
       return 0;
     }
     const action = parsed.positionals[0];
-    if (action === undefined || !["list", "delete", "recover", "import", "export"].includes(action)) {
+    if (action === undefined || !["list", "delete", "recover", "upgrade", "import", "export"].includes(action)) {
       return yield* usage(
-        `niceeval run expects exactly one of list, delete, recover, import, or export.
+        `niceeval run expects exactly one of list, delete, recover, upgrade, import, or export.
 `.trimEnd(),
       );
     }
     const facts = yield* invocationFacts();
     const json = parsed.values.json === true;
 
+    const notices = yield* collectNotices;
+    return yield* runAction(action, parsed, facts.cwd, json, notices.field).pipe(
+      Effect.provideService(RunArchiveNotices, notices.report),
+    );
+  });
+}
+
+function runAction(
+  action: string,
+  parsed: CliParsedTokens,
+  cwd: string,
+  json: boolean,
+  warnings: () => WarningsField,
+): Effect.Effect<number, Error, Requirements> {
+  return Effect.gen(function* () {
+    if (action === "upgrade") {
+      const unsupported = unsupportedOption(parsed, ["dry", "json"]);
+      const problem =
+        unsupported !== undefined
+          ? `--${unsupported} is not valid with niceeval run upgrade.`
+          : parsed.positionals.length !== 1
+            ? "niceeval run upgrade does not accept positional arguments."
+            : undefined;
+      if (problem !== undefined) {
+        yield* usage(problem);
+        return 2;
+      }
+      return yield* upgrade(cwd, parsed.values.dry === true, json);
+    }
     if (action === "import" || action === "export") {
       const unsupported = unsupportedOption(
         parsed,
@@ -344,10 +512,10 @@ Usage:
         if (parsed.positionals.length !== 2 || parsed.positionals[1]!.length === 0) {
           return yield* usage("niceeval run import requires one Record file.");
         }
-        const receipt = yield* importRuns(facts.cwd, parsed.positionals[1]!).pipe(
+        const receipt = yield* importRuns(cwd, parsed.positionals[1]!).pipe(
           Effect.mapError((cause) => failure("import", importFailure(parsed.positionals[1]!, cause), json)),
         );
-        const document = importDocument(receipt);
+        const document = { ...importDocument(receipt), ...warnings() };
         if (json) yield* writeJson(document);
         else yield* write("stdout", importSummary(document));
         return document.outcome === "nothing-imported" ? 1 : 0;
@@ -378,11 +546,20 @@ Usage:
         if (envFile !== undefined && envFile.length === 0) {
           return yield* usage("--env-file requires a non-empty file path on niceeval run export.");
         }
-        const receipt = yield* exportRuns(facts.cwd, runIds, out, experimentPrefixes, {
-          public: isPublic,
-          overwrite,
-          ...(envFile === undefined ? {} : { envFile }),
-        }).pipe(Effect.mapError((cause) => failure("export", cause, json)));
+        const exported = yield* Effect.result(
+          exportRuns(cwd, runIds, out, experimentPrefixes, {
+            public: isPublic,
+            overwrite,
+            ...(envFile === undefined ? {} : { envFile }),
+          }),
+        );
+        if (Result.isFailure(exported)) {
+          const refusal = archivedExportRefusal(cwd, exported.failure, json);
+          if (refusal === undefined) return yield* Effect.fail(failure("export", exported.failure, json));
+          yield* refusal;
+          return 1;
+        }
+        const receipt = exported.success;
         if (json) yield* writeJson({ operation: "run.export", outcome: "exported", ...receipt });
         else yield* write("stdout", `Exported ${receipt.runIds.length} Runs to ${out}.\n`);
       }
@@ -417,7 +594,7 @@ Usage:
       }
       const listed = yield* rawRunHost
         .list({
-          cwd: facts.cwd,
+          cwd,
           ...(Array.isArray(states) ? { states: states as [RunState, ...RunState[]] } : {}),
           ...(Array.isArray(experiments) ? { experimentIdPrefix: experiments[0]! } : {}),
           ...(typeof limit === "string" ? { limit: Number(limit) } : {}),
@@ -434,6 +611,7 @@ Usage:
         } satisfies RunListDocument);
         return 0;
       }
+      if (listed.archiveSource !== undefined) yield* write("stdout", `${listed.archiveSource}\n`);
       if (listed.runs.length === 0) {
         yield* write(
           "stdout",
@@ -447,7 +625,7 @@ Usage:
         `${listed.runs
           .map(
             (run) =>
-              `${run.runId}  ${run.state}  ${run.experimentId}  ${run.coverage.published}/${run.coverage.expected}  ${new Date(run.startedAt).toISOString()}${run.completedAt === undefined ? "" : `  ended ${run.completedAt}`}  ${run.invocationId}${run.owner === undefined ? "" : `  owner ${run.owner.state === "unknown" ? `unknown (${ownerReasonText(run.owner.reason)})` : run.owner.state === "alive" ? "running" : "stopped"}  observed ${run.owner.observedAt}`}`,
+              `${run.runId}  ${run.state}  ${run.experimentId}  ${run.coverage.published}/${run.coverage.expected}  ${new Date(run.startedAt).toISOString()}${run.completedAt === undefined ? "" : `  ended ${run.completedAt}`}  ${run.invocationId}${run.owner === undefined ? "" : `  owner ${run.owner.state === "unknown" ? `unknown (${ownerReasonText(run.owner.reason)})` : run.owner.state === "alive" ? "running" : "stopped"}  observed ${run.owner.observedAt}`}${run.archive === "pending" ? "  archive pending" : ""}`,
           )
           .join("\n")}\n`,
       );
@@ -467,7 +645,7 @@ Usage:
       // mutation then enters the same actor as single-Run recovery.
       const listed = yield* rawRunHost
         .list({
-          cwd: facts.cwd,
+          cwd,
           states: ["active", "recovering"],
           record: undefined,
         })
@@ -497,14 +675,19 @@ Usage:
           items.push({ runId: run.runId, outcome: "skipped", reason });
           continue;
         }
-        const result = yield* Effect.result(rawRunHost.recover({ cwd: facts.cwd, runId: run.runId }));
+        const result = yield* Effect.result(rawRunHost.recover({ cwd, runId: run.runId }));
         items.push(
           Result.isFailure(result)
             ? { runId: run.runId, outcome: "failed", reason: result.failure.code }
             : { runId: run.runId, outcome: "recovered" },
         );
       }
-      if (json) yield* writeJson({ operation: "run.recover-orphaned", items } satisfies RunRecoverOrphanedDocument);
+      if (json)
+        yield* writeJson({
+          operation: "run.recover-orphaned",
+          items,
+          ...warnings(),
+        } satisfies RunRecoverOrphanedDocument);
       else {
         if (selected.length === 0) yield* write("stdout", "No orphaned runs\n");
         if (items.length > 0) yield* write("stdout", `${recoverySummary(items)}\nNext: niceeval run list --json\n`);
@@ -524,9 +707,9 @@ Usage:
         const confirmed = yield* confirmation
           .confirm(`Recover Run ${runId} as interrupted?`)
           .pipe(Effect.mapError((cause) => failure("confirm recovery", cause)));
-        if (confirmed) return yield* recoverOne(facts.cwd, runId, json);
+        if (confirmed) return yield* recoverOne(cwd, runId, json, warnings);
       }
-      const damage = action === "delete" ? yield* damageOf(facts.cwd, runId) : undefined;
+      const damage = action === "delete" ? yield* damageOf(cwd, runId) : undefined;
       if (json) {
         yield* writeJson({
           operation: `run.${action}`,
@@ -548,20 +731,8 @@ Usage:
       }
       return 1;
     }
-    if (action === "delete") {
-      const receipt = yield* rawRunHost
-        .delete({ cwd: facts.cwd, runId })
-        .pipe(Effect.mapError((cause) => failure("delete", cause, json)));
-      if (json) yield* writeJson({ operation: "run.delete", ...receipt });
-      else
-        yield* write(
-          "stdout",
-          `Deleted Run ${receipt.runId}.
-`,
-        );
-      return 0;
-    }
-    return yield* recoverOne(facts.cwd, runId, json);
+    if (action === "delete") return yield* deleteOne(cwd, runId, json, warnings);
+    return yield* recoverOne(cwd, runId, json, warnings);
   });
 }
 

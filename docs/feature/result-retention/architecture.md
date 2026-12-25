@@ -45,6 +45,11 @@ interface ArchivedConditions {
   readonly model?: string;
   readonly reasoningEffort?: string;
   readonly flags: Readonly<Record<string, JsonValue>>;
+  /** 是否声明实验级 Hook。省略时不能证明纯改名，已采用的改名结果需要重跑。 */
+  readonly experimentHooks?: {
+    readonly setup: "absent" | "opaque";
+    readonly teardown: "absent" | "opaque";
+  };
 }
 
 interface ArchivedEval {
@@ -115,6 +120,7 @@ interface ArchivedCost {
 }
 
 interface ArchivedGrading {
+  /** 六位 Crockford Base32，只在所属 Attempt 内唯一。 */
   readonly gradingId: string;
   readonly originRunId: string;
   readonly attemptId: string;
@@ -143,6 +149,7 @@ interface ArchivedAssertion {
 
 Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接采用，不用新规则重新折叠。
 引用自其它 Run 的 Attempt 与判分只保存 ID，内容在 origin Run 的归档中。
+`points` 是断言声明的满分。有 `rawScore` 而没有 `score` 表示得分不完整，该 Attempt 不能沿用。
 
 对话按次序保存全部用户与 Agent 消息，正文不裁剪。工具调用保存名称、结果与 `show` 显示的输入输出摘要，不保存完整输出。
 

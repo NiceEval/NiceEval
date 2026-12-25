@@ -166,7 +166,7 @@ import {
   selectedRunRefBrand,
 } from "./types.ts";
 import {
-  openOperationalRecordReadSession,
+  acquireProjectRecordReadSession,
   type PinnedRecordReadSession,
   type SealedRunSummary,
 } from "../sqlite/index.ts";
@@ -372,7 +372,6 @@ interface ReaderLifecycle {
 }
 interface ReaderRuntime {
   readonly root: RecordRoot;
-  readonly client: StorageWorkerClient;
   readonly catalog: RecordAttachmentCatalog;
   readonly lifecycle: ReaderLifecycle;
   readonly session: PinnedRecordReadSession;
@@ -397,21 +396,20 @@ interface ReaderRuntime {
     }
   >;
 }
+function pinnedReadError(cause: unknown): SqliteRecordError {
+  return cause instanceof SqliteRecordError
+    ? cause
+    : new SqliteRecordError(
+        cause instanceof RunStorageError && cause.code === "run-storage-invalid"
+          ? "record-database-invalid"
+          : "record-sqlite-error",
+        "record-reader",
+        "Could not read selected facts",
+        { cause },
+      );
+}
 function pinnedRead<A>(read: () => A): Effect.Effect<A, SqliteRecordError> {
-  return Effect.try({
-    try: read,
-    catch: (cause) =>
-      cause instanceof SqliteRecordError
-        ? cause
-        : new SqliteRecordError(
-            cause instanceof RunStorageError && cause.code === "run-storage-invalid"
-              ? "record-database-invalid"
-              : "record-sqlite-error",
-            "record-reader",
-            "Could not read selected facts",
-            { cause },
-          ),
-  });
+  return Effect.try({ try: read, catch: pinnedReadError });
 }
 const readers = new WeakMap<RecordReadSession, ReaderRuntime>();
 const runSessions = new WeakMap<object, RunRuntime>();
@@ -2531,28 +2529,25 @@ function makeReadSession(runtime: ReaderRuntime): RecordReadSession {
 function openRead(
   root: RecordRoot,
   catalog: RecordAttachmentCatalog,
-): Effect.Effect<RecordReadSession, RecordReaderOpenError, import("effect").Scope.Scope | ProjectStateDatabase> {
+): Effect.Effect<RecordReadSession, RecordReaderOpenError, import("effect").Scope.Scope> {
   return Effect.gen(function* () {
     const rootPath = storageRoot(root);
     if (rootPath === undefined)
       return yield* Effect.fail(
         new RecordBootstrapInvalid({ code: "record-bootstrap-invalid", reason: "record-document-invalid" }),
       );
-    const projectState = yield* ProjectStateDatabase;
-    const client = (yield* projectState.bind(rootPath)).record;
     const lifecycle: ReaderLifecycle = { closed: false };
-    const session = yield* Effect.acquireRelease(
-      pinnedRead(() => openOperationalRecordReadSession(rootPath, undefined, true)),
-      (session) =>
-        Effect.sync(() => {
-          lifecycle.closed = true;
-          session.close();
-        }),
+    const session = yield* acquireProjectRecordReadSession(rootPath, { operationScoped: true }).pipe(
+      Effect.mapError(pinnedReadError),
+    );
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        lifecycle.closed = true;
+      }),
     );
     session.beginOperation();
     const runtime: ReaderRuntime = {
       root,
-      client,
       catalog,
       lifecycle,
       session,
