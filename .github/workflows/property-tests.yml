@@ -2,6 +2,12 @@ name: Property tests
 
 on:
   workflow_dispatch:
+    inputs:
+      live_providers:
+        description: "包含会调用真实付费模型的测试"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -12,5 +18,7 @@ jobs:
     uses: ./.github/workflows/property-suite.yml
     permissions:
       contents: read
+    with:
+      live-providers: ${{ inputs.live_providers }}
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
