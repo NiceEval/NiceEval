@@ -36,17 +36,11 @@ Check a weather assistant: when asked about the weather, it should actually call
 
 ```ts
 // evals/weather-tool.eval.ts
-import { defineEval, defineJudge } from "niceeval";
+import { defineEval } from "niceeval";
 import { includes, jsonMatch, pattern, toolMatch } from "niceeval/expect";
-
-const groundedAnswer = defineJudge({
-  name: "grounded-weather-answer",
-  rubric: "Does the assistant answer using the tool's weather data rather than refusing or being vague?",
-});
 
 export default defineEval({
   description: "Call the weather tool and answer using its result",
-  judge: groundedAnswer,
 
   async test(t) {
     const turn = await t.send("What's the weather in Beijing today?");
@@ -61,7 +55,7 @@ export default defineEval({
     t.check(second.reply, includes("Shanghai"));
 
     // Let a judge model assess open-ended quality
-    t.judge({ question: turn.input, answer: turn.reply }, groundedAnswer).gate(0.7);
+    turn.judge("The assistant answers using the tool's weather data rather than refusing or being vague.").gate(1);
   },
 });
 ```
@@ -74,7 +68,7 @@ import { defineExperiment } from "niceeval";
 import { webAgent } from "../agents/web-agent"; // Your own Adapter, a few dozen lines
 
 export default defineExperiment({
-  agent: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
+  adapter: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
   model: "gpt-5.5",
 });
 ```

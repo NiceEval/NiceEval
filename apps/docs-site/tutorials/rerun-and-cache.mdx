@@ -102,8 +102,8 @@ pnpm exec niceeval show runs --json
 pnpm exec niceeval exp checkout --dry
 ```
 
-NiceEval only reads the current storage format. If the format does not match, the command explicitly refuses to open it and preserves the original files.
-Stop any processes still using the old storage, archive it, then rerun in a new results directory. Do not edit or delete database fields to bypass the check.
+NiceEval only reads the current storage format. If the project has only a store from an older version, the command refuses, leaves the old file unchanged, and points to `niceeval run upgrade`.
+That command creates the current store and loads archived Runs; see [Read historical Records](/troubleshooting/debugging#read-historical-records). Do not edit or delete database fields to bypass the check.
 
 When the storage is readable, the plan distinguishes changes to your inputs from changes to NiceEval itself.
 `niceeval-identity-changed` means the library's contents or behavioral inputs differ. Entries such as `config:`, `source:`, and `data:` describe differences in project inputs.

@@ -28,7 +28,7 @@ Pass `--experiment` repeatedly to run several Experiments at once, for example `
 The `verdict` after `source` is the historical Verdict: `passed` means passed, `failed` means an assertion failed, `errored` means execution errored, and `skipped` means skipped.
 For `errored` and `skipped`, use the gap reason to decide whether to rerun; inspect details with `niceeval show @<locator>`.
 `not-recorded`, `unsupported`, and `invalid` mean the Verdict attachment was not recorded, is unsupported, or has invalid contents; none means passed.
-First collect evidence with `niceeval show @<locator> assertions`. An old-format Record is explicitly rejected when opened and is not upgraded automatically; preserve or archive the original file, then execute again.
+First collect evidence with `niceeval show @<locator> assertions`. A results store written by an older version is not opened; see [Read historical Records](/troubleshooting/debugging#read-historical-records).
 
 ### `--dry` gap codes
 

@@ -143,6 +143,11 @@ jobs:
             echo "::error::release workflow 必须以同一 tag ref 运行: expected=refs/tags/$RELEASE_TAG actual=$GITHUB_REF"
             exit 1
           fi
+          notes=".github/release-notes/$RELEASE_TAG.md"
+          if [ -f "$notes" ] && grep -nE 'PENDING MERGE|<!--' "$notes"; then
+            echo "::error file=$notes::release notes still contain draft markers"
+            exit 1
+          fi
           VERSION="${RELEASE_TAG#v}"
           npm --prefix packages/niceeval version "$VERSION" --no-git-tag-version --allow-same-version
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
@@ -283,7 +288,15 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "GitHub Release $TAG already exists; exact npm candidate was checked"
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes $PRERELEASE_FLAG
+            # npm 已发布，读不到手写说明时退回自动生成，不让发布停在半途。
+            notes="${RUNNER_TEMP}/release-notes.md"
+            if gh api -H "Accept: application/vnd.github.raw+json" \
+              "repos/$GITHUB_REPOSITORY/contents/.github/release-notes/$TAG.md?ref=$TAG" > "$notes" 2>/dev/null; then
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file "$notes" $PRERELEASE_FLAG
+            else
+              echo "::notice::no release notes file for $TAG; using generated notes"
+              gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes $PRERELEASE_FLAG
+            fi
           fi
 
   promote-init:

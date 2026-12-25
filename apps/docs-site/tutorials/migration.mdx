@@ -84,6 +84,28 @@ Scripts that check configuration should also account for two changes:
 
 `status`, `accept`, `recover`, and `list` are subcommands of `exp`. If an Experiment has one of these names, select it with `--experiment <id>`.
 
+## Compare gate
+
+`niceeval compare` no longer accepts `--max-regressions` or `--mode`. Use `--max-drop <n>`: percentage points for pass rates, points for scores.
+
+| Exit code | Meaning |
+| ---: | --- |
+| `0` | The 95% interval excludes a drop larger than `n`, and the candidate results are complete |
+| `1` | The whole interval is a drop larger than `n`, or the command failed |
+| `3` | Not enough evidence, or the candidate left results out |
+
+`--max-regressions` counted regressions, so its number does not carry over. A CI script that fails on any non-zero code now also fails on `3`.
+
+## Removed Providers and entry points
+
+- `incusSandbox`, `vercelSandbox`, and `sandboxRequirements` are removed. Use `dockerSandbox`, `e2bSandbox`, `instaboxSandbox`, `openSandbox`, or your own Provider written with `defineSandbox`. No built-in Provider offers nested Docker.
+- `niceeval sandbox provider …` is removed. `niceeval sandbox` keeps only `cache ls` and `cache prune`.
+- `niceeval/coordination/host`, `niceeval/eval/host`, `niceeval/experiment/host`, `niceeval/project/host`, and `niceeval/run/host` are removed. The types and strict decoders for `exp --json` output are in `niceeval/experiment`.
+
+## Results store
+
+Results are now stored in `.niceeval/record-4.sqlite`. Older stores are not opened, moved, or deleted. Run `niceeval run upgrade` once per project; NiceEval 0.23 and earlier wrote no archives, so their results are not loaded. See [Read historical Records](/troubleshooting/debugging#read-historical-records).
+
 ## Upgrading to 0.20
 
 ### Pinned protocols for Bub and OpenCode
@@ -171,7 +193,6 @@ Legacy names do not keep aliases:
 | `turn.message` | `turn.reply` |
 | `Experiment.judgeRuntime`, `Config.judgeRuntime` | `Experiment.judge`, `Config.judgeProvider` |
 | `niceeval session list/show` | `niceeval exp status [<invocation-id>]` |
-| `niceeval sandbox --record` | `niceeval sandbox --record-root` |
 
 Experiments, `defineAgent`, `defineSandboxAgent`, and built-in Agent factories use `before` / `after`. Manual CLI teardown uses `niceeval exp recover <experiment>`. See [Plugins](/tutorials/plugins) for updated Plugin lifecycle fields.
 

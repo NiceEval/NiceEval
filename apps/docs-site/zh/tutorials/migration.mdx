@@ -84,6 +84,28 @@ description: "按版本倒序汇总作者 API、命令收敛以及 NiceEval 0.20
 
 `status`、`accept`、`recover` 和 `list` 是 `exp` 的子命令。Experiment 与它们同名时，用 `--experiment <id>` 选择。
 
+## 比较门槛
+
+`niceeval compare` 删除了 `--max-regressions` 和 `--mode`，改用 `--max-drop <n>`：通过率按百分点计，分数按分计。
+
+| 退出码 | 含义 |
+| ---: | --- |
+| `0` | 95% 区间排除了超过 `n` 的下降，且候选结果完整 |
+| `1` | 整个区间都是超过 `n` 的下降，或命令执行失败 |
+| `3` | 证据不足，或候选漏掉了结果 |
+
+`--max-regressions` 数的是退化个数，原来的数值不能直接沿用。遇到非零退出码就失败的 CI 脚本，现在也会因 `3` 失败。
+
+## 删除的 Provider 与入口
+
+- 删除 `incusSandbox`、`vercelSandbox` 和 `sandboxRequirements`。改用 `dockerSandbox`、`e2bSandbox`、`instaboxSandbox`、`openSandbox`，或用 `defineSandbox` 编写自己的 Provider。内置 Provider 都不提供嵌套 Docker。
+- 删除 `niceeval sandbox provider …`。`niceeval sandbox` 只保留 `cache ls` 和 `cache prune`。
+- 删除 `niceeval/coordination/host`、`niceeval/eval/host`、`niceeval/experiment/host`、`niceeval/project/host` 和 `niceeval/run/host`。`exp --json` 输出的类型与严格解码器在 `niceeval/experiment`。
+
+## 结果库
+
+结果现在存放在 `.niceeval/record-4.sqlite`。旧版本的结果库不会被打开、移动或删除。每个项目运行一次 `niceeval run upgrade`；NiceEval 0.23 及更早的版本没有写过归档，它们的结果不会载入。见[读取历史 Record](/zh/troubleshooting/debugging#读取历史-record)。
+
 ## 升级到 0.20
 
 ### Bub 与 OpenCode 固定协议
@@ -174,7 +196,6 @@ pnpm --silent exec niceeval show run:<run-id> --json
 | `turn.message` | `turn.reply` |
 | `Experiment.judgeRuntime`、`Config.judgeRuntime` | `Experiment.judge`、`Config.judgeProvider` |
 | `niceeval session list/show` | `niceeval exp status [<invocation-id>]` |
-| `niceeval sandbox --record` | `niceeval sandbox --record-root` |
 
 Experiment、`defineAgent`、`defineSandboxAgent` 与内建 Agent 工厂统一使用 `before` / `after`。CLI 的手动收尾改用 `niceeval exp recover <experiment>`。
 Plugin 写法与生命周期字段详见 [Plugin](/zh/tutorials/plugins)。
