@@ -27,8 +27,8 @@ import {
 } from "../attachment/content.ts";
 import {
   AttemptIdSchema,
+  GradingIdSchema,
   RecordBlobKeySchema,
-  RecordIdSchema,
   RunIdSchema,
   Sha256DigestSchema,
 } from "../codec/identifiers.ts";
@@ -43,16 +43,8 @@ import {
   collectionItemPointerBytes,
   readAttachmentPayload,
 } from "../sqlite/attachment-payload.ts";
-import {
-  decodeAttemptDocument,
-  decodeMemberDocument,
-  decodeRecordDocument,
-  decodeRunDocument,
-  encodeAttemptDocument,
-  encodeMemberDocument,
-  encodeRecordDocument,
-  encodeRunDocument,
-} from "../codec/index.ts";
+import { decodeMemberDocument } from "../codec/index.ts";
+import { decodeStoredRun, type StoredRunDocuments } from "../codec/stored-run.ts";
 import { canonicalizeRecordJson } from "../definition/canonical.ts";
 import {
   RecordCoreInvalid,
@@ -78,25 +70,16 @@ import {
   type RecordContribution,
   type RecordWriteCommand,
 } from "../authoring.ts";
-import type {
-  AttemptCompletion,
-  AttemptDocument,
-  MemberDocument,
-  RecordAttachmentOwner,
-  RecordDocument,
-  RecordSlotIdentity,
-  RunDocument,
-} from "../model/core.ts";
-import { canonicalizeRunContext, type RunContext } from "../model/run-context.ts";
+import type { AttemptOutcome, GradingSkip, RecordAttachmentOwner, RecordGradingRef } from "../model/core.ts";
 import {
   compareCanonicalIdentity,
   type AttemptId,
+  type GradingId,
   type RunId,
   type Sha256Digest,
   type SlotId,
 } from "../model/identifiers.ts";
 import type { RecordCoreRead, RecordWarning } from "../model/read-state.ts";
-import { validateExpectedSlots } from "../model/validation.ts";
 import { RecordResourceLimitExceeded } from "../platform/errors.ts";
 import { recordRootPaths, type RecordRoot } from "../platform/root.ts";
 import { RecordEntropy, type RecordEntropyService } from "../platform/services.ts";
@@ -155,7 +138,8 @@ import type { RecordWriteError } from "../writer/types.ts";
 import type {
   AttemptRecordsWriter,
   AttemptWriteSession,
-  CreateRunRequest,
+  GradingWriteSession,
+  OpenRunWriterRequest,
   OwnerRecordsWriter,
   ReadableAttempt,
   ReadableRun,
@@ -164,12 +148,9 @@ import type {
   RecordCompleteView,
   RecordHostSDK,
   RecordReadSession,
-  RecordSealReceipt,
   RecordSelection,
   RecordSelectionProblem,
   RecordSelectionRequest,
-  ReferenceRunWriteSession,
-  RunCompletion,
   RunWriteSession,
   SelectedAttemptRef,
   SelectedOwnerRef,
@@ -178,18 +159,25 @@ import type {
 } from "./types.ts";
 import {
   attemptWriteSessionBrand,
+  gradingWriteSessionBrand,
   runWriteSessionBrand,
   selectedAttemptRefBrand,
   selectedOwnerRefBrand,
   selectedRunRefBrand,
 } from "./types.ts";
 import {
-  openOperationalRecordReadSession,
+  acquireProjectRecordReadSession,
   type PinnedRecordReadSession,
   type SealedRunSummary,
 } from "../sqlite/index.ts";
-import type { StageContentBatchInput, SourceBarrierRequest } from "../sqlite/types.ts";
-import type { RunResourcePage } from "../../run/storage/types.ts";
+import type { SealedClosure, StageContentBatchInput, SourceBarrierRequest } from "../sqlite/types.ts";
+import { bindReference, type RunStorageCommandError } from "../../run/storage/sqlite.ts";
+import type {
+  BindReferenceInput,
+  PublicationReceipt,
+  PublishedGradingRef,
+  RunResourcePage,
+} from "../../run/storage/types.ts";
 import { RunStorageError } from "../../run/storage/errors.ts";
 
 type AnyDefinition<Owner extends RecordAttachmentOwner = RecordAttachmentOwner> = RecordAttachmentDefinition<
@@ -207,6 +195,7 @@ const CONTENT_BATCH_CHUNKS = Math.min(
   Math.max(1, Math.floor(RECORD_SQLITE_MAX_PUBLISH_BYTES / RECORD_SQLITE_CHUNK_BYTES)),
 );
 const CONTENT_READ_PAGE_ROWS = Math.min(4, RECORD_SQLITE_MAX_PAGE_ROWS);
+const CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const canonicalLimits = {
   maximumJsonBytes: RECORD_JSON_MAXIMUM_BYTES,
   maximumDepth: 64,
@@ -317,13 +306,6 @@ function hasOwnMarker(value: unknown, key: string): boolean {
   );
 }
 
-interface StoredAttachment {
-  readonly metadata: FinalizedAttachmentMetadata;
-  readonly ownerKind: RecordAttachmentOwner;
-  readonly ownerAttemptId: AttemptId | undefined;
-  readonly family: string;
-  readonly revision: number | undefined;
-}
 interface CollectionState {
   readonly authoring: AttemptRecordCollectionRuntime;
   readonly attachmentId: string;
@@ -338,18 +320,30 @@ interface CollectionState {
       }
     | undefined;
 }
-interface AttemptRuntime {
+type OwnerRuntime =
+  | { readonly kind: "run"; readonly runId: RunId }
+  | { readonly kind: "attempt"; readonly runId: RunId; readonly attemptId: AttemptId }
+  | {
+      readonly kind: "grading";
+      /** The Run that publishes the grading. */
+      readonly runId: RunId;
+      readonly attemptId: AttemptId;
+      readonly gradingId: GradingId;
+    };
+/** One owner that still accepts Attachments. */
+interface OwnerWriter<Owner extends OwnerRuntime = OwnerRuntime> {
   readonly run: RunRuntime;
-  readonly attemptId: AttemptId;
-  readonly slotId: SlotId;
+  readonly owner: Owner;
   state: "open" | "completing" | "completed" | "failed";
-  completion: AttemptCompletion | undefined;
   readonly families: Set<string>;
+}
+interface AttemptRuntime extends OwnerWriter<Extract<OwnerRuntime, { readonly kind: "attempt" }>> {
   readonly collections: Map<string, CollectionState>;
   pendingAppends: number;
   readonly appendAcks: Queue.Queue<void>;
   handle: AttemptWriteSession | undefined;
 }
+type GradingRuntime = OwnerWriter<Extract<OwnerRuntime, { readonly kind: "grading" }>>;
 interface AppendCommand {
   readonly attempt: AttemptRuntime;
   readonly attachmentId: string;
@@ -362,39 +356,30 @@ interface RunRuntime {
   readonly coordination: RecordCoordinationService;
   readonly entropy: RecordEntropyService;
   readonly catalog: RecordAttachmentCatalog;
-  readonly record: RecordDocument;
   readonly writerGeneration: string;
   readonly runId: RunId;
-  readonly experimentId: CreateRunRequest["experimentId"];
-  readonly context: RunContext;
-  readonly startedAt: CreateRunRequest["startedAt"];
-  readonly expectedSlots: readonly RecordSlotIdentity[];
-  readonly expectedBySlot: ReadonlyMap<SlotId, RecordSlotIdentity>;
   readonly lock: Semaphore.Semaphore;
   readonly queue: Queue.Queue<AppendCommand>;
   readonly attempts: Map<AttemptId, AttemptRuntime>;
-  readonly members: Map<SlotId, MemberDocument>;
-  readonly reservations: Set<SlotId>;
-  readonly families: Set<string>;
-  readonly attachments: Map<string, StoredAttachment>;
-  state: "open" | "sealing" | "sealed" | "failed";
+  /** The Run as an Attachment owner. */
+  readonly writer: OwnerWriter;
+  state: "open" | "closed" | "failed";
   failure: RecordWriteError | undefined;
-  handle: object | undefined;
+  handle: RunWriteSession | undefined;
 }
 interface ReaderLifecycle {
   closed: boolean;
 }
-type OwnerRuntime =
-  | { readonly kind: "run"; readonly runId: RunId }
-  | { readonly kind: "attempt"; readonly runId: RunId; readonly attemptId: AttemptId };
 interface ReaderRuntime {
   readonly root: RecordRoot;
-  readonly client: StorageWorkerClient;
   readonly catalog: RecordAttachmentCatalog;
   readonly lifecycle: ReaderLifecycle;
   readonly session: PinnedRecordReadSession;
   readonly runs: WeakMap<SelectedRunRef, RunId>;
-  readonly attempts: WeakMap<SelectedAttemptRef, { readonly runId: RunId; readonly attemptId: AttemptId }>;
+  readonly attempts: WeakMap<
+    SelectedAttemptRef,
+    { readonly runId: RunId; readonly attemptId: AttemptId; readonly grading: RecordGradingRef }
+  >;
   readonly owners: WeakMap<SelectedOwnerRef, OwnerRuntime>;
   readonly selections: WeakSet<RecordSelection>;
   readonly coreCache: Map<RunId, SealedRunCore>;
@@ -411,21 +396,20 @@ interface ReaderRuntime {
     }
   >;
 }
+function pinnedReadError(cause: unknown): SqliteRecordError {
+  return cause instanceof SqliteRecordError
+    ? cause
+    : new SqliteRecordError(
+        cause instanceof RunStorageError && cause.code === "run-storage-invalid"
+          ? "record-database-invalid"
+          : "record-sqlite-error",
+        "record-reader",
+        "Could not read selected facts",
+        { cause },
+      );
+}
 function pinnedRead<A>(read: () => A): Effect.Effect<A, SqliteRecordError> {
-  return Effect.try({
-    try: read,
-    catch: (cause) =>
-      cause instanceof SqliteRecordError
-        ? cause
-        : new SqliteRecordError(
-            cause instanceof RunStorageError && cause.code === "run-storage-invalid"
-              ? "record-database-invalid"
-              : "record-sqlite-error",
-            "record-reader",
-            "Could not read selected facts",
-            { cause },
-          ),
-  });
+  return Effect.try({ try: read, catch: pinnedReadError });
 }
 const readers = new WeakMap<RecordReadSession, ReaderRuntime>();
 const runSessions = new WeakMap<object, RunRuntime>();
@@ -441,7 +425,7 @@ export interface PlanningExactReference {
   readonly record: RecordRoot;
   readonly originRunId: RunId;
   readonly attemptId: AttemptId;
-  readonly publicationIdentity: NonNullable<SelectedAttemptRef["publicationIdentity"]>;
+  readonly grading: RecordGradingRef;
   readonly [exactReferenceBrand]: true;
 }
 const exactReferences = new WeakSet<PlanningExactReference>();
@@ -460,53 +444,35 @@ export function detachPlanningReference(
 ): PlanningExactReference | undefined {
   const runtime = readers.get(reader),
     capability = selectedAttemptCapabilities.get(attempt);
-  const publication = attempt.publicationIdentity;
-  if (
-    runtime === undefined ||
-    runtime.lifecycle.closed ||
-    capability?.lifecycle !== runtime.lifecycle ||
-    publication === undefined ||
-    publication.originRunId !== attempt.originRunId ||
-    publication.attemptId !== attempt.attemptId
-  )
+  if (runtime === undefined || runtime.lifecycle.closed || capability?.lifecycle !== runtime.lifecycle)
     return undefined;
   const reference: PlanningExactReference = Object.freeze({
     record: runtime.root,
     originRunId: attempt.originRunId,
     attemptId: attempt.attemptId,
-    publicationIdentity: publication,
+    grading: attempt.grading,
     [exactReferenceBrand]: true as const,
   });
   exactReferences.add(reference);
   return reference;
 }
 
-/** Stages Core membership; the following binding transaction rechecks the publication CAS. */
-export function stagePlanningReference(
-  session: RunWriteSession | ReferenceRunWriteSession,
-  input: {
-    readonly slotId: SlotId;
-    readonly action: "carried" | "accepted";
-    readonly reference: PlanningExactReference;
-  },
-): Effect.Effect<void, RecordWriteError> {
-  const run = runSessions.get(session);
-  if (run === undefined || !exactReferences.has(input.reference) || !sameRoot(run.root, input.reference.record)) {
+/** Binds a planned reference; the transaction checks that both publications still exist. */
+export function bindPlanningReference(
+  root: RecordRoot,
+  input: Omit<BindReferenceInput, "reference" | "deadlineEpochMs"> & { readonly reference: PlanningExactReference },
+): Effect.Effect<PublicationReceipt, RecordReferenceInvalid | RunStorageCommandError, ProjectStateDatabase> {
+  const { reference } = input;
+  const rootPath = storageRoot(root);
+  if (rootPath === undefined || !exactReferences.has(reference) || !sameRoot(root, reference.record))
     return Effect.fail(new RecordReferenceInvalid({ code: "record-reference-invalid" }));
-  }
-  return run.lock.withPermits(1)(
-    Effect.gen(function* () {
-      yield* assertRunOpen(run);
-      if (!run.expectedBySlot.has(input.slotId) || run.reservations.has(input.slotId))
-        return yield* Effect.fail(coreInvalid());
-      run.members.set(input.slotId, {
-        slotId: input.slotId,
-        action: input.action,
-        attempt: { originRunId: input.reference.originRunId, attemptId: input.reference.attemptId },
-      });
-      run.reservations.add(input.slotId);
-    }),
-  );
+  const published: PublishedGradingRef = {
+    originRunId: reference.originRunId,
+    attemptId: reference.attemptId,
+    gradingRunId: reference.grading.runId,
+    gradingId: reference.grading.gradingId,
+  };
+  return bindReference(rootPath, { ...input, reference: published, deadlineEpochMs: deadline() });
 }
 
 export function selectPlanningLocator(
@@ -579,12 +545,14 @@ export function selectPlanningSources(reader: RecordReadSession, positions: read
           slotId: slot.slotId,
           action: publication.action,
           attempt: { originRunId: publication.originRunId, attemptId: publication.attemptId },
+          grading: { runId: publication.gradingRunId, gradingId: publication.gradingId },
         });
         if (Result.isFailure(decoded) || decoded.success.attempt === null)
           return yield* Effect.fail(
             new RecordIntegrityFailure({ code: "record-integrity-failure", runId, reason: "core-invalid" }),
           );
         ids.add(publication.originRunId);
+        ids.add(publication.gradingRunId);
         // A carried rename still needs its earlier accepted membership as
         // proof. The latest barrier and origin alone cannot establish it.
         if (publication.action === "carried") {
@@ -605,7 +573,7 @@ export function selectPlanningSources(reader: RecordReadSession, positions: read
             runtime,
             decoded.success.attempt.originRunId,
             decoded.success.attempt.attemptId,
-            publication.publicationIdentity,
+            decoded.success.grading,
           ),
         });
       }
@@ -661,7 +629,7 @@ export function selectPlanningSources(reader: RecordReadSession, positions: read
                   candidate.position.attemptOrdinal === slot.attemptOrdinal,
               )
             )
-              ids.add(member.attempt.originRunId);
+              ids.add(member.attempt.originRunId).add(member.attempt.grading.runId);
           }
         }
     }
@@ -686,13 +654,10 @@ export function selectPlanningSources(reader: RecordReadSession, positions: read
   });
 }
 
-export function writerGenerationForRunSession(session: RunWriteSession | ReferenceRunWriteSession): string | undefined {
-  return runSessions.get(session)?.writerGeneration;
-}
-
 interface SourcesAppendState {
   readonly items: readonly Record<string, unknown>[];
   readonly contents: readonly PersistedContentMetadata[];
+  readonly logicalIdentity: string;
 }
 const sourcesAppendState = new WeakMap<RunRuntime, SourcesAppendState>();
 
@@ -718,7 +683,7 @@ export function appendRunSourcesBeforeAttempt(
           unknown
         >[];
         const previous = sourcesAppendState.get(run);
-        if (previous === undefined && run.families.has(sourcesRecordAttachment.family))
+        if (previous === undefined && run.writer.families.has(sourcesRecordAttachment.family))
           return yield* Effect.fail(recordAlreadyWritten({ owner: "run", family: sourcesRecordAttachment.family }));
         const items = [...(previous?.items ?? [])];
         const known = new Map(items.map((item) => [JSON.stringify([item.path, item.sha256]), item]));
@@ -747,13 +712,10 @@ export function appendRunSourcesBeforeAttempt(
         }
         if (additions.length === 0 && previous !== undefined) return;
         const targetId = attachmentIdentity({ kind: "run", runId: run.runId }, sourcesRecordAttachment.family);
-        const stagingId = attachmentIdentity(
-          { kind: "attempt", runId: run.runId, attemptId: attempt.attemptId },
-          sourcesRecordAttachment.family,
-        );
+        const stagingId = attachmentIdentity(attempt.owner, sourcesRecordAttachment.family);
         for (const [attachmentId, ownerKind, ownerAttemptId] of [
           [targetId, "run", undefined],
-          [stagingId, "attempt", attempt.attemptId],
+          [stagingId, "attempt", attempt.owner.attemptId],
         ] as const)
           yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
             run.client.admitAttachment({
@@ -761,8 +723,8 @@ export function appendRunSourcesBeforeAttempt(
               writerGeneration: run.writerGeneration,
               attachmentId,
               ownerKind,
-              ownerRunId: run.runId,
               ownerAttemptId,
+              ownerGradingId: undefined,
               family: sourcesRecordAttachment.family,
               familyRevision: persistence.success.revision,
               deadlineEpochMs,
@@ -794,22 +756,15 @@ export function appendRunSourcesBeforeAttempt(
           run.client.appendRunSources({
             runId: run.runId,
             writerGeneration: run.writerGeneration,
-            attemptId: attempt.attemptId,
+            attemptId: attempt.owner.attemptId,
             stagingAttachmentId: stagingId,
-            expectedLogicalIdentity: run.attachments.get(targetId)?.metadata.logicalIdentity,
+            expectedLogicalIdentity: previous?.logicalIdentity,
             attachment: metadata,
             deadlineEpochMs,
           }),
         );
-        sourcesAppendState.set(run, { items, contents });
-        run.families.add(sourcesRecordAttachment.family);
-        run.attachments.set(targetId, {
-          metadata,
-          ownerKind: "run",
-          ownerAttemptId: undefined,
-          family: sourcesRecordAttachment.family,
-          revision: persistence.success.revision,
-        });
+        sourcesAppendState.set(run, { items, contents, logicalIdentity: metadata.logicalIdentity });
+        run.writer.families.add(sourcesRecordAttachment.family);
       }),
     )
     .pipe(Effect.tapError((error) => Effect.sync(() => poison(run, error))));
@@ -828,17 +783,11 @@ export function discardAttemptWriteSession(session: AttemptWriteSession): Effect
           attempt.run.client.discardAttempt({
             runId: attempt.run.runId,
             writerGeneration: attempt.run.writerGeneration,
-            attemptId: attempt.attemptId,
+            attemptId: attempt.owner.attemptId,
             deadlineEpochMs,
           }),
         );
-        attempt.run.attempts.delete(attempt.attemptId);
-        attempt.run.reservations.delete(attempt.slotId);
-        for (const [attachmentId, attachment] of attempt.run.attachments) {
-          if (attachment.ownerKind === "attempt" && attachment.ownerAttemptId === attempt.attemptId) {
-            attempt.run.attachments.delete(attachmentId);
-          }
-        }
+        attempt.run.attempts.delete(attempt.owner.attemptId);
         attemptSessions.delete(session);
       }),
     );
@@ -849,7 +798,8 @@ function attachmentIdentity(owner: OwnerRuntime, family: string): string {
   return attachmentId({
     runId: owner.runId,
     owner: owner.kind,
-    attemptId: owner.kind === "attempt" ? owner.attemptId : undefined,
+    attemptId: owner.kind === "run" ? undefined : owner.attemptId,
+    gradingId: owner.kind === "grading" ? owner.gradingId : undefined,
     family,
   });
 }
@@ -927,7 +877,7 @@ function assertRunOpen(run: RunRuntime): Effect.Effect<void, RecordWriteError> {
         recordDraftStateError({
           code: "record-draft-state-invalid",
           operation: "record",
-          state: run.state === "sealed" ? "published" : run.state === "failed" ? "failed" : "publishing",
+          state: run.state === "failed" ? "failed" : "published",
         }),
       );
 }
@@ -1035,10 +985,7 @@ function admitCollection(
 ): Effect.Effect<CollectionState, RecordWriteError> {
   const current = attempt.collections.get(authoring.attachment.family);
   if (current !== undefined) return Effect.succeed(current);
-  const attachmentId = attachmentIdentity(
-    { kind: "attempt", runId: run.runId, attemptId: attempt.attemptId },
-    authoring.attachment.family,
-  );
+  const attachmentId = attachmentIdentity(attempt.owner, authoring.attachment.family);
   return Effect.gen(function* () {
     yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
       run.client.admitAttachment({
@@ -1046,8 +993,8 @@ function admitCollection(
         writerGeneration: run.writerGeneration,
         attachmentId,
         ownerKind: "attempt",
-        ownerRunId: run.runId,
-        ownerAttemptId: attempt.attemptId,
+        ownerAttemptId: attempt.owner.attemptId,
+        ownerGradingId: undefined,
         family: authoring.attachment.family,
         familyRevision: authoring.persistence.revision,
         deadlineEpochMs,
@@ -1347,55 +1294,45 @@ function storeAttachmentMetadata(input: {
 }
 
 function writeAttachment<Value>(
-  input: {
-    readonly run: RunRuntime;
-    readonly persistence: AnyPersistence;
-    readonly value: Value | ((builder: RecordAttachmentSessionBuilder) => Value);
-  } & (
-    | { readonly owner: "run"; readonly attempt: undefined }
-    | { readonly owner: "attempt"; readonly attempt: AttemptRuntime }
-  ),
+  writer: OwnerWriter,
+  persistence: AnyPersistence,
+  value: Value | ((builder: RecordAttachmentSessionBuilder) => Value),
 ): Effect.Effect<void, RecordWriteError | AttachedContentError<Value>, AttachedContentRequirements<Value>> {
-  const targetFamilies = input.attempt?.families ?? input.run.families;
-  const family = input.persistence.attachment.family;
+  const { run, owner, families } = writer;
+  const family = persistence.attachment.family;
   let storageAdmissionStarted = false;
-  const ownerRuntime: OwnerRuntime =
-    input.owner === "run"
-      ? { kind: "run", runId: input.run.runId }
-      : { kind: "attempt", runId: input.run.runId, attemptId: input.attempt.attemptId };
   return Effect.gen(function* () {
-    yield* input.run.lock.withPermits(1)(
+    yield* run.lock.withPermits(1)(
       Effect.gen(function* () {
-        yield* assertRunOpen(input.run);
-        if (input.attempt !== undefined && input.attempt.state !== "open")
-          return yield* Effect.fail(recordWriterClosed());
-        if (targetFamilies.has(family)) return yield* Effect.fail(recordAlreadyWritten({ owner: input.owner, family }));
-        targetFamilies.add(family);
+        yield* assertRunOpen(run);
+        if (writer.state !== "open") return yield* Effect.fail(recordWriterClosed());
+        if (families.has(family)) return yield* Effect.fail(recordAlreadyWritten({ owner: owner.kind, family }));
+        families.add(family);
       }),
     );
     const prepared = yield* prepareStreamingRecordAttachment({
-      definition: input.persistence.attachment,
-      value: input.value as never,
+      definition: persistence.attachment,
+      value: value as never,
     });
-    const attachmentId = attachmentIdentity(ownerRuntime, family);
+    const attachmentId = attachmentIdentity(owner, family);
     storageAdmissionStarted = true;
-    yield* withWriteAdmission(input.run.coordination, input.run.root, (deadlineEpochMs) =>
-      input.run.client.admitAttachment({
-        runId: input.run.runId,
-        writerGeneration: input.run.writerGeneration,
+    yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
+      run.client.admitAttachment({
+        runId: run.runId,
+        writerGeneration: run.writerGeneration,
         attachmentId,
-        ownerKind: input.owner,
-        ownerRunId: input.run.runId,
-        ownerAttemptId: input.attempt?.attemptId,
+        ownerKind: owner.kind,
+        ownerAttemptId: owner.kind === "run" ? undefined : owner.attemptId,
+        ownerGradingId: owner.kind === "grading" ? owner.gradingId : undefined,
         family,
-        familyRevision: input.persistence.revision,
+        familyRevision: persistence.revision,
         deadlineEpochMs,
       }),
     );
-    const contentBatch = makeContentBatch(input.run);
+    const contentBatch = makeContentBatch(run);
     const contents = yield* Effect.forEach(
       prepared.contents,
-      (source) => processContent({ run: input.run, attachmentId, source, batch: contentBatch }),
+      (source) => processContent({ run, attachmentId, source, batch: contentBatch }),
       { concurrency: 1 },
     );
     yield* contentBatch.flush();
@@ -1412,10 +1349,10 @@ function writeAttachment<Value>(
     });
     for (let offset = 0; offset < references.length; offset += RECORD_SQLITE_MAX_PUBLISH_ROWS) {
       const refs = references.slice(offset, offset + RECORD_SQLITE_MAX_PUBLISH_ROWS);
-      yield* withWriteAdmission(input.run.coordination, input.run.root, (deadlineEpochMs) =>
-        input.run.client.stageAttachmentReferences({
-          runId: input.run.runId,
-          writerGeneration: input.run.writerGeneration,
+      yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
+        run.client.stageAttachmentReferences({
+          runId: run.runId,
+          writerGeneration: run.writerGeneration,
           attachmentId,
           references: refs,
           deadlineEpochMs,
@@ -1423,20 +1360,14 @@ function writeAttachment<Value>(
       );
     }
     const metadata = yield* storeAttachmentMetadata({
-      run: input.run,
+      run,
       attachmentId,
       payloadBytes: prepared.payloadBytes,
       references,
       contents,
       collection: undefined,
     });
-    input.run.attachments.set(attachmentId, {
-      metadata,
-      ownerKind: input.owner,
-      ownerAttemptId: input.attempt?.attemptId,
-      family,
-      revision: input.persistence.revision,
-    });
+    yield* finalizeAttachment(run, metadata);
   }).pipe(
     Effect.tapError((error) =>
       Effect.sync(() => {
@@ -1449,13 +1380,28 @@ function writeAttachment<Value>(
           "code" in error &&
           error.code === "record-attachment-encode-error"
         ) {
-          targetFamilies.delete(family);
+          families.delete(family);
         } else {
-          poison(input.run, error as RecordWriteError);
+          poison(run, error as RecordWriteError);
         }
       }),
     ),
   ) as Effect.Effect<void, RecordWriteError | AttachedContentError<Value>, AttachedContentRequirements<Value>>;
+}
+
+/** Freezes one Attachment; its owner cannot be sealed while any is unfinished. */
+function finalizeAttachment(
+  run: RunRuntime,
+  attachment: FinalizedAttachmentMetadata,
+): Effect.Effect<void, RecordWriteError> {
+  return withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
+    run.client.finalizeAttachment({
+      runId: run.runId,
+      writerGeneration: run.writerGeneration,
+      attachment,
+      deadlineEpochMs,
+    }),
+  );
 }
 
 function finishCollections(attempt: AttemptRuntime): Effect.Effect<void, RecordWriteError> {
@@ -1492,20 +1438,14 @@ function finishCollections(attempt: AttemptRuntime): Effect.Effect<void, RecordW
           digest: collection.itemHash.digest("hex"),
         },
       });
-      attempt.run.attachments.set(collection.attachmentId, {
-        metadata,
-        ownerKind: "attempt",
-        ownerAttemptId: attempt.attemptId,
-        family: collection.authoring.attachment.family,
-        revision: collection.authoring.persistence.revision,
-      });
+      yield* finalizeAttachment(attempt.run, metadata);
     }
   });
 }
 function completeAttempt(
   attempt: AttemptRuntime,
-  completion: AttemptCompletion,
-): Effect.Effect<void, RecordWriteError> {
+  completion: { readonly outcome: AttemptOutcome },
+): Effect.Effect<SealedClosure, RecordWriteError> {
   return Effect.gen(function* () {
     yield* attempt.run.lock.withPermits(1)(
       Effect.gen(function* () {
@@ -1520,20 +1460,18 @@ function completeAttempt(
       }),
     );
     yield* finishCollections(attempt);
-    const slot = attempt.run.expectedBySlot.get(attempt.slotId);
-    if (slot === undefined) return yield* Effect.fail(coreInvalid());
-    attempt.completion = completion;
-    attempt.run.members.set(attempt.slotId, {
-      slotId: attempt.slotId,
-      action: "executed",
-      attempt: { originRunId: attempt.run.runId, attemptId: attempt.attemptId },
-    });
+    const closure = yield* withWriteAdmission(attempt.run.coordination, attempt.run.root, (deadlineEpochMs) =>
+      attempt.run.client.sealAttempt({
+        runId: attempt.run.runId,
+        writerGeneration: attempt.run.writerGeneration,
+        attemptId: attempt.owner.attemptId,
+        outcome: completion.outcome,
+        deadlineEpochMs,
+      }),
+    );
     attempt.state = "completed";
     if (attempt.handle !== undefined) attemptSessions.delete(attempt.handle);
-    const metadata = buildRunMetadata(attempt.run, Date.now() as RunDocument["completedAt"]);
-    yield* withWriteAdmission(attempt.run.coordination, attempt.run.root, (deadlineEpochMs) =>
-      attempt.run.client.stageRunPublicationMetadata({ ...metadata, deadlineEpochMs }),
-    );
+    return closure;
   }).pipe(
     Effect.tapError((error) =>
       Effect.sync(() => {
@@ -1543,13 +1481,100 @@ function completeAttempt(
     ),
   );
 }
-function makeAttemptSession(attempt: AttemptRuntime): AttemptWriteSession {
-  const writeDefinition = (definition: unknown, value: unknown) => {
-    const persistence = resolvePersistence(attempt.run.catalog, definition, "attempt");
-    return Result.isFailure(persistence)
-      ? Effect.fail(persistence.failure)
-      : writeAttachment({ run: attempt.run, owner: "attempt", attempt, persistence: persistence.success, value });
+/** Six Crockford characters; the store rejects a repeat within one Attempt. */
+function mintGradingId(entropy: RecordEntropyService): Effect.Effect<GradingId, RecordWriteError> {
+  return Effect.flatMap(entropy.uuid, (raw) => {
+    const bytes = createHash("sha256").update(raw).digest();
+    const decoded = Schema.decodeUnknownResult(GradingIdSchema)(
+      Array.from({ length: 6 }, (_, index) => CROCKFORD_ALPHABET[bytes[index]! & 31]).join(""),
+    );
+    return Result.isFailure(decoded) ? Effect.fail(coreInvalid()) : Effect.succeed(decoded.success);
+  });
+}
+function createGrading(
+  run: RunRuntime,
+  input: {
+    readonly attemptId: AttemptId;
+    readonly gradingIdentityDigest: string;
+    readonly cause: "executed" | "replayed" | "judge-only";
+    readonly baseGradingId: GradingId | undefined;
+  },
+): Effect.Effect<GradingWriteSession, RecordWriteError> {
+  return run.lock.withPermits(1)(
+    Effect.gen(function* () {
+      yield* assertRunOpen(run);
+      const gradingId = yield* mintGradingId(run.entropy);
+      yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
+        run.client.admitGrading({
+          runId: run.runId,
+          writerGeneration: run.writerGeneration,
+          gradingId,
+          ...input,
+          deadlineEpochMs,
+        }),
+      );
+      return makeGradingSession({
+        run,
+        owner: { kind: "grading", runId: run.runId, attemptId: input.attemptId, gradingId },
+        state: "open",
+        families: new Set(),
+      });
+    }),
+  );
+}
+function makeGradingSession(grading: GradingRuntime): GradingWriteSession {
+  const { run, owner } = grading;
+  const { write } = definitionWriter(grading);
+  return Object.freeze({
+    attemptId: owner.attemptId,
+    gradingId: owner.gradingId,
+    [gradingWriteSessionBrand]: () => undefined,
+    attach: write as GradingWriteSession["attach"],
+    records: Object.freeze({ write: write as OwnerRecordsWriter<"grading">["write"] }),
+    complete: ({ skip }: { readonly skip?: GradingSkip | undefined } = {}) =>
+      Effect.gen(function* () {
+        yield* run.lock.withPermits(1)(
+          Effect.gen(function* () {
+            yield* assertRunOpen(run);
+            if (grading.state !== "open") return yield* Effect.fail(recordWriterClosed());
+            grading.state = "completing";
+          }),
+        );
+        const closure = yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
+          run.client.sealGrading({
+            runId: run.runId,
+            writerGeneration: run.writerGeneration,
+            attemptId: owner.attemptId,
+            gradingId: owner.gradingId,
+            skip,
+            deadlineEpochMs,
+          }),
+        );
+        grading.state = "completed";
+        return closure;
+      }).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            grading.state = "failed";
+            poison(run, error);
+          }),
+        ),
+      ),
+  });
+}
+/** Resolves a definition for this owner and writes its value once. */
+function definitionWriter(writer: OwnerWriter) {
+  return {
+    write: (definition: unknown, value: unknown) => {
+      const persistence = resolvePersistence(writer.run.catalog, definition, writer.owner.kind);
+      return Result.isFailure(persistence)
+        ? Effect.fail(persistence.failure)
+        : writeAttachment(writer, persistence.success, value);
+    },
   };
+}
+function makeAttemptSession(attempt: AttemptRuntime): AttemptWriteSession {
+  const { write: writeDefinition } = definitionWriter(attempt);
   const record = Object.freeze({
     write<Value, Error, Requirements>(command: RecordWriteCommand<"attempt", Value, Error, Requirements>) {
       const payload = recordWriteCommandPayload(command, "attempt");
@@ -1592,10 +1617,16 @@ function makeAttemptSession(attempt: AttemptRuntime): AttemptWriteSession {
     close,
   });
   const session: AttemptWriteSession = Object.freeze({
-    attemptId: attempt.attemptId,
-    slotId: attempt.slotId,
+    attemptId: attempt.owner.attemptId,
     [attemptWriteSessionBrand]: () => undefined,
-    complete: (completion: AttemptCompletion) =>
+    createGrading: ({ gradingIdentityDigest }: { readonly gradingIdentityDigest: string }) =>
+      createGrading(attempt.run, {
+        attemptId: attempt.owner.attemptId,
+        gradingIdentityDigest,
+        cause: "executed",
+        baseGradingId: undefined,
+      }),
+    complete: (completion: { readonly outcome: AttemptOutcome }) =>
       attemptSessions.get(session) === attempt
         ? completeAttempt(attempt, completion)
         : Effect.fail(recordWriterClosed()),
@@ -1617,12 +1648,12 @@ function createAttempt(run: RunRuntime, slotId: SlotId): Effect.Effect<AttemptWr
   return run.lock.withPermits(1)(
     Effect.gen(function* () {
       yield* assertRunOpen(run);
-      if (!run.expectedBySlot.has(slotId) || run.reservations.has(slotId)) return yield* Effect.fail(coreInvalid());
       const attemptId = yield* mintId(run.entropy, AttemptIdSchema);
       yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
         run.client.admitAttempt({
           runId: run.runId,
           writerGeneration: run.writerGeneration,
+          slotId,
           attemptId,
           attemptLocator: encodeAttemptLocator(attemptId),
           deadlineEpochMs,
@@ -1631,304 +1662,57 @@ function createAttempt(run: RunRuntime, slotId: SlotId): Effect.Effect<AttemptWr
       const appendAcks = yield* Queue.unbounded<void>();
       const attempt: AttemptRuntime = {
         run,
-        attemptId,
-        slotId,
+        owner: { kind: "attempt", runId: run.runId, attemptId },
         state: "open",
         families: new Set(),
         collections: new Map(),
         pendingAppends: 0,
         appendAcks,
-        completion: undefined,
         handle: undefined,
       };
       run.attempts.set(attemptId, attempt);
-      run.reservations.add(slotId);
       return makeAttemptSession(attempt);
     }),
   );
 }
-function selectedReference(run: RunRuntime, ref: SelectedAttemptRef): boolean {
-  const capability = selectedAttemptCapabilities.get(ref);
-  return capability !== undefined && !capability.lifecycle.closed && sameRoot(capability.root, run.root);
-}
-function referenceAttempt(
-  run: RunRuntime,
-  input: { readonly slotId: SlotId; readonly action: "carried" | "accepted"; readonly attempt: SelectedAttemptRef },
-): Effect.Effect<void, RecordWriteError> {
-  return run.lock.withPermits(1)(
-    Effect.gen(function* () {
-      yield* assertRunOpen(run);
-      if (!selectedReference(run, input.attempt))
-        return yield* Effect.fail(new RecordReferenceInvalid({ code: "record-reference-invalid" }));
-      if (!run.expectedBySlot.has(input.slotId) || run.reservations.has(input.slotId))
-        return yield* Effect.fail(coreInvalid());
-      run.members.set(input.slotId, {
-        slotId: input.slotId,
-        action: input.action,
-        attempt: { originRunId: input.attempt.originRunId, attemptId: input.attempt.attemptId },
-      });
-      run.reservations.add(input.slotId);
-    }),
-  );
-}
-function terminalMember(
-  run: RunRuntime,
-  slotId: SlotId,
-  action: "not-dispatched" | "interrupted",
-  absenceReason: import("../../run/protocol.ts").RunAbsenceReason,
-): Effect.Effect<void, RecordWriteError> {
-  return run.lock.withPermits(1)(
-    Effect.gen(function* () {
-      yield* assertRunOpen(run);
-      if (!run.expectedBySlot.has(slotId) || run.reservations.has(slotId)) return yield* Effect.fail(coreInvalid());
-      run.members.set(slotId, { slotId, action, attempt: null, absenceReason });
-      run.reservations.add(slotId);
-    }),
-  );
-}
-function encodeCore(value: unknown): { readonly bytes: Uint8Array; readonly digest: string } | undefined {
-  const bytes = canonicalBytes(value);
-  return bytes === undefined ? undefined : { bytes, digest: digest(bytes) };
-}
-function buildRunMetadata(run: RunRuntime, completedAt: RunDocument["completedAt"]) {
-  const runDocument: RunDocument = {
-    runId: run.runId,
-    experimentId: run.experimentId,
-    context: run.context,
-    startedAt: run.startedAt,
-    completedAt,
-    expectedSlots: run.expectedSlots,
-  };
-  const recordEncoded = encodeRecordDocument(run.record),
-    runEncoded = encodeRunDocument(runDocument);
-  if (Result.isFailure(recordEncoded) || Result.isFailure(runEncoded)) throw new Error("invalid run core");
-  const recordCore = encodeCore(recordEncoded.success),
-    runCore = canonicalBytes(runEncoded.success, RecordAttachmentCanonicalLimits);
-  if (recordCore === undefined || runCore === undefined) throw new Error("invalid run core");
-  const slots = run.expectedSlots.map((slot, ordinal) => {
-    const core = encodeCore(slot)!;
-    return { slotId: slot.slotId, ordinal, coreBytes: core.bytes, coreDigest: core.digest };
-  });
-  const attempts = [...run.attempts.values()]
-    .filter((attempt) => attempt.state === "completed")
-    .sort((a, b) => compareCanonicalIdentity(a.attemptId, b.attemptId))
-    .map((attempt) => {
-      const slot = run.expectedBySlot.get(attempt.slotId)!;
-      const encoded = encodeAttemptDocument({
-        attemptId: attempt.attemptId,
-        originRunId: run.runId,
-        slotId: attempt.slotId,
-        evalId: slot.evalId,
-        executionIdentityDigest: slot.executionIdentityDigest,
-        ...attempt.completion!,
-      });
-      if (Result.isFailure(encoded)) throw new Error("invalid attempt");
-      const core = encodeCore(encoded.success)!;
-      return {
-        attemptId: attempt.attemptId,
-        attemptLocator: encodeAttemptLocator(attempt.attemptId),
-        coreBytes: core.bytes,
-        coreDigest: core.digest,
-        publicationIdentity: undefined,
-      };
-    });
-  const members = [...run.members.values()]
-    .sort((a, b) => compareCanonicalIdentity(a.slotId, b.slotId))
-    .map((member) => {
-      const encoded = encodeMemberDocument(member);
-      if (Result.isFailure(encoded)) throw new Error("invalid member");
-      const core = encodeCore(encoded.success)!;
-      const base = {
-        slotId: member.slotId,
-        coreBytes: core.bytes,
-        coreDigest: core.digest,
-      };
-      if (member.attempt === null) return { ...base, action: member.action };
-      return { ...base, action: member.action, attempt: { ...member.attempt, publication: undefined } };
-    });
-  return {
-    runId: run.runId,
-    writerGeneration: run.writerGeneration,
-    startedAt: new Date(run.startedAt).toISOString(),
-    recordCoreBytes: recordCore.bytes,
-    recordCoreDigest: recordCore.digest,
-    runCoreBytes: runCore,
-    runCoreDigest: digest(runCore),
-    slots,
-    attempts,
-    members,
-    attachments: [...run.attachments.values()].map(({ metadata, ownerKind, ownerAttemptId, family, revision }) => ({
-      ...metadata,
-      ownerKind,
-      ownerRunId: run.runId,
-      ownerAttemptId,
-      family,
-      familyRevision: revision,
-    })),
-    contentsAlreadyStaged: true as const,
-  };
-}
-function sealRun(run: RunRuntime, completion: RunCompletion): Effect.Effect<RecordSealReceipt, RecordWriteError> {
-  return Effect.gen(function* () {
-    yield* run.lock.withPermits(1)(
-      Effect.gen(function* () {
-        yield* assertRunOpen(run);
-        if (
-          [...run.attempts.values()].some(({ state }) => state !== "completed") ||
-          run.members.size !== run.expectedSlots.length
-        )
-          return yield* Effect.fail(coreInvalid());
-        run.state = "sealing";
-      }),
-    );
-    const finalMetadata = buildRunMetadata(run, completion.completedAt);
-    yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
-      run.client.stageRunFinalMetadata({ ...finalMetadata, deadlineEpochMs }),
-    );
-    // Full Content/collection closure verification is read-only and does not
-    // monopolize the FIFO writer ticket. The following fence is one short txn.
-    const prepared = yield* sqliteEffect(() =>
-      run.client.prepareRunFinalization({
-        runId: run.runId,
-        writerGeneration: run.writerGeneration,
-        deadlineEpochMs: deadline(),
-      }),
-    );
-    const finalized = yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
-      run.client.fenceRunFinalization({
-        runId: run.runId,
-        writerGeneration: run.writerGeneration,
-        mutationSequence: prepared.mutationSequence,
-        expectedLogicalSealIdentity: prepared.logicalSealIdentity,
-        expectedSealEntryCount: prepared.sealEntryCount,
-        deadlineEpochMs,
-      }),
-    );
-    let sealOrdinal: number | undefined = 0;
-    while (sealOrdinal !== undefined) {
-      const startOrdinal: number = sealOrdinal;
-      const staged = yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
-        run.client.stageSealEntries({
-          runId: run.runId,
-          writerGeneration: run.writerGeneration,
-          expectedLogicalSealIdentity: finalized.logicalSealIdentity,
-          startOrdinal,
-          maximumRows: 256,
-          deadlineEpochMs,
-        }),
-      );
-      sealOrdinal = staged.nextOrdinal ?? undefined;
-    }
-    yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
-      run.client.publishRunSeal({
-        runId: run.runId,
-        writerGeneration: run.writerGeneration,
-        expectedLogicalSealIdentity: finalized.logicalSealIdentity,
-        deadlineEpochMs,
-      }),
-    );
-    run.state = "sealed";
-    if (run.handle !== undefined) runSessions.delete(run.handle);
-    return { runId: run.runId, state: "sealed" as const };
-  }).pipe(Effect.tapError((error) => Effect.sync(() => poison(run, error))));
-}
-function makeRunSession(run: RunRuntime, referenceOnly: boolean): RunWriteSession | ReferenceRunWriteSession {
-  const writeDefinition = (definition: unknown, value: unknown) => {
-    const persistence = resolvePersistence(run.catalog, definition, "run");
-    return Result.isFailure(persistence)
-      ? Effect.fail(persistence.failure)
-      : writeAttachment({ run, owner: "run", persistence: persistence.success, value, attempt: undefined });
-  };
-  const record = Object.freeze({
-    write<Value, Error, Requirements>(command: RecordWriteCommand<"run", Value, Error, Requirements>) {
-      const payload = recordWriteCommandPayload(command, "run");
-      return payload === undefined
-        ? Effect.fail(recordAppendCommandInvalid())
-        : writeDefinition(payload.definition, payload.input);
-    },
-  }) as RunWriteSession["record"];
-  const records: OwnerRecordsWriter<"run"> = Object.freeze({
-    write: writeDefinition as OwnerRecordsWriter<"run">["write"],
-  });
-  let session: RunWriteSession | ReferenceRunWriteSession;
-  const common = {
+function makeRunSession(run: RunRuntime): RunWriteSession {
+  const { write: writeDefinition } = definitionWriter(run.writer);
+  const session: RunWriteSession = Object.freeze({
     runId: run.runId,
     [runWriteSessionBrand]: () => undefined,
-    referenceAttempt: (input: Parameters<RunWriteSession["referenceAttempt"]>[0]) => referenceAttempt(run, input),
-    recordAcceptedMembership: (input: Parameters<RunWriteSession["recordAcceptedMembership"]>[0]) =>
-      referenceAttempt(run, { ...input, action: "accepted" }),
-    recordTerminalMember: (input: Parameters<RunWriteSession["recordTerminalMember"]>[0]) =>
-      terminalMember(run, input.slotId, input.action, input.absenceReason),
+    createAttempt: ({ slotId }: { readonly slotId: SlotId }) => createAttempt(run, slotId),
+    createRegrade: (input: Parameters<RunWriteSession["createRegrade"]>[0]) => createGrading(run, input),
     attach: writeDefinition as RunWriteSession["attach"],
-    record,
-    records,
-    seal: (completion: RunCompletion) =>
-      runSessions.get(session) === run ? sealRun(run, completion) : Effect.fail(recordWriterClosed()),
-  };
-  session = Object.freeze(
-    referenceOnly
-      ? common
-      : { ...common, createAttempt: ({ slotId }: { readonly slotId: SlotId }) => createAttempt(run, slotId) },
-  ) as RunWriteSession | ReferenceRunWriteSession;
+    record: Object.freeze({
+      write<Value, Error, Requirements>(command: RecordWriteCommand<"run", Value, Error, Requirements>) {
+        const payload = recordWriteCommandPayload(command, "run");
+        return payload === undefined
+          ? Effect.fail(recordAppendCommandInvalid())
+          : writeDefinition(payload.definition, payload.input);
+      },
+    }) as RunWriteSession["record"],
+    records: Object.freeze({ write: writeDefinition as OwnerRecordsWriter<"run">["write"] }),
+  });
   run.handle = session;
   runSessions.set(session, run);
   return session;
 }
-function deterministicRecord(root: RecordRoot): RecordDocument | undefined {
-  const path = storageRoot(root);
-  if (path === undefined) return undefined;
-  const id = Schema.decodeUnknownResult(RecordIdSchema)(`record-${createHash("sha256").update(path).digest("hex")}`);
-  return Result.isFailure(id) ? undefined : { recordId: id.success };
-}
-function openNewRuntime(
-  request: CreateRunRequest,
+function openRunWriter(
+  request: OpenRunWriterRequest,
   catalog: RecordAttachmentCatalog,
-  referenceOnly: boolean,
 ): Effect.Effect<
-  RunWriteSession | ReferenceRunWriteSession,
+  RunWriteSession,
   RecordReaderOpenError | RecordWriteError,
   import("effect").Scope.Scope | RecordEntropy | RecordCoordination | ProjectStateDatabase
 > {
   return Effect.gen(function* () {
-    const expectedIssues = validateExpectedSlots(request.expectedSlots),
-      context = canonicalizeRunContext(request.context);
-    if (expectedIssues.length > 0 || Result.isFailure(context) || context.success.experimentId !== request.experimentId)
-      return yield* Effect.fail(
-        new RecordCoreInvalid({
-          code: "record-core-invalid",
-          issues: nonEmptyRecordIssues(expectedIssues) ?? invalidIssues(["context"]),
-        }),
-      );
     const rootPath = storageRoot(request.root);
     if (rootPath === undefined) return yield* Effect.fail(coreInvalid());
+    const { runId } = request;
     const coordination = yield* RecordCoordination,
       entropy = yield* RecordEntropy;
-    const runId = yield* mintId(
-      request.runId === undefined ? entropy : { uuid: Effect.succeed(request.runId) },
-      RunIdSchema,
-    );
-    const writerGeneration = request.writerGeneration ?? (yield* entropy.uuid);
     const projectState = yield* ProjectStateDatabase;
     const client = (yield* projectState.bind(rootPath)).record;
-    const recordBytes = yield* sqliteEffect(() => client.readRecordCore());
-    const storedRecord = recordBytes === undefined ? undefined : parseJson(recordBytes);
-    const decodedRecord = storedRecord === undefined ? undefined : decodeRecordDocument(storedRecord);
-    if (recordBytes !== undefined && (decodedRecord === undefined || Result.isFailure(decodedRecord)))
-      return yield* Effect.fail(coreInvalid());
-    const record =
-      decodedRecord !== undefined && Result.isSuccess(decodedRecord)
-        ? decodedRecord.success
-        : deterministicRecord(request.root);
-    if (record === undefined) return yield* Effect.fail(coreInvalid());
-    yield* withWriteAdmission(coordination, request.root, (deadlineEpochMs) =>
-      client.beginRun({
-        runId,
-        experimentId: request.experimentId,
-        writerGeneration,
-        startedAt: new Date(request.startedAt).toISOString(),
-        deadlineEpochMs,
-      }),
-    );
     const lock = yield* Semaphore.make(1),
       queue = yield* Queue.bounded<AppendCommand>(MAILBOX_COMMANDS);
     const run: RunRuntime = {
@@ -1937,78 +1721,35 @@ function openNewRuntime(
       coordination,
       entropy,
       catalog,
-      record,
-      writerGeneration,
+      writerGeneration: request.writerGeneration,
       runId,
-      experimentId: request.experimentId,
-      context: context.success,
-      startedAt: request.startedAt,
-      expectedSlots: request.expectedSlots,
-      expectedBySlot: new Map(request.expectedSlots.map((slot) => [slot.slotId, slot])),
       lock,
       queue,
       attempts: new Map(),
-      members: new Map(),
-      reservations: new Set(),
-      families: new Set(),
-      attachments: new Map(),
+      get writer() {
+        return runWriter;
+      },
       state: "open",
       failure: undefined,
       handle: undefined,
     };
+    const runWriter: OwnerWriter = { run, owner: { kind: "run", runId }, state: "open", families: new Set() };
     yield* Effect.forkScoped(collectionWorker(run));
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        if (run.state !== "sealed") run.state = "failed";
+        if (run.state === "open") run.state = "closed";
         if (run.handle !== undefined) runSessions.delete(run.handle);
         for (const attempt of run.attempts.values())
           if (attempt.handle !== undefined) attemptSessions.delete(attempt.handle);
       }),
     );
-    return makeRunSession(run, referenceOnly);
+    return makeRunSession(run);
   });
 }
 
-function decodeCore(core: SealedRunCore):
-  | {
-      readonly record: RecordDocument;
-      readonly run: RunDocument;
-      readonly attempts: readonly AttemptDocument[];
-      readonly members: readonly MemberDocument[];
-    }
-  | undefined {
-  const rj = parseJson(core.recordCoreBytes),
-    uj = parseJson(core.runCoreBytes);
-  const record = rj === undefined ? undefined : decodeRecordDocument(rj),
-    run = uj === undefined ? undefined : decodeRunDocument(uj);
-  if (
-    record === undefined ||
-    run === undefined ||
-    Result.isFailure(record) ||
-    Result.isFailure(run) ||
-    run.success.runId !== core.runId
-  )
-    return undefined;
-  const attempts: AttemptDocument[] = [],
-    members: MemberDocument[] = [];
-  for (const value of core.attempts) {
-    const json = parseJson(value.coreBytes),
-      decoded = json === undefined ? undefined : decodeAttemptDocument(json);
-    if (decoded === undefined || Result.isFailure(decoded)) return undefined;
-    attempts.push(decoded.success);
-  }
-  for (const value of core.members) {
-    const json = parseJson(value.coreBytes),
-      decoded = json === undefined ? undefined : decodeMemberDocument(json);
-    if (decoded === undefined || Result.isFailure(decoded)) return undefined;
-    members.push(decoded.success);
-  }
-  return {
-    record: record.success,
-    run: run.success,
-    attempts,
-    members,
-  };
+function decodeCore(core: SealedRunCore): StoredRunDocuments | undefined {
+  const decoded = decodeStoredRun(core);
+  return Result.isSuccess(decoded) ? decoded.success : undefined;
 }
 function readCore(
   runtime: ReaderRuntime,
@@ -2035,23 +1776,23 @@ function attemptRef(
   runtime: ReaderRuntime,
   runId: RunId,
   attemptId: AttemptId,
-  publicationIdentity?: SelectedAttemptRef["publicationIdentity"],
+  grading: RecordGradingRef,
 ): SelectedAttemptRef {
-  const key = hashCanonicalTuple("niceeval.record.attempt-ref", [runId, attemptId]),
+  const key = hashCanonicalTuple("niceeval.record.attempt-ref", [runId, attemptId, grading.gradingId]),
     old = runtime.attemptRefs.get(key);
   if (old !== undefined) return old;
   const ref: SelectedAttemptRef = Object.freeze({
     originRunId: runId,
     attemptId,
-    publicationIdentity,
+    grading,
     [selectedAttemptRefBrand]: () => undefined,
   });
   runtime.attemptRefs.set(key, ref);
-  runtime.attempts.set(ref, { runId, attemptId });
+  runtime.attempts.set(ref, { runId, attemptId, grading });
   selectedAttemptCapabilities.set(ref, { root: runtime.root, lifecycle: runtime.lifecycle });
   return ref;
 }
-function ownerRef<Owner extends "run" | "attempt">(
+function ownerRef<Owner extends RecordAttachmentOwner>(
   runtime: ReaderRuntime,
   owner: Extract<OwnerRuntime, { readonly kind: Owner }>,
 ): SelectedOwnerRef<Owner> {
@@ -2083,20 +1824,14 @@ function readRun(
           document: decoded.run,
           createdRevision: core.createdRevision,
           members: decoded.members.map((document) => {
-            const member = core.members.find((member) => member.slotId === document.slotId);
-            const publication = member !== undefined && "attempt" in member ? member.attempt.publication : undefined;
+            const stored = core.members.find((member) => member.slotId === document.slotId);
             return {
               document,
-              bindingRevision: publication?.bindingRevision,
+              bindingRevision: stored !== undefined && "attempt" in stored ? stored.bindingRevision : undefined,
               attempt:
                 document.attempt === null
                   ? undefined
-                  : attemptRef(
-                      runtime,
-                      document.attempt.originRunId,
-                      document.attempt.attemptId,
-                      publication?.identity,
-                    ),
+                  : attemptRef(runtime, document.attempt.originRunId, document.attempt.attemptId, document.grading),
             };
           }),
         },
@@ -2111,60 +1846,56 @@ function readAttempt(
   if (runtime.lifecycle.closed) return Effect.fail(new RecordReaderClosed({ code: "record-reader-closed" }));
   const location = runtime.attempts.get(ref);
   if (location === undefined) return Effect.fail(new RecordHandleInvalid({ code: "record-handle-invalid" }));
-  return Effect.flatMap(
-    readCore(runtime, location.runId),
-    (core): Effect.Effect<RecordCoreRead<ReadableAttempt>, RecordReaderReadError> => {
-      if (core === undefined) return Effect.succeed({ state: "missing" });
+  const { runId, attemptId, grading } = location;
+  const failed = (
+    failedRunId: RunId,
+    reason: "core-invalid" | "publication-closure-invalid",
+  ): Effect.Effect<never, RecordIntegrityFailure> =>
+    Effect.fail(new RecordIntegrityFailure({ code: "record-integrity-failure", runId: failedRunId, reason }));
+  return Effect.gen(function* () {
+    const originCore = yield* readCore(runtime, runId);
+    if (originCore === undefined) return { state: "missing" as const };
+    const origin = decodeCore(originCore);
+    if (origin === undefined) return yield* failed(runId, "core-invalid");
+    const document = origin.attempts.find((attempt) => attempt.attemptId === attemptId);
+    if (document === undefined) return yield* failed(runId, "publication-closure-invalid");
+    let publisher = origin;
+    if (grading.runId !== runId) {
+      const core = yield* readCore(runtime, grading.runId);
+      if (core === undefined) return yield* failed(grading.runId, "publication-closure-invalid");
       const decoded = decodeCore(core);
-      if (decoded === undefined)
-        return Effect.fail(
-          new RecordIntegrityFailure({
-            code: "record-integrity-failure",
-            runId: location.runId,
-            reason: "core-invalid",
+      if (decoded === undefined) return yield* failed(grading.runId, "core-invalid");
+      publisher = decoded;
+    }
+    const graded = publisher.gradings.find(
+      (candidate) => candidate.attemptId === attemptId && candidate.gradingId === grading.gradingId,
+    );
+    if (graded === undefined) return yield* failed(grading.runId, "publication-closure-invalid");
+    return {
+      state: "available" as const,
+      value: {
+        ref,
+        owner: ownerRef(runtime, { kind: "attempt", runId, attemptId }),
+        document,
+        grading: {
+          owner: ownerRef(runtime, {
+            kind: "grading",
+            runId: grading.runId,
+            attemptId,
+            gradingId: grading.gradingId,
           }),
-        );
-      const document = decoded.attempts.find(({ attemptId }) => attemptId === location.attemptId);
-      if (document === undefined)
-        return Effect.fail(
-          new RecordIntegrityFailure({
-            code: "record-integrity-failure",
-            runId: location.runId,
-            reason: "publication-closure-invalid",
-          }),
-        );
-      const actual = core.attempts.find((attempt) => attempt.attemptId === document.attemptId)?.publicationIdentity;
-      if (
-        ref.publicationIdentity !== undefined &&
-        (actual === undefined ||
-          actual.originRunId !== ref.publicationIdentity.originRunId ||
-          actual.attemptId !== ref.publicationIdentity.attemptId ||
-          actual.revision !== ref.publicationIdentity.revision)
-      )
-        return Effect.fail(
-          new RecordIntegrityFailure({
-            code: "record-integrity-failure",
-            runId: location.runId,
-            reason: "publication-closure-invalid",
-          }),
-        );
-      return Effect.succeed({
-        state: "available",
-        value: {
-          ref,
-          owner: ownerRef(runtime, { kind: "attempt", runId: location.runId, attemptId: location.attemptId }),
-          document,
-          origin: {
-            owner: ownerRef(runtime, { kind: "run", runId: location.runId }),
-            runId: location.runId,
-            experimentId: decoded.run.experimentId,
-            startedAt: decoded.run.startedAt,
-            context: decoded.run.context,
-          },
+          document: graded,
         },
-      });
-    },
-  );
+        origin: {
+          owner: ownerRef(runtime, { kind: "run", runId }),
+          runId,
+          experimentId: origin.run.experimentId,
+          startedAt: origin.run.startedAt,
+          context: origin.run.context,
+        },
+      },
+    };
+  });
 }
 function findAttachment(
   core: SealedRunCore,
@@ -2175,7 +1906,8 @@ function findAttachment(
     (a) =>
       a.family === family &&
       a.ownerKind === owner.kind &&
-      (owner.kind === "run" || a.ownerAttemptId === owner.attemptId),
+      (owner.kind === "run" || a.ownerAttemptId === owner.attemptId) &&
+      (owner.kind !== "grading" || a.ownerGradingId === owner.gradingId),
   );
 }
 function contentStream(
@@ -2630,6 +2362,9 @@ function readCollectionWhole(
   );
 }
 
+function gradingKey(attemptId: string, gradingId: string): string {
+  return `${attemptId}/${gradingId}`;
+}
 function makeReadSession(runtime: ReaderRuntime): RecordReadSession {
   const listRunResources: RecordReadSession["listRunResources"] = (input = {}) =>
     Effect.suspend((): Effect.Effect<RunResourcePage, RecordReaderReadError> => {
@@ -2692,16 +2427,6 @@ function makeReadSession(runtime: ReaderRuntime): RecordReadSession {
         completedAt: decoded.run.completedAt,
         expectedSlots: decoded.run.expectedSlots,
       }));
-      for (const { core, decoded } of cores) {
-        for (const attempt of decoded.attempts) {
-          attemptRef(
-            runtime,
-            core.runId as RunId,
-            attempt.attemptId,
-            core.attempts.find((persisted) => persisted.attemptId === attempt.attemptId)?.publicationIdentity,
-          );
-        }
-      }
       const selection: RecordSelection = {
         runRefs,
         runFacts,
@@ -2739,11 +2464,14 @@ function makeReadSession(runtime: ReaderRuntime): RecordReadSession {
             new RecordSealIncomplete({ code: "record-seal-incomplete", reason: "inventory-invalid" }),
           );
         const attemptIds = new Set(core.attempts.map(({ attemptId }) => attemptId));
+        const gradingIds = new Set(core.gradings.map(({ attemptId, gradingId }) => gradingKey(attemptId, gradingId)));
         for (const attachment of core.attachments) {
           if (
             attachment.ownerRunId !== core.runId ||
             (attachment.ownerKind === "attempt" &&
-              (attachment.ownerAttemptId === undefined || !attemptIds.has(attachment.ownerAttemptId)))
+              (attachment.ownerAttemptId === undefined || !attemptIds.has(attachment.ownerAttemptId))) ||
+            (attachment.ownerKind === "grading" &&
+              !gradingIds.has(gradingKey(attachment.ownerAttemptId ?? "", attachment.ownerGradingId ?? "")))
           )
             return yield* Effect.fail(
               new RecordSealIncomplete({
@@ -2801,28 +2529,25 @@ function makeReadSession(runtime: ReaderRuntime): RecordReadSession {
 function openRead(
   root: RecordRoot,
   catalog: RecordAttachmentCatalog,
-): Effect.Effect<RecordReadSession, RecordReaderOpenError, import("effect").Scope.Scope | ProjectStateDatabase> {
+): Effect.Effect<RecordReadSession, RecordReaderOpenError, import("effect").Scope.Scope> {
   return Effect.gen(function* () {
     const rootPath = storageRoot(root);
     if (rootPath === undefined)
       return yield* Effect.fail(
         new RecordBootstrapInvalid({ code: "record-bootstrap-invalid", reason: "record-document-invalid" }),
       );
-    const projectState = yield* ProjectStateDatabase;
-    const client = (yield* projectState.bind(rootPath)).record;
     const lifecycle: ReaderLifecycle = { closed: false };
-    const session = yield* Effect.acquireRelease(
-      pinnedRead(() => openOperationalRecordReadSession(rootPath, undefined, true)),
-      (session) =>
-        Effect.sync(() => {
-          lifecycle.closed = true;
-          session.close();
-        }),
+    const session = yield* acquireProjectRecordReadSession(rootPath, { operationScoped: true }).pipe(
+      Effect.mapError(pinnedReadError),
+    );
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        lifecycle.closed = true;
+      }),
     );
     session.beginOperation();
     const runtime: ReaderRuntime = {
       root,
-      client,
       catalog,
       lifecycle,
       session,
@@ -2849,28 +2574,10 @@ export function makeRecordHost(input: { readonly records: readonly RecordContrib
   const composed = makeRecordAttachmentCatalog(persistences);
   if (Result.isFailure(composed)) throw new TypeError(`invalid Record composition: ${composed.failure.code}`);
   const catalog = composed.success;
-  const currentOpenRead: RecordHostSDK["current"]["openRead"] = ({ root }) => openRead(root, catalog);
-  const currentCreateRun: RecordHostSDK["current"]["createRun"] = (request) =>
-    openNewRuntime(request, catalog, false) as ReturnType<RecordHostSDK["current"]["createRun"]>;
-  const currentCreateReferenceRun: RecordHostSDK["current"]["createReferenceRun"] = (request) =>
-    openNewRuntime(request, catalog, true) as ReturnType<RecordHostSDK["current"]["createReferenceRun"]>;
-  const current: RecordHostSDK["current"] = Object.freeze({
-    openRead: currentOpenRead,
-    createRun: currentCreateRun,
-    createReferenceRun: currentCreateReferenceRun,
-  });
-  const normalize = (
-    request: CreateRunRequest | { readonly root: RecordRoot; readonly core: Omit<CreateRunRequest, "root"> },
-  ): CreateRunRequest => ("core" in request ? { root: request.root, ...request.core } : request);
-  const createRunPublic: RecordHostSDK["createRun"] = (request) => current.createRun(normalize(request));
-  const createReferenceRunPublic: RecordHostSDK["createReferenceRun"] = (request) =>
-    current.createReferenceRun(normalize(request));
   return Object.freeze({
-    openRead: current.openRead,
-    createRun: createRunPublic,
-    createReferenceRun: createReferenceRunPublic,
-    current,
-  });
+    openRead: ({ root }) => openRead(root, catalog),
+    openRunWriter: (request) => openRunWriter(request, catalog),
+  } satisfies RecordHostSDK);
 }
 export const recordHost: RecordHostSDK = makeRecordHost({
   records: (NiceEvalRecordAttachmentPersistences as readonly AnyRecordAttachmentPersistence[]).map((persistence) =>

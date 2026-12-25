@@ -1,0 +1,110 @@
+{
+  "archiveVersion": 1,
+  "niceevalVersion": "0.24.1",
+  "runId": "run-second",
+  "invocationId": "invocation-2",
+  "experimentId": "agents/codex",
+  "startedAt": "2026-12-25T10:00:00.000Z",
+  "completedAt": "2026-12-25T10:01:00.000Z",
+  "state": "interrupted",
+  "createdRevision": 21,
+  "closeRevision": 25,
+  "conditions": {
+    "labels": {},
+    "flags": {}
+  },
+  "evals": [
+    {
+      "evalId": "files/rename",
+      "evaluationKind": "pass",
+      "identityManifest": {
+        "config": {
+          "attempts": 2
+        },
+        "data": {},
+        "evalId": "files/rename",
+        "niceeval": {
+          "execution": 3
+        },
+        "source": {
+          "evals/files/rename.eval.ts": "be4c78f141e61476e55a1ce889a0c26ac8ff0311f638ef4cafb148869fe1a2e6"
+        }
+      }
+    },
+    {
+      "evalId": "writing/summary",
+      "evaluationKind": "score",
+      "identityManifest": {
+        "config": {
+          "attempts": 2
+        },
+        "data": {},
+        "evalId": "writing/summary",
+        "niceeval": {
+          "execution": 3
+        },
+        "source": {
+          "evals/writing/summary.eval.ts": "f3384cadaf6bec8a5e1994a259c94000e819a70e2b14c2770f22170893b7e161"
+        }
+      }
+    }
+  ],
+  "slots": [
+    {
+      "slotId": "slot-1",
+      "evalId": "files/rename",
+      "attemptOrdinal": 0,
+      "executionIdentityDigest": "dfb2700ae795d846bddb7541b9617adaa8377d816844053abda131f9a7facfb0",
+      "gradingIdentityDigest": "7d4270facdc819c42a559668a1a7b9b0d83fd760b52c7cc787c0b91c8e1fecc3",
+      "result": {
+        "action": "carried",
+        "originRunId": "run-first",
+        "attemptId": "attempt-1",
+        "gradingId": "GRADE1",
+        "revision": 22
+      }
+    },
+    {
+      "slotId": "slot-3",
+      "evalId": "writing/summary",
+      "attemptOrdinal": 0,
+      "executionIdentityDigest": "e237453cc72c70a5c9dcbf9ceb0133082116edfaaff7649c365f673ef496b30d",
+      "gradingIdentityDigest": "197cb259291f20ca384f8e3b327d339d1d763c5535ad8b163e6db9145a1a6a58",
+      "result": {
+        "action": "regraded",
+        "originRunId": "run-first",
+        "attemptId": "attempt-3",
+        "gradingId": "GRADE5",
+        "revision": 23
+      }
+    },
+    {
+      "slotId": "slot-5",
+      "evalId": "files/rename",
+      "attemptOrdinal": 2,
+      "executionIdentityDigest": "dfb2700ae795d846bddb7541b9617adaa8377d816844053abda131f9a7facfb0",
+      "gradingIdentityDigest": "7d4270facdc819c42a559668a1a7b9b0d83fd760b52c7cc787c0b91c8e1fecc3",
+      "result": {
+        "absenceReason": "interrupted-before-publication"
+      }
+    }
+  ],
+  "attempts": [],
+  "gradings": [
+    {
+      "gradingId": "GRADE5",
+      "originRunId": "run-first",
+      "attemptId": "attempt-3",
+      "cause": "judge-only",
+      "baseGradingId": "GRADE3",
+      "verdict": "scored",
+      "score": 7.5,
+      "rawScore": 7.5,
+      "zeroedByGate": false,
+      "judgeCosts": [],
+      "judgeCostComplete": true,
+      "assertions": []
+    }
+  ],
+  "digest": "d70a6f7f08fef09c234a2cf3401e69918cfe7cf664221c75210a5a2ef493be72"
+}

@@ -3,7 +3,6 @@ import { attemptNotesForResult } from "./attempt-notes.ts";
 import { agentInstallFactsForResult } from "./agent-install-facts.ts";
 import { judgeUsageForResult } from "./judge-usage.ts";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 
 import { Cause, Effect, Result, Exit, Option, Schema, Semaphore, Stream } from "effect";
 
@@ -14,25 +13,27 @@ import { NiceEvalRecordAttachments } from "../record/family/catalog.ts";
 import { recordHost } from "../record/host/runtime.ts";
 import {
   appendRunSourcesBeforeAttempt,
+  bindPlanningReference,
   discardAttemptWriteSession,
-  stagePlanningReference,
 } from "../record/host/sqlite-host.ts";
-import type { AttemptWriteSession, RecordSealReceipt, RunWriteSession } from "../record/host/types.ts";
+import type { AttemptWriteSession, RunWriteSession } from "../record/host/types.ts";
 import { RecordEntropy } from "../record/platform/services.ts";
 import { RunIdSchema } from "../record/codec/identifiers.ts";
 import type { RunId, SlotId } from "../record/model/identifiers.ts";
 import { recordRootPaths, type RecordRoot } from "../record/platform/root.ts";
-import { attemptPublicationClosure } from "../record/codec/core.ts";
+import { encodeRunContext } from "../record/model/run-context.ts";
+import type { RecordReferenceInvalid } from "../record/errors/record-errors.ts";
 import { RecordRootInvalid } from "../record/platform/errors.ts";
-import { recordSqlitePath } from "../record/sqlite/index.ts";
-import type { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts";
+import { archiveRuns, convergeRunArchives } from "../run/archive/converge.ts";
+import { projectResultsExist } from "../record/sqlite/project-read-store.ts";
+import { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts";
 import type { RecordReaderOpenError, RecordReaderReadError } from "../record/reader/errors.ts";
 import type { RecordWriteError } from "../record/writer/types.ts";
 import {
-  bindAttemptReference,
-  closeRunResource,
+  closeRun,
+  createRun,
   currentPublicationCutoff,
-  publishOriginAttempt,
+  publishExecution,
   createRunWriterGeneration,
   type PublicationCutoff,
   type RunAbsenceReason,
@@ -68,6 +69,7 @@ import {
   recordAttemptCompletion,
 } from "./record/attachments.ts";
 import { adapterUsageForResult } from "./adapter-usage.ts";
+import { interactionLogAttachment, interactionLogForResult } from "./interaction-log/capture.ts";
 import { adapterAttachmentsForResult, releaseAdapterAttachments } from "./adapter-attachments.ts";
 import { adapterExecutionTracesForResult, validateExecutionTracePublication } from "./adapter-execution-trace.ts";
 import { executionTracesRecordCollection } from "../record/family/execution-traces/definition.ts";
@@ -202,7 +204,7 @@ export interface RunnerRecordAttemptPublicationFailed {
   readonly message: string;
 }
 
-/** A seal return without its durable marker is never a publish receipt. */
+/** The Run could not be closed, so it has no publish receipt. */
 export interface RunnerRecordPublishStateInvalid {
   readonly code: "runner-record-publish-state-invalid";
   readonly runId: RunId;
@@ -255,7 +257,17 @@ export type RunnerRecordOpenError =
 
 export interface RunnerSessionOpenFailed {
   readonly code: "runner-session-open-failed";
-  readonly cause: RecordReaderReadError | CurrentReuseReadbackPlanInvalid | RunStorageCommandError | ExternalCause;
+  readonly cause:
+    | RecordReaderReadError
+    | RecordReferenceInvalid
+    | CurrentReuseReadbackPlanInvalid
+    | RunStorageCommandError
+    | ExternalCause;
+}
+
+/** One Run that this Invocation closed. */
+export interface RunnerRecordRunReceipt {
+  readonly runId: RunId;
 }
 
 export interface RunnerRecordCoordinator {
@@ -291,7 +303,7 @@ export interface RunnerRecordCoordinator {
   readonly publish: (
     completedAt: number,
     mode: "normal" | "interrupted",
-  ) => Effect.Effect<readonly RecordSealReceipt[], RunnerRecordWriteError, ProjectStateDatabase>;
+  ) => Effect.Effect<readonly RunnerRecordRunReceipt[], RunnerRecordWriteError, ProjectStateDatabase>;
 }
 
 /** Current preview preserves the read Scope and never creates a Run row. */
@@ -344,8 +356,7 @@ export function withRunnerCurrentReusePreview<A, E, R>(input: {
       };
       const rootPath = recordRootPaths(input.recordRoot)?.portableRoot;
       if (rootPath === undefined) return yield* Effect.fail(new RecordRootInvalid({ code: "record-root-invalid" }));
-      const recordDatabase = recordSqlitePath(rootPath);
-      if (!existsSync(recordDatabase)) {
+      if (!projectResultsExist(rootPath)) {
         const reusePlan = yield* planProjectTargetReuseWithoutSources({ target, policy: input.reuse.policy });
         return yield* input.use({
           reusePlan,
@@ -489,10 +500,13 @@ export function openRunnerRecordCoordinator<E>(input: {
     const target = { invocationId, runs: candidates.map((candidate) => candidate.target) };
     const { reusePlan, carriedResults } = yield* Effect.scoped(
       Effect.gen(function* () {
-        if (!existsSync(recordSqlitePath(rootPath))) {
+        if (!projectResultsExist(rootPath)) {
           const reusePlan = yield* planProjectTargetReuseWithoutSources({ target, policy: input.reuse.policy });
           return { reusePlan, carriedResults: [] };
         }
+        // Creates a missing store from the archives, so the plan refers to Runs that this Invocation can bind.
+        yield* (yield* ProjectStateDatabase).bind(rootPath);
+        yield* convergeRunArchives(rootPath);
         const reader = yield* recordHost.openRead({ root: input.recordRoot });
         const reusePlan = yield* planProjectTargetReuse({ reader, target, policy: input.reuse.policy });
         const carriedResults = yield* readCurrentExecutionReusePlanResults({ reader, plan: reusePlan }).pipe(
@@ -505,8 +519,32 @@ export function openRunnerRecordCoordinator<E>(input: {
 
     // Register the complete durable owner before admitting any mutable aggregate.
     // A concurrent portable gate must see this Invocation even during Run setup.
-    if (input.session !== undefined) {
-      const startedAtIso = new Date(input.startedAt).toISOString();
+    const startedAtIso = new Date(input.startedAt).toISOString();
+    const plannedAttempts = (plan: PlannedRunnerRecordRun) =>
+      plan.expectedSlots.map((slot) => ({
+        slotId: String(slot.slotId),
+        evalId: String(slot.evalId),
+        attemptOrdinal: slot.attemptOrdinal,
+        executionIdentityDigest: String(slot.executionIdentityDigest),
+        gradingIdentityDigest: slot.gradingIdentityDigest,
+      }));
+    const sessionOpenFailed = (cause: RunnerSessionOpenFailed["cause"]): RunnerSessionOpenFailed => ({
+      code: "runner-session-open-failed",
+      cause,
+    });
+    if (input.session === undefined) {
+      for (const { plan, runId, writerGeneration } of candidates)
+        yield* createRun(rootPath, {
+          runId: String(runId),
+          invocationId,
+          experimentId: plan.experimentId,
+          context: plan.context,
+          writerGeneration,
+          startedAt: startedAtIso,
+          plannedAttempts: plannedAttempts(plan),
+          deadlineEpochMs: Date.now() + 30_000,
+        }).pipe(Effect.mapError(sessionOpenFailed));
+    } else {
       yield* input.session
         .start({
           runIds: new Map(candidates.map(({ plan, runId }) => [plan.experimentId, String(runId)])),
@@ -515,41 +553,22 @@ export function openRunnerRecordCoordinator<E>(input: {
           invocationRuns: candidates.map(({ plan, runId, writerGeneration }) => ({
             runId: String(runId),
             experimentId: plan.experimentId,
+            contextBytes: encodeRunContext(plan.context),
             writerGeneration,
             startedAt: startedAtIso,
-            expectedSlots: plan.expectedSlots.map((slot) => ({
-              slotId: String(slot.slotId),
-              evalId: String(slot.evalId),
-              attemptOrdinal: slot.attemptOrdinal,
-              executionIdentityDigest: String(slot.executionIdentityDigest),
-            })),
+            plannedAttempts: plannedAttempts(plan),
           })),
 
           carriedAttemptsByKey: undefined,
           pid: undefined,
         })
-        .pipe(
-          Effect.mapError(
-            (cause): RunnerSessionOpenFailed => ({
-              code: "runner-session-open-failed",
-              cause,
-            }),
-          ),
-        );
+        .pipe(Effect.mapError(sessionOpenFailed));
     }
     const openedRuns = yield* Effect.forEach(
       candidates,
       ({ plan, runId, target, writerGeneration }) =>
         recordHost
-          .createRun({
-            root: input.recordRoot,
-            runId,
-            experimentId: plan.experimentId,
-            context: plan.context,
-            startedAt: startedAt.success,
-            expectedSlots: plan.expectedSlots,
-            writerGeneration,
-          })
+          .openRunWriter({ root: input.recordRoot, runId, writerGeneration })
           .pipe(Effect.map((session) => ({ plan, session, target, writerGeneration }))),
       { concurrency: 1 },
     );
@@ -615,19 +634,13 @@ export function openRunnerRecordCoordinator<E>(input: {
       if (recordRun === undefined) return yield* Effect.fail(membershipStateInvalid(slot.slotId));
       recordRun.planSlots.set(slot.slotId, slot);
       if (slot.state === "reuse") {
-        yield* stagePlanningReference(recordRun.session, {
-          slotId: slot.slotId,
-          action: "carried",
-          reference: slot.source.reference,
-        });
-        yield* bindAttemptReference(rootPath, {
+        yield* bindPlanningReference(input.recordRoot, {
           runId: String(recordRun.session.runId),
           writerGeneration: recordRun.writerGeneration,
           slotId: String(slot.slotId),
           action: "carried",
-          publicationIdentity: slot.source.reference.publicationIdentity,
-          deadlineEpochMs: Date.now() + 30_000,
-        }).pipe(Effect.mapError((cause): RunnerSessionOpenFailed => ({ code: "runner-session-open-failed", cause })));
+          reference: slot.source.reference,
+        }).pipe(Effect.mapError(sessionOpenFailed));
         const entry = recordRun.slots.get(runnerRecordSlotKey(slot.evalId, slot.attempt));
         if (entry === undefined) return yield* Effect.fail(membershipStateInvalid(slot.slotId));
         const key = cacheKey(recordRun.run, entry.evalDef.id);
@@ -697,18 +710,12 @@ export function openRunnerRecordCoordinator<E>(input: {
             (slot) => slot.runId === current.recordRun.target.runId && slot.slotId === current.slotId,
           );
           if (replacement?.state !== "reuse") return false;
-          yield* stagePlanningReference(current.recordRun.session, {
-            slotId: current.slotId,
-            action: "carried",
-            reference: replacement.source.reference,
-          });
-          yield* bindAttemptReference(rootPath, {
+          yield* bindPlanningReference(input.recordRoot, {
             runId: String(current.recordRun.session.runId),
             writerGeneration: current.recordRun.writerGeneration,
             slotId: String(current.slotId),
             action: "carried",
-            publicationIdentity: replacement.source.reference.publicationIdentity,
-            deadlineEpochMs: Date.now() + 30_000,
+            reference: replacement.source.reference,
           }).pipe(Effect.mapError(() => publishStateInvalid(current.recordRun.session.runId)));
           current.recordRun.planSlots.set(current.slotId, replacement);
           current.recordRun.gapActions.delete(current.slotId);
@@ -824,10 +831,10 @@ export function openRunnerRecordCoordinator<E>(input: {
             sourceSites,
           });
           if (Result.isFailure(closedAssertions)) return yield* Effect.fail(closedAssertions.failure);
-          yield* active.session.records.write(
-            NiceEvalRecordAttachments.assertions,
-            closedAssertions.success.attachment,
-          );
+          const grading = yield* active.session.createGrading({
+            gradingIdentityDigest: targetSlot.plan.identity.grading,
+          });
+          yield* grading.records.write(NiceEvalRecordAttachments.assertions, closedAssertions.success.attachment);
           yield* active.session.records.write(
             NiceEvalRecordAttachments.attemptCost,
             createAttemptCostAttachment(result),
@@ -841,6 +848,15 @@ export function openRunnerRecordCoordinator<E>(input: {
           if (sourceReceipts.agentTurns !== undefined) {
             yield* observability.write(
               active.session.records.write(NiceEvalRecordAttachments.agentTurns, sourceReceipts.agentTurns),
+            );
+          }
+          const interactionLog = interactionLogForResult(result);
+          if (interactionLog !== undefined) {
+            yield* observability.write(
+              active.session.records.write(
+                NiceEvalRecordAttachments.interactionLog,
+                interactionLogAttachment(interactionLog),
+              ),
             );
           }
           if (sourceReceipts.sandboxCommands !== undefined) {
@@ -873,9 +889,8 @@ export function openRunnerRecordCoordinator<E>(input: {
           const attachmentSnapshot = adapterAttachmentsForResult(result);
           const artifacts = createAttemptArtifactsAttachment(result, attachmentSnapshot);
           const judgeUsage = judgeUsageForResult(result, closedAssertions.success.entryIds);
-          if (judgeUsage !== undefined)
-            yield* active.session.records.write(NiceEvalRecordAttachments.judgeUsage, judgeUsage);
-          yield* active.session.records.write(NiceEvalRecordAttachments.attemptNotes, attemptNotesForResult(result));
+          if (judgeUsage !== undefined) yield* grading.records.write(NiceEvalRecordAttachments.judgeUsage, judgeUsage);
+          yield* grading.records.write(NiceEvalRecordAttachments.attemptNotes, attemptNotesForResult(result));
           const agentInstall = agentInstallFactsForResult(result);
           if (agentInstall !== undefined) {
             yield* observability.write(
@@ -955,27 +970,17 @@ export function openRunnerRecordCoordinator<E>(input: {
           // reservation before interruption can send it to the discard path.
           return yield* Effect.uninterruptible(
             Effect.gen(function* () {
-              yield* active.session.complete(recordAttemptCompletion(result));
-              const closureBytes = new TextEncoder().encode(
-                JSON.stringify(
-                  attemptPublicationClosure({
-                    runId: String(targetSlot.recordRun.session.runId),
-                    experimentId: targetSlot.recordRun.experimentId,
-                    context: targetSlot.recordRun.context,
-                    startedAt: targetSlot.recordRun.target.startedAt,
-                    completedAt: Date.now(),
-                    expectedSlots: targetSlot.recordRun.expectedSlots,
-                  }),
-                ),
-              );
-              yield* publishOriginAttempt(rootPath, {
+              const { outcome, skip } = recordAttemptCompletion(result);
+              const execution = yield* active.session.complete({ outcome });
+              const judgement = yield* grading.complete({ skip });
+              yield* publishExecution(rootPath, {
                 runId: String(targetSlot.recordRun.session.runId),
                 writerGeneration: targetSlot.recordRun.writerGeneration,
                 slotId: String(targetSlot.slotId),
                 attemptId: String(active.public.attemptId),
-                attemptLocator: String(active.public.locator),
-                closureBytes,
-                closureDigest: createHash("sha256").update(closureBytes).digest("hex"),
+                attemptClosureDigest: execution.closureDigest,
+                gradingId: String(grading.gradingId),
+                gradingClosureDigest: judgement.closureDigest,
                 attemptState,
                 deadlineEpochMs: Date.now() + 30_000,
               }).pipe(Effect.mapError((cause) => attemptPublicationFailed(active.public.locator, cause)));
@@ -1127,7 +1132,7 @@ export function openRunnerRecordCoordinator<E>(input: {
           const publishableRuns = recordRuns.filter((recordRun) => !incompleteRuns.has(recordRun));
           const publishOne = (
             recordRun: RunnerRecordRun,
-          ): Effect.Effect<RecordSealReceipt, RunnerRecordWriteError, ProjectStateDatabase> =>
+          ): Effect.Effect<RunnerRecordRunReceipt, RunnerRecordWriteError, ProjectStateDatabase> =>
             Effect.gen(function* () {
               yield* attachRunFacts(recordRun, mode);
               function gapAbsenceReason(slotId: SlotId, state: GapActionState): RunAbsenceReason {
@@ -1135,19 +1140,12 @@ export function openRunnerRecordCoordinator<E>(input: {
                 if (state === "not-dispatched") return recordRun.absenceReasons.get(slotId) ?? "dispatch-failed";
                 return "dispatch-failed";
               }
-              for (const [slotId, state] of recordRun.gapActions) {
-                if (state === "not-dispatched" || state === "interrupted") {
-                  const absenceReason = gapAbsenceReason(slotId, state);
-                  yield* recordRun.session.recordTerminalMember({ slotId, action: state, absenceReason });
-                }
-              }
-              const sealed = yield* recordRun.session.seal({ completedAt: completion.success });
               const absences = [...recordRun.gapActions].flatMap(([slotId, state]) => {
                 if (state === "executed") return [];
                 const reason = gapAbsenceReason(slotId, state);
                 return [{ slotId: String(slotId), reason }];
               });
-              yield* closeRunResource(rootPath, {
+              yield* closeRun(rootPath, {
                 runId: String(recordRun.session.runId),
                 writerGeneration: recordRun.writerGeneration,
                 state: mode === "interrupted" ? "interrupted" : "completed",
@@ -1155,7 +1153,8 @@ export function openRunnerRecordCoordinator<E>(input: {
                 absences,
                 deadlineEpochMs: Date.now() + 30_000,
               }).pipe(Effect.mapError(() => publishStateInvalid(recordRun.session.runId)));
-              return sealed;
+              yield* archiveRuns(rootPath, [String(recordRun.session.runId)]);
+              return { runId: recordRun.session.runId };
             });
 
           if (mode === "normal") {
@@ -1167,7 +1166,7 @@ export function openRunnerRecordCoordinator<E>(input: {
           // SIGINT is different: each clean sibling receives its own complete
           // attempt. We deliberately observe an Exit per Run so one Attachment
           // or seal error cannot short-circuit subsequent safe siblings.
-          const receipts: RecordSealReceipt[] = [];
+          const receipts: RunnerRecordRunReceipt[] = [];
           for (const recordRun of publishableRuns) {
             const exit = yield* Effect.exit(publishOne(recordRun));
             if (Exit.isSuccess(exit)) {

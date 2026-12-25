@@ -6,7 +6,7 @@ import { closeRecordDatabase, openRecordReader, validateExactSchema, type Record
 import { encodeStorageWorkerFailure } from "./worker-protocol.ts";
 import { sqliteError } from "./errors.ts";
 import { captureSingleFileRecord, projectRecordReadMode, validatePortableRecordDatabase } from "./portable-capture.ts";
-import { verifyAllSealedRuns } from "./storage.ts";
+import { verifyAllClosedRuns } from "./closure.ts";
 import type { RecordImportSourceKind } from "./external-record-import.ts";
 
 interface ExternalRecordImportInput {
@@ -26,6 +26,7 @@ function decodeInput(value: unknown): ExternalRecordImportInput {
     Reflect.get(value, "generationPath") === "" ||
     !Number.isSafeInteger(Reflect.get(value, "deadlineEpochMs")) ||
     (Reflect.get(value, "sourceKind") !== "external-record" &&
+      Reflect.get(value, "sourceKind") !== "run-import" &&
       Reflect.get(value, "sourceKind") !== "project-record" &&
       Reflect.get(value, "sourceKind") !== "captured-project-record")
   ) {
@@ -92,7 +93,13 @@ async function importOperationalProjectRecord(input: ExternalRecordImportInput):
 }
 
 async function importCapturedRecord(input: ExternalRecordImportInput, rejectAnySidecar: boolean): Promise<number> {
-  await captureSingleFileRecord(input.sourcePath, input.generationPath, input.deadlineEpochMs, rejectAnySidecar);
+  await captureSingleFileRecord(
+    input.sourcePath,
+    input.generationPath,
+    input.deadlineEpochMs,
+    rejectAnySidecar,
+    input.sourceKind === "run-import" ? "import-source-in-use" : "record-database-invalid",
+  );
   deadline(input, "capture");
   return validateGeneration(input, input.sourceKind === "external-record");
 }
@@ -106,7 +113,7 @@ function validateGeneration(input: ExternalRecordImportInput, requirePortable: b
     validateExactSchema(generation);
     const sealedRunCount = requirePortable
       ? validatePortableRecordDatabase(generation, input.deadlineEpochMs)
-      : verifyAllSealedRuns(generation, false, input.deadlineEpochMs);
+      : verifyAllClosedRuns(generation, false, input.deadlineEpochMs);
     deadline(input, "validation");
     return sealedRunCount;
   } finally {
@@ -116,7 +123,9 @@ function validateGeneration(input: ExternalRecordImportInput, requirePortable: b
 
 async function importRecord(input: ExternalRecordImportInput): Promise<number> {
   deadline(input, "startup");
-  if (input.sourceKind === "external-record") return importCapturedRecord(input, false);
+  // `run import` skips unfinished Runs itself, so its source does not have to be portable.
+  if (input.sourceKind === "external-record" || input.sourceKind === "run-import")
+    return importCapturedRecord(input, false);
   if (input.sourceKind === "captured-project-record") return importCapturedRecord(input, true);
   return projectRecordReadMode(input.sourcePath) === "operational"
     ? importOperationalProjectRecord(input)

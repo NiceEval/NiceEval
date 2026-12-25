@@ -20,7 +20,7 @@ export interface AssertionRow {
 interface UnreadAssertionRow {
   readonly entryId: string;
   readonly name: string;
-  readonly state: "not-recorded" | "invalid" | "failed";
+  readonly state: "not-recorded" | "not-archived" | "invalid" | "failed";
   readonly reason: string | undefined;
 }
 

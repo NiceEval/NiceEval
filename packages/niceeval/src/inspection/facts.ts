@@ -2,7 +2,7 @@
 // @concord-implements docs/feature/inspection/README.md
 // @concord-implements docs/feature/inspection/architecture.md
 // @concord-implements docs/feature/inspection/use-case/inspection-check-completeness.md
-import { Result, Schema } from "effect";
+import { Result } from "effect";
 import * as Data from "effect/Data";
 import { attachmentValueContents, readAttachmentPayload } from "../record/sqlite/attachment-payload.ts";
 
@@ -14,16 +14,11 @@ import {
   RecordAttachmentReference,
   recordAttachmentReferenceWire,
 } from "../record/attachment/protocol.ts";
-import {
-  decodeAttemptDocument,
-  decodeMemberDocument,
-  decodeRunDocument,
-  RecordExactParseOptions,
-  RecordSlotIdentitySchema,
-} from "../record/codec/core.ts";
+import { decodeMemberDocument } from "../record/codec/core.ts";
+import { absenceMemberAction, decodeStoredRun } from "../record/codec/stored-run.ts";
 import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../record/family/current.ts";
 import type { AssertionsAttachment } from "../record/family/assertions/definition.ts";
-import type { AttemptDocument, MemberDocument, RunDocument } from "../record/model/core.ts";
+import type { AttemptDocument, GradingDocument, MemberDocument, RunDocument } from "../record/model/core.ts";
 import type {
   PersistedContentMetadata,
   SealedAttachmentMetadata,
@@ -57,6 +52,8 @@ export interface LoadedInspectionRun {
   readonly run: RunDocument;
   readonly members: readonly MemberDocument[];
   readonly attempts: readonly AttemptDocument[];
+  /** Gradings this Run published, including those of Attempts from other Runs. */
+  readonly gradings: readonly GradingDocument[];
   readonly attachments: readonly DecodedInspectionAttachment[];
 }
 
@@ -74,10 +71,17 @@ export interface InspectionAttemptTarget {
   readonly member: MemberDocument;
 }
 
-/** Exact origin Attempt plus every target membership visible to the resolver. */
+/** One published judgement and the Run that published it. */
+export interface InspectionGrading {
+  readonly document: GradingDocument;
+  readonly run: LoadedInspectionRun;
+}
+
+/** An origin Attempt with one of its gradings, plus every target membership visible to the resolver. */
 export interface ResolvedInspectionAttempt {
   readonly attempt: AttemptDocument;
   readonly origin: LoadedInspectionRun;
+  readonly grading: InspectionGrading;
   readonly locator: string;
   readonly targets: readonly InspectionAttemptTarget[];
 }
@@ -91,7 +95,8 @@ export type InspectionAssertionsRead =
       readonly issues: readonly InspectionJson[];
     }
   | {
-      readonly state: "not-recorded" | "unsupported" | "failed";
+      /** `not-archived`: the Run came from its archive, which keeps the conclusion but not these facts. */
+      readonly state: "not-recorded" | "not-archived" | "unsupported" | "failed";
       readonly attachment: DecodedInspectionAttachment | undefined;
       readonly issues: readonly InspectionJson[];
     };
@@ -196,7 +201,7 @@ export function loadInspectionRunResource(
   const published = readInspectionRun(source, runId);
   if (published !== undefined) validateRunResourceCore(resource, published);
   const originIds = resource.slots.flatMap(({ publication }) =>
-    publication.state === "published" ? [publication.originRunId] : [],
+    publication.state === "published" ? [publication.originRunId, publication.gradingRunId] : [],
   );
   const supporting = loadSelectedInspectionRuns(source, [...(published === undefined ? [] : [runId]), ...originIds]);
   const index = memberIndex(supporting);
@@ -213,10 +218,7 @@ export function loadInspectionRunResource(
           decodedRight(
             decodeMemberDocument({
               slotId,
-              action:
-                publication.reason === "interrupted-before-publication" || publication.reason === "dispatch-failed"
-                  ? "interrupted"
-                  : "not-dispatched",
+              action: absenceMemberAction(publication.reason),
               attempt: null,
               absenceReason: publication.reason,
             }),
@@ -232,11 +234,8 @@ export function loadInspectionRunResource(
         stored === undefined ||
         attempt.slotId !== publication.originSlotId ||
         stored.attemptLocator !== publication.attemptLocator ||
-        stored.publicationIdentity?.originRunId !== publication.publicationIdentity.originRunId ||
-        stored.publicationIdentity?.attemptId !== publication.publicationIdentity.attemptId ||
-        stored.publicationIdentity?.revision !== publication.publicationIdentity.revision ||
-        publication.publicationIdentity.originRunId !== publication.originRunId ||
-        publication.publicationIdentity.attemptId !== publication.attemptId ||
+        stored.publishedRevision !== publication.publicationIdentity.revision ||
+        index.gradings.get(gradingKey(publication))?.run.run.runId !== publication.gradingRunId ||
         (publication.action === "executed" && publication.originRunId !== runId)
       ) {
         throw factsError(`Run ${runId} Slot ${slotId} does not bind a matching published origin Attempt`);
@@ -247,6 +246,7 @@ export function loadInspectionRunResource(
             slotId,
             action: publication.action,
             attempt: { originRunId: publication.originRunId, attemptId: publication.attemptId },
+            grading: { runId: publication.gradingRunId, gradingId: publication.gradingId },
           }),
           "Run resource binding is invalid",
         ),
@@ -289,79 +289,24 @@ function validateRunResourceCore(resource: ReadableRunResource, published: Loade
 
 /** Strictly decodes Core, then decodes each Attachment only on first use. */
 export function decodeInspectionRun(source: InspectionFactSource, physical: SealedRunCore): LoadedInspectionRun {
-  const run = decodedRight(
-    decodeRunDocument(parseVerifiedJson(physical.runCoreBytes, physical.runCoreDigest, "Run Core")),
-    "Run Core is invalid",
-  );
-  if (run.runId !== physical.runId) {
-    throw factsError("Run Core identity does not match its sealed row");
-  }
-
-  if (physical.slots.length !== run.expectedSlots.length) {
-    throw factsError("Run Core Slot rows do not match its expected denominator");
-  }
-  for (const [index, stored] of physical.slots.entries()) {
-    const decoded = Schema.decodeUnknownResult(
-      RecordSlotIdentitySchema,
-      RecordExactParseOptions,
-    )(parseVerifiedJson(stored.coreBytes, stored.coreDigest, "Slot Core"));
-    const slot = decodedRight(decoded, "Slot Core is invalid");
-    const expected = run.expectedSlots[index];
-    if (
-      expected === undefined ||
-      stored.ordinal !== index ||
-      stored.slotId !== slot.slotId ||
-      slot.slotId !== expected.slotId ||
-      slot.evalId !== expected.evalId ||
-      slot.attemptOrdinal !== expected.attemptOrdinal ||
-      slot.executionIdentityDigest !== expected.executionIdentityDigest
-    ) {
-      throw factsError("Slot Core does not match its sealed Run denominator");
-    }
-  }
-
-  const members = physical.members.map((stored) => {
-    const member = decodedRight(
-      decodeMemberDocument(parseVerifiedJson(stored.coreBytes, stored.coreDigest, "Member Core")),
-      "Member Core is invalid",
-    );
-    const storedAttempt =
-      stored.action === "executed" || stored.action === "carried" || stored.action === "accepted"
-        ? stored.attempt
-        : undefined;
-    if (
-      member.slotId !== stored.slotId ||
-      member.action !== stored.action ||
-      member.attempt?.originRunId !== storedAttempt?.originRunId ||
-      member.attempt?.attemptId !== storedAttempt?.attemptId
-    ) {
-      throw factsError("Member Core does not match its sealed row");
-    }
-    return member;
-  });
-  const attempts = physical.attempts.map((stored) => {
-    const attempt = decodedRight(
-      decodeAttemptDocument(parseVerifiedJson(stored.coreBytes, stored.coreDigest, "Attempt Core")),
-      "Attempt Core is invalid",
-    );
-    if (
-      attempt.attemptId !== stored.attemptId ||
-      attempt.originRunId !== run.runId ||
-      encodeAttemptLocator(attempt.attemptId) !== stored.attemptLocator
-    ) {
-      throw factsError("Attempt Core does not match its sealed row");
-    }
-    return attempt;
-  });
-  validateCoreRelations(run, members, attempts, physical.createdRevision !== undefined);
+  const stored = decodeStoredRun(physical);
+  if (Result.isFailure(stored)) throw factsError(stored.failure.reason, stored.failure.cause);
+  const { run, members, attempts, gradings } = stored.success;
 
   const localAttemptIds = new Set<string>(attempts.map(({ attemptId }) => attemptId));
+  const localGradings = new Set(gradings.map(gradingKey));
   const attachments = physical.attachments.map((attachment): DecodedInspectionAttachment => {
     if (
       attachment.ownerRunId !== run.runId ||
       (attachment.ownerKind === "run" && attachment.ownerAttemptId !== undefined) ||
       (attachment.ownerKind === "attempt" &&
-        (attachment.ownerAttemptId === undefined || !localAttemptIds.has(attachment.ownerAttemptId)))
+        (attachment.ownerAttemptId === undefined || !localAttemptIds.has(attachment.ownerAttemptId))) ||
+      (attachment.ownerKind === "grading" &&
+        (attachment.ownerAttemptId === undefined ||
+          attachment.ownerGradingId === undefined ||
+          !localGradings.has(
+            gradingKey({ attemptId: attachment.ownerAttemptId, gradingId: attachment.ownerGradingId }),
+          )))
     ) {
       throw factsError("Attachment ownership does not match its sealed Run");
     }
@@ -397,11 +342,12 @@ export function decodeInspectionRun(source: InspectionFactSource, physical: Seal
     run,
     members: members,
     attempts: attempts,
+    gradings,
     attachments: attachments,
   };
 }
 
-/** Resolves a public locator through the source's exact index. */
+/** Resolves a public locator to its Attempt with the grading made during the execution. */
 // @concord-code
 // @concord-implements docs/feature/inspection/architecture.md
 export function resolveInspectionAttempt(
@@ -431,7 +377,10 @@ export function resolveInspectionAttempt(
       candidate.originRunId === identity.originRunId &&
       encodeAttemptLocator(candidate.attemptId) === locator,
   );
-  if (attempt === undefined) {
+  const executed = origin.gradings.find(
+    (candidate) => candidate.attemptId === identity.attemptId && candidate.cause === "executed",
+  );
+  if (attempt === undefined || executed === undefined) {
     throw factsError(`Attempt ${locator} origin Core is invalid`);
   }
 
@@ -459,6 +408,7 @@ export function resolveInspectionAttempt(
   return {
     attempt,
     origin,
+    grading: { document: executed, run: origin },
     locator,
     targets: targets,
   };
@@ -473,8 +423,15 @@ interface InspectionMemberIndex {
       readonly members: ReadonlyMap<string, MemberDocument>;
     }
   >;
+  readonly gradings: ReadonlyMap<string, InspectionGrading>;
   readonly targets: ReadonlyMap<string, ReadonlyMap<string, readonly InspectionAttemptTarget[]>>;
 }
+
+/** A grading ID is unique only within its Attempt. */
+function gradingKey(grading: { readonly attemptId: string; readonly gradingId: string }): string {
+  return `${grading.attemptId}\u0000${grading.gradingId}`;
+}
+
 const memberIndexes = new WeakMap<readonly LoadedInspectionRun[], InspectionMemberIndex>();
 
 function memberIndex(runs: readonly LoadedInspectionRun[]): InspectionMemberIndex {
@@ -501,7 +458,10 @@ function memberIndex(runs: readonly LoadedInspectionRun[]): InspectionMemberInde
       if (members === undefined) byAttempt.set(attemptId, (members = []));
       members.push({ run, member });
     }
-  const index = { origins, targets };
+  const gradings = new Map(
+    runs.flatMap((run) => run.gradings.map((document) => [gradingKey(document), { document, run }] as const)),
+  );
+  const index = { origins, gradings, targets };
   memberIndexes.set(runs, index);
   return index;
 }
@@ -516,7 +476,13 @@ export function resolveInspectionMemberAttempt(
   const index = memberIndex(runs);
   const origin = index.origins.get(member.attempt.originRunId);
   const attempt = origin?.attempts.get(member.attempt.attemptId);
-  if (origin === undefined || attempt === undefined || attempt.originRunId !== member.attempt.originRunId)
+  const grading = memberGrading(index, member);
+  if (
+    origin === undefined ||
+    attempt === undefined ||
+    grading === undefined ||
+    attempt.originRunId !== member.attempt.originRunId
+  )
     return undefined;
   const targets = index.targets.get(attempt.originRunId)?.get(attempt.attemptId) ?? [];
   const targetMember = index.origins.get(target.run.runId)?.members.get(member.slotId);
@@ -525,7 +491,29 @@ export function resolveInspectionMemberAttempt(
     targetMember.attempt.attemptId !== attempt.attemptId
   )
     return undefined;
-  return { attempt, origin: origin.run, locator: encodeAttemptLocator(attempt.attemptId), targets };
+  return { attempt, origin: origin.run, grading, locator: encodeAttemptLocator(attempt.attemptId), targets };
+}
+
+function memberGrading(
+  index: InspectionMemberIndex,
+  member: Extract<MemberDocument, { readonly attempt: object }>,
+): InspectionGrading | undefined {
+  const grading = index.gradings.get(
+    gradingKey({ attemptId: member.attempt.attemptId, gradingId: member.grading.gradingId }),
+  );
+  return grading?.run.run.runId === member.grading.runId ? grading : undefined;
+}
+
+/** Resolves the result shown at one planned position of a loaded Run. */
+export function resolveInspectionPosition(
+  runs: readonly LoadedInspectionRun[],
+  position: { readonly runId: string; readonly plannedAttemptId: string },
+): ResolvedInspectionAttempt | undefined {
+  const target = memberIndex(runs).origins.get(position.runId);
+  const member = target?.members.get(position.plannedAttemptId);
+  return target === undefined || member === undefined
+    ? undefined
+    : resolveInspectionMemberAttempt(runs, target.run, member);
 }
 
 /** A target binding does not require the target to have published its own Run Core. */
@@ -537,20 +525,30 @@ export function resolveInspectionResourceMemberAttempt(
   const index = memberIndex(target.supporting);
   const origin = index.origins.get(member.attempt.originRunId);
   const attempt = origin?.attempts.get(member.attempt.attemptId);
-  if (origin === undefined || attempt === undefined) return undefined;
+  const grading = memberGrading(index, member);
+  if (origin === undefined || attempt === undefined || grading === undefined) return undefined;
   const targets = index.targets.get(attempt.originRunId)?.get(attempt.attemptId) ?? [];
-  return { attempt, origin: origin.run, locator: encodeAttemptLocator(attempt.attemptId), targets };
+  return { attempt, origin: origin.run, grading, locator: encodeAttemptLocator(attempt.attemptId), targets };
 }
 
+/** Execution facts belong to the Attempt; Assertions, Judge usage and notes belong to the resolved grading. */
 export function attemptAttachment(
   resolved: ResolvedInspectionAttempt,
   family: string,
 ): DecodedInspectionAttachment | undefined {
-  return resolved.origin.attachments.find(
-    ({ physical }) =>
-      physical.ownerKind === "attempt" &&
-      physical.ownerAttemptId === resolved.attempt.attemptId &&
-      physical.family === family,
+  const { attemptId, gradingId } = resolved.grading.document;
+  return (
+    resolved.origin.attachments.find(
+      ({ physical }) =>
+        physical.ownerKind === "attempt" && physical.ownerAttemptId === attemptId && physical.family === family,
+    ) ??
+    resolved.grading.run.attachments.find(
+      ({ physical }) =>
+        physical.ownerKind === "grading" &&
+        physical.ownerAttemptId === attemptId &&
+        physical.ownerGradingId === gradingId &&
+        physical.family === family,
+    )
   );
 }
 
@@ -565,6 +563,8 @@ export function runAttachment(run: LoadedInspectionRun, family: string): Decoded
 export function readInspectionAssertions(resolved: ResolvedInspectionAttempt): InspectionAssertionsRead {
   const attachment = attemptAttachment(resolved, NiceEvalRecordAttachments.assertions.family);
   if (attachment === undefined) {
+    if (resolved.grading.run.physical.source === "archive")
+      return { state: "not-archived" as const, issues: [], attachment: undefined };
     return {
       state: "not-recorded" as const,
       issues: [issue("assertions-not-recorded", resolved.locator)],
@@ -682,50 +682,6 @@ function decodeCurrentAssertions(attachment: DecodedInspectionAttachment):
   return { value: hydrated.success.value, contents };
 }
 
-function validateCoreRelations(
-  run: RunDocument,
-  members: readonly MemberDocument[],
-  attempts: readonly AttemptDocument[],
-  allowPendingSlots = false,
-): void {
-  const slots = new Map(run.expectedSlots.map((slot) => [slot.slotId, slot] as const));
-  if (
-    slots.size !== run.expectedSlots.length ||
-    (!allowPendingSlots && members.length !== slots.size) ||
-    members.length > slots.size
-  ) {
-    throw factsError("Run Core does not close its expected Slot membership");
-  }
-  const memberSlots = new Set<string>();
-  for (const member of members) {
-    if (!slots.has(member.slotId) || memberSlots.has(member.slotId)) {
-      throw factsError("Run Core contains an invalid Member Slot");
-    }
-    memberSlots.add(member.slotId);
-  }
-  const attemptIds = new Set<string>();
-  for (const attempt of attempts) {
-    const slot = slots.get(attempt.slotId);
-    if (
-      attemptIds.has(attempt.attemptId) ||
-      slot === undefined ||
-      attempt.evalId !== slot.evalId ||
-      attempt.executionIdentityDigest !== slot.executionIdentityDigest
-    ) {
-      throw factsError("Run Core contains an invalid origin Attempt");
-    }
-    attemptIds.add(attempt.attemptId);
-  }
-  for (const member of members) {
-    if (
-      member.action === "executed" &&
-      (member.attempt === null || member.attempt.originRunId !== run.runId || !attemptIds.has(member.attempt.attemptId))
-    ) {
-      throw factsError("Executed Member does not name a local origin Attempt");
-    }
-  }
-}
-
 function targetMembers(run: LoadedInspectionRun, attempt: AttemptDocument): readonly MemberDocument[] {
   return run.members.filter(
     (member) =>
@@ -800,9 +756,4 @@ function compareText(left: string, right: string): number {
 
 function verifyDigest(bytes: Uint8Array, digest: string, label: string): void {
   if (new InspectionSha256().update(bytes).digestHex() !== digest) throw factsError(`${label} digest is invalid`);
-}
-
-function parseVerifiedJson(bytes: Uint8Array, digest: string, label: string): unknown {
-  verifyDigest(bytes, digest, label);
-  return parseJson(bytes, label);
 }

@@ -276,7 +276,7 @@ beforeAll(async () => {
   });
   const { cwd } = batch.project;
   portablePath = join(cwd, "portable-trace.sqlite");
-  await copyFile(join(cwd, ".niceeval", "record.sqlite"), portablePath);
+  await copyFile(join(cwd, ".niceeval", "record-4.sqlite"), portablePath);
 }, 60_000);
 
 afterAll(async () => {

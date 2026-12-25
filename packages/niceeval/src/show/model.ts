@@ -20,9 +20,9 @@ export type Verdict = PublicVerdict;
 export type MembershipAction = RecordMembershipAction;
 export type AttemptOutcome = RecordAttemptOutcome;
 export type AgentTurnOutcome = ReceiptAgentTurnOutcome;
-export type SectionState = "available" | "not-recorded" | "partial" | "unavailable";
+export type SectionState = "available" | "not-recorded" | "not-archived" | "partial" | "unavailable";
 export type ProjectionState = "complete" | "partial" | "not-recorded" | "invalid";
-export type SourceState = "available" | "not-recorded" | "invalid";
+export type SourceState = "available" | "not-recorded" | "not-archived" | "invalid";
 export type ScoredValue = InspectionScoredValue;
 export type SourceContent =
   | { readonly state: "available"; readonly text: string }
@@ -166,7 +166,7 @@ export interface AttemptView {
   readonly evalId: string;
   readonly plannedAttemptId: string;
   readonly outcome: AttemptOutcome;
-  readonly terminal: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["terminal"];
+  readonly skip: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["skip"];
   readonly originRunId: string;
   readonly experimentId: string;
   readonly score: ScoredValue;
@@ -403,7 +403,7 @@ export function projectAttempt(
     evalId: value.core.evalId,
     plannedAttemptId: value.core.plannedAttemptId,
     outcome: value.core.outcome,
-    terminal: value.terminal,
+    skip: value.skip,
     originRunId: value.core.originRunId,
     experimentId: value.originRun.experimentId,
     score: value.score,

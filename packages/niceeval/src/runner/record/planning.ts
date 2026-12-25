@@ -42,7 +42,7 @@ import type { ExecutionIdentityDigest, ExperimentId, RunId, UtcMillis } from "..
 export interface RunnerRecordReuseSlotInput {
   readonly reuseEligibility: ModuleReuseEligibility | { readonly kind: "stateful-input" };
   readonly identityManifest: IdentityManifestEntry | undefined;
-  /** Not stored until Record 4; reuse still compares the combined digest. */
+  /** The Record stores the grading digest; reuse still compares the combined digest. */
   readonly identity: AttemptIdentity;
   readonly renameFingerprint: (experimentId: string) => string | undefined;
   readonly inputIdentity: ExecutionIdentity;
@@ -80,10 +80,15 @@ export interface RunnerRecordTargetIdentityInvalid {
   readonly value: string;
 }
 
+/** One planned position with both digests that its Run freezes. */
+export interface PlannedSlotIdentity extends RecordSlotIdentity {
+  readonly gradingIdentityDigest: string;
+}
+
 export interface PlannedRunnerRecordSlot {
   readonly evalDef: DiscoveredEval;
   readonly attempt: number;
-  readonly slot: RecordSlotIdentity;
+  readonly slot: PlannedSlotIdentity;
   readonly reuse: RunnerRecordReuseSlotInput;
 }
 
@@ -91,7 +96,7 @@ export interface PlannedRunnerRecordRun {
   readonly run: AgentRun;
   readonly experimentId: ExperimentId;
   readonly context: RunContext;
-  readonly expectedSlots: readonly RecordSlotIdentity[];
+  readonly expectedSlots: readonly PlannedSlotIdentity[];
   readonly slots: ReadonlyMap<string, PlannedRunnerRecordSlot>;
   readonly slotEntries: readonly PlannedRunnerRecordSlot[];
 }
@@ -298,6 +303,7 @@ export function planRunnerRecordRun(input: {
             evalId: evalId.success,
             attemptOrdinal: attempt,
             executionIdentityDigest: digest.success,
+            gradingIdentityDigest: reuse.identity.grading,
           },
           reuse,
         };

@@ -2,7 +2,6 @@
 // @concord-implements docs/feature/inspection/README.md
 // @concord-implements docs/feature/inspection/architecture.md
 // @concord-implements docs/feature/insight/README.md
-import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { Data, Effect } from "effect";
 import type * as Scope from "effect/Scope";
@@ -26,6 +25,8 @@ import {
 import { startExternalRecordImport } from "../record/sqlite/external-record-import.ts";
 import { publicationCutoffIdentity } from "../run/storage/cutoff.ts";
 import type { PublicationCutoff, ReadableRunResource, RunResourcePage } from "../run/storage/types.ts";
+import { projectResultsExist } from "../record/sqlite/project-read-store.ts";
+import { recordSqlitePath } from "../record/sqlite/project-store.ts";
 
 export type InspectionSource =
   | {
@@ -73,7 +74,7 @@ export interface InspectionFactSource {
 export function operationalInspectionSource(cwd: string): InspectionSource {
   return {
     kind: "project-record" as const,
-    databasePath: resolve(cwd, ".niceeval/record.sqlite"),
+    databasePath: recordSqlitePath(resolve(cwd, ".niceeval")),
   };
 }
 
@@ -95,8 +96,9 @@ export function openInspectionSource(
   return Effect.gen(function* () {
     let session: PinnedRecordReadSession;
     if (source.kind === "project-record") {
-      if (!existsSync(source.databasePath)) return emptyOperationalFacts();
-      session = yield* acquireProjectRecordReadSession(dirname(source.databasePath), { operationScoped: true }).pipe(
+      const root = dirname(source.databasePath);
+      if (!projectResultsExist(root)) return emptyOperationalFacts();
+      session = yield* acquireProjectRecordReadSession(root, { operationScoped: true }).pipe(
         Effect.mapError(inspectionSourceError),
       );
     } else {

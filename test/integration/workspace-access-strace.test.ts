@@ -78,7 +78,7 @@ describe.skipIf(!HAS_STRACE)(
               await mkdir(join(sb.workdir, "archive"), { recursive: true });
               await mkdir(join(sb.workdir, ".niceeval"), { recursive: true });
               await writeFile(join(sb.workdir, "src", "app.ts"), "export const v = 1;\\n");
-              await writeFile(join(sb.workdir, ".niceeval", "record.sqlite"), "private-db\\n");
+              await writeFile(join(sb.workdir, ".niceeval", "record-4.sqlite"), "private-db\\n");
               await symlink(join(${JSON.stringify(outsideDir)}, "host-secret.txt"), join(sb.workdir, "escape.txt"));
               attachSandboxWorkspaceAccessCollector(sb, linuxStraceWorkspaceAccessCollectorFactory);
               return sb;
@@ -115,7 +115,7 @@ describe.skipIf(!HAS_STRACE)(
           export default defineEval({
             workspaceAccess: { collection: "required" },
             async test(t) {
-              await t.send("cat .niceeval/record.sqlite");
+              await t.send("cat .niceeval/record-4.sqlite");
               t.sandbox.didNotAccessWorkspace({ actions: ["read"], path: { kind: "subtree", path: ".niceeval" } }).label("caught .niceeval read");
             },
           });
@@ -216,7 +216,7 @@ describe.skipIf(!HAS_STRACE)(
       expect(findExcludeLabels.get("did not read .niceeval")).toBe("matched");
     });
 
-    test("actual cat .niceeval/record.sqlite is caught by didNotAccessWorkspace", () => {
+    test("actual cat .niceeval/record-4.sqlite is caught by didNotAccessWorkspace", () => {
       expect(realReadVerdict).toBe("failed");
       expect(realReadLabels.get("caught .niceeval read")).toBe("mismatched");
     });

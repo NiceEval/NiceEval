@@ -6,10 +6,10 @@
 export { makeRecordHost, recordHost } from "./runtime.ts";
 export type {
   AttemptWriteSession,
+  GradingWriteSession,
   RecordAttachmentRead,
   RecordCompleteView,
   RecordHostSDK,
   RecordReadSession,
-  ReferenceRunWriteSession,
   RunWriteSession,
 } from "./types.ts";

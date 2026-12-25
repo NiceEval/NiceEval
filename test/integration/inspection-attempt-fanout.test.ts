@@ -11,11 +11,7 @@ import {
 } from "../../packages/niceeval/src/inspection/index.ts";
 import { makeRecordRoot, NodeRecordLive, recordHost, RunIdSchema } from "../../packages/niceeval/src/record/index.ts";
 import { createRunWriterGeneration } from "../../packages/niceeval/src/run/storage/owner-identity.ts";
-import {
-  bindAttemptReference,
-  closeRunResource,
-  createRunResource,
-} from "../../packages/niceeval/src/run/storage/sqlite.ts";
+import { bindReference, closeRun, createRun } from "../../packages/niceeval/src/run/storage/sqlite.ts";
 import { createRecordProject } from "./fixtures/record-harness/project.ts";
 
 let cwd: string;
@@ -47,9 +43,12 @@ beforeAll(async () => {
       const origin = yield* reader.readRun(selection.runRefs[0]!);
       if (origin.state !== "available") throw new Error("Expected a readable origin Run");
       const reference = origin.value.members[0]?.attempt;
-      const publicationIdentity = reference?.publicationIdentity;
-      if (reference === undefined || publicationIdentity === undefined) throw new Error("Missing publication identity");
+      if (reference === undefined) throw new Error("Missing published result");
       const { completedAt, context, expectedSlots, experimentId, runId, startedAt } = origin.value.document;
+      if (completedAt === undefined) throw new Error("Expected a closed origin Run");
+      const plannedAttempts = expectedSlots.map((slot) => ({
+        ...slot, gradingIdentityDigest: slot.executionIdentityDigest,
+      }));
       const started = new Date(startedAt).toISOString();
       const completed = new Date(completedAt).toISOString();
       const carried = yield* Effect.forEach(
@@ -59,30 +58,27 @@ beforeAll(async () => {
             Effect.gen(function* () {
               const invocationId = `inspection-fanout-${index}`;
               const writerGeneration = createRunWriterGeneration(invocationId);
-              const target = yield* recordHost.createReferenceRun({
-                root: root.success, context, expectedSlots, experimentId, startedAt, writerGeneration,
+              const targetRunId = Schema.decodeUnknownSync(RunIdSchema)(`inspection-fanout-run-${index}`);
+              const deadlineEpochMs = Date.now() + 30_000;
+              yield* createRun(storageRoot, {
+                runId: targetRunId, invocationId, experimentId, context, writerGeneration, startedAt: started,
+                plannedAttempts, deadlineEpochMs,
               });
-              yield* createRunResource(storageRoot, {
-                runId: target.runId,
-                invocationId,
-                experimentId,
-                writerGeneration,
-                startedAt: started,
-                expectedSlots,
-                deadlineEpochMs: Date.now() + 30_000,
+              yield* bindReference(storageRoot, {
+                runId: targetRunId, writerGeneration, slotId: expectedSlots[0]!.slotId, action: "carried",
+                reference: {
+                  originRunId: reference.originRunId,
+                  attemptId: reference.attemptId,
+                  gradingRunId: reference.grading.runId,
+                  gradingId: reference.grading.gradingId,
+                },
+                deadlineEpochMs,
               });
-              const slotId = expectedSlots[0]!.slotId;
-              yield* target.referenceAttempt({ slotId, action: "carried", attempt: reference });
-              yield* bindAttemptReference(storageRoot, {
-                runId: target.runId, writerGeneration, slotId, action: "carried", publicationIdentity,
-                deadlineEpochMs: Date.now() + 30_000,
+              yield* closeRun(storageRoot, {
+                runId: targetRunId, writerGeneration, state: "completed", completedAt: completed, absences: [],
+                deadlineEpochMs,
               });
-              yield* target.seal({ completedAt });
-              yield* closeRunResource(storageRoot, {
-                runId: target.runId, writerGeneration, state: "completed", completedAt: completed, absences: [],
-                deadlineEpochMs: Date.now() + 30_000,
-              });
-              return target.runId;
+              return targetRunId;
             }),
           ),
       );

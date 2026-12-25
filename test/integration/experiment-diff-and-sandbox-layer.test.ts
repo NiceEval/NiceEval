@@ -98,11 +98,14 @@ describe("sandboxLayer variadic shorthand, Experiment default diff, and User API
         assertCurrent: () => ({ sessionId: "s1", turnId: `t-${turnIndex}` }),
         acquire: () => () => {},
         settle: async (turn) => turn,
-        async drive() {
-          turnIndex += 1;
-          current = makeTurn(turnIndex < 2 ? "waiting" : "completed");
-          return current;
-        },
+        begin: () => ({
+          async drive() {
+            turnIndex += 1;
+            current = makeTurn(turnIndex < 2 ? "waiting" : "completed");
+            return current;
+          },
+          fail: () => {},
+        }),
       },
       {
         signal: new AbortController().signal,
@@ -121,6 +124,7 @@ describe("sandboxLayer variadic shorthand, Experiment default diff, and User API
         latchFailure: () => {},
         capture: async () => {},
         onClose: () => {},
+        onFactRead: () => {},
       },
     );
 

@@ -166,7 +166,7 @@ describe("Judge CLI presentation and credential loading", () => {
 
     portableDir = await mkdtemp(join(tmpdir(), "niceeval-cli-portable-"));
     portableRecord = join(portableDir, "portable.sqlite");
-    await copyFile(join(cwd, ".niceeval", "record.sqlite"), portableRecord);
+    await copyFile(join(cwd, ".niceeval", "record-4.sqlite"), portableRecord);
 
     const sampledEntryId = fc.sample(fc.constantFrom(ordinaryEntryId, imageEntryId, agentEntryId), {
       numRuns: 1,

@@ -57,7 +57,7 @@ export const InspectionProjectPlannedAttemptSchema = Schema.Union([
     sourceRunId: RunIdSchema,
     locator: LocatorSchema,
     relation: Schema.Literals(["origin", "reference"]),
-    action: Schema.Literals(["executed", "carried", "accepted"]),
+    action: Schema.Literals(["executed", "regraded", "carried", "accepted"]),
   }).check(Schema.makeFilter((value) => value.explanation === undefined || value.explanation.kind === "match")),
   Schema.Struct({
     ...PositionFields,

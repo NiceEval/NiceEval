@@ -47,7 +47,7 @@ Read `failed` and `errored` separately. `failed` means the system under test rep
 
 ## Record: results stay for comparison and investigation
 
-When an Attempt finishes, its result is saved together with the conversation, tool calls, file changes, duration, and cost in the project's `.niceeval/record.sqlite`. This is Record.
+When an Attempt finishes, its result is saved together with the conversation, tool calls, file changes, duration, and cost in the project's `.niceeval/record-4.sqlite`. This is Record.
 
 Keeping results serves two purposes. One is investigation: go back to a failure and see what the system under test actually did. The other is reuse: on the next run, results unaffected by your change are reused and only the affected part runs again. See [Rerun and reuse](/tutorials/rerun-and-cache).
 

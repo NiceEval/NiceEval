@@ -4,6 +4,7 @@ import { recordedAttemptExecutionFailed } from "../eval/record/sealed-assertion.
 import type { AssertionFactValue } from "../assertions/record/model.ts";
 import type { InspectionAttemptResult } from "./results.ts";
 import type { InspectionJson } from "./codec.ts";
+import { archivedGradingOf } from "./archived.ts";
 import { readInspectionAssertions, type ResolvedInspectionAttempt } from "./facts.ts";
 
 export function attemptVerdict(
@@ -11,9 +12,12 @@ export function attemptVerdict(
   assertions = readInspectionAssertions(resolved),
   evaluationKind?: "pass" | "score",
 ): VerdictState | undefined {
+  const archived = archivedGradingOf(resolved);
+  if (archived !== undefined) return archived.verdict;
   if (assertions.state === "available") {
     return foldRecordedAttemptVerdict({
-      ...resolved.attempt,
+      outcome: resolved.attempt.outcome,
+      skip: resolved.grading.document.skip,
       assertions: assertions.value,
       ...(evaluationKind === undefined ? {} : { evaluationKind }),
     });

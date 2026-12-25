@@ -1,11 +1,13 @@
 import { Context, Effect, Layer } from "effect";
+import { reportArchiveNotice } from "../../run/archive/notices.ts";
 import { SqliteRecordError } from "./errors.ts";
 import { makeStorageWorkerClient, type StorageWorkerClient } from "./client.ts";
-import { finalizeInvocationPortable, recordSqlitePath } from "./database.ts";
+import { finalizeInvocationPortable } from "./database.ts";
 import type { SharedStateGenerationRow, TeardownObligationRow } from "./registry-repository.ts";
 import type { StateLeaseAuthority, StateLeaseRegistryCommand } from "./state-lease-repository.ts";
 import type { StateCommand } from "./state-repository.ts";
 import type { StorageWorkerResult } from "./worker-protocol.ts";
+import { recordSqlitePath } from "./project-store.ts";
 
 const OPERATION_DEADLINE_MS = 5_000;
 
@@ -97,6 +99,7 @@ interface ProjectStateResource {
 function makeProjectStateResource(): ProjectStateResource {
   let invocationPortableClosed = false;
   let closing: Promise<void> | undefined;
+  let reportedLoad = false;
   let state:
     | { readonly kind: "unbound" }
     | {
@@ -225,7 +228,17 @@ function makeProjectStateResource(): ProjectStateResource {
                   "failed to bind ProjectStateDatabase",
                   { cause },
                 ),
-        }),
+        }).pipe(
+          Effect.tap(({ record }) => {
+            if (reportedLoad || record.loadedRuns === 0) return Effect.void;
+            reportedLoad = true;
+            return reportArchiveNotice({
+              code: "archives-loaded",
+              message: `Loaded ${record.loadedRuns} runs from .niceeval/archive`,
+              data: { runs: record.loadedRuns },
+            });
+          }),
+        ),
       closeOperational: (portableRoot) =>
         Effect.tryPromise({
           try: () => close(portableRoot),

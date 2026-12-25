@@ -83,7 +83,7 @@ test.concurrent("截图以真实视觉材料参与判分，冻结原图与发送
       const attempt = await inspectAttempt(niceeval, projectRoot, evaluation.locator, "attempt.get");
       const entry = only(attempt.document.attempt.assertions.entries, () => true, attempt.receipt.diagnostic());
       const portable = join(projectRoot, "judge-image-portable.sqlite");
-      await copyFile(join(projectRoot, ".niceeval", "record.sqlite"), portable);
+      await copyFile(join(projectRoot, ".niceeval", "record-4.sqlite"), portable);
       await rm(join(projectRoot, ".niceeval"), { recursive: true });
 
       const detail = await niceeval.run([

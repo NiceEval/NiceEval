@@ -3,7 +3,6 @@
 // @concord-implements docs/feature/run/cli.md
 // @concord-implements docs/feature/inspection/architecture.md
 
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { DateTime, Effect, Result, Schema } from "effect";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
@@ -14,6 +13,7 @@ import { RunIdSchema } from "../../record/codec/identifiers.ts";
 import type { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import {
   acquireProjectRecordReadSession,
+  recordSqlitePath,
   openHostOwnedRecordReadSession,
   RECORD_SQLITE_VALIDATION_DEADLINE_MS,
 } from "../../record/sqlite/index.ts";
@@ -41,6 +41,12 @@ import {
   type RunResult,
   type RunSummary,
 } from "./types.ts";
+import {
+  acquireProjectReadStore,
+  describeArchiveSource,
+  projectResultsExist,
+} from "../../record/sqlite/project-read-store.ts";
+import { isRunArchiveReady, projectArchiveRoot } from "../archive/index.ts";
 
 const CONTINUATION_OPERATION = "run.list";
 const EMPTY_CUTOFF = Object.freeze({
@@ -66,13 +72,18 @@ function recordStorageRoot(cwd: string): string {
 }
 
 function recordDatabaseExists(cwd: string): boolean {
-  return existsSync(resolve(recordStorageRoot(cwd), "record.sqlite"));
+  return projectResultsExist(recordStorageRoot(cwd));
+}
+
+/** `archiveSource` says that the Runs were read from archives, and why. */
+export interface RawRunListResult extends RunListResult {
+  readonly archiveSource?: string;
 }
 
 interface RawRunHost {
   readonly list: (
     request: RunListRequest & { readonly record?: string | undefined },
-  ) => Effect.Effect<RunListResult, RunReadError, ProjectStateDatabase>;
+  ) => Effect.Effect<RawRunListResult, RunReadError>;
   readonly get: (request: RunGetRequest) => Effect.Effect<RunResult, RunReadError, ProjectStateDatabase>;
   readonly delete: (request: RunDeleteRequest) => Effect.Effect<RunDeleteReceipt, RunDeleteError, ProjectStateDatabase>;
   readonly recover: (
@@ -87,7 +98,7 @@ function publicCutoff(cutoff: PublicationCutoff) {
   };
 }
 
-function projectSummary(run: ReadableRunResource, observedAt: string, portable = false): RunSummary {
+function projectSummary(run: ReadableRunResource, observedAt: string, portable = false): Omit<RunSummary, "archive"> {
   function observedOwner(): RunOwnerObservation | undefined {
     if (run.state !== "active" && run.state !== "recovering") return undefined;
     const observation = portable ? undefined : observeRunWriterTermination(run.writerGeneration);
@@ -241,13 +252,15 @@ function makeRunHost(lifecycle: RunLifecycleAdapter): RawRunHost {
         importer === undefined
           ? undefined
           : yield* Effect.tryPromise({ try: (_signal) => importer.result, catch: (cause) => cause });
-      const session =
-        generation === undefined
-          ? yield* acquireProjectRecordReadSession(recordStorageRoot(request.cwd))
-          : yield* Effect.acquireRelease(
-              Effect.try({ try: () => openHostOwnedRecordReadSession(generation.path), catch: (cause) => cause }),
-              (opened) => Effect.sync(() => opened.close()),
-            );
+      const root = recordStorageRoot(request.cwd);
+      const store = generation === undefined ? yield* acquireProjectReadStore(root) : undefined;
+      const session = yield* Effect.acquireRelease(
+        Effect.try({
+          try: () => openHostOwnedRecordReadSession(generation?.path ?? store?.path ?? recordSqlitePath(root)),
+          catch: (cause) => cause,
+        }),
+        (opened) => Effect.sync(() => opened.close()),
+      );
       const runs: ReadableRunResource[] = [];
       let afterRunId = continuation?.afterRunId;
       const cutoff = continuation?.cutoff ?? session.publicationCutoff();
@@ -284,9 +297,14 @@ function makeRunHost(lifecycle: RunLifecycleAdapter): RawRunHost {
       return {
         operation: "run.list" as const,
         publicationCutoff: publicCutoff(cutoff),
-        runs: selected.map((run) => projectSummary(run, observedAt, request.record !== undefined)),
+        runs: selected.map((run): RunSummary => {
+          const summary = projectSummary(run, observedAt, request.record !== undefined);
+          if (store?.kind !== "project" || !("completedAt" in run)) return summary;
+          return { ...summary, archive: isRunArchiveReady(projectArchiveRoot(root), run.runId) ? "ready" : "pending" };
+        }),
         omitted: matching.length - selected.length,
         continuation: undefined,
+        ...(store?.kind === "archive" ? { archiveSource: describeArchiveSource(store) } : {}),
       };
     }).pipe(
       Effect.scoped,

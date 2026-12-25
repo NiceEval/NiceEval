@@ -17,7 +17,7 @@ Reporter 做的就是这件事：在这一次运行过程中，把结果发给�
     ├─ --junit → 给 CI 平台的 JUnit 文件
     └─ receipt → invocationId 与 createdRunIds
 
-保存下来的结果（.niceeval/record.sqlite）
+保存下来的结果（.niceeval/record-4.sqlite）
     └─ Run、Attempt 和可以查看的运行记录
 ```
 
@@ -79,7 +79,7 @@ Reporter 不能：
 - 把外部系统里的数据当作 NiceEval 的结果；
 - 代替 NiceEval 保存的判定、用量、断言或诊断；
 - 让 `show` 或 `view` 改从外部系统读数据；
-- 把外部系统的结果写回 `.niceeval/record.sqlite`。
+- 把外部系统的结果写回 `.niceeval/record-4.sqlite`。
 
 ## 在 CI 中输出 JUnit
 

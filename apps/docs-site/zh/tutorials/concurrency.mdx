@@ -200,7 +200,7 @@ export default defineExperiment({
 
 ## 多开终端时共用结果文件
 
-两个终端可以在同一个项目里同时运行，结果都写进 `.niceeval/record.sqlite`。但它们不会自动分工。确认本机、Provider 和 Agent 服务还有余量后，直接在两个终端运行：
+两个终端可以在同一个项目里同时运行，结果都写进 `.niceeval/record-4.sqlite`。但它们不会自动分工。确认本机、Provider 和 Agent 服务还有余量后，直接在两个终端运行：
 
 ```bash
 pnpm exec niceeval exp compare --max-concurrency 2
@@ -214,7 +214,7 @@ pnpm exec niceeval exp compare --max-concurrency 2
 - 两边的 `--max-concurrency` 会相加，Provider 容量不会。配额紧张时把两边都调低。
 - 实验自己的 `maxConcurrency` 也是每个终端各算各的：两条命令都声明 3 时，合计最多跑 6 个。
 - 两个终端的 Sandbox 也各自独立。只有确实共享外部 checkpoint 时才声明 `sharedState.key`，它和结果文件无关。
-- 不要在运行期间复制 `.niceeval/record.sqlite`。等命令成功结束后，再复制或归档这个文件。
+- 不要在运行期间复制 `.niceeval/record-4.sqlite`。等命令成功结束后，再复制或归档这个文件。
 
 跑完后用 `pnpm exec niceeval show` 在终端查看结果，或用 `pnpm exec niceeval view` 在浏览器里查看。
 

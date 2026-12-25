@@ -19,22 +19,11 @@ interface WriterOwner {
   readonly leaseExpiresAt: number;
 }
 
-interface BarrierOwner {
-  readonly barrierId: string;
-  readonly nonce: string;
-  readonly host: string;
-  readonly pid: number;
-  readonly bootId: string;
-  readonly processStart: string;
-  readonly deadline: number;
-  readonly leaseExpiresAt: number;
-  readonly status: "requested" | "active";
-}
-
 interface CoordinationState {
   readonly nextWriterSequence: number;
   readonly writer: WriterOwner | undefined;
-  readonly barrier: BarrierOwner | undefined;
+  /** The portable gate holds this from draining until it finishes; only the gate itself takes over a dead one. */
+  readonly draining: boolean;
 }
 
 interface WaitingTicket {
@@ -114,43 +103,11 @@ function coordinationState(connection: RecordDatabase): CoordinationState {
           leaseExpiresAt: positiveInteger(row.writer_lease_expires_at, "coordination_state.writer_lease_expires_at"),
         };
 
-  const barrierId = row.barrier_id;
-  let barrier: BarrierOwner | undefined;
-  if (barrierId !== null) {
-    const status = row.barrier_status;
-    if (status !== "requested" && status !== "active") {
-      invalid("coordination", "coordination_state.barrier_status is invalid");
-    }
-    barrier = {
-      barrierId: text(barrierId, "coordination_state.barrier_id"),
-      nonce: text(row.barrier_nonce, "coordination_state.barrier_nonce"),
-      host: text(row.barrier_host, "coordination_state.barrier_host"),
-      pid: positiveInteger(row.barrier_pid, "coordination_state.barrier_pid"),
-      bootId: text(row.barrier_boot_id, "coordination_state.barrier_boot_id"),
-      processStart: text(row.barrier_process_start, "coordination_state.barrier_process_start"),
-      deadline: positiveInteger(row.barrier_deadline, "coordination_state.barrier_deadline"),
-      leaseExpiresAt: positiveInteger(row.barrier_lease_expires_at, "coordination_state.barrier_lease_expires_at"),
-      status,
-    };
-  }
   return {
     nextWriterSequence: positiveInteger(row.next_writer_sequence, "coordination_state.next_writer_sequence"),
     writer,
-    barrier,
+    draining: row.barrier_id !== null,
   };
-}
-
-function clearBarrier(connection: RecordDatabase, owner: BarrierOwner): void {
-  const result = recordStatement(
-    connection,
-    `UPDATE ne19_coordination_state SET
-    barrier_id=NULL,barrier_nonce=NULL,barrier_host=NULL,barrier_pid=NULL,
-    barrier_boot_id=NULL,barrier_process_start=NULL,
-    barrier_deadline=NULL,barrier_requested_at=NULL,barrier_lease_expires_at=NULL,
-    barrier_status=NULL,barrier_active_at=NULL,revision=revision+1
-    WHERE singleton=1 AND barrier_id=? AND barrier_nonce=?`,
-  ).run(owner.barrierId, owner.nonce);
-  if (Number(result.changes) !== 1) invalid("coordination", "write freeze changed while clearing");
 }
 
 function recover(connection: RecordDatabase, _now: number): void {
@@ -172,9 +129,6 @@ function recover(connection: RecordDatabase, _now: number): void {
   const state = coordinationState(connection);
   if (state.writer !== undefined && isExactlyDead(state.writer)) {
     clearRecordWriterOnConnection(connection, state.writer);
-  }
-  if (state.barrier !== undefined && isExactlyDead(state.barrier)) {
-    clearBarrier(connection, state.barrier);
   }
 }
 
@@ -245,7 +199,7 @@ function runEnqueue(
     return { state: "queued", sequence: existing.sequence };
   }
   const state = coordinationState(connection);
-  if (state.barrier !== undefined) return { state: "blocked-by-barrier" };
+  if (state.draining) return { state: "blocked-by-barrier" };
   if (state.nextWriterSequence >= Number.MAX_SAFE_INTEGER) {
     invalid(request.operation, "writer ticket sequence is exhausted");
   }
@@ -282,7 +236,7 @@ function runTryAdmit(
   if (state.writer !== undefined) {
     return sameWriter(state.writer, request);
   }
-  if (state.barrier !== undefined) return false;
+  if (state.draining) return false;
   const head = waitingTicket(
     recordStatement(
       connection,

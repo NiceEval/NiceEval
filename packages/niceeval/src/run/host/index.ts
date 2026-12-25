@@ -5,7 +5,16 @@ import { rawRunHost } from "./runtime.ts";
 import type { RunHost } from "./types.ts";
 
 const list: RunHost["list"] = (request) =>
-  Effect.suspend(() => rawRunHost.list(request)).pipe(Effect.provide(ProjectStateDatabaseLive, { local: true }));
+  Effect.map(
+    Effect.suspend(() => rawRunHost.list(request)),
+    ({ operation, publicationCutoff, runs, omitted, continuation }) => ({
+      operation,
+      publicationCutoff,
+      runs,
+      omitted,
+      continuation,
+    }),
+  );
 const get: RunHost["get"] = (request) =>
   Effect.suspend(() => rawRunHost.get(request)).pipe(Effect.provide(ProjectStateDatabaseLive, { local: true }));
 const deleteRun: RunHost["delete"] = (request) =>

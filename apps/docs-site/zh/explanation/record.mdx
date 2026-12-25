@@ -1,10 +1,10 @@
 ---
 title: "Record"
 sidebarTitle: "Record"
-description: "了解项目结果文件 .niceeval/record.sqlite 保存什么、怎样复制给别人，以及读取时会校验什么。"
+description: "了解项目结果文件 .niceeval/record-4.sqlite 保存什么、怎样复制给别人，以及读取时会校验什么。"
 ---
 
-你想把一次运行的结果交给同事复核，或者归档一份基线留着以后对比。NiceEval 的所有运行结果都在一个文件里：项目里的 `.niceeval/record.sqlite`，这就是 Record。
+你想把一次运行的结果交给同事复核，或者归档一份基线留着以后对比。NiceEval 的所有运行结果都在一个文件里：项目里的 `.niceeval/record-4.sqlite`，这就是 Record。
 
 ## Record 里有什么
 
@@ -17,10 +17,10 @@ Run 一创建就能被查到。Attempt 跑完并发布后，就能被读取，�
 运行完整结束后，直接复制这个文件：
 
 ```sh
-cp .niceeval/record.sqlite ./baseline.record.sqlite
+cp .niceeval/record-4.sqlite ./baseline.record.sqlite
 ```
 
-只复制 `record.sqlite` 本身。不要复制旁边的 WAL、checkpoint 或 staging 文件，复制后也不要修改里面的 SQLite 内容。
+只复制 `record-4.sqlite` 本身。不要复制旁边的 WAL、checkpoint 或 staging 文件，复制后也不要修改里面的 SQLite 内容。
 
 拿到别人的文件后，用 `--record` 指向它：
 
@@ -29,7 +29,7 @@ pnpm exec niceeval show --record ./baseline.record.sqlite
 pnpm --silent exec niceeval show --record ./baseline.record.sqlite --explain --json
 ```
 
-`view` 只读当前项目的 `.niceeval/record.sqlite`，不接受 `--record`。
+`view` 只读当前项目的 `.niceeval/record-4.sqlite`，不接受 `--record`。
 
 ## 读取外部文件前会先校验
 

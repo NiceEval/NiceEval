@@ -50,7 +50,7 @@ test.concurrent("不受支持的远端缓存账本在派发前给出一次修复
       expect(human.stdout).toBe("");
       expect(human.stderr.replace(/\s+/gu, " ")).toContain(message);
       expect(human.stderr.match(/user-database-unsupported/gu)).toHaveLength(1);
-      expect(existsSync(join(projectRoot, ".niceeval", "record.sqlite"))).toBe(false);
+      expect(existsSync(join(projectRoot, ".niceeval", "record-4.sqlite"))).toBe(false);
       expect(await readFile(databasePath)).toEqual(original);
     });
   });
@@ -103,7 +103,7 @@ test.concurrent("不受支持的 Docker 缓存账本拒绝启动 Invocation，�
         code: "user-database-unsupported",
         message: expect.stringContaining(`then remove ${databasePath} and rerun`),
       });
-      expect(existsSync(join(projectRoot, ".niceeval", "record.sqlite"))).toBe(false);
+      expect(existsSync(join(projectRoot, ".niceeval", "record-4.sqlite"))).toBe(false);
       expect(await readFile(databasePath)).toEqual(original);
     });
   });

@@ -92,6 +92,9 @@ import {
   type AssertFirstCoreContextState,
 } from "../context/assert-first.ts";
 import { AssertionAuthoringClosedError } from "../assertions/api.ts";
+import { captureLoc } from "../source-loc.ts";
+import { InteractionRecorder } from "./interaction-log/recorder.ts";
+import { blockIncompleteWorkspaceAccess, recordAgentJudge, retainInteractionLog } from "./interaction-log/capture.ts";
 import {
   createAssertionsRuntime,
   attachAssertionsAgentJudgeSandbox,
@@ -775,6 +778,12 @@ export function runAttemptEffect<SealRequirements, AttachmentError, AttachmentRe
         },
       };
 
+      const interactions = new InteractionRecorder({
+        captureSource: () => {
+          const loc = captureLoc({ registry: sourceRegistry });
+          return loc === undefined ? undefined : { path: loc.file, line: loc.line };
+        },
+      });
       const judgeUsage = new JudgeUsageCollector(config.pricing, signal, () =>
         recordDiagnostic({
           code: "judge-transport-cleanup-incomplete",
@@ -1224,6 +1233,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                   signal,
                   sourceCapture,
                   sourceRegistry,
+                  interactions,
                   assertFirst,
                   enterPhase,
                   recorder,
@@ -1821,6 +1831,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                       },
                       judgeUsage,
                       judgePromptCache,
+                      interactions,
                       sandbox,
                       backgroundCommands: ownedBackgroundCommands,
                       closeBackgroundCommands,
@@ -1958,6 +1969,8 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                 });
               });
               const authorExit = yield* Effect.exit(author.pipe(Effect.ensuring(Effect.sync(testCleanup.close))));
+              // An interrupted test did not finish, which the sealed log must say.
+              if (Exit.isSuccess(authorExit) || !Cause.hasInterruptsOnly(authorExit.cause)) interactions.finishTest();
               if (Exit.isSuccess(authorExit)) {
                 const unused = unusedAssertionsError(liveAssertionState?.assertions);
                 yield* assertFirst.completeAuthor(
@@ -2237,6 +2250,8 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
             retainAttemptNotes(finalResult, liveNotes?.snapshot() ?? []);
             retainAgentInstallFacts(finalResult, agentInstallFacts);
             retainJudgeUsage(finalResult, judgeUsage.snapshot());
+            // Every way out of an Attempt passes here once, after the last secret was registered.
+            retainInteractionLog(finalResult, interactions.seal(createSensitiveTextRedactor(sensitiveValues)));
             retainSimulatedUserActivities(finalResult, simulatedUserActivities);
             if (adapterUsageSnapshot !== undefined) retainAdapterUsage(finalResult, adapterUsageSnapshot);
             if (adapterAttachments !== undefined) retainAdapterAttachments(finalResult, adapterAttachments.snapshot());
@@ -2274,6 +2289,7 @@ interface AdapterAttemptBodyInput {
   readonly signal: AttemptSignal;
   readonly sourceCapture: RunnerAttemptSourceCapture;
   readonly sourceRegistry: SourceRegistry;
+  readonly interactions: InteractionRecorder;
   readonly assertFirst: AssertFirstAttemptBridge<unknown>;
   readonly enterPhase: (phase: LifecyclePhase) => void;
   readonly recorder: TimingRecorder;
@@ -2323,6 +2339,7 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
     signal,
     sourceCapture,
     sourceRegistry,
+    interactions,
     assertFirst,
     enterPhase,
     recorder,
@@ -2334,7 +2351,10 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
     markAssertionsSealed,
   } = input;
   return Effect.gen(function* () {
+    // The object an Adapter creates belongs to this execution, and only its own Evals can receive it.
+    if (adapter !== undefined) interactions.block({ code: "state-shared-with-agent", detail: "business-object" });
     const { context: core, state } = createAssertFirstCoreContext({
+      interactions: { recorder: interactions },
       onCleanup: input.testCleanup.register,
       readUsage: usage === undefined ? undefined : () => usage.snapshot(),
       judgeUsage: input.judgeUsage,
@@ -2415,6 +2435,7 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
           return input.testCleanup.untilSettled(returned);
         }).pipe(Effect.ensuring(Effect.sync(input.testCleanup.close))),
       );
+      if (Exit.isSuccess(testExit) || !Cause.hasInterruptsOnly(testExit.cause)) interactions.finishTest();
       if (Exit.isFailure(testExit)) {
         if (Cause.hasInterruptsOnly(testExit.cause)) return yield* Effect.interrupt;
         const cause = Cause.squash(testExit.cause);
@@ -2835,6 +2856,8 @@ interface AttemptResources {
    */
   commands: CommandExitEvidence[];
   recordAgentInstallFact: (fact: AgentInstallFact) => void;
+  /** What `test(t)` exchanges with the Agent and the Sandbox; sealed once by the outer Effect boundary. */
+  interactions: InteractionRecorder;
   /** Attempt-local union of author and command registrations. */
   sensitiveValues: Set<string>;
   credentials: NiceEvalCredentialsHandle;
@@ -3127,6 +3150,7 @@ async function runAttemptBody(
     materializedCase,
     sourceRegistry,
     sourceCapture,
+    interactions,
     receiver,
     telemetry,
     otel,
@@ -4120,6 +4144,7 @@ async function runAttemptBody(
     const redactEvidenceText = createSensitiveTextRedactor(sensitiveValues);
     const redactEvaluationText = createSensitiveTextRedactor(commandValues);
     const { context, state } = createAssertFirstEvalContext({
+      interactions: { recorder: interactions, baseDir: evalDef.baseDir },
       onCleanup: onTestCleanup,
       captureSimulatedUser: res.captureSimulatedUser,
       deadlineAt: res.deadlineAt,
@@ -4235,7 +4260,12 @@ async function runAttemptBody(
         },
       ),
     });
-    const evalContext = agentApp === undefined ? context : bindDirectAgentEvalContext(context, agentApp);
+    const evalContext =
+      agentApp === undefined
+        ? context
+        : bindDirectAgentEvalContext(context, agentApp, () =>
+            interactions.block({ code: "state-shared-with-agent", detail: "business-object" }),
+          );
     sourceCapture.attachAssertions(state.assertions);
     // 登记回外层:超时中断后由 onTimeout 直接读这两个句柄组装 events/usage(见
     // registerEvidence 注释、docs/runner.md「超时:双层保护」超时不丢证据)。
@@ -4249,6 +4279,7 @@ async function runAttemptBody(
       state.assertions,
       usesSandbox ? rawSandbox : undefined,
       Boolean(run.sandboxReuse || evalDef.evalGroup || run.sharedState),
+      recordAgentJudge(interactions),
     );
     registerAssertions(state.assertions, state);
 
@@ -4298,6 +4329,7 @@ async function runAttemptBody(
         };
       }
       state.late.workspaceAccess = sealedWorkspaceAccess.collection;
+      blockIncompleteWorkspaceAccess(interactions, evalDef.workspaceAccess.collection, sealedWorkspaceAccess);
       if (!skipReason && sealedWorkspaceAccess.pathEscape !== undefined) {
         const escapeMessage =
           "An attributed Agent workspace access operation resolved outside the canonical workspace root.";

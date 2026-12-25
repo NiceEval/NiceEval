@@ -1,5 +1,6 @@
 import type { NonEmptyRecordAttachmentIssues, RecordAttachmentPayloadInvalid } from "../attachment/errors.ts";
 import type { ExternalCause } from "../../shared/external-cause.ts";
+import type { RecordAttachmentOwner } from "../model/core.ts";
 
 /** A scoped write session or a draft escaped after its owning Scope closed. */
 export interface RecordWriterClosed {
@@ -39,14 +40,14 @@ export interface RecordAttachmentCallbackFailed {
 /** A writer was paired with a definition for the other owner kind. */
 export interface RecordOwnerDefinitionMismatch {
   readonly code: "record-owner-definition-mismatch";
-  readonly expected: "run" | "attempt";
-  readonly actual: "run" | "attempt";
+  readonly expected: RecordAttachmentOwner;
+  readonly actual: RecordAttachmentOwner;
 }
 
 /** A create-once owner/family already has a reserved write. */
 export interface RecordAlreadyWritten {
   readonly code: "record-already-written";
-  readonly owner: "run" | "attempt";
+  readonly owner: RecordAttachmentOwner;
   readonly family: string;
 }
 
@@ -116,14 +117,14 @@ export function recordAttachmentEncodeError(
 }
 
 export function recordOwnerDefinitionMismatch(input: {
-  readonly expected: "run" | "attempt";
-  readonly actual: "run" | "attempt";
+  readonly expected: RecordAttachmentOwner;
+  readonly actual: RecordAttachmentOwner;
 }): RecordOwnerDefinitionMismatch {
   return { code: "record-owner-definition-mismatch", ...input };
 }
 
 export function recordAlreadyWritten(input: {
-  readonly owner: "run" | "attempt";
+  readonly owner: RecordAttachmentOwner;
   readonly family: string;
 }): RecordAlreadyWritten {
   return { code: "record-already-written", ...input };

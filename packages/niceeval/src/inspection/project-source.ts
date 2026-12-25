@@ -1,7 +1,6 @@
 import { sourceHashesForIdentity } from "./sources.ts";
 import { explainIdentityMismatch } from "../runner/manifest.ts";
 import { publicationCutoffIdentity } from "../run/storage/cutoff.ts";
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Effect, Result } from "effect";
 import { prepareCurrentTarget, prepareDeclaredPositions, assessCurrentTarget } from "../experiment/host/current.ts";
@@ -33,7 +32,10 @@ import {
   operationalInspectionSource,
   type InspectionFactSource,
 } from "./source.ts";
+import { archivedIdentityManifests } from "../run/archive/index.ts";
+import { archivedAttemptOf, archivedGradingOf, archivedRunOf } from "./archived.ts";
 import { bindDeclaredRuns, bindProjectInput, type CurrentResultSource } from "./project-input.ts";
+import { projectResultsExist } from "../record/sqlite/project-read-store.ts";
 
 /** Opens the reader and lists the Run resources at the cutoff that every later read shares. */
 const openProjectReader = Effect.fn("openProjectReader")(function* (
@@ -44,7 +46,7 @@ const openProjectReader = Effect.fn("openProjectReader")(function* (
   const recordPath = input.recordPath;
   let source: InspectionFactSource;
   const resources: ReadableRunResource[] = [];
-  if (input.recordPath === undefined && !existsSync(resolve(root, "record.sqlite"))) {
+  if (input.recordPath === undefined && !projectResultsExist(root)) {
     source = yield* openInspectionSource(operationalInspectionSource(input.cwd));
   } else {
     const session =
@@ -131,7 +133,9 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
       const matching = loadSelectedInspectionRuns(source, [...experimentIds].flatMap(source.findExperimentRunIds));
       const known = new Set(matching.map(({ run }) => String(run.runId)));
       const origins = matching.flatMap(({ members }) =>
-        members.flatMap(({ attempt }) => (attempt === null ? [] : [attempt.originRunId])),
+        members.flatMap((member) =>
+          member.attempt === null ? [] : [member.attempt.originRunId, member.grading.runId],
+        ),
       );
       return [
         ...matching,
@@ -145,21 +149,11 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
   });
   const runsById = new Map(runs.map((run) => [run.run.runId, run]));
   const manifestsByRun = new Map<string, ReadonlyMap<string, IdentityManifestEntry>>();
-  const publishedAttemptIds = new Map(
-    runs.map((run) => [
-      run.run.runId,
-      new Set(
-        run.physical.attempts
-          .filter((attempt) => attempt.publicationIdentity !== undefined)
-          .map((attempt) => attempt.attemptId),
-      ),
-    ]),
-  );
   const slotsByRunId = new Map(
     resources.map((resource) => [resource.runId, new Map(resource.slots.map((slot) => [slot.slotId, slot]))]),
   );
   type Ref = {
-    readonly action: "executed" | "carried" | "accepted";
+    readonly action: "executed" | "regraded" | "carried" | "accepted";
     readonly resolved: ResolvedInspectionAttempt | undefined;
     readonly sourceRunId: string;
     readonly publication:
@@ -175,8 +169,7 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
       lifecycle: undefined,
       members: run.members.map((member) => {
         const stored = physicalBySlot.get(member.slotId);
-        const bindingRevision =
-          stored !== undefined && "attempt" in stored ? stored.attempt.publication?.bindingRevision : undefined;
+        const bindingRevision = stored !== undefined && "attempt" in stored ? stored.bindingRevision : undefined;
         return {
           document: member,
           bindingRevision,
@@ -186,7 +179,7 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
               : {
                   resolved: resolveInspectionMemberAttempt(runs, run, member),
                   sourceRunId: run.run.runId,
-                  action: member.action as "executed" | "carried" | "accepted",
+                  action: member.action as "executed" | "regraded" | "carried" | "accepted",
                   publication: published(slots?.get(member.slotId)?.publication),
                 },
         };
@@ -209,18 +202,25 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
               value: {
                 ...ref,
                 document: ref.resolved.attempt,
-                publicationAvailable:
-                  ref.publication !== undefined ||
-                  publishedAttemptIds.get(ref.resolved.origin.run.runId)?.has(ref.resolved.attempt.attemptId) === true,
+                grading: { document: ref.resolved.grading.document },
               },
             },
       ),
+    readArchivedResult: (attempt) =>
+      Effect.try({
+        try: () => {
+          const grading = archivedGradingOf(attempt.resolved!);
+          const executed = archivedAttemptOf(attempt.resolved!);
+          return grading === undefined || executed === undefined ? undefined : { attempt: executed, grading };
+        },
+        catch: inspectionSourceError,
+      }),
     readAssertions: (attempt) =>
       Effect.try({
         try: () => {
           const read = readInspectionAssertions(attempt.resolved!);
           if (read.state === "available") return { state: "available" as const, value: read.value };
-          if (read.state === "not-recorded") return { state: "not-recorded" as const };
+          if (read.state === "not-recorded" || read.state === "not-archived") return { state: "not-recorded" as const };
           if (read.state === "unsupported")
             return {
               state: "unsupported" as const,
@@ -240,6 +240,12 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
           const runId = run.document.runId;
           const loaded = runsById.get(runId);
           let manifests = manifestsByRun.get(runId);
+          const archived = loaded === undefined ? undefined : archivedRunOf(loaded);
+          if (manifests === undefined && archived !== undefined)
+            manifestsByRun.set(
+              runId,
+              (manifests = new Map(archivedIdentityManifests(archived).map((entry) => [entry.evalId, entry]))),
+            );
           if (manifests === undefined) {
             const definition = NiceEvalRecordAttachments.identityManifests;
             const attachment = loaded === undefined ? undefined : runAttachment(loaded, definition.family);

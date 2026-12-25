@@ -4,6 +4,10 @@ export type SqliteRecordErrorCode =
   | "record-runtime-unsupported"
   | "record-database-invalid"
   | "record-schema-unsupported"
+  | "store-newer"
+  | "store-in-use"
+  | "archive-invalid"
+  | "import-source-in-use"
   | "record-write-busy"
   | "record-command-conflict"
   | "record-seal-incomplete"
@@ -16,6 +20,10 @@ export function isSqliteRecordErrorCode(value: unknown): value is SqliteRecordEr
     value === "record-runtime-unsupported" ||
     value === "record-database-invalid" ||
     value === "record-schema-unsupported" ||
+    value === "store-newer" ||
+    value === "store-in-use" ||
+    value === "archive-invalid" ||
+    value === "import-source-in-use" ||
     value === "record-write-busy" ||
     value === "record-command-conflict" ||
     value === "record-seal-incomplete" ||

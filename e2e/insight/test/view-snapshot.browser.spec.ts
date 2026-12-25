@@ -68,7 +68,7 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
         });
       }
 
-      const scoreOverview = await niceeval.run(["show", "--record", ".niceeval/record.sqlite", "--json"]);
+      const scoreOverview = await niceeval.run(["show", "--record", ".niceeval/record-4.sqlite", "--json"]);
       expect(scoreOverview.exitCode, scoreOverview.diagnostic()).toBe(0);
       const scoreOverviewDocument = scoreOverview.inspectionSuccess("overview.get");
       for (const [evalId, earned, possible] of [

@@ -8,7 +8,7 @@ export interface CurrentResultSource extends CurrentAssessmentSource {
   readonly sourceRunId: string;
   readonly locator: string;
   readonly relation: "origin" | "reference";
-  readonly action: "executed" | "carried" | "accepted";
+  readonly action: "executed" | "regraded" | "carried" | "accepted";
 }
 
 export interface FrozenProjectInput {

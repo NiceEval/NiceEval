@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import { experimentHost } from "niceeval/experiment/host";
 import { withInspectionReader } from "niceeval/inspection/host";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { makeRecordRoot, NodeRecordLive, recordHost } from "../../packages/niceeval/src/record/index.ts";
+import { NodeRecordLive } from "../../packages/niceeval/src/record/index.ts";
 import { createRunWriterGeneration } from "../../packages/niceeval/src/run/storage/owner-identity.ts";
-import { createRunResource } from "../../packages/niceeval/src/run/storage/sqlite.ts";
+import { createRun } from "../../packages/niceeval/src/run/storage/sqlite.ts";
 
 async function runProjectExperiment(
   cwd: string,
@@ -267,38 +267,27 @@ export default defineExperiment({
     const activeStartedAtMs = Date.now() + 60_000;
     const activeStartedAt = new Date(activeStartedAtMs).toISOString();
     const storageRoot = join(cwd, ".niceeval");
-    const root = makeRecordRoot(storageRoot);
-    if (Result.isFailure(root)) throw new Error(JSON.stringify(root.failure));
-
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          // Open staging without sealing so the operational barrier opens cleanly while Core stays absent.
-          yield* recordHost.createRun({
-            root: root.success,
-            runId: activeRunId as never,
-            writerGeneration: activeWriterGeneration,
-            experimentId: "bench/stateful" as never,
-            startedAt: activeStartedAtMs as never,
-            expectedSlots: [],
-            context: {
-              experimentId: "bench/stateful" as never,
-              execution: { adapter: null, model: null, reasoningEffort: null, flags: {} },
-              labels: {},
-            },
-          });
-          yield* createRunResource(storageRoot, {
+          yield* createRun(storageRoot, {
             runId: activeRunId,
             invocationId: activeInvocationId,
             experimentId: "bench/stateful",
             writerGeneration: activeWriterGeneration,
             startedAt: activeStartedAt,
-            expectedSlots: [
+            context: {
+              experimentId: "bench/stateful" as never,
+              execution: { adapter: null, model: null, reasoningEffort: null, flags: {} },
+              labels: {},
+            },
+            plannedAttempts: [
               {
                 slotId: activeSlotId,
                 evalId: "beta",
                 attemptOrdinal: 0,
                 executionIdentityDigest: "0".repeat(64),
+                gradingIdentityDigest: "0".repeat(64),
               },
             ],
             deadlineEpochMs: Date.now() + 30_000,

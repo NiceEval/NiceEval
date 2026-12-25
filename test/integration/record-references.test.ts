@@ -65,11 +65,12 @@ const listIds = async (cwd: string) =>
 async function deleteAndCheck(cwd: string, id: string, alive: Set<string>) {
   const liveReferences = dependencyIds.filter((dependency) => alive.has(dependency));
   const referencedOrigin = id === originId && alive.has(id) && liveReferences.length > 0;
-  const record = join(cwd, ".niceeval", "record.sqlite");
+  const record = join(cwd, ".niceeval", "record-4.sqlite");
   const before = referencedOrigin ? await readFile(record) : undefined;
   const result = await Effect.runPromise(Effect.result(runHost.delete({ cwd, runId: id })));
   if (!alive.has(id)) {
-    expect(Result.isFailure(result) && result.failure.code).toBe("run-not-found");
+    // Deleting a deleted Run again succeeds and changes nothing.
+    expect(Result.isSuccess(result)).toBe(true);
   } else if (referencedOrigin) {
     expect(Result.isFailure(result)).toBe(true);
     if (Result.isFailure(result)) {

@@ -28,10 +28,10 @@ const commands = [
 ];
 
 // @feature docs/feature/run/README.md#historical-results
-test.for(commands.map((argv) => ({ argv })))("$argv refuses a predecessor Record with a rerun hint, runs nothing, and keeps the original bytes", async ({ argv }) => {
+test.for(commands.map((argv) => ({ argv })))("$argv refuses a predecessor Record with the upgrade command, runs nothing, and keeps the original bytes", async ({ argv }) => {
   await fc.assert(
     fc.asyncProperty(
-      fc.constantFrom("0.15", "0.15-hooks", "0.16", "0.17", "0.17-nohooks", "0.18", "record-1"),
+      fc.constantFrom("0.15", "0.15-hooks", "0.16", "0.17", "0.17-nohooks", "0.18", "record-1", "record-3"),
       async (predecessor) => {
         const record = join(cwd, ".niceeval", "record.sqlite");
         await copyFile(new URL(`../integration/fixtures/record-historical/predecessors/${predecessor}/record.sqlite`, import.meta.url), record);
@@ -39,12 +39,11 @@ test.for(commands.map((argv) => ({ argv })))("$argv refuses a predecessor Record
         const { code, output } = await cli(argv);
         expect(code).not.toBe(0);
         expect(output).toMatch(/older version of NiceEval/u);
-        expect(output).toMatch(/Rerun the experiment/u);
-        expect(output).toContain("remove this Record storage");
+        expect(output).toContain("run: niceeval run upgrade");
         expect((await readFile(record)).equals(original)).toBe(true);
         expect(await readdir(join(cwd, ".niceeval"))).toEqual(["record.sqlite"]);
       },
     ),
-    { numRuns: 3, examples: [["0.18"]] },
+    { numRuns: 3, examples: [["0.18"], ["record-3"]] },
   );
 });

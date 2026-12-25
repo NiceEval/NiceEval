@@ -1,10 +1,10 @@
 ---
 title: "Record"
 sidebarTitle: "Record"
-description: "Learn what the project results file .niceeval/record.sqlite stores, how to copy it for someone else, and what is validated when it is read."
+description: "Learn what the project results file .niceeval/record-4.sqlite stores, how to copy it for someone else, and what is validated when it is read."
 ---
 
-You want to hand a run's results to a colleague for review, or archive a baseline to compare against later. All of NiceEval's run results live in one file: `.niceeval/record.sqlite` in your project. This is Record.
+You want to hand a run's results to a colleague for review, or archive a baseline to compare against later. All of NiceEval's run results live in one file: `.niceeval/record-4.sqlite` in your project. This is Record.
 
 ## What Record contains
 
@@ -17,10 +17,10 @@ A Run can be found as soon as it is created. An Attempt can be read once it fini
 After a run has fully ended, copy the file directly:
 
 ```sh
-cp .niceeval/record.sqlite ./baseline.record.sqlite
+cp .niceeval/record-4.sqlite ./baseline.record.sqlite
 ```
 
-Copy only `record.sqlite` itself. Do not copy the WAL, checkpoint, or staging files next to it, and do not modify the SQLite content after copying.
+Copy only `record-4.sqlite` itself. Do not copy the WAL, checkpoint, or staging files next to it, and do not modify the SQLite content after copying.
 
 When you receive someone else's file, point `--record` at it:
 
@@ -29,7 +29,7 @@ pnpm exec niceeval show --record ./baseline.record.sqlite
 pnpm --silent exec niceeval show --record ./baseline.record.sqlite --explain --json
 ```
 
-`view` only reads the current project's `.niceeval/record.sqlite` and does not accept `--record`.
+`view` only reads the current project's `.niceeval/record-4.sqlite` and does not accept `--record`.
 
 ## External files are validated before reading
 

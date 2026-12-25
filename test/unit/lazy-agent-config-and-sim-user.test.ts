@@ -59,10 +59,13 @@ describe("lazy agent credential getters & multi-message simulated-user turns", (
         assertCurrent: (t) => ({ sessionId: "s1", turnId: t === turn1 ? "t1" : "t2" }),
         acquire: () => () => {},
         settle: async (turn) => turn,
-        drive: async () => {
-          current = turn2;
-          return turn2;
-        },
+        begin: () => ({
+          drive: async () => {
+            current = turn2;
+            return turn2;
+          },
+          fail: () => {},
+        }),
       },
       {
         signal: new AbortController().signal,
@@ -82,6 +85,7 @@ describe("lazy agent credential getters & multi-message simulated-user turns", (
         latchFailure: () => {},
         capture: async () => {},
         onClose: () => {},
+        onFactRead: () => {},
       },
     );
 

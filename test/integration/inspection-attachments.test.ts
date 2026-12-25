@@ -175,7 +175,7 @@ describe("attachment archive", () => {
     expect(rerunLocator).not.toBe(originLocator);
 
     recordPath = join(cwd, "portable-archive.sqlite");
-    await copyFile(join(cwd, ".niceeval", "record.sqlite"), recordPath);
+    await copyFile(join(cwd, ".niceeval", "record-4.sqlite"), recordPath);
     await rm(join(cwd, ".niceeval"), { recursive: true, force: true });
     await rm(join(cwd, "attachment-input.bin"), { force: true });
   }, 30_000);

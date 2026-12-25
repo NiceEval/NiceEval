@@ -93,7 +93,7 @@ import {
   type JudgeAgent,
   type JudgeAgentReview,
 } from "./agent-judge-definition.ts";
-import { AgentJudgeSession } from "./agent-judge-gateway.ts";
+import { AgentJudgeSession, type AgentJudgeReviewStart } from "./agent-judge-gateway.ts";
 import { assertionRuntimeLimits } from "./limits.ts";
 import { numericBooleanRegistration } from "./numeric.ts";
 import { isQuantity, type Unit } from "./quantity.ts";
@@ -1050,13 +1050,19 @@ function criterionName(criterion: AssertionCriterion): string {
 class AssertionsRuntimeImplementation {
   private agentJudgeSandbox: import("../sandbox/types.ts").Sandbox | undefined;
   private agentJudgeShared = false;
+  private agentJudgeStarted: ((review: AgentJudgeReviewStart) => () => void) | undefined;
   private readonly agentJudgeReviews: Array<{
     session: AgentJudgeSession;
     entries: AssertionEntry[];
     concurrent: boolean;
   }> = [];
   private readonly agentJudgeEntryCancels = new WeakMap<AssertionEntry, () => void>();
-  attachAgentJudgeSandbox(sandbox: import("../sandbox/types.ts").Sandbox | undefined, shared: boolean): void {
+  attachAgentJudgeSandbox(
+    sandbox: import("../sandbox/types.ts").Sandbox | undefined,
+    shared: boolean,
+    onStart: ((review: AgentJudgeReviewStart) => () => void) | undefined,
+  ): void {
+    this.agentJudgeStarted = onStart;
     this.agentJudgeSandbox = sandbox;
     this.agentJudgeShared = shared;
   }
@@ -1182,6 +1188,7 @@ class AssertionsRuntimeImplementation {
       this.judgeTiming,
       this.judgePromptCache,
       this.redactEvidenceText,
+      this.agentJudgeStarted,
     );
     const owner = { session, entries: [] as AssertionEntry[], concurrent: definition.concurrent };
     this.agentJudgeReviews.push(owner);
@@ -2628,11 +2635,12 @@ function sourceCaptureRuntime(
 export function attachAssertionsAgentJudgeSandbox(
   runtime: AssertionsRuntime<"pass" | "score">,
   sandbox: import("../sandbox/types.ts").Sandbox | undefined,
-  shared = false,
+  shared: boolean,
+  onStart: (review: AgentJudgeReviewStart) => () => void,
 ): void {
   const implementation = sourceCaptureRuntime(runtime);
   if (implementation === undefined) throw new TypeError("Agent Judge requires a NiceEval AssertionsRuntime");
-  implementation.attachAgentJudgeSandbox(sandbox, shared);
+  implementation.attachAgentJudgeSandbox(sandbox, shared, onStart);
 }
 
 /** @internal Binds a scoped Turn or Session handle so JudgeAgent calls receive automatic scope context. */

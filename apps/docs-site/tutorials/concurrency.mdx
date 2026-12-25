@@ -201,7 +201,7 @@ export default defineExperiment({
 
 ## Share the result file across terminals
 
-Two terminals can run in the same project at the same time, and both write results into `.niceeval/record.sqlite`. But they do not divide the work automatically. After confirming that the machine, Provider, and Agent service have spare capacity, run directly in both terminals:
+Two terminals can run in the same project at the same time, and both write results into `.niceeval/record-4.sqlite`. But they do not divide the work automatically. After confirming that the machine, Provider, and Agent service have spare capacity, run directly in both terminals:
 
 ```bash
 pnpm exec niceeval exp compare --max-concurrency 2
@@ -215,7 +215,7 @@ When running several terminals:
 - The `--max-concurrency` values of both sides add up; Provider capacity does not. When quota is tight, lower both.
 - The Experiment's own `maxConcurrency` is also counted per terminal: when both commands declare 3, up to 6 run in total.
 - The two terminals' Sandboxes are independent as well. Declare `sharedState.key` only when you really share an external checkpoint; it has nothing to do with the result file.
-- Do not copy `.niceeval/record.sqlite` while runs are in progress. Copy or archive the file after the command finishes successfully.
+- Do not copy `.niceeval/record-4.sqlite` while runs are in progress. Copy or archive the file after the command finishes successfully.
 
 After the run, view results in the terminal with `pnpm exec niceeval show`, or in the browser with `pnpm exec niceeval view`.
 

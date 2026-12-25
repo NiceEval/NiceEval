@@ -761,6 +761,8 @@ export function assertPlainDirectAgentApp(value: unknown): asserts value is obje
 export function bindDirectAgentEvalContext<Core extends object, App extends object>(
   core: Core,
   app: App,
+  /** Runs when the author reads a member of `app`, typed or not. */
+  onAppAccess: () => void,
 ): Core & Readonly<App> {
   assertPlainDirectAgentApp(app);
   for (const key of Object.keys(app)) {
@@ -774,17 +776,21 @@ export function bindDirectAgentEvalContext<Core extends object, App extends obje
     const descriptor = Object.getOwnPropertyDescriptor(app, key);
     if (descriptor === undefined) continue;
     if ("value" in descriptor && typeof descriptor.value === "function") {
+      const method: unknown = descriptor.value.bind(app);
       Object.defineProperty(target, key, {
         enumerable: true,
         configurable: false,
-        writable: false,
-        value: descriptor.value.bind(app),
+        get: () => {
+          onAppAccess();
+          return method;
+        },
       });
     } else {
       Object.defineProperty(target, key, {
         enumerable: true,
         configurable: false,
         get: () => {
+          onAppAccess();
           const value = Reflect.get(app, key, app);
           return typeof value === "function" ? value.bind(app) : value;
         },

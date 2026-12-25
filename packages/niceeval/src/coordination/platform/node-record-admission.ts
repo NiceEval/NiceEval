@@ -17,6 +17,7 @@ import {
   type RecordWriteBatchAdmission,
 } from "../record-leases.ts";
 import type { AdmissionInput, EnqueueResult } from "./node-record-admission-protocol.ts";
+import { RECORD_SQLITE_FILE } from "../../record/sqlite/project-store.ts";
 
 const POLL_MILLISECONDS = 15;
 const CLEANUP_MILLISECONDS = 10_000;
@@ -39,7 +40,7 @@ function mapError(
     return new RecordPermissionError({
       code: "record-permission-denied",
       operation: "read-file",
-      path: "record.sqlite",
+      path: RECORD_SQLITE_FILE,
       cause,
     });
   }
@@ -47,7 +48,7 @@ function mapError(
     return new RecordIoError({
       code: "record-io-error",
       operation: "read-file",
-      path: "record.sqlite",
+      path: RECORD_SQLITE_FILE,
       cause,
     });
   }

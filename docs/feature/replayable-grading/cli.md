@@ -71,10 +71,11 @@ interface RegradeBlocked {
 | `interaction-missing` | 当前 Eval 少做了哪一次交互 |
 | `interaction-unrecorded` | 当前 Eval 需要哪一次没有记录的消息、命令或读取 |
 | `interaction-overlapped` | 哪两次交互同时进行，或哪次读取没有确定的结果 |
+| `agent-judges-overlapped` | 哪两个 Agent Judge 同时进行 |
 | `interaction-not-replayable` | 使用了哪个后台命令、下载、输出回调或外部信号 |
 | `source-not-closed` | 哪个文件的哪一行读取时间、网络、文件或外部 package |
 | `state-shared-with-agent` | 哪个模块同时被 Agent 使用，或 Eval 使用了业务对象 |
-| `recording-incomplete` | 哪项记录经过脱敏、采集失败、没有保存，或哪个交互错误被 Eval 捕获 |
+| `recording-incomplete` | 哪项记录经过脱敏、采集失败、没有保存，哪个交互错误被 Eval 捕获，或执行时没有做当前版本的源码检查 |
 | `sandbox-required` | 哪个 Agent Judge 需要原 Sandbox |
 | `replay-failed` | `test(t)` 在重放中抛出的错误 |
 

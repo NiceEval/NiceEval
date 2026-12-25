@@ -265,7 +265,6 @@ function gapReason(
     case "source-slot-missing":
       return "no-result";
     case "source-member-missing":
-    case "source-publication-unavailable":
       return "not-published";
     case "identity-mismatch":
       return "identity-mismatch";

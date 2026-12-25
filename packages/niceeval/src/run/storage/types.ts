@@ -1,5 +1,6 @@
 import { RUN_ABSENCE_REASONS, type RunAbsenceReason } from "../protocol.ts";
-import type { AttemptState, AttemptStateResult, RunSandboxState } from "../../state/protocol.ts";
+import type { RunContext } from "../../record/model/run-context.ts";
+import type { AttemptState, RunSandboxState } from "../../state/protocol.ts";
 
 export { RUN_ABSENCE_REASONS, type RunAbsenceReason };
 
@@ -12,22 +13,32 @@ export interface PublicationCutoff {
   readonly revision: number;
 }
 
-export interface ExpectedRunSlot {
+/** One position of a Run's plan, written once when the Run is created. */
+export interface PlannedAttempt {
   readonly slotId: string;
   readonly evalId: string;
   readonly attemptOrdinal: number;
   readonly executionIdentityDigest: string;
+  readonly gradingIdentityDigest: string;
 }
 
-export interface CreateRunResourceInput {
+/** The proof a writer presents with every write to its active Run. */
+export interface RunFence {
   readonly runId: string;
+  readonly writerGeneration: string;
+}
+
+export interface CreateRunInput extends RunFence {
   readonly invocationId: string;
   readonly experimentId: string;
-  readonly writerGeneration: string;
   readonly startedAt: string;
-  readonly expectedSlots: readonly ExpectedRunSlot[];
+  readonly context: RunContext;
+  readonly plannedAttempts: readonly PlannedAttempt[];
   readonly deadlineEpochMs: number;
 }
+
+/** Storage keeps the context as canonical JSON bytes. */
+export type CreateRunRows = Omit<CreateRunInput, "context"> & { readonly contextBytes: Uint8Array };
 
 export interface RunMutationReceipt {
   readonly runId: string;
@@ -40,40 +51,48 @@ export interface AttemptPublicationIdentity {
   readonly revision: number;
 }
 
-export interface PublishOriginAttemptInput {
-  readonly runId: string;
-  readonly writerGeneration: string;
+/** One published result: an Attempt with one of its gradings. Either can belong to an earlier Run. */
+export interface PublishedGradingRef {
+  readonly originRunId: string;
+  readonly attemptId: string;
+  /** The Run that published the grading. */
+  readonly gradingRunId: string;
+  readonly gradingId: string;
+}
+
+/** Makes an executed Attempt, its first grading and their binding visible at one revision. */
+export interface PublishExecutionInput extends RunFence {
   readonly slotId: string;
   readonly attemptId: string;
-  readonly attemptLocator: string;
-  readonly closureBytes: Uint8Array;
-  readonly closureDigest: string;
+  readonly attemptClosureDigest: string;
+  readonly gradingId: string;
+  readonly gradingClosureDigest: string;
   readonly attemptState?: AttemptState | undefined;
   readonly deadlineEpochMs: number;
 }
 
-export interface AttemptPublicationReceipt extends RunMutationReceipt {
+/** Makes a new grading of a published Attempt and its binding visible at one revision. */
+export interface PublishRegradeInput extends RunFence {
   readonly slotId: string;
-  readonly publicationIdentity: AttemptPublicationIdentity;
-}
-
-export interface BindAttemptReferenceInput {
-  readonly runId: string;
-  readonly writerGeneration: string;
-  readonly slotId: string;
-  readonly action: "carried" | "accepted";
-  readonly publicationIdentity: AttemptPublicationIdentity;
+  readonly originRunId: string;
+  readonly attemptId: string;
+  readonly gradingId: string;
+  readonly gradingClosureDigest: string;
   readonly deadlineEpochMs: number;
 }
 
-export interface ReferenceBindingReceipt extends RunMutationReceipt {
+export interface BindReferenceInput extends RunFence {
   readonly slotId: string;
-  readonly publicationIdentity: AttemptPublicationIdentity;
+  readonly action: "carried" | "accepted";
+  readonly reference: PublishedGradingRef;
+  readonly deadlineEpochMs: number;
 }
 
-export interface CloseRunResourceInput {
-  readonly runId: string;
-  readonly writerGeneration: string;
+export interface PublicationReceipt extends RunMutationReceipt {
+  readonly slotId: string;
+}
+
+export interface CloseRunInput extends RunFence {
   readonly state: RunTerminalState;
   readonly completedAt: string;
   readonly absences: readonly {
@@ -89,15 +108,17 @@ export interface OwnerTerminationEvidence {
   readonly observedAt: string;
 }
 
-interface RecoverRunResourceBase {
+interface RecoverRunBase {
   readonly runId: string;
   readonly expectedWriterGeneration: string;
   readonly recoveryWriterGeneration: string;
   readonly completedAt: string;
   readonly deadlineEpochMs: number;
+  /** Lease recovery: settle the State of a damaged Run and leave the Run as it is, instead of failing. */
+  readonly settleDamagedState?: boolean;
 }
 
-export type RecoverRunResourceInput = RecoverRunResourceBase &
+export type RecoverRunInput = RecoverRunBase &
   (
     | { readonly mode: "active"; readonly evidence: OwnerTerminationEvidence }
     | { readonly mode: "resume"; readonly actorProof: string }
@@ -105,50 +126,40 @@ export type RecoverRunResourceInput = RecoverRunResourceBase &
   );
 
 export interface RecoverRunReceipt extends RunMutationReceipt {
-  readonly previousWriterGeneration: string;
-  readonly writerGeneration: string;
   readonly state: RunTerminalState;
 }
 
-export interface DeleteRunResourceInput {
+export interface DeleteRunInput {
   readonly runId: string;
-  readonly expectedState: RunTerminalState;
   readonly deletedAt: string;
   readonly deadlineEpochMs: number;
 }
 
 export interface RunReferenceDependency {
   readonly dependentRunId: string;
-  readonly dependentSlotId: string;
+  /** Absent when the dependent Run is still regrading the Attempt. */
+  readonly dependentSlotId: string | undefined;
   readonly attemptId: string;
   readonly attemptLocator: string;
 }
 
 export interface DeleteRunReceipt extends RunMutationReceipt {
-  readonly state: RunTerminalState;
-}
-
-export interface PublishedAttempt {
-  readonly sandboxState: AttemptStateResult;
-  readonly attemptId: string;
-  readonly attemptLocator: string;
-  readonly originRunId: string;
-  readonly originSlotId: string;
-  readonly publicationIdentity: AttemptPublicationIdentity;
-  readonly closureBytes: Uint8Array;
-  readonly closureDigest: string;
+  /** The Run was already deleted; this call changed nothing. */
+  readonly alreadyDeleted: boolean;
 }
 
 export type RunSlotPublication =
   | { readonly state: "pending" }
   | {
       readonly state: "published";
-      readonly action: "executed" | "carried" | "accepted";
+      readonly action: "executed" | "regraded" | "carried" | "accepted";
       readonly attemptId: string;
       readonly attemptLocator: string;
       readonly originRunId: string;
       readonly originSlotId: string;
       readonly publicationIdentity: AttemptPublicationIdentity;
+      readonly gradingRunId: string;
+      readonly gradingId: string;
       readonly bindingRevision: number;
     }
   | {
@@ -163,20 +174,25 @@ interface ReadableRunResourceBase {
   readonly invocationId: string;
   readonly experimentId: string;
   readonly startedAt: string;
-  readonly writerGeneration: string;
   readonly createdRevision: number;
   readonly expected: number;
   readonly published: number;
   readonly missing: number;
-  readonly slots: readonly (ExpectedRunSlot & {
+  readonly slots: readonly (PlannedAttempt & {
     readonly publication: RunSlotPublication;
   })[];
 }
 
 export type ReadableRunResource = ReadableRunResourceBase &
   (
-    | { readonly state: "active" | "recovering" }
-    | { readonly state: RunTerminalState; readonly completedAt: string; readonly closeRevision: number }
+    | { readonly state: "active" | "recovering"; readonly writerGeneration: string }
+    | {
+        readonly state: RunTerminalState;
+        /** Absent for a Run rebuilt from its archive. */
+        readonly writerGeneration: string | undefined;
+        readonly completedAt: string;
+        readonly closeRevision: number;
+      }
   );
 
 export interface RunResourcePage {

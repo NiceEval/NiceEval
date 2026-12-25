@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { missingAttachments } from "./closure.ts";
 import { recordStatement, type RecordDatabase } from "./database.ts";
 import { sqliteError } from "./errors.ts";
 import {
@@ -7,6 +8,7 @@ import {
   type SharedStateGenerationAppend,
   type TeardownObligationRow,
 } from "./registry-repository.ts";
+import { requireRunStateTerminal } from "./state-repository.ts";
 
 const OwnerEvidence = Schema.Struct({
   experimentId: Schema.NonEmptyString,
@@ -194,17 +196,19 @@ function runBelongsToSet(
   return recordStatement(
     connection,
     `SELECT r.terminal_state
-    FROM ne19_run_resources r JOIN ne19_invocation_session_experiments e ON e.run_id=r.run_id
+    FROM ne19_runs r JOIN ne19_invocation_session_experiments e ON e.run_id=r.run_id
     WHERE r.run_id=? AND r.invocation_id=? AND r.experiment_id=?
-      AND e.invocation_id=r.invocation_id AND e.experiment_id=r.experiment_id
-      AND NOT EXISTS (SELECT 1 FROM ne19_run_deletion_tombstones d WHERE d.run_id=r.run_id)`,
+      AND e.invocation_id=r.invocation_id AND e.experiment_id=r.experiment_id`,
   ).get(set.runId, set.invocationId, set.experimentId);
 }
 
-function requireClosedRun(connection: RecordDatabase, set: StateLeaseSet) {
-  if (typeof runBelongsToSet(connection, set)?.terminal_state !== "string") {
+/** A damaged Run never closes. Its lease set only needs the State that the Run still had to settle. */
+function requireSettledRun(connection: RecordDatabase, set: StateLeaseSet) {
+  const run = runBelongsToSet(connection, set);
+  if (typeof run?.terminal_state === "string") return;
+  if (run === undefined || missingAttachments(connection, set.runId).length === 0)
     invalid("The exact Run must be closed before completing lease set recovery");
-  }
+  requireRunStateTerminal(connection, set.runId, Number.MAX_SAFE_INTEGER);
 }
 
 /** Called only inside the storage worker's immediate registry transaction. */
@@ -261,7 +265,7 @@ export function transitionStateLeaseSet(connection: RecordDatabase, command: Sta
 
   let afterStatus = set.afterStatus;
   if (command._tag === "lease-set-release") {
-    if (set.phase === "recovering") requireClosedRun(connection, set);
+    if (set.phase === "recovering") requireSettledRun(connection, set);
     if (command.retirement !== undefined) {
       if (set.phase !== "active" || afterStatus !== "running" || command.retirement.id !== set.afterRegistrationId) {
         invalid("Lease set release cannot retire a different after registration");
@@ -321,7 +325,7 @@ export function registerStateLeaseAfter(
 export function startStateLeaseAfter(connection: RecordDatabase, expected: StateLeaseAuthority): boolean {
   const set = exactStateLeaseSet(connection, expected);
   if (set === undefined || (set.afterStatus !== "pending" && set.afterStatus !== "running")) return false;
-  if (set.phase === "recovering") requireClosedRun(connection, set);
+  if (set.phase === "recovering") requireSettledRun(connection, set);
   recordStatement(connection, "UPDATE state_lease_set SET after_status='running' WHERE id=?").run(set.id);
   return true;
 }
@@ -334,7 +338,7 @@ export function finishStateLeaseAfter(
   const set = exactStateLeaseSet(connection, expected);
   if (set?.phase !== "recovering" || set.afterStatus !== "running" || set.afterRegistrationId !== retirement.id)
     return false;
-  requireClosedRun(connection, set);
+  requireSettledRun(connection, set);
   retireTeardownObligation(connection, retirement);
   recordStatement(connection, "UPDATE state_lease_set SET after_status='completed' WHERE id=?").run(set.id);
   return true;

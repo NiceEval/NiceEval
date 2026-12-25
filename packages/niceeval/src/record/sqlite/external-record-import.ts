@@ -12,7 +12,7 @@ import type { RunStorageError } from "../../run/storage/errors.ts";
 export { projectRecordReadMode } from "./portable-capture.ts";
 export type { ProjectRecordReadMode } from "./portable-capture.ts";
 
-export type RecordImportSourceKind = "external-record" | "project-record" | "captured-project-record";
+export type RecordImportSourceKind = "external-record" | "run-import" | "project-record" | "captured-project-record";
 
 interface ExternalRecordImportSuccess {
   readonly state: "success";
@@ -79,7 +79,10 @@ export function startExternalRecordImport(
     sourcePath.length === 0 ||
     !Number.isSafeInteger(deadlineEpochMs) ||
     deadlineEpochMs <= Date.now() ||
-    (sourceKind !== "external-record" && sourceKind !== "project-record" && sourceKind !== "captured-project-record")
+    (sourceKind !== "external-record" &&
+      sourceKind !== "run-import" &&
+      sourceKind !== "project-record" &&
+      sourceKind !== "captured-project-record")
   ) {
     throw sqliteError(
       "record-resource-limit-exceeded",

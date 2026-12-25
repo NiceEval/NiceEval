@@ -1,6 +1,8 @@
 // 跨进程保证：进程终止与信号——集合恢复先关闭被强杀的精确 Run，再运行 after。
+import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -75,8 +77,28 @@ async function inspectOwner(cwd: string, recoveryKey: string) {
   return inspection.evidence;
 }
 
+/** Adds a finished Run Attachment that needs one the store does not have. */
+function damageRun(cwd: string, runId: string) {
+  const database = new DatabaseSync(join(cwd, ".niceeval", "record-4.sqlite"));
+  try {
+    const triggers = database.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger'").all();
+    for (const { name } of triggers) database.exec(`DROP TRIGGER "${String(name)}"`);
+    const payload = Buffer.from("{}");
+    const digest = createHash("sha256").update(payload).digest("hex");
+    database.prepare(`INSERT INTO ne19_attachments(attachment_id,owner_kind,run_id,family,canonical_payload,canonical_digest)
+      VALUES ('holder','run',?,'holder',?,?)`).run(runId, payload, digest);
+    database.prepare("INSERT INTO ne19_attachment_references VALUES ('holder',0,'run','lost',?,?)").run(payload, digest);
+    for (const { sql } of triggers) database.exec(String(sql));
+  } finally {
+    database.close();
+  }
+}
+
 // @feature docs/feature/state/README.md#shared-state-recovery
-test("explicit recovery closes the exact Run before compensating and releasing the set", { timeout: 30_000 }, async () => {
+test.each([
+  ["closes the exact Run", false],
+  ["leaves a damaged Run unfinished", true],
+] as const)("explicit recovery %s before compensating and releasing the set", { timeout: 30_000 }, async (_, damaged) => {
   const cwd = await createRecordProject("niceeval-state-set-", { held: true });
   const callbacks = join(cwd, "gates", "after-calls");
   const target = { cwd, experimentSelector: "runs", recoveryKey: authorKey, currentHost: hostname() };
@@ -107,6 +129,7 @@ test("explicit recovery closes the exact Run before compensating and releasing t
       owner.kill("SIGKILL");
       await owner;
     }
+    if (damaged) damageRun(cwd, runId);
     const { ownerToken } = await inspectOwner(cwd, authorKey);
     for (const key of automaticKeys) {
       expect((await inspectOwner(cwd, key)).ownerToken).toBe(ownerToken);
@@ -123,7 +146,7 @@ test("explicit recovery closes the exact Run before compensating and releasing t
       expect(await Promise.race([
         waitForFile(callbacks), recovery.then((result) => { throw new Error(JSON.stringify(result)); }),
       ])).toBe("after\n");
-      expect((await Effect.runPromise(runHost.get({ cwd, runId }))).run.state).toBe("interrupted");
+      expect((await Effect.runPromise(runHost.get({ cwd, runId }))).run.state).toBe(damaged ? "active" : "interrupted");
       const deletion = await Effect.runPromise(Effect.result(runHost.delete({ cwd, runId })));
       expect(Result.isFailure(deletion) && deletion.failure.code).toBe("run-lease-recovery-required");
     } finally {
