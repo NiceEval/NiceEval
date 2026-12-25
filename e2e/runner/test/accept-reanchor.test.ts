@@ -71,7 +71,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       expect(changedTarget!.slots.map((slot) => slot.state)).toEqual(["gap"]);
       expect(changedTarget!.slots[0]!.comparisons).toContainEqual(
         expect.objectContaining({
-          recordedClaim: "execution-identity",
+          recordedClaim: "grading-identity",
           result: "mismatch",
           explanation: expect.objectContaining({
             kind: "changed",
@@ -100,8 +100,11 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       const projectGap = project
         .inspectionSuccess("project.get")
         .project.plannedAttempts.find((slot) => slot.evalId === "accept/accept-target");
-      expect(projectGap).toMatchObject({ state: "gap", reason: "identity-mismatch" });
-      expect(projectGap!.explanation).toEqual(changedTarget!.slots[0]!.comparisons[0]!.explanation);
+      expect(projectGap).toMatchObject({ state: "gap", reason: "grading-identity-mismatch" });
+      expect(projectGap!.explanation).toEqual(
+        changedTarget!.slots[0]!.comparisons.find(({ recordedClaim }) => recordedClaim === "grading-identity")!
+          .explanation,
+      );
       expect(projectGap).not.toHaveProperty("comparisons");
       if (projectGap!.state === "gap") expect(JSON.stringify(projectGap!.issues)).not.toContain("comparisons");
       const rejected = await niceeval.run(["exp", "accept", oldLocator]);

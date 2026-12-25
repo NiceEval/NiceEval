@@ -64,7 +64,7 @@ test.concurrent("移动评估和实验文件后沿用同一次执行，修改判
     const edited = await niceeval.run([...select, "--dry", "--json"]);
     expect(edited.exitCode, edited.diagnostic()).toBe(0);
     expect(decodeExpPlanDocument(edited.json()).matrix[0]!.slots).toMatchObject([
-      { state: "gap", reason: "identity-mismatch" },
+      { state: "gap", reason: "grading-identity-mismatch" },
     ]);
 
     writeFileSync(join(evals, "expected.ts"), 'export const expected = "runner-fixture-ok";');
@@ -75,7 +75,7 @@ test.concurrent("移动评估和实验文件后沿用同一次执行，修改判
     const relocated = await niceeval.run([...select, "--dry", "--json"]);
     expect(relocated.exitCode, relocated.diagnostic()).toBe(0);
     expect(decodeExpPlanDocument(relocated.json()).matrix[0]!.slots).toMatchObject([
-      { state: "gap", reason: "identity-mismatch" },
+      { state: "gap", reason: "grading-identity-mismatch" },
     ]);
   });
 });

@@ -44,7 +44,7 @@ test.concurrent("普通注释和保持换行的排版允许沿用 Eval，代码�
     const changed = await niceeval.run(["exp", "carry", "simple/alpha", "--dry", "--json"]);
     expect(changed.exitCode, changed.diagnostic()).toBe(0);
     expect(decodeExpPlanDocument(changed.json()).matrix[0]!.slots).toMatchObject([
-      { state: "gap", reason: "identity-mismatch" },
+      { state: "gap", reason: "grading-identity-mismatch" },
     ]);
   });
 });

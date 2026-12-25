@@ -132,6 +132,7 @@ const ExpEvalBaseSchema = Schema.Struct({
   displayName: Schema.String,
   verdict: Schema.Literals(["passed", "failed", "scored", "errored", "skipped"]),
   attempts: NonNegativeIntegerSchema,
+  regraded: Schema.optional(Schema.Literal(true)),
 });
 
 export const ExpEvalEventSchema = Schema.Union([

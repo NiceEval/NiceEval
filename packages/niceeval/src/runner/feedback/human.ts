@@ -507,9 +507,10 @@ function buildPlanLines(plan: RunFeedbackPlan, panel: { mode: PanelMode; width: 
     },
   ];
   if (plan.reused > 0) {
+    const regraded = plan.regraded > 0 ? ` · ${plan.regraded} regraded` : "";
     rows.push({
       kind: "line",
-      text: `${plan.reused} of ${plan.shape.totalAttempts} carried in from cache · ${Math.max(0, plan.shape.totalAttempts - plan.reused)} to run`,
+      text: `${plan.reused - plan.regraded} of ${plan.shape.totalAttempts} carried in from cache${regraded} · ${Math.max(0, plan.shape.totalAttempts - plan.reused)} to run`,
     });
   }
   return renderPanel({

@@ -460,9 +460,11 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
           if (!complete) unpricedRegrades.add(experimentId);
         },
       });
+      const carriedReadbacks = yield* recordCoordinator.readCarriedResults();
+      const regradedReadbacks = yield* Effect.scoped(recordCoordinator.readRegradedResults());
       const reusedReadbacks = [
-        ...(yield* recordCoordinator.readCarriedResults()),
-        ...(yield* Effect.scoped(recordCoordinator.readRegradedResults())),
+        ...carriedReadbacks.map((readback) => ({ ...readback, regraded: false })),
+        ...regradedReadbacks.map((readback) => ({ ...readback, regraded: true })),
       ];
       const runForReusedAttempt = (readback: (typeof reusedReadbacks)[number]): AgentRun => {
         const run = runsByExperimentId.get(readback.target.experimentId);
@@ -485,7 +487,12 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         return failure === undefined ? [] : [failure];
       });
       if (opts.onCurrentRecordReusePlan !== undefined) {
-        yield* opts.onCurrentRecordReusePlan({ reused: reusedAttempts.length, reusedFailures, runIds });
+        yield* opts.onCurrentRecordReusePlan({
+          reused: reusedAttempts.length,
+          regraded: regradedReadbacks.length,
+          reusedFailures,
+          runIds,
+        });
       } else {
         // Direct library callers have no feedback coordinator. Preserve their
         // fallback failure signal without turning a current readback into a legacy

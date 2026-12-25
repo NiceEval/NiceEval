@@ -16,7 +16,8 @@
 // `earlyExitUnstarted` 是同一个判别原则,只是这里按 (experiment, eval) 分组而不是全局求和)——
 // 不依赖 run.ts 里两个事件谁先谁后这类隐式顺序契约,只读两份已经落定的最终计数。
 
-import type { DiagnosticNotice, EvalResult } from "../types.ts";
+import { encodeGradedLocator } from "../../attempt-locator.ts";
+import type { DiagnosticNotice, EvalResult, ReusedAttemptResult } from "../types.ts";
 import type { Verdict } from "../../shared/types.ts";
 
 /** `earlyExitByEval` 与结论行分组共用的同一把 key——两处必须同源,不能各写一份拼法。 */
@@ -113,6 +114,29 @@ export function evalConclusionRows(
       reason: "completed" as const,
       passed,
       rate: Math.round((passed / attempts) * 1000) / 1000,
+    };
+  });
+}
+
+/** One row per Eval graded again in this Invocation; the last Attempt represents it, as for executed Attempts. */
+export function regradedConclusionRows(regraded: readonly ReusedAttemptResult[]): EvalConclusionRow[] {
+  const groups = new Map<string, ReusedAttemptResult[]>();
+  for (const attempt of regraded) {
+    const key = evalConclusionKey(attempt.target);
+    groups.set(key, [...(groups.get(key) ?? []), attempt]);
+  }
+  return [...groups.values()].map((group) => {
+    const last = group.reduce((left, right) => (right.target.attempt > left.target.attempt ? right : left));
+    const passed = group.filter(({ verdict }) => verdict === "passed").length;
+    return {
+      experimentId: last.target.experimentId,
+      evalId: last.target.evalId,
+      locator: encodeGradedLocator(last.source.grading),
+      verdict: last.verdict,
+      attempts: group.length,
+      reason: "completed",
+      passed,
+      rate: Math.round((passed / group.length) * 1000) / 1000,
     };
   });
 }

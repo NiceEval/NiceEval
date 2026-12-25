@@ -40,6 +40,7 @@ export function createInitialRunFeedbackState(): RunFeedbackState {
     displayNames: new Map(),
     total: 0,
     reused: 0,
+    regraded: 0,
     running: 0,
     elsewhere: 0,
     queued: 0,
@@ -82,6 +83,7 @@ export function reduceRunFeedback(state: RunFeedbackState, event: RunFeedbackEve
         ),
         total,
         reused,
+        regraded: event.plan.regraded,
         // 全部非携入 attempt 在此刻就已知会被派发,先计入 queued;后续 attempt:start
         // 逐个把它们移进 running,不必等每条 attempt:queued 事件才累加(见类型注释)。
         queued: Math.max(0, total - reused),

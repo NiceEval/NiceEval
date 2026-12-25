@@ -69,7 +69,7 @@ test.concurrent("Judge 模型不变时沿用，修改 Eval 模型后重新评价
       const rerun = await niceeval.run(["exp", "judge-reuse", "--json"], { env: changedEnv });
       expect(rerun.exitCode, rerun.diagnostic()).toBe(0);
       const current = only(rerun.expEvalEvents(), () => true, rerun.diagnostic());
-      expect(current.verdict).toBe("passed");
+      expect(current).toMatchObject({ verdict: "passed", regraded: true });
       expect(current.locator).not.toEqual(original.locator);
       expect((await fetchEmulatorCalls(emulator.url)).map((call) => call.model)).toEqual([
         "first-model",

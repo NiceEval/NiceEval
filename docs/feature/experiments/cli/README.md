@@ -468,6 +468,10 @@ receipt 不复制 locator、Verdict、usage、cost 或 Attempt 计数。需要�
 同一安装候选提供严格解码器。
 `niceeval/experiment` 的 `decodeExpStartEvent()` 严格读取首条 `start`，其余进度与 receipt 使用各自的解码器。
 
+`start` 与 `progress` 的 `reused` 是直接沿用的数量，`regraded` 是本次重判的数量，两者都没有启动 Agent。
+每个重判的 Eval 在结束时输出一条 `regraded: true` 的 `eval` 事件，给出新 Verdict 与带判分 ID 的 locator；直接沿用的结果不输出 `eval`。
+同一 Eval 既有重判又有新执行的 Attempt 时，两者各输出一条。
+
 普通 `exp --json` 输出当前进程的 NDJSON 反馈，最后恰好一条 receipt。显式 sharedState recovery 明确拒绝
 `--json`，因为它不建立 Invocation 或 receipt，也没有 NDJSON 形状。完整形态见
 [NDJSON 输出案例](output/json-stream.md)。

@@ -71,16 +71,15 @@ test.concurrent("改变一个 Eval 后只重新派发该 identity，未改变的
         (event) => event.event === "start",
         changedDispatch.diagnostic(),
       );
-      expect(changedDispatchStart).toMatchObject({ event: "start", total: 1, reused: 0 });
+      expect(changedDispatchStart).toMatchObject({ event: "start", total: 1, reused: 0, regraded: 1 });
       const changedAlphaResult = only(
         changedDispatch.expEvents(),
         (event): event is ExpEvalEvent => event.event === "eval" && event.evalId === "simple/alpha",
         changedDispatch.diagnostic(),
       );
-      expect(changedAlphaResult).toMatchObject({ event: "eval", verdict: "passed" });
+      expect(changedAlphaResult).toMatchObject({ event: "eval", verdict: "passed", regraded: true });
       const changedAlphaLocator = changedAlphaResult.locator!;
-      expect(changedAlphaLocator).toMatch(/^@1[0-9A-HJKMNP-TV-Z]{12}$/);
-      expect(changedAlphaLocator).not.toBe(baselineAlphaLocator);
+      expect(changedAlphaLocator.startsWith(`${baselineAlphaLocator}/`)).toBe(true);
 
       const fullDry = await niceeval.run(["exp", "carry", "--dry", "--json"]);
       expect(fullDry.exitCode, fullDry.diagnostic()).toBe(0);
@@ -182,7 +181,7 @@ test.concurrent("经共享 helper 调用 loader 时，只有调用它的 Eval �
       const alphaChanged = await niceeval.run(["exp", "helper-loader", "--dry", "--json"]);
       expect(alphaChanged.exitCode, alphaChanged.diagnostic()).toBe(0);
       expect(slotStates(decodeExpPlanDocument(alphaChanged.json()))).toEqual({
-        "helper-loader/alpha": ["gap:identity-mismatch"],
+        "helper-loader/alpha": ["gap:grading-identity-mismatch"],
         "helper-loader/beta": ["reused"],
       });
 
@@ -194,8 +193,8 @@ test.concurrent("经共享 helper 调用 loader 时，只有调用它的 Eval �
       const sharedChanged = await niceeval.run(["exp", "helper-loader", "--dry", "--json"]);
       expect(sharedChanged.exitCode, sharedChanged.diagnostic()).toBe(0);
       expect(slotStates(decodeExpPlanDocument(sharedChanged.json()))).toEqual({
-        "helper-loader/alpha": ["gap:identity-mismatch"],
-        "helper-loader/beta": ["gap:identity-mismatch"],
+        "helper-loader/alpha": ["gap:grading-identity-mismatch"],
+        "helper-loader/beta": ["gap:grading-identity-mismatch"],
       });
     },
   );

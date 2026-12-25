@@ -47,7 +47,10 @@ export const ExpStartEventSchema = Schema.Struct({
   configs: NonNegativeIntegerSchema,
   concurrency: NonNegativeIntegerSchema,
   experimentConcurrency: Schema.optional(Schema.Record(Schema.String, NonNegativeIntegerSchema)),
+  /** Earlier results used as they are. */
   reused: NonNegativeIntegerSchema,
+  /** Earlier results graded again without an Agent. */
+  regraded: NonNegativeIntegerSchema,
 });
 
 /** Carries the planned execution scale before progress or terminal events. */
@@ -144,7 +147,10 @@ export const ExpProgressEventSchema = Schema.Struct({
   event: Schema.Literal("progress"),
   elapsedMs: NonNegativeNumberSchema,
   total: NonNegativeIntegerSchema,
+  /** Earlier results used as they are. */
   reused: NonNegativeIntegerSchema,
+  /** Earlier results graded again without an Agent. */
+  regraded: NonNegativeIntegerSchema,
   running: NonNegativeIntegerSchema,
   preparing: NonNegativeIntegerSchema,
   elsewhere: NonNegativeIntegerSchema,

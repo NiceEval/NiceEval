@@ -45,7 +45,7 @@ import type {
   ExpPrepareEvent,
   ExpStartEvent,
 } from "../../experiment/host/cli/output-protocol.ts";
-import { evalConclusionRows, type EvalConclusionRow } from "./eval-conclusions.ts";
+import { evalConclusionRows, regradedConclusionRows, type EvalConclusionRow } from "./eval-conclusions.ts";
 
 /** 连续无永久事件多久才追加一条 `progress` 心跳(cli.md「机器怎么读:--json」:「连续 30 秒
  *  没有这些永久事件,才追加一条 progress 心跳」——两者合并前分别是 30s/60s,统一取 30s)。 */
@@ -84,6 +84,8 @@ interface EvalEventBase extends ExperimentOutputFieldsV1 {
   evalId: string;
   verdict: Verdict;
   attempts: number;
+  /** These Attempts were graded again and no Agent ran. */
+  regraded?: true;
 }
 
 export type EvalEvent = EvalEventBase &
@@ -231,7 +233,7 @@ export function createJsonRenderer(options: JsonRendererOptions): FeedbackRender
       switch (event.type) {
         case "plan": {
           noteCheckpoint(event.at);
-          const { shape, reused, experimentConcurrency, experiments } = event.plan;
+          const { shape, reused, regraded, experimentConcurrency, experiments } = event.plan;
           writeEvent(io, {
             event: "start",
             format: EXP_FORMAT,
@@ -244,7 +246,8 @@ export function createJsonRenderer(options: JsonRendererOptions): FeedbackRender
             ...(experimentConcurrency && Object.keys(experimentConcurrency).length > 0
               ? { experimentConcurrency }
               : {}),
-            reused,
+            reused: reused - regraded,
+            regraded,
           });
           return;
         }
@@ -466,7 +469,8 @@ export function createJsonRenderer(options: JsonRendererOptions): FeedbackRender
         event: "progress",
         elapsedMs: event.elapsedMs,
         total: state.total,
-        reused: state.reused,
+        reused: state.reused - state.regraded,
+        regraded: state.regraded,
         running: state.running,
         preparing: preparing.size,
         elsewhere: state.elsewhere,
@@ -628,6 +632,11 @@ function evalConclusionEvent(row: EvalConclusionRow, names: RunFeedbackState["di
 
 function writeEvalConclusions(io: FeedbackIO, pending: InvocationSummary | undefined, state: RunFeedbackState): void {
   if (!pending) return;
+  const regraded = pending.reusedAttempts.filter((attempt) => attempt.regraded);
+  for (const row of regradedConclusionRows(regraded)) {
+    const event = evalConclusionEvent(row, state.displayNames);
+    if (event !== undefined) writeEvent(io, { ...event, regraded: true });
+  }
   const rows = evalConclusionRows(pending.results, state.earlyExitByEval, state.diagnostics);
   for (const row of rows) {
     const event = evalConclusionEvent(row, state.displayNames);

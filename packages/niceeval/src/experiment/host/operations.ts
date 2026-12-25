@@ -1144,6 +1144,7 @@ export function runInvocation(
                     experimentConcurrency: state.shape.experimentConcurrency,
                     experiments: state.runs.map(({ experimentId, displayName }) => ({ experimentId, displayName })),
                     reused: current.reused,
+                    regraded: current.regraded,
                     reusedFailures: current.reusedFailures,
                   });
                   feedbackStarted = true;

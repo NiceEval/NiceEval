@@ -527,6 +527,8 @@ export interface EvalResult {
 export interface ReusedAttemptResult extends CurrentReusedAttemptReadback {
   readonly adapter: import("../record/model/run-context.ts").AdapterIdentity;
   readonly model: string | undefined;
+  /** Whether this Invocation graded the Attempt again. */
+  readonly regraded: boolean;
 }
 
 /** 一次 Invocation 的纯运行时内存聚合(reporter 契约用);落盘格式契约在 niceeval/record 的 RunMeta / AttemptRecord,见 docs/feature/record/architecture.md。不携带顶层 `adapter`/`model`——一次 Invocation 可能横跨多个 `(adapter, model, flags)` 配置,塞一个顶层单值只能代表其中一份配置;需要时从 `results` 里逐条 `EvalResult.adapter`/`.model` 去重派生。 */
@@ -1416,7 +1418,9 @@ export interface RunOptions<_RecordError = never, _RecordRequirements = never> {
    */
   onCurrentRecordReusePlan:
     | ((input: {
+        /** Positions that need no Agent, including the regraded ones. */
         readonly reused: number;
+        readonly regraded: number;
         readonly reusedFailures: readonly FailureDetail[];
         /** Draft identities become Human-visible only if the final receipt confirms publication. */
         readonly runIds: ReadonlyMap<string, string>;
@@ -1724,7 +1728,9 @@ export interface RunFeedbackState {
   runIdsByExperiment: ReadonlyMap<string, string>;
   displayNames: ReadonlyMap<string, string>;
   total: number;
+  /** Positions that needed no Agent, including the regraded ones. */
   reused: number;
+  regraded: number;
   running: number;
   /** 正被并行 Invocation 持锁运行、本次在等待中的用例的 attempt 数(用例锁,见 `lock-wait`
    *  变体与 docs/feature/experiments/cli/README.md「等待并发 run 的显示」);与 `queued` 互斥——
@@ -1807,6 +1813,8 @@ export interface RunFeedbackPlan {
   reused: number;
   /** 复用结果中的失败；plan 时静态注入，不产生“刚发生”的失败事件。 */
   reusedFailures: readonly FailureDetail[];
+  /** How many of `reused` were graded again in this Invocation. */
+  regraded: number;
 }
 
 /**
