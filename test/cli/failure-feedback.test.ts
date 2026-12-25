@@ -31,6 +31,9 @@ type Outcome = Awaited<ReturnType<typeof cli>>;
 let values: Outcome;
 let valuesReused: Outcome;
 let valuesXml: string;
+let reusedXml: string;
+let mixedXml: string;
+let mixed: Outcome;
 let turnXml: string;
 let turn: Outcome;
 let turnReused: Outcome;
@@ -47,7 +50,7 @@ beforeAll(async () => {
     writeFile(
       join(cwd, "adapter.ts"),
       `
-      import { defineAdapter } from "niceeval/adapter";
+      import { defineAdapter } from "niceeval";
       import { equals } from "niceeval/expect";
       export default defineAdapter({
         name: "failure-feedback", behaviorRevision: "1", create: () => ({}),
@@ -79,6 +82,10 @@ beforeAll(async () => {
       `import { defineExperiment } from "niceeval";\nimport adapter from "../adapter.ts";\nexport default defineExperiment({ adapter, evals: ["values"], attempts: 1 });\n`,
     ),
     writeFile(
+      join(cwd, "experiments", "more.ts"),
+      `import { defineExperiment } from "niceeval";\nimport adapter from "../adapter.ts";\nexport default defineExperiment({ adapter, evals: ["first"], attempts: 2, earlyExit: false });\n`,
+    ),
+    writeFile(
       join(cwd, "experiments", "turn.ts"),
       `
       import { defineExperiment } from "niceeval";
@@ -93,11 +100,14 @@ beforeAll(async () => {
   ]);
   values = await cli(["exp", "values", "--junit", join(cwd, "fresh.xml")]);
   valuesXml = await readFile(join(cwd, "fresh.xml"), "utf8");
-  valuesReused = await cli(["exp", "values"]);
+  valuesReused = await cli(["exp", "values", "--junit", join(cwd, "reused.xml")]);
+  reusedXml = await readFile(join(cwd, "reused.xml"), "utf8");
   turn = await cli(["exp", "turn", "--junit", join(cwd, "turn.xml")]);
   turnXml = await readFile(join(cwd, "turn.xml"), "utf8");
   turnReused = await cli(["exp", "turn"]);
   passed = await cli(["exp", "runs"]);
+  mixed = await cli(["exp", "--experiment", "values", "--experiment", "more", "--junit", join(cwd, "mixed.xml")]);
+  mixedXml = await readFile(join(cwd, "mixed.xml"), "utf8");
 }, 60_000);
 
 afterAll(async () => {
@@ -151,4 +161,25 @@ test("human feedback omits the raw publication cutoff and per-assertion summarie
   for (const { output } of [passed, values, turn]) {
     expect(output).not.toMatch(/publicationCutoff|Assertions @|Verdict (passed|failed)/);
   }
+});
+
+// @feature docs/feature/experiments/README.md#cli-failures
+test("JUnit counts reused Attempts and marks where they came from", () => {
+  expect(valuesReused.code).toBe(1);
+  expect(reusedXml).toContain('tests="1" failures="1" errors="0" skipped="0"');
+  const testcase = /<testcase name="([^"]*)" time="([^"]*)">(.*)<\/testcase>/.exec(reusedXml)!;
+  expect(testcase[1]).toBe(/<testcase name="([^"]*)"/.exec(valuesXml)![1]);
+  expect(testcase[2]).toBe("0.000");
+  const locator = /details: niceeval show (@\w+)/.exec(values.output)![1];
+  expect(testcase[3]).toContain(
+    `<properties><property name="reused" value="true"/><property name="source-locator" value="${locator}"/></properties><failure `,
+  );
+  const message = (xml: string) => /<failure message="([^"]*)"/.exec(xml)![1];
+  expect(message(reusedXml)).toBe(message(valuesXml));
+  expect(valuesXml).not.toContain("reused");
+
+  expect(mixed.code).toBe(1);
+  expect(mixed.output).toMatch(/2 passed · 1 failed · 0 errored {2}\(1 reused\)/);
+  expect(mixedXml).toContain('tests="3" failures="1" errors="0" skipped="0"');
+  expect(mixedXml.match(/name="reused"/g)).toHaveLength(1);
 });

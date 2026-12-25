@@ -39,6 +39,7 @@ import { adapterEvidenceUnavailable } from "./attempt-resources.ts";
 import type { DiagnosticRecord, EvalResult, InvocationShape, JsonValue, SandboxBuildRecord } from "../types.ts";
 import type {
   AgentRun,
+  ReusedAttemptResult,
   Attempt,
   AttemptError,
   ExperimentHookContext,
@@ -393,9 +394,9 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         targetPlan.stateByPair.size === 0 ? undefined : (yield* projectStateDatabase.bind(caseLockRoot)).sharedState;
       const carriedAttemptsByKey = recordCoordinator.carriedAttemptsByKey;
 
-      const reusedAttempts = yield* recordCoordinator.readCarriedResults();
+      const reusedReadbacks = yield* recordCoordinator.readCarriedResults();
       const runsByExperimentId = new Map(opts.agentRuns.map((run) => [run.experimentId, run] as const));
-      const runForReusedAttempt = (readback: (typeof reusedAttempts)[number]): AgentRun => {
+      const runForReusedAttempt = (readback: (typeof reusedReadbacks)[number]): AgentRun => {
         const run = runsByExperimentId.get(readback.target.experimentId);
         if (run === undefined) {
           throw new Error(
@@ -404,6 +405,10 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         }
         return run;
       };
+      const reusedAttempts = reusedReadbacks.map((readback): ReusedAttemptResult => {
+        const run = runForReusedAttempt(readback);
+        return { ...readback, adapter: adapterIdentity(run.adapter), model: run.model };
+      });
       // Readback is the sole authority for the externally visible carry count.
       // In particular, the CLI must not guess this before the frozen current view
       // has rejected every non-reusable source.

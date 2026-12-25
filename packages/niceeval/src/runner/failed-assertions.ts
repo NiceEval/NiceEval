@@ -73,11 +73,19 @@ export function failedAssertionsOf(
   });
 }
 
-/** Reads why a recorded failed Attempt failed. */
-export function readFailedAssertions(reader: RecordReadSession, attempt: ReadableAttempt) {
+export type RecordedAssertions = Effect.Success<ReturnType<typeof readRecordedAssertions>>;
+
+export function readRecordedAssertions(reader: RecordReadSession, attempt: ReadableAttempt) {
+  return reader.read(attempt.owner, NiceEvalRecordAttachments.assertions);
+}
+
+/** Explains a recorded failed Attempt from its Assertions. */
+export function readFailedAssertions(
+  reader: RecordReadSession,
+  attempt: ReadableAttempt,
+  assertions: Extract<RecordedAssertions, { readonly state: "available" }>,
+) {
   return Effect.gen(function* () {
-    const assertions = yield* reader.read(attempt.owner, NiceEvalRecordAttachments.assertions);
-    if (assertions.state !== "available") return [];
     const failed = assertions.value.entries.filter((entry) => decided(entry, "failed"));
     if (failed.length === 0) return [];
     const turns = yield* reader.read(attempt.owner, NiceEvalRecordAttachments.agentTurns);
@@ -95,11 +103,9 @@ export function readFailedAssertions(reader: RecordReadSession, attempt: Readabl
           entry.criterion.state === "available" &&
           entry.criterion.value.id === "scope-status" &&
           source.kind === "content";
-        const bytes = readsStatus ? yield* assertions.content.bytes(source.content) : undefined;
-        const status =
-          bytes === undefined
-            ? undefined
-            : yield* Effect.try(() => statusOf(JSON.parse(new TextDecoder().decode(bytes))));
+        const status = readsStatus
+          ? statusOf(JSON.parse(new TextDecoder().decode(yield* assertions.content.bytes(source.content))))
+          : undefined;
         return failedAssertion(entry, { status, reason, location: undefined });
       }),
     );

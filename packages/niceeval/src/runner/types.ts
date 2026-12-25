@@ -523,6 +523,12 @@ export interface EvalResult {
   artifacts?: string[];
 }
 
+/** A reused Attempt together with the Adapter and model this Invocation selected for it. */
+export interface ReusedAttemptResult extends CurrentReusedAttemptReadback {
+  readonly adapter: import("../record/model/run-context.ts").AdapterIdentity;
+  readonly model: string | undefined;
+}
+
 /** 一次 Invocation 的纯运行时内存聚合(reporter 契约用);落盘格式契约在 niceeval/record 的 RunMeta / AttemptRecord,见 docs/feature/record/architecture.md。不携带顶层 `adapter`/`model`——一次 Invocation 可能横跨多个 `(adapter, model, flags)` 配置,塞一个顶层单值只能代表其中一份配置;需要时从 `results` 里逐条 `EvalResult.adapter`/`.model` 去重派生。 */
 export interface InvocationSummary {
   /** 项目名(来自 config.name),透传给 `niceeval view` 顶部 hero 显示。 */
@@ -543,7 +549,7 @@ export interface InvocationSummary {
   /** 本次 Invocation fresh 结果的 `estimatedCostUSD` 累计(价目表估算口径,见 EvalResult.estimatedCostUSD);observed cost 不进入本字段。 */
   estimatedCostUSD: number | undefined;
   /** Current Record readbacks adopted by this invocation; these are never recreated EvalResults. */
-  reusedAttempts: readonly CurrentReusedAttemptReadback[];
+  reusedAttempts: readonly ReusedAttemptResult[];
   results: EvalResult[];
   /** Unique provider-native before-cache nodes settled before Attempt dispatch. */
   beforeCaches: BeforeCachePreparationSummary;
@@ -649,7 +655,7 @@ export type ReporterEvent =
       /** 该 Experiment 封口时刻,即它的 Run completedAt。 */
       completedAt: string;
       /** 当前 Record 读取出的精确复用 Attempt；不伪造成历史 EvalResult。 */
-      reusedAttempts: readonly CurrentReusedAttemptReadback[];
+      reusedAttempts: readonly ReusedAttemptResult[];
       /** 该 Experiment 域产生的全部诊断;空集合传空数组,不省略字段。 */
       diagnostics: readonly DiagnosticRecord[];
       /** Run 级共享工作时间树;与 completedAt 同批封口。省略 = 本 Run 没有共享 activity。 */

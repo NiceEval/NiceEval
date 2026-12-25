@@ -45,6 +45,7 @@ import {
 import { ExperimentCliTerminal } from "./terminal.ts";
 import { experimentDisplayLabel, experimentOutputFields } from "../../presentation.ts";
 import { EXP_PLAN_FORMAT, EXP_PLAN_VERSION } from "./plan-protocol.ts";
+import { rerunCommand } from "./rerun-command.ts";
 export { decodeExpPlanDocument, ExpPlanDocumentSchema, type ExpPlanDocument } from "./plan-protocol.ts";
 
 type ExperimentCliRequirements =
@@ -1203,6 +1204,7 @@ Run \`niceeval exp --experiment <path> --dry\` to preview a plan.
               ]
                 .join(" ")
                 .trim(),
+              rerunCommand: rerunCommand(input.values, input.positionals),
             })
           : createJsonRenderer({ io: terminal.feedback });
       const coordinator = createFeedbackCoordinator({

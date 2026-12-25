@@ -341,6 +341,8 @@ Human 最多显示五个 run configuration block；其余项显示准确省略�
 整条命令只有末尾一个 `NEXT`，最多三行。没有失败时给出代表 Run 的 `show` 与 `view`；其它 Run 用一行
 `+N more — niceeval run list --invocation <invocation-id>` 指向完整清单。
 有失败时首行是 `rerun: niceeval exp <同一选择> --rerun`，随后是 `show`；第三行在单 Run 时为 `view`，多 Run 时为完整清单。
+重跑命令经过 shell 转义，选中的目标不多于原命令。它保留 Experiment、Eval 前缀和 `--tag`，以及 `--attempts`、early exit、`--budget`、`--timeout`、各项并发上限、`--sandbox-before-cache` 与 `--no-pause`。
+它不带 `--keep-sandbox`、`--pause-on-failure` 和 `--rerun all`，也不带 `--json`、`--junit`；前三项会保留现场或扩大执行范围。
 合法零分必须显示成 `0 score · complete`，不能省略或当成 unavailable。
 
 Attempt 创建前的共享失败另列 `ERRORS`，包括共享任务构建与[派发前 Sandbox 准备](#派发前-sandbox-准备)。Human 显示所属 run configuration、没有启动的 Attempt 数量、
@@ -420,7 +422,10 @@ progress 与 diagnostic 形状服务当前 Invocation，不是 Run 事实解码�
 CI 用退出状态判断门禁，使用 `--junit` 输出平台注解。JUnit 由临时文件原子替换生成，不成为 Run 或 Attempt 事实 owner。
 
 每个失败或出错的 `testcase` 只有一个 `<failure>` 或 `<error>`，列出导致该结果的每条断言：名称、期望值、实际值、原因与源码位置，取不到的项省略。
-文本先移除 XML 1.0 不允许的控制字符，再转义。JUnit 只包含本次实际执行的 Attempt，沿用的结果不写入。
+文本先移除 XML 1.0 不允许的控制字符，再转义。
+
+JUnit 同时包含本次执行与沿用的 Attempt，`tests`、`failures`、`errors` 与终端总数一致。
+沿用的 `testcase` 带 `reused` 与 `source-locator` 两个 property，后者是来源 Attempt 的 locator；本次没有执行它，`time` 为 `0.000`。
 
 ## 参数影响
 

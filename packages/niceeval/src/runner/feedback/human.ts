@@ -335,12 +335,14 @@ export interface HumanRendererOptions {
   /** dashboard 首行的命令名(如 "niceeval exp compare");CLI 层按 argv 拼好传入 —— renderer
    *  不解析 argv,不重新发明「这次跑的是什么命令」。 */
   command: string;
+  /** 结束页 `NEXT` 给出的重跑命令,已转义,可直接粘贴进 shell。 */
+  rerunCommand: string;
 }
 
 /** 按 `io.stderr.isTTY` 派发:构造时选一次,运行期不再切换。 */
 export function createHumanRenderer(options: HumanRendererOptions): FeedbackRenderer {
-  const { io, command } = options;
-  return io.stderr.isTTY ? createDashboardRenderer(io, command) : createPlainRenderer(io, command);
+  const { io, command, rerunCommand } = options;
+  return io.stderr.isTTY ? createDashboardRenderer(io, command, rerunCommand) : createPlainRenderer(io, rerunCommand);
 }
 
 // ───────────────────────── 共享:永久事件 → 文本行(纯函数,两种模式同一份文案) ─────────────────────────
@@ -353,7 +355,7 @@ export function renderDurableLines(
   event: DurableFeedbackEvent,
   state: RunFeedbackState,
   panel: { mode: PanelMode; width: number },
-  command: string,
+  rerunCommand: string,
 ): string[] {
   switch (event.type) {
     case "plan":
@@ -443,7 +445,7 @@ export function renderDurableLines(
     case "summary":
       return buildSummaryLines(event, state, panel);
     case "receipt":
-      return buildReceiptLines(event, state, panel, command);
+      return buildReceiptLines(event, state, panel, rerunCommand);
     default: {
       // 穷尽性检查:新增 DurableFeedbackEvent 变体时这里编译期报错提醒补上对应分支。
       const exhaustive: never = event;
@@ -467,9 +469,9 @@ function writeDurable(
   event: DurableFeedbackEvent,
   state: RunFeedbackState,
   allStdout: boolean,
-  command: string,
+  rerunCommand: string,
 ): void {
-  const lines = renderDurableLines(event, state, panelCapabilityForFeedback(io), command);
+  const lines = renderDurableLines(event, state, panelCapabilityForFeedback(io), rerunCommand);
   if (lines.length === 0) return;
   const text = `${lines.join("\n")}\n`;
   if (allStdout || event.type === "summary" || event.type === "receipt") io.stdout.write(text);
@@ -988,12 +990,12 @@ function warningCodeLabel(code: string, count: number): string {
 }
 
 /** `NEXT` 面板最多三行:有失败时先给只重跑失败项的命令,再用 receipt 的真实 created Run ID 给出
- *  公开读取命令。`command` 是本次的选择,重跑因此不会扩大范围。 */
+ *  公开读取命令。`rerunCommand` 带着本次的选择与限制,重跑因此不会扩大范围。 */
 function buildReceiptLines(
   event: DurableFeedbackEvent & { type: "receipt" },
   state: RunFeedbackState,
   panel: { mode: PanelMode; width: number },
-  command: string,
+  rerunCommand: string,
 ): string[] {
   const runs = event.receipt.createdRunIds;
   const experimentIds = new Map([...state.runIdsByExperiment].map(([experimentId, runId]) => [runId, experimentId]));
@@ -1010,7 +1012,7 @@ function buildReceiptLines(
     nextRows.push({ kind: "line", text: "No Runs were created for this invocation." });
   } else {
     const failed = state.failures.length > 0;
-    if (failed) nextRows.push({ kind: "line", text: `rerun: ${command} --rerun` });
+    if (failed) nextRows.push({ kind: "line", text: `rerun: ${rerunCommand}` });
     nextRows.push({ kind: "line", text: `show: niceeval show run:${first}` });
     // With failures in several Runs, the full list is worth more than a second way to open the first.
     if (!failed || runs.length === 1) nextRows.push({ kind: "line", text: `view: niceeval view run:${first}` });
@@ -1199,7 +1201,7 @@ function padTrunc(s: string, width: number): string {
 
 // ───────────────────────── TTY:动态 dashboard ─────────────────────────
 
-function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRenderer {
+function createDashboardRenderer(io: FeedbackIO, command: string, rerunCommand: string): FeedbackRenderer {
   // visible attempt slot 的稳定顺序:provider queued/start 在这里追加,
   // attempt:complete/early-exit 删除),phase/detail 变化不改变顺序或成员 ——
   // 可见 attempt 完成前不会因为别的 attempt 更新而换位(checklist「active slots 稳定」)。
@@ -1389,7 +1391,7 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
       ) {
         return;
       }
-      writeDurable(io, event, state, false, command);
+      writeDurable(io, event, state, false, rerunCommand);
     },
     activity(text) {
       // 运行级瞬时通知(provider 一次性通知……):coordinator 已按
@@ -1522,7 +1524,7 @@ function formatLockWaitRow(wait: ActiveLockWait, io: FeedbackIO, columns: number
 // 动态区域,两个 OS stream 被 CI runner 或 agent 工具层分开缓冲时交错写会打乱真实发生顺序,
 // 单流才能保证事件序就是发生序。
 
-function createPlainRenderer(io: FeedbackIO, command: string): FeedbackRenderer {
+function createPlainRenderer(io: FeedbackIO, rerunCommand: string): FeedbackRenderer {
   // Progress uses the coordinator's existing tick and latest active state. No
   // renderer-owned timers or queued historical details survive an Attempt.
   const progress = new Map<AttemptKey, { text: string; at: number }>();
@@ -1530,7 +1532,7 @@ function createPlainRenderer(io: FeedbackIO, command: string): FeedbackRenderer 
   return {
     appendDurable(event, state) {
       lastDurableAtMs = event.at;
-      writeDurable(io, event, state, true, command);
+      writeDurable(io, event, state, true, rerunCommand);
     },
     activity(text) {
       // 运行级瞬时通知按永久行追加(非 TTY 没有可覆盖的动态区域),并重置 heartbeat 计时——
