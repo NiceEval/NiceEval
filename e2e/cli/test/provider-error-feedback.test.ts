@@ -17,17 +17,13 @@ const SECONDARY_ERROR_TAIL = "request req_docker_secondary_987";
 
 function readReceiptAndNext(output: string, runIds: readonly string[]): string {
   const footer = output.slice(output.lastIndexOf("RECEIPT")).trim();
-  const [, printedIds, cutoff, commands] =
-    /^RECEIPT (.+?) publicationCutoff (\{[^}]+\}) NEXT (.+)$/u.exec(footer) ?? [];
-  if (printedIds === undefined || cutoff === undefined || commands === undefined)
+  const [, printedIds, commands] = /^RECEIPT ([0-9a-f -]+) NEXT (.+)$/u.exec(footer) ?? [];
+  if (printedIds === undefined || commands === undefined)
     throw new Error(`Invalid RECEIPT and NEXT panels: ${footer}`);
   const ids = printedIds.split(" ");
   expect([...ids].sort()).toEqual(runIds);
-  expect(JSON.parse(cutoff)).toEqual({
-    storeGeneration: expect.stringMatching(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u),
-    revision: expect.any(Number),
-  });
-  expect(commands).toContain(`show: niceeval show run:${ids[0]} view: niceeval view run:${ids[0]}`);
+  expect(output).not.toContain("publicationCutoff");
+  expect(commands).toContain(`show: niceeval show run:${ids[0]}`);
   return commands;
 }
 
@@ -185,13 +181,15 @@ test.concurrent("provider 与 sandbox 错误只展示真实问题并给出所属
       const shortRuns = runsFor(true);
       expect(shortRuns).toHaveLength(1);
       const shortNext = readReceiptAndNext(shortOutput, shortRuns);
-      expect(shortNext).toBe(`show: niceeval show run:${shortRuns[0]} view: niceeval view run:${shortRuns[0]}`);
+      expect(shortNext).toBe(
+        `rerun: niceeval exp short-error --rerun show: niceeval show run:${shortRuns[0]} view: niceeval view run:${shortRuns[0]}`,
+      );
 
       const providerRuns = runsFor(false);
       expect(providerRuns).toHaveLength(6);
       const providerNext = readReceiptAndNext(compact, providerRuns);
       const nextCommands =
-        /^show: niceeval show run:([0-9a-f-]+) view: niceeval view run:\1 \+5 more — niceeval run list --invocation (\S+)$/u;
+        /^rerun: niceeval exp provider-error --rerun show: niceeval show run:([0-9a-f-]+) \+5 more — niceeval run list --invocation (\S+)$/u;
       expect(providerNext).toMatch(nextCommands);
       const [, representativeRun, invocationId] = nextCommands.exec(providerNext)!;
       expect(providerRuns).toContain(representativeRun);
