@@ -473,7 +473,7 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
         await expect(evalGroupSummary.locator("xpath=..")).toHaveAttribute("open", "");
         await expect(recallSummary.locator("xpath=..")).toHaveAttribute("open", "");
 
-        const assertionLine = dialog.locator("summary").filter({ hasText: "t.check(t.reply" }).first();
+        const assertionLine = dialog.locator("summary").filter({ hasText: "t.check(t.main.reply" }).first();
         await assertionLine.click();
         const rootMatch = dialog.getByLabel(/^and\(includes.+: matched$/u).first();
         await expect(rootMatch).toBeVisible();
