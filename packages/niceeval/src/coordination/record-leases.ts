@@ -3,7 +3,7 @@ import { normalizeExternalCause, type ExternalCause } from "../shared/external-c
 import type { RecordFileSystemError, RecordMaintenanceBusy } from "../record/platform/errors.ts";
 import type { RecordRoot } from "../record/platform/root.ts";
 
-export type RecordLeaseKind = "read" | "append" | "maintenance";
+export type RecordLeaseKind = "maintenance";
 
 export type RecordCoordinationWaitKind = "write-batch" | "write-freeze";
 
@@ -74,16 +74,6 @@ export type RecordCoordinationError =
   | RecordCoordinationStateInvalid;
 
 export interface RecordCoordinationService {
-  /** Shared lease; readers coexist with append writers. */
-  readonly enterRecordRead: (
-    root: RecordRoot,
-  ) => Effect.Effect<RecordLease, RecordCoordinationError, import("effect").Scope.Scope>;
-
-  /** Shared lease; append writers never serialize with one another. */
-  readonly enterRecordAppend: (
-    root: RecordRoot,
-  ) => Effect.Effect<RecordLease, RecordCoordinationError, import("effect").Scope.Scope>;
-
   /** Exclusive lease for clean and migration. It never waits while half-open. */
   readonly enterRecordMaintenance: (
     root: RecordRoot,
@@ -93,11 +83,6 @@ export interface RecordCoordinationService {
   readonly enterRecordWriteBatch: (
     request: RecordCoordinationWaitRequest,
   ) => Effect.Effect<RecordWriteBatchAdmission, RecordCoordinationError, import("effect").Scope.Scope>;
-
-  /** Blocks new write admission and drains the already admitted transaction. */
-  readonly enterRecordWriteFreeze: (
-    request: RecordCoordinationWaitRequest,
-  ) => Effect.Effect<RecordWriteFreeze, RecordCoordinationError, import("effect").Scope.Scope>;
 }
 
 export class RecordCoordination extends Context.Service<RecordCoordination, RecordCoordinationService>()(

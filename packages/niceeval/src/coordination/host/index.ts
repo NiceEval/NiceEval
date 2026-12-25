@@ -15,6 +15,5 @@ export type {
   RecordCoordinationStateInvalid,
   RecordCoordinationTimedOut,
   RecordCoordinationWaitRequest,
-  RecordWriteFreeze,
   RecordWriteBatchAdmission,
 } from "../record-leases.ts";

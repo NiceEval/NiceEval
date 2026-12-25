@@ -1,6 +1,5 @@
 import { Effect } from "effect";
 import type { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
-import type { RecordRoot } from "../../record/platform/root.ts";
 import { acquireCaseLockEffect } from "../../runner/lock.ts";
 import { currentProcessOwnerIdentity } from "../../runner/node-process-identity.ts";
 import { RecordCoordination } from "../record-leases.ts";
@@ -43,14 +42,6 @@ export function claimExecution(
  */
 export const coordinationHost: CoordinationHostSDK = Object.freeze({
   claimExecution,
-  enterRecordRead: (root: RecordRoot) =>
-    Effect.flatMap(RecordCoordination, (coordination) => coordination.enterRecordRead(root)),
-  enterRecordAppend: (root: RecordRoot) =>
-    Effect.flatMap(RecordCoordination, (coordination) => coordination.enterRecordAppend(root)),
-  enterRecordMaintenance: (root: RecordRoot) =>
-    Effect.flatMap(RecordCoordination, (coordination) => coordination.enterRecordMaintenance(root)),
   enterRecordWriteBatch: (request: RecordCoordinationWaitRequest) =>
     Effect.flatMap(RecordCoordination, (coordination) => coordination.enterRecordWriteBatch(request)),
-  enterRecordWriteFreeze: (request: RecordCoordinationWaitRequest) =>
-    Effect.flatMap(RecordCoordination, (coordination) => coordination.enterRecordWriteFreeze(request)),
 });

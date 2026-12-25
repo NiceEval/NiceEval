@@ -1,12 +1,7 @@
 import { importRunsOnConnection, exportRunsOnConnection } from "../../run/storage/transfer.ts";
 import { setTimeout } from "node:timers/promises";
 import { isMainThread, parentPort } from "node:worker_threads";
-import {
-  closeRecordDatabase,
-  openHostOwnedRecordWriter,
-  recordStatement,
-  type RecordDatabase,
-} from "./database.ts";
+import { closeRecordDatabase, openHostOwnedRecordWriter, recordStatement, type RecordDatabase } from "./database.ts";
 import {
   stageContentBatch,
   appendContentChunks,

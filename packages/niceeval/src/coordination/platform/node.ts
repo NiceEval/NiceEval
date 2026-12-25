@@ -5,21 +5,10 @@ import { RecordCoordination, issueRecordLease, type RecordCoordinationService } 
 
 const MAINTENANCE_DEADLINE_MILLISECONDS = 30_000;
 
-/**
- * Ordinary SQLite readers do not hold a transaction between fixed operations,
- * and append writers are coordinated per bounded transaction below. These
- * scoped witnesses deliberately carry no filesystem authority.
- */
-function localWitness(kind: "read" | "append") {
-  return Effect.acquireRelease(Effect.succeed(issueRecordLease(kind)), () => Effect.void);
-}
-
 function makeNodeRecordCoordination(database: ProjectStateDatabase["Service"]): RecordCoordinationService {
   const provideDatabase = <A, E, R>(effect: Effect.Effect<A, E, R | ProjectStateDatabase>) =>
     Effect.provideService(effect, ProjectStateDatabase, database) as Effect.Effect<A, E, R>;
   return {
-    enterRecordRead: () => localWitness("read"),
-    enterRecordAppend: () => localWitness("append"),
     enterRecordMaintenance: (root) =>
       provideDatabase(
         enterRecordWriteFreezeNode({
@@ -28,7 +17,6 @@ function makeNodeRecordCoordination(database: ProjectStateDatabase["Service"]): 
         }).pipe(Effect.as(issueRecordLease("maintenance"))),
       ),
     enterRecordWriteBatch: (request) => provideDatabase(enterRecordWriteBatchNode(request)),
-    enterRecordWriteFreeze: (request) => provideDatabase(enterRecordWriteFreezeNode(request)),
   };
 }
 
