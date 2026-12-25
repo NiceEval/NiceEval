@@ -65,11 +65,13 @@ Linux 与 Darwin 是提供这种证据的平台，两者使用同一判定规则
 
 | 字段 | Linux | Darwin |
 |---|---|---|
-| 机器身份 | `/etc/machine-id` | IOPlatformUUID |
+| 机器身份 | `/etc/machine-id` 的摘要 | IOPlatformUUID 的摘要 |
 | 启动身份 | `/proc/sys/kernel/random/boot_id` | `kern.bootsessionuuid` |
-| 主机名摘要 | 主机名的 SHA-256 | 主机名的 SHA-256 |
+| 主机名摘要 | `/etc/machine-id` 与主机名一起求摘要 | IOPlatformUUID 与主机名一起求摘要 |
 | 进程隔离域 | `/proc/self/ns/pid` | 无，固定为整机 |
 | 进程启动时刻 | `/proc/<pid>/stat` 的 starttime | 内核保存的进程启动时刻，精度至少到秒 |
+
+主机名常带人名，也容易猜出，所以摘要包含机器身份的原值，而原值不写入 Record。机器身份相同才会比较主机名摘要。
 
 判定按字段顺序进行：
 
