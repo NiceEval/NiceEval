@@ -2812,7 +2812,8 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const recordedTurn = (session: RunSession, turn: Turn): InteractionResult<"turn"> => {
     const observed = observedSnapshotForTurn(turn);
     if (observed === undefined) throw new Error("SessionManager returned a Turn without its sealed snapshot");
-    if (!isExactTurn(turn)) throw new InteractionValueUnsupported("/turn");
+    if (!isExactTurn(turn) || !manager.hasExactFailures(observed.turnId))
+      throw new InteractionValueUnsupported("/turn");
     return {
       turnId: observed.turnId,
       sessionScopeId: session.sessionScopeId,

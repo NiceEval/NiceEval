@@ -381,6 +381,7 @@ stop 不能被 optional 豁免；它的 unavailable／errored 会让 Attempt err
 漏写 `await` 时后续步骤照常执行，因此无论 condition 是否满足都为 `continued`。
 
 作者等待过、但到 `test(t)` 结束时仍未返回的 `.require()` 为 `pending`，例如它在 `Promise.race` 中输给定时器，或 Attempt 在等待中被中断。
+作者等待过、但它以停止以外的错误返回并被捕获时，也为 `pending`。
 `test(t)` 结束后先结算漏写 `await` 的调用，再确定全部 `control`；此后返回的结果不再改变它。
 `pending` 表示这条检查的耗时已经影响后续步骤，因此与 `continued`、`stopped` 一样，不能只重新求值这条 Judge 而不重放 `test(t)`。
 

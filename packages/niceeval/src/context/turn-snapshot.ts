@@ -3,6 +3,7 @@ import { encodeExactJson } from "../record/family/interaction-log/definition.ts"
 import type { SendFailure } from "./send-failures.ts";
 
 const exactTurns = new WeakSet<Turn>();
+const inexactFailures = new WeakSet<SendFailure>();
 
 /** A separate equal value, or the same object when it has no exact JSON form and a copy could differ. */
 function exactCopy<Value>(value: Value): { readonly value: Value; readonly exact: boolean } {
@@ -45,9 +46,15 @@ export function snapshotSendFailure(failure: SendFailure): SendFailure {
   const { events, usage } = failure;
   // A failure can be an Error, and its class is attached under keys that a spread would lose.
   const own = Object.getOwnPropertyDescriptors(failure) as PropertyDescriptorMap;
-  if (events !== undefined) own.events = { value: exactCopy(events).value, enumerable: true };
-  if (usage !== undefined) own.usage = { value: exactCopy(usage).value, enumerable: true };
-  return Object.create(Object.getPrototypeOf(failure) as object | null, own) as SendFailure;
+  const copies = { events: exactCopy(events), usage: exactCopy(usage) };
+  if (events !== undefined) own.events = { value: copies.events.value, enumerable: true };
+  if (usage !== undefined) own.usage = { value: copies.usage.value, enumerable: true };
+  const snapshot = Object.create(Object.getPrototypeOf(failure) as object | null, own) as SendFailure;
+  if (!copies.events.exact || !copies.usage.exact) inexactFailures.add(snapshot);
+  return snapshot;
 }
 
 export const isExactTurn = (turn: Turn): boolean => exactTurns.has(turn);
+
+/** False when the snapshot still shares a value with the Adapter, which can change it. */
+export const isExactSendFailure = (failure: SendFailure): boolean => !inexactFailures.has(failure);

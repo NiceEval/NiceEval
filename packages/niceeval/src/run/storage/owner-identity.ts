@@ -39,9 +39,17 @@ function nonEmptyFile(path: string): string {
   return value;
 }
 
-/** A host name often names its user, so the Record only keeps a digest to compare. */
-function hostnameDigest(): string {
-  return createHash("sha256").update(hostname()).digest("hex");
+/**
+ * Digests of this machine's identity and host name, for comparison only. A host name often names its user and is easy
+ * to guess, so its digest takes in the raw machine identity, which is random and never stored itself.
+ */
+function localMachine(): Pick<VerifiedWriterIdentity, "machineId" | "hostnameDigest"> {
+  const raw = process.platform === "darwin" ? darwinMachineId() : nonEmptyFile("/etc/machine-id");
+  const digest = (...parts: readonly string[]) =>
+    createHash("sha256")
+      .update(JSON.stringify([raw, ...parts]))
+      .digest("hex");
+  return { machineId: digest("machine"), hostnameDigest: digest("hostname", hostname()) };
 }
 
 function linuxProcessStart(pid: number): string | undefined {
@@ -165,9 +173,8 @@ export function createRunWriterGeneration(generation: string): string {
     const processStart = darwin ? darwinProcessStart(process.pid) : linuxProcessStart(process.pid);
     if (processStart === undefined) return `${OPAQUE_WRITER_PREFIX}${generation}`;
     return encodeVerified({
-      machineId: darwin ? darwinMachineId() : nonEmptyFile("/etc/machine-id"),
+      ...localMachine(),
       bootId: darwin ? darwinBootId() : nonEmptyFile("/proc/sys/kernel/random/boot_id"),
-      hostnameDigest: hostnameDigest(),
       pidNamespace: darwin ? DARWIN_PROCESS_DOMAIN : readlinkSync("/proc/self/ns/pid"),
       pid: process.pid,
       processStart,
@@ -187,7 +194,7 @@ export function observeRunWriterTermination(writerGeneration: string): WriterTer
     return { state: "unproven", reason: "other-host" };
   try {
     const darwin = process.platform === "darwin";
-    const machineId = darwin ? darwinMachineId() : nonEmptyFile("/etc/machine-id");
+    const { machineId, hostnameDigest } = localMachine();
     if (machineId !== identity.machineId) return { state: "unproven", reason: "other-host" };
     const pidNamespace = darwin ? DARWIN_PROCESS_DOMAIN : readlinkSync("/proc/self/ns/pid");
     if (pidNamespace !== identity.pidNamespace) return { state: "unproven", reason: "other-host" };
@@ -199,7 +206,7 @@ export function observeRunWriterTermination(writerGeneration: string): WriterTer
       possibleClone,
     });
     if (currentBootId !== identity.bootId) {
-      return terminated(hostnameDigest() !== identity.hostnameDigest);
+      return terminated(hostnameDigest !== identity.hostnameDigest);
     }
     const currentProcessStart = darwin ? darwinProcessStart(identity.pid) : linuxProcessStart(identity.pid);
     if (currentProcessStart === identity.processStart) return { state: "active" };
