@@ -19,6 +19,6 @@ export default defineEval({
     const approved = await t.respond("approve");
     approved.succeeded();
     t.calledTool(toolMatch("calculate", { status: "completed" }));
-    t.check(approved.message, pattern(/126/));
+    t.check(approved.reply, pattern(/126/));
   },
 });

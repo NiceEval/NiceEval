@@ -3,7 +3,6 @@ import { defineJudge } from "niceeval/expect";
 import { jsonMatch, pattern, toolMatch } from "niceeval/expect";
 
 const answerQuality = defineJudge({
-  name: "answer-quality",
   rubric: "助手是否给出了具体的天气数据(温度或天气状况),而不是拒绝回答或含糊其辞?",
 });
 

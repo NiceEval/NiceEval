@@ -2,7 +2,6 @@ import { defineEval } from "niceeval";
 import { defineJudge } from "niceeval/expect";
 
 const answerQuality = defineJudge({
-  name: "answer-quality",
   rubric: "助手是否用一两句话正常介绍了自己,而不是报错或答非所问?",
 });
 

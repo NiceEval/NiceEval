@@ -7,6 +7,14 @@ pnpm examples:sync check
 pnpm examples:sync apply [name]
 ```
 
+修改示例的 Eval、Experiment、Adapter 或 `niceeval.config.ts` 后，用当前 NiceEval 源码类型检查；不需要安装示例依赖，CI 的 `pnpm run typecheck` 也会运行它：
+
+```sh
+pnpm examples:typecheck
+```
+
+示例应用自身的前后端源码不在检查范围内（被上述文件导入的除外），由各示例目录的 `pnpm typecheck` 负责。
+
 文档和 README 中的示例链接必须指向真实目录。
 
 `examples/zh/` 用相邻层展示同一应用的接入增量：

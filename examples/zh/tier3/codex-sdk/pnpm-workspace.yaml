@@ -6,6 +6,6 @@ allowBuilds:
   esbuild: true
 overrides:
   shell-quote: 1.11.0
-  niceeval: link:../../../..
+  niceeval: link:../../../../packages/niceeval
 minimumReleaseAgeExclude:
   - niceeval@0.1.1

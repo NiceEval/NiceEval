@@ -12,4 +12,4 @@ minimumReleaseAgeExclude:
 overrides:
   shell-quote: 1.11.0
   ai: 7.0.153
-  niceeval: link:../../../..
+  niceeval: link:../../../../packages/niceeval

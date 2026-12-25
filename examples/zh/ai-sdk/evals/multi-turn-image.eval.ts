@@ -3,7 +3,6 @@ import { defineJudge } from "niceeval/expect";
 import { pattern } from "niceeval/expect";
 
 const retainedImageContext = defineJudge({
-  name: "retained-image-context",
   rubric: "回答是否依据先前图片正确说明中间形状的颜色，而不是凭空发挥。",
 });
 
@@ -29,16 +28,16 @@ export default defineEval({
     });
 
     await t.group("第一轮识别出图片内容", () => {
-      t.check(image.message, pattern(/蓝|blue|白|方块|square/i));
+      t.check(image.reply, pattern(/蓝|blue|白|方块|square/i));
     });
 
     await t.group("后续追问能联系图片上下文", () => {
       // 第二轮问背景色，第三轮问形状颜色；这里明确只组合两次追问的回复。
-      t.check([background.message, shape.message].join("\n"), pattern(/白|white/i));
+      t.check([background.reply, shape.reply].join("\n"), pattern(/白|white/i));
     });
 
     t.judge(
-      { earlierImageFacts: ["蓝色背景", "白色方块"], question: shape.input, answer: shape.message },
+      { earlierImageFacts: ["蓝色背景", "白色方块"], question: shape.input, answer: shape.reply },
       retainedImageContext,
     )
       .gate(0.7);

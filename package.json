@@ -10,7 +10,7 @@
     "node": ">=26.15.1 <27"
   },
   "scripts": {
-    "typecheck": "pnpm exec tsc6 -p tsconfig.concord.json && pnpm --filter @niceeval/repo-tools run typecheck && pnpm --filter @niceeval/e2e-runner run typecheck && pnpm --filter @niceeval/testkit run typecheck && pnpm --filter niceeval run typecheck && pnpm exec tsc6 -p test/tsconfig.property.json",
+    "typecheck": "pnpm exec tsc6 -p tsconfig.concord.json && pnpm --filter @niceeval/repo-tools run typecheck && pnpm --filter @niceeval/e2e-runner run typecheck && pnpm --filter @niceeval/testkit run typecheck && pnpm --filter niceeval run typecheck && pnpm exec tsc6 -p test/tsconfig.property.json && pnpm examples:typecheck",
     "lint": "concurrently --names format,concord,promote-init,oxlint \"pnpm lint:format\" \"concord check\" \"node .github/scripts/promote-init.ts --check\" \"pnpm lint:oxlint\"",
     "lint:docs-site": "pnpm run repo docs site prepare && concurrently --names validate,links \"pnpm run repo docs site validate\" \"pnpm run repo docs site links\"",
     "lint:oxlint": "oxlint --threads=4 packages/*/src packages/*/scripts apps test e2e .github/scripts",
@@ -18,6 +18,7 @@
     "e2e": "tsx packages/e2e-runner/src/cli.ts",
     "repo": "tsx packages/repo-tools/src/cli.ts",
     "test": "vitest run --project unit",
+    "examples:typecheck": "tsc6 -p examples/tsconfig.evals.json",
     "examples:sync": "tsx packages/repo-tools/src/cli.ts examples sync",
     "preview:build": "tsx packages/repo-tools/src/cli.ts preview build",
     "preview:accept": "tsx packages/repo-tools/src/cli.ts preview accept",
@@ -47,6 +48,7 @@
     "oxlint": "1.94.0",
     "tsx": "^4.23.15",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.1",
+    "zod": "^4.6.7"
   }
 }

@@ -3,7 +3,6 @@ import { defineJudge } from "niceeval/expect";
 import { pattern } from "niceeval/expect";
 
 const imageDescriptionQuality = defineJudge({
-  name: "image-description-quality",
   rubric: "回答是否描述了图片中的蓝色背景和白色方块，而不是答非所问。",
 });
 

@@ -21,7 +21,7 @@ export default defineEval({
 
     await t.group("第二轮能回忆起第一轮内容", () => {
       // 第二轮应提到“中文”或“汉语”等，说明它不是把第二个问题当成孤立输入处理。
-      t.check(recall.message, pattern(/中文|汉语|Chinese/i));
+      t.check(recall.reply, pattern(/中文|汉语|Chinese/i));
     });
   },
 });
