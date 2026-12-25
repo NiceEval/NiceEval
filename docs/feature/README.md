@@ -64,6 +64,7 @@ Roadmap 与 Design 候选也使用这套正文文件；Feature 与 Roadmap 的�
 - [Insight](insight/README.md)：受保护的本机 SPA、Snapshot 与人读审阅。
 - [Inspection](inspection/README.md)：固定 operation、闭合结果与 `show` 读取。
 - [Judge](judge/README.md)：裁判模型配置、调用与 unavailable。
+- [Lint](lint/README.md)：静态检查 Eval 与 Experiment 的断言缺陷、品味反模式与重复配置。
 - [Plugins](plugins/README.md)：带稳定身份的生命周期组合语法。
 - [Run](run/README.md)：Run 生命周期、Attempt publication 与精确引用。
 - [Sandbox](sandbox/README.md)：隔离的执行资源。

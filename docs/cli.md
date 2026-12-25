@@ -7,6 +7,7 @@
 - [Inspection CLI](feature/inspection/cli.md) 定义 `show` 与 `compare` 的对象寻址、终端输出与机器 document。
 - [Insight CLI](feature/insight/cli.md) 定义 runtime `view` 的输入、输出与 lifecycle。
 - [Sandbox CLI](feature/sandbox/cli.md) 定义留存 Sandbox 与 provider-specific 管理入口。
+- [Lint CLI](feature/lint/cli.md) 定义 `lint` 静态检查的参数、内置规则、输出与抑制注释。
 - [Nested Docker CLI](feature/sandbox-nested-docker/cli.md) 定义 Incus Provider 的 doctor、inventory 与 gc；Docker cache 与 BuildKit
   管理由 [Docker cache CLI](roadmap/sandbox-cache-lifecycle/cli.md) 定义。
 - [Getting Started](getting-started.md) 定义 `init` 建立项目入口后的第一条使用路径。
@@ -30,6 +31,7 @@
 | root command | contribution owner | Host / capability owner |
 |---|---|---|
 | `list` | Eval catalog CLI | `evalHost.catalog` |
+| `lint` | Lint CLI | `lintHost.lint` |
 | `check`、`exp`、`debug`、`accept`、`session` | Experiment Host CLI | `experimentHost`；session 是 ephemeral Invocation status，不是可恢复 Record |
 | `show`、`compare`、`view` | Inspection / View CLI | 固定 operation 与对象寻址；当前结果由 Experiment Host 准备输入；固定历史不求值源码、不隐式迁移 |
 | `run` | Run CLI | `runHost` lifecycle operations |
