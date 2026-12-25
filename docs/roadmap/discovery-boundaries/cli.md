@@ -20,7 +20,7 @@ terminal/parse-csv           terminal-bench   terminal/parse-csv/eval.tsx     te
 
 ## JSON
 
-list --json 的每条 Eval 增加与 Library 相同的 discovery 字段：
+exp list --json 的每条 Eval 增加与 Library 相同的 discovery 字段：
 
 ```ts
 interface ListedEval {
