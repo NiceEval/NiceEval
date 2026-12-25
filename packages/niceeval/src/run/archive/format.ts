@@ -3,7 +3,7 @@ import { Data, Result } from "effect";
 import * as Schema from "effect/Schema";
 import { GradingIdSchema } from "../../record/codec/identifiers.ts";
 import { isPortableSegment, isRecordDomainIdentity, isSha256Digest } from "../../record/model/identifiers.ts";
-import { decodeAttemptLocator } from "../../record/locator.ts";
+import { parseAttemptLocator } from "../../attempt-locator.ts";
 import type { JsonValue } from "../../types.ts";
 
 /**
@@ -53,7 +53,7 @@ const Instant = text("UtcInstant", (value) => {
   return Number.isFinite(time) && new Date(time).toISOString() === value;
 });
 const Text = Schema.String.check(Schema.isMinLength(1));
-const Locator = text("AttemptLocator", (value) => decodeAttemptLocator(value).valid);
+const Locator = text("AttemptLocator", (value) => parseAttemptLocator(value).valid);
 const Currency = text("CurrencyCode", (value) => /^[A-Z]{3}$/u.test(value));
 const Finite = number("Finite", Number.isFinite);
 const Amount = number("NonNegative", (value) => Number.isFinite(value) && value >= 0);

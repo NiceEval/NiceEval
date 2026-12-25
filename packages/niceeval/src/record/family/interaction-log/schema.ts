@@ -65,10 +65,12 @@ export const InteractionEntrySchema = Schema.Struct({
 });
 
 /**
+ * `captureBehavior` is the `INTERACTION_CAPTURE_BEHAVIOR` that recorded the log.
  * `sourceCheck` is the check of the Eval source made during this execution, also when it found nothing.
  * Null means no check was made, which never counts as a passed one.
  */
 export const InteractionLogAttachmentSchema = Schema.Struct({
+  captureBehavior: PositiveSafeIntegerSchema,
   sourceCheck: Schema.NullOr(Schema.Struct({ behavior: PositiveSafeIntegerSchema })),
   replay: InteractionReplaySchema,
   interactions: Schema.Array(InteractionEntrySchema),

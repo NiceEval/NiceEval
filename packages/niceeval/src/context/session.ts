@@ -54,6 +54,7 @@ import { isSendFailure, normalizeSendFailure, sendFailureText } from "./send-fai
 import type { RetryAttemptRecord, TimingActivity } from "../runner/types.ts";
 import { formatTurnLabel } from "../shared/turn-label.ts";
 import { bindSendWindowToTurn } from "../assertions/workspace-diff.ts";
+import { snapshotTurn } from "./turn-snapshot.ts";
 import { bindAttemptResources } from "./attempt-resources.ts";
 import type { NiceEvalCredentialsHandle } from "../credentials/index.ts";
 import { withAgentCallbackContext } from "../agents/callback-context.ts";
@@ -840,7 +841,7 @@ export class SessionManager {
           coverage: { status: "unavailable", reason: "agent-send-pending" },
         };
         this.usageContributions.push(pending);
-        return restore(callOnce).pipe(
+        return restore(callOnce.pipe(Effect.map(snapshotTurn))).pipe(
           Effect.onExit((exit) => {
             function terminalOutcome(): Extract<AgentUsageContribution, { readonly state: "terminal" }>["outcome"] {
               if (Exit.isSuccess(exit)) return exit.value.status === "failed" ? "failed" : "completed";

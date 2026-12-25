@@ -31,6 +31,12 @@ export type InteractionKind = keyof typeof INTERACTION_CLASSES;
 export type InteractionClass = (typeof INTERACTION_CLASSES)[InteractionKind];
 export const INTERACTION_KINDS = Object.keys(INTERACTION_CLASSES) as [InteractionKind, ...InteractionKind[]];
 
+/**
+ * Version of the capture itself. Raise it when a defect made logs look exact that were not: logs of every other
+ * version then stop counting as replayable. The source check has its own version.
+ */
+export const INTERACTION_CAPTURE_BEHAVIOR = 1;
+
 /** Why a log cannot be replayed. The codes are the public `RegradeBlockedCode` values a recording can produce. */
 export const INTERACTION_BLOCK_DETAILS = {
   "interaction-overlapped": ["overlapping", "facts-during-turn", "unstable-read"],

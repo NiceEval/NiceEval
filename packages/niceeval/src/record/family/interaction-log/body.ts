@@ -17,8 +17,16 @@ const CommandOptions = Schema.Struct({
   user: Optional(Schema.String),
   timeoutMs: Optional(Schema.Number),
   stream: Optional(Schema.Boolean),
-  /** Names with value digests, sorted by name. Values are never stored. */
-  env: Schema.Array(Schema.Struct({ name: Schema.String, value: Digest })),
+  /**
+   * Names with value digests, sorted by name. Values are never stored. A value registered as sensitive has no digest,
+   * because the digest of a short secret can be guessed.
+   */
+  env: Schema.Array(
+    Schema.Union([
+      Schema.Struct({ name: Schema.String, value: Digest }),
+      Schema.Struct({ name: Schema.String, redacted: Schema.Literal(true) }),
+    ]),
+  ),
 });
 const Argv = Schema.Struct({
   command: Schema.String,
@@ -38,6 +46,17 @@ const CommandResult = Schema.Struct({
   command: Optional(Schema.String),
 });
 const Path = Schema.Struct({ path: Schema.String });
+/** The file did not exist. A replay throws an Error with these properties. */
+const NotFound = Schema.Struct({
+  outcome: Schema.Literal("not-found"),
+  error: Schema.Struct({
+    name: Schema.String,
+    message: Schema.String,
+    code: Optional(Schema.Union([Schema.String, Schema.Number])),
+  }),
+});
+const fileRead = <Fields extends Schema.Struct.Fields>(content: Fields) =>
+  Schema.Union([Schema.Struct({ outcome: Schema.Literal("returned"), ...content }), NotFound]);
 const Written = Schema.Struct({ path: Schema.String, digest: Digest, byteLength: Count });
 /** The digest covers every selected path, mode, link target and file content. */
 const Uploaded = Schema.Struct({
@@ -99,8 +118,8 @@ export const INTERACTION_BODY_SCHEMAS = {
   upload: { params: Uploaded, result: Nothing },
   uploadFile: { params: Uploaded, result: Nothing },
   uploadDirectory: { params: Uploaded, result: Nothing },
-  readText: { params: Path, result: Schema.Struct({ text: Schema.String }) },
-  readBytes: { params: Path, result: Schema.Struct({ base64: Schema.String }) },
+  readText: { params: Path, result: fileRead({ text: Schema.String }) },
+  readBytes: { params: Path, result: fileRead({ base64: Schema.String }) },
   pathExists: { params: Path, result: Schema.Struct({ exists: Schema.Boolean }) },
   workdir: { params: Nothing, result: Schema.Struct({ path: Schema.String }) },
   elapsedMs: { params: Nothing, result: Schema.Struct({ ms: Schema.NullOr(Schema.Number) }) },

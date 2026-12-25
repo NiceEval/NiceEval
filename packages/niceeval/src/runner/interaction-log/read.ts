@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import {
   decodeInteractionBody,
+  INTERACTION_CAPTURE_BEHAVIOR,
   type InteractionBlock,
   type InteractionBody,
   type InteractionKind,
@@ -17,8 +18,11 @@ export type InteractionReadBlock =
   | InteractionBlock
   | {
       readonly code: "recording-incomplete";
-      /** `source-check`: the execution was never checked, or by a version of the check that no longer counts. */
-      readonly detail: "not-recorded" | "unreadable" | "source-check";
+      /**
+       * `source-check`: the execution was never checked, or by a version of the check that no longer counts.
+       * `capture-version`: another version of the capture recorded it.
+       */
+      readonly detail: "not-recorded" | "unreadable" | "source-check" | "capture-version";
       readonly interactions: readonly number[];
     };
 
@@ -50,9 +54,11 @@ export const readInteractionLog = (
     });
     const log = yield* reader.read(attempt.owner, NiceEvalRecordAttachments.interactionLog);
     if (log.state !== "available") return unavailable(log.state === "not-recorded" ? "not-recorded" : "unreadable");
-    const { replay, sourceCheck } = log.value;
+    const { replay, sourceCheck, captureBehavior } = log.value;
     const interactions = log.value.interactions.map(({ body: _, ...entry }): StoredInteraction => entry);
     const blocks: InteractionReadBlock[] = replay.state === "replayable" ? [] : [...replay.blocks];
+    if (captureBehavior !== INTERACTION_CAPTURE_BEHAVIOR)
+      blocks.push({ code: "recording-incomplete", detail: "capture-version", interactions: [] });
     if (sourceCheck?.behavior !== sourceCheckBehavior)
       blocks.push({ code: "recording-incomplete", detail: "source-check", interactions: [] });
     const recorded: RecordedInteraction[] = [];
