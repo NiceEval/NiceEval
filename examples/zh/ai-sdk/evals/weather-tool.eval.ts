@@ -1,8 +1,8 @@
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import { jsonMatch, pattern, toolMatch } from "niceeval/expect";
 
-const weatherAnswerQuality = defineJudge({
+const weatherAnswerQuality = defineGrade({
   rubric: "回答是否给出了具体天气数据，例如温度或天气状况，而不是拒绝回答或含糊其辞。",
 });
 
@@ -15,7 +15,7 @@ export default defineEval({
 
   async test(t) {
     const turn = await t.send("北京今天天气怎么样？");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     await t.group("调用 get_weather 且城市正确", () => {
       t.calledTool(toolMatch("get_weather", { input: jsonMatch({ city: "北京" }) }));
@@ -25,7 +25,7 @@ export default defineEval({
 
     // 「是否走了工具」由上面的 t.calledTool 确定性把关;judge 只看对话文本、看不到工具调用,
     // criteria 只评回复本身的质量。
-    t.judge(
+    t.check(
       { city: "北京", question: turn.input, answer: turn.reply },
       weatherAnswerQuality,
     )

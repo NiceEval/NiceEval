@@ -8,13 +8,13 @@ export default defineEval({
   description: "测试 agent 在多轮纯文本对话中维持上下文连贯的能力",
 
   async test(t) {
-    await (await t.send("请用一句话介绍一下自己")).succeeded().orStop();
+    await (await t.send("请用一句话介绍一下自己")).succeeded().require();
     const recall = await t.send("你刚才说的是什么语言？");
-    await recall.succeeded().orStop();
-    await (await t.send("好的，谢谢你的回答")).succeeded().orStop();
+    await recall.succeeded().require();
+    await (await t.send("好的，谢谢你的回答")).succeeded().require();
 
     await t.group("三轮都正常收发", () => {
-      // 每轮 send 已各自 succeeded().orStop()；succeeded() 再确认整次运行没有失败或卡在 HITL。
+      // 每轮 send 已各自 succeeded().require()；succeeded() 再确认整次运行没有失败或卡在 HITL。
       // 事件流现在也含 user 消息；这里直接确认每轮 send 的最终状态。
       t.succeeded();
     });

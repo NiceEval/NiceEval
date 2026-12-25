@@ -1,8 +1,8 @@
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import { pattern } from "niceeval/expect";
 
-const retainedImageContext = defineJudge({
+const retainedImageContext = defineGrade({
   rubric: "回答是否依据先前图片正确说明中间形状的颜色，而不是凭空发挥。",
 });
 
@@ -15,14 +15,14 @@ export default defineEval({
 
   async test(t) {
     const image = await t.sendFile("evals/sample.png", "这张图片里有什么？");
-    await image.succeeded().orStop();
+    await image.succeeded().require();
     const background = await t.send("图片里的背景是什么颜色？");
-    await background.succeeded().orStop();
+    await background.succeeded().require();
     const shape = await t.send("中间那个形状是什么颜色的？");
-    await shape.succeeded().orStop();
+    await shape.succeeded().require();
 
     await t.group("三轮都正常收发", () => {
-      // 每轮 send 已各自 succeeded().orStop()；succeeded() 再确认整次运行没有失败或卡在 HITL。
+      // 每轮 send 已各自 succeeded().require()；succeeded() 再确认整次运行没有失败或卡在 HITL。
       // 事件流现在也含 user 消息；这里直接确认每轮 send 的最终状态。
       t.succeeded();
     });
@@ -36,7 +36,7 @@ export default defineEval({
       t.check([background.reply, shape.reply].join("\n"), pattern(/白|white/i));
     });
 
-    t.judge(
+    t.check(
       { earlierImageFacts: ["蓝色背景", "白色方块"], question: shape.input, answer: shape.reply },
       retainedImageContext,
     )
