@@ -18,7 +18,7 @@ export default defineEval({
     const turn1 = await session1.send(
       `${TOPIC} 是什么？先调用 Skill 工具加载 e2e-marker；加载完成后再按该 Skill 回答。`,
     );
-    await turn1.succeeded().orStop();
+    await turn1.succeeded().require();
     await t.group("原生 Skill 工具被调用,归一为 skill.loaded", () => {
       t.check(
         turn1.events,

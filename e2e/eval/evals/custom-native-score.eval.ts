@@ -6,7 +6,7 @@ export default customAlpha.defineScoreEval({
     t.hasCalls(0).score(1).gate().label("独立初始状态");
     t.begin("scored-actions");
     t.append(7);
-    await t.completion().score(4).gate(0.5).label("调用时读取状态").orStop();
+    await t.completion().score(4).gate(0.5).label("调用时读取状态").require();
     t.hasCalls(4).score(3).label("未匹配只贡献零分");
   },
 });

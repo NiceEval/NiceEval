@@ -7,7 +7,7 @@ export default defineEval({
   description: "OMP 完成一轮消息并保留可区分输出",
   async test(t) {
     const turn = await t.send(`只回答这一段文本：${OMP_MARKER}`);
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes(OMP_MARKER));
   },
 });

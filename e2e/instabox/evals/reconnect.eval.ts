@@ -19,6 +19,6 @@ export default defineEval({
     const total = performance.now() - repeated;
     await t.sandbox.runCommandOrThrow("true", ["command-timing", String(single), String(roundTrip), String(total)]);
     await t.sandbox.runShellOrThrow("sleep 60 &", { timeoutMs: 10_000 });
-    await (await t.send("exercise raw-byte process reconnect")).succeeded().orStop();
+    await (await t.send("exercise raw-byte process reconnect")).succeeded().require();
   },
 });

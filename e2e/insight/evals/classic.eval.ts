@@ -10,8 +10,8 @@ function recallEval(topic: string, prompt: string) {
     description: `classic/${topic}: deterministic MemoryBench-like recall`,
     async test(t) {
       const turn = await t.send(prompt);
-      await turn.succeeded().orStop();
-      t.check(t.reply, recallMatch());
+      await turn.succeeded().require();
+      t.check(t.main.reply, recallMatch());
       t.note("Recall latency", ms(512));
       t.note("Recall details", { topic });
       t.note("Missing observation", null);
@@ -31,7 +31,7 @@ export default {
     description: "classic/tool-note: deterministic tool evidence plus recall",
     async test(t) {
       const turn = await t.send("Write a memory note, then recall it.");
-      await turn.succeeded().orStop();
+      await turn.succeeded().require();
       turn.notCalledTool("forbidden_state_tool").label("Forbidden state tool absence");
       turn.check(turn.toolCalls, toolMatch("write_note").exactly(1));
       turn
@@ -43,7 +43,7 @@ export default {
           }).exactly(1),
         )
         .label("Assistant message event");
-      t.check(t.reply, recallMatch());
+      t.check(t.main.reply, recallMatch());
       t.check(
         {
           command: "pnpm test",

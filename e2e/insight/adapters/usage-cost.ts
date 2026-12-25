@@ -1,4 +1,5 @@
-import { defineAdapter, type AdapterUsageInput } from "niceeval";
+import { defineAdapter } from "niceeval";
+import type { AdapterUsageInput } from "niceeval/adapter";
 
 export const usageCost = defineAdapter({
   name: "usage-cost",

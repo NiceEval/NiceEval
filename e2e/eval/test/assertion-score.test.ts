@@ -158,6 +158,7 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
           { state: "earned", points: 2, earned: 2 },
           { state: "earned", points: 4, earned: 1 },
         ]);
+        expect(entries[1]?.decision.gate).toBe("failed");
       }
       for (const entries of entriesByEval.get("assertion-score/gated") ?? []) {
         expect(entries.map(({ display, contribution }) => ({ label: display.label, contribution }))).toEqual([
@@ -173,9 +174,14 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
           { state: "unavailable", points: 50, reason: "source-unavailable" },
           { state: "unavailable", points: 10, reason: "source-unavailable" },
           { state: "not-scored" },
+          expect.objectContaining({ state: "unavailable", points: 6 }),
         ]);
         expect(entries[3]).toMatchObject({
           decision: { result: "errored", gate: "unavailable" },
+          policy: { requirement: { state: "available", value: "required" } },
+        });
+        expect(entries[4]).toMatchObject({
+          decision: { result: "errored", gate: "not-gate" },
           policy: { requirement: { state: "available", value: "required" } },
         });
       }

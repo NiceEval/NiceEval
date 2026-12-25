@@ -12,7 +12,7 @@ export default defineEval({
         "then report its output. If exec_command is unavailable, do not try substitutes or retry; " +
         "say it is unavailable immediately.",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     if (t.flags.shellTool === true) {
       t.check(t.toolCalls, toolMatch("shell", { status: "completed" }).exactly(1));

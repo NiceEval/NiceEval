@@ -7,7 +7,7 @@ export default defineEval({
   description: "OMP 的真实 bash 调用保留入参、完成结果、command 分类与逐轮用量下界",
   async test(t) {
     const turn = await t.send(`请调用一次 bash 工具执行 \`printf ${OMP_TOOL_MARKER}\`。完成后只回答命令输出。`);
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     t.check(
       t.toolCalls,

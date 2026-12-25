@@ -1,6 +1,6 @@
 import { OpenAIProvider } from "niceeval/judge";
 import { defineAdapter } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import { equals } from "niceeval/expect";
 
 export const configurationApplication = defineAdapter({
@@ -8,7 +8,7 @@ export const configurationApplication = defineAdapter({
   behaviorRevision: "1",
   create: () => ({ answer: () => "Paris" }),
 });
-const quality = defineJudge({ rubric: "The answer names Paris." });
+const quality = defineGrade({ rubric: "The answer names Paris." });
 
 export default {
   inherited: configurationApplication.defineEval({
@@ -24,7 +24,7 @@ export default {
       maxOutputTokens: 256,
     }),
     test(t) {
-      t.judge(t.answer(), quality).gate(1);
+      t.check(t.answer(), quality).gate(1);
     },
   }),
   pure: configurationApplication.defineEval({

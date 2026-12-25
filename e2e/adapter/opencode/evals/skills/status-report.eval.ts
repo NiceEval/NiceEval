@@ -20,10 +20,10 @@ export default defineEval({
         "do not read its SKILL.md directly and do not load another Skill. " +
         `Create ${reportPath} saying "all systems nominal" and follow the selected Skill exactly.`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(
-      t.events,
-      satisfies<typeof t.events>("no failed tool or subagent actions", (events) =>
+      t.main.events,
+      satisfies<typeof t.main.events>("no failed tool or subagent actions", (events) =>
         events.every((event) => event.type !== "operation.finished" || event.status !== "failed"),
       ),
     );

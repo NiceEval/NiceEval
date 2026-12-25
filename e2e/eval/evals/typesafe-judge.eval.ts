@@ -1,12 +1,12 @@
 import { defineAdapter } from "niceeval";
-import { defineJudge, factuality, faithfulness, instructionFollowing } from "niceeval/expect";
+import { defineGrade, factuality, faithfulness, instructionFollowing } from "niceeval/expect";
 import { TypesafeProvider } from "niceeval/judge";
 
 export const typesafeApplication = defineAdapter({
   name: "typesafe-judge",
   create: () => ({ answer: () => "Paris" }),
 });
-const quality = defineJudge({
+const quality = defineGrade({
   rubric: "Rate the answer.",
   anchors: [
     { measurement: 0, description: "Incorrect" },
@@ -14,7 +14,7 @@ const quality = defineJudge({
     { measurement: 1, description: "Complete" },
   ],
 });
-const wideScale = defineJudge({
+const wideScale = defineGrade({
   rubric: "Rate the answer.",
   anchors: Array.from({ length: 11 }, (_, index) => ({ measurement: index / 10, description: `Level ${index}` })),
 });

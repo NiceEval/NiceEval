@@ -4,7 +4,7 @@ export default defineEval({
   description: "openai@6.49 Responses raw response 保留 message/function_call 与互斥 usage",
   async test(t) {
     const turn = await t.send("openai responses fixture");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     turn.calledTool(toolMatch("calendar_lookup", { status: "pending" }));
     t.check(turn.reply, includes("openai-responses-message-marker"));
     t.check(

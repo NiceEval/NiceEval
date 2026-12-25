@@ -1,5 +1,6 @@
 import { equals } from "niceeval/expect";
-import { defineAdapter, defineExperiment, defineScoreEval, defineModelRoles, type AdapterCreateContext, type AdapterUsageInput, type ResolvedModelRole } from "niceeval";
+import { defineAdapter, defineExperiment, defineScoreEval, defineModelRoles } from "niceeval";
+import type { AdapterCreateContext, AdapterUsageInput, ResolvedModelRole } from "niceeval/adapter";
 import { deterministicAgent } from "../agents/deterministic.ts";
 
 function readSelection(ctx: AdapterCreateContext) {

@@ -42,7 +42,7 @@ test.concurrent("OpenCode 固定版本样本保留文本和用量并汇总未知
       export default defineEval({ async test(t) {
         for (let i = 0; i < 2; i++) {
           const turn = await t.send("Replay the captured response.");
-          await turn.succeeded().orStop();
+          await turn.succeeded().require();
           t.check(turn.reply, equals("Protocol fixture complete."));
           t.check(turn.usage.inputTokens, between(11, 11));
           t.check(turn.usage.outputTokens, between(5, 5));

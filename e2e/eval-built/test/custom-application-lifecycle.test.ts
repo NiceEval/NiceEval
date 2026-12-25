@@ -3,7 +3,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { command, only } from "@niceeval/testkit";
-import { defineAdapter } from "niceeval/adapter";
+import { defineAdapter } from "niceeval";
 import { expect, test } from "vitest";
 import { customLifecycleJournal } from "../fixtures/custom-applications.ts";
 import { evalE2E } from "./context.ts";

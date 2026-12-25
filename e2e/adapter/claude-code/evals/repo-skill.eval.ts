@@ -18,7 +18,7 @@ export default defineEval({
       "Use the installed calibre Skill to tell me the exact one-line command that converts " +
         "novel.epub to novel.azw3. Do not run the command or create files.",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(
       turn.events,
       satisfies<typeof turn.events>(`loaded skill ${SKILL_NAME}`, (events) =>
@@ -27,8 +27,8 @@ export default defineEval({
     );
     t.check(turn.reply, includes(EXPECTED_COMMAND));
     t.check(
-      t.events,
-      satisfies<typeof t.events>(
+      t.main.events,
+      satisfies<typeof t.main.events>(
         "no failed tool or subagent actions",
         (events) => !events.some((event) => event.type === "operation.finished" && event.status === "failed"),
       ),

@@ -147,9 +147,12 @@ const events = defineScoreEval({
   async test(t) {
     const session = t.newSession();
     const turn = await session.send("boundary/events");
-    turn.closeQA("ACCEPT: partial events turn").label("Boundary events turn");
-    session.closeQA("ACCEPT: partial events session").label("Boundary events session");
-    t.closeQA("ACCEPT: partial events root").label("Boundary events root");
+    turn.judge("ACCEPT: partial events turn", { evidence: "history" }).recordOnly().label("Boundary events turn");
+    session
+      .judge("ACCEPT: partial events session", { evidence: "history" })
+      .recordOnly()
+      .label("Boundary events session");
+    t.judge("ACCEPT: partial events root", { evidence: "history" }).recordOnly().label("Boundary events root");
   },
 });
 const messages = defineScoreEval({
@@ -157,9 +160,12 @@ const messages = defineScoreEval({
   async test(t) {
     const session = t.newSession();
     const turn = await session.send("boundary/messages");
-    turn.closeQA("ACCEPT: partial messages turn").label("Boundary messages turn");
-    session.closeQA("ACCEPT: partial messages session").label("Boundary messages session");
-    t.closeQA("ACCEPT: partial messages root").label("Boundary messages root");
+    turn.judge("ACCEPT: partial messages turn", { evidence: "history" }).recordOnly().label("Boundary messages turn");
+    session
+      .judge("ACCEPT: partial messages session", { evidence: "history" })
+      .recordOnly()
+      .label("Boundary messages session");
+    t.judge("ACCEPT: partial messages root", { evidence: "history" }).recordOnly().label("Boundary messages root");
   },
 });
 const actions = defineScoreEval({
@@ -167,9 +173,12 @@ const actions = defineScoreEval({
   async test(t) {
     const session = t.newSession();
     const turn = await session.send("boundary/actions");
-    turn.closeQA("ACCEPT: partial actions turn").label("Boundary actions turn");
-    session.closeQA("ACCEPT: partial actions session").label("Boundary actions session");
-    t.closeQA("ACCEPT: partial actions root").label("Boundary actions root");
+    turn.judge("ACCEPT: partial actions turn", { evidence: "history" }).recordOnly().label("Boundary actions turn");
+    session
+      .judge("ACCEPT: partial actions session", { evidence: "history" })
+      .recordOnly()
+      .label("Boundary actions session");
+    t.judge("ACCEPT: partial actions root", { evidence: "history" }).recordOnly().label("Boundary actions root");
   },
 });
 const metrics = defineScoreEval({
@@ -177,9 +186,20 @@ const metrics = defineScoreEval({
   async test(t) {
     const session = t.newSession();
     const turn = await session.send("boundary/metrics");
-    turn.closeQA("ACCEPT: partial metrics turn history").gate(1).score(1).label("Boundary metrics turn");
-    session.closeQA("ACCEPT: partial metrics session history").gate(1).score(1).label("Boundary metrics session");
-    t.closeQA("ACCEPT: partial metrics root history").gate(1).score(1).label("Boundary metrics root");
+    turn
+      .judge("ACCEPT: partial metrics turn history", { evidence: "history" })
+      .gate(1)
+      .score(1)
+      .label("Boundary metrics turn");
+    session
+      .judge("ACCEPT: partial metrics session history", { evidence: "history" })
+      .gate(1)
+      .score(1)
+      .label("Boundary metrics session");
+    t.judge("ACCEPT: partial metrics root history", { evidence: "history" })
+      .gate(1)
+      .score(1)
+      .label("Boundary metrics root");
   },
 });
 const crossTurn = defineScoreEval({
@@ -188,10 +208,17 @@ const crossTurn = defineScoreEval({
     const session = t.newSession();
     const a = await session.send("boundary/cross-a");
     const b = await session.send("boundary/cross-b");
-    const { closeQA } = a;
-    closeQA("ACCEPT: cross A cut after B").gate(1).score(1).label("Boundary cross A");
-    b.closeQA("ACCEPT: cross B joined input and output").gate(1).score(1).label("Boundary cross B");
-    session.closeQA("ACCEPT: cross whole session history").gate(1).score(1).label("Boundary cross session");
+    const { judge } = a;
+    judge("ACCEPT: cross A cut after B", { evidence: "history" }).gate(1).score(1).label("Boundary cross A");
+    b.judge("ACCEPT: cross B joined input and output", { evidence: "history" })
+      .gate(1)
+      .score(1)
+      .label("Boundary cross B");
+    session
+      .judge("ACCEPT: cross whole session history", { evidence: "history" })
+      .gate(1)
+      .score(1)
+      .label("Boundary cross session");
   },
 });
 const failure = defineScoreEval({
@@ -208,8 +235,13 @@ const failure = defineScoreEval({
       rejected = error as SendFailure;
     }
     t.check(rejected?.message, equals("BOUNDARY_SEND_FAILURE")).gate().label("Boundary SendFailure caught");
-    session.closeQA("ACCEPT: failed session observed history").label("Boundary failure session");
-    t.closeQA("ACCEPT: failed root observed history").label("Boundary failure root");
+    session
+      .judge("ACCEPT: failed session observed history", { evidence: "history" })
+      .recordOnly()
+      .label("Boundary failure session");
+    t.judge("ACCEPT: failed root observed history", { evidence: "history" })
+      .recordOnly()
+      .label("Boundary failure root");
   },
 });
 const orphan = defineScoreEval({
@@ -217,9 +249,12 @@ const orphan = defineScoreEval({
   async test(t) {
     const session = t.newSession();
     const turn = await session.send("boundary/orphan");
-    turn.closeQA("ACCEPT: orphan turn history").label("Boundary orphan turn");
-    session.closeQA("ACCEPT: orphan session history").label("Boundary orphan session");
-    t.closeQA("ACCEPT: orphan root history").label("Boundary orphan root");
+    turn.judge("ACCEPT: orphan turn history", { evidence: "history" }).recordOnly().label("Boundary orphan turn");
+    session
+      .judge("ACCEPT: orphan session history", { evidence: "history" })
+      .recordOnly()
+      .label("Boundary orphan session");
+    t.judge("ACCEPT: orphan root history", { evidence: "history" }).recordOnly().label("Boundary orphan root");
   },
 });
 const ambiguous = defineScoreEval({
@@ -227,9 +262,12 @@ const ambiguous = defineScoreEval({
   async test(t) {
     const session = t.newSession();
     const turn = await session.send("boundary/ambiguous");
-    turn.closeQA("ACCEPT: ambiguous turn history").label("Boundary ambiguous turn");
-    session.closeQA("ACCEPT: ambiguous session history").label("Boundary ambiguous session");
-    t.closeQA("ACCEPT: ambiguous root history").label("Boundary ambiguous root");
+    turn.judge("ACCEPT: ambiguous turn history", { evidence: "history" }).recordOnly().label("Boundary ambiguous turn");
+    session
+      .judge("ACCEPT: ambiguous session history", { evidence: "history" })
+      .recordOnly()
+      .label("Boundary ambiguous session");
+    t.judge("ACCEPT: ambiguous root history", { evidence: "history" }).recordOnly().label("Boundary ambiguous root");
   },
 });
 const truncated = defineScoreEval({
@@ -237,9 +275,12 @@ const truncated = defineScoreEval({
   async test(t) {
     const session = t.newSession();
     const turn = await session.send("boundary/truncated");
-    turn.closeQA("ACCEPT: truncated turn history").label("Boundary truncated turn");
-    session.closeQA("ACCEPT: truncated session history").label("Boundary truncated session");
-    t.closeQA("ACCEPT: truncated root history").label("Boundary truncated root");
+    turn.judge("ACCEPT: truncated turn history", { evidence: "history" }).recordOnly().label("Boundary truncated turn");
+    session
+      .judge("ACCEPT: truncated session history", { evidence: "history" })
+      .recordOnly()
+      .label("Boundary truncated session");
+    t.judge("ACCEPT: truncated root history", { evidence: "history" }).recordOnly().label("Boundary truncated root");
   },
 });
 
