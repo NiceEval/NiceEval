@@ -13,7 +13,7 @@ Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N
 
 | 表 | 每行保存 | 写入时机 |
 | --- | --- | --- |
-| `runs` | 身份、Invocation、Experiment、冻结的 Run Context、writer generation、状态、`created_revision`、`close_revision`、`seal_digest`、来源 `executed` 或 `archive` | 创建一次，收口时更新终态 |
+| `runs` | 身份、Invocation、Experiment、冻结的 Run Context、writer generation、终态、`created_revision`、`close_revision`、`seal_digest`、来源 `executed` 或 `archive` | 创建一次，收口时更新终态 |
 | `planned_attempts` | Slot ID、次序、Eval ID、Attempt 序号、执行身份、判分身份 | 随 Run 创建，之后不变 |
 | `attempts` | 身份、locator、origin Slot、generation、阶段、outcome、[终态事实](../run/architecture/README.md#attempt-终态事实)、`closure_digest`、`published_revision` | 开始时建立，发布时冻结 |
 | `gradings` | 判分 ID、Attempt、所属 Run、判分身份、来源、上一份判分 ID、[显式 skip 原因](../run/architecture/README.md#attempt-终态事实)及其裁剪标记、阶段、`closure_digest`、`published_revision` | 判分时建立，发布时冻结 |
@@ -80,13 +80,8 @@ Run 收口、binding 与判分分别比较自己的 revision。晚于 cutoff 的
 
 ## 封口
 
-Run 分两笔事务收口，使摘要计算期间内容不变：
-
-1. 第一笔把 Run 从 `active` 改为 `sealing`。此后拒绝新的附件、发布与 binding；
-2. 在事务外计算 `seal_digest`，其中包含将要写入的缺失原因；
-3. 第二笔重新核对 generation，写入缺失原因、摘要与终态。
-
-`sealing` 是内部状态，公开读取仍显示 `active`。它不会退回 `active`；此时中断按 `active` 的相同步骤恢复。
+Run 收口是一个事务：核对 generation，写入缺失原因，计算 `seal_digest`，再写入终态。Run 没有单独的封口中状态。
+`seal_digest` 由已保存的 `closure_digest` 与附件摘要得出，不读取附件正文，因此可以在事务内计算。事务持有写锁，期间内容不会变化。
 
 `closure_digest` 覆盖 owner 的核心字段与按 family 排序的附件摘要。附件摘要覆盖正文、引用和各 Content 的长度与摘要。
 `seal_digest` 覆盖 Run Context、全部计划、binding 引用的 closure、缺失原因和 Run 附件。
@@ -110,6 +105,7 @@ Run 的来源、判分的来源与 skip 原因、binding 的 action 计入摘要
 判分属于发布它的 Run，并且自足：沿用旧 Judge 结果时，它复制该结果的事实与审计，不引用另一份判分的附件。删除 Run 时检查其 Attempt 与判分是否被其它 Run 的 binding 引用；存在引用则零删除并列出依赖。
 因此重判后仍被新 Run 引用的原执行不能被单独删除。
 
-删除只写删除标记，保留各表的行；边界见[删除不变量](../run/architecture/README.md#删除不变量)。
+删除在同一事务移除该 Run 的行并写入删除标记。标记只有 Run ID 与 revision，其形状从 `niceeval.record.4` 起固定，后续格式都能读取。
+边界见[删除不变量](../run/architecture/README.md#删除不变量)。
 
 导入与导出按同一组表复制所选 Run、被引用的 Attempt 与判分。相同 ID 而摘要不同即为冲突，整次导入回滚。

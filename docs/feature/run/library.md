@@ -37,7 +37,7 @@ interface RunListRequest {
 }
 ```
 
-不同字段之间是“且”，排序固定为新到旧。结果的每个 `RunSummary` 带 `owner`，`RunListResult` 带 `omitted`，含义与 [CLI](cli.md) 的 machine document 相同。
+不同字段之间是“且”，排序固定为新到旧。结果的每个 `RunSummary` 按条件带 `owner` 与 `archive`，`RunListResult` 带 `omitted`，含义与 [CLI](cli.md) 的 machine document 相同。
 空的 `states`、非正整数的 `limit` 与未知 state 是领域拒绝，经 `RunReadError` 返回。
 
 四个操作返回惰性的 Effect：构造 Effect 不探测项目或获取资源，执行时才读取请求 cwd 的当前状态。
@@ -50,6 +50,7 @@ interface RunListRequest {
 正常领域拒绝不作为 defect 抛出，也不改写既有 Run 事实。
 租约集合尚未释放时，delete 通过 RunDeleteError 返回 `run-lease-recovery-required`；与 [CLI 删除规则](cli.md) 相同。
 删除最后一个未删除的 Run 而 Session 仍未终结时，返回 `run-session-recovery-required`，规则同上。
+`run-archive-delete-failed` 表示 Run 已从结果库删除，只有归档目录仍需清理。
 
 `RunRecoverReceipt` 返回 `{ runId: string, state: "completed" | "interrupted" | "failed" }`。
 active 或 recovering Run 恢复为 interrupted；终态 Run 仅修复遗留 aggregate 或 Session，receipt 保留原 state，既有结果不变。

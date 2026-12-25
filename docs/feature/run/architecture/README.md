@@ -158,13 +158,21 @@ Attempts、判分的 incoming references。
 reference 先提交时，delete 拒绝并列出依赖 Run 与 AttemptLocator；delete 先提交时，后续 binding 返回
 `source-run-deleted`。删除 reference-only binding 不影响 origin Attempt。v1 不提供 force 或 cascade。
 
-成功删除在 canonical SQLite 的一个事务中移除该 Run 的 State execution 事实，并发布带 revision 的 deletion tombstone。
-Run、Attempt、判分与附件的 rows 保留，使已经固定的较早 cutoff 仍能完整读取。因此删除不回收磁盘空间，也不擦除内容。
-提交后删除该 Run 的归档；中途崩溃由下一次写打开补删。
+成功删除在 canonical SQLite 的一个事务中完成两件事：
+
+- 移除该 Run 的全部 rows，包括计划、Attempt、判分、binding、缺失原因、附件、恢复记录与 State execution 事实；
+- 写入 deletion tombstone。它只有 Run ID 与 `deletion_revision`，永久保留。
+
+其它 Run 正在重判该 Run 的 Attempt 时，未发布的判分同样算作引用，delete 拒绝并列出那个 Run。
+
+rows 移除后，早于删除的 cutoff 不能再完整重建。新的读取发现任一 tombstone 的 revision 大于请求的 cutoff 时返回 `restart-required`。
+删除前已经开始的读取持有自己的 SQLite 快照，不受影响。
+
+提交后删除该 Run 的归档，规则见[归档的删除](../../result-retention/architecture.md#删除)。
 事务回滚时公开事实不变；提交后新 cutoff 不再看到该 Run 或其 origin Attempts。删除始终保持 reference 检查的线性化边界，
 不建立 private database、不替换 canonical 文件。
 
-已删除的 Run 发出的引用不再算作 incoming reference。它不能成为引用来源或导出对象，导入也拒绝相同的 Run ID。
+有 tombstone 的 Run ID 不能再出现：导入与归档载入都拒绝它，它也不能成为引用来源。
 
 ## Portable gate 与不可信输入
 

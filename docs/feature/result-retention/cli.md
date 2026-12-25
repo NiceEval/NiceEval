@@ -16,8 +16,8 @@ diff、命令输出或 Judge 审计不在归档中。人读输出显示 `not kep
 niceeval run upgrade [--dry] [--json]
 ```
 
-命令把格式不符的结果库改名保留，创建当前格式的结果库，并载入全部归档。它不运行 Agent 或 Judge，也不删除文件。
-`--dry` 列出将改名的文件与可载入的 Run，不写入。结果库已经是当前格式时，命令以退出码 0 返回 `already-current`。
+命令把格式不符的结果库改名保留，创建当前格式的结果库，并载入全部归档。它不运行 Agent 或 Judge。它只删除一种文件：已经由 `run delete` 删除的 Run 残留的归档。
+`--dry` 列出将改名的文件、可载入的 Run 与将清理的残留归档，不写入。结果库已经是当前格式时，命令以退出码 0 返回 `already-current`。
 
 `exp`、`accept` 等写命令遇到格式不符的结果库时拒绝执行，不自动移动用户文件。有归档时提示 `run upgrade`，没有归档时提示重新运行。
 `niceeval.record.3` 及更早的结果库从不写归档。即使归档目录中有来自其它项目副本的 Run，`run upgrade` 也以 `archive-missing` 拒绝它们。
@@ -29,9 +29,11 @@ niceeval run upgrade [--dry] [--json]
 | `store-newer` | 结果库由更新的格式写出。升级 NiceEval，不能用旧版本替换它 |
 | `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试 |
 | `upgrade-target-exists` | 保留旧库的文件名已被占用，命令不覆盖它 |
+| `run-archive-delete-failed` | 已删除 Run 的归档清理失败。修复目录权限后重试 |
+| `store-unreadable` | 旧库损坏，不能读取删除标记。恢复旧库文件后重试 |
 | `run-archived` | `run export` 选中的 Run 或它引用的 Run 由归档载入，没有完整证据。按下文用原版本导出 |
 
-以上错误的退出码都是 1，且不改变任何文件。参数错误的退出码是 2。只读命令把 `archive-invalid` 作为警告，继续显示其它 Run。
+以上错误的退出码都是 1，且不改变旧库；`run-archive-delete-failed` 之前可能已经清理了部分残留归档。参数错误的退出码是 2。只读命令把 `archive-invalid` 作为警告，继续显示其它 Run。
 
 ## 导出归档载入的 Run
 
@@ -47,8 +49,25 @@ Export it with niceeval@0.24.0 from the project copy that still has its original
 
 ## 归档状态
 
-`niceeval run show <run-id> --json` 的 `archive` 字段为 `ready` 或 `pending`。`run list` 在归档没有写成时标注 `archive pending`。
+`run list --json` 中每个终态 Run 的 `archive` 字段为 `ready` 或 `pending`，人读输出只在没有写成时标注 `archive pending`。
+`show run:<run-id> --json` 不含这个字段。它只交付固定 cutoff 内的结果事实，归档状态是读取时对项目目录的观察。
+
 `archive-pending` 是警告，不改变退出码。修复目录权限或磁盘空间后，下一次写命令自动补写。升级 NiceEval 前应先消除这条警告。
+
+## 删除 Run 的归档
+
+`run delete` 已提交而归档目录删不掉时，命令以退出码 1 返回 `run-archive-delete-failed`：
+
+```text
+error: run-archive-delete-failed
+01JZ8Q4M was deleted from the result store, but its archive could not be removed:
+  .niceeval/archive/01JZ8Q4M: EACCES
+Fix the directory permissions, then run: niceeval run delete 01JZ8Q4M
+If record.sqlite is moved or deleted before that, this run will be loaded again.
+```
+
+`--json` 的错误带 `runId`、`path` 与 `cause`。再次执行只清理归档，成功时退出码为 0。
+由 `run upgrade` 改名保留的旧库和其它副本不受 `run delete` 影响，仍可能包含该 Run 的内容。
 
 ## 归档与版本库
 

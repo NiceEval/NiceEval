@@ -31,7 +31,7 @@ niceeval invocation show <invocation-id> [--json]
 
 不同选项之间是“且”。`--limit` 截断时，Human 输出末尾写出被省略的数量。
 
-`run list --json` 的 `run.list` document 相应增加两处，其余字段不变：
+`run list --json` 的 `run.list` document 相应增加三处，其余字段不变：
 
 ```ts
 interface RunSummary {
@@ -43,6 +43,8 @@ interface RunSummary {
     readonly reason?: "other-host" | "identity-not-recorded" | "portable-record" | "probe-failed";
     readonly observedAt: string;
   };
+  /** 只在读取项目自己的结果库且 Run 已终态时出现。 */
+  readonly archive?: "ready" | "pending";
 }
 
 interface RunListDocument {
@@ -52,7 +54,7 @@ interface RunListDocument {
 }
 ```
 
-`decodeRunDocument` 接受带这两处的 document；缺少 `omitted` 或出现表外取值时拒绝。Library 的 `runHost.list` 接受对应的过滤字段，结果带同样的两处；字段名见 [Run Library](library.md)。
+`decodeRunDocument` 接受带这三处的 document；缺少 `omitted` 或出现表外取值时拒绝。Library 的 `runHost.list` 接受对应的过滤字段，结果带同样的三处；字段名见 [Run Library](library.md)。
 
 每个 `active` Run 另带一项 owner 观察，人读短语如下：
 
@@ -74,7 +76,8 @@ expected/published/missing、Planned attempt bindings、Attempt locators、absen
 
 `run delete` 只接受终态 Run。目标仍为 `active` 时提示先 recover；存在 incoming reference 时零删除，并列出依赖
 Run 与 Attempt locator。命令没有 `--force`、cascade 或按 selector 批量删除。
-删除后的 Run 不再出现在新的读取中，其归档目录一并删除。结果库文件不会变小，其中的内容也没有擦除。
+删除从结果库擦除该 Run 的内容，并删除它的归档目录。腾出的空间供后续写入使用，结果库文件不一定变小。
+归档目录删不掉时返回 `run-archive-delete-failed`，处理方法见[删除 Run 的归档](../result-retention/cli.md#删除-run-的归档)。
 若关联租约集合仍为 active/recovering，返回 `run-lease-recovery-required`、零删除、非零退出；先按 [State 恢复](../state/cli.md#中断后恢复) 处理整个集合。
 目标是其 Invocation 最后一个未删除的 Run、而 Session 仍未终结时，返回 `run-session-recovery-required`、零删除、非零退出；owner 已终止时先 `run recover <run-id>` 终结 Session，见 [删除与 retention](architecture/lifecycle.md#删除与-retention)。
 

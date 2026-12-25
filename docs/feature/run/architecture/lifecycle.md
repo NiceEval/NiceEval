@@ -125,8 +125,7 @@ exact Run recovery 是终结遗留 Session 的唯一入口，删掉最后一个 
 owner 仍在运行时等它正常收口；owner 已终止时先对该 Run 执行 `run recover`，Session 终结后再删除。
 这项检查与 incoming references 在同一删除事务内完成。
 
-删除在 canonical `.niceeval/record.sqlite` 的一个事务中验证引用、移除该 Run 的 State execution 事实并发布 tombstone。
-其余 rows 保留给较早的 cutoff，规则见[删除不变量](README.md#删除不变量)。
+删除在 canonical `.niceeval/record.sqlite` 的一个事务中验证引用、移除该 Run 的 rows 并写入 tombstone，边界见[删除不变量](README.md#删除不变量)。
 事务前 crash 不改变事实；事务提交后，新的 PublicationCutoff 不再读取该 Run。删除不产生另一份 SQLite。
 
 Record open 只接受当前格式标记与精确 schema。格式不符时明确拒绝，保留原件并提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade) 或重跑。
