@@ -528,13 +528,14 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
         const runPage = await page.context().newPage();
         try {
           await runPage.goto(new URL(`#${inspectionRunRoute}`, page.url()).href);
-          const inspectionRunTitle = `Run membership · main · ${inspectionRunId}`;
+          const inspectionRunTitle = "Run · main";
           const inspectionRunHeading = runPage.locator("main h2.niceeval-section-title").filter({
             hasText: inspectionRunTitle,
           });
           await expect(inspectionRunHeading).toHaveCount(1);
           await expect(inspectionRunHeading).toHaveText(inspectionRunTitle);
           await expect(inspectionRunHeading).toBeVisible();
+          await expect(runPage.getByText(inspectionRunId, { exact: true })).toBeVisible();
           const inspectionRunAttempt = runPage.getByRole("link", { name: inspectionLocator, exact: true });
           await expect(inspectionRunAttempt).toBeVisible();
           await inspectionRunAttempt.click({ noWaitAfter: true });

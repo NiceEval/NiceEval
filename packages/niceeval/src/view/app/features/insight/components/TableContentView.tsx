@@ -268,6 +268,12 @@ function renderCellWeb(cell: Cell | undefined, ctx: TableWebContext, coverageDet
           {cell.detail ? <small className="niceeval-cell-detail">{cell.detail}</small> : null}
         </span>
       );
+    case "link":
+      return (
+        <a href={cell.href} title={cell.title}>
+          {cell.text}
+        </a>
+      );
     case "locator": {
       // 判定长在 locator 上:判定符与语义色同场,不靠颜色单独表意。
       const verdict = cell.verdict;
@@ -524,7 +530,7 @@ export function TableContentView(props: TableContentViewProps): ReactNode {
           columns[0].key === "entity" ? "experimentList.filterPlaceholder" : "table.filterPlaceholder",
         )}
       />
-      {table}
+      {hierarchical ? table : <div className="niceeval-table-scroll">{table}</div>}
     </div>
   );
 }

@@ -141,6 +141,8 @@ table.niceeval-report,
   font: inherit;
   outline: none;
 }
+.niceeval-table-scroll { overflow-x: auto; }
+.niceeval-run-table { min-width: 760px; }
 .niceeval-table-wrap > .niceeval-filter:focus { border-color: var(--line-strong); }
 .niceeval-table-wrap > .niceeval-filter::placeholder { color: var(--soft); }
 
@@ -286,6 +288,7 @@ table.niceeval-report,
 .niceeval-table--hierarchical tr.niceeval-row-group {
   font-weight: 600;
 }
+.niceeval-report .niceeval-verdict { white-space: nowrap; }
 .niceeval-report .niceeval-verdict-tally {
   display: inline-flex;
   flex-wrap: wrap;

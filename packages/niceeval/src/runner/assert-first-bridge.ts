@@ -84,7 +84,7 @@ export interface AssertFirstAttemptBridge<Context> {
   completeCleanup(): void;
   /** Waits for an expected Promise cleanup without accepting forward work. */
   awaitCleanup(): Effect.Effect<void>;
-  /** Rejects only `orStop()` barriers after authoring has closed. */
+  /** Rejects only `require()` stops after authoring has closed. */
   closeAssertionRequests(error: unknown): Effect.Effect<void>;
   /** Rejects every queued / in-flight forward request during Scope release. */
   closeEffectRequests(error: unknown): Effect.Effect<void>;

@@ -71,7 +71,7 @@ Judge 的运行时 version/config 摘要只解释已经发生的评价，不能�
 
 Coordination 拥有 execution deduplication（执行去重）、同一 Experiment 的 dispatch claim（派发占用）、
 本 Invocation 的 `maxConcurrency`，以及 build / lease（构建 / 租约）。其 case-lock、Session、after obligation 与 recovery
-都是 `.niceeval/record.sqlite` 的 rows，不能从目录推断，也不另建 sidecar 或逐文件锁。长期 authority 不持有长 SQLite transaction；
+都是 `.niceeval/record-4.sqlite` 的 rows，不能从目录推断，也不另建 sidecar 或逐文件锁。长期 authority 不持有长 SQLite transaction；
 观察、续约、fence 与 release 都以短事务重验 identity/generation。
 
 Run Core 拥有预期位置、已发布 Attempt 与 Run 收口事实。多个 Invocation 可并发创建不同

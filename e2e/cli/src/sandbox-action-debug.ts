@@ -1,5 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { Schema } from "effect";
+import type { JsonValue } from "niceeval";
 import {
   defineSandboxAction,
   sandboxStep,
@@ -41,7 +42,7 @@ const debugAction = defineSandboxAction({
     ] as const,
 });
 
-function prototypeSafeFingerprintAction(fingerprint: unknown) {
+function prototypeSafeFingerprintAction(fingerprint: JsonValue) {
   return defineSandboxAction({
     id: "@niceeval/e2e-cli/prototype-safe-fingerprint",
     input: Schema.Struct({ marker: Schema.String }),

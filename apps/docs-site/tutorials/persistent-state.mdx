@@ -65,7 +65,7 @@ export const withMemory = definePlugin((options: { cohort: string }) => ({
   key: options.cohort,
   identity: { version: "1.0.0", cohort: options.cohort },
   requires: { evalGroup: true },
-  agent: { skills: [{ kind: "local" as const, path: "./skills/memory" }] },
+  agent: { skills: [{ kind: "local", path: "./skills/memory" }] },
   state: [memoryState.bind({ cohort: options.cohort })],
 }));
 ```

@@ -401,6 +401,8 @@ const AssertionIndexSchema = Schema.Struct({
   entries: Schema.Array(
     Schema.Struct({
       entryId: Schema.String,
+      /** The author's label, or a name derived from the recorded criterion. */
+      title: Schema.String,
       display: Schema.Struct({
         label: Schema.optional(Schema.String),
         groupPath: Schema.Array(Schema.String),

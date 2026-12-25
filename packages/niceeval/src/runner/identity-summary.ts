@@ -60,6 +60,11 @@ export function summarizeStructuredIdentityChange(
   return { from: summarize("from"), to: summarize("to") };
 }
 
+/** Source and data values are content hashes. People need the file name; JSON keeps both hashes. */
+export function isFileIdentityDelta(delta: { readonly selector: string }): boolean {
+  return /^(?:source|data):/u.test(delta.selector);
+}
+
 /** Plan summaries contain only changed paths, so per-Eval unchanged IDs never affect grouping. */
 export function structuredIdentityPaths(delta: {
   readonly selector: string;

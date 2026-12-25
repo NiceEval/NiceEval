@@ -1,7 +1,7 @@
 // rerun: pnpm e2e test --repo runner -- --run test/carry-partial-reuse.test.ts
 
 import { readFileSync, writeFileSync } from "node:fs";
-import { only } from "@niceeval/testkit";
+import { only, type ExpEvalEvent } from "@niceeval/testkit";
 import { decodeExpPlanDocument, type ExpPlanDocument } from "niceeval/experiment/host";
 import { join } from "node:path";
 import { expect, test } from "vitest";
@@ -29,12 +29,12 @@ test.concurrent("改变一个 Eval 后只重新派发该 identity，未改变的
       const baselineEvents = baseline.expEvents();
       const baselineAlpha = only(
         baselineEvents,
-        (event) => event.event === "eval" && event.evalId === "simple/alpha",
+        (event): event is ExpEvalEvent => event.event === "eval" && event.evalId === "simple/alpha",
         baseline.diagnostic(),
       );
       const baselineBeta = only(
         baselineEvents,
-        (event) => event.event === "eval" && event.evalId === "simple/beta",
+        (event): event is ExpEvalEvent => event.event === "eval" && event.evalId === "simple/beta",
         baseline.diagnostic(),
       );
       expect(baselineAlpha).toMatchObject({ event: "eval", verdict: "passed" });
@@ -74,7 +74,7 @@ test.concurrent("改变一个 Eval 后只重新派发该 identity，未改变的
       expect(changedDispatchStart).toMatchObject({ event: "start", total: 1, reused: 0 });
       const changedAlphaResult = only(
         changedDispatch.expEvents(),
-        (event) => event.event === "eval" && event.evalId === "simple/alpha",
+        (event): event is ExpEvalEvent => event.event === "eval" && event.evalId === "simple/alpha",
         changedDispatch.diagnostic(),
       );
       expect(changedAlphaResult).toMatchObject({ event: "eval", verdict: "passed" });

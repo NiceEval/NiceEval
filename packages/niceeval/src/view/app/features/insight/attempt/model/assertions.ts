@@ -62,7 +62,7 @@ export function assertionRows(
 function assertionRow(item: CompactAssertion | FullAssertion): AssertionRow {
   const { entry, display } = item;
   const retained = entry.explanationRetention.state === "retained" ? entry.explanationRetention.value : undefined;
-  const name = display.label ?? item.entryId;
+  const name = item.check.label;
   const contribution = entry.contribution;
   return {
     entryId: item.entryId,

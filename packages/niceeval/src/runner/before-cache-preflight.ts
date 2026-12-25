@@ -25,7 +25,7 @@ function requiresBeforeCacheLedger(pair: PreparedRunPair, stateBound: boolean): 
       sandboxActionStateCovers(support.coverage, first.data.plan.state)
     );
   }
-  if (support.preparer.requiresUserDatabase !== true || plan.providerPlan.build.buildKeys.length > 0) return false;
+  if (support.preparer.requiresUserDatabase !== true) return false;
   if (continuousEligibleActions(plan, support.coverage).length > 0) return true;
   const agent = run.agent;
   return (

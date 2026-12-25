@@ -27,7 +27,7 @@ BeforeCacheKey、能力分类与降级的通用规则在 [Before cache](before-c
 - 准备图按完整 BeforeCacheKey 跨 Experiment 合并，相同 key 在整个 Invocation 里只准备一次。
 - 账本视图、`run` hold、lease 与节点结算都归这份共享准备，不按 Record Run 拆分。任一 Run 的配对都能消费共享准备持有的 artifact。
 - `run` hold 在依赖它的全部配对（不论属于哪个 Run）完成交接后释放；Invocation 结束或取消时一并释放。
-- 节点的 activity 与 diagnostic 仍按每个配对所在的 Run 呈现，读者在自己的 Run 里看得到它等了谁、命中了什么。
+- 每个节点只显示一条 activity，写明正在做什么和多少个 Attempt 在等它。失败诊断写入每个受影响的 Run；运行输出只报一次根因。
 
 不同 Invocation 之间仍是普通的竞争，按[发布与竞争](#发布与竞争)处理。
 

@@ -1,3 +1,4 @@
+import { assertionTitle } from "../assertions/record/title.ts";
 import { foldRecordedAttemptVerdict, type VerdictState } from "../eval/record/verdict.ts";
 import { recordedAttemptExecutionFailed } from "../eval/record/sealed-assertion.ts";
 import type { AssertionFactValue } from "../assertions/record/model.ts";
@@ -105,8 +106,7 @@ export function attemptVerdictCauses(
       failureDetail,
     };
     total++;
-    if (items.length < limit)
-      items.push({ entryId: entry.entryId, label: entry.display.label ?? entry.entryId, ...cause });
+    if (items.length < limit) items.push({ entryId: entry.entryId, label: assertionTitle(entry), ...cause });
     const key = JSON.stringify(cause);
     const previous = groups.get(key);
     groups.set(key, { ...cause, count: (previous?.count ?? 0) + 1 });
@@ -149,7 +149,7 @@ export function attemptFailedGates(
       text === undefined ? null : [...text].slice(0, FAILED_GATE_TEXT_LIMIT).join("");
     return {
       entryId: entry.entryId,
-      label: entry.display.label ?? entry.entryId,
+      label: assertionTitle(entry),
       groupPath: entry.display.groupPath,
       expected: preview(texts.expected),
       actual: preview(texts.actual),

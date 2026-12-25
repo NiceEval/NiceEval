@@ -383,14 +383,7 @@ function createPlugin(spec: unknown): PluginInstance {
   pluginInstances.set(instance, data);
   return instance;
 }
-/** Creates a frozen reusable experiment condition or a single-options factory. Declare explicit JSON identity because callback body changes alone do not invalidate reuse. */
-export function definePlugin<const Definition extends GroupRequiredPluginDefinition>(
-  spec: Definition,
-): PluginInstance<OwnersOf<Definition>>;
-/** Creates a frozen reusable experiment condition or a single-options factory. Declare explicit JSON identity because callback body changes alone do not invalidate reuse. */
-export function definePlugin<const Definition extends OptionalGroupPluginDefinition>(
-  spec: Definition,
-): PluginInstance<OwnersOf<Definition>>;
+// The factory overload comes first: resolving a factory against an object overload would widen its literals.
 /** Creates a frozen reusable experiment condition or a single-options factory. Declare explicit JSON identity because callback body changes alone do not invalidate reuse. */
 export function definePlugin<
   Options,
@@ -401,6 +394,14 @@ export function definePlugin<
     options: Options,
   ) => Definition & { readonly requires?: { readonly evalGroup: Required } } & NonEmptyFields<Required>,
 ): (options: Options) => PluginInstance<OwnersOf<Definition>>;
+/** Creates a frozen reusable experiment condition or a single-options factory. Declare explicit JSON identity because callback body changes alone do not invalidate reuse. */
+export function definePlugin<const Definition extends GroupRequiredPluginDefinition>(
+  spec: Definition,
+): PluginInstance<OwnersOf<Definition>>;
+/** Creates a frozen reusable experiment condition or a single-options factory. Declare explicit JSON identity because callback body changes alone do not invalidate reuse. */
+export function definePlugin<const Definition extends OptionalGroupPluginDefinition>(
+  spec: Definition,
+): PluginInstance<OwnersOf<Definition>>;
 // @concord-code
 // @concord-implements docs/feature/plugins/library.md
 /** Creates a frozen reusable experiment condition or a single-options factory. Declare explicit JSON identity because callback body changes alone do not invalidate reuse. */

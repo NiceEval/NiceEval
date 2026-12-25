@@ -6,11 +6,11 @@
 
 ## 上手
 
-以下为预期输出，旧库的格式是 `niceeval.record.4`。升级后直接读取，旧成绩和对话照常显示：
+以下为预期输出，项目从格式 4 升级到格式 5。升级后直接读取，旧成绩和对话照常显示：
 
 ```text
 $ niceeval show
-Reading 14 archived runs. .niceeval/record.sqlite uses a format this version does not read.
+Reading 14 archived runs. .niceeval/record-4.sqlite was written by an earlier version.
 ...
 Next  niceeval run upgrade --dry
 ```
@@ -19,7 +19,7 @@ Next  niceeval run upgrade --dry
 
 ```text
 $ niceeval run upgrade
-Kept the old store as .niceeval/record-4.sqlite
+Created .niceeval/record-5.sqlite
 Loaded 14 runs, 280 attempts from .niceeval/archive
 ```
 
@@ -29,7 +29,7 @@ Loaded 14 runs, 280 attempts from .niceeval/archive
 
 | 文件 | 用途 | 格式承诺 |
 | --- | --- | --- |
-| `.niceeval/record.sqlite` | 运行、恢复、完整证据与重判 | 只由相同格式的版本读取 |
+| `.niceeval/record-<格式号>.sqlite` | 运行、恢复、完整证据与重判 | 只由相同格式的版本读取 |
 | `.niceeval/archive/` | 成绩、对话、比较和跨版本沿用 | 后续所有版本都能读取 |
 
 [Run 归档](../../concepts.md#run-archive)由收口的 Run 自动产生，不需要用户导出。它保存身份、Verdict、Score、逐项断言结果、用量、费用与对话。
@@ -41,7 +41,8 @@ Loaded 14 runs, 280 attempts from .niceeval/archive
 
 ## 范围
 
-归档从 `niceeval.record.4` 开始写出。`niceeval.record.3` 及更早的结果库没有归档，读写命令和 `run upgrade` 都会拒绝；需要这些成绩时重新运行。
+归档从 `niceeval.record.4` 开始写出。`niceeval.record.3` 及更早的结果库没有归档，它们的成绩只能用写出它的版本查看。
+`run upgrade` 仍可在这样的项目中建立新库，需要这些成绩时重新运行。
 归档不替代 `run export`：前者为同一项目的后续版本保留成绩，后者交付可独立打开的完整证据。
 归档不参与恢复，不保存未收口的 Run，也不保存 State checkpoint。
 
@@ -50,7 +51,7 @@ Loaded 14 runs, 280 attempts from .niceeval/archive
 ### 归档往返 {#archive-roundtrip}
 
 观察升级前后的成绩、对话、比较与沿用计划。归档包含的事实全部相同，最近 Run 的选择相同，缺少的证据明确标为没有归档。
-动作包括生成任意 Run、引用、重判与删除，执行升级或移走结果库，并连续重复多次。
+动作包括生成任意 Run、引用、重判与删除，执行升级或移走全部结果库，并连续重复多次。
 
 ### 归档长期可读 {#archive-compatibility}
 
@@ -59,7 +60,8 @@ Loaded 14 runs, 280 attempts from .niceeval/archive
 
 ### 旧库不受影响 {#old-store-untouched}
 
-观察旧库的字节与项目目录。格式不符时命令零写入并给出下一步。动作包括用真实旧版本生成结果库，再执行读命令与写命令。
+观察旧库及其伴随文件的字节、名称与修改时间。任何命令都不改变它们。只有旧库时，写命令不建立新库并给出下一步。
+动作包括用真实旧版本生成结果库，再执行读命令、写命令与升级，并让旧版本进程在升级期间继续读写。
 
 ### 写入量 {#bounded-writes}
 

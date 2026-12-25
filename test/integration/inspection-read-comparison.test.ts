@@ -384,6 +384,15 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
         ["matrix-next", 0],
       ]);
       expect(matrixEval.unlabeled).toEqual([1, 1, 1]);
+      const locator = matrixEval.columns[0]!.locator!;
+      const { attempt } = selectInspectionOperation(facts, { kind: "attempt.get", locator });
+      const unlabeled = attempt.assertions.entries.filter(({ display }) => display.label === undefined);
+      expect(unlabeled).toHaveLength(1);
+      expect(unlabeled[0]!.title).not.toMatch(/^(?:ae_|Assertion$)/u);
+      const { assertion } = selectInspectionOperation(facts, {
+        kind: "attempt.assertion.detail", locator, entryId: unlabeled[0]!.entryId as never,
+      });
+      expect(assertion).toMatchObject({ check: { label: unlabeled[0]!.title } });
       expect(matrixEval.rows.filter((row) => row.label === "Label identity")).toHaveLength(2);
       expect(matrixEval.rows.find((row) => row.label === "Changed criterion")?.distinct).toBe(true);
       expect(matrixEval.rows.find((row) => row.label === "Duplicate criterion")?.cells).toEqual(

@@ -46,6 +46,7 @@ test.concurrent("large valid usage retains all calls when publishing the Attempt
         requests: { state: "available", value: 3000, observationCount: 3000 },
       },
     });
+    if (usage.calls === undefined || usage.omittedCallCount === undefined) throw new Error("usage lists no calls");
     expect(usage.calls[0]).toMatchObject({ callId: "request-0", model: "fixture-model-" + "x".repeat(200) });
     expect(usage.calls.length + usage.omittedCallCount).toBe(3000);
   });

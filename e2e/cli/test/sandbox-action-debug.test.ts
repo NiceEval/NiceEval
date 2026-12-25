@@ -13,12 +13,13 @@ const EPHEMERAL_BEFORE_CACHE_REASON = "Persistent before cache is unsupported fo
 
 type CommandPlan = DebugPlanDocument["commandPlan"];
 type CommandPlanStep = CommandPlan["experiments"][number]["beforeLanes"][number];
+type ScheduledStep = Extract<CommandPlanStep, { readonly cache: unknown }>;
 
 function stepsInPlan(commandPlan: CommandPlan): readonly CommandPlanStep[] {
   const steps: CommandPlanStep[] = [];
   const visit = (step: CommandPlanStep): void => {
     steps.push(step);
-    for (const child of step.children ?? []) visit(child);
+    if ("children" in step) for (const child of step.children) visit(child);
   };
   for (const experiment of commandPlan.experiments) {
     for (const step of experiment.beforeLanes) visit(step);
@@ -36,10 +37,10 @@ function stepsInPlan(commandPlan: CommandPlan): readonly CommandPlanStep[] {
   return steps;
 }
 
-type ActionStep = CommandPlanStep & { readonly action: Exclude<CommandPlanStep["action"], undefined> };
+type ActionStep = Extract<CommandPlanStep, { readonly action: unknown }>;
 
 function actionNodes(commandPlan: CommandPlan): readonly ActionStep[] {
-  return stepsInPlan(commandPlan).filter((step): step is ActionStep => step.action !== undefined);
+  return stepsInPlan(commandPlan).filter((step): step is ActionStep => "action" in step && step.action !== undefined);
 }
 
 function requireAction(nodes: readonly ActionStep[], id: string): ActionStep {
@@ -58,17 +59,22 @@ function actionPlan(node: ActionStep) {
   return node.action;
 }
 
+function requireSchedule(node: CommandPlanStep, id: string): ScheduledStep {
+  if (!("cache" in node)) throw new Error(`${id} must carry its schedule and cache plan`);
+  return node;
+}
+
 function expectOwner(node: CommandPlanStep, kind: string, id: string): void {
   expect(node.owner).toEqual({ kind, id });
-  expect(node.declarationOrder, `${id} declarationOrder`).toBeDefined();
-  const declarationOrder = node.declarationOrder!;
+  const { declarationOrder } = requireSchedule(node, id);
+  expect(declarationOrder, `${id} declarationOrder`).toBeDefined();
   expect(declarationOrder.owner).toEqual({ kind, id });
   expect(declarationOrder.ordinal).toEqual(expect.any(Number));
 }
 
 function expectPlannedCache(node: CommandPlanStep, id: string) {
-  expect(node.cache, `${id} cache`).toBeDefined();
-  const cache = node.cache!;
+  const { cache } = requireSchedule(node, id);
+  expect(cache, `${id} cache`).toBeDefined();
   expect(cache.lookup).toBe("not-probed");
   expect(cache.capability).toBe("unsupported");
   expect(cache.capabilityReason).toBe(EPHEMERAL_BEFORE_CACHE_REASON);
@@ -76,12 +82,12 @@ function expectPlannedCache(node: CommandPlanStep, id: string) {
   return cache;
 }
 
-function expectScheduledAction(node: CommandPlanStep, id: string, frequency: number): void {
-  expect(node.occurrence, `${id} occurrence`).toBeDefined();
-  const occurrence = node.occurrence!;
+function expectScheduledAction(step: CommandPlanStep, id: string, frequency: number): void {
+  const node = requireSchedule(step, id);
+  const { occurrence, executionOrder } = node;
+  expect(occurrence, `${id} occurrence`).toBeDefined();
   expect(occurrence.kind).toBe("attempt");
-  expect(node.executionOrder, `${id} executionOrder`).toBeDefined();
-  const executionOrder = node.executionOrder!;
+  expect(executionOrder, `${id} executionOrder`).toBeDefined();
   expect(executionOrder.topologicalOrdinal).toEqual(expect.any(Number));
   expect(executionOrder.occurrencePath).toEqual(expect.any(Array));
   expect(node.changeFrequency).toEqual(
@@ -182,9 +188,9 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
       expectScheduledAction(requireAction(nodes, id), id, frequency);
     }
 
-    const dependent = requireAction(nodes, "dag-fast-dependent");
-    expect(dependent.dependencies, "dag-fast-dependent dependencies").toBeDefined();
-    const dependencies = dependent.dependencies!;
+    const dependent = requireSchedule(requireAction(nodes, "dag-fast-dependent"), "dag-fast-dependent");
+    const { dependencies } = dependent;
+    expect(dependencies, "dag-fast-dependent dependencies").toBeDefined();
     expect(dependencies).toEqual(
       expect.arrayContaining([
         { id: "dependency-root", source: "explicit" },
@@ -317,7 +323,8 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
         owner: { kind: "agent", id: "cli-sandbox-action-debug" },
       }),
     );
-    expect(installParents[0]!.action).toBeUndefined();
+    const installParent = installParents[0]!;
+    expect("action" in installParent ? installParent.action : undefined).toBeUndefined();
     expect(installParents[0]!.children, "agent.install children").toBeDefined();
     const installChildren = installParents[0]!.children!;
     expect(installChildren).toHaveLength(2);

@@ -69,8 +69,15 @@ SQLite integrity 不能代替 publication closure、Content length/digest 与引
 ## 跨库汇合与子集导出
 
 跨库汇合由 `run import` 驱动。它先以只读 defensive reader 验证外部单文件 Record 的 Schema、publication closure 与 Content digest。
-验证通过后，在 ProjectDatabase 的短事务内增量写入选定 Run、Planned attempt、Attempt、判分、family facts 与对应 Content chunks。
-若目标库已存在相同 Run ID 且各字段散列一致，判定为幂等跳过；若 Run ID 冲突但内容不一致，则完整回滚并报告具名错误。
+源文件仍须是没有未合并写入的单文件，并在私有副本中验证。`run import` 不要求它处于 portable 状态，因为未收口的 Run 与协调状态都不导入。
+
+写入前，从同一份私有副本一次算定跳过集合：先取来源为 `archive` 或尚未收口的 Run，再沿 binding 反复加入引用它们的 Run。
+引用包括 Attempt 的 origin Run 与判分所属的 Run。因此导入的 Run 不会引用未导入的 Run。
+目标库已有某个被跳过的 Run 时，引用它的 Run 仍然跳过，因为两侧的内容未必相同。原因与输出见 [CLI](../cli.md)。
+
+随后在 ProjectDatabase 的短事务内增量写入其余 Run、Planned attempt、Attempt、判分、family facts 与对应 Content chunks。
+若目标库已存在相同 Run ID 且各字段散列一致，判定为已存在；若内容不一致或该 ID 已删除，则完整回滚并报告具名错误。
+这项比较只针对待导入的 Run。
 提交后更新当前 ProjectDatabase 的发布时钟，使汇入事实对后续 Inspection 与缓存复用立即生效。
 汇入的终态 Run 随后写出[归档](../../result-retention/architecture.md#写入时机)。
 

@@ -50,13 +50,15 @@ const BEHAVIOR_OWNERS = {
 /** "elsewhere": another identity input already holds the value, or it never decides reuse. */
 const EVAL_OWNERS = {
   id: "execution",
-  tags: "execution",
-  metadata: "execution",
   diff: "execution",
   workspaceAccess: "execution",
   requiredModelRoles: "execution",
   evalGroup: "execution",
   evaluationKind: "grading",
+  // Only an Experiment's `evals` predicate reads these; hooks, Plugins, Adapters and `t` never receive them.
+  // They stay an identity input by value because they may come from outside the source graph.
+  tags: "grading",
+  metadata: "grading",
   // Source graph
   test: "elsewhere",
   description: "elsewhere",

@@ -50,7 +50,7 @@ pnpm exec niceeval exp
 pnpm exec niceeval view run:<run-id>
 ~~~
 
-项目内唯一 canonical Record 是 `<project>/.niceeval/record.sqlite`。Run 创建和每个已发布 Attempt 都立即进入它，不等待
+项目内唯一 canonical Record 是 `<project>/.niceeval/record-4.sqlite`。Run 创建和每个已发布 Attempt 都立即进入它，不等待
 Run 收口。不要读取其中的内部结构，也不要从应用代码 import Record reader / writer。`view` 由内部 source adapter 和
 Inspection operations 读取它，不从文件时间猜测“最近结果”。
 
@@ -85,12 +85,12 @@ Record 是已发布 Run facts 的持久事实集。`show` 与 `view` 使用短 r
 或在 View 中确认 refresh。
 
 canonical database 只由 Host 修改。不要手工编辑或拼接 SQLite main/WAL 文件。受控 CLI 退出会自动关闭 writer、truncate WAL
-并以内建只读路径验证；成功后 `.niceeval/record.sqlite` 自身就是可搬运 artifact。
+并以内建只读路径验证；成功后 `.niceeval/record-4.sqlite` 自身就是可搬运 artifact。
 
 ## 分享封口事实
 
 ~~~sh
-cp .niceeval/record.sqlite ./release.record.sqlite
+cp .niceeval/record-4.sqlite ./release.record.sqlite
 pnpm exec niceeval show --record ./release.record.sqlite
 ~~~
 

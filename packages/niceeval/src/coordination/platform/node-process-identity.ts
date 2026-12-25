@@ -39,13 +39,20 @@ function linuxBootId(): string {
   return value;
 }
 
+let bootSessionUuid: string | undefined;
+
+/**
+ * No process outlives its boot session, so one successful read answers every later question. Each read starts a
+ * process while the event loop waits, and one Attempt asks about ten times.
+ */
 function darwinBootSessionUuid(): string {
-  return execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], {
+  bootSessionUuid ??= execFileSync("/usr/sbin/sysctl", ["-n", "kern.bootsessionuuid"], {
     encoding: "utf8",
     env: { LANG: "C", LC_ALL: "C", TZ: "UTC" },
     maxBuffer: 4_096,
     timeout: 1_000,
   });
+  return bootSessionUuid;
 }
 
 function validatedDarwinBootId(readBootSessionUuid: () => string): string {

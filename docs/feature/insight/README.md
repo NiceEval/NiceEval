@@ -40,8 +40,11 @@ Header 右上角先显示 `Experiments` selector，再显示 `Language`。Result
 Experiment、Eval 与 Attempt 行的 token 和单一 cost 列读取同一个 Inspection selector。父行按 origin Attempt 与 call identity
 并集聚合，不因引用或展示分页重复计量；partial 与 unknown 在每一层保持可见。
 
-Run debugger 显示 state、`expected`／`published`／`missing`、pending/absence、coverage、指标分母、Planned attempt bindings 与
-Attempt locators。Attempt debugger 连续呈现身份、判定、source、assertions、trace、tool input/output、timeline、
+Run debugger 的页首显示各判定的数量、沿用数量、state、开始时间、应用名与 Run ID，没有判定的位置按原因计数。
+表格每行是一个 Attempt：Eval、序号、判定与入口、来源、耗时和费用；计分制同时显示分数。失败与错误排在最前，其次是没有判定的位置。
+来源写明本次执行，或沿用、采纳自哪次 Run，并链接到那次 Run。Planned attempt ID 与 Adapter 契约放在页尾的记录详情中。
+
+Attempt debugger 连续呈现身份、判定、source、assertions、trace、tool input/output、timeline、
 usage、commands、diagnostics 与 diff。
 
 未通过的断言先于用量和证据列出，并附期望值、实际值、原因与源码位置；原因只是重复断言名时不显示。

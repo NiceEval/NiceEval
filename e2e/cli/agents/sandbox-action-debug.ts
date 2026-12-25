@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import { completeEvidenceCoverage, defineSandboxAgent } from "niceeval/adapter";
 import { sandboxLayer } from "niceeval/sandbox";
 import {
@@ -29,20 +28,17 @@ export const sandboxActionDebugAgent = defineSandboxAgent({
     },
     probe: sandboxActionDebugAgentProbe,
   },
-  before: () =>
-    Effect.sync(() => {
-      recordSandboxActionDebugSideEffect("agent-setup");
-    }),
-  send: () =>
-    Effect.sync(() => {
-      recordSandboxActionDebugSideEffect("agent-send");
-      return {
-        status: "completed",
-        events: [{ type: "message", role: "assistant", text: "debug fixture must not run" }],
-      };
-    }),
-  after: () =>
-    Effect.sync(() => {
-      recordSandboxActionDebugSideEffect("agent-teardown");
-    }),
+  before: async () => {
+    recordSandboxActionDebugSideEffect("agent-setup");
+  },
+  send: async () => {
+    recordSandboxActionDebugSideEffect("agent-send");
+    return {
+      status: "completed",
+      events: [{ type: "message", role: "assistant", text: "debug fixture must not run" }],
+    };
+  },
+  after: async () => {
+    recordSandboxActionDebugSideEffect("agent-teardown");
+  },
 });

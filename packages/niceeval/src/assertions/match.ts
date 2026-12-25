@@ -118,30 +118,17 @@ export type NumericComparison = {
 );
 
 /** Carries an exact number, a known lower bound or an unavailable reason; a lower bound must not be treated as an exact count. */
-export type NumericMaterial<U extends Unit | undefined = undefined> = {
+export type NumericMaterial<U extends Unit | undefined = undefined> =
+  | (NumericMaterialFacts<U> & { readonly state: "exact"; readonly value: number })
+  | (NumericMaterialFacts<U> & { readonly state: "lower-bound"; readonly value: number })
+  | (Partial<NumericMaterialFacts<U>> & { readonly state: "unavailable"; readonly reason: string });
+
+interface NumericMaterialFacts<U extends Unit | undefined> {
   readonly unit: U | undefined;
   readonly provenance:
-    | {
-        readonly source: string;
-        readonly scope: string;
-        readonly unit: string;
-        readonly cut: string;
-      }
+    | { readonly source: string; readonly scope: string; readonly unit: string; readonly cut: string }
     | undefined;
-} & (
-  | {
-      readonly state: "exact";
-      readonly value: number;
-    }
-  | {
-      readonly state: "lower-bound";
-      readonly value: number;
-    }
-  | {
-      readonly state: "unavailable";
-      readonly reason: string;
-    }
-);
+}
 
 /** Describes reusable value, tool or event comparison; it owns neither assertion policy nor the current receiver's material. */
 export interface Match<in T, D extends MatchDomain> {
@@ -1472,6 +1459,10 @@ export function defineScoreMatch<T, E = ScoreMatchLlmFailure>(spec: ManagedScore
 export function defineScoreMatch<T>(spec: {
   readonly name: string;
   readonly score: (value: T) => number | Promise<number>;
+  // Without these, a variable of type `{}` passed as `llm` selects this overload and types the context as any.
+  readonly version?: undefined;
+  readonly config?: undefined;
+  readonly llm?: undefined;
 }): ScoreMatch<T>;
 /** Defines a reusable finite [0,1] measurement, optionally using managed LLM primitives. Apply thresholds through the assertion handle, not inside Match configuration. */
 export function defineScoreMatch<T, E = ScoreMatchLlmFailure>(

@@ -15,7 +15,7 @@ published Run and Attempt facts
 - `show` 以对象、方面与 ID 寻址，是唯一的检查入口，按需交付终端文本或 `--json` 机器 document；`compare` 比较两组 Run。CLI 不接受手写 JSON request。
 - [Insight](../insight/README.md) 只呈现闭合结果，不从 SQLite rows 或逐项结果重算业务语义。
 
-默认 source 是项目内唯一 canonical `.niceeval/record.sqlite`；Run 为 `active` 时它已经包含 Run create 和全部已发布
+默认 source 是项目内唯一 canonical `.niceeval/record-4.sqlite`；Run 为 `active` 时它已经包含 Run create 和全部已发布
 Attempt。schema、WAL、staging 和 private generation 都是内部细节；调用方只选择 Run、Attempt、Experiment 或比较对象，
 不选择内部 Record representation。
 

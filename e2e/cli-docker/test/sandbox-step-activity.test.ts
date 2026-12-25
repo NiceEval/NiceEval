@@ -29,9 +29,9 @@ test.concurrent("脚本准备按冻结内容执行，TTY 显示动作名并保�
       const steps = plan.commandPlan.experiments.flatMap((experiment) =>
         experiment.lanes.flatMap((lane) => lane.slots.flatMap((slot) => slot.steps)),
       );
-      const step = steps.find((step) => step.action?.id === "activity-shell");
-      expect(step?.action).toBeDefined();
-      if (!step?.action || !("fingerprint" in step.action)) throw new Error("Missing public script action plan");
+      const step = steps.find((step) => "action" in step && step.action.id === "activity-shell");
+      if (step === undefined || !("action" in step) || !("fingerprint" in step.action))
+        throw new Error("Missing public script action plan");
       return step.action;
     };
     const initial = action(await debug());

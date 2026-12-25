@@ -272,6 +272,9 @@ function buildResultsPanelRows(items: readonly HumanResultItem[]): PanelRow[] {
   return rows;
 }
 
+/** One shared failure can stop every pair of a large selection; the count is in its message. */
+const AFFECTED_PAIRS_CAP = 8;
+
 function buildPreAttemptErrorRows(
   results: readonly EvalResult[],
   runIdsByExperiment: ReadonlyMap<string, string>,
@@ -287,10 +290,15 @@ function buildPreAttemptErrorRows(
     const runId = result.experimentId === undefined ? undefined : runIdsByExperiment.get(result.experimentId);
     // Run timing node IDs are local identities. The same `n1` in another Run
     // names a different physical failure and must not absorb its message.
+    // Preparation is shared by every Experiment of the invocation, so its one failure is reported once.
+    const owner =
+      error.origin.scope === "attempt" && error.origin.phase === "sandbox.prepare"
+        ? "invocation"
+        : (result.experimentId ?? "default");
     const failureId =
       error.origin.scope === "run"
         ? `${runId ?? result.experimentId ?? "default"}\u0000${error.origin.timingNodeId}`
-        : `${result.experimentId ?? "default"}\u0000${error.code}:${error.message}`;
+        : `${owner}\u0000${error.code}:${error.message}`;
     const members = groups.get(failureId);
     if (members) members.push(result);
     else groups.set(failureId, [result]);
@@ -302,11 +310,13 @@ function buildPreAttemptErrorRows(
     const error = representative.error!;
     rows.push({
       kind: "line",
-      text: `${FAILURE_SYMBOL} ${representative.experimentId ?? "default"} · ${preAttemptErrorTitle(error.origin)}`,
+      text: `${FAILURE_SYMBOL} ${[...new Set(members.map((member) => member.experimentId ?? "default"))].join(", ")} · ${preAttemptErrorTitle(error.origin)}`,
     });
+    const affected = [...new Set(members.map((member) => `${member.experimentId ?? "default"}/${member.id}`))];
+    const omitted = affected.length - AFFECTED_PAIRS_CAP;
     rows.push({
       kind: "line",
-      text: `  affected: ${members.map((member) => `${member.experimentId ?? "default"}/${member.id}`).join(", ")}`,
+      text: `  affected: ${affected.slice(0, AFFECTED_PAIRS_CAP).join(", ")}${omitted > 0 ? `, +${omitted} more` : ""}`,
     });
     rows.push(...labelledWrappedRows("error", boundedHumanError(error.message), contentWidth));
   }
@@ -1011,7 +1021,8 @@ function buildReceiptLines(
   if (first === undefined) {
     nextRows.push({ kind: "line", text: "No Runs were created for this invocation." });
   } else {
-    const failed = state.failures.length > 0;
+    const failed =
+      state.failures.length > 0 || state.diagnostics.some((diagnostic) => diagnostic.data?.preAttempt === true);
     if (failed) nextRows.push({ kind: "line", text: `rerun: ${rerunCommand}` });
     nextRows.push({ kind: "line", text: `show: niceeval show run:${first}` });
     // With failures in several Runs, the full list is worth more than a second way to open the first.

@@ -25,14 +25,15 @@ Run Core 拥有执行与判分的发布，表结构见[结果库](../result-rete
 | Sandbox 计划、Fixture、Plugin、Experiment 模块图 | 是 | |
 | Eval ID、Eval Group，以及 Eval 定义中 `test` 以外会影响执行或采集的字段 | 是 | |
 | 模拟用户行为 | 是 | |
-| Eval 源码图 | | 是 |
+| Eval 源码图、tags 与 metadata | | 是 |
 | Eval 的 loader 数据、criteria、private 文件 | | 是 |
 | Judge 模型、Provider、超时与普通 Judge、Agent Judge 行为 | | 是 |
 | 评估算法与 Faithfulness 行为 | | 是 |
 
 Eval 源码、loader 数据和上传文件也会影响执行。重放逐次核对消息、上传内容与命令，因此影响执行的变化会表现为交互不一致。
 
-源码图不再进入执行身份，所以 `diff`、tags、metadata 与 workspaceAccess 等字段必须逐项写入执行身份。
+源码图不再进入执行身份，所以 `diff` 与 workspaceAccess 等字段必须逐项写入执行身份。
+tags 与 metadata 只供 Experiment 的 `evals` 选题函数读取，Adapter、生命周期函数与 `t` 都得不到它们，因此按值写入判分身份。
 新增的 Eval 字段或行为计数没有声明归属时，默认进入执行身份。超时仍按现有规则单独判断。
 
 Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函数内部的变化。
@@ -56,21 +57,38 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 
 | 交互 | 种类 | 重放时的核对 |
 | --- | --- | --- |
-| `newSession`、`send`、`sendFile`、`respond`、`respondAll`、模拟用户轮次 | 推进 | Session、文本、附件摘要、回答与选项都相同 |
+| `newSession`、`send`、`sendFile`、`respond`、`respondAll` | 推进 | Session、文本、附件摘要、回答与选项都相同 |
+| 模拟用户的一次回复 | 推进 | Session、所回复的 Turn、用户定义与同一用户句柄的第几次回复都相同 |
 | `runCommand`、`runShell` 及其 `OrThrow` 形式 | 推进 | 命令、参数、cwd、用户、环境变量与超时都相同 |
 | `writeText`、`writeBytes`、`upload*` | 推进 | 目标路径、文件树、权限与内容摘要都相同 |
 | `readText`、`readBytes`、`pathExists`、`workdir` | 读取 | 同一推进位置曾对同一路径做过同种读取 |
-| Agent Judge 会话 | 读取 | 定义、模型、材料与推进位置都相同，且结果完整 |
-| `startCommand`、`startShell`、`download*` | 不可重放 | 出现即重跑 |
+| `elapsedMs` | 读取 | 同一推进位置的读取次数相同，按次序返回原值 |
+| Agent Judge 会话 | 读取；其后还有交互时为推进 | 定义、模型、材料与推进位置都相同，且结果完整 |
+| `startCommand`、`startShell`、`download*`；带输出回调或非 `t.signal` 信号的命令 | 不可重放 | 出现即重跑 |
 
-推进类交互必须与记录逐项相同，数量也相同。读取类交互可以减少、重复或在同一推进位置内换序，不能新增。
-两个推进类交互在时间上重叠时，记录不能确定 Sandbox 当时的状态，该 Attempt 不可重放。
+推进类交互必须与记录逐项相同，数量也相同。除 `elapsedMs` 外，读取类交互可以减少、重复或在同一推进位置内换序，不能新增。
+`elapsedMs` 取自调用时刻，增减读取会使其余读取得到别处的时间，因此次数必须相同。
+
+模拟用户的回复由模型生成，重放不再生成，所以核对产生回复的输入，不核对回复文本。同一用户句柄保留此前的对话，次序因此计入核对。
+Agent Judge 可以写 Sandbox。它开始后还有任何其它交互时，删去它可能改变后续结果，所以按推进类核对；另一个 Agent Judge 也算其它交互。
+
+以下情形不能确定交互当时的状态，该 Attempt 不可重放：
+
+- 推进类交互与任何其它交互在时间上重叠；
+- 有轮次尚未返回时，`test(t)` 读取了会话事实或用量；
+- 同一推进位置的同一读取得到不同结果，`elapsedMs` 除外。
+
+记录在 `test(t)` 结束时关闭。`onCleanup` 回调中的操作不属于记录，也不影响能否重放。
 
 命令结果保存完整 stdout、stderr 与退出码；Turn 保存完整事件、`data`、状态、用量与证据覆盖。
 `niceeval.agent-turns` 只保存摘要，`niceeval.sandbox-commands` 会去除控制字符，两者都不能代替交互记录。
 
 环境变量只保存名称与值的摘要。其它内容按[现有规则](../run/architecture/observability-attachments.md)脱敏。
-任何一项因脱敏、采集失败或存储限制而与真实值不同时，整份记录标为不可重放，并保存原因。
+命令的 `sensitiveValues` 不保存也不核对，因为短密文的摘要可以被猜出；重放仍用它们为新判分脱敏。
+
+交互抛出的错误中，只有 `SandboxCommandExitError` 可以由保存的命令结果重建。`test(t)` 捕获了其它交互错误时，记录视为不完整。
+任何一项因脱敏、采集失败或存储限制而与真实值不同时，整份记录标为不可重放。
+不可重放的记录只保存交互的种类、次序与原因，不保存参数和结果。
 
 ## 能否重放
 
@@ -81,7 +99,7 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
    时间、随机数、网络、进程、定时器、`globalThis`、动态求值与其它 package 都使源码不封闭。
 2. **不与 Agent 共享可变状态。** Eval 与 Experiment 或 Adapter 共用的模块，顶层只能有函数、类型和原始字面量常量。
    经 `agent.defineEval` 取得业务对象的 Eval 不可重放，因为业务对象随原执行结束。
-3. **交互记录完整。** 没有不可重放的交互，没有重叠的推进类交互，也没有在 `test(t)` 结束时仍未返回的交互。
+3. **交互记录完整。** 没有不可重放的交互与上述不确定情形，也没有在 `test(t)` 结束时仍未返回的交互。
 4. **重放一致。** 全部交互按上表核对通过，`test(t)` 正常结束或由断言停止。
 5. **材料足够。** 新断言或 `test(t)` 读取的用量、工作区变化或访问证据在原执行中已完整采集。
 

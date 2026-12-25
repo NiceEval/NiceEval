@@ -109,7 +109,7 @@ describe("defineAgent with per-Attempt create(ctx)", () => {
               const turn = await t.send("inspect");
               t.check(turn.reply, equals("bound-a#0:Dune:inspect")).gate().score(2).label("reply sees Attempt A state");
               t.check(t.getState().turns, equals(1)).score(1).label("send updated Attempt A state");
-              t.check(Object.getOwnPropertySymbols(t).length, equals(0)).label("private symbol not leaked onto t");
+              t.check(Object.getOwnPropertySymbols(t).length, equals(0)).gate().label("private symbol not leaked onto t");
             },
           });
         `,

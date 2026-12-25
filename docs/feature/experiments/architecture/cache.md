@@ -319,7 +319,7 @@ interface IdentityManifestEntry {
   readonly plugins?: Readonly<Record<string, JsonValue>>;
   readonly source: Readonly<Record<string, string>>;    // owner 相对逻辑路径 → sha256，不含宿主绝对路径
   readonly data: Readonly<Record<string, string>>;      // 受管数据路径 → sha256
-  readonly eval?: Readonly<Record<string, JsonValue>>;  // 按值进入身份的 Eval 字段，例如 tags 与 workspaceAccess
+  readonly eval?: Readonly<Record<string, JsonValue>>;  // 按值进入身份的 Eval 字段，例如 diff 与 workspaceAccess
   readonly executionPaths?: Readonly<Record<string, "execution" | "both">>; // source 与 data 中属于执行身份的路径
 }
 ```
@@ -366,7 +366,8 @@ interface IdentityDiagnostic {
   dry 说明这是 NiceEval 身份变化，列出受影响位置需要重判还是重跑，不归因于用户配置。
 - 缺少 manifest 时为 `unexplained`，保留诊断能够证明的字段与缺口；空差异不证明等价。
 
-Human `--dry` 在原因后列出 selector 与有界值，例如 `will run — configuration changed: config:judge.model (gpt-5.6 → gpt-5.6-sol)`；
+Human `--dry` 在原因后列出 selector 与有界值，例如 `Needs rerun: config:judge.model changed (gpt-5.6 → gpt-5.6-sol)`；
+源码与受管数据只写哪个文件已修改，例如 `source:evals/db-gpt.eval.ts changed`，内容哈希留在 `--json`；
 `unexplained` 显示诊断摘要与 facts。`--dry --json`、`project.get` 与 `accept --dry` 输出同一结构，不各自相减或降级成没有语义的文案。
 
 结构化值的有界摘要不是完整 JSON 时，Human 用两侧摘要的短 SHA-256 区分可观察内容，明确标为摘要哈希，不称为执行身份 digest。
@@ -392,7 +393,7 @@ Adapter 用量覆盖的修正因此无法按使用条件纳入执行身份。全
 当前用户输入变化继续使用 `config:`、`source:`、`data:`、`plan:` 与 `plugins:`。
 NiceEval 身份域变化时必须重判或重跑，人工确认仅适用于同一身份域。
 
-Record 的格式不符时在 reader / writer 建立前明确拒绝，提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade) 或重跑；原文件保留。由归档载入的结果按相同的身份规则沿用。
+Record 的格式不符时在 reader / writer 建立前明确拒绝，提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade)；原文件保留。由归档载入的结果按相同的身份规则沿用。
 格式一致而内容非法时报告损坏。未知格式只报告不支持，不能没有证据地称为旧版本。
 
 ## 错误与缺口作用域

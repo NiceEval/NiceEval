@@ -9,6 +9,16 @@ function resolveDiagnostic(diagnostic: string | (() => string) | undefined, fall
  * Return the single element matching `predicate`.
  * Throws when zero or more than one elements match.
  */
+export function only<T, S extends T>(
+  values: readonly T[],
+  predicate: (value: T) => value is S,
+  diagnostic?: string | (() => string),
+): S;
+export function only<T>(
+  values: readonly T[],
+  predicate: (value: T) => boolean,
+  diagnostic?: string | (() => string),
+): T;
 export function only<T>(
   values: readonly T[],
   predicate: (value: T) => boolean,

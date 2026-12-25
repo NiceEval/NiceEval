@@ -20,7 +20,7 @@ Run 状态是闭集：
 与 reference binding。Run 不因“未完成”而被删除；没有 Attempt 的 Planned attempt 由 `pending` 或终态
 `absenceReason` 如实解释；这就是 Run absence，不代表遗失 Attempt。
 
-项目内的 `.niceeval/record.sqlite` 是唯一 ProjectDatabase。它在 Invocation 收尾的 portable gate 通过后可复制、归档和搬运。
+项目内的 `.niceeval/record-4.sqlite` 是唯一 ProjectDatabase。它在 Invocation 收尾的 portable gate 通过后可复制、归档和搬运。
 
 Run create、未发布 aggregate、已发布 Attempt、case lock、Invocation Session 与 recovery state 都是这一份 SQLite 的 rows。
 公开可见性只由 transaction、writer generation、publication revision 与 reader predicate 决定。
@@ -31,7 +31,7 @@ Host 关闭 writer、checkpoint、truncate WAL，再以内建只读路径重开 
 新 baseline 强制 `secure_delete=ON`。只有未发布数据的物理删除与 hostile reopen 都通过，命令才交付同一个可移动文件。
 
 Record 只有存储本身的一个格式标记。打开时先核对标记，再建立 reader 或 writer。
-标记不符的 Record 明确拒绝，原件保持不变。只读命令改读[归档](../result-retention/architecture.md#读取优先级)；没有归档时提示重跑。
+标记不符的 Record 明确拒绝，原件保持不变。项目只有旧格式的结果库时，只读命令改读[归档](../result-retention/architecture.md#读取优先级)。
 格式准入与安全条件见 [格式准入](architecture/README.md#格式准入)。
 
 ## 用户路径
