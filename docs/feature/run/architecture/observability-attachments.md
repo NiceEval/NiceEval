@@ -13,6 +13,7 @@ Observability 的 durable facts 按 capture authority 分 family。Adapter、Ses
 | `niceeval.agent-turns` | Attempt | Adapter terminal Turn | none |
 | `niceeval.turn-contexts` | Attempt | SessionManager physical `t.send` context | none |
 | `niceeval.sandbox-commands` | Attempt | Sandbox command lifecycle | stdout / stderr |
+| `niceeval.interaction-log` | Attempt | 作者的 `t` 与 `t.sandbox` 入口 | 每次交互的参数与结果 |
 | `niceeval.runner-activities` | Attempt or Run | owner-local monotonic clock | none |
 | `niceeval.runner-diagnostics` | Attempt or Run | Runner diagnostic sink | none |
 

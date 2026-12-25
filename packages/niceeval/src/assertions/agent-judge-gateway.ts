@@ -59,6 +59,14 @@ const size = (value: string) => utf8.encode(value).byteLength;
 const gradeParameters = Schema.toJsonSchemaDocument(AgentJudgeGradeSubmissionSchema).schema;
 const binaryParameters = Schema.toJsonSchemaDocument(AgentJudgeBinarySubmissionSchema).schema;
 
+/** What decides an Agent Judge review, reported when its one conversation starts. */
+export interface AgentJudgeReviewStart {
+  readonly definitionDigest: string;
+  readonly model: string | undefined;
+  readonly material: string;
+  readonly steps: readonly unknown[];
+}
+
 type Submitted = NonNullable<AgentJudgeAudit["submission"]>;
 type ReviewStep = { readonly message: string } & (
   | { readonly kind: "chat" }
@@ -113,6 +121,7 @@ export class AgentJudgeSession {
   private readonly usageForEntry: (index: number) => JudgeUsageEntry | undefined;
   private readonly redactEvidenceText: RedactEvidenceText | undefined;
   private readonly timing: import("../runner/timing.ts").TimingRecorder | undefined;
+  private readonly onStart: ((review: AgentJudgeReviewStart) => () => void) | undefined;
   constructor(
     judge: NormalizedAgentJudge,
     material: unknown,
@@ -123,8 +132,10 @@ export class AgentJudgeSession {
     timing?: import("../runner/timing.ts").TimingRecorder,
     promptCache?: import("../judge/prompt-cache.ts").JudgePromptCache,
     redactEvidenceText?: RedactEvidenceText,
+    onStart?: (review: AgentJudgeReviewStart) => () => void,
   ) {
     this.judge = judge;
+    this.onStart = onStart;
     this.redactEvidenceText = redactEvidenceText;
     this.sandbox = sandbox;
     this.profile = profile;
@@ -368,6 +379,12 @@ export class AgentJudgeSession {
     const execute = Effect.flatMap(NiceEvalCredentials, (credentials) => {
       if (this.started) return Effect.void;
       this.started = true;
+      const finished = this.onStart?.({
+        definitionDigest: this.definition.digest,
+        model: this.profile?.model,
+        material: this.openingMaterial,
+        steps: [...this.steps],
+      });
       return Effect.tryPromise({
         try: (signal) => {
           this.controller = new AbortController();
@@ -424,6 +441,7 @@ export class AgentJudgeSession {
             }
             this.timingSession?.end(this.controller?.signal.aborted ? "cancelled" : "failed");
             this.closed = true;
+            finished?.();
           }),
         ),
       );

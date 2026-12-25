@@ -35,6 +35,7 @@ const DEFAULT_MAX_DIFF_FILE_BYTES = 16_000;
 /** Optional heavy/internal families omitted in public exports; Inspection handles their absence cleanly. */
 const DROPPED_PUBLIC_FAMILIES = new Set([
   "niceeval.sandbox-commands",
+  "niceeval.interaction-log",
   "niceeval.identity-manifests",
   "niceeval.artifacts",
   "niceeval.turn-contexts",

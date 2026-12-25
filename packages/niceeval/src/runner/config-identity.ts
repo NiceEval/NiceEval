@@ -195,7 +195,7 @@ function declaredString(value: string | undefined): DeclaredConfigValue<string> 
   return value === undefined ? { _tag: "Omitted" } : { _tag: "Configured", value };
 }
 
-function judgeIdentity(judge: ResolvedJudgeConfig | undefined): JudgeConfigIdentity {
+export function judgeIdentity(judge: ResolvedJudgeConfig | undefined): JudgeConfigIdentity {
   return judge === undefined
     ? { _tag: "Unconfigured" }
     : {
