@@ -122,10 +122,9 @@ async function validateExplicitEnvFile(cwd: string, envFile: string): Promise<vo
 export const importRuns = Effect.fn("run.import")(function* (cwd: string, path: string) {
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      const deadlineEpochMs = Date.now() + 60_000;
       const capture = yield* Effect.acquireRelease(
         Effect.try({
-          try: () => startExternalRecordImport(resolve(cwd, path), deadlineEpochMs, "run-import"),
+          try: () => startExternalRecordImport(resolve(cwd, path), Date.now() + 60_000, "run-import"),
           catch: transferFailure,
         }),
         (handle) => Effect.promise(() => handle.close()),
@@ -140,7 +139,7 @@ export const importRuns = Effect.fn("run.import")(function* (cwd: string, path: 
           facets.run.execute<RunImportReceipt>({
             _tag: "run-import",
             path: generation.path,
-            deadlineEpochMs,
+            deadlineEpochMs: Date.now() + 60_000,
           }),
         catch: transferFailure,
       });

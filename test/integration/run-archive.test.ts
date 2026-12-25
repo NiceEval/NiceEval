@@ -12,11 +12,13 @@ import { conclusionsOf, createArchiveProject, filesOf, type ArchiveProject } fro
 import { command, makeSequence, RUNS, type Command } from "./fixtures/run-publication/model.ts";
 
 const require = createRequire(new URL("../../packages/niceeval/package.json", import.meta.url));
-const { Effect } = require("effect") as typeof import("effect");
+const { Clock, Effect } = require("effect") as typeof import("effect");
 const { NodeRecordLive } =
   require("./src/record/index.ts") as typeof import("../../packages/niceeval/src/record/index.ts");
 const { convergeRunArchives } =
   require("./src/run/archive/converge.ts") as typeof import("../../packages/niceeval/src/run/archive/converge.ts");
+const { RunArchiveNotices } =
+  require("./src/run/archive/notices.ts") as typeof import("../../packages/niceeval/src/run/archive/notices.ts");
 
 /** Everything but the time of a rewrite, so that a rewritten archive can equal the original. */
 const contentOf = async (archive: string) =>
@@ -360,5 +362,46 @@ describe("Runs of one Experiment under changing conditions", () => {
     expect(seen.after.same.adapter).toMatchObject({ name: "app", contract: "first-contract", behaviorRevision: "1" });
     expect(shown.before).toContain("app (first-contract; revision 1)");
     expect(shown.after).toBe(shown.before);
+  });
+});
+
+describe("a command that first catches up on archives for longer than its own write may take", () => {
+  let project: ArchiveProject;
+  let notices: string[];
+  let states: string[];
+  beforeAll(async () => {
+    project = await createArchiveProject("niceeval-archive-slow");
+    const { cwd, cli, json, archive } = project;
+    await cli("exp", "all/scores");
+    const { runId } = (await json("run", "list")).runs[0];
+    await rm(archive, { recursive: true });
+    notices = [];
+    // The command starts 31 seconds ago. The archive fails for that reason, and its notice ends the delay.
+    let late = 31_000;
+    const now = () => Date.now() - late;
+    const deleted = await Effect.runPromise(
+      runHost.delete({ cwd, runId }).pipe(
+        Effect.provideService(RunArchiveNotices, ({ code }) =>
+          Effect.sync(() => {
+            late = 0;
+            notices.push(code);
+          }),
+        ),
+        Effect.updateService(Clock.Clock, (clock) =>
+          Object.assign(Object.create(clock), {
+            currentTimeMillisUnsafe: now,
+            currentTimeMillis: Effect.sync(now),
+          }),
+        ),
+      ),
+    );
+    states = [deleted.state];
+  }, 60_000);
+  afterAll(() => project?.dispose());
+
+  // @feature docs/feature/result-retention/README.md#archive-convergence
+  test("still has its full time to write", () => {
+    expect(notices).toEqual(["archive-pending"]);
+    expect(states).toEqual(["deleted"]);
   });
 });
