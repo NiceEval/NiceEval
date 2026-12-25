@@ -39,7 +39,7 @@ function withCachedBranch(
       const step = steps[0]!;
       return Effect.promise(lookupGate).pipe(
         Effect.as(
-          step.positions.at(-1) === warmLeaf
+          warmLeaf !== undefined && step.positions.at(-1) === warmLeaf
             ? { _tag: "Hit", artifact: { ...step.declaration, locator: warmLeaf } }
             : { _tag: "Miss" },
         ),
