@@ -6,8 +6,6 @@ export const RECORD_SQLITE_MAX_ROW_BYTES = 1024 * 1024;
 export const RECORD_SQLITE_MAX_PAGE_ROWS = 64;
 export const RECORD_SQLITE_MAX_PAGE_BYTES = 4 * 1024 * 1024;
 export const RECORD_SQLITE_VALIDATION_DEADLINE_MS = 30_000;
-
-export type RunStatus = "open" | "sealing" | "sealed";
 export type RecordOwnerKind = import("../model/core.ts").RecordAttachmentOwner;
 export type SealEntryKind =
   | "record"

@@ -163,7 +163,7 @@ Effect-native Library API 继续返回 Effect；只有 CLI / application 入口�
 |---|---|---|---|
 | `niceeval/eval/host` | `evalHost.catalog` | `list` | Eval definition、discovery loader 或 Runner 类型 |
 | `niceeval/experiment/host` | `catalog`、`check`、`invocation.plan/run`、`debug`、`rename`、`teardown`、`accept`、project-current 与 Invocation status 操作 | `check`、`exp`、`debug`、`accept`、`session` | 重新拼装 selector、Runner、lease 或 adoption 内部状态 |
-| `niceeval/coordination/host` | `coordinationHost.claimExecution` 与具名资源协调 | dispatch claim 与共享状态 | generic lock 或 Run writer |
+| `niceeval/coordination/host` | `coordinationHost.claimExecution` | dispatch claim 与共享状态 | generic lock 或 Run writer |
 | `niceeval/run/host` | Node.js 应用的 `runHost.list/get/delete/recover` | `run list/show/delete/recover` | SQLite schema、raw connection、generic writer、migration 或 generation |
 | `niceeval/inspection` | 固定 typed registry 派生的 request/document Schema、类型、decoder 与按 operation 窄化 | CLI、Web 与 Testkit 共享协议解码 | facts、source lifecycle、SQLite、Run 读取、selection 执行或 Node fallback |
 | `niceeval/project/host` | `projectHost.initialize` | `init` | Node filesystem、manifest loader 或模板写入细节 |

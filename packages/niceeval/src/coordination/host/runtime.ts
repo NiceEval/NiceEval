@@ -2,8 +2,6 @@ import { Effect } from "effect";
 import type { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import { acquireCaseLockEffect } from "../../runner/lock.ts";
 import { currentProcessOwnerIdentity } from "../../runner/node-process-identity.ts";
-import { RecordCoordination } from "../record-leases.ts";
-import type { RecordCoordinationWaitRequest } from "../record-leases.ts";
 import type { ClaimExecutionRequest, CoordinationHostSDK, ExecutionClaim } from "./types.ts";
 
 /**
@@ -36,12 +34,5 @@ export function claimExecution(
   );
 }
 
-/**
- * The host facade exposes names, not a generic lock primitive. Each acquired
- * lease is registered in the caller's Scope by the Coordination service.
- */
-export const coordinationHost: CoordinationHostSDK = Object.freeze({
-  claimExecution,
-  enterRecordWriteBatch: (request: RecordCoordinationWaitRequest) =>
-    Effect.flatMap(RecordCoordination, (coordination) => coordination.enterRecordWriteBatch(request)),
-});
+/** The host facade exposes names, not a generic lock primitive. */
+export const coordinationHost: CoordinationHostSDK = Object.freeze({ claimExecution });

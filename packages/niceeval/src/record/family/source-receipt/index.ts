@@ -105,9 +105,3 @@ export function hasCanonicalSourceSegments(segments: readonly SourceReceiptSegme
   }
   return true;
 }
-
-export const NoBlobSourceReceiptBudget = Object.freeze({
-  maximumBlobs: 1,
-  maximumBlobBytes: 1,
-  maximumTotalBytes: 1,
-});

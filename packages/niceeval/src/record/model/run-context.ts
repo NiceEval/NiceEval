@@ -3,7 +3,6 @@ import { AdapterCleanupTimeoutMsSchema } from "../../shared/adapter-cleanup.ts";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import {
-  canonicalRecordJsonText,
   defineRecordCore,
   type RecordJson,
   type RecordJsonObject,
@@ -175,12 +174,4 @@ export function canonicalizeRunContext(input: unknown): Result.Result<RunContext
 export function validateRunContext(input: unknown): readonly RecordIssue[] {
   const decoded = canonicalizeRunContext(input);
   return Result.isFailure(decoded) ? decoded.failure : [];
-}
-
-export function runContextCanonicalJson(context: RunContext): string {
-  const encoded = RunContextDefinition.encode(context);
-  if (Result.isFailure(encoded)) {
-    throw new Error("A RunContext value must be valid before serialization");
-  }
-  return canonicalRecordJsonText(encoded.success);
 }

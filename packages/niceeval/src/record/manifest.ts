@@ -7,9 +7,6 @@
 
 import type { JsonValue } from "../types.ts";
 
-/** Run 记录根下清单文件的文件名。 */
-export const MANIFESTS_FILE = "manifests.json";
-
 /**
  * 一条 eval 的指纹输入清单。三块与指纹输入一一对应:
  *
@@ -32,38 +29,4 @@ export interface EvalManifest {
   plugins?: globalThis.Record<string, JsonValue>;
   source: globalThis.Record<string, string>;
   data: globalThis.Record<string, string>;
-}
-
-/** `manifests.json` 的落盘形状:evalId → 该 eval 的清单。 */
-export type RunManifests = globalThis.Record<string, EvalManifest>;
-
-/**
- * 磁盘上读到的任意 JSON → 清单表。形状对不上的条目按「这条没有清单」处理:半份清单相减出的
- * 差异会指着没变的东西说变了,比「算不出」更坏。
- */
-export function parseRunManifests(raw: unknown): RunManifests {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
-  const out: RunManifests = {};
-  for (const [evalId, value] of Object.entries(raw as globalThis.Record<string, unknown>)) {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
-    const entry = value as Partial<EvalManifest>;
-    if (typeof entry.config !== "object" || entry.config === null) continue;
-    out[evalId] = {
-      niceeval: entry.niceeval ?? {},
-      config: entry.config as globalThis.Record<string, JsonValue>,
-      ...(entry.plan === undefined ? {} : { plan: entry.plan }),
-      ...(typeof entry.plugins === "object" && entry.plugins !== null && !Array.isArray(entry.plugins)
-        ? { plugins: entry.plugins as globalThis.Record<string, JsonValue> }
-        : {}),
-      source: (typeof entry.source === "object" && entry.source !== null ? entry.source : {}) as globalThis.Record<
-        string,
-        string
-      >,
-      data: (typeof entry.data === "object" && entry.data !== null ? entry.data : {}) as globalThis.Record<
-        string,
-        string
-      >,
-    };
-  }
-  return out;
 }

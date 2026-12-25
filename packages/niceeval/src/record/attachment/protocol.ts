@@ -27,17 +27,6 @@ const references = new WeakMap<object, ReferenceRuntime>();
 const referenceDeclarations = new WeakMap<object, ReferenceDeclarationRuntime>();
 const referenceDeclarationRuns = new WeakMap<SchemaAST.Declaration["run"], ReferenceDeclarationRuntime>();
 
-/** Shared admission limits for producers using the current attachment encoder. */
-export const RecordAttachmentEncodingLimits = Object.freeze({
-  maximumJsonBytes: 1_048_576,
-  maximumDepth: 64,
-  maximumNodes: 100_000,
-  maximumObjectKeys: 10_000,
-  maximumArrayItems: 100_000,
-  maximumKeyUtf8Bytes: 16_384,
-  maximumStringUtf8Bytes: 1_048_576,
-});
-
 // Canonical Attachment values may be stored in Content chunks. Physical
 // framing is chosen after encoding and does not limit the logical value.
 export const RecordAttachmentCanonicalLimits = Object.freeze({
@@ -117,10 +106,6 @@ export interface RecordAttachmentReference<_Definition extends AnyDefinition, Va
   readonly value: Value;
   readonly [referenceTypeId]: typeof referenceTypeId;
 }
-
-function positive(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-}
 function validOwner(value: unknown): value is RecordAttachmentOwner {
   return value === "run" || value === "attempt";
 }
@@ -198,24 +183,6 @@ export function defineRecordAttachment<
     invalid(cause);
   }
   return definition;
-}
-
-/** Binds a definition to its one current durable interpretation revision. */
-export function defineRecordAttachmentPersistence<
-  const Definition extends AnyDefinition,
-  const Revision extends number,
->(input: {
-  readonly attachment: Definition;
-  readonly revision: Revision;
-}): RecordAttachmentPersistence<Definition, Revision> {
-  if (!isRecordAttachmentDefinition(input.attachment) || !positive(input.revision)) invalid();
-  const persistence = Object.freeze({
-    attachment: input.attachment,
-    revision: input.revision,
-    [persistenceTypeId]: () => ({ attachment: input.attachment, revision: input.revision }),
-  }) as RecordAttachmentPersistence<Definition, Revision>;
-  persistences.add(persistence);
-  return persistence;
 }
 
 /** Official families share the enclosing Record format admission. */

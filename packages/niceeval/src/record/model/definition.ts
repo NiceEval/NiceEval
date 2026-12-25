@@ -13,12 +13,7 @@ import {
 import { ATTEMPT_OUTCOMES, MEMBERSHIP_ACTIONS_WITH_ATTEMPT, MEMBERSHIP_ACTIONS_WITHOUT_ATTEMPT } from "./core.ts";
 import { RunAbsenceReasonSchema } from "../../run/protocol.ts";
 import { RunContextSchema } from "./run-context.ts";
-import {
-  validateAttemptDocument,
-  validateMemberDocument,
-  validateRecordCore,
-  validateRunDocument,
-} from "./validation.ts";
+import { validateAttemptDocument, validateMemberDocument, validateRunDocument } from "./validation.ts";
 import type { RecordIssue } from "../errors/record-errors.ts";
 import { boundedSafeTextSchema } from "../family/source-receipt/codec.ts";
 import { MAX_DIAGNOSTIC_SUMMARY_BYTES } from "../family/source-receipt/limits.ts";
@@ -32,14 +27,6 @@ export const RecordCoreDocumentLimits: RecordSchemaLimits = Object.freeze({
   maximumArrayItems: 256,
   maximumKeyUtf8Bytes: 256,
   maximumStringUtf8Bytes: 8 * 1024,
-});
-
-/** The in-memory aggregate has the same hostile-JS rules but a larger run list. */
-export const RecordCoreAggregateLimits: RecordSchemaLimits = Object.freeze({
-  ...RecordCoreDocumentLimits,
-  maximumJsonBytes: 8 * 1024 * 1024,
-  maximumNodes: 32_768,
-  maximumArrayItems: 4_096,
 });
 
 function schemaFilterIssues(issues: readonly RecordIssue[]): readonly Schema.FilterIssue[] | undefined {
@@ -98,8 +85,6 @@ export const RecordDocumentDefinition = defineRecordCore({
   schema: RecordDocumentCurrentSchema,
   limits: RecordCoreDocumentLimits,
 });
-
-export const RecordDocumentSchema = RecordDocumentDefinition.schema;
 
 const RunDocumentCurrentSchema = Schema.Struct({
   runId: RunIdSchema,
@@ -202,36 +187,3 @@ export const AttemptDocumentDefinition = defineRecordCore({
 });
 
 export const AttemptDocumentSchema = AttemptDocumentDefinition.schema;
-
-const RunCoreCurrentSchema = Schema.Struct({
-  run: RunDocumentSchema,
-  members: Schema.Array(MemberDocumentSchema),
-  attempts: Schema.Array(AttemptDocumentSchema),
-});
-
-export const RunCoreDefinition = defineRecordCore({
-  schema: RunCoreCurrentSchema,
-  limits: RecordCoreAggregateLimits,
-});
-
-export const RunCoreSchema = RunCoreDefinition.schema;
-
-const RecordCoreCurrentSchema = Schema.Struct({
-  record: RecordDocumentSchema,
-  runs: Schema.Array(RunCoreSchema),
-}).pipe(
-  Schema.check(
-    Schema.makeFilter((value) => schemaFilterIssues(validateRecordCore(value)), {
-      identifier: "RecordCoreInvariant",
-      description: "a complete Record Core with consistent Run, Member, and Attempt documents",
-    }),
-  ),
-);
-
-/** Cross-document Run/Member/Attempt axioms are owned by this Schema. */
-export const RecordCoreDefinition = defineRecordCore({
-  schema: RecordCoreCurrentSchema,
-  limits: RecordCoreAggregateLimits,
-});
-
-export const RecordCoreSchema = RecordCoreDefinition.schema;

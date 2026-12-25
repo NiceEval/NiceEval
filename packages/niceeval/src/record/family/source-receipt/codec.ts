@@ -48,7 +48,6 @@ import {
   type CanonicalDecimal,
   type CallId,
   type CommandId,
-  type CommandsReferences,
   type ConversationReferences,
   type CurrencyCode,
   type DiagnosticId,
@@ -70,12 +69,6 @@ import {
   type UsageReferences,
 } from "./model.ts";
 import { MAX_DIRECT_CROSS_FAMILY_REFS, MAX_SOURCE_NATIVE_TOOL_NAME_BYTES } from "./limits.ts";
-
-/** All official Observability schemas aggregate failures and reject extra fields. */
-export const ObservabilityExactParseOptions = Object.freeze({
-  errors: "all" as const,
-  onExcessProperty: "error" as const,
-});
 
 export const NonNegativeSafeIntegerSchema: Schema.Codec<NonNegativeSafeInteger, number> = Schema.Number.pipe(
   Schema.check(
@@ -502,15 +495,6 @@ export const ConversationReferencesSchema = Schema.Array(AttemptReferenceTargetS
     Schema.makeFilter(
       (refs): refs is readonly ConversationReferences[] =>
         refs.length <= MAX_DIRECT_CROSS_FAMILY_REFS && canonicalAttemptReferences(refs, "niceeval.agent-turns"),
-    ),
-  ),
-);
-
-export const CommandsReferencesSchema = Schema.Array(AttemptReferenceTargetSchema).pipe(
-  Schema.check(
-    Schema.makeFilter(
-      (refs): refs is readonly CommandsReferences[] =>
-        refs.length <= MAX_DIRECT_CROSS_FAMILY_REFS && canonicalAttemptReferences(refs, "niceeval.sandbox-commands"),
     ),
   ),
 );

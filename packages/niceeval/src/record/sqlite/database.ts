@@ -541,21 +541,6 @@ export function checkpointRecordDatabase(connection: RecordDatabase): void {
   connection.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
 }
 
-/** Starts a new operational generation before coordination services acquire it. */
-export function reopenProjectDatabase(path: string): void {
-  const connection = openRecordWriter(path);
-  try {
-    connection.db.exec("BEGIN IMMEDIATE");
-    reopenProjectDatabaseOnConnection(connection);
-    connection.db.exec("COMMIT");
-  } catch (cause) {
-    if (connection.db.isTransaction) connection.db.exec("ROLLBACK");
-    throw cause;
-  } finally {
-    closeRecordDatabase(connection);
-  }
-}
-
 /** Reopen and owner admission share the caller's BEGIN IMMEDIATE transaction. */
 export function reopenProjectDatabaseOnConnection(connection: RecordDatabase): void {
   const row = currentStatement(

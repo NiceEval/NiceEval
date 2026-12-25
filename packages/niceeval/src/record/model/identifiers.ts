@@ -9,8 +9,6 @@ export const RUN_ID_BRAND = "@niceeval/record/RunId" as const;
 export const SLOT_ID_BRAND = "@niceeval/record/SlotId" as const;
 export const ATTEMPT_ID_BRAND = "@niceeval/record/AttemptId" as const;
 export const UTC_MILLIS_BRAND = "@niceeval/record/UtcMillis" as const;
-export const RECORD_ATTACHMENT_NAME_BRAND = "@niceeval/record/RecordAttachmentName" as const;
-export const RECORD_ATTACHMENT_SCHEMA_ID_BRAND = "@niceeval/record/RecordAttachmentSchemaId" as const;
 export const EXPERIMENT_ID_BRAND = "@niceeval/record/ExperimentId" as const;
 export const EVAL_ID_BRAND = "@niceeval/record/EvalId" as const;
 export const EXECUTION_IDENTITY_DIGEST_BRAND = "@niceeval/record/ExecutionIdentityDigest" as const;
@@ -19,8 +17,6 @@ export const SOURCE_ITEM_ID_BRAND = "@niceeval/record/SourceItemId" as const;
 export const FILE_CHANGE_ID_BRAND = "@niceeval/record/FileChangeId" as const;
 export const ARTIFACT_ID_BRAND = "@niceeval/record/ArtifactId" as const;
 export const RECORD_BLOB_KEY_BRAND = "@niceeval/record/RecordBlobKey" as const;
-export const SOURCE_SEGMENT_ID_BRAND = "@niceeval/record/SourceSegmentId" as const;
-export const CANONICAL_RUN_RELATIVE_PATH_BRAND = "@niceeval/record/CanonicalRunRelativePath" as const;
 export const CANONICAL_PROJECT_RELATIVE_PATH_BRAND = "@niceeval/record/CanonicalProjectRelativePath" as const;
 
 export type RecordId = string & Brand.Brand<typeof RECORD_ID_BRAND>;
@@ -28,8 +24,6 @@ export type RunId = string & Brand.Brand<typeof RUN_ID_BRAND>;
 export type SlotId = string & Brand.Brand<typeof SLOT_ID_BRAND>;
 export type AttemptId = string & Brand.Brand<typeof ATTEMPT_ID_BRAND>;
 export type UtcMillis = number & Brand.Brand<typeof UTC_MILLIS_BRAND>;
-export type RecordAttachmentName = string & Brand.Brand<typeof RECORD_ATTACHMENT_NAME_BRAND>;
-export type RecordAttachmentSchemaId = string & Brand.Brand<typeof RECORD_ATTACHMENT_SCHEMA_ID_BRAND>;
 /** A durable Experiment identity. It is not a host path or a display label. */
 export type ExperimentId = string & Brand.Brand<typeof EXPERIMENT_ID_BRAND>;
 /** A durable Eval identity. It is not reconstructed from the current worktree. */
@@ -46,10 +40,6 @@ export type FileChangeId = string & Brand.Brand<typeof FILE_CHANGE_ID_BRAND>;
 export type ArtifactId = string & Brand.Brand<typeof ARTIFACT_ID_BRAND>;
 /** Opaque portable file name for one Attachment-owned blob. */
 export type RecordBlobKey = string & Brand.Brand<typeof RECORD_BLOB_KEY_BRAND>;
-/** Opaque identity minted when one source receipt segment starts. */
-export type SourceSegmentId = string & Brand.Brand<typeof SOURCE_SEGMENT_ID_BRAND>;
-/** Slash-separated path inside one published Run directory. */
-export type CanonicalRunRelativePath = string & Brand.Brand<typeof CANONICAL_RUN_RELATIVE_PATH_BRAND>;
 /** Slash-separated path relative to the recorded project root. */
 export type CanonicalProjectRelativePath = string & Brand.Brand<typeof CANONICAL_PROJECT_RELATIVE_PATH_BRAND>;
 
@@ -97,22 +87,6 @@ export function isRecordBlobKey(value: string): boolean {
   return isPortableSegment(value);
 }
 
-export function isSourceSegmentId(value: string): boolean {
-  return /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(value);
-}
-
-/** A portable path relative to a single sealed Run, never a host path. */
-export function isCanonicalRunRelativePath(value: string): boolean {
-  return (
-    value.length > 0 &&
-    value.length <= 4_096 &&
-    !value.startsWith("/") &&
-    !value.startsWith("\\") &&
-    !value.includes("\\") &&
-    value.split("/").every(isPortableSegment)
-  );
-}
-
 /** A project-relative portable path; it is never a host filesystem path. */
 export function isCanonicalProjectRelativePath(value: string): boolean {
   return (
@@ -129,31 +103,4 @@ export function isCanonicalProjectRelativePath(value: string): boolean {
 /** A RecordAttachment directory name is a lowercase reverse-domain namespace. */
 export function isRecordAttachmentName(value: string): boolean {
   return value.length <= 255 && isPortableSegment(value) && RECORD_ATTACHMENT_NAME_PATTERN.test(value);
-}
-
-export interface RecordAttachmentSchemaIdParts {
-  readonly name: string;
-  readonly version: string;
-}
-
-/**
- * Legacy internal callers still use this structural helper while the fixed
- * catalog is being materialized. The durable identity is now the stable
- * family name; its numeric version is carried separately in the envelope.
- */
-export function parseRecordAttachmentSchemaId(value: string): RecordAttachmentSchemaIdParts | undefined {
-  return isRecordAttachmentName(value) ? { name: value, version: "1" } : undefined;
-}
-
-export function isRecordAttachmentSchemaId(value: string): boolean {
-  const parts = parseRecordAttachmentSchemaId(value);
-  return parts !== undefined && isRecordAttachmentName(parts.name);
-}
-
-export function recordAttachmentNameTextOfSchemaId(schemaId: string): string | undefined {
-  return parseRecordAttachmentSchemaId(schemaId)?.name;
-}
-
-export function isNiceEvalRecordAttachmentName(name: RecordAttachmentName): boolean {
-  return name.startsWith("niceeval.");
 }

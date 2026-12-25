@@ -193,8 +193,6 @@ export const FileChangesWindowSchema = Schema.Struct({
   changes: FileChangesWindowChangesSchema,
 });
 
-export type FileChangesWindow = Schema.Schema.Type<typeof FileChangesWindowSchema>;
-
 /** Attempt-owned sandbox facts, preserving each send window rather than a net path summary. */
 export const FileChangesAttachmentSchema = Schema.Struct({
   attribution: FileChangesAttributionSchema,

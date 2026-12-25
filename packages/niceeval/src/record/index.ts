@@ -36,13 +36,11 @@ export type { RecordReaderReadError } from "./reader/errors.ts";
 export {
   defineRecordAttachment,
   makeRecordAttachmentCatalog,
-  defineRecordAttachmentPersistence,
   RecordAttachmentReference,
   recordAttachmentIssue,
   RecordAttachmentSpiDefinitionError,
   RecordTextContentSchema,
   RecordBytesContentSchema,
-  recordContent,
   RecordOwner,
 } from "./attachment/index.ts";
 export type {

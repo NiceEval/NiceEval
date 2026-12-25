@@ -1,7 +1,4 @@
-export {
-  isRecordAttachmentCatalog,
-  makeRecordAttachmentCatalog,
-} from "./catalog.ts";
+export { makeRecordAttachmentCatalog } from "./catalog.ts";
 export type {
   AnyRecordAttachmentPersistence,
   RecordAttachmentCatalog,
@@ -10,7 +7,6 @@ export type {
 export {
   RecordBytesContentSchema,
   RecordTextContentSchema,
-  recordContent,
 } from "./content.ts";
 export type {
   RecordBytesContentHandle,
@@ -24,10 +20,7 @@ export {
 } from "./definition.ts";
 export type { RecordAttachmentDefinition } from "./definition.ts";
 
-export {
-  defineRecordAttachmentPersistence,
-  isRecordAttachmentPersistence,
-} from "./persistence.ts";
+export { isRecordAttachmentPersistence } from "./persistence.ts";
 export type { RecordAttachmentPersistence } from "./persistence.ts";
 
 export { RecordAttachmentReference } from "./reference.ts";

@@ -49,11 +49,6 @@ function nonEmptyOrInvariant(issues: readonly RecordAttachmentIssue[]): NonEmpty
   return result;
 }
 
-export type RecordAttachmentDefinitionError =
-  | { readonly code: "record-attachment-name-invalid"; readonly name: string }
-  | { readonly code: "record-attachment-schema-id-invalid"; readonly schemaId: string }
-  | { readonly code: "record-attachment-definition-invalid"; readonly issues: NonEmptyRecordAttachmentIssues };
-
 export interface RecordAttachmentPayloadInvalid {
   readonly code: "record-attachment-payload-invalid";
   readonly issues: NonEmptyRecordAttachmentIssues;
@@ -112,15 +107,6 @@ export class RecordAttachmentSpiDefinitionError extends Error {
     this.cause = normalized;
     this.name = "RecordAttachmentSpiDefinitionError";
   }
-}
-
-export function recordAttachmentDefinitionInvalid(
-  issues: readonly RecordAttachmentIssue[],
-): RecordAttachmentDefinitionError {
-  return {
-    code: "record-attachment-definition-invalid",
-    issues: nonEmptyOrInvariant(issues),
-  };
 }
 
 export function recordAttachmentPayloadInvalid(

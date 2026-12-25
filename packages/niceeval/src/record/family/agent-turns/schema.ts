@@ -217,7 +217,6 @@ const CurrentAgentTurnsAttachmentSchema = Schema.Struct({
 export const AgentTurnsAttachmentSchema = CurrentAgentTurnsAttachmentSchema;
 
 export type AgentTurnsAttachment = typeof AgentTurnsAttachmentSchema.Type;
-export type CurrentAgentTurnReceipt = typeof CurrentAgentTurnReceiptSchema.Type;
 
 function invalid(path: readonly string[]): RecordAttachmentIssue {
   return recordAttachmentIssue("record-attachment-schema-invalid", path);

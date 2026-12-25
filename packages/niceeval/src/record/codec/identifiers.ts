@@ -2,49 +2,37 @@ import * as Schema from "effect/Schema";
 import {
   ATTEMPT_ID_BRAND,
   ARTIFACT_ID_BRAND,
-  CANONICAL_RUN_RELATIVE_PATH_BRAND,
   CANONICAL_PROJECT_RELATIVE_PATH_BRAND,
   EVAL_ID_BRAND,
   EXECUTION_IDENTITY_DIGEST_BRAND,
   EXPERIMENT_ID_BRAND,
   FILE_CHANGE_ID_BRAND,
-  isCanonicalRunRelativePath,
   isPortableSegment,
   isCanonicalProjectRelativePath,
   isRecordDomainIdentity,
-  isRecordAttachmentName,
-  isRecordAttachmentSchemaId,
   isRecordBlobKey,
   isSha256Digest,
-  isSourceSegmentId,
   isUtcMillis,
-  RECORD_ATTACHMENT_NAME_BRAND,
-  RECORD_ATTACHMENT_SCHEMA_ID_BRAND,
   RECORD_BLOB_KEY_BRAND,
   RECORD_ID_BRAND,
   RUN_ID_BRAND,
   SHA256_DIGEST_BRAND,
   SLOT_ID_BRAND,
   SOURCE_ITEM_ID_BRAND,
-  SOURCE_SEGMENT_ID_BRAND,
   UTC_MILLIS_BRAND,
   type AttemptId,
   type ArtifactId,
-  type CanonicalRunRelativePath,
   type CanonicalProjectRelativePath,
   type EvalId,
   type ExecutionIdentityDigest,
   type ExperimentId,
   type FileChangeId,
-  type RecordAttachmentName,
-  type RecordAttachmentSchemaId,
   type RecordBlobKey,
   type RecordId,
   type RunId,
   type Sha256Digest,
   type SlotId,
   type SourceItemId,
-  type SourceSegmentId,
   type UtcMillis,
 } from "../model/identifiers.ts";
 
@@ -113,20 +101,6 @@ export const RecordBlobKeySchema: Schema.Codec<RecordBlobKey, string> = Schema.S
   }),
 ).pipe(Schema.brand(RECORD_BLOB_KEY_BRAND));
 
-export const SourceSegmentIdSchema: Schema.Codec<SourceSegmentId, string> = Schema.String.check(
-  Schema.makeFilter(isSourceSegmentId, {
-    identifier: "SourceSegmentId",
-    description: "a bounded opaque source receipt segment identity",
-  }),
-).pipe(Schema.brand(SOURCE_SEGMENT_ID_BRAND));
-
-export const CanonicalRunRelativePathSchema: Schema.Codec<CanonicalRunRelativePath, string> = Schema.String.check(
-  Schema.makeFilter(isCanonicalRunRelativePath, {
-    identifier: "CanonicalRunRelativePath",
-    description: "a slash-separated portable path inside one sealed Run",
-  }),
-).pipe(Schema.brand(CANONICAL_RUN_RELATIVE_PATH_BRAND));
-
 export const CanonicalProjectRelativePathSchema: Schema.Codec<CanonicalProjectRelativePath, string> =
   Schema.String.check(
     Schema.makeFilter(isCanonicalProjectRelativePath, {
@@ -141,17 +115,3 @@ export const UtcMillisSchema: Schema.Codec<UtcMillis, number> = Schema.Number.ch
     description: "a non-negative JSON-safe Unix-epoch millisecond value",
   }),
 ).pipe(Schema.brand(UTC_MILLIS_BRAND));
-
-export const RecordAttachmentNameSchema: Schema.Codec<RecordAttachmentName, string> = Schema.String.check(
-  Schema.makeFilter(isRecordAttachmentName, {
-    identifier: "RecordAttachmentName",
-    description: "a lowercase reverse-domain portable Attachment name",
-  }),
-).pipe(Schema.brand(RECORD_ATTACHMENT_NAME_BRAND));
-
-export const RecordAttachmentSchemaIdSchema: Schema.Codec<RecordAttachmentSchemaId, string> = Schema.String.check(
-  Schema.makeFilter(isRecordAttachmentSchemaId, {
-    identifier: "RecordAttachmentSchemaId",
-    description: "a RecordAttachment name followed by /vN",
-  }),
-).pipe(Schema.brand(RECORD_ATTACHMENT_SCHEMA_ID_BRAND));

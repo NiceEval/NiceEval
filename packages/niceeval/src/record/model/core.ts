@@ -3,10 +3,8 @@ import type {
   EvalId,
   ExecutionIdentityDigest,
   ExperimentId,
-  RecordBlobKey,
   RecordId,
   RunId,
-  Sha256Digest,
   SlotId,
   UtcMillis,
 } from "./identifiers.ts";
@@ -95,32 +93,5 @@ export interface AttemptDocument {
   readonly skipReasonTruncated?: true;
 }
 
-export interface RecordAttachmentBytePointer {
-  readonly sha256: Sha256Digest;
-  readonly byteLength: number;
-}
-
-export interface RecordAttachmentContentPointer extends RecordAttachmentBytePointer {
-  readonly key: RecordBlobKey;
-}
-
 export const RECORD_ATTACHMENT_OWNERS = ["run", "attempt"] as const;
 export type RecordAttachmentOwner = (typeof RECORD_ATTACHMENT_OWNERS)[number];
-
-/** In-memory aggregate for cross-document Core refine; never a second disk document. */
-export interface RunCore {
-  readonly run: RunDocument;
-  readonly members: readonly MemberDocument[];
-  readonly attempts: readonly AttemptDocument[];
-}
-
-/** A complete already-published Record Core snapshot. */
-export interface RecordCore {
-  readonly record: RecordDocument;
-  readonly runs: readonly RunCore[];
-}
-
-/** NUL cannot appear in a portable segment, so this map key is collision-free. */
-export function recordAttemptReferenceKey(ref: RecordAttemptRef): string {
-  return `${ref.originRunId}\u0000${ref.attemptId}`;
-}
