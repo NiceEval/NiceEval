@@ -76,26 +76,28 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 | --- | --- |
 | 找不到项目的结果文件 | 确认在项目目录里运行，并检查 `.niceeval/record.sqlite` 是否存在。 |
 | `--record` 指定的文件被拒绝 | 确认它是运行结束后复制的完整单文件，复制期间没有别的进程在写。不要删除还没合并的 WAL 文件。外部文件会经过完整性和数据一致性校验。 |
-| 不支持的格式版本或数据库无效 | 保留原文件，核实写入它的 NiceEval 版本。支持的历史格式会自动升级；未知格式或损坏的数据不会被修补，也不会只读一部分。 |
+| `record-schema-unsupported`，或提示结果由旧版 NiceEval 写入 | 当前版本不读取其它格式，也不会改动原文件。按[读取历史 Record](#读取历史-record)处理。 |
+| 数据库无效或已损坏 | 保留原文件。NiceEval 不会修补它，也不会只读一部分。 |
 | Run 仍为 `active`，但原进程已经终止 | 先用 `pnpm exec niceeval show run:<run-id>` 核对，再运行 `pnpm exec niceeval run recover <run-id> --yes`。 |
 
 已发布的结果不能手动修改。需要不同的结果时，重新运行创建新的 Run。`niceeval run recover` 只会结束能证明原进程已经终止的 Run，已经发布的 Attempt 都会保留。完整步骤见[运行被强杀后恢复](/zh/troubleshooting/recover-after-kill)。
 
 ## 读取历史 Record
 
-这里的格式版本是结果文件内部的标识，和 NiceEval 的 npm 包版本无关。不要通过修改数据库里的版本字段尝试升级。
+当前版本只读写自己的结果格式。遇到旧版本写入的 `.niceeval/record.sqlite`，`show`、`view`、`run list` 和 `exp` 都会报错退出，`show --record` 指定旧文件时也一样。原文件保持不变，不会自动升级。
 
-`show`、`show --json`、`run list`、`show run:<id>` 与 `view` 可以直接读取 0.15、0.16、0.17 格式的历史结果文件。读取时 NiceEval 在私有副本里自动升级，原文件、Run、Attempt 和引用都保持不变，不需要先运行评估。
+这里的格式版本是结果文件内部的标识，和 NiceEval 的 npm 包版本无关。不要修改数据库里的版本字段来绕过检查。
 
-用 `--record` 读取时，文件必须是已经交付的完整单文件，读取期间不能被其它进程修改。文件还带着未合并的 WAL、仍有运行在写，或无法确认写入进程是否已经结束时，命令会拒绝读取。不要删除旁边的文件来绕过检查。
+- 要看旧结果，用当时写入它的 NiceEval 版本打开。
+- 要用当前版本继续评估，按[旧项目状态阻塞运行](#旧项目状态阻塞运行)在项目副本里重新运行。只加 `--rerun all` 仍会被拒绝，因为命令要先打开旧文件。
 
-在项目里正常运行 `exp` 等写入命令时，NiceEval 会先备份、验证，再自动升级支持的旧格式。读取当前格式的项目时，不会执行升级或恢复。
+用 `--record` 读取当前格式的文件时，文件必须是运行结束后复制的完整单文件。旁边还有未合并的 WAL 文件时，命令会拒绝读取，不要靠删除它来绕过检查。
 
 ## 结果不完整或无法比较
 
 脚本或 CI 用 `niceeval show run:<run-id> --json` 读取 Run。结果会指出缺失、问题、证据和修正方式。
 
-`show --json` 只输出 JSON，不适合人直接阅读。要逐项解释分数时，用 `attempt.get` 和 `attempt.assertion.detail`，不要只看汇总分数。
+`show --json` 只输出 JSON，不适合人直接阅读。要逐项解释分数时，用 `show @<locator> --json` 找到断言 ID，再用 `show @<locator> assertions <entry-id> --json` 读取详情，不要只看汇总分数。
 
 需要浏览器界面时运行 `pnpm exec niceeval view run:<run-id> --no-open`。不要解析 View 页面，也不要直接查询 SQLite 里的表。
 
@@ -111,14 +113,13 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 
 ## 旧项目状态阻塞运行
 
-如果项目数据早于支持自动升级的格式，或错误提示旧的 `locks/`、`sessions/` 等目录阻塞写入，按下面步骤保留历史。上面说的 0.15、0.16、0.17 格式会自动升级，不需要走这个流程。
+结果文件由旧版本写入，或 `exp` 提示旧的 `locks/`、`sessions/` 等目录阻塞写入时，保留原项目，在副本里重新运行：
 
-1. 停止原项目里仍在运行的 NiceEval 进程。不要根据锁文件的修改时间判断它能不能删。
-2. 保留原项目和完整的 `.niceeval` 目录。需要查看历史时，在原项目里使用当时写入数据的 NiceEval 版本。不确定是哪个版本时，先保留现场再核实。
-3. 把配置、评估用例、实验和其它项目文件复制到一个新目录，不复制 `.niceeval`，并在新目录安装当前版本的 NiceEval。
-4. 在新目录运行原实验，例如 `pnpm exec niceeval exp <experiment> --rerun all`。新结果写进新目录的结果文件，原项目的历史数据保持原样。
+1. 停止原项目里仍在运行的 NiceEval 进程，保留原项目和完整的 `.niceeval` 目录。
+2. 把配置、评估用例、实验和其它项目文件复制到新目录，不复制 `.niceeval`，并安装当前版本的 NiceEval。
+3. 在新目录运行原实验，例如 `pnpm exec niceeval exp <experiment>`。
 
-这个流程不会把旧结果带进新的结果文件。不要只删除个别锁文件或数据文件来绕过检查。
+旧结果不会带进新目录，评估会重新执行并产生费用。不要只删除个别锁文件或数据文件来绕过检查。
 
 ## View 显示旧结果
 

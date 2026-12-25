@@ -34,7 +34,7 @@ This command gives CI three things:
 - NDJSON output from `--json`: the earlier lines describe run progress and diagnostics, and the last line is the receipt.
 - JUnit file: for the CI platform to read and display.
 
-JUnit is only a display format for the CI platform. Verdicts, usage, assertions, and diagnostics are still saved in the project's `.niceeval/record.sqlite`, and later inspection reads from there.
+JUnit is only a display format for the CI platform. Failed cases include the assertion name, expected and actual values, and source location. Reused results also count toward `tests`, and failed ones count toward `failures`. They carry the `reused` and `source-locator` properties, where the latter points to the source Attempt, and their time is 0. Verdicts, usage, assertions, and diagnostics are still saved in the project's `.niceeval/record.sqlite`, and later inspection reads from there.
 
 ## Configure GitHub Actions
 
