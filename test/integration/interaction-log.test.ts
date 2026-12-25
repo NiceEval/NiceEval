@@ -544,6 +544,67 @@ test("an Adapter that empties its event list before a retry does not empty the l
   expect(turn!.result.usageContributions[0]).toMatchObject({ usage: { inputTokens: 5 } });
 });
 
+/** Everything the log keeps only a digest of. */
+const DIGESTED: Record<string, (harness: Harness, secret: string) => Promise<unknown>> = {
+  writeText: ({ t }, secret) => t.sandbox.writeText("/work/key", secret),
+  writeBytes: async ({ t }, secret) => {
+    const bytes = Buffer.from(secret);
+    await t.sandbox.writeBytes("/work/key", bytes);
+    // The author may reuse the buffer.
+    bytes.fill(0);
+  },
+  "writeBytes in UTF-16": ({ t }, secret) => t.sandbox.writeBytes("/work/key", Buffer.from(secret, "utf16le")),
+  uploadFile: async ({ t, baseDir }, secret) => {
+    await writeFile(join(baseDir, "key"), secret);
+    await t.sandbox.uploadFile("key", "/work/key");
+  },
+  uploadDirectory: async ({ t, baseDir }, secret) => {
+    await mkdir(join(baseDir, "keys"));
+    await writeFile(join(baseDir, "keys/key"), secret);
+    await t.sandbox.uploadDirectory("keys", "/work/keys");
+  },
+  "an attachment": ({ t, baseDir }, secret) =>
+    writeFile(join(baseDir, "key.txt"), secret).then(() => t.sendFile(join(baseDir, "key.txt"), "read it")),
+};
+describe.each(Object.keys(DIGESTED))("a sensitive value given to %s", (name) => {
+  const secret = "hunter2-hunter2";
+  const redacted = [expect.objectContaining({ code: "recording-incomplete", detail: "redacted" })];
+
+  // @feature docs/feature/replayable-grading/README.md#replay-identity
+  test("leaves no digest when it was registered before", async ({ harness }) => {
+    harness.registered.add(secret);
+    await DIGESTED[name]!(harness, secret);
+    expect(blocks(harness.seal())).toEqual(redacted);
+  });
+
+  // @feature docs/feature/replayable-grading/README.md#replay-identity
+  test("leaves no digest when it is registered afterwards", async ({ harness }) => {
+    harness.registered.add("another-secret");
+    await DIGESTED[name]!(harness, secret);
+    harness.registered.add(secret);
+    expect(blocks(harness.seal())).toEqual(redacted);
+  });
+
+  // @feature docs/feature/replayable-grading/README.md#replay-identity
+  test("does not matter to other content", async ({ harness }) => {
+    harness.registered.add("another-secret");
+    await DIGESTED[name]!(harness, secret);
+    harness.registered.add("a-third-secret");
+    expect(harness.seal().replay).toEqual({ state: "replayable" });
+  });
+});
+
+// @feature docs/feature/replayable-grading/README.md#replay-identity
+test("an uploaded file that is gone cannot be checked for a value registered later", async ({ harness }) => {
+  const upload = async () => {
+    await DIGESTED.uploadFile!(harness, "plain content");
+    await rm(join(harness.baseDir, "key"));
+  };
+  await upload();
+  harness.registered.add("hunter2-hunter2");
+  expect(blocks(harness.seal())).toEqual([expect.objectContaining({ detail: "redacted" })]);
+});
+
 // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
 test("a Turn value without a JSON form reaches the author unchanged", async ({ harness }) => {
   const data = { at: new Date(0) } as unknown as Turn["data"];

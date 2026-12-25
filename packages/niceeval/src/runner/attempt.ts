@@ -1974,6 +1974,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                 yield* Effect.exit(author.pipe(Effect.ensuring(Effect.sync(testCleanup.close)))),
                 liveAssertionState?.assertions,
                 scopedFeedback,
+                sensitiveValues,
               );
               // An interrupted test did not finish, which the sealed log must say.
               if (Exit.isSuccess(authorExit) || !Cause.hasInterruptsOnly(authorExit.cause)) interactions.finishTest();
@@ -2444,6 +2445,7 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
         ),
         state.assertions,
         feedback,
+        input.sensitiveValues,
       );
       if (Exit.isSuccess(testExit) || !Cause.hasInterruptsOnly(testExit.cause)) interactions.finishTest();
       if (Exit.isFailure(testExit)) {
@@ -2677,13 +2679,16 @@ function settleAuthorExit<Value>(
   exit: Exit.Exit<Value, unknown>,
   runtime: AssertionsRuntime<"pass" | "score"> | undefined,
   feedback: ScopedFeedback,
+  sensitiveValues: ReadonlySet<string>,
 ): Effect.Effect<Exit.Exit<Value, unknown>> {
   if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) return Effect.succeed(exit);
   return Effect.promise(() => settleUnawaitedControls(runtime)).pipe(
     Effect.map((unawaited) => {
       if (unawaited === undefined) return exit;
+      // A message quotes the Assertion's name, which may escape a registered value once more.
+      const redact = assertionOperandRedactor(sensitiveValues) ?? ((text: string) => text);
       for (const message of unawaited.messages) {
-        feedback.diagnostic({ code: "assertion-not-awaited", level: "warning", message });
+        feedback.diagnostic({ code: "assertion-not-awaited", level: "warning", message: redact(message) });
       }
       if (Exit.isFailure(exit)) {
         const error = Cause.squash(exit.cause);
