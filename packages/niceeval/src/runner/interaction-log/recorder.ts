@@ -49,6 +49,9 @@ interface Entry {
   result: string | undefined;
 }
 
+/** What author calls report to: the recorder during an execution, the recorded interactions during a replay. */
+export type InteractionPort = Pick<InteractionRecorder, "begin" | "block" | "observeFacts">;
+
 export interface SealedInteraction {
   readonly sequence: number;
   readonly kind: InteractionKind;

@@ -25,7 +25,7 @@ import type {
   TurnInput,
   Usage,
 } from "../types.ts";
-import { entityIdFromEntropy, type TurnId } from "../record/family/source-receipt/model.ts";
+import { entityIdFromEntropy, type SessionScopeId, type TurnId } from "../record/family/source-receipt/model.ts";
 import {
   ObservedEventIngestionCorrelator,
   bindObservedSnapshotToTurn,
@@ -33,6 +33,7 @@ import {
   type ObservedAttemptCut,
   type ObservedEvaluationSegment,
   type ObservedSessionSnapshot,
+  type ObservedSourceEvent,
   type ObservedTurnSnapshot,
 } from "../o11y/observed.ts";
 import type { AgentOtelChannel, TurnSpans } from "../o11y/otlp/turn-otel.ts";
@@ -148,7 +149,7 @@ export function createAgentSession(): AgentSession {
  */
 export class RunSession implements AgentSession {
   private readonly session = createAgentSession();
-  readonly sessionScopeId = mintSessionScopeId();
+  readonly sessionScopeId: SessionScopeId;
   private readonly observedTurnsValue: ObservedTurnSnapshot[] = [];
 
   /** Inclusive per-Session cut in observed ingestion order. */
@@ -200,12 +201,31 @@ export class RunSession implements AgentSession {
   /** 本会话内的轮次计数(turn 时间树 / 展示标签 turn<N> 用)。 */
   turnCount = 0;
 
-  constructor(evidenceCoverage: ResolvedEvidenceCoverage) {
+  constructor(evidenceCoverage: ResolvedEvidenceCoverage, sessionScopeId = mintSessionScopeId()) {
     this.evidenceCoverage = evidenceCoverage;
+    this.sessionScopeId = sessionScopeId;
   }
 }
 
+/**
+ * Facts of an earlier execution that the Agent does not return. A replay supplies them, so evidence of a new grading
+ * points at the same Turns and items as the Records of that execution.
+ */
+export interface SealedSessionFacts {
+  sessionScopeId(sessionIndex: number): SessionScopeId | undefined;
+  /** The Turn that is about to start. */
+  turn(): {
+    readonly turnId: TurnId;
+    readonly items: readonly ObservedSourceEvent[];
+    /** Every physical Agent call of the Turn, rejected retries included. */
+    readonly usageContributions: readonly AgentUsageContribution[];
+  };
+  /** The whole history is read, and the events of its rejected retries were not kept. */
+  retryHistoryMissing(): void;
+}
+
 export interface SessionDeps {
+  readonly sealed?: SealedSessionFacts | undefined;
   agent: Agent;
   /** Per-Attempt domain object returned by `defineAgent({ create(ctx) })`, exposed on `send(input, ctx).app`. */
   agentApp?: object | undefined;
@@ -415,6 +435,7 @@ export class SessionManager {
 
   /** Absorbed retry events have no sealed observed identities to include in default history. */
   observedHistoryIncompleteReason(): string | undefined {
+    if (this.usageContributions.some(({ sendAttempt }) => sendAttempt > 0)) this.deps.sealed?.retryHistoryMissing();
     return this.retryAttempts.some((attempt) => attempt.events.length > 0) ? "agent-retry-history-unsealed" : undefined;
   }
 
@@ -450,8 +471,9 @@ export class SessionManager {
   }
 
   newSession(): RunSession {
-    const s = new RunSession(this.agentEvidenceCoverage);
-    s.index = ++this.sessionCount;
+    const index = ++this.sessionCount;
+    const s = new RunSession(this.agentEvidenceCoverage, this.deps.sealed?.sessionScopeId(index));
+    s.index = index;
     this.observedIngestion.registerSession(s.sessionScopeId);
     this.sessions.push(s);
     return s;
@@ -529,11 +551,13 @@ export class SessionManager {
       session.pendingInputRequests.length = 0;
       const turnIndex = ++session.turnCount;
       const windowLabel = formatTurnLabel(session.index, turnIndex);
-      const turnId = this.mintPhysicalTurnId();
+      const sealed = this.deps.sealed?.turn();
+      const turnId = sealed?.turnId ?? this.mintPhysicalTurnId();
       const observedDraft = this.observedIngestion.beginTurn({
         sessionId: session.sessionScopeId,
         turnId,
         userEvent,
+        sealed: sealed?.items,
       });
       this.deps.onTurn?.onStart({
         turnId,
@@ -830,6 +854,12 @@ export class SessionManager {
     callOnce: Effect.Effect<Turn, ReturnType<typeof normalizeSendFailure>>,
     identity: () => Pick<AgentUsageContribution, "sessionScopeId" | "turnId" | "sendAttempt">,
   ): Effect.Effect<Turn, ReturnType<typeof normalizeSendFailure>> {
+    const { sealed } = this.deps;
+    if (sealed !== undefined)
+      return Effect.suspend(() => {
+        this.usageContributions.push(...sealed.turn().usageContributions);
+        return callOnce;
+      });
     return Effect.uninterruptibleMask((restore) =>
       Effect.suspend(() => {
         const index = this.usageContributions.length;

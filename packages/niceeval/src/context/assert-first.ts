@@ -3,7 +3,8 @@ import { createNiceEvalCredentials, type NiceEvalCredentialsHandle } from "../cr
 import type { TestCleanupContext } from "../sandbox/commands.ts";
 import { bindConversationMaterial, projectConversation } from "../assertions/conversation-material.ts";
 import { AttemptNotesCollector } from "./notes.ts";
-import { bindSimulatedUser, isBoundUserHandle } from "../simulated-user/binding.ts";
+import { bindSimulatedUser, isBoundUserHandle, type SimulatedUserConversation } from "../simulated-user/binding.ts";
+import type { PriorJudgeResults } from "../assertions/prior-judge-results.ts";
 import {
   SimulatedUserError,
   type DriveOptions,
@@ -146,12 +147,12 @@ import {
 } from "../o11y/observed.ts";
 import { UNCLASSIFIED_TOOL_ACTIONS_REASON } from "../o11y/command-projection.ts";
 import { captureLoc, type SourceRegistry } from "../source-loc.ts";
-import { lastAssistantText, RunSession, SessionManager, type SessionDeps } from "./session.ts";
+import { lastAssistantText, RunSession, SessionManager, type SealedSessionFacts, type SessionDeps } from "./session.ts";
 import { EvalSkipped } from "./control-flow.ts";
 import type { InteractionParams, InteractionResult } from "../record/family/interaction-log/definition.ts";
 import { AUTHOR_SURFACE, observeFactReads } from "../runner/interaction-log/author-surface.ts";
 import { simulatedUserModelDigest } from "../runner/interaction-log/capture.ts";
-import type { InteractionRecorder } from "../runner/interaction-log/recorder.ts";
+import type { InteractionPort } from "../runner/interaction-log/recorder.ts";
 import {
   interactionDigest,
   recordSandboxInteractions,
@@ -210,7 +211,8 @@ interface AttemptSensitiveValuesDeps {
 }
 
 export interface AssertFirstCoreContextDeps extends AttemptSensitiveValuesDeps {
-  readonly interactions: { readonly recorder: InteractionRecorder };
+  readonly interactions: { readonly recorder: InteractionPort };
+  readonly priorJudgeResults?: PriorJudgeResults | undefined;
   readonly onCleanup: AssertFirstCoreTestContext["onCleanup"];
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
@@ -269,7 +271,12 @@ export interface AssertFirstContextDeps extends AttemptSensitiveValuesDeps {
   readonly agentApp?: object | undefined;
   readonly sandbox: Sandbox;
   /** Records what the author exchanges with the Agent and the Sandbox, for grading again without either. */
-  readonly interactions: { readonly recorder: InteractionRecorder; readonly baseDir: string };
+  readonly interactions: { readonly recorder: InteractionPort; readonly baseDir: string };
+  /** Present when the recorded execution answers instead of the Agent, the Sandbox and the simulated user's model. */
+  readonly replay?:
+    | { readonly session: SealedSessionFacts; readonly createConversation: () => SimulatedUserConversation }
+    | undefined;
+  readonly priorJudgeResults?: PriorJudgeResults | undefined;
   /** Optional Agent-scoped Sandbox (for example wrapped by an Attempt-local workspace access collector). */
   readonly agentSandbox?: Sandbox | undefined;
   readonly workspaceAccessRequirement?: WorkspaceAccessRequirement | undefined;
@@ -1918,6 +1925,7 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
           judgePromptCache: deps.judgePromptCache,
           judgeTiming: deps.judgeTiming,
           redactEvidenceText: deps.redactEvidenceText,
+          priorJudgeResults: deps.priorJudgeResults,
         })
       : createAssertionsRuntime({
           evaluationKind: "pass",
@@ -1928,6 +1936,7 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
           judgePromptCache: deps.judgePromptCache,
           judgeTiming: deps.judgeTiming,
           redactEvidenceText: deps.redactEvidenceText,
+          priorJudgeResults: deps.priorJudgeResults,
         });
   // Preserve the function identity: contextual Matches resolve their bound
   // receiver through this check, independently of JavaScript's call-site `this`.
@@ -2139,6 +2148,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
 } {
   const credentials = deps.credentials ?? createNiceEvalCredentials(deps.sensitiveValues);
   const manager = new SessionManager({
+    sealed: deps.replay?.session,
     agent: deps.agent,
     agentApp: deps.agentApp,
     sandbox: deps.agentSandbox ?? deps.sandbox,
@@ -3056,6 +3066,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
               now: deps.timingNow ?? (() => performance.now()),
               deadlineAt: deps.deadlineAt,
               createConversation: (definition) =>
+                deps.replay?.createConversation() ??
                 createSimulatedUserConversation(
                   definition,
                   deps.judge,

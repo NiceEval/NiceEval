@@ -12,7 +12,7 @@ import type {
   SandboxTransferOperations,
 } from "../../sandbox/types.ts";
 import { captureTransferInput } from "../transfer-inputs.ts";
-import type { InteractionRecorder, OpenInteraction } from "./recorder.ts";
+import type { InteractionPort, OpenInteraction } from "./recorder.ts";
 
 /** The Sandbox operations an author can call. An operation outside this type does not reach `t.sandbox`. */
 export type AuthorSandboxOperations = SandboxOperations & SandboxTransferOperations & BackgroundCommandOperations;
@@ -26,7 +26,7 @@ export const interactionDigest = (value: string | Uint8Array): `sha256:${string}
  */
 export function recordSandboxInteractions(
   sandbox: AuthorSandboxOperations,
-  recorder: InteractionRecorder,
+  recorder: InteractionPort,
   options: { readonly baseDir: string; readonly signal: AbortSignal },
 ): AuthorSandboxOperations {
   const settle = async <Value>(
@@ -142,7 +142,8 @@ export function recordSandboxInteractions(
       const open = recorder.begin("readBytes", () => ({ path }));
       return settle(
         open,
-        () => sandbox.readBytes(path),
+        // Some Providers return a Buffer, whose methods a plain array does not have. A replay cannot know which.
+        async () => Uint8Array.from(await sandbox.readBytes(path)),
         (bytes) => open.complete(() => ({ base64: Buffer.from(bytes).toString("base64") })),
       );
     },

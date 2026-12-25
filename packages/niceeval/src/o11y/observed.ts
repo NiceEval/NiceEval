@@ -152,6 +152,8 @@ interface TurnDraftState {
   readonly sessionId: SessionScopeId;
   readonly turnId: TurnId;
   readonly userEvent: Extract<StreamEvent, { readonly type: "message"; readonly role: "user" }>;
+  /** Items of the same Turn sealed by its execution. A replay keeps their IDs, because Records already refer to them. */
+  readonly sealed: readonly ObservedSourceEvent[] | undefined;
   readonly items: ObservedSourceEvent[];
   readonly evaluationItems: ObservedSourceEvent[];
   readonly evaluationEvents: StreamEvent[];
@@ -212,6 +214,7 @@ export class ObservedEventIngestionCorrelator {
     readonly sessionId: SessionScopeId;
     readonly turnId: TurnId;
     readonly userEvent: Extract<StreamEvent, { readonly type: "message"; readonly role: "user" }>;
+    readonly sealed?: readonly ObservedSourceEvent[] | undefined;
   }): ObservedTurnDraft {
     const draft = {
       [observedTurnDraftTypeId]: () => undefined,
@@ -220,6 +223,7 @@ export class ObservedEventIngestionCorrelator {
       sessionId: input.sessionId,
       turnId: input.turnId,
       userEvent: input.userEvent,
+      sealed: input.sealed,
       items: [],
       evaluationItems: [],
       evaluationEvents: [],
@@ -309,9 +313,10 @@ export class ObservedEventIngestionCorrelator {
     session.sequence += 1;
     const sessionSequence = positive(session.sequence);
     const limitationStart = draft.limitations.length;
+    const sealed = draft.sealed?.[draft.items.length];
     const base = {
-      itemId: mintEntity("item"),
-      eventId: mintEntity("event"),
+      itemId: sealed?.itemId ?? mintEntity("item"),
+      eventId: sealed?.eventId ?? mintEntity("event"),
       sessionSequence,
     };
     const hasRedaction = (event.redacted?.length ?? 0) > 0;
@@ -385,7 +390,8 @@ export class ObservedEventIngestionCorrelator {
       case "operation.started":
         if (event.operation.kind === "tool") {
           const operation = event.operation;
-          const toolOccurrenceId = mintEntity("tool-occurrence");
+          const toolOccurrenceId =
+            sealed?.kind === "tool-start" ? sealed.toolOccurrenceId : mintEntity("tool-occurrence");
           const prior = session.openByOperationId.get(event.operationId);
           session.finishedOperationIds.delete(event.operationId);
           if (session.ambiguousOperationIds.has(event.operationId)) {

@@ -393,7 +393,8 @@ function isPostRunSandboxCriterion(criterion: AssertionCriterion): boolean {
   );
 }
 
-function isAssertionStop(value: unknown): value is AssertionStopError {
+/** `test(t)` ended at a required check; the check itself holds the outcome. */
+export function isAssertionStop(value: unknown): value is AssertionStopError {
   return isRecord(value) && value._tag === "AssertionStopError";
 }
 

@@ -99,9 +99,10 @@ import { blockIncompleteWorkspaceAccess, recordAgentJudge, retainInteractionLog 
 import {
   createAssertionsRuntime,
   attachAssertionsAgentJudgeSandbox,
+  isAssertionStop,
   unusedAssertionsError,
 } from "../assertions/runtime.ts";
-import type { AssertionStopError, AssertionsRuntime, SealedAttemptAssertions } from "../assertions/api.ts";
+import type { AssertionsRuntime, SealedAttemptAssertions } from "../assertions/api.ts";
 import type { AgentWorkspaceDiff } from "../assertions/workspace-diff.ts";
 import { assertionEvaluationFacts, sealAttemptAssertions } from "./assertions.ts";
 import {
@@ -1988,7 +1989,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                 const failure = Cause.findErrorOption(authorExit.cause);
                 const defect = Cause.findDefect(authorExit.cause);
                 const completion: AttemptAuthorCompletion = Option.isSome(failure)
-                  ? isAssertionStopError(failure.value)
+                  ? isAssertionStop(failure.value)
                     ? { _tag: "stopped" }
                     : { _tag: "failed", error: failure.value }
                   : { _tag: "defect", cause: Result.isSuccess(defect) ? defect.success : authorExit.cause };
@@ -2448,7 +2449,7 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
         const cause = Cause.squash(testExit.cause);
         if (cause instanceof EvalSkipped) {
           skipReason = cause.reason;
-        } else if (isAssertionStopError(cause)) {
+        } else if (isAssertionStop(cause)) {
           // require() is ordinary author control flow; the sealed entry owns
           // the failed/unavailable terminal result.
         } else {
@@ -2663,12 +2664,6 @@ function withSealedAssertions(result: EvalResult, sealed: SealedAttemptAssertion
     verdict: sealed.verdict.state,
     ...scoreResultFromSealedAssertions(sealed, result.error, result.skipReason),
   };
-}
-
-function isAssertionStopError(value: unknown): value is AssertionStopError {
-  return (
-    typeof value === "object" && value !== null && (value as { readonly _tag?: unknown })._tag === "AssertionStopError"
-  );
 }
 
 /** Runner-originated failures before Fact folding still produce a closed Score terminal outcome. */
