@@ -361,6 +361,8 @@ function runShow(
               })
             : openInspectionSource(inspectionSource);
         const opened = yield* prepare.pipe(Effect.mapError((cause) => failure("open Record source", cause)));
+        if (!json && !explain && opened.archiveSource !== undefined)
+          yield* write("stdout", `${opened.archiveSource}\n`);
         const selectedDocuments: InspectionDocument[] = [];
         const select = <A>(operation: InspectionOperationId, evaluate: () => A): Effect.Effect<A, Error, CliOutput> =>
           Effect.try({
@@ -910,7 +912,7 @@ function renderAdditionalProjection(document: InspectionDocument): string {
     return `Repriced costs  ${document.repricing.total.amount ?? "unknown"} USD (${document.repricing.total.state})\nApplication  ${document.repricing.application.amount ?? "unknown"}\nJudge  ${document.repricing.judge.amount ?? "unknown"}\n`;
   if (document.operation === "attempt.artifacts") {
     const artifacts = document.artifacts;
-    return `Artifacts  ${artifacts.state}\n${artifacts.state !== "available" ? "" : artifacts.value.artifacts.map((artifact) => `${artifact.artifactId}  ${artifact.label}  ${artifact.mediaType}  ${artifact.byteLength} bytes`).join("\n")}\n`;
+    return `Artifacts  ${artifacts.state === "not-archived" ? "not archived" : artifacts.state}\n${artifacts.state !== "available" ? "" : artifacts.value.artifacts.map((artifact) => `${artifact.artifactId}  ${artifact.label}  ${artifact.mediaType}  ${artifact.byteLength} bytes`).join("\n")}\n`;
   }
   if (document.operation === "attempt.artifact") return renderArtifact(document.artifact);
   return "";

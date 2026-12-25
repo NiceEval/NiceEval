@@ -10,7 +10,7 @@ import { inspectionUsageLines, optionHelpLines } from "../../inspection/cli/help
 import { inspectionOperations } from "../../inspection/operations.ts";
 import { openHostOwnedInspectionSource } from "../../inspection/source.ts";
 import { selectInspectionOperation } from "../../inspection/select.ts";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { Effect, Scope } from "effect";
 
@@ -26,7 +26,7 @@ import { externalCliFailure, cliFailureDisplay } from "../../cli/feature-failure
 import { CurrentTargetUnavailable } from "../../experiment/host/current.ts";
 import type { ExternalCause } from "../../shared/external-cause.ts";
 import { openHostOwnedRecordReadSession } from "../../record/sqlite/index.ts";
-import { acquireProjectReadStore } from "../../record/sqlite/project-read-store.ts";
+import { acquireProjectReadStore, describeArchiveSource } from "../../record/sqlite/project-read-store.ts";
 import { publicationCutoffIdentity } from "../../run/storage/cutoff.ts";
 import { startExternalRecordImport } from "../../record/sqlite/external-record-import.ts";
 import { ProjectConfiguration, type ProjectConfigurationService } from "../../cli/project-configuration.ts";
@@ -36,7 +36,7 @@ import { attemptRoute } from "../attempt-route.ts";
 import { ViewBrowser } from "../browser.ts";
 import { renderViewLifecycleEvent } from "../protocol.ts";
 import { buildViewGeneration } from "../render.ts";
-import type { ViewGeneration, ViewTarget } from "../revision.ts";
+import type { ViewArchiveSource, ViewGeneration, ViewTarget } from "../revision.ts";
 import { openViewServer } from "../server.ts";
 import { ViewApplicationRuntime } from "../application-runtime.ts";
 import { recordSqlitePath } from "../../record/sqlite/project-store.ts";
@@ -161,10 +161,20 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
         Effect.mapError((cause) => failure("open Record source", cause)),
       );
       // A store that a later write creates replaces the archives it was loaded from.
-      const sourcePath = () => (existsSync(recordSqlitePath(root)) ? recordSqlitePath(root) : store.path);
+      const source = (): RecordSource =>
+        store.kind === "archive" && !existsSync(recordSqlitePath(root))
+          ? {
+              path: store.path,
+              archive: {
+                runs: store.runs,
+                other:
+                  store.other === undefined ? null : { store: basename(store.other.path), newer: store.other.newer },
+              },
+            }
+          : { path: recordSqlitePath(root), archive: undefined };
       const currentCapable = parsed.positionals.length === 0 && existsSync(resolve(facts.cwd, "niceeval.config.ts"));
       const project = yield* ProjectConfiguration;
-      const built = yield* buildRecordGeneration(sourcePath(), facts.cwd, project, currentCapable, false);
+      const built = yield* buildRecordGeneration(source(), facts.cwd, project, currentCapable, false);
       const initial = built.generation;
       if (kind !== "current")
         yield* Effect.scoped(
@@ -202,9 +212,9 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
         initialRunIds: address.runIds,
         initialPath: entryPath + (query.size === 0 ? "" : `?${query}`),
         refreshSource: {
-          cutoffIdentity: () => operationalCutoffAt(sourcePath()).pipe(Effect.map((cutoff) => cutoff.identity)),
+          cutoffIdentity: () => operationalCutoffAt(source().path).pipe(Effect.map((cutoff) => cutoff.identity)),
           build: () =>
-            buildRecordGeneration(sourcePath(), facts.cwd, project, currentCapable, true).pipe(
+            buildRecordGeneration(source(), facts.cwd, project, currentCapable, true).pipe(
               Effect.provideService(Scope.Scope, scope),
               Effect.map((next) => next.generation),
             ),
@@ -214,7 +224,7 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
         "stdout",
         json
           ? renderViewLifecycleEvent({ event: "ready", url: server.readyUrl })
-          : `niceeval view — open in a browser:\n${server.readyUrl}\n`,
+          : `${store.kind === "archive" ? `${describeArchiveSource(store)}\n` : ""}niceeval view — open in a browser:\n${server.readyUrl}\n`,
       );
       if (parsed.values["no-open"] !== true) {
         const browser = yield* ViewBrowser;
@@ -237,8 +247,13 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
   });
 }
 
+interface RecordSource {
+  readonly path: string;
+  readonly archive: ViewArchiveSource | undefined;
+}
+
 function buildRecordGeneration(
-  sourcePath: string,
+  { path: sourcePath, archive }: RecordSource,
   cwd: string,
   project: ProjectConfigurationService,
   currentCapable: boolean,
@@ -288,6 +303,7 @@ function buildRecordGeneration(
         recordPath: imported.path,
         sourceCutoffIdentity: cutoff.identity,
         target,
+        archive,
         retire,
       }).pipe(Effect.mapError((cause) => failure("build View revision", cause)));
       return { generation, cutoffIdentity: cutoff.identity };

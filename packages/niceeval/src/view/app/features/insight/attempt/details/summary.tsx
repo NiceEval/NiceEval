@@ -31,6 +31,7 @@ export function attemptNumber(attempt: Attempt): number | undefined {
 
 /** Recorded activities may be incomplete; the span is then only a lower bound. */
 export function attemptDuration(timing: Timing): { readonly ms: number; readonly partial: boolean } | undefined {
+  if (timing.totalDurationMs != null) return { ms: timing.totalDurationMs, partial: false };
   if (timing.activities.length === 0) return undefined;
   return { ms: timingSpan(timing), partial: timing.state !== "complete" || timing.hasMore };
 }
@@ -74,6 +75,21 @@ export function AttemptSummary({
         <Kpi label={t("attempt.duration")} value={durationText()} />
       </div>
     </div>
+  );
+}
+
+/** Says which parts are missing because the result came from an archive, and not because nothing was recorded. */
+export function ArchivedParts({ attempt }: { readonly attempt: Attempt }): ReactElement | null {
+  const { t } = useTranslation();
+  if (attempt.source !== "archive") return null;
+  const missing = Object.entries(attempt.sections).filter(([, { state }]) => state === "not-archived");
+  return (
+    <p role="note">
+      {t("attempt.archived")} {t("attempt.sectionState.not-archived")}:
+      {missing
+        .map(([name]) => t(`attempt.archivedPart.${name as keyof Attempt["sections"]}`))
+        .join(t("attempt.archivedPart.separator"))}
+    </p>
   );
 }
 

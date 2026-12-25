@@ -7,9 +7,23 @@ import { toolCallCount } from "../model/trace.ts";
 import { Kpi } from "./summary.tsx";
 
 export function AttemptUsage({ usage, trace }: { readonly usage: Usage; readonly trace: Trace }): ReactElement {
+  const { t } = useTranslation();
+  const archivedTokens = [t("usage.inputTotal"), usage.totals.inputTotalTokens] as const;
   const rows: (readonly [string, string])[] = [
-    ["turns", String(trace.conversation.turns.length + trace.conversation.omittedTurnCount)],
-    ["tool calls", String(toolCallCount(trace))],
+    ...(trace.conversation.state === "not-archived"
+      ? []
+      : ([
+          ["turns", String(trace.conversation.turns.length + trace.conversation.omittedTurnCount)],
+          ["tool calls", String(toolCallCount(trace))],
+        ] as const)),
+    ...(usage.state === "not-archived"
+      ? ([archivedTokens, [t("usage.output"), usage.totals.outputTokens]] as const).map(
+          ([label, total]): readonly [string, string] => [
+            label,
+            total?.value == null ? t("cell.metricUnavailable") : total.value.toLocaleString(),
+          ],
+        )
+      : []),
     ...usage.observations.map((item): readonly [string, string] => {
       if (item.kind === "token-bucket") return [`${item.provider} ${item.bucket}`, item.tokens.toLocaleString()];
       if (item.kind === "request") return [`${item.provider} ${item.requestKind}`, "1"];

@@ -42,6 +42,7 @@ import { readJudgeMaterial } from "../assertions/judge-material.ts";
 import { readScoreMatchAudit } from "../assertions/score-match-audit.ts";
 import type { ScoreMatchAuditImageContent } from "../assertions/score-match-audit.ts";
 import type { InspectionAssertionImage } from "./reader-types.ts";
+import type { ArchivedGrading } from "../run/archive/index.ts";
 import type { InspectionFactSource } from "./source.ts";
 import type { InspectionAgentTurnsRead } from "./trace.ts";
 import { toolCommandPreview, toolCommandText, type InspectionToolCommandPreview } from "./tool-command.ts";
@@ -118,6 +119,18 @@ export function projectAttemptAssertionDetail(
   const turns = () =>
     projection === "full" && entry.evaluation.kind !== "ordinary" ? agentTurns() : { state: "not-recorded" as const };
   return projectAssertionDetail(source, assertions, turns, entry, projection, page);
+}
+
+/** An archive keeps the name and the conclusion of an Assertion, and none of its evidence. */
+export function projectArchivedAssertion({ entryId, ...conclusion }: ArchivedGrading["assertions"][number]) {
+  return decodeAssertionDetail({
+    entryId,
+    state: "not-archived",
+    conclusion,
+    sourceSites: [],
+    check: missingCheck(entryId, "not-archived"),
+    matcher: missingMatcher("not-archived"),
+  });
 }
 
 export function projectAttemptAssertionList<A>(
@@ -1482,7 +1495,7 @@ function projectMatcherDebugger(
 }
 
 function missingCheck(entryId: string, state: string): InspectionJson {
-  return diagnosticNode(entryId, state, null, null, "not-recorded", null, []);
+  return diagnosticNode(entryId, state, null, null, state === "not-archived" ? null : "not-recorded", null, []);
 }
 
 function missingMatcher(state: string): InspectionJson {
@@ -1495,7 +1508,10 @@ function missingMatcher(state: string): InspectionJson {
     result: null,
     targets: [],
     debugger: null,
-    sandboxCommandJoin: { state: "unavailable" as const, reason: "not-recorded" as const },
+    sandboxCommandJoin: {
+      state: "unavailable" as const,
+      reason: state === "not-archived" ? ("not-archived" as const) : ("not-recorded" as const),
+    },
   });
 }
 

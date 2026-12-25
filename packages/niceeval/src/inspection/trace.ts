@@ -93,6 +93,13 @@ export interface AttemptTraceAttachments {
   readonly sandboxCommands: TraceAttachmentInput | undefined;
   readonly runnerActivities: TraceAttachmentInput | undefined;
   readonly runnerDiagnostics: TraceAttachmentInput | undefined;
+  /** Set for an Attempt that came from an archive. Every other field is then undefined. */
+  readonly archived?: ArchivedTraceInput;
+}
+
+export interface ArchivedTraceInput {
+  readonly originAttempt: string;
+  readonly conversation: ConversationRead;
 }
 
 /** One stable, sealed identity accepted by `attempt.trace.detail`. */
@@ -114,6 +121,38 @@ type AttachmentRead<Value> =
 export type InspectionAgentTurnsRead = AttachmentRead<AgentTurnsAttachment> & {
   readonly observed?: Extract<ReturnType<typeof projectObservedSourceEvents>, { readonly state: "available" }>;
 };
+type RecordedTurn = AgentTurnsAttachment["segments"][number];
+/** A turn as readers see it. An archive has fewer facts about a turn, and keeps some items only as text. */
+export interface ConversationTurn extends Pick<RecordedTurn, "turnId" | "sequence" | "sessionId" | "usage"> {
+  readonly outcome: TurnOutcome;
+  readonly terminal: RecordedTurn["terminal"] | { readonly state: "not-archived" };
+  readonly items: readonly ConversationItem[];
+}
+export type ConversationItem =
+  | RecordedTurn["items"][number]
+  | (Pick<RecordedTurn["items"][number], "itemId" | "eventId" | "sessionSequence" | "textTruncations"> & {
+      readonly kind: "other";
+      readonly type: string;
+      readonly summary: string;
+    });
+type TurnOutcome = AgentTurnOutcome | "waiting" | "unknown";
+/** The recorded turns of an Attempt, or the turns that its archive kept. */
+export type ConversationRead =
+  | AttachmentRead<{
+      readonly collection: AgentTurnsAttachment["collection"];
+      readonly segments: readonly ConversationTurn[];
+    }>
+  | { readonly state: "not-archived" };
+
+const NOT_ARCHIVED = { state: "not-archived" } as const;
+
+function readConversation({
+  archived,
+  agentTurns,
+}: Pick<AttemptTraceAttachments, "archived" | "agentTurns">): ConversationRead {
+  return archived === undefined ? readAgentTurns(agentTurns) : archived.conversation;
+}
+
 type InspectionTraceDetailItem = Extract<InspectionTraceDetailResult, { readonly kind: "item" }>["item"];
 
 interface CollectionValue {
@@ -124,7 +163,7 @@ interface CollectionValue {
 }
 
 interface ProjectionState {
-  readonly state: "complete" | "partial" | "not-recorded" | "invalid";
+  readonly state: "complete" | "partial" | "not-recorded" | "not-archived" | "invalid";
   readonly limitations: readonly (SourceReceiptLimitation | { readonly issue: string })[];
 }
 
@@ -151,19 +190,18 @@ export function projectAttemptTrace(
     continuation: undefined,
   },
 ): InspectionTraceResult {
-  const agentTurns = readCurrentAttachment(NiceEvalCurrentRecordAttachments.agentTurns, attachments.agentTurns);
-  const turnContexts = readCurrentAttachment(NiceEvalCurrentRecordAttachments.turnContexts, attachments.turnContexts);
-  const sandboxCommands = readCurrentAttachment(
-    NiceEvalCurrentRecordAttachments.sandboxCommands,
-    attachments.sandboxCommands,
-  );
-  const runnerDiagnostics = readRunnerDiagnostics(attachments.runnerDiagnostics);
+  const { archived } = attachments;
+  const agentTurns = readConversation(attachments);
+  const turnContexts = archived === undefined ? readTurnContexts(attachments.turnContexts) : NOT_ARCHIVED;
+  const sandboxCommands = archived === undefined ? readSandboxCommands(attachments.sandboxCommands) : NOT_ARCHIVED;
+  const runnerDiagnostics =
+    archived === undefined ? readRunnerDiagnostics(attachments.runnerDiagnostics) : NOT_ARCHIVED;
   const conversationProjection = availability(agentTurns, CONVERSATION_TARGETS);
   const contextProjection = availability(turnContexts, CONTEXT_TARGETS);
   const commandProjection = availability(sandboxCommands, COMMAND_TARGETS);
   const conversationEvidenceLimitations = typedConversationCoverageLimitations(agentTurns);
   const contextLimitations: InspectionTraceResult["conversation"]["limitations"] =
-    contextProjection.state === "complete"
+    contextProjection.state === "complete" || contextProjection.state === "not-archived"
       ? []
       : [
           {
@@ -172,7 +210,10 @@ export function projectAttemptTrace(
             limitations: contextProjection.limitations,
           },
         ];
-  const allConversationLimitations = [
+  const allConversationLimitations: InspectionTraceResult["conversation"]["limitations"] = [
+    ...(archived !== undefined && agentTurns.state === "available" && agentTurns.value.collection.state === "partial"
+      ? [{ source: "archive" as const, state: "partial" as const }]
+      : []),
     ...conversationProjection.limitations,
     ...conversationEvidenceLimitations,
     ...contextLimitations,
@@ -193,7 +234,7 @@ export function projectAttemptTrace(
           ...("sessionId" in turn ? { sessionId: turn.sessionId } : {}),
           outcome: turn.outcome,
           terminal: projectTypedTurnTerminal(turn.terminal),
-          context: projectTypedTurnContext(contexts.get(turn.turnId)),
+          context: archived === undefined ? projectTypedTurnContext(contexts.get(turn.turnId)) : NOT_ARCHIVED,
         }))
       : [];
   const items =
@@ -218,23 +259,28 @@ export function projectAttemptTrace(
       ? agentTurns.value.segments.reduce((total, turn) => total + turn.items.length, 0)
       : 0;
   const totalCommandCount = sandboxCommands.state === "available" ? sandboxCommands.value.segments.length : 0;
+  const conversationState =
+    conversationProjection.state === "complete" && allConversationLimitations.length > 0
+      ? "partial"
+      : conversationProjection.state;
+  function executionState() {
+    if (archived === undefined) return conversationProjection.state;
+    // An archive never keeps an execution trace, so it cannot say that none was recorded.
+    return conversationState === "not-recorded" ? "not-archived" : conversationState;
+  }
+  function originAttempt() {
+    if (archived !== undefined) return archived.originAttempt;
+    const physical = attachments.agentTurns?.physical;
+    return physical === undefined ? "not-recorded" : `${physical.ownerRunId}:${physical.ownerAttemptId ?? "missing"}`;
+  }
   const executionProjection =
     execution.state === "not-recorded"
-      ? projectAgentItemsAsExecution(
-          source,
-          attachments.agentTurns,
-          agentTurns,
-          conversationProjection.state,
-          executionFilters,
-        )
+      ? projectAgentItemsAsExecution(source, originAttempt(), agentTurns, executionState(), executionFilters)
       : execution;
   const result: InspectionTraceResult = {
     execution: executionProjection,
     conversation: {
-      state:
-        conversationProjection.state === "complete" && allConversationLimitations.length > 0
-          ? "partial"
-          : conversationProjection.state,
+      state: conversationState,
       limitations: conversationLimitations,
       limitationsTruncated: conversationLimitations.length < allConversationLimitations.length,
       omittedLimitationCount: allConversationLimitations.length - conversationLimitations.length,
@@ -270,9 +316,9 @@ export function projectAttemptTrace(
  */
 function projectAgentItemsAsExecution(
   source: InspectionFactSource,
-  attachment: TraceAttachmentInput | undefined,
-  agentTurns: InspectionAgentTurnsRead,
-  state: "complete" | "partial" | "not-recorded" | "invalid",
+  originAttempt: string,
+  agentTurns: ConversationRead,
+  state: ProjectionState["state"],
   request: ExecutionTraceFilters & { readonly continuation: string | undefined },
 ): InspectionTraceResult["execution"] {
   const filters: ExecutionTraceFilters = {
@@ -284,10 +330,7 @@ function projectAgentItemsAsExecution(
   };
   const continuationContext = {
     source,
-    originAttempt:
-      attachment === undefined
-        ? "not-recorded"
-        : `${attachment.physical.ownerRunId}:${attachment.physical.ownerAttemptId ?? "missing"}`,
+    originAttempt,
     sourceFamily: EXECUTION_TRACE_CONTINUATION_FAMILIES.agentTurns,
     familyRevision: NiceEvalCurrentRecordAttachments.agentTurns.revision,
     filters,
@@ -296,9 +339,9 @@ function projectAgentItemsAsExecution(
     request.continuation === undefined
       ? -1
       : decodeExecutionTraceContinuation(request.continuation, continuationContext);
-  if (state === "not-recorded") {
+  if (state === "not-recorded" || state === "not-archived") {
     return {
-      state: "not-recorded",
+      state,
       limitations: [],
       traces: [],
       events: [],
@@ -472,6 +515,8 @@ function agentItemSummary(item: InspectionTraceResult["conversation"]["items"][n
     case "compaction":
     case "context-injection":
       return item.summary;
+    case "other":
+      return `${item.type}: ${item.summary}`;
     case "subagent":
       return `${item.label}: ${item.summary}`;
     case "input-request":
@@ -495,14 +540,9 @@ type InspectionTurnContextSegment =
     : never;
 
 function projectTypedTurnTerminal(
-  terminal: ReturnType<typeof readAgentTurns> extends AttachmentRead<infer Value>
-    ? Value extends { readonly segments: readonly (infer Segment)[] }
-      ? Segment extends { readonly terminal: infer Terminal }
-        ? Terminal
-        : never
-      : never
-    : never,
+  terminal: ConversationTurn["terminal"],
 ): InspectionTraceResult["conversation"]["turns"][number]["terminal"] {
+  if (terminal.state === "not-archived") return terminal;
   const coverage = conversationCoverage(terminal);
   if (terminal.state === "unavailable") {
     return {
@@ -543,12 +583,13 @@ function projectTypedTurnContext(
 }
 
 function typedConversationCoverageLimitations(
-  agentTurns: ReturnType<typeof readAgentTurns>,
+  agentTurns: ConversationRead,
 ): readonly TraceEvidenceCoverageLimitation[] {
   if (agentTurns.state !== "available") return [];
   const limitations: TraceEvidenceCoverageLimitation[] = [];
   const channels = ["events", "actions", "messages", "status", "data"] as const;
   for (const turn of agentTurns.value.segments) {
+    if (turn.terminal.state === "not-archived") continue;
     if (turn.terminal.state === "unavailable") {
       limitations.push({
         source: "agent-turns",
@@ -584,7 +625,7 @@ export function projectAttemptTraceDetail(
   attachments: AttemptTraceAttachments,
   selector: AttemptTraceDetailSelector,
 ): InspectionTraceDetailResult | undefined {
-  const agentTurns = readAgentTurns(attachments.agentTurns);
+  const agentTurns = readConversation(attachments);
   const commands = readSandboxCommands(attachments.sandboxCommands);
   let detail: InspectionTraceDetailResult | undefined;
   switch (selector.kind) {
@@ -656,8 +697,8 @@ export function projectToolCommandEvidence(
 }
 
 function projectTypedTraceIdentityIndex(
-  agentTurns: ReturnType<typeof readAgentTurns>,
-  commands: ReturnType<typeof readSandboxCommands>,
+  agentTurns: ConversationRead,
+  commands: ReturnType<typeof readSandboxCommands> | typeof NOT_ARCHIVED,
 ): InspectionTraceResult["identityIndex"] {
   const maximumIdentityCount = 256;
   const itemIds: string[] = [];
@@ -688,13 +729,7 @@ function projectTypedTraceIdentityIndex(
 }
 
 function projectTypedConversationItem(
-  item: ReturnType<typeof readAgentTurns> extends AttachmentRead<infer Value>
-    ? Value extends { readonly segments: readonly (infer Segment)[] }
-      ? Segment extends { readonly items: readonly (infer Item)[] }
-        ? Item
-        : never
-      : never
-    : never,
+  item: ConversationItem,
   turnId: string,
 ): InspectionTraceResult["conversation"]["items"][number] {
   const sequence = item.sessionSequence;
@@ -764,6 +799,10 @@ function projectTypedConversationItem(
         responseTruncated: response?.truncated ?? false,
       };
     }
+    case "other": {
+      const summary = boundedText(item.summary, MAX_CONVERSATION_TEXT_BYTES);
+      return { ...base, kind: item.kind, type: item.type, summary: summary.value, summaryTruncated: summary.truncated };
+    }
     case "skill-load":
     case "conversation-error": {
       const summary = boundedText(item.summary, MAX_CONVERSATION_TEXT_BYTES);
@@ -779,10 +818,10 @@ function projectTypedConversationItem(
 }
 
 export function projectTraceTurnDetail(
-  attachment: TraceAttachmentInput | undefined,
+  attachments: Pick<AttemptTraceAttachments, "archived" | "agentTurns">,
   turnId: string,
 ): Extract<InspectionTraceDetailResult, { readonly kind: "turn" }> | undefined {
-  const turns = readAgentTurns(attachment);
+  const turns = readConversation(attachments);
   if (turns.state !== "available") return undefined;
   const turn = turns.value.segments.find((value) => value.turnId === turnId);
   if (turn === undefined) return undefined;
@@ -795,7 +834,7 @@ export function projectTraceTurnDetail(
 }
 
 function projectTraceItemDetail(
-  agentTurns: ReturnType<typeof readAgentTurns>,
+  agentTurns: ConversationRead,
   itemId: string,
 ): Extract<InspectionTraceDetailResult, { readonly kind: "item" }> | undefined {
   if (agentTurns.state !== "available") return undefined;
@@ -812,13 +851,13 @@ function projectTraceItemDetail(
 }
 
 function projectToolOccurrenceDetail(
-  agentTurns: ReturnType<typeof readAgentTurns>,
+  agentTurns: ConversationRead,
   toolOccurrenceId: string,
 ): Extract<InspectionTraceDetailResult, { readonly kind: "tool-occurrence" }> | undefined {
   if (agentTurns.state !== "available") return undefined;
   let call: InspectionTraceDetailItem | undefined;
   let result: InspectionTraceDetailItem | undefined;
-  let callTurn: { readonly turnId: string; readonly sequence: number; readonly outcome: AgentTurnOutcome } | undefined;
+  let callTurn: { readonly turnId: string; readonly sequence: number; readonly outcome: TurnOutcome } | undefined;
   let resultTurn: typeof callTurn;
   for (const turn of agentTurns.value.segments) {
     for (const item of turn.items) {
@@ -888,7 +927,7 @@ function projectTraceCommandDetail(
 function traceTurnIdentity(turn: {
   readonly turnId: string;
   readonly sequence: number;
-  readonly outcome: AgentTurnOutcome;
+  readonly outcome: TurnOutcome;
 }) {
   return { turnId: turn.turnId, sequence: turn.sequence, outcome: turn.outcome };
 }
@@ -908,17 +947,11 @@ function projectFullInvocation(
 }
 
 function projectFullConversationItem(
-  item: ReturnType<typeof readAgentTurns> extends AttachmentRead<infer Value>
-    ? Value extends { readonly segments: readonly (infer Segment)[] }
-      ? Segment extends { readonly items: readonly (infer Item)[] }
-        ? Item
-        : never
-      : never
-    : never,
+  item: ConversationItem,
   turn: {
     readonly turnId: string;
     readonly sequence: number;
-    readonly outcome: AgentTurnOutcome;
+    readonly outcome: TurnOutcome;
     readonly sessionId: string | undefined;
   },
   toolCommandInlineBytes?: number,
@@ -991,6 +1024,8 @@ function projectFullConversationItem(
         response: item.responseSummary,
         ...(truncation("responseSummary") === undefined ? {} : { responseTruncation: truncation("responseSummary") }),
       };
+    case "other":
+      return { ...base, kind: item.kind, type: item.type, summary: item.summary };
     case "skill-load":
     case "conversation-error":
       return {
@@ -1133,11 +1168,12 @@ function readAdapterUsageAttachment(
 }
 
 function availability<Value extends CollectionValue>(
-  read: AttachmentRead<Value>,
+  read: AttachmentRead<Value> | typeof NOT_ARCHIVED,
   targets: ReadonlySet<SourceReceiptLimitation["target"]>,
 ): ProjectionState {
   switch (read.state) {
     case "not-recorded":
+    case "not-archived":
       return { state: read.state, limitations: [] };
     case "invalid":
       return {
@@ -1218,15 +1254,7 @@ function readTurnContexts(attachment?: TraceAttachmentInput) {
   return readCurrentAttachment(NiceEvalCurrentRecordAttachments.turnContexts, attachment);
 }
 
-function conversationCoverage(
-  terminal: ReturnType<typeof readAgentTurns> extends AttachmentRead<infer Value>
-    ? Value extends { readonly segments: readonly (infer Segment)[] }
-      ? Segment extends { readonly terminal: infer Terminal }
-        ? Terminal
-        : never
-      : never
-    : never,
-) {
+function conversationCoverage(terminal: RecordedTurn["terminal"]) {
   if (terminal.state === "unavailable") {
     return {
       coverage: { state: "unavailable" as const, reason: terminal.reason },
@@ -1652,6 +1680,8 @@ export function unavailableInspectionUsageTotals(): InspectionAttemptUsageResult
   };
 }
 
+type CostSource = "reported" | "estimated" | "mixed";
+
 export function combineInspectionUsageTotals(
   usages: readonly Pick<InspectionAttemptUsageResult, "totals">[],
   incomplete: boolean,
@@ -1696,6 +1726,7 @@ export function combineInspectionUsageTotals(
     {
       readonly amount: string;
       readonly coveredCalls: number;
+      readonly source: CostSource;
       readonly reportedCalls: number;
       readonly estimatedCalls: number;
     }
@@ -1706,17 +1737,16 @@ export function combineInspectionUsageTotals(
       const current = effectiveCosts.get(entry.currency);
       effectiveCosts.set(entry.currency, {
         amount: current === undefined ? entry.value : addCanonicalDecimal(current.amount, entry.value),
+        source: current === undefined || current.source === entry.source ? entry.source : "mixed",
         coveredCalls: (current?.coveredCalls ?? 0) + entry.coveredCalls,
         reportedCalls: (current?.reportedCalls ?? 0) + entry.reportedCalls,
         estimatedCalls: (current?.estimatedCalls ?? 0) + entry.estimatedCalls,
       });
     }
   }
-  function sourceFor(reported: number, estimated: number) {
-    if (reported > 0 && estimated > 0) return "mixed" as const;
-    if (reported > 0) return "reported" as const;
-    if (estimated > 0) return "estimated" as const;
-    return null;
+  function totalSource(): CostSource | null {
+    const sources = [...new Set([...effectiveCosts.values()].map(({ source }) => source))];
+    return sources.length > 1 ? "mixed" : (sources[0] ?? null);
   }
   function costState() {
     if (effectiveCosts.size === 0) return "unavailable" as const;
@@ -1724,8 +1754,6 @@ export function combineInspectionUsageTotals(
     return "complete" as const;
   }
   const totalCalls = adapterCosts.reduce((sum, value) => sum + value.totalCalls, 0);
-  const reportedCalls = [...effectiveCosts.values()].reduce((sum, value) => sum + value.reportedCalls, 0);
-  const estimatedCalls = [...effectiveCosts.values()].reduce((sum, value) => sum + value.estimatedCalls, 0);
   const inputTotalTokens = numeric("inputTotalTokens");
   const cacheReadTokens = numeric("cacheReadTokens");
   const cacheWriteTokens = numeric("cacheWriteTokens");
@@ -1762,13 +1790,13 @@ export function combineInspectionUsageTotals(
       : {
           costs: {
             state: costState(),
-            source: sourceFor(reportedCalls, estimatedCalls),
+            source: totalSource(),
             values: [...effectiveCosts.entries()]
               .sort(([left], [right]) => left.localeCompare(right))
               .map(([currency, value]) => ({
                 currency,
                 value: value.amount,
-                source: sourceFor(value.reportedCalls, value.estimatedCalls)!,
+                source: value.source,
                 coveredCalls: value.coveredCalls,
                 reportedCalls: value.reportedCalls,
                 estimatedCalls: value.estimatedCalls,
@@ -1872,14 +1900,17 @@ function readSandboxCommands(attachment?: TraceAttachmentInput) {
 }
 
 export function projectAttemptTiming(
-  attachments: Pick<AttemptTraceAttachments, "runnerActivities">,
+  attachments: Pick<AttemptTraceAttachments, "runnerActivities" | "archived">,
   offset = 0,
 ): InspectionAttemptTimingResult {
-  return projectTiming(readRunnerActivities(attachments.runnerActivities), offset);
+  return projectTiming(
+    attachments.archived === undefined ? readRunnerActivities(attachments.runnerActivities) : NOT_ARCHIVED,
+    offset,
+  );
 }
 
 function projectTiming(
-  activities: ReturnType<typeof readRunnerActivities>,
+  activities: ReturnType<typeof readRunnerActivities> | typeof NOT_ARCHIVED,
   offset: number,
 ): InspectionAttemptTimingResult {
   const sourceState = availability(activities, TIMING_TARGETS);
@@ -1927,7 +1958,7 @@ function readRunnerActivities(attachment?: TraceAttachmentInput) {
 }
 
 function projectDiagnostics(
-  diagnostics: ReturnType<typeof readRunnerDiagnostics>,
+  diagnostics: ReturnType<typeof readRunnerDiagnostics> | typeof NOT_ARCHIVED,
 ): InspectionTraceResult["diagnostics"] {
   const sourceState = availability(diagnostics, DIAGNOSTIC_TARGETS);
   const limitations = sourceState.limitations.slice(0, MAX_SOURCE_LIMITATIONS);
@@ -2073,8 +2104,11 @@ function jsonByteLength(value: unknown): number {
 }
 
 /** Bounded diagnostic projection shared by the Attempt overview and execution outline. */
-export function projectAttemptDiagnostics(attachment?: TraceAttachmentInput): InspectionTraceResult["diagnostics"] {
-  return projectDiagnostics(readRunnerDiagnostics(attachment));
+export function projectAttemptDiagnostics({
+  archived,
+  runnerDiagnostics,
+}: Pick<AttemptTraceAttachments, "archived" | "runnerDiagnostics">): InspectionTraceResult["diagnostics"] {
+  return projectDiagnostics(archived === undefined ? readRunnerDiagnostics(runnerDiagnostics) : NOT_ARCHIVED);
 }
 
 /** Resolve a saved diagnostic by the Evidence ID advertised in attempt.get. */

@@ -178,7 +178,7 @@ export function projectAdapterModelUsage(
   models: ModelRolesWire | undefined,
   unavailable: {
     readonly basis: "recorded-calls" | "reported-sends" | "unavailable";
-    readonly reason: "source-invalid" | "usage-not-recorded" | "physical-call-identity-not-recorded";
+    readonly reason: "source-invalid" | "usage-not-recorded" | "not-archived" | "physical-call-identity-not-recorded";
   } = { basis: "unavailable", reason: "usage-not-recorded" },
   producerCompletenessKnown = true,
   page = 0,

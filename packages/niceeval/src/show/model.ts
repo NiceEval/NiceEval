@@ -19,9 +19,10 @@ export type MetricState = "available" | "partial" | "unavailable" | "empty" | "u
 export type Verdict = PublicVerdict;
 export type MembershipAction = RecordMembershipAction;
 export type AttemptOutcome = RecordAttemptOutcome;
-export type AgentTurnOutcome = ReceiptAgentTurnOutcome;
+/** An archive keeps the status of a turn, which has two more values. */
+export type AgentTurnOutcome = ReceiptAgentTurnOutcome | "waiting" | "unknown";
 export type SectionState = "available" | "not-recorded" | "not-archived" | "partial" | "unavailable";
-export type ProjectionState = "complete" | "partial" | "not-recorded" | "invalid";
+export type ProjectionState = "complete" | "partial" | "not-recorded" | "not-archived" | "invalid";
 export type SourceState = "available" | "not-recorded" | "not-archived" | "invalid";
 export type ScoredValue = InspectionScoredValue;
 export type SourceContent =
@@ -128,6 +129,7 @@ export interface RunView {
   readonly experimentId: string;
   readonly displayName?: string;
   readonly adapter: ShowAdapterIdentity | undefined;
+  readonly source: "archive" | undefined;
   readonly state: "active" | "recovering" | "completed" | "interrupted" | "failed";
   readonly startedAt: number;
   readonly completedAt: number | undefined;
@@ -155,6 +157,7 @@ export interface RunView {
   }[];
 }
 export interface AttemptView {
+  readonly source: "archive" | undefined;
   readonly verdictCauses: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["verdictCauses"] | undefined;
   readonly failedGates: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["failedGates"] | undefined;
   readonly diagnostics: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["diagnostics"] | undefined;
@@ -356,6 +359,7 @@ export function projectRun(document: InspectionSuccessDocumentFor<"run.get">): R
   const value = detail.value;
   const presentation = document.selection.selectedRuns?.find(({ runId }) => runId === value.runId);
   return {
+    source: value.source,
     diagnostics: detail.diagnostics,
     runId: value.runId,
     experimentId: value.experimentId,
@@ -396,6 +400,7 @@ export function projectAttempt(
 ): AttemptView {
   const value = document.attempt;
   return {
+    source: value.source,
     locator: value.locator,
     notes: value.notes,
     agentInstall: value.agentInstall,

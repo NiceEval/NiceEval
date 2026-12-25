@@ -61,7 +61,7 @@ const operation = <Kind extends string, Fields extends Schema.Struct.Fields>(kin
   Schema.Struct({ kind: Schema.Literal(kind), ...fields });
 
 const SourceSchema = Schema.Struct({
-  kind: Schema.Literals(["project-record", "external-record"]),
+  kind: Schema.Literals(["project-record", "project-archive", "external-record"]),
   publicationCutoffIdentity: Schema.String,
 });
 const PublicationCutoffSchema = Schema.Struct({
@@ -128,7 +128,7 @@ const CompareSuccessMetadataSchema = SuccessMetadataSchema.pipe(
 );
 
 const ArtifactsResultSchema = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("not-recorded") }),
+  Schema.Struct({ state: Schema.Literals(["not-recorded", "not-archived"]) }),
   Schema.Struct({
     state: Schema.Literal("available"),
     value: InspectionArtifactsValueSchema,
@@ -284,7 +284,7 @@ export const inspectionProtocolRegistry = Object.freeze({
           nextOffset: Schema.NullOr(Schema.Number),
         }),
         Schema.Struct({ state: Schema.Literal("invalid") }),
-        Schema.Struct({ state: Schema.Literal("not-recorded") }),
+        Schema.Struct({ state: Schema.Literals(["not-recorded", "not-archived"]) }),
       ]),
     },
     factKinds: ["assertions"],

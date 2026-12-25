@@ -24,6 +24,7 @@ export function AttemptFileChanges({
   if (query.data === undefined) return <Loaded query={query}>{() => null}</Loaded>;
   const diff = query.data.diff;
   if (diff.state === "not-recorded") return null;
+  if (diff.state === "not-archived") return <p>{t("attempt.sectionState.not-archived")}</p>;
   if (diff.state === "invalid") return <p role="alert">{t("fileChanges.unavailable")}</p>;
   const detail = diff.detail;
   function selectChange(nextChangeId: string | undefined) {
@@ -125,7 +126,7 @@ export function Artifacts({
     <section>
       <h3>Artifacts</h3>
       {value.state !== "available" ? (
-        <p>{value.state}</p>
+        <p>{value.state === "not-archived" ? t("attempt.sectionState.not-archived") : value.state}</p>
       ) : (
         <>
           <ul>

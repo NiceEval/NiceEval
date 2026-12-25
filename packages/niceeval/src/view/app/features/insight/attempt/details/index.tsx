@@ -18,7 +18,7 @@ import { Commands, Turns } from "./conversation.tsx";
 import { ExecutionTrace } from "./execution-trace.tsx";
 import { Artifacts, AttemptFileChanges } from "./files.tsx";
 import { Disclosure, Loaded } from "../../components/section.tsx";
-import { AttemptSummary, Gradings, RecordingDetails } from "./summary.tsx";
+import { ArchivedParts, AttemptSummary, Gradings, RecordingDetails } from "./summary.tsx";
 import { AttemptUsage, ExternalUsage } from "./usage.tsx";
 
 const NO_POSITIONS: AttemptSources["positions"] = new Map();
@@ -44,6 +44,7 @@ export function AttemptDetails({
   return (
     <Col className={undefined}>
       <AttemptSummary attempt={attempt} locale={locale} />
+      <ArchivedParts attempt={attempt} />
       <Gradings attempt={attempt} locale={locale} />
       <VerdictCauses attempt={attempt} />
       <Diagnostics attempt={attempt} />
@@ -319,7 +320,7 @@ function Execution({
               <Conversation locator={locator} conversation={conversation} shownTurnIds={NO_TURNS} locale={locale} />
             ) : null}
             <Commands locator={locator} trace={value} />
-            {execution.state === "not-recorded" ? null : (
+            {execution.state === "not-recorded" || execution.state === "not-archived" ? null : (
               <Disclosure
                 summary={t("executionTrace.title")}
                 open={(standalone && execution.events.length > 0) || selectedId !== undefined}

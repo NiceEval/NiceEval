@@ -25,6 +25,7 @@ import {
 import { startExternalRecordImport } from "../record/sqlite/external-record-import.ts";
 import { publicationCutoffIdentity } from "../run/storage/cutoff.ts";
 import type { PublicationCutoff, ReadableRunResource, RunResourcePage } from "../run/storage/types.ts";
+import type { InspectionSourceProvenance } from "./codec.ts";
 import { projectResultsExist } from "../record/sqlite/project-read-store.ts";
 import { recordSqlitePath } from "../record/sqlite/project-store.ts";
 
@@ -53,7 +54,9 @@ export class InspectionIntegrityError extends Data.TaggedError("InspectionIntegr
 /** Browser-neutral fixed reader capability backed by one pinned Record generation. */
 export interface InspectionFactSource {
   readonly readAttemptState?: PinnedRecordReadSession["readAttemptState"];
-  readonly kind: InspectionSource["kind"];
+  readonly kind: InspectionSourceProvenance["kind"];
+  /** What to tell the reader first, when archives stand in for the result store. */
+  readonly archiveSource?: string;
   readonly beginOperation: (deadlineEpochMs?: number) => void;
   readonly cutoff: () => PublicationCutoff & { readonly identity: string };
   readonly findExperimentRunIds: (experimentId: string) => readonly string[];
@@ -198,6 +201,13 @@ function emptyOperationalFacts(): InspectionFactSource {
   };
 }
 
+/** Replaces the kind of a session whose results were loaded from archives. */
+export function archiveProvenance({
+  archiveSource,
+}: PinnedRecordReadSession): Partial<Pick<InspectionFactSource, "kind" | "archiveSource">> {
+  return archiveSource === undefined ? {} : { kind: "project-archive", archiveSource };
+}
+
 function sessionFacts(session: PinnedRecordReadSession, kind: InspectionSource["kind"]): InspectionFactSource {
   const publication = session.publicationCutoff();
   const cutoff = { ...publication, identity: publicationCutoffIdentity(publication) };
@@ -205,6 +215,7 @@ function sessionFacts(session: PinnedRecordReadSession, kind: InspectionSource["
     session.readSealedRunSummaryPage(afterRunId, pageSize, expectedCutoffIdentity ?? cutoff.identity);
   return {
     kind,
+    ...archiveProvenance(session),
     beginOperation: session.beginOperation ?? (() => {}),
     cutoff: () => cutoff,
     findExperimentRunIds: session.findExperimentRunIds,

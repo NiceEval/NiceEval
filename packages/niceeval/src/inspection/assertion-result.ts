@@ -415,11 +415,11 @@ const MatcherDebuggerSchema = Schema.Union([
 ]);
 const SandboxCommandJoinSchema = Schema.Struct({
   state: Schema.Literal("unavailable"),
-  reason: Schema.Literal("not-recorded"),
+  reason: Schema.Literals(["not-recorded", "not-archived"]),
 });
 const MissingMatcherSchema = Schema.Struct({
   state: Schema.Literal("missing"),
-  sourceState: Schema.Literals(["not-recorded", "invalid"]),
+  sourceState: Schema.Literals(["not-recorded", "not-archived", "invalid"]),
   comparator: Schema.Null,
   sourceLedger: Schema.Null,
   receipt: Schema.Null,
@@ -496,6 +496,16 @@ export const AssertionDetailResultSchema = Schema.toType(
     Schema.Struct({
       entryId: Schema.String,
       state: Schema.Literals(["not-recorded", "not-archived", "invalid"]),
+      /** Only for an archived Assertion. */
+      conclusion: Schema.optionalKey(
+        Schema.Struct({
+          label: Schema.String,
+          result: Schema.Literals(["passed", "failed", "measured", "unavailable", "errored"]),
+          measurement: Schema.optionalKey(Schema.Number),
+          points: Schema.optionalKey(Schema.Number),
+          gate: Schema.Boolean,
+        }),
+      ),
       issues: Schema.optional(
         Schema.Array(Schema.Struct({ code: RecordAttachmentIssueCodeSchema, path: Schema.Array(Schema.String) })),
       ),

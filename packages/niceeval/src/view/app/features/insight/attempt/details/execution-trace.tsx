@@ -280,7 +280,7 @@ export function ExecutionTrace({
     continuation === undefined ? undefined : attemptOperation("attempt.trace", locator, { continuation }),
   );
   const outline = continuation === undefined ? initial : page.data?.trace.execution;
-  if (initial.state === "not-recorded") return null;
+  if (initial.state === "not-recorded" || initial.state === "not-archived") return null;
   return (
     <section aria-label={t("executionTrace.title")} className="niceeval-col">
       <p>{initial.state}</p>

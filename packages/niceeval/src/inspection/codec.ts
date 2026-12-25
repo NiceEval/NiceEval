@@ -95,7 +95,7 @@ export type InspectionJson =
   | { readonly [key: string]: InspectionJson };
 
 export type InspectionSourceProvenance = {
-  readonly kind: "project-record" | "external-record";
+  readonly kind: "project-record" | "project-archive" | "external-record";
   readonly publicationCutoffIdentity: string;
 };
 export type InspectionFailureCode =

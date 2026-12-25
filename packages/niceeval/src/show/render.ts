@@ -915,7 +915,7 @@ export function renderExperiment(value: ExperimentView): string {
           ...totalCostBlocks(attempt.usage.totalCosts),
           ...modelUsageBlocks(attempt.usage),
           { meta: undefined, attachNext: false, kind: "divider", title: "Application totals" },
-          { kind: "keyValue", entries: usageTotalEntries(attempt.usage.totals) },
+          { kind: "keyValue", entries: usageTotalEntries(attempt.usage.totals, attempt.usage.state) },
         ]),
       ],
     },
@@ -959,6 +959,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
                   : adapterValue({ state: "available", value: value.adapter }),
             },
             { key: "State", value: factPhrase(value.state) },
+            ...sourceEntries(value.source),
             { key: "Started", value: new Date(value.startedAt).toISOString() },
             ...(value.completedAt === undefined
               ? []
@@ -1164,6 +1165,9 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
   return terminal(blocks);
 }
 
+const sourceEntries = (source: "archive" | undefined) =>
+  source === undefined ? [] : [{ key: "Source", value: source }];
+
 function runUsageBlocks(value: RunView["usage"]): TerminalPanelContentBlock & { readonly kind: "keyValue" } {
   return {
     kind: "keyValue",
@@ -1173,7 +1177,7 @@ function runUsageBlocks(value: RunView["usage"]): TerminalPanelContentBlock & { 
         key: "Members",
         value: `${value.observedMemberCount}/${value.expectedMemberCount} observed; ${value.recordedAttemptCount} recorded attempts`,
       },
-      ...usageTotalEntries(value.totals),
+      ...usageTotalEntries(value.totals, value.state),
       { key: "Limitations", value: String(value.limitations.length) },
     ],
   };
@@ -1190,10 +1194,10 @@ function memberUsageBlocks(
         key: "Summary",
         value:
           value.summary === null
-            ? "not recorded"
+            ? missingUsage(value.state)
             : `${value.summary.turnCount} turns; ${value.summary.observationCount} observations`,
       },
-      ...usageTotalEntries(value.totals),
+      ...usageTotalEntries(value.totals, value.state),
       {
         key: "Limitations",
         value: boundedPreview(value.limitations.length, value.limitationsTruncated, value.omittedLimitationCount),
@@ -1299,6 +1303,7 @@ export function renderAttempt(
             { key: "Experiment", value: value.experimentId },
             { key: "Eval", value: value.evalId },
             { key: "Run", value: value.originRunId },
+            ...sourceEntries(value.source),
             { key: "Attempt", value: value.attemptId },
             { key: "Planned attempt", value: value.plannedAttemptId },
             { key: "Outcome", value: value.outcome },
@@ -1357,14 +1362,14 @@ export function renderAttempt(
           meta: undefined,
           attachNext: false,
           kind: "divider",
-          title: `assertions ${value.sections.assertions} · ${value.assertions.entries.length} entries`,
+          title: `assertions ${factPhrase(value.sections.assertions)} · ${value.assertions.entries.length} entries`,
         },
         {
           kind: "keyValue",
           entries: [
             {
               key: "Summary",
-              value: `${value.sections.assertions}; entries: ${value.assertions.entries.length}`,
+              value: `${factPhrase(value.sections.assertions)}; entries: ${value.assertions.entries.length}`,
             },
           ],
         },
@@ -1535,7 +1540,7 @@ function failedGateBlocks(value: AttemptView, record: string | undefined): Termi
 
 function agentInstallBlocks(install: AttemptView["agentInstall"]): TerminalPanelContentBlock[] {
   if (install.state === "unavailable") {
-    return install.reason === "not-recorded"
+    return install.reason === "not-recorded" || install.reason === "not-archived"
       ? []
       : [{ kind: "keyValue", entries: [{ key: "Agent install", value: "unavailable (invalid attachment)" }] }];
   }
@@ -2320,6 +2325,7 @@ function formatProjectionLimitation(value: ProjectionLimitation): string {
     if (value.source === "agent-turns") {
       return `Agent turns; turn ${value.turnId}; ${factPhrase(value.channel)}; ${factPhrase(value.state)}; ${factPhrase(value.reason)}`;
     }
+    if (value.source === "archive") return "Archive; the conversation was not collected completely";
     const details = value.limitations.map(formatProjectionLimitation).join("; ");
     return `${factPhrase(value.source)}; ${factPhrase(value.state)}${details.length === 0 ? "" : `; ${details}`}`;
   }
@@ -2402,6 +2408,10 @@ function traceItemBlocks(item: TraceItem): readonly TerminalBlock[] {
     case "input-request":
       entries.push({ key: "State", value: factPhrase(item.state) });
       content = `Prompt: ${item.prompt}\nResponse: ${item.response ?? "not recorded"}`;
+      break;
+    case "other":
+      entries.push({ key: "Type", value: factPhrase(item.type) });
+      content = item.summary;
       break;
     case "skill-load":
     case "conversation-error":
@@ -2704,6 +2714,10 @@ function traceDetailItemBlocks(item: TraceDetailItem, title = `Item ${item.itemI
       entries.push({ key: "State", value: factPhrase(item.state) });
       content = `Prompt: ${item.prompt}\nResponse: ${item.response ?? "not recorded"}`;
       break;
+    case "other":
+      entries.push({ key: "Type", value: factPhrase(item.type) });
+      content = item.summary;
+      break;
     case "skill-load":
     case "conversation-error":
       entries.push({ key: "Reason", value: factPhrase(item.code) });
@@ -2827,6 +2841,14 @@ export function renderTiming(
             kind: "keyValue",
             entries: [
               { key: "State", value: factPhrase(value.state) },
+              ...(value.totalDurationMs === undefined
+                ? []
+                : [
+                    {
+                      key: "Total duration",
+                      value: value.totalDurationMs === null ? "unknown" : `${fmt(value.totalDurationMs)} ms`,
+                    },
+                  ]),
               { key: "Activities", value: String(value.activities.length) },
               {
                 key: "Omitted activities",
@@ -2880,18 +2902,24 @@ export function renderTiming(
 
 type UsageTotals = UsageView["totals"];
 
-function numericUsageTotal(total: UsageTotals["inputTokens"]): string {
-  return `${total.value === null ? "not recorded" : fmt(total.value)} (${total.state}; ${total.observationCount} observations)`;
+const missingUsage = (state: string): string => (state === "not-archived" ? "not archived" : "not recorded");
+
+function numericUsageTotal(total: UsageTotals["inputTokens"], missing: string): string {
+  return `${total.value === null ? missing : fmt(total.value)} (${total.state}; ${total.observationCount} observations)`;
 }
 
-function usageTotalEntries(totals: UsageTotals): readonly { readonly key: string; readonly value: string }[] {
+function usageTotalEntries(
+  totals: UsageTotals,
+  state: string,
+): readonly { readonly key: string; readonly value: string }[] {
+  const missing = missingUsage(state);
   return [
-    { key: "Input tokens", value: numericUsageTotal(totals.inputTokens) },
+    { key: "Input tokens", value: numericUsageTotal(totals.inputTokens, missing) },
     ...(totals.inputTotalTokens === undefined
       ? []
-      : [{ key: "Input including cache", value: numericUsageTotal(totals.inputTotalTokens) }]),
-    { key: "Output tokens", value: numericUsageTotal(totals.outputTokens) },
-    { key: "Requests", value: numericUsageTotal(totals.requests) },
+      : [{ key: "Input including cache", value: numericUsageTotal(totals.inputTotalTokens, missing) }]),
+    { key: "Output tokens", value: numericUsageTotal(totals.outputTokens, missing) },
+    { key: "Requests", value: numericUsageTotal(totals.requests, missing) },
     totals.costs === undefined
       ? {
           key: "Provider costs",
@@ -2909,11 +2937,14 @@ function usageTotalEntries(totals: UsageTotals): readonly { readonly key: string
           key: "Application cost",
           value: `${totals.costs.state}${totals.costs.state === "partial" ? "; known subtotal" : ""}; ${totals.costs.source ?? "unknown"}; ${
             totals.costs.values.length === 0
-              ? `0/${totals.costs.totalCalls} covered calls; no recorded values`
+              ? state === "not-archived"
+                ? "no value in the archive"
+                : `0/${totals.costs.totalCalls} covered calls; no recorded values`
               : totals.costs.values
-                  .map(
-                    (cost) =>
-                      `${cost.value} ${cost.currency} (${cost.coveredCalls}/${totals.costs!.totalCalls} covered calls; ${cost.source}; ${cost.estimatedCalls} estimated)`,
+                  .map((cost) =>
+                    totals.costs!.totalCalls === 0
+                      ? `${cost.value} ${cost.currency} (${cost.source}; calls not archived)`
+                      : `${cost.value} ${cost.currency} (${cost.coveredCalls}/${totals.costs!.totalCalls} covered calls; ${cost.source}; ${cost.estimatedCalls} estimated)`,
                   )
                   .join("; ")
           }`,
@@ -2933,6 +2964,7 @@ function totalCostBlocks(costs: UsageView["totalCosts"]): readonly TerminalPanel
     "token-buckets-incomplete": "Sealed prices lack required token buckets",
     "observed-usage-cost-incomplete": "Application usage observed. Physical call ledger and complete cost are missing",
     "usage-not-recorded": "Usage was not recorded completely",
+    "not-archived": "Cost was not known completely when the Run was archived",
   };
   const models = [...new Set(costs.gaps.flatMap((gap) => gap.models))].sort();
   return [
@@ -3228,7 +3260,7 @@ export function renderUsage(value: UsageView): string {
                   },
                 ]
               : []),
-            ...usageTotalEntries(value.totals),
+            ...usageTotalEntries(value.totals, value.state),
             {
               key: "Limitations",
               value: boundedPreview(value.limitations.length, value.limitationsTruncated, value.omittedLimitationCount),
@@ -3878,6 +3910,8 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
 }
 
 function isAssertionUnmet(assertion: AssertionDetailResult): boolean {
+  if ("conclusion" in assertion && assertion.conclusion !== undefined)
+    return assertion.conclusion.result !== "passed" && assertion.conclusion.result !== "measured";
   if (!("entry" in assertion)) return true;
   const { decision, contribution } = assertion.entry;
   if (decision.gate === "failed" || decision.result !== "matched") return true;
@@ -3920,6 +3954,13 @@ export function renderAssertions(
       title: assertionVerdictLine(verdict, score),
     });
   }
+  if (assertions.some((assertion) => "conclusion" in assertion))
+    blocks.push({
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title: "Read from the archive, which keeps no Assertion evidence",
+    });
   const counts = assertionRoleCounts(roles);
   if (counts !== "") blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: counts });
 
@@ -3932,8 +3973,20 @@ export function renderAssertions(
         meta: undefined,
         attachNext: false,
         kind: "divider",
-        title: `${assertion.entryId}: ${assertion.state}`,
+        title:
+          assertion.conclusion === undefined
+            ? `${assertion.entryId}: ${assertion.state}`
+            : `${assertion.conclusion.result}  ${assertion.entryId} · ${assertion.conclusion.label}`,
       });
+      if (assertion.conclusion !== undefined) {
+        const { gate, points, measurement } = assertion.conclusion;
+        const entries = [
+          ...(gate ? [{ key: "Gate", value: "yes" }] : []),
+          ...(points === undefined ? [] : [{ key: "Points", value: fmt(points) }]),
+          ...(measurement === undefined ? [] : [{ key: "Measured", value: fmt(measurement) }]),
+        ];
+        if (entries.length > 0) blocks.push({ kind: "keyValue", entries });
+      }
       continue;
     }
     const entry = assertion.entry;

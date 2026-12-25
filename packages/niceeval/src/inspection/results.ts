@@ -332,6 +332,8 @@ export const InspectionRunValueSchema = Schema.Struct({
   experimentId: ExperimentIdSchema,
   state: RunStateSchema,
   context: Schema.optional(RunContextSchema),
+  /** Set for a Run that was read from its archive instead of its own evidence. */
+  source: Schema.optionalKey(Schema.Literal("archive")),
   startedAt: UtcMillisSchema,
   completedAt: Schema.optional(UtcMillisSchema),
   plannedAttempts: Schema.Array(PlannedAttemptSchema),
@@ -509,11 +511,16 @@ const FailedGatesSchema = Schema.Struct({
 });
 
 export const InspectionAttemptResultSchema = Schema.Struct({
+  /** Set for an Attempt that was read from the archive of its Run. */
+  source: Schema.optionalKey(Schema.Literal("archive")),
   sandboxState: AttemptStateResultSchema,
   notes: AttemptNotesSchema,
   agentInstall: Schema.Union([
     Schema.Struct({ state: Schema.Literal("available"), value: AgentInstallFactsSchema }),
-    Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literals(["not-recorded", "invalid"]) }),
+    Schema.Struct({
+      state: Schema.Literal("unavailable"),
+      reason: Schema.Literals(["not-recorded", "not-archived", "invalid"]),
+    }),
   ]),
   verdictCauses: Schema.optional(VerdictCausesSchema),
   failedGates: Schema.optional(FailedGatesSchema),
@@ -567,7 +574,7 @@ const SourceSiteSchema = Schema.Struct({
 });
 const SourcesAssertionsSchema = Schema.Union([
   Schema.Struct({
-    state: Schema.Literals(["not-recorded", "invalid"]),
+    state: Schema.Literals(["not-recorded", "not-archived", "invalid"]),
     sourceSites: Schema.Tuple([]),
     hasMoreSourceSites: Schema.Literal(false),
     omittedSourceSiteCount: Schema.Literal(0),
@@ -580,7 +587,7 @@ const SourcesAssertionsSchema = Schema.Union([
   }),
 ]);
 export const InspectionSourcesResultSchema = Schema.Struct({
-  state: Schema.Literals(["available", "not-recorded", "invalid"]),
+  state: Schema.Literals(["available", "not-recorded", "not-archived", "invalid"]),
   items: Schema.Array(
     Schema.Struct({
       sourceItemId: Schema.String,
@@ -596,7 +603,7 @@ export const InspectionSourcesResultSchema = Schema.Struct({
 });
 export type InspectionSourcesResult = Schema.Schema.Type<typeof InspectionSourcesResultSchema>;
 
-const ProjectionStateSchema = Schema.Literals(["complete", "partial", "not-recorded", "invalid"]);
+const ProjectionStateSchema = Schema.Literals(["complete", "partial", "not-recorded", "not-archived", "invalid"]);
 const TraceProjectionLimitationSchema = Schema.Union([
   SourceReceiptLimitationSchema,
   Schema.Struct({ issue: Schema.String }),
@@ -612,10 +619,13 @@ const TraceProjectionLimitationSchema = Schema.Union([
     state: Schema.Literals(["partial", "not-recorded", "invalid"]),
     limitations: Schema.Array(Schema.Union([SourceReceiptLimitationSchema, Schema.Struct({ issue: Schema.String })])),
   }),
+  /** The archive holds the turns that were collected, and the collection itself was not complete. */
+  Schema.Struct({ source: Schema.Literal("archive"), state: Schema.Literal("partial") }),
 ]);
-const TurnOutcomeSchema = Schema.Literals(AGENT_TURN_OUTCOMES);
+/** An archive keeps the status of a turn, which includes two values that a recorded turn never has. */
+const TurnOutcomeSchema = Schema.Literals([...AGENT_TURN_OUTCOMES, "waiting", "unknown"]);
 const TraceTurnContextSchema = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("not-recorded") }),
+  Schema.Struct({ state: Schema.Literals(["not-recorded", "not-archived"]) }),
   Schema.Struct({
     state: Schema.Literal("unmapped"),
     reason: Schema.Literals(["location-not-captured", "source-snapshot-not-recorded", "position-unrepresentable"]),
@@ -661,6 +671,7 @@ const TraceTurnTerminalSchema = Schema.Union([
       reason: Schema.Literals(["send-failed", "send-interrupted"]),
     }),
   }),
+  Schema.Struct({ state: Schema.Literal("not-archived") }),
 ]);
 const TraceDiagnosticsLimitationSchema = Schema.Union([
   SourceReceiptLimitationSchema,
@@ -812,6 +823,14 @@ export const InspectionTraceItemSchema = Schema.Union([
     ...TraceItemBase,
     kind: Schema.Literals(["skill-load", "conversation-error"]),
     code: Schema.String,
+    summary: Schema.String,
+    summaryTruncated: Schema.Boolean,
+  }),
+  /** An archived item of a type that the archive keeps only as its name and summary. */
+  Schema.Struct({
+    ...TraceItemBase,
+    kind: Schema.Literal("other"),
+    type: Schema.String,
     summary: Schema.String,
     summaryTruncated: Schema.Boolean,
   }),
@@ -1020,6 +1039,12 @@ export const InspectionTraceDetailItemSchema = Schema.Union([
     code: Schema.String,
     summary: Schema.String,
     summaryTruncation: Schema.optional(TraceTextTruncationSchema),
+  }),
+  Schema.Struct({
+    ...FullTraceItemBase,
+    kind: Schema.Literal("other"),
+    type: Schema.String,
+    summary: Schema.String,
   }),
 ]);
 const TraceTurnIdentitySchema = Schema.Struct({
@@ -1270,7 +1295,12 @@ const ModelGroupsSchema = Schema.Union([
   Schema.Struct({
     state: Schema.Literal("unavailable"),
     basis: Schema.Literals(["recorded-calls", "reported-sends", "unavailable"]),
-    reason: Schema.Literals(["source-invalid", "usage-not-recorded", "physical-call-identity-not-recorded"]),
+    reason: Schema.Literals([
+      "source-invalid",
+      "usage-not-recorded",
+      "not-archived",
+      "physical-call-identity-not-recorded",
+    ]),
     groups: Schema.Tuple([]),
     totalGroupCount: Schema.Null,
     groupsTruncated: Schema.Literal(false),
@@ -1284,6 +1314,7 @@ export const CostGapReasons = [
   "token-buckets-incomplete",
   "observed-usage-cost-incomplete",
   "usage-not-recorded",
+  "not-archived",
 ] as const;
 const CostGapSchema = Schema.Struct({
   source: Schema.Literals(CostGapSources),
@@ -1411,7 +1442,10 @@ const JudgeCostTotalsSchema = EffectiveCostTotalSchema.check(
   ),
 );
 const JudgeUsageUnavailableSchema = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literal("judge-usage-not-recorded") }),
+  Schema.Struct({
+    state: Schema.Literal("unavailable"),
+    reason: Schema.Literals(["judge-usage-not-recorded", "not-archived"]),
+  }),
   Schema.Struct({ state: Schema.Literal("invalid"), reason: Schema.Literal("judge-usage-source-invalid") }),
 ]);
 const JudgeUsageSummaryFields = {
@@ -1521,6 +1555,7 @@ const TurnCacheReadSchema = Schema.Struct({
   reason: Schema.NullOr(
     Schema.Literals([
       "source-invalid",
+      "not-archived",
       "no-token-buckets",
       "missing-token-buckets",
       "collection-incomplete",
@@ -1670,6 +1705,8 @@ export const InspectionAttemptTimingResultSchema = Schema.Struct({
   limitations: Schema.Array(ProjectionLimitationSchema),
   limitationsTruncated: Schema.Boolean,
   omittedLimitationCount: Schema.Number,
+  /** Only for an archived Attempt. Its archive keeps this total without the activities; null means none was known. */
+  totalDurationMs: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   activities: Schema.Array(
     Schema.Struct({
       activityId: Schema.String,
@@ -1763,6 +1800,7 @@ const DiffDetailSchema = Schema.Struct({
 });
 export const InspectionAttemptDiffResultSchema = Schema.Union([
   Schema.Struct({ state: Schema.Literal("not-recorded"), windows: Schema.Tuple([]) }),
+  Schema.Struct({ state: Schema.Literal("not-archived"), windows: Schema.Tuple([]) }),
   Schema.Struct({ state: Schema.Literal("invalid"), issues: Schema.Array(Schema.String), windows: Schema.Tuple([]) }),
   Schema.Struct({
     state: Schema.Literals(["complete", "partial"]),
@@ -1790,7 +1828,7 @@ export interface InspectionResultMetadata<Kind extends InspectionOperationId> {
   readonly outcome: "success";
   readonly operation: Kind;
   readonly source: {
-    readonly kind: "project-record" | "external-record";
+    readonly kind: "project-record" | "project-archive" | "external-record";
     readonly publicationCutoffIdentity: string;
   };
   readonly publicationCutoff: InspectionPublicationCutoff;

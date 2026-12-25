@@ -323,6 +323,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
       contentHash: "test-hash",
       sourceCutoffIdentity,
       target: { kind: "history" },
+      archive: undefined,
       retire: async () => undefined,
     });
 
