@@ -98,7 +98,7 @@ try {
     ].join("\n"),
   );
 
-  runInherited("pnpm", ["--silent", "exec", "niceeval", "list"], consumer);
+  runInherited("pnpm", ["--silent", "exec", "niceeval", "exp", "list", "--evals"], consumer);
   runInherited("pnpm", ["--silent", "exec", "niceeval", "exp", "verify", "--dry"], consumer);
 } finally {
   rmSync(consumer, { recursive: true, force: true });
