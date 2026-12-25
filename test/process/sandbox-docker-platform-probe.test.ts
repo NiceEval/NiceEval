@@ -25,7 +25,8 @@ async function runWithDocker(name: string, script: string | undefined, args: str
   const result = await execa(process.execPath, [...process.execArgv, cli, ...args], {
     cwd: join(root, "project"),
     env: {
-      PATH: `${bin}:/usr/bin:/bin`,
+      // Linux hosts can have a real Docker in /usr/bin, so a missing CLI gets no system directories.
+      PATH: script === undefined ? bin : `${bin}:/usr/bin:/bin`,
       HOME: join(root, "home"),
       NICEEVAL_HOME: join(root, "home", name),
       NO_COLOR: "1",

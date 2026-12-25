@@ -73,6 +73,8 @@ export type SandboxRuntimeRelease =
     };
 
 export interface SandboxRuntimeMaterializeInput {
+  /** Whether the instance only builds a prefix snapshot. A State Group also restores its Sandbox before it has an `attemptId`. */
+  readonly preparesPrefix: boolean;
   readonly attemptId: string | undefined;
   readonly creationEvalId: string | undefined;
   readonly sandboxLabels: "run-only" | undefined;
@@ -223,11 +225,10 @@ function dockerCreateOptions(
     user: plan.user._tag === "Configured" ? plan.user.value : undefined,
     resources: plan.resources,
     readiness: plan.readiness,
-    // A preparation container belongs to no Attempt, and its whole prefix may run on this one instance.
-    lifetimeMs:
-      context.attemptId === undefined
-        ? Math.max(configuredLifetime(plan.lifetime) ?? 0, DOCKER_PREPARATION_LIFETIME_MS)
-        : configuredLifetime(plan.lifetime),
+    // The whole prefix may run on this one instance, longer than any Attempt the author sized `lifetimeMs` for.
+    lifetimeMs: context.preparesPrefix
+      ? Math.max(configuredLifetime(plan.lifetime) ?? 0, DOCKER_PREPARATION_LIFETIME_MS)
+      : configuredLifetime(plan.lifetime),
     pathPrepend: plan.pathPrepend,
     feedback: context.feedback,
     provisionToken,
@@ -1010,6 +1011,7 @@ export function acquireSandboxRunPlan(
   input: SandboxRuntimeMaterializeInput,
 ): Effect.Effect<MaterializedSandboxCase, SandboxRuntimeMaterializationError, Scope.Scope> {
   const context: SandboxRuntimeMaterializeContext = {
+    preparesPrefix: input.preparesPrefix,
     runId: input.runId,
     attemptId: input.attemptId,
     creationEvalId: input.creationEvalId,
@@ -1091,6 +1093,7 @@ export function prepareMaterializedSandboxRunPlan(
   owned: MaterializedSandboxCase,
 ): Effect.Effect<void, SandboxRuntimeMaterializationError> {
   const context: SandboxRuntimeMaterializeContext = {
+    preparesPrefix: input.preparesPrefix,
     runId: input.runId,
     attemptId: input.attemptId,
     creationEvalId: input.creationEvalId,

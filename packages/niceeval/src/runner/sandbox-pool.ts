@@ -426,6 +426,7 @@ export class ReusableSandboxPool {
       let state: DurableGroupState | undefined;
       let skipStateSave: StateFailureReason | undefined;
       const materializeInput: SandboxRuntimeMaterializeInput = {
+        preparesPrefix: false,
         runId: this.runId,
         attemptId: provenance?.attemptId,
         evalId: this.materializationOwnerId,

@@ -370,6 +370,7 @@ function materializePreparationNode(
         Effect.gen(function* () {
           const signal = yield* Effect.abortSignal;
           const runtimeInput: SandboxRuntimeMaterializeInput = {
+            preparesPrefix: true,
             runId: node.recordRunId,
             attemptId: undefined,
             creationEvalId: undefined,

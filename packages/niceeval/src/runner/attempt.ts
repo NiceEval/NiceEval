@@ -1351,6 +1351,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                           ? { _tag: "Unlimited" }
                           : { _tag: "Bounded", timeoutMs: attemptTimeout.timeoutMs, deadlineAt };
                       const runtimeInput: SandboxRuntimeMaterializeInput = {
+                        preparesPrefix: false,
                         runId: runId,
                         attemptId: a.attemptId,
                         sandboxLabels: run.sandboxLabels,
