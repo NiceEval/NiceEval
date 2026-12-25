@@ -24,6 +24,8 @@ import {
 } from "../../inspection/trace.ts";
 import { attemptVerdict } from "../../inspection/verdict.ts";
 import { projectJudgeUsage } from "../../o11y/judge-usage-projection.ts";
+import type { ModelRolesWire } from "../../model-roles.ts";
+import type { AdapterIdentity } from "../../record/model/run-context.ts";
 import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../../record/family/current.ts";
 import type {
   ArchivedAttempt,
@@ -122,7 +124,8 @@ export function buildRunArchive(source: InspectionFactSource, runId: string): Ru
       conditions: {
         ...(presentation.state === "available" ? { displayName: presentation.value.displayName } : {}),
         labels: { ...labels },
-        ...(execution.adapter === null ? {} : { adapter: execution.adapter.name }),
+        ...archivedAdapter(execution.adapter),
+        ...(execution.models === undefined ? {} : { models: archivedModels(execution.models) }),
         ...(execution.model === null ? {} : { model: execution.model }),
         ...(execution.reasoningEffort === null ? {} : { reasoningEffort: execution.reasoningEffort }),
         flags: execution.flags as ArchivedRunContent["conditions"]["flags"],
@@ -144,6 +147,20 @@ export function buildRunArchive(source: InspectionFactSource, runId: string): Ru
     },
   };
 }
+
+function archivedAdapter(adapter: AdapterIdentity): Pick<ArchivedRunContent["conditions"], "adapter"> {
+  if (adapter === null) return {};
+  const { name, contract, behaviorRevision } = adapter;
+  return { adapter: { name, contract, ...(behaviorRevision === null ? {} : { behaviorRevision }) } };
+}
+
+const archivedModels = (models: ModelRolesWire): NonNullable<ArchivedRunContent["conditions"]["models"]> =>
+  Object.fromEntries(
+    Object.entries(models).map(([role, { model, reasoningEffort }]) => [
+      role,
+      { ...(model === null ? {} : { model }), ...(reasoningEffort === null ? {} : { reasoningEffort }) },
+    ]),
+  );
 
 /** A damaged origin that can never close still has readable bindings to it, which name its results by ID alone. */
 function readableRun(source: InspectionFactSource, runId: string): readonly LoadedInspectionRun[] {

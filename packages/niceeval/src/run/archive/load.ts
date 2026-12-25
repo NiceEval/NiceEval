@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { Result } from "effect";
 import { encodeAttemptLocator } from "../../attempt-locator.ts";
 import { archivedRunRecordAttachment } from "../../record/family/archived-run/definition.ts";
+import { modelRolesToWire, type ResolvedModelRoles } from "../../model-roles.ts";
 import type { AttemptId, ExperimentId } from "../../record/model/identifiers.ts";
 import { encodeRunContext, type RunContextJsonObject } from "../../record/model/run-context.ts";
 import {
@@ -29,16 +30,20 @@ export const runArchiveRoot = (directory: string): string => join(directory, "ar
 export const projectArchiveRoot = (recordStorageRoot: string): string =>
   runArchiveRoot(dirname(recordSqlitePath(recordStorageRoot)));
 
-/** Archives do not say which contract an Adapter used, so the name of the source stands in its place. */
-const ARCHIVED_ADAPTER_CONTRACT = "run-archive";
-
 function contextBytes({ experimentId, conditions }: ArchivedRun): Uint8Array {
-  const { adapter, model, reasoningEffort, flags, experimentHooks, labels } = conditions;
+  const { adapter, models, model, reasoningEffort, flags, experimentHooks, labels } = conditions;
   return encodeRunContext({
     experimentId: experimentId as ExperimentId,
     execution: {
+      ...(models === undefined ? {} : { models: modelRolesToWire(models as ResolvedModelRoles) }),
       adapter:
-        adapter === undefined ? null : { name: adapter, contract: ARCHIVED_ADAPTER_CONTRACT, behaviorRevision: null },
+        adapter === undefined
+          ? null
+          : {
+              name: adapter.name,
+              contract: adapter.contract,
+              behaviorRevision: adapter.behaviorRevision ?? null,
+            },
       model: model ?? null,
       reasoningEffort: reasoningEffort ?? null,
       flags: flags as RunContextJsonObject,

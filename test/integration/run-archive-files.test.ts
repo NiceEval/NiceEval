@@ -100,7 +100,7 @@ function content(runId: string, options: { created?: number; origin?: string; te
     state: "completed",
     createdRevision: created,
     closeRevision: created + 9,
-    conditions: { labels: { team: "a" }, adapter: "codex", flags: { z: 1, a: { d: [1, null], c: true } } },
+    conditions: { labels: { team: "a" }, adapter: { name: "codex", contract: "agent" }, flags: { z: 1, a: { d: [1, null], c: true } } },
     evals: [{ evalId: "question", evaluationKind: "pass", identityManifest: { source: {}, config: {} } }],
     slots: [
       ...[executed, skipped].map(({ attempt, grading }, index) => ({

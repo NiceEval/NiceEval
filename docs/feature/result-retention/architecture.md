@@ -40,8 +40,15 @@ interface ArchivedRun {
 interface ArchivedConditions {
   readonly displayName?: string;
   readonly labels: Readonly<Record<string, JsonValue>>;
-  /** Adapter 声明的名称。没有声明身份时省略。 */
-  readonly adapter?: string;
+  /** Adapter 声明的身份。没有声明身份时省略。 */
+  readonly adapter?: {
+    readonly name: string;
+    readonly contract: string;
+    /** 省略表示作者没有声明行为版本。 */
+    readonly behaviorRevision?: string;
+  };
+  /** 各应用模型角色选定的模型，default 与 model、reasoningEffort 相同。没有记录角色时省略。 */
+  readonly models?: Readonly<Record<string, { readonly model?: string; readonly reasoningEffort?: string }>>;
   readonly model?: string;
   readonly reasoningEffort?: string;
   readonly flags: Readonly<Record<string, JsonValue>>;

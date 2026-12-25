@@ -52,6 +52,7 @@ const Instant = text("UtcInstant", (value) => {
   const time = Date.parse(value);
   return Number.isFinite(time) && new Date(time).toISOString() === value;
 });
+const Text = Schema.String.check(Schema.isMinLength(1));
 const Locator = text("AttemptLocator", (value) => decodeAttemptLocator(value).valid);
 const Currency = text("CurrencyCode", (value) => /^[A-Z]{3}$/u.test(value));
 const Finite = number("Finite", Number.isFinite);
@@ -83,7 +84,21 @@ const ArchivedConditionsSchema = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String),
   labels: JsonObject,
   /** Omitted when the Adapter did not declare an identity. */
-  adapter: Schema.optionalKey(Schema.String),
+  adapter: Schema.optionalKey(
+    Schema.Struct({
+      name: Text,
+      contract: Text,
+      /** Omitted when the author did not claim a stable behavior. */
+      behaviorRevision: Schema.optionalKey(Text),
+    }),
+  ),
+  /** Every named model of the application. `default` repeats `model` and `reasoningEffort`. */
+  models: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ model: Schema.optionalKey(Schema.String), reasoningEffort: Schema.optionalKey(Schema.String) }),
+    ),
+  ),
   model: Schema.optionalKey(Schema.String),
   reasoningEffort: Schema.optionalKey(Schema.String),
   flags: JsonObject,
@@ -178,7 +193,7 @@ const ArchivedGradingSchema = Schema.Struct({
 });
 
 const contentFields = {
-  niceevalVersion: Schema.String.check(Schema.isMinLength(1)),
+  niceevalVersion: Text,
   runId: Id,
   invocationId: Id,
   experimentId: DomainId,
