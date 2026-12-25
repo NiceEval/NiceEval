@@ -1,5 +1,6 @@
 // One execution can have several gradings. Reading must open the named one and never count both as separate samples.
-import { rm } from "node:fs/promises";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
@@ -198,8 +199,9 @@ describe("the Judge cost of an execution with several gradings", () => {
   interface Seen { readonly experiment: Experiment; readonly refs: readonly string[]; readonly text: string }
   let cwd: string;
   let server: Awaited<ReturnType<typeof startHttpServer>>;
+  let archiveOnly = "";
   let transmissions = 0;
-  const seen = {} as Record<"originalAndRegraded" | "sameAgain" | "oneGrading" | "originalDeleted", Seen>;
+  const seen = {} as Record<"originalAndRegraded" | "archived" | "sameAgain" | "oneGrading" | "originalDeleted", Seen>;
 
   beforeAll(async () => {
     server = await startHttpServer((_request, _body, response) => {
@@ -217,13 +219,21 @@ describe("the Judge cost of an execution with several gradings", () => {
     const original = await run("base");
     const regraded = await publishRegradedRun(cwd, { sourceRunId: original, donorRunId, judgeCost: 0.03 });
     const again = await publishRegradedRun(cwd, { sourceRunId: regraded, donorRunId, judgeCost: 0.05 });
-    const read = async (...positions: readonly string[]): Promise<Seen> => {
-      if (positions.length > 0) await publishRegradedRun(cwd, { positions, evalId: "greeting" });
-      const [document] = await showJsonDocuments(cwd, ["exp:base", "--include-history"]);
+    const show = async (root: string): Promise<Seen> => {
+      const [document] = await showJsonDocuments(root, ["exp:base", "--include-history"]);
       const { experiment, evidence } = document as InspectionSuccessDocumentFor<"experiment.get">;
-      return { experiment, refs: evidence.refs, text: (await invokeCli(cwd, ["show", "exp:base", "--include-history"])).stdout };
+      return { experiment, refs: evidence.refs, text: (await invokeCli(root, ["show", "exp:base", "--include-history"])).stdout };
+    };
+    const read = async (...positions: readonly string[]) => {
+      await publishRegradedRun(cwd, { positions, evalId: "greeting" });
+      return show(cwd);
     };
     seen.originalAndRegraded = await read(original, regraded);
+    // Any command that writes results brings the archives up to date, even one that then fails.
+    await invokeCli(cwd, ["run", "delete", "no-such-run", "--yes"]);
+    archiveOnly = await mkdtemp(join(tmpdir(), "niceeval-regrade-archive-"));
+    await cp(join(cwd, ".niceeval", "archive"), join(archiveOnly, ".niceeval", "archive"), { recursive: true });
+    seen.archived = await show(archiveOnly);
     seen.sameAgain = await read(original, regraded);
     seen.oneGrading = await read(regraded, regraded);
     // The second regrade was made from this one, so its base grading is gone.
@@ -240,7 +250,7 @@ describe("the Judge cost of an execution with several gradings", () => {
 
   afterAll(async () => {
     await server?.close();
-    await rm(cwd, { recursive: true, force: true });
+    for (const directory of [cwd, archiveOnly]) if (directory !== "") await rm(directory, { recursive: true, force: true });
   });
 
   const greeting = ({ experiment }: Seen) =>
@@ -267,6 +277,19 @@ describe("the Judge cost of an execution with several gradings", () => {
     const [other] = greeting(seen.originalAndRegraded).otherGradings!;
     expect(seen.originalAndRegraded.refs).toContain(other!.locator);
     expect(seen.originalAndRegraded.text).toContain(`Judge usage of ${other!.locator}`);
+  });
+
+  // @feature docs/feature/result-retention/README.md#archive-roundtrip
+  test("adds the same costs when only the archives are left", () => {
+    const { attempts } = seen.archived.experiment.modelUsage;
+    const [attempt] = attempts.filter(({ otherGradings }) => otherGradings !== undefined);
+    expect(seen.archived.text).toMatch(/^Reading \d+ archived runs\./u);
+    expect(attempt!.usage.totals.costs!.values).toEqual(usd("0.25"));
+    expect(attempt!.usage.totalCosts.values).toEqual(usd("0.3"));
+    expect(attempt!.otherGradings).toEqual([
+      { locator: greeting(seen.originalAndRegraded).otherGradings![0]!.locator, judgeUsage: { state: "unavailable", reason: "not-archived" } },
+    ]);
+    expect(seen.archived.experiment.costSummary.totalCosts.values).toEqual(usd("0.3"));
   });
 
   // @feature docs/feature/inspection/architecture.md
