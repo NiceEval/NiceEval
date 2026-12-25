@@ -732,12 +732,12 @@ function extractJudgeRubricAndMaterial(
   };
 }
 
-function hasSendCallInNode(root: SyntaxNode): boolean {
+function hasMethodCallInNode(root: SyntaxNode, method: string): boolean {
   let found = false;
   walkSyntax(root, (node) => {
     if (found || node.type !== "CallExpression") return;
     const callee = unwrap(node.callee);
-    if (callee?.type === "MemberExpression" && uncomputedMemberProperty(callee) === "send") {
+    if (callee?.type === "MemberExpression" && uncomputedMemberProperty(callee) === method) {
       found = true;
     }
   });
@@ -1020,6 +1020,8 @@ interface WalkContext {
   readonly dynamicLabelVars: ReadonlySet<string>;
   readonly judgeAgentHandles: ReadonlySet<string>;
   readonly testHasSend: boolean;
+  /** The test names the request it answers, so a literal answer is a deterministic approval rather than a guess. */
+  readonly testAssertsInputRequest: boolean;
   readonly sendState: { seenSend: boolean };
 }
 
@@ -1437,6 +1439,7 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       dynamicLabelVars: new Set(),
       judgeAgentHandles: new Set(),
       testHasSend: false,
+      testAssertsInputRequest: false,
       sendState: { seenSend: false },
     };
     walkSyntax(program, (node) => {
@@ -1466,6 +1469,7 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       dynamicLabelVars: new Set(),
       judgeAgentHandles: new Set(),
       testHasSend: false,
+      testAssertsInputRequest: false,
       sendState: { seenSend: false },
     };
 
@@ -1719,7 +1723,8 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
                 dynamicWeightVars: collectConditionalAssignedVars(prop.value),
                 dynamicLabelVars: collectDynamicLabelVars(prop.value, topLevelConstInits, rowParam),
                 judgeAgentHandles: collectAgentJudgeHandles(prop.value, contextParam, localJudgeAgents),
-                testHasSend: hasSendCallInNode(prop.value),
+                testHasSend: hasMethodCallInNode(prop.value, "send"),
+                testAssertsInputRequest: hasMethodCallInNode(prop.value, "requireInputRequest"),
                 sendState: { seenSend: false },
               };
               walk(prop.value, testCtx);
@@ -2062,17 +2067,18 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
           }
         }
 
-        // Rule: taste/manual-waiting-loop (.respond(...)) — Fix 3: allow deterministic HITL t.respond({ request, optionId })
+        // Rule: taste/manual-waiting-loop (.respond(...)) — deterministic HITL answers are allowed outside waiting branches.
         if (ctx.inTestFn && method === "respond") {
-          const hitlObject = args.length >= 1 && isHitlRespondPayload(args[0], ctx.localConsts);
-          if (ctx.inWaitingBranch || !hitlObject) {
+          const deterministic =
+            ctx.testAssertsInputRequest || (args.length >= 1 && isHitlRespondPayload(args[0], ctx.localConsts));
+          if (ctx.inWaitingBranch || !deterministic) {
             emit(
               "taste/manual-waiting-loop",
               node.start,
               ctx.inWaitingBranch
                 ? 'Direct .respond() inside a manual status === "waiting" branch hardcodes dialog orchestration.'
-                : "Direct .respond() without a structured { request, optionId } HITL payload hardcodes dialog replies in test(t).",
-              "Provide user facts via t.send(prompt, { user }) / t.user(...), or use t.respond({ request, optionId }) for deterministic HITL approvals.",
+                : ".respond() answers a request this test never asserts, so the reply is a guess about what the agent asked.",
+              "Provide user facts via t.send(prompt, { user }) / t.user(...), or call t.requireInputRequest(...) before t.respond(...) for deterministic HITL approvals.",
             );
           }
         }
@@ -2245,6 +2251,7 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
     dynamicLabelVars: new Set(),
     judgeAgentHandles: new Set(),
     testHasSend: false,
+    testAssertsInputRequest: false,
     sendState: { seenSend: false },
   });
 

@@ -649,3 +649,29 @@ export default defineEval({
   ]);
   await expect(access(join(brokenDir, ".niceeval"))).rejects.toThrow();
 });
+
+test("respond() is accepted once the test asserts the pending request, and flagged when the reply is guessed", async () => {
+  const evalSource = (body: string) => `import { defineEval } from "niceeval";
+export default defineEval({
+  async test(t) {
+    const turn = await t.send("delete the branch");
+${body}
+  },
+});
+`;
+  const cwd = await createTempProject({
+    "evals/approve.eval.ts": evalSource(`    t.requireInputRequest({ action: "delete" });
+    (await t.respond("approve")).succeeded();`),
+    "evals/approve-all.eval.ts": evalSource(`    t.requireInputRequest({ action: "delete" });
+    (await t.respond(turn.inputRequests.map((request) => ({ request, optionId: "approve" })))).succeeded();`),
+    "evals/guessed.eval.ts": evalSource(`    (await t.respond("yes")).succeeded();`),
+    "evals/branch.eval.ts": evalSource(`    if (turn.status === "waiting") {
+      t.requireInputRequest({ action: "delete" });
+      (await t.respond("approve")).succeeded();
+    }`),
+  });
+
+  const result = await runLint(cwd, ["--rule", "taste/manual-waiting-loop", "--json"]);
+  const files = decodeLintDocument(result.stdout).diagnostics.map((item) => item.file);
+  expect([...new Set(files)]).toEqual(["evals/branch.eval.ts", "evals/guessed.eval.ts"]);
+});
