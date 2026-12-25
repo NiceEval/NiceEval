@@ -276,6 +276,12 @@ export const InspectionExperimentResultSchema = Schema.Struct({
       Schema.Struct({
         locator: Schema.String,
         originRunId: Schema.String,
+        /** Other selected gradings of this execution. `usage.totalCosts` includes their Judge costs. */
+        otherGradings: Schema.optionalKey(
+          Schema.Array(
+            Schema.Struct({ locator: Schema.String, judgeUsage: Schema.suspend(() => JudgeUsageSummarySchema) }),
+          ),
+        ),
         usage: Schema.suspend(() =>
           Schema.Struct({
             state: InspectionAttemptUsageResultSchema.fields.state,

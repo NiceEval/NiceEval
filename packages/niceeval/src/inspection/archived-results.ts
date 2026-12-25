@@ -12,7 +12,12 @@ import type { ArchivedAttempt, ArchivedConversation, ArchivedGrading } from "../
 import { archivedAttemptOf, archivedConversationOf, archivedGradingOf, archivedRunOf } from "./archived.ts";
 import { InspectionSha256 } from "./bytes.ts";
 import type { ResolvedInspectionAttempt } from "./facts.ts";
-import type { InspectionAttemptResult, InspectionAttemptUsageResult, InspectionSourcesResult } from "./results.ts";
+import type {
+  InspectionAttemptResult,
+  InspectionAttemptUsageResult,
+  InspectionSourcesResult,
+  JudgeUsage,
+} from "./results.ts";
 import type { ArchivedTraceInput, ConversationItem, ConversationRead, ConversationTurn } from "./trace.ts";
 
 type ArchivedCosts = ArchivedAttempt["costs"];
@@ -191,6 +196,18 @@ export function archivedAttemptUsage(
     },
     hasMore: false,
     omittedObservationCount: 0,
+  };
+}
+
+/** The Judge costs of one grading, without the application usage of its execution. */
+export function archivedGradingUsage(
+  resolved: ResolvedInspectionAttempt,
+): { readonly judgeUsage: JudgeUsage; readonly totalCosts: RecordedTotalUsageCosts } | undefined {
+  const grading = archivedGradingOf(resolved);
+  if (grading === undefined) return undefined;
+  return {
+    judgeUsage: { state: "unavailable", reason: "not-archived" },
+    totalCosts: combineTotalUsageCosts(judgeCosts(grading)),
   };
 }
 

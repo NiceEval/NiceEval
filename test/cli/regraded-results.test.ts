@@ -190,3 +190,54 @@ describe("results of a regraded Run", () => {
     });
   });
 });
+
+describe("two positions that select gradings of one execution", () => {
+  type Experiment = InspectionSuccessDocumentFor<"experiment.get">["experiment"];
+  let cwd: string;
+  const seen = {} as Record<"different" | "same", { experiment: Experiment; refs: readonly string[]; text: string }>;
+
+  beforeAll(async () => {
+    cwd = await createRegradeProject();
+    const run = async (experiment: string) =>
+      (await planAndRunExperiment(cwd, experiment, { rerun: "all" })).receipt!.createdRunIds[0]!;
+    const donorRunId = await run("donor");
+    const sourceRunId = await run("base");
+    const cheap = await publishRegradedRun(cwd, { sourceRunId, donorRunId, judgeCost: 0.02 });
+    const dear = await publishRegradedRun(cwd, { sourceRunId, donorRunId, judgeCost: 0.03 });
+    const read = async (...positions: readonly string[]) => {
+      await publishRegradedRun(cwd, { positions, evalId: "greeting" });
+      const [document] = await showJsonDocuments(cwd, ["exp:base", "--include-history"]);
+      const { experiment, evidence } = document as InspectionSuccessDocumentFor<"experiment.get">;
+      return { experiment, refs: evidence.refs, text: (await invokeCli(cwd, ["show", "exp:base", "--include-history"])).stdout };
+    };
+    seen.different = await read(cheap, dear);
+    seen.same = await read(cheap, cheap);
+  }, 60_000);
+
+  afterAll(() => rm(cwd, { recursive: true, force: true }));
+
+  const greeting = ({ experiment }: (typeof seen)["same"]) =>
+    experiment.modelUsage.attempts.find(({ usage }) => usage.totalCosts.values.length > 0)!;
+  const judgeCost = (usage: ReturnType<typeof greeting>["usage"]["judgeUsage"]) =>
+    "totals" in usage ? usage.totals.costs.values[0]?.value : usage.reason;
+
+  // @feature docs/feature/inspection/architecture.md
+  test("experiment.get counts the application once and the Judge of each grading once", () => {
+    const { usage, otherGradings } = greeting(seen.different);
+    expect(usage.totals.providerCosts?.values).toMatchObject([{ value: "0.25", currency: "USD" }]);
+    expect(otherGradings).toHaveLength(1);
+    expect([judgeCost(usage.judgeUsage), judgeCost(otherGradings![0]!.judgeUsage)].sort()).toEqual(["0.02", "0.03"]);
+    expect(usage.totalCosts.values).toMatchObject([{ value: "0.3", currency: "USD" }]);
+    expect(seen.different.experiment.costSummary.totalCosts.values).toMatchObject([{ value: "0.3", currency: "USD" }]);
+    expect(seen.different.refs).toContain(otherGradings![0]!.locator);
+    expect(seen.different.text).toContain(`Judge usage of ${otherGradings![0]!.locator}`);
+  });
+
+  // @feature docs/feature/inspection/architecture.md
+  test("experiment.get counts one grading once when two positions select it", () => {
+    const { usage, otherGradings } = greeting(seen.same);
+    expect(otherGradings).toBeUndefined();
+    expect(usage.totalCosts.values).toMatchObject([{ value: "0.27", currency: "USD" }]);
+    expect(seen.same.experiment.costSummary.totalCosts.values).toMatchObject([{ value: "0.27", currency: "USD" }]);
+  });
+});

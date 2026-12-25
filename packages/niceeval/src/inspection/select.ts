@@ -10,6 +10,7 @@ import { inspectionLinks } from "./links.ts";
 import { archivedAttemptOf, archivedGradingOf } from "./archived.ts";
 import {
   archivedAttemptUsage,
+  archivedGradingUsage,
   archivedSections,
   archivedTraceInput,
   NOT_ARCHIVED_DIFF,
@@ -108,6 +109,7 @@ import {
   projectAttemptTrace,
   projectAttemptTraceDetail,
   projectAttemptUsage,
+  projectGradingUsage,
   unavailableInspectionUsageTotals,
   type AttemptTraceAttachments,
 } from "./trace.ts";
@@ -441,7 +443,8 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         throw selectionMissing(operation.kind, `Experiment ${operation.experimentId} was not found`);
       }
       const experimentCells = overview.cells.filter(({ experimentId }) => experimentId === operation.experimentId);
-      const usageAttempts = new Map<string, ResolvedInspectionAttempt>();
+      // An execution ran the application once, however many of its gradings are selected. Each grading paid its own Judge.
+      const executions = new Map<string, Map<string, ResolvedInspectionAttempt>>();
       const plannedAttemptCount = experiment.denominator.expected;
       let recordedAttemptCount = 0;
       for (const cell of experimentCells) {
@@ -450,34 +453,55 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
           const resolved = resolveInspectionPosition(selected, member);
           if (resolved === undefined) continue;
           recordedAttemptCount++;
-          usageAttempts.set(`${resolved.attempt.originRunId}\u0000${resolved.attempt.attemptId}`, resolved);
+          const key = `${resolved.attempt.originRunId}\u0000${resolved.attempt.attemptId}`;
+          const gradings = executions.get(key) ?? new Map<string, ResolvedInspectionAttempt>();
+          executions.set(key, gradings.set(resolved.locator, resolved));
         }
       }
       const unresolvedAttemptCount = plannedAttemptCount - recordedAttemptCount;
-      const orderedUsageAttempts = [...usageAttempts.values()].sort(
-        (left, right) =>
-          left.attempt.originRunId.localeCompare(right.attempt.originRunId) ||
-          left.locator.localeCompare(right.locator),
-      );
+      const orderedExecutions = [...executions.values()]
+        .map((gradings) => {
+          const [first, ...others] = [...gradings.values()].sort((left, right) =>
+            left.locator.localeCompare(right.locator),
+          );
+          return { first: first!, others };
+        })
+        .sort(
+          ({ first: left }, { first: right }) =>
+            left.attempt.originRunId.localeCompare(right.attempt.originRunId) ||
+            left.locator.localeCompare(right.locator),
+        );
       const metadata = resultMetadata(
         source,
         operation.kind,
         matching,
         [],
         [],
-        orderedUsageAttempts.map(({ locator }) => locator),
+        orderedExecutions.flatMap(({ first, others }) => [first, ...others].map(({ locator }) => locator)),
       );
-      const allAttempts = orderedUsageAttempts.map((resolved) => {
+      const allAttempts = orderedExecutions.map(({ first: resolved, others }) => {
+        const otherGradings = others.map((other) => ({ locator: other.locator, ...gradingUsage(other) }));
         const { state, configuredModels, modelGroups, judgeUsage, totalCosts, totals } = attemptUsage(resolved);
         return {
           locator: resolved.locator,
           originRunId: resolved.attempt.originRunId,
+          ...(otherGradings.length === 0
+            ? {}
+            : {
+                otherGradings: otherGradings.map(({ locator, judgeUsage }) => ({
+                  locator,
+                  judgeUsage: summarizeJudgeUsage(judgeUsage),
+                })),
+              }),
           usage: {
             state,
             configuredModels,
             modelGroups,
             judgeUsage: summarizeJudgeUsage(judgeUsage),
-            totalCosts,
+            totalCosts:
+              otherGradings.length === 0
+                ? totalCosts
+                : combineTotalUsageCosts([totalCosts, ...otherGradings.map((grading) => grading.totalCosts)]),
             totals,
           },
         };
@@ -513,7 +537,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         experiment,
         cells: experimentCells,
         costSummary,
-        notes: aggregateAttemptNotes(orderedUsageAttempts),
+        notes: aggregateAttemptNotes(orderedExecutions.map(({ first }) => first)),
       };
       const usage = {
         totalAttemptCount: allAttempts.length,
@@ -1390,6 +1414,10 @@ export function selectInspectionAttemptSummary(
 
 function attemptUsage(resolved: ResolvedInspectionAttempt, page = 0): ReturnType<typeof projectAttemptUsage> {
   return archivedAttemptUsage(resolved) ?? projectAttemptUsage(traceAttachments(resolved), undefined, page);
+}
+
+function gradingUsage(resolved: ResolvedInspectionAttempt): ReturnType<typeof projectGradingUsage> {
+  return archivedGradingUsage(resolved) ?? projectGradingUsage(traceAttachments(resolved));
 }
 
 function traceAttachments(resolved: ResolvedInspectionAttempt): AttemptTraceAttachments {

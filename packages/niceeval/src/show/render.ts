@@ -914,6 +914,9 @@ export function renderExperiment(value: ExperimentView): string {
           },
           ...totalCostBlocks(attempt.usage.totalCosts),
           ...modelUsageBlocks(attempt.usage),
+          ...(attempt.otherGradings ?? []).flatMap(({ locator, judgeUsage }) =>
+            judgeUsageBlocks(`Judge usage of ${locator}`, judgeUsage),
+          ),
           { meta: undefined, attachNext: false, kind: "divider", title: "Application totals" },
           { kind: "keyValue", entries: usageTotalEntries(attempt.usage.totals, attempt.usage.state) },
         ]),
@@ -3170,35 +3173,44 @@ function modelUsageBlocks(
       ]),
       overflow: "wrap",
     },
-    { meta: undefined, attachNext: false, kind: "divider", title: "Judge usage" },
+    ...judgeUsageBlocks("Judge usage", value.judgeUsage),
+  ];
+}
+
+function judgeUsageBlocks(
+  title: string,
+  judgeUsage: import("../inspection/results.ts").JudgeUsageSummary,
+): readonly TerminalPanelContentBlock[] {
+  return [
+    { meta: undefined, attachNext: false, kind: "divider", title },
     {
       kind: "keyValue",
       entries:
-        "totals" in value.judgeUsage
+        "totals" in judgeUsage
           ? [
               {
                 key: "Physical calls",
                 value:
-                  value.judgeUsage.totals.requests.value === 0 && value.judgeUsage.totals.requests.state === "available"
+                  judgeUsage.totals.requests.value === 0 && judgeUsage.totals.requests.state === "available"
                     ? "No Judge calls"
-                    : metric(projectMetric(value.judgeUsage.totals.requests)),
+                    : metric(projectMetric(judgeUsage.totals.requests)),
               },
-              { key: "Input tokens", value: metric(projectMetric(value.judgeUsage.totals.inputTotalTokens)) },
-              { key: "Output tokens", value: metric(projectMetric(value.judgeUsage.totals.outputTokens)) },
-              { key: "Total tokens", value: metric(projectMetric(value.judgeUsage.totals.totalTokens)) },
-              { key: "Cost", value: factPhrase(value.judgeUsage.totals.costs.state) },
-              ...(value.judgeUsage.builtinCatalogCalls === undefined
+              { key: "Input tokens", value: metric(projectMetric(judgeUsage.totals.inputTotalTokens)) },
+              { key: "Output tokens", value: metric(projectMetric(judgeUsage.totals.outputTokens)) },
+              { key: "Total tokens", value: metric(projectMetric(judgeUsage.totals.totalTokens)) },
+              { key: "Cost", value: factPhrase(judgeUsage.totals.costs.state) },
+              ...(judgeUsage.builtinCatalogCalls === undefined
                 ? []
-                : [{ key: "Built-in catalog estimate", value: `${value.judgeUsage.builtinCatalogCalls} Judge calls` }]),
-              ...value.judgeUsage.totals.costs.values.map((cost) => ({
+                : [{ key: "Built-in catalog estimate", value: `${judgeUsage.builtinCatalogCalls} Judge calls` }]),
+              ...judgeUsage.totals.costs.values.map((cost) => ({
                 key: cost.currency,
-                value: `${cost.value} (${cost.coveredCalls}/${value.judgeUsage.state === "complete" || value.judgeUsage.state === "partial" ? value.judgeUsage.totals.costs.totalCalls : "unknown"} covered; ${cost.source})`,
+                value: `${cost.value} (${cost.coveredCalls}/${judgeUsage.state === "complete" || judgeUsage.state === "partial" ? judgeUsage.totals.costs.totalCalls : "unknown"} covered; ${cost.source})`,
               })),
-              ...(value.judgeUsage.totals.estimatedRange === undefined
+              ...(judgeUsage.totals.estimatedRange === undefined
                 ? []
-                : [estimatedCostRangeEntry(value.judgeUsage.totals.estimatedRange)]),
+                : [estimatedCostRangeEntry(judgeUsage.totals.estimatedRange)]),
             ]
-          : [{ key: "State", value: `${value.judgeUsage.state}; ${factPhrase(value.judgeUsage.reason)}` }],
+          : [{ key: "State", value: `${judgeUsage.state}; ${factPhrase(judgeUsage.reason)}` }],
     },
   ];
 }

@@ -58,6 +58,7 @@ import {
 } from "./execution-traces.ts";
 import type { InspectionFactSource } from "./source.ts";
 import type {
+  JudgeUsage,
   InspectionAttemptTimingResult,
   InspectionAttemptUsageResult,
   InspectionTraceDetailResult,
@@ -1317,12 +1318,6 @@ export function projectAttemptUsage(
   const turns = readInspectionAgentTurns(attachments.agentTurns);
   const usage = projectApplicationUsage(attachments, models, turns, page);
   const application = readAdapterUsageAttachment(attachments.adapterUsage, models);
-  const read = readCurrentAttachment(NiceEvalCurrentRecordAttachments.judgeUsage, attachments.judgeUsage);
-  function judgeUsage() {
-    if (read.state === "available") return projectJudgeUsage(read.value, page);
-    if (read.state === "invalid") return { state: "invalid" as const, reason: "judge-usage-source-invalid" as const };
-    return { state: "unavailable" as const, reason: "judge-usage-not-recorded" as const };
-  }
   const applicationEmptyComplete =
     attachments.adapterUsage !== undefined &&
     usage.totals.requests.state === "available" &&
@@ -1330,7 +1325,7 @@ export function projectAttemptUsage(
     usage.totals.costs?.totalCalls === 0;
   const cost = readCurrentAttachment(NiceEvalCurrentRecordAttachments.attemptCost, attachments.attemptCost);
   const simulatedUser = cost.state === "available" ? cost.value.simulatedUser : undefined;
-  const judge = judgeUsage();
+  const { judgeUsage, gaps: judgeGaps } = readJudgeUsage(attachments, page);
   const hasTurnUsage =
     usage.modelGroups.basis === "reported-sends" &&
     turns.state === "available" &&
@@ -1338,19 +1333,41 @@ export function projectAttemptUsage(
   return {
     ...usage,
     turnCacheRead: projectTurnCacheRead(turns),
-    judgeUsage: judge,
+    judgeUsage,
     totalCosts: projectTotalUsageCosts(
       usage.totals,
-      judge,
+      judgeUsage,
       applicationEmptyComplete,
       application.state === "available" && application.value.collection.state === "complete",
       simulatedUser,
       [
         ...applicationCostGaps(application.state === "available" ? application.value : undefined, hasTurnUsage),
-        ...recordedCostGaps("judge", read.state === "available" ? read.value : undefined),
+        ...judgeGaps,
       ],
     ),
   };
+}
+
+function readJudgeUsage(attachments: Pick<AttemptTraceAttachments, "judgeUsage">, page: number) {
+  const read = readCurrentAttachment(NiceEvalCurrentRecordAttachments.judgeUsage, attachments.judgeUsage);
+  function judgeUsage(): JudgeUsage {
+    if (read.state === "available") return projectJudgeUsage(read.value, page);
+    if (read.state === "invalid") return { state: "invalid", reason: "judge-usage-source-invalid" };
+    return { state: "unavailable", reason: "judge-usage-not-recorded" };
+  }
+  return {
+    judgeUsage: judgeUsage(),
+    gaps: recordedCostGaps("judge", read.state === "available" ? read.value : undefined),
+  };
+}
+
+/** What one grading cost on its own, for an execution whose application usage is already counted. */
+export function projectGradingUsage(attachments: Pick<AttemptTraceAttachments, "judgeUsage">): {
+  readonly judgeUsage: JudgeUsage;
+  readonly totalCosts: RecordedTotalUsageCosts;
+} {
+  const { judgeUsage, gaps } = readJudgeUsage(attachments, 0);
+  return { judgeUsage, totalCosts: projectTotalUsageCosts({}, judgeUsage, true, true, undefined, gaps) };
 }
 
 export function projectApplicationUsage(

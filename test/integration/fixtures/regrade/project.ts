@@ -40,7 +40,7 @@ export async function createRegradeProject(): Promise<string> {
     writeFile(join(cwd, "adapter.ts"), `
       import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
       export default defineAgent({ name: "direct", evidenceCoverage: completeEvidenceCoverage,
-        send: async () => ({ status: "completed", events: [] }) });`),
+        send: async () => ({ status: "completed", events: [], usage: { inputTokens: 11, outputTokens: 7, costUSD: 0.25 } }) });`),
     writeFile(join(cwd, "evals", "billing", "refund.eval.ts"), `
       import { defineEval } from "niceeval";
       import { atLeast, equals, includes } from "niceeval/expect";
@@ -54,22 +54,45 @@ export async function createRegradeProject(): Promise<string> {
     writeFile(join(cwd, "evals", "greeting.eval.ts"), `
       import { defineEval } from "niceeval";
       import { equals } from "niceeval/expect";
-      export default defineEval({ test(t) { t.check("hi", equals("hi")).gate().label("Greets"); } });`),
+      export default defineEval({ async test(t) { await t.send("hi"); t.check("hi", equals("hi")).gate().label("Greets"); } });`),
     writeFile(join(cwd, "experiments", "base.ts"), experiment("before")),
     writeFile(join(cwd, "experiments", "donor.ts"), experiment("after")),
   ]);
   return cwd;
 }
 
+/** One Judge call that the provider charged for. */
+const judgeLedger = (costUSD: number) => ({
+  collection: { state: "complete" as const, limitations: [] },
+  calls: [{
+    callId: "judge:0:1:1", entryIndex: 0, entryId: `ae_${"0".repeat(20)}`, logicalOrdinal: 1, transmissionOrdinal: 1,
+    operation: "score" as const, requestModel: "judge/model", transportProvider: "openrouter" as const,
+    provider: null, model: null, status: "succeeded" as const, httpStatus: 200,
+    inputTokens: null, inputTotalTokens: 100, outputTokens: 10, cacheReadTokens: null, cacheWriteTokens: null,
+    cost: { amount: String(costUSD), currency: "USD", source: { kind: "reported" as const, id: "openrouter.usage.cost" } },
+    receipt: {
+      state: "available" as const, reason: null, responseDigest: `sha256:${"0".repeat(64)}`,
+      fields: [
+        { path: "usage.completion_tokens" as const, value: 10 },
+        { path: "usage.cost" as const, value: costUSD },
+        { path: "usage.prompt_tokens" as const, value: 100 },
+      ],
+    },
+  }],
+  priceReceipts: [],
+}) as never;
+
 /**
  * Publishes a finished Run that grades every Attempt of `sourceRunId` again with the Assertions of `donorRunId`.
  * With `open`, the Run stays active after its last result. `carriedFrom` instead publishes a Run that reuses the results of an earlier regraded Run.
+ * `judgeCost` is what the Judge of the greeting Eval charged. `positions` publishes a Run of one Eval whose nth Attempt reuses the result that the nth named Run has for it.
  */
 export function publishRegradedRun(
   cwd: string,
   input:
-    | { readonly sourceRunId: string; readonly donorRunId: string; readonly cause?: "replayed" | "judge-only"; readonly open?: boolean }
-    | { readonly carriedFrom: string },
+    | { readonly sourceRunId: string; readonly donorRunId: string; readonly cause?: "replayed" | "judge-only"; readonly open?: boolean; readonly judgeCost?: number }
+    | { readonly carriedFrom: string }
+    | { readonly positions: readonly string[]; readonly evalId: string },
 ): Promise<string> {
   const rootPath = join(cwd, ".niceeval");
   const runId = randomUUID();
@@ -82,18 +105,28 @@ export function publishRegradedRun(
       const fence = () => ({ runId, writerGeneration, deadlineEpochMs: Date.now() + 30_000 });
       const source = yield* openInspectionSource(operationalInspectionSource(cwd));
       const load = (id: string) => facts.loadInspectionRunResource(source, id)!;
-      const origin = load("carriedFrom" in input ? input.carriedFrom : input.sourceRunId);
+      const sourceRunId = "positions" in input ? input.positions[0]! : "carriedFrom" in input ? input.carriedFrom : input.sourceRunId;
+      const origin = load(sourceRunId);
       const run = origin.published!.run;
+      const positions = "positions" in input
+        ? input.positions.map((id, attemptOrdinal) => {
+            const from = load(id);
+            const slot = from.published!.run.expectedSlots.find(({ evalId }) => evalId === input.evalId)!;
+            return { from, slot, attemptOrdinal, slotId: `position-${attemptOrdinal}-${runId}` };
+          })
+        : run.expectedSlots.map((slot) => ({
+            from: origin, slot, attemptOrdinal: slot.attemptOrdinal, slotId: `${runId}-${slot.slotId}`.slice(-60),
+          }));
       yield* storage.createRun(rootPath, {
         ...fence(),
         invocationId: `regrade-${runId}`,
         experimentId: Schema.decodeUnknownSync(ExperimentIdSchema)(run.experimentId),
         startedAt: at,
         context: run.context,
-        plannedAttempts: run.expectedSlots.map((slot) => ({
-          slotId: `${runId}-${slot.slotId}`.slice(-60),
+        plannedAttempts: positions.map(({ slot, slotId, attemptOrdinal }) => ({
+          slotId,
           evalId: slot.evalId,
-          attemptOrdinal: slot.attemptOrdinal,
+          attemptOrdinal,
           executionIdentityDigest: slot.executionIdentityDigest,
           gradingIdentityDigest: digest,
         })),
@@ -101,13 +134,12 @@ export function publishRegradedRun(
       const writer = yield* recordHost.openRunWriter({
         root, runId: Schema.decodeUnknownSync(RunIdSchema)(runId), writerGeneration,
       });
-      for (const slot of run.expectedSlots) {
-        const slotId = `${runId}-${slot.slotId}`.slice(-60);
-        const member = origin.members.find((candidate) => candidate.slotId === slot.slotId)!;
-        const base = facts.resolveInspectionResourceMemberAttempt(origin, member)!;
+      for (const { from, slot, slotId } of positions) {
+        const member = from.members.find((candidate) => candidate.slotId === slot.slotId)!;
+        const base = facts.resolveInspectionResourceMemberAttempt(from, member)!;
         const { attemptId, originRunId } = base.attempt;
         const { gradingId: baseGradingId } = base.grading.document;
-        if ("carriedFrom" in input) {
+        if (!("sourceRunId" in input)) {
           yield* storage.bindReference(rootPath, {
             ...fence(), slotId, action: "carried",
             reference: { originRunId, attemptId, gradingRunId: base.grading.document.runId, gradingId: baseGradingId },
@@ -141,6 +173,8 @@ export function publishRegradedRun(
           };
           return copy({ ...donated.value, sourceSites: [] }) as typeof donated.value;
         });
+        if (input.judgeCost !== undefined && slot.evalId === "greeting")
+          yield* grading.records.write(NiceEvalRecordAttachments.judgeUsage, () => judgeLedger(input.judgeCost!));
         const { closureDigest } = yield* grading.complete();
         yield* storage.publishRegrade(rootPath, {
           ...fence(), slotId, originRunId, attemptId, gradingId: grading.gradingId, gradingClosureDigest: closureDigest,
