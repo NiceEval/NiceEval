@@ -85,10 +85,11 @@ export function ArchivedParts({ attempt }: { readonly attempt: Attempt }): React
   const missing = Object.entries(attempt.sections).filter(([, { state }]) => state === "not-archived");
   return (
     <p role="note">
-      {t("attempt.archived")} {t("attempt.sectionState.not-archived")}:
-      {missing
-        .map(([name]) => t(`attempt.archivedPart.${name as keyof Attempt["sections"]}`))
-        .join(t("attempt.archivedPart.separator"))}
+      {t("attempt.archived", {
+        parts: missing
+          .map(([name]) => t(`attempt.archivedPart.${name as keyof Attempt["sections"]}`))
+          .join(t("attempt.archivedPart.separator")),
+      })}
     </p>
   );
 }

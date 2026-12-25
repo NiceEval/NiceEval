@@ -293,7 +293,7 @@ function ArchiveNotice({ runs, other }: ArchiveSource): ReactElement {
   }
   return (
     <p className="niceeval-archive-notice" role="note">
-      {t("archive.reading", { count: runs })} {reason()}
+      {t("archive.reading", { count: runs, reason: reason() })}
     </p>
   );
 }

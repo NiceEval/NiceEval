@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
 import {
   ArchivedParts,
@@ -22,6 +22,8 @@ type ListedAssertions = InspectionSuccessDocumentFor<"attempt.assertions">["asse
 type Sources = InspectionSuccessDocumentFor<"attempt.sources">["sources"];
 type Timing = InspectionSuccessDocumentFor<"attempt.timing">["timing"];
 type Trace = InspectionSuccessDocumentFor<"attempt.trace">["trace"];
+
+afterEach(() => vi.unstubAllGlobals());
 
 const entryId = (index: number) => `assert_${String(index).padStart(16, "0")}`;
 const NO_LABELS = new Map<string, string>();
@@ -172,19 +174,22 @@ test("Attempt numbers start at 1", () => {
 });
 
 // @feature docs/feature/insight/README.md#first-party-review
-test("an archived Attempt names what is not archived, and a recorded one does not", () => {
+test("an archived Attempt names what is not archived in one sentence, and a recorded one says nothing", async () => {
   const sections = {
     conversation: { state: "available" },
     commands: { state: "not-recorded" },
     diff: { state: "not-archived" },
     timing: { state: "not-archived" },
   };
-  const text = (source?: "archive") => renderToStaticMarkup(createElement(ArchivedParts, { attempt: { source, sections } }));
-  expect(text()).toBe("");
-  expect(text("archive").match(/archivedPart\.(diff|timing|commands|conversation)/g)).toEqual([
-    "archivedPart.diff",
-    "archivedPart.timing",
-  ]);
+  vi.stubGlobal("document", { documentElement: {} });
+  const { default: i18n } = await import("../../packages/niceeval/src/view/app/i18n.ts");
+  const text = (language: string, source?: "archive") => {
+    void i18n.changeLanguage(language);
+    return renderToStaticMarkup(createElement(ArchivedParts, { attempt: { source, sections } })).replace(/<[^>]*>/g, "");
+  };
+  expect(text("en")).toBe("");
+  expect(text("en", "archive")).toBe("This result was read from an archive. Not archived: file changes, step timing");
+  expect(text("zh-CN", "archive")).toBe("这个结果读自归档。未归档：文件改动、分步耗时");
 });
 
 // @feature docs/feature/insight/README.md#first-party-review

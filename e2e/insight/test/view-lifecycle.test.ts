@@ -1,7 +1,9 @@
 // rerun: pnpm e2e test --repo insight -- --run test/view-lifecycle.test.ts
 
 import { decodeViewLifecycle, only } from "@niceeval/testkit";
+import { rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   assertPortReusable,
@@ -140,3 +142,39 @@ async function closeServer(server: Server): Promise<void> {
     server.close((error) => (error === undefined ? done() : reject(error)));
   });
 }
+
+// @feature docs/feature/result-retention/README.md#archive-roundtrip
+test.concurrent("没有结果库而有归档时，show、compare 与 view 的首行说明来源", async () => {
+  await insightE2E.case(
+    "view-archive-source-line",
+    { artifacts: insightCaseArtifacts() },
+    async ({ commands: { niceeval }, paths: { projectRoot } }) => {
+      const produced = await niceeval.run(["exp", "main", "--rerun", "all", "--json"]);
+      expect(produced.exitCode, produced.diagnostic()).toBe(0);
+      const attempt = only(produced.expEvalEvents(), (event) => event.evalId === "inspection", produced.diagnostic());
+      const locator = attempt.locator.startsWith("@") ? attempt.locator : `@${attempt.locator}`;
+      const results = join(projectRoot, ".niceeval");
+      for (const suffix of ["", "-wal", "-shm"]) await rm(join(results, `record-4.sqlite${suffix}`), { force: true });
+
+      const source = "Reading 1 archived run. This project has no result store.";
+      const firstLine = (stdout: string) => stdout.split("\n")[0];
+      const shown = await niceeval.run(["show", locator]);
+      expect(firstLine(shown.stdout), shown.diagnostic()).toBe(source);
+      const compared = await niceeval.run(["compare", "exp:main", "--", "exp:main"]);
+      expect(firstLine(compared.stdout), compared.diagnostic()).toBe(source);
+      for (const json of [false, true]) {
+        const flags = ["--no-open", "--port", "0", ...(json ? ["--json"] : [])];
+        const view = niceeval.start(["view", locator, ...flags], { timeoutMs: 90_000 });
+        try {
+          await waitForViewReady(view);
+        } finally {
+          expect(view.signal("SIGTERM")).toBe(true);
+          const closed = await view.done;
+          if (json) expect(closed.stdout).not.toContain(source);
+          else expect(firstLine(closed.stdout), closed.diagnostic()).toBe(source);
+          await view.dispose();
+        }
+      }
+    },
+  );
+});

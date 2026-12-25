@@ -2113,9 +2113,10 @@ html.niceeval-view-document {
   text-size-adjust: 100%;
 }
 
+/* Not `inherit`: the content of <details> would inherit content-box from its ::details-content. */
 html.niceeval-view-document *,
 html.niceeval-view-document *::before,
-html.niceeval-view-document *::after { box-sizing: inherit; }
+html.niceeval-view-document *::after { box-sizing: border-box; }
 
 html.niceeval-view-document body {
   min-height: 100vh;

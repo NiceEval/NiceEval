@@ -313,6 +313,9 @@ function Execution({
       {({ trace: value }) => {
         const { conversation, execution } = value;
         // Conversation turns are also projected as events, so events open first only when they stand alone.
+        const hasExecution =
+          execution.events.length > 0 ||
+          (attempt.source !== "archive" && !["not-recorded", "not-archived"].includes(execution.state));
         const standalone = conversation.turns.length === 0;
         return (
           <>
@@ -320,14 +323,14 @@ function Execution({
               <Conversation locator={locator} conversation={conversation} shownTurnIds={NO_TURNS} locale={locale} />
             ) : null}
             <Commands locator={locator} trace={value} />
-            {execution.state === "not-recorded" || execution.state === "not-archived" ? null : (
+            {hasExecution || selectedId !== undefined ? (
               <Disclosure
                 summary={t("executionTrace.title")}
                 open={(standalone && execution.events.length > 0) || selectedId !== undefined}
               >
                 {() => <ExecutionTrace key={locator} locator={locator} initial={execution} selectedId={selectedId} />}
               </Disclosure>
-            )}
+            ) : null}
           </>
         );
       }}
