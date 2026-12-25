@@ -41,8 +41,14 @@ function simulate(design: { evals: number; samples: number; left: number; right:
   return { decided: decided / repeats, covered: covered / repeats };
 }
 
-const attempt = (locator: string, verdict: "passed" | "failed" | "errored" | "skipped") => ({
-  locator,
+const attempt = (
+  locator: string,
+  verdict: "passed" | "failed" | "errored" | "skipped",
+  grading: { readonly id: string; readonly order: number } = { id: "FIRST0", order: 1 },
+) => ({
+  locator: grading.id === "FIRST0" ? locator : `${locator}/${grading.id}`,
+  executionId: locator,
+  grading: { ...grading, identity: grading.id },
   verdict,
   score: { state: "not-scored" as const },
 });
@@ -144,6 +150,35 @@ describe("comparison statistics", () => {
     );
   });
 
+  // @feature docs/feature/inspection/architecture.md#paired-eval-difference
+  test("two gradings of one execution are never two samples", () => {
+    const later = { id: "SECND1", order: 2 };
+    const place = (value: ReturnType<typeof attempt>, evalId = "eval"): ComparisonOutcome => ({ stratum: "", evalId, attempt: value });
+    // Compared across the sides, the regrade alone would show a rise of 100 points.
+    const across = compareEvals([place(attempt("@one", "failed"))], [place(attempt("@one", "passed", later))]);
+    expect(across).toMatchObject({
+      metrics: [],
+      noPairReason: "same-executions",
+      excluded: { sharedAttempts: 1 },
+      sameExecution: [{ left: { locator: "@one", verdict: "failed" }, right: { locator: "@one/SECND1", verdict: "passed" } }],
+    });
+    expect(dropGate(across, 100).outcome).toBe("inconclusive");
+    // On one side the latest grading stands for the execution, in whatever order the Runs are listed.
+    const both = [place(attempt("@one", "failed")), place(attempt("@one", "passed", later))];
+    for (const right of [both, both.toReversed()]) {
+      const within = compareEvals([place(attempt("@other", "passed"))], right);
+      expect(within.evals).toMatchObject([{ leftSamples: 1, rightSamples: 1, leftMean: 100, rightMean: 100 }]);
+      expect(within.criteriaChangedEvalIds).toEqual(["eval"]);
+    }
+    // One other execution on either side is a real comparison again.
+    const mixed = compareEvals(
+      [place(attempt("@one", "failed")), place(attempt("@two", "passed"))],
+      [place(attempt("@one", "passed", later)), place(attempt("@three", "failed"))],
+    );
+    expect(mixed).toMatchObject({ noPairReason: null, evals: [{ leftSamples: 1, rightSamples: 1, difference: -100 }] });
+    expect(mixed.sameExecution).toHaveLength(1);
+  });
+
   // @feature docs/feature/inspection/README.md#comparison-evidence
   test("each evaluation kind is judged alone and the worst outcome wins", () => {
     // Values per side that make one kind pass, regress, stay undecided, or have no paired Eval at a drop of 20.
@@ -160,7 +195,7 @@ describe("comparison statistics", () => {
             metric === "pass"
               ? attempt(locator, good ? "passed" : "failed")
               : {
-                  locator,
+                  ...attempt(locator, "passed"),
                   verdict: "scored" as const,
                   score: { state: "complete" as const, earned: good ? 100 : 0, possible: 100 },
                 },

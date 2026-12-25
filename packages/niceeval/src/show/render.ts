@@ -3494,18 +3494,22 @@ function gateReasonText({ metric, outcome, reason, needed }: GateMetric, maxDrop
 }
 
 /** Explains a gate that did not pass. */
-export function comparisonGateFailure({ gate }: Comparison): string {
+export function comparisonGateFailure({ gate, evalDifference }: Comparison): string {
   if (gate === null || gate.outcome === "passed") return "";
   const reasons = gate.metrics
     .filter(({ outcome }) => outcome === gate.outcome)
     .map((metric) => `${METRIC_TITLES[metric.metric]} ${gateMetricText(metric, gate.maxDrop)}`);
   const title = gate.outcome === "regressed" ? "Drop gate failed" : "Drop gate undecided";
-  return `${title}: ${reasons.length === 0 ? NO_PAIRED_EVAL : reasons.join("\n")}\n`;
+  return `${title}: ${reasons.length === 0 ? noPairedEval(evalDifference) : reasons.join("\n")}\n`;
 }
 
-const NO_PAIRED_EVAL = "insufficient evidence: no Eval has usable samples on both sides";
+function noPairedEval({ noPairReason }: Comparison["evalDifference"]): string {
+  return noPairReason === "same-executions"
+    ? "insufficient evidence: both sides grade the same executions"
+    : "insufficient evidence: no Eval has usable samples on both sides";
+}
 
-function gateBlocks({ gate }: Comparison): TerminalBlock[] {
+function gateBlocks({ gate, evalDifference }: Comparison): TerminalBlock[] {
   if (gate === null) return [];
   const results = { passed: "passed", regressed: "regressed", inconclusive: "insufficient evidence" } as const;
   return [
@@ -3513,7 +3517,7 @@ function gateBlocks({ gate }: Comparison): TerminalBlock[] {
     {
       kind: "keyValue",
       entries: [
-        { key: "Result", value: gate.metrics.length === 0 ? NO_PAIRED_EVAL : results[gate.outcome] },
+        { key: "Result", value: gate.metrics.length === 0 ? noPairedEval(evalDifference) : results[gate.outcome] },
         ...gate.metrics.map((metric) => ({
           key: METRIC_TITLES[metric.metric],
           value: gateMetricText(metric, gate.maxDrop),
@@ -3567,7 +3571,7 @@ function evalDifferenceBlocks(value: Comparison["evalDifference"]): TerminalBloc
       ? value.metrics.flatMap(metricBlocks)
       : [
           { meta: undefined, attachNext: false, kind: "divider" as const, title: "Difference across Evals" },
-          { kind: "keyValue" as const, entries: [{ key: "Conclusion", value: NO_PAIRED_EVAL }] },
+          { kind: "keyValue" as const, entries: [{ key: "Conclusion", value: noPairedEval(value) }] },
         ]),
     {
       kind: "keyValue",
@@ -3580,7 +3584,38 @@ function evalDifferenceBlocks(value: Comparison["evalDifference"]): TerminalBloc
         ...(value.excluded.evalsWithoutPair === 0
           ? []
           : [{ key: "Evals without a pair", value: String(value.excluded.evalsWithoutPair) }]),
+        ...(value.criteriaChangedEvalIds.length === 0
+          ? []
+          : [{ key: "Criteria changed", value: criteriaChangedText(value.criteriaChangedEvalIds) }]),
       ],
+    },
+    ...sameExecutionBlocks(value.sameExecution),
+  ];
+}
+
+function criteriaChangedText(evalIds: readonly string[]): string {
+  const more = evalIds.length - EXAMPLE_LIMIT;
+  const listed = `${evalIds.slice(0, EXAMPLE_LIMIT).join(", ")}${more > 0 ? `, +${more} more` : ""}`;
+  return `${evalIds.length} ${evalIds.length === 1 ? "Eval" : "Evals"} graded with different criteria on the two sides; the difference includes that change: ${listed}`;
+}
+
+function sameExecutionBlocks(pairs: Comparison["evalDifference"]["sameExecution"]): TerminalBlock[] {
+  if (pairs.length === 0) return [];
+  const result = ({ locator, verdict, score }: (typeof pairs)[number]["left"]) =>
+    `${verdict ?? "unavailable"}${score.state === "complete" ? ` ${fmt(score.earned)}/${fmt(score.possible)}` : ""} ${locator}`;
+  return [
+    {
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title: `Same execution, different grading (${pairs.length})`,
+    },
+    { kind: "raw", text: "Not counted as a difference between the two sides: only the criteria changed." },
+    {
+      kind: "table",
+      columns: ["Eval", "Baseline", "Candidate"].map((header) => ({ maxWidth: 40, header })),
+      rows: pairs.map(({ evalId, left, right }) => [evalId, result(left), result(right)]),
+      overflow: "wrap",
     },
   ];
 }
@@ -3600,8 +3635,9 @@ function evalBlocks({ evalDifference, left, right }: Comparison, attempts: Compa
   };
   const sides = { left: byEval(left), right: byEval(right) };
   const compared = new Set(evalDifference.evals.map(({ evalId }) => evalId));
+  const regraded = new Set(evalDifference.sameExecution.map(({ evalId }) => evalId));
   const unpaired = [...new Set([...sides.left.keys(), ...sides.right.keys()])]
-    .filter((evalId) => !compared.has(evalId))
+    .filter((evalId) => !compared.has(evalId) && !regraded.has(evalId))
     .sort((a, b) => a.localeCompare(b));
   const verdicts = (locators: readonly string[]) => {
     const counts = new Map<string, number>();

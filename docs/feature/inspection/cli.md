@@ -25,11 +25,14 @@ agent 只需要知道 `niceeval show --json`，之后顺着每份 document 的 [
 | 对象 | 写法 | operation |
 | --- | --- | --- |
 | 当前结果 | 省略 | `project.get` |
-| Attempt | `@<locator>` | `attempt.get` 与 `attempt.usage` |
+| Attempt | `@<locator>`，或指定一份判分的 `@<locator>/<判分 ID>` | `attempt.get` 与 `attempt.usage` |
 | Experiment | `exp:<experiment-id>`，可重复 | `experiment.get` |
 | Run | `run:<run-id>`，可重复 | `run.get` |
 | Run 列表 | `runs` | `run.list` |
 | 外部 Record | 任一对象加 `--record <file>` | 同上，读取该文件；省略对象时为 `overview.get` |
+
+`@<locator>` 指执行时的判分。成绩、断言、Note 与 Judge 用量取自 locator 指定的判分；执行、改动、源码、计时与产物属于 Attempt，不随判分变化。
+重判得到的判分总以带判分 ID 的 locator 输出，后来的 Run 沿用它时也一样。判分不存在时，命令失败并列出该 Attempt 已有的判分。
 
 ### Attempt 的方面与 ID
 
@@ -766,8 +769,10 @@ Experiment 没有可用结果时，命令以 `inspection-selection-missing` 失�
 - 候选减对照的平均差值、95% 区间与结论 `better`、`worse` 或 `inconclusive`。Pass Eval 以百分点计，Score Eval 以分计。
 - 参与比较的题数，以及两侧每题的采样数。
 - 未计入的 `errored`、`skipped`、缺失与无完整得分的 Attempt，两侧共用的 Attempt，以及没有配对的题。
+- `Same execution, different grading`：两侧是同一执行的不同判分，逐条列出两侧结果，不计入差值与门禁。
+- `Criteria changed`：两侧执行不同、判据也不同的题。它们计入差值，机器结果是 `criteriaChangedEvalIds`。
 
-机器结果是 `comparison.evalDifference`。没有可配对的题时 `metrics` 为空。方法、假设与局限见[按题比较的区间](architecture.md#paired-eval-difference)。
+机器结果是 `comparison.evalDifference`。没有可配对的题时 `metrics` 为空，`noPairReason` 给出原因。方法、假设与局限见[按题比较的区间](architecture.md#paired-eval-difference)。
 
 ```text
 Difference across Evals · pass rate
@@ -795,7 +800,7 @@ Samples per Eval      1 baseline; 1 candidate
 
 同时有 Pass 与 Score 时分别判定，不合成一个数。任一类 `regressed` 则退出 1；否则任一类 `inconclusive` 则退出 3。
 
-证据不足时，文本写出缺什么：没有可配对的题，或者按现有结果推算大约需要多少题、每题多少次采样。
+证据不足时，文本写出缺什么：没有可配对的题、两侧只是同一批执行的不同判分，或者按现有结果推算大约需要多少题、每题多少次采样。
 真实差值贴近门限时，增加采样也难以判定，文本改为建议放宽门限。`--max-drop 0` 只有候选明显更好时才会通过。
 
 对照有可用采样的每道题，候选都必须满足以下条件，否则不能判为 `passed`：

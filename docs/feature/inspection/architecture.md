@@ -138,6 +138,14 @@ excluded、issues 与 Evidence，请求带 `maxDrop` 时另有 `gate`。它不�
 `candidateGaps` 只统计对照可以比较的题上候选缺少的结果，供[下降门禁](cli.md#drop-gate)判断候选是否齐全。
 同一 Attempt 被两侧沿用时，它不能证明自己与自己有无差别，所以从两侧去掉并计入 `sharedAttempts`。
 
+样本按执行去重，不按 locator 去重：同一次执行的几份判分不是几次独立采样。
+
+- 两侧是同一执行、判分不同：同样计入 `sharedAttempts`，不进入差值与门禁，另在 `sameExecution` 中列出两侧的 locator、Verdict 与得分。
+- 一侧的多个 Run 含同一执行的几份判分：只算一个样本，采用创建较晚的 Run 发布的那份。
+- 两侧执行不同、判分身份也不同：照常计入，并在 `criteriaChangedEvalIds` 中列出这些题，说明差值中混有判据变化。
+
+没有可比的题时，`noPairReason` 给出原因。两侧全是同一批执行且至少一份判分不同时为 `same-executions`，其余为 `no-usable-samples`。
+
 方法假设题与题相互独立，同一题的采样也相互独立。使用结论时注意以下局限：
 
 - 题少时偏保守，区间宽于 95% 所需，较小的真实差距会得到 `inconclusive`。

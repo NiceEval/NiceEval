@@ -7,7 +7,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { AssertionEntryIdSchema } from "../assertions/record/codec.ts";
-import { ATTEMPT_LOCATOR_PATTERN } from "../attempt-locator.ts";
+import { GRADED_LOCATOR_PATTERN } from "../attempt-locator.ts";
 import { ArtifactIdSchema, ExperimentIdSchema, RunIdSchema } from "../record/codec/identifiers.ts";
 import {
   InspectionArtifactLimitSchema,
@@ -44,9 +44,9 @@ import {
 import { AssertionMatrixSchema } from "./assertion-matrix.ts";
 
 const AttemptLocatorSchema = Schema.String.pipe(
-  Schema.refine((value): value is string => ATTEMPT_LOCATOR_PATTERN.test(value), {
+  Schema.refine((value): value is string => GRADED_LOCATOR_PATTERN.test(value), {
     identifier: "AttemptLocator",
-    description: "a canonical @-prefixed Attempt locator",
+    description: "a canonical @-prefixed Attempt locator, optionally with a grading ID",
   }),
 );
 

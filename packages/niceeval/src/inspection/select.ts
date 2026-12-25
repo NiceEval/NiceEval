@@ -26,7 +26,7 @@ import { projectArtifactsListing } from "./artifact-list.ts";
 import { combineTotalUsageCosts, summarizeJudgeUsage } from "../o11y/judge-usage-projection.ts";
 import { pageTotalUsageCosts } from "../o11y/cost-gaps.ts";
 
-import { encodeAttemptLocator } from "../attempt-locator.ts";
+import { encodeAttemptLocator, encodeGradedLocator } from "../attempt-locator.ts";
 import { attemptFailedGates, attemptVerdict, attemptVerdictCauses } from "./verdict.ts";
 import type { AssertionCoverage, AssertionLimitation } from "../assertions/record/model.ts";
 import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../record/family/current.ts";
@@ -68,6 +68,7 @@ import {
   loadInspectionRunResource,
   loadSelectedInspectionRuns,
   readInspectionAssertions,
+  InspectionGradingNotFoundError,
   resolveInspectionAttempt,
   resolveInspectionMemberAttempt,
   resolveInspectionPosition,
@@ -1335,7 +1336,13 @@ function requireAttemptFromSource(
   operation: InspectionOperationId,
   locator: string,
 ): ResolvedInspectionAttempt {
-  const resolved = resolveInspectionAttempt(source, locator);
+  let resolved: ResolvedInspectionAttempt | undefined;
+  try {
+    resolved = resolveInspectionAttempt(source, locator);
+  } catch (cause) {
+    if (cause instanceof InspectionGradingNotFoundError) throw selectionMissing(operation, cause.message);
+    throw cause;
+  }
   if (resolved === undefined) {
     throw selectionMissing(operation, `Attempt ${locator} was not found or is ambiguous`);
   }
@@ -1628,6 +1635,11 @@ function runDetail(
     } => {
       const binding = publications.get(slot.plannedAttemptId);
       if (binding === undefined) throw new Error(`Run ${value.runId} has no Planned attempt ${slot.plannedAttemptId}`);
+      const targetMember = bindings.get(slot.plannedAttemptId);
+      const resolved =
+        targetMember?.attempt == null
+          ? undefined
+          : resolveInspectionResourceMemberAttempt(selectedResource, targetMember);
       type PublicationBinding = NonNullable<typeof binding>;
       function projectPublication(binding: PublicationBinding): Member["publication"] {
         if (binding.state === "published")
@@ -1635,7 +1647,7 @@ function runDetail(
             state: "published",
             action: binding.action,
             attemptId: binding.attemptId,
-            attemptLocator: binding.attemptLocator,
+            attemptLocator: resolved?.locator ?? binding.attemptLocator,
             originRunId: binding.originRunId,
             originPlannedAttemptId: binding.originSlotId,
           };
@@ -1643,11 +1655,6 @@ function runDetail(
         return { state: "pending" };
       }
       const publication = projectPublication(binding);
-      const targetMember = bindings.get(slot.plannedAttemptId);
-      const resolved =
-        targetMember?.attempt == null
-          ? undefined
-          : resolveInspectionResourceMemberAttempt(selectedResource, targetMember);
       const metrics = projectPlannedAttemptMetrics(
         value.runId,
         { ...slot, slotId: slot.plannedAttemptId },
@@ -2008,7 +2015,16 @@ function comparisonDocument(source: InspectionFactSource, operation: InspectionO
       attempt:
         resolved === undefined
           ? undefined
-          : { locator: resolved.locator, ...summarizeAttempt(resolved, readInspectionAssertions(resolved)) },
+          : {
+              locator: resolved.locator,
+              executionId: `${resolved.attempt.originRunId}\u0000${resolved.attempt.attemptId}`,
+              grading: {
+                id: resolved.grading.document.gradingId,
+                identity: resolved.grading.document.gradingIdentityDigest,
+                order: resolved.grading.run.physical.createdRevision,
+              },
+              ...summarizeAttempt(resolved, readInspectionAssertions(resolved)),
+            },
     }));
   const evalDifference = compareEvals(outcomes(left.positions), outcomes(right.positions));
   return {
@@ -2281,7 +2297,10 @@ function inspectionPage(
 }
 
 function locators(runs: readonly LoadedInspectionRun[]): readonly string[] {
-  return runs.flatMap(({ attempts }) => attempts.map(({ attemptId }) => encodeAttemptLocator(attemptId)));
+  return runs.flatMap(({ attempts, gradings }) => [
+    ...attempts.map(({ attemptId }) => encodeAttemptLocator(attemptId)),
+    ...gradings.filter(({ cause }) => cause !== "executed").map(encodeGradedLocator),
+  ]);
 }
 
 function uniqueRuns(runs: readonly LoadedInspectionRun[]): readonly LoadedInspectionRun[] {

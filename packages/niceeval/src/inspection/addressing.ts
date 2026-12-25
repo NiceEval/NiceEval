@@ -4,7 +4,7 @@
  * The one declaration of what `show`, `view` and `compare` can address. Parsing, printed commands, flag checks, help
  * and operations all read it. Browser code imports this file, so it stays free of Node and Record dependencies.
  */
-import { parseAttemptLocator } from "../attempt-locator.ts";
+import { parseGradedLocator } from "../attempt-locator.ts";
 
 export const INSPECTION_ASPECTS = [
   "assertions",
@@ -221,8 +221,8 @@ export function parseInspectionAddress(tokens: readonly string[]): InspectionAdd
   const [locator] = locators;
   if ([locator !== undefined, runIds.length > 0, experimentIds.length > 0, runs].filter(Boolean).length > 1)
     throw new Error("Attempt, Experiment, Run, and runs objects cannot be combined.");
-  if (locator !== undefined && !parseAttemptLocator(locator).valid)
-    throw new Error(`Expected a canonical @<locator>; received ${JSON.stringify(locator)}.`);
+  if (locator !== undefined && parseGradedLocator(locator) === undefined)
+    throw new Error(`Expected a canonical @<locator> or @<locator>/<grading>; received ${JSON.stringify(locator)}.`);
   function availableAspects(): readonly string[] {
     if (locator !== undefined) return INSPECTION_ASPECTS;
     if (experimentIds.length > 0) return ["assertions"];

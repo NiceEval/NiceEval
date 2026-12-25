@@ -146,6 +146,7 @@ const SHOW_HELP = `niceeval show — inspect results in the terminal
 Usage:
 ${inspectionUsageLines("show", SHOW_CLI_OPTIONS)}
 
+@<locator> reads the grading made during the execution; @<locator>/<grading ID> reads a later one.
 Every line also accepts --record <file>, --json and --explain.
 --all, --compact, --unmet and --output do not combine with --json.
 An execution ID starts with ${INSPECTION_EXECUTION_IDS}, or is the SHA-256 of evidence.
