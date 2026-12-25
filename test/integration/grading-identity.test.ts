@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import fc from "fast-check";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { experimentHost } from "niceeval/experiment/host";
 import { OpenAIProvider } from "niceeval/judge";
 import { prepareCurrentTarget } from "../../packages/niceeval/src/experiment/host/current.ts";
@@ -138,6 +138,8 @@ async function currentSlot(changes: Partial<Project> = {}) {
 const identify = async (changes?: Partial<Project>) => (await currentSlot(changes)).identity;
 
 beforeAll(async () => {
+  // Planning then needs no Docker daemon, which docker finds through a context stored in HOME.
+  vi.stubEnv("DOCKER_DEFAULT_PLATFORM", "linux/amd64");
   cwd = await mkdtemp(join(await realpath(tmpdir()), "niceeval-grading-identity-"));
   await Promise.all(["evals", "experiments"].map((dir) => mkdir(join(cwd, dir))));
   await Promise.all([
@@ -158,6 +160,7 @@ export default defineSandboxAgent({
 });
 
 afterAll(async () => {
+  vi.unstubAllEnvs();
   if (cwd) await rm(cwd, { recursive: true, force: true });
 });
 
