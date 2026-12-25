@@ -25,14 +25,15 @@ Run Core 拥有执行与判分的发布，表结构见[结果库](../result-rete
 | Sandbox 计划、Fixture、Plugin、Experiment 模块图 | 是 | |
 | Eval ID、Eval Group，以及 Eval 定义中 `test` 以外会影响执行或采集的字段 | 是 | |
 | 模拟用户行为 | 是 | |
-| Eval 源码图 | | 是 |
+| Eval 源码图、tags 与 metadata | | 是 |
 | Eval 的 loader 数据、criteria、private 文件 | | 是 |
 | Judge 模型、Provider、超时与普通 Judge、Agent Judge 行为 | | 是 |
 | 评估算法与 Faithfulness 行为 | | 是 |
 
 Eval 源码、loader 数据和上传文件也会影响执行。重放逐次核对消息、上传内容与命令，因此影响执行的变化会表现为交互不一致。
 
-源码图不再进入执行身份，所以 `diff`、tags、metadata 与 workspaceAccess 等字段必须逐项写入执行身份。
+源码图不再进入执行身份，所以 `diff` 与 workspaceAccess 等字段必须逐项写入执行身份。
+tags 与 metadata 只供 Experiment 的 `evals` 选题函数读取，Adapter、生命周期函数与 `t` 都得不到它们，因此按值写入判分身份。
 新增的 Eval 字段或行为计数没有声明归属时，默认进入执行身份。超时仍按现有规则单独判断。
 
 Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函数内部的变化。

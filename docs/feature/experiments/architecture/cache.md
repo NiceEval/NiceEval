@@ -319,7 +319,7 @@ interface IdentityManifestEntry {
   readonly plugins?: Readonly<Record<string, JsonValue>>;
   readonly source: Readonly<Record<string, string>>;    // owner 相对逻辑路径 → sha256，不含宿主绝对路径
   readonly data: Readonly<Record<string, string>>;      // 受管数据路径 → sha256
-  readonly eval?: Readonly<Record<string, JsonValue>>;  // 按值进入身份的 Eval 字段，例如 tags 与 workspaceAccess
+  readonly eval?: Readonly<Record<string, JsonValue>>;  // 按值进入身份的 Eval 字段，例如 diff 与 workspaceAccess
   readonly executionPaths?: Readonly<Record<string, "execution" | "both">>; // source 与 data 中属于执行身份的路径
 }
 ```

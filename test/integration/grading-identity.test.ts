@@ -42,8 +42,6 @@ const EXECUTION: Partial<Project> = {
   fixture: "seed-b",
   ignored: "tmp",
   access: "required",
-  tag: "nightly",
-  owner: "growth",
   user: "simulated",
 };
 const GRADING: Partial<Project> = {
@@ -51,6 +49,8 @@ const GRADING: Partial<Project> = {
   rubric: "Names the entry and its owner.",
   threshold: "0.5",
   answer: "43",
+  tag: "nightly",
+  owner: "growth",
 };
 const LIFECYCLES: Record<string, string> = {
   none: "",
