@@ -84,12 +84,14 @@ Published results cannot be edited by hand. When you need different results, run
 
 ## Read historical Records
 
-The current version reads and writes only its own results format. When an older version wrote `.niceeval/record-4.sqlite`, `show`, `view`, `run list`, and `exp` all exit with an error, and so does `show --record` with an old file. The original file stays unchanged and is not upgraded automatically.
+The current version reads and writes only its own results store, `.niceeval/record-4.sqlite`. When a project has only a store from an older version, such as `.niceeval/record.sqlite`, commands that read or write results exit with an error and point to `niceeval run upgrade`. `show --record` with an old file is refused too. The old file stays unchanged.
 
 The format version here is an internal identifier of the results file and is unrelated to NiceEval's npm package version. Do not edit the version field in the database to get around the check.
 
 - To view old results, open them with the NiceEval version that wrote them.
-- To keep evaluating with the current version, rerun in a copy of the project as described in [Old project state blocks a run](#old-project-state-blocks-a-run). Adding `--rerun all` alone is still rejected, because the command has to open the old file first.
+- To keep evaluating with the current version, run `pnpm exec niceeval run upgrade`. It creates the current store beside the old one and loads the Runs in `.niceeval/archive`. Add `--dry` to preview without writing.
+
+NiceEval 0.23 and earlier never wrote archives, so `run upgrade` loads no Runs from those projects and the evals have to run again. Check the scope first with `pnpm exec niceeval exp <experiment> --dry`.
 
 When you read a file in the current format with `--record`, it must be a complete single file copied after the run ended. The command refuses to read it when an unmerged WAL file is next to it. Do not delete that file to get around the check.
 
@@ -101,7 +103,7 @@ Scripts and CI read a Run with `niceeval show run:<run-id> --json`. The result i
 
 When you need a browser interface, run `pnpm exec niceeval view run:<run-id> --no-open`. Do not parse the View page, and do not query the tables in SQLite directly.
 
-To compare two Runs, use `runs.compare`. It compares only evals with usable results on both sides, and reports unpaired evals and uncounted Attempts separately instead of quietly shrinking the denominator.
+To compare two Runs, use `niceeval compare run:<baseline-id> -- run:<candidate-id>`. It compares only evals with usable results on both sides, and reports unpaired evals and uncounted Attempts separately instead of quietly shrinking the denominator.
 
 ## Read batched errors
 
@@ -113,7 +115,7 @@ Source locations come from known call sites or source maps, and show unknown whe
 
 ## Old project state blocks a run
 
-When an older version wrote the results file, or `exp` reports that old directories such as `locks/` or `sessions/` block writes, keep the original project and rerun in a copy:
+When `exp` reports that old directories such as `locks/` or `sessions/` block writes, keep the original project and rerun in a copy:
 
 1. Stop any NiceEval process still running in the original project. Keep the original project and its complete `.niceeval` directory.
 2. Copy the configuration, eval cases, experiments, and other project files to a new directory, without `.niceeval`, and install the current version of NiceEval there.

@@ -36,17 +36,11 @@ NiceEval 让你用证据代替感觉。它以 Agent 为主要场景，也能评�
 
 ```ts
 // evals/weather-tool.eval.ts
-import { defineEval, defineJudge } from "niceeval";
+import { defineEval } from "niceeval";
 import { includes, jsonMatch, pattern, toolMatch } from "niceeval/expect";
-
-const groundedAnswer = defineJudge({
-  name: "grounded-weather-answer",
-  rubric: "助手是否基于工具返回的天气数据作答，而不是拒绝或含糊其辞？",
-});
 
 export default defineEval({
   description: "问天气时调用工具，并基于工具结果作答",
-  judge: groundedAnswer,
 
   async test(t) {
     const turn = await t.send("北京今天天气怎么样？");
@@ -61,7 +55,7 @@ export default defineEval({
     t.check(second.reply, includes("上海"));
 
     // 开放式的质量交给裁判模型
-    t.judge({ question: turn.input, answer: turn.reply }, groundedAnswer).gate(0.7);
+    turn.judge("助手基于工具返回的天气数据作答，没有拒绝或含糊其辞。").gate(1);
   },
 });
 ```
@@ -74,7 +68,7 @@ import { defineExperiment } from "niceeval";
 import { webAgent } from "../agents/web-agent"; // 你自己写的 Adapter，几十行
 
 export default defineExperiment({
-  agent: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
+  adapter: webAgent({ baseUrl: "http://127.0.0.1:5188" }),
   model: "gpt-5.5",
 });
 ```

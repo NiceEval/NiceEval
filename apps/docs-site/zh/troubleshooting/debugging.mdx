@@ -84,12 +84,14 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 
 ## 读取历史 Record
 
-当前版本只读写自己的结果格式。遇到旧版本写入的 `.niceeval/record-4.sqlite`，`show`、`view`、`run list` 和 `exp` 都会报错退出，`show --record` 指定旧文件时也一样。原文件保持不变，不会自动升级。
+当前版本只读写自己的结果库 `.niceeval/record-4.sqlite`。项目里只有旧版本的结果库（例如 `.niceeval/record.sqlite`）时，读写结果的命令都会报错退出，并提示运行 `niceeval run upgrade`。`show --record` 指定旧文件时同样拒绝。旧文件保持不变。
 
 这里的格式版本是结果文件内部的标识，和 NiceEval 的 npm 包版本无关。不要修改数据库里的版本字段来绕过检查。
 
 - 要看旧结果，用当时写入它的 NiceEval 版本打开。
-- 要用当前版本继续评估，按[旧项目状态阻塞运行](#旧项目状态阻塞运行)在项目副本里重新运行。只加 `--rerun all` 仍会被拒绝，因为命令要先打开旧文件。
+- 要用当前版本继续评估，运行 `pnpm exec niceeval run upgrade`。它在旧库旁边建立当前格式的结果库，并载入 `.niceeval/archive` 里的 Run。加 `--dry` 可以只预览、不写入。
+
+NiceEval 0.23 及更早的版本没有写过归档，所以这些项目升级时不会载入任何 Run，评估需要重新运行。先用 `pnpm exec niceeval exp <experiment> --dry` 核对范围。
 
 用 `--record` 读取当前格式的文件时，文件必须是运行结束后复制的完整单文件。旁边还有未合并的 WAL 文件时，命令会拒绝读取，不要靠删除它来绕过检查。
 
@@ -101,7 +103,7 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 
 需要浏览器界面时运行 `pnpm exec niceeval view run:<run-id> --no-open`。不要解析 View 页面，也不要直接查询 SQLite 里的表。
 
-比较两个 Run 用 `runs.compare`。它只比较两侧都有可用结果的题，并单独写出未配对的题和未计入的 Attempt，不会悄悄缩小分母。
+比较两个 Run 用 `niceeval compare run:<baseline-id> -- run:<candidate-id>`。它只比较两侧都有可用结果的题，并单独写出未配对的题和未计入的 Attempt，不会悄悄缩小分母。
 
 ## 读懂成批错误
 
@@ -113,7 +115,7 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 
 ## 旧项目状态阻塞运行
 
-结果文件由旧版本写入，或 `exp` 提示旧的 `locks/`、`sessions/` 等目录阻塞写入时，保留原项目，在副本里重新运行：
+`exp` 提示旧的 `locks/`、`sessions/` 等目录阻塞写入时，保留原项目，在副本里重新运行：
 
 1. 停止原项目里仍在运行的 NiceEval 进程，保留原项目和完整的 `.niceeval` 目录。
 2. 把配置、评估用例、实验和其它项目文件复制到新目录，不复制 `.niceeval`，并安装当前版本的 NiceEval。

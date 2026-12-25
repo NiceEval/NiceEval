@@ -30,7 +30,7 @@ pnpm exec niceeval exp ci --attempts 5 --timeout 600000
 ```ts
 // experiments/ci.ts
 import { defineExperiment } from "niceeval";
-import { codexAgent } from "niceeval/agents";
+import { codexAgent } from "niceeval/adapter";
 
 export default defineExperiment({
   adapter: codexAgent(),
@@ -41,7 +41,7 @@ export default defineExperiment({
 });
 ```
 
-`agent`, `model`, and `flags` can only be written here; there is no matching CLI flag. To switch Agent or model, copy an Experiment file. That way, which Agent and model each run used is recorded in the results and can be reproduced later.
+`adapter`, `model`, and `flags` can only be written here; there is no matching CLI flag. To switch Agent or model, copy an Experiment file. That way, which Agent and model each run used is recorded in the results and can be reproduced later.
 
 **Shared across the whole project**: write it in `niceeval.config.ts`.
 

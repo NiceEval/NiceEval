@@ -102,8 +102,8 @@ pnpm exec niceeval show runs --json
 pnpm exec niceeval exp checkout --dry
 ```
 
-NiceEval 只读取当前存储格式。格式不符时，命令保留原文件并明确拒绝。
-停止仍在使用它的进程，归档旧存储后在新结果目录重跑；不要删改数据库字段来绕过检查。
+NiceEval 只读取当前存储格式。项目里只有旧版本的结果库时，命令会拒绝执行，保留旧文件，并提示运行 `niceeval run upgrade`。
+这条命令建立当前格式的结果库并载入已归档的 Run，见[读取历史 Record](/zh/troubleshooting/debugging#读取历史-record)。不要删改数据库字段来绕过检查。
 
 存储可读时，计划分别说明用户输入与 NiceEval 自身的变化。
 `niceeval-identity-changed` 表示库的内容或行为输入不同；`config:`、`source:`、`data:` 等条目说明项目输入的差异。

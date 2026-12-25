@@ -162,7 +162,7 @@ evals: (eval) => eval.id.startsWith("coding/") && eval.tags.includes("coding"),
 
 | 字段 | 用途 |
 |---|---|
-| `agent` | 选择并配置 Adapter。必填 |
+| `adapter` | 选择并配置 Adapter。必填 |
 | `model` | 单个模型名，经 `ctx.model` 传给 Adapter |
 | `reasoningEffort` | 推理努力程度，例如 `"high"`，经 `ctx.reasoningEffort` / `t.reasoningEffort` 传递 |
 | `flags` | 实验条件，经 `ctx.flags` / `t.flags` 传递 |

@@ -28,7 +28,7 @@ description: "用 show 和 view 读取运行记录。"
 `source` 后面的 `verdict` 是历史判定：`passed` 为通过，`failed` 为断言失败，`errored` 为执行出错，`skipped` 为跳过。
 `errored`、`skipped` 需要按缺口原因决定重跑；用 `niceeval show @<locator>` 查看详情。
 若显示 `not-recorded`、`unsupported` 或 `invalid`，表示判定附件未记录、不支持或内容无效；不能把它们读成通过。
-先运行 `niceeval show @<locator> assertions` 取证。旧格式 Record 在打开时明确拒绝，不自动升级；保留或归档原文件后再重新执行。
+先运行 `niceeval show @<locator> assertions` 取证。旧版本写入的结果库不会被打开，处理方法见[读取历史 Record](/zh/troubleshooting/debugging#读取历史-record)。
 
 ### `--dry` 缺口代码
 
