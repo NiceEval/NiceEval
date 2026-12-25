@@ -19,6 +19,13 @@ import {
   RUNTIME_MEMBERS,
 } from "./pure-names.ts";
 
+/**
+ * Sealed with the result of the check that runs during execution; a different number makes the Attempt run again.
+ * Increase it whenever a source that this check used to accept would now be rejected, including by a shorter allow list:
+ * the old acceptance was wrong. A change that only accepts more, or only rewords a summary, keeps the number.
+ */
+export const SOURCE_CLOSURE_BEHAVIOR = 1;
+
 export interface SourceClosureIssue {
   readonly code: "source-not-closed" | "state-shared-with-agent";
   readonly summary: string;
@@ -1033,11 +1040,11 @@ function sharedState(program: SyntaxNode): SyntaxNode | undefined {
 
 /**
  * Every reason why this Eval's source cannot be replayed, in source order. No issue means the source is closed.
- * `agentModules` are the modules that the Experiment and its Adapter load.
+ * `agentModules` comes from `agentModulePaths`. Undefined means unknown, which never counts as nothing shared.
  */
 export function sourceClosureIssues(
   projection: EvalModuleProjection,
-  agentModules: ReadonlySet<string>,
+  agentModules: ReadonlySet<string> | undefined,
 ): readonly SourceClosureIssue[] {
   const byPath = new Map(projection.modules.map((fact) => [fact.path, fact]));
   const ownMembers = definedMembers(projection.modules);
@@ -1047,16 +1054,24 @@ export function sourceClosureIssues(
     issues.push({ code, summary, source: { path, line: sourcePosition(fact.source, at.start).line }, start: at.start });
   };
   const start: SyntaxNode = { type: "Program", start: 0, end: 0 };
+  const entry = projection.modules[0];
+  if (agentModules === undefined && entry !== undefined)
+    add(
+      entry,
+      start,
+      "state-shared-with-agent",
+      "may load the same modules as the Agent, whose modules are not all known",
+    );
   const checked = projection.modules.map((fact) => {
     const closure = new ModuleClosure(fact, ownMembers, byPath);
     if (fact.program === undefined) {
       if (!fact.path.endsWith(".json")) add(fact, start, "source-not-closed", "is not JavaScript, TypeScript or JSON");
-      else if (agentModules.has(fact.path)) add(fact, start, "state-shared-with-agent", "is also loaded by the Agent");
+      else if (agentModules?.has(fact.path)) add(fact, start, "state-shared-with-agent", "is also loaded by the Agent");
       return { fact, closure };
     }
     closure.check();
     for (const issue of closure.issues) add(fact, issue.node, "source-not-closed", issue.summary);
-    const shared = agentModules.has(fact.path) ? sharedState(fact.program) : undefined;
+    const shared = agentModules?.has(fact.path) ? sharedState(fact.program) : undefined;
     if (shared !== undefined) add(fact, shared, "state-shared-with-agent", "holds state that the Agent also loads");
     return { fact, closure };
   });

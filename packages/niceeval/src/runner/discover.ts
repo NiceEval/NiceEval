@@ -1154,6 +1154,7 @@ function discoverExperimentFile(
           projection.modules.map((fact) => fact.path),
           captured,
         ),
+        () => graph.capture(join(root, "niceeval.config.ts")),
       ),
     ];
   });

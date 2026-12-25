@@ -6,7 +6,7 @@ import { syntaxNode, type SourceReplacement, type SyntaxNode } from "./source-no
 
 const experimentGraphs = new WeakMap<
   DiscoveredExperiment,
-  { graph: EvalModuleProjection; inputs: ExecutionLoaderInputs }
+  { graph: EvalModuleProjection; inputs: ExecutionLoaderInputs; captureConfig: () => EvalModuleProjection }
 >();
 const executionSources = new WeakMap<DiscoveredExperiment, ExperimentExecutionSource>();
 
@@ -26,10 +26,29 @@ export function attachExperimentModules(
   experiment: DiscoveredExperiment,
   graph: EvalModuleProjection,
   inputs: ExecutionLoaderInputs,
+  captureConfig: () => EvalModuleProjection,
 ): DiscoveredExperiment {
-  experimentGraphs.set(experiment, { graph, inputs });
+  experimentGraphs.set(experiment, { graph, inputs, captureConfig });
   executionSources.delete(experiment);
   return experiment;
+}
+
+/**
+ * Every project module that Experiment, Adapter and Plugin code loads into the process that also loads the Eval.
+ * Undefined when a module cannot be found by reading the source, so the caller must assume that state is shared.
+ */
+export function agentModulePaths(experiment: DiscoveredExperiment): ReadonlySet<string> | undefined {
+  const registered = experimentGraphs.get(experiment);
+  if (registered === undefined) return undefined;
+  let config: EvalModuleProjection;
+  try {
+    // The config's Plugins act on the Agent, and its modules share instances with the Eval's.
+    config = registered.captureConfig();
+  } catch {
+    return undefined;
+  }
+  if (registered.graph.unresolved.length > 0 || config.unresolved.length > 0) return undefined;
+  return new Set([...registered.graph.modules, ...config.modules].map((fact) => fact.path));
 }
 
 const nameOf = (node: unknown): string | undefined =>

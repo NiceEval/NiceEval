@@ -88,6 +88,10 @@ const AuditCallSchema = Schema.Union([
     ]),
   }),
 ]);
+const AuditMaterialFields = {
+  redacted: Schema.optionalKey(Schema.Literal(true)),
+  conversations: Schema.optionalKey(Schema.Array(Schema.String)),
+};
 const ScoreMatchAuditSchema: Schema.Schema<ScoreMatchAudit> = Schema.Struct({
   kind: Schema.Literal("chat"),
   definition: Schema.Struct({
@@ -101,6 +105,7 @@ const ScoreMatchAuditSchema: Schema.Schema<ScoreMatchAudit> = Schema.Struct({
     }),
   }),
   input: Schema.String,
+  ...AuditMaterialFields,
   calls: Schema.Array(AuditCallSchema),
   result: Schema.Union([
     Schema.Struct({ state: Schema.Literal("measured"), value: Schema.Number }),
@@ -164,6 +169,7 @@ const TypedScoreMatchAuditSchema: Schema.Schema<TypedScoreMatchAudit> = Schema.S
     }),
   }),
   input: Schema.String,
+  ...AuditMaterialFields,
   calls: Schema.Array(TypeSafeAuditCallSchema),
   result: Schema.Union([
     Schema.Struct({ state: Schema.Literal("measured"), value: Schema.Number }),
@@ -184,6 +190,7 @@ const ImageScoreMatchAuditSchema: Schema.Schema<ImageScoreMatchAudit> = Schema.S
     }),
   }),
   input: Schema.String,
+  ...AuditMaterialFields,
   images: Schema.Array(
     Schema.Struct({
       imageId: Schema.String,

@@ -195,7 +195,7 @@ function declaredString(value: string | undefined): DeclaredConfigValue<string> 
   return value === undefined ? { _tag: "Omitted" } : { _tag: "Configured", value };
 }
 
-function judgeIdentity(judge: ResolvedJudgeConfig | undefined): JudgeConfigIdentity {
+export function judgeConfigIdentity(judge: ResolvedJudgeConfig | undefined): JudgeConfigIdentity {
   return judge === undefined
     ? { _tag: "Unconfigured" }
     : {
@@ -246,7 +246,7 @@ export function configIdentityForRun(
     ...(run.diff === undefined ? {} : { diff: { include: [...run.diff.include], ignore: [...run.diff.ignore] } }),
     ...(run.sharedState === undefined ? {} : { sharedState: run.sharedState.key }),
     sandboxLayer: sandboxLayerIdentityFor(plan.pair, "experiment"),
-    judgeRuntime: judgeIdentity(judge),
+    judgeRuntime: judgeConfigIdentity(judge),
     agentInstalls: agentInstallPlansForRun(run),
   });
 }
@@ -269,7 +269,7 @@ export function configIdentityFromResult(result: EvalResult): ConfigIdentity | u
     ...(exp.diff === undefined ? {} : { diff: { include: [...exp.diff.include], ignore: [...exp.diff.ignore] } }),
     ...(exp.sharedState === undefined ? {} : { sharedState: exp.sharedState.key }),
     sandboxLayer: exp.sandboxLayer,
-    judgeRuntime: judgeIdentity(exp.judgeRuntime),
+    judgeRuntime: judgeConfigIdentity(exp.judgeRuntime),
     agentInstalls: exp.agentInstalls,
   });
 }

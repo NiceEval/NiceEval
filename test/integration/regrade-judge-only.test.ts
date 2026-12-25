@@ -25,13 +25,14 @@ import {
   createAssertionsRuntime,
   registerMaterialQA,
 } from "../../packages/niceeval/src/assertions/runtime.ts";
-import { readScoreMatchAudit } from "../../packages/niceeval/src/assertions/score-match-audit.ts";
+import { readScoreMatchAudit, type ScoreMatchAuditAny } from "../../packages/niceeval/src/assertions/score-match-audit.ts";
 import { judgeImage, readJudgeImage } from "../../packages/niceeval/src/judge/image.ts";
 import {
   OpenAIProvider,
   resolveJudgeProvider,
   type ChatJudgeProviderOptions,
 } from "../../packages/niceeval/src/judge/provider.ts";
+import { judgeConfigIdentity } from "../../packages/niceeval/src/runner/config-identity.ts";
 import {
   evaluateJudgeOnly,
   planJudgeOnly,
@@ -112,7 +113,7 @@ const judge = (options: Partial<ChatJudgeProviderOptions> = {}) =>
   );
 type Judge = ReturnType<typeof judge>;
 const settings = (value: Judge, pi?: JudgeSettings["pi"]): JudgeSettings => ({
-  config: { _tag: "Configured", ...value },
+  config: judgeConfigIdentity(value),
   pi,
 });
 
@@ -165,12 +166,12 @@ function sealedEntry(entry: SealedAssertionEntry): SealedJudgeEntry | undefined 
   };
 }
 
-function plan(entries: readonly SealedAssertionEntry[], options: { now?: Judge; mode?: "auto" | "fresh-judge" } = {}) {
+function plan(entries: readonly SealedAssertionEntry[], options: { before?: Judge; now?: Judge; mode?: "auto" | "fresh-judge" } = {}) {
   const now = options.now ?? judge();
   return planJudgeOnly({
     entries: entries.map(sealedEntry),
     mode: options.mode ?? "auto",
-    previous: settings(judge()),
+    previous: settings(options.before ?? judge()),
     current: settings(now),
     judge: now,
   });
@@ -328,9 +329,15 @@ describe("only the results that are missing or out of date are asked for", () =>
     expect(visible(result.entries)).toEqual(visible(good));
   });
 
-  test("credentials, timeouts and response limits do not make a result out of date", async () => {
-    const now = judge({ apiKey: "other", timeoutMs: 1_000, maxResponseBytes: 1_000 });
-    expect(await regrade(await grade(three), { now })).toMatchObject({ evaluated: [], calls: 0, atMostCalls: 0 });
+  test("credentials, timeouts and header values do not make a result out of date", async () => {
+    const before = judge({ headers: { "x-team": "one" }, headersEnv: { "x-key": "KEY" } });
+    const now = judge({
+      apiKey: "other",
+      timeoutMs: 1_000,
+      headers: { "x-team": "two" },
+      headersEnv: { "x-key": "KEY" },
+    });
+    expect(await regrade(await grade(three), { before, now })).toMatchObject({ evaluated: [], calls: 0, atMostCalls: 0 });
   });
 
   test("anything that can change the answer asks every Judge", async () => {
@@ -340,17 +347,28 @@ describe("only the results that are missing or out of date are asked for", () =>
       judge({ baseUrl: baseUrl.replace("127.0.0.1", "localhost") }),
       judge({ maxOutputTokens: 77 }),
       judge({ contextWindow: 90_000 }),
+      judge({ headers: { "x-route": "a" } }),
+      judge({ headersEnv: { "x-route": "ROUTE" } }),
     ])
       expect(plan(good, { now })).toMatchObject({ state: "ready", atMostCalls: 3 });
-    expect(plan(good, { mode: "fresh-judge" })).toMatchObject({ state: "ready", atMostCalls: 3 });
+    expect(
+      plan(good, { before: judge({ headersEnv: { h: "ONE" } }), now: judge({ headersEnv: { h: "TWO" } }) }),
+    ).toMatchObject({ atMostCalls: 3 });
+    expect(plan(good, { mode: "fresh-judge" })).toMatchObject({
+      state: "ready",
+      atMostCalls: 3,
+      unboundedEntries: [],
+    });
   });
 
-  test("a Judge that finds too little evidence has given no result", async () => {
-    const author: Author = (t) => t.check({ input: "i", output: "o", context: "c" }, faithfulness());
+  test("faithfulness without maxCalls has no bound, and the plan names that entry", async () => {
+    const author: Author = (t) => {
+      t.check("a", defineJudge("A?"));
+      t.check({ input: "i", output: "o", context: "c" }, faithfulness());
+    };
     down = true;
     const failed = await grade(author);
-    // Nothing bounds how often faithfulness may continue its extraction.
-    expect(plan(failed)).toMatchObject({ state: "ready", atMostCalls: undefined, steps: [{ kind: "evaluate" }] });
+    expect(plan(failed)).toMatchObject({ state: "ready", atMostCalls: null, unboundedEntries: [1] });
   });
 });
 
@@ -516,7 +534,8 @@ describe("a grading that runs the Eval again repeats the Judge results that stil
         const [one] = await grade((t) => t.check("a", defineGrade("A?")));
         const audit = (sealedEntry(one!)!.judge as { audit: Parameters<typeof createPriorJudgeResults>[0][0]["audit"] })
           .audit;
-        const call = audit.calls[0] as { result: object };
+        if (audit.kind !== "chat") throw new Error("expected a chat audit");
+        const call = audit.calls[0]!;
         const results = values.map((measurement) => ({
           gradingId: "g1",
           name: "rubric-judge",
@@ -525,7 +544,7 @@ describe("a grading that runs the Eval again repeats the Judge results that stil
             calls: [
               { ...call, result: { state: "completed", output: JSON.stringify({ measurement, rationale: "r" }) } },
             ],
-          } as typeof audit,
+          } as ScoreMatchAuditAny,
         }));
         requests = [];
         const entries = await grade(

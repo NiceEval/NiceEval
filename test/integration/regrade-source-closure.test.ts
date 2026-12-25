@@ -1,8 +1,19 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { ProjectModuleGraph } from "../../packages/niceeval/src/runner/module-graph.ts";
+import { freshImportModule } from "../../packages/niceeval/src/fresh-import.ts";
+import { discoverExperiments } from "../../packages/niceeval/src/runner/discover.ts";
+import { agentModulePaths } from "../../packages/niceeval/src/runner/experiment-modules.ts";
+import {
+  MUTATING_MEMBERS,
+  PURE_GLOBALS,
+  PURE_MEMBERS,
+  RUNTIME_MEMBERS,
+} from "../../packages/niceeval/src/runner/regrade/pure-names.ts";
 import { sourceClosureIssues } from "../../packages/niceeval/src/runner/regrade/source-closure.ts";
 
 let root: string;
@@ -285,4 +296,161 @@ test("a module that the Agent also loads may hold only functions and constants",
     `export class shared {}`,
   ])
     expect(await codes(source)).toContain("state-shared-with-agent");
+});
+
+// Names that a closed source may not use. A runtime that adds a name fails this test until someone decides about it;
+// until then the check itself rejects the name.
+const REJECTED_GLOBALS = String.raw`
+  AbortController AbortSignal AsyncDisposableStack Atomics Blob BroadcastChannel Buffer
+  ByteLengthQueuingStrategy CloseEvent CompressionStream CountQueuingStrategy Crypto CryptoKey CustomEvent
+  DOMException Date DecompressionStream DisposableStack ErrorEvent Event EventTarget File FinalizationRegistry
+  Float16Array FormData Function Headers Intl MessageChannel MessageEvent MessagePort Navigator Performance
+  PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList
+  PerformanceResourceTiming Proxy QuotaExceededError ReadableByteStreamController ReadableStream
+  ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader
+  Reflect Request Response SharedArrayBuffer Storage SubtleCrypto SuppressedError Temporal TextDecoder
+  TextDecoderStream TextEncoder TextEncoderStream TransformStream TransformStreamDefaultController URL
+  URLPattern URLSearchParams WeakRef WebAssembly WebSocket WritableStream WritableStreamDefaultController
+  WritableStreamDefaultWriter atob btoa clearImmediate clearInterval clearTimeout console crypto escape eval
+  fetch global globalThis localStorage navigator performance process queueMicrotask sessionStorage setImmediate
+  setInterval setTimeout structuredClone unescape
+`;
+const REJECTED_MEMBERS = `
+  $& $' $+ $1 $2 $3 $4 $5 $6 $7 $8 $9 $_ $\` UTC __defineGetter__ __defineSetter__ __lookupGetter__
+  __lookupSetter__ __proto__ allocUnsafe allocUnsafeSlow any asciiSlice asciiWrite asyncDispose base64Slice
+  base64Write base64urlSlice base64urlWrite blink bold buffer byteOffset caller captureStackTrace compile
+  constructor copy copyBytesFrom create createObjectURL defineProperties defineProperty deref detached dispose
+  encodeInto fontcolor fontsize for fromAsync getDate getDay getFullYear getHours getMilliseconds getMinutes
+  getMonth getOwnPropertyDescriptor getOwnPropertyDescriptors getOwnPropertyNames getOwnPropertySymbols
+  getPrototypeOf getSeconds getTime getTimezoneOffset getUTCDate getUTCDay getUTCFullYear getUTCHours
+  getUTCMilliseconds getUTCMinutes getUTCMonth getUTCSeconds getYear hexSlice hexWrite ignoreBOM inspect
+  isConcatSpreadable isEncoding isRawJSON italics keyFor lastMatch lastParen latin1Slice latin1Write leftContext
+  localeCompare maxByteLength now offset parent poolSize prepareStackTrace preventExtensions prototype race
+  random rawJSON readBigInt64BE readBigInt64LE readBigUInt64BE readBigUInt64LE readBigUint64BE readBigUint64LE
+  readDoubleBE readDoubleLE readFloatBE readFloatLE readInt16BE readInt16LE readInt32BE readInt32LE readInt8
+  readIntBE readIntLE readUInt16BE readUInt16LE readUInt32BE readUInt32LE readUInt8 readUIntBE readUIntLE
+  readUint16BE readUint16LE readUint32BE readUint32LE readUint8 readUintBE readUintLE register resizable resize
+  revokeObjectURL rightContext setDate setFromBase64 setFromHex setFullYear setHours setMilliseconds setMinutes
+  setMonth setPrototypeOf setSeconds setTime setUTCDate setUTCFullYear setUTCHours setUTCMilliseconds
+  setUTCMinutes setUTCMonth setUTCSeconds setYear species stack stackTraceLimit stringLength subarray
+  toDateString toGMTString toISOString toJSON toLocaleDateString toLocaleLowerCase toLocaleString
+  toLocaleTimeString toLocaleUpperCase toTemporalInstant toTimeString toUTCString transfer transferToFixedLength
+  ucs2Slice ucs2Write unregister unscopables utf8Slice utf8Write writeBigInt64BE writeBigInt64LE
+  writeBigUInt64BE writeBigUInt64LE writeBigUint64BE writeBigUint64LE writeDoubleBE writeDoubleLE writeFloatBE
+  writeFloatLE writeInt16BE writeInt16LE writeInt32BE writeInt32LE writeInt8 writeIntBE writeIntLE writeUInt16BE
+  writeUInt16LE writeUInt32BE writeUInt32LE writeUInt8 writeUIntBE writeUIntLE writeUint16BE writeUint16LE
+  writeUint32BE writeUint32LE writeUint8 writeUintBE writeUintLE
+`;
+const list = (names: string) => names.trim().split(/\s+/u);
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("every global and built-in member of this runtime has been decided on", async () => {
+  // A script file, because `node -p` and the test runner add globals of their own.
+  const script = join(root, "globals.mjs");
+  await writeFile(script, "console.log(JSON.stringify(Object.getOwnPropertyNames(globalThis)))");
+  const globals: string[] = JSON.parse(execFileSync(process.execPath, [script], { encoding: "utf8" }));
+  const rejectedGlobals = list(REJECTED_GLOBALS);
+  const rejectedMembers = list(REJECTED_MEMBERS);
+  expect(globals.filter((name) => !PURE_GLOBALS.has(name) && !rejectedGlobals.includes(name))).toEqual([]);
+  expect(
+    [...RUNTIME_MEMBERS].filter(
+      (name) => !PURE_MEMBERS.has(name) && !MUTATING_MEMBERS.has(name) && !rejectedMembers.includes(name),
+    ),
+  ).toEqual([]);
+  expect(rejectedMembers.filter((name) => PURE_MEMBERS.has(name) || MUTATING_MEMBERS.has(name))).toEqual([]);
+
+  const uses = [
+    ...rejectedGlobals.map((name) => `void ${name};`),
+    ...rejectedMembers.map((name) => `void data[${JSON.stringify(name)}];`),
+  ];
+  const found = await issues({ "a.eval.ts": evalWith(uses.join("\n")) });
+  const lines = new Set(found.map((issue) => issue.source.line));
+  expect(uses.filter((_, index) => !lines.has(index + 7))).toEqual([]);
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("a tsconfig path alias cannot put a project file behind a name that the check trusts", async () => {
+  const fake = `export const basename = () => "fake"; export const equals = () => "fake"; export const extra = 1;`;
+  const files = {
+    "tsconfig.json": JSON.stringify({
+      compilerOptions: {
+        paths: { "node:path": ["./fake.ts"], "niceeval/*": ["./fake.ts"], niceeval: ["./fake.ts"], "@/*": ["./*"] },
+      },
+    }),
+    "fake.ts": fake,
+    "clock.ts": `export const now = () => Date.now();`,
+    "a.eval.ts": `import { basename } from "node:path"; import { equals } from "niceeval/expect"; import { now } from "@/clock.ts";
+export default [basename("a/b"), typeof equals(1), typeof now()];`,
+    "b.eval.ts": `import { extra } from "niceeval/extra"; export default extra;`,
+  };
+  expect((await issues(files)).map((issue) => issue.source.path)).toContain("clock.ts");
+  const cwd = join(root, String(next - 1));
+  // The loader gives the real modules for the trusted names, and follows the alias only for the other one.
+  expect((await Effect.runPromise(freshImportModule(join(cwd, "a.eval.ts")))).default).toEqual(["b", "object", "number"]);
+  const unlisted = sourceClosureIssues(new ProjectModuleGraph(cwd).capture(join(cwd, "b.eval.ts")), new Set());
+  expect(unlisted).toMatchObject([{ summary: "imports niceeval/extra" }]);
+});
+
+describe("the modules that the Agent loads", () => {
+  const experiment = (imports = "", extra = "") => `import { defineExperiment } from "niceeval";
+import { agent } from "../agents/a.ts";
+${imports}
+${extra}
+export default defineExperiment({ adapter: agent, runs: 1 });`;
+  const agent = (top = "", body = "") => `import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+${top}
+export const agent = defineAgent({
+  name: "a", evidenceCoverage: completeEvidenceCoverage,
+  send: async () => { ${body} return { status: "completed", events: [] }; },
+});`;
+  const base = {
+    "package.json": `{"type":"module"}`,
+    "niceeval.config.ts": `import { defineConfig } from "niceeval";\nimport "./from-config.ts";\nexport default defineConfig({});`,
+    "from-config.ts": `export const a = 1;`,
+    "by-agent.ts": `export const a = 1;`,
+    "later.ts": `export const a = 1;`,
+    "experiments/e.ts": experiment(),
+    "agents/a.ts": agent(`import "../by-agent.ts";`, `await import("../later.ts");`),
+  };
+  async function modules(files: Files, removed?: string) {
+    const cwd = join(root, String(next++));
+    for (const [name, content] of Object.entries({ ...base, ...files })) {
+      if (name === removed) continue;
+      await mkdir(dirname(join(cwd, name)), { recursive: true });
+      await writeFile(join(cwd, name), content);
+    }
+    const [found] = await Effect.runPromise(discoverExperiments(cwd, { freshImport: true, generation: undefined }));
+    const paths = agentModulePaths(found!);
+    return paths === undefined ? undefined : [...paths].map((path) => path.slice(cwd.length + 1)).sort();
+  }
+
+  // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+  test("include the Experiment, its Agent, the config, and what each of them imports", async () => {
+    expect(await modules({})).toEqual([
+      "agents/a.ts",
+      "by-agent.ts",
+      "experiments/e.ts",
+      "from-config.ts",
+      "later.ts",
+      "niceeval.config.ts",
+    ]);
+  });
+
+  // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+  test("are unknown when source alone does not name them, and then the Eval cannot be replayed", async () => {
+    const hidden = [`await import(["../later", "ts"].join("."));`, `const r = require; r("../by-agent.ts");`];
+    for (const body of hidden) expect(await modules({ "agents/a.ts": agent("", body) })).toBeUndefined();
+    const createRequire = agent(`import { createRequire } from "node:module"; const load = createRequire(import.meta.url);`);
+    expect(await modules({ "agents/a.ts": createRequire })).toBeUndefined();
+    expect(await modules({}, "niceeval.config.ts")).toBeUndefined();
+
+    const cwd = join(root, String(next++));
+    await mkdir(cwd);
+    await writeFile(join(cwd, "a.eval.ts"), evalWith(""));
+    const closed = new ProjectModuleGraph(cwd).capture(join(cwd, "a.eval.ts"));
+    expect(sourceClosureIssues(closed, new Set())).toEqual([]);
+    expect(sourceClosureIssues(closed, undefined)).toMatchObject([
+      { code: "state-shared-with-agent", source: { path: "a.eval.ts", line: 1 } },
+    ]);
+  });
 });

@@ -22,8 +22,8 @@ const batchSize = 32;
 
 export interface RestoredJudge {
   readonly match: ScoreMatch<unknown>;
-  /** Undefined when nothing bounds the number of calls. */
-  readonly atMostCalls: number | undefined;
+  /** Null when nothing bounds the number of calls. */
+  readonly atMostCalls: number | null;
   readonly detail: { readonly question: string } | undefined;
 }
 
@@ -39,9 +39,9 @@ export function restoreBuiltinJudge(name: string, audit: ScoreMatchAuditAny): Re
     ...(maxCalls === undefined ? {} : { maxCalls }),
     ...(maxMaterialBytes === undefined ? {} : { maxMaterialBytes }),
   };
-  const restored = (match: ScoreMatch<never>, calls: number | undefined, detail?: { question: string }) => ({
+  const restored = (match: ScoreMatch<never>, calls: number | null, detail?: { question: string }) => ({
     match: match as ScoreMatch<unknown>,
-    atMostCalls: calls === undefined ? maxCalls : Math.min(calls, maxCalls ?? calls),
+    atMostCalls: calls === null ? (maxCalls ?? null) : Math.min(calls, maxCalls ?? calls),
     detail,
   });
   switch (name) {
@@ -64,7 +64,7 @@ export function restoreBuiltinJudge(name: string, audit: ScoreMatchAuditAny): Re
     case "pairwise-preference":
       return restored(pairwisePreference(limits), 1);
     case "faithfulness":
-      return restored(faithfulness(limits), undefined);
+      return restored(faithfulness(limits), null);
     case "instruction-following": {
       const material = Schema.decodeUnknownOption(Instructions)(JSON.parse(audit.input));
       const count = material._tag === "None" ? 0 : material.value.instructions.length;

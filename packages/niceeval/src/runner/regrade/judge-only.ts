@@ -27,7 +27,7 @@ import type { JudgePromptCache } from "../../judge/prompt-cache.ts";
 import type { JudgeUsageCollector } from "../../o11y/judge-usage.ts";
 import { builtinContextWindow } from "../../o11y/builtin-models.ts";
 import type { RedactEvidenceText } from "../../sandbox/redaction.ts";
-import type { JudgeConfigIdentity } from "../config-identity.ts";
+import { replyModelIdentity, type JudgeConfigIdentity } from "../config-identity.ts";
 import { ordinaryJudgeIdentity, type PiRuntimeIdentity } from "../judge-identity.ts";
 import type { TimingRecorder } from "../timing.ts";
 import { restoreBuiltinJudge } from "./sealed-judge.ts";
@@ -67,7 +67,7 @@ export type JudgeOnlyStep =
   | {
       readonly kind: "evaluate";
       readonly registration: SealedJudgeRegistration;
-      readonly atMostCalls: number | undefined;
+      readonly atMostCalls: number | null;
     }
   | { readonly kind: "replay"; readonly reason: "awaited" | "author-callback" | "redacted" | "audit-invalid" }
   | { readonly kind: "sandbox-required" };
@@ -77,8 +77,10 @@ export type JudgeOnlyPlan =
       readonly state: "ready";
       /** One step per entry of the earlier grading. */
       readonly steps: readonly Extract<JudgeOnlyStep, { readonly kind: "copy" | "evaluate" }>[];
-      /** Undefined when nothing bounds the number of calls. */
-      readonly atMostCalls: number | undefined;
+      /** Null when nothing bounds the number of calls. */
+      readonly atMostCalls: number | null;
+      /** The entries that have no bound, so that their author can set maxCalls. */
+      readonly unboundedEntries: readonly number[];
     }
   | {
       /** Some entry needs its source: replay the Attempt, or run it again when it cannot be replayed. */
@@ -90,13 +92,11 @@ export type JudgeOnlyPlan =
 
 /**
  * Decides whether an earlier result came from the model that is configured now.
- * Credentials, timeouts and the response size limit decide only whether an answer arrives.
+ * Credentials and timeouts decide only whether an answer arrives. Header values are not recorded, so they do not count.
  */
 export function sameJudgeModel(previous: JudgeConfigIdentity, current: JudgeConfigIdentity): boolean {
   if (previous._tag === "Unconfigured" || current._tag === "Unconfigured") return false;
-  const model = ({ provider, model, baseUrl, protocol, supportsImages }: typeof previous) =>
-    canonical({ provider, model, baseUrl, protocol, supportsImages: supportsImages === true });
-  return model(previous) === model(current);
+  return canonical(replyModelIdentity(previous)) === canonical(replyModelIdentity(current));
 }
 
 /** Plans the case where source and data did not change, so every entry still asks what it asked before. */
@@ -130,13 +130,13 @@ export function planJudgeOnly(input: {
   const replay = steps.flatMap((step, index) => (step.kind === "replay" ? [{ index, reason: step.reason }] : []));
   if (replay.length > 0) return { state: "replay", entries: replay };
   const ready = steps.filter((step) => step.kind === "copy" || step.kind === "evaluate");
+  const calls = ready.map((step) => (step.kind === "copy" ? 0 : step.atMostCalls));
+  const unboundedEntries = calls.flatMap((count, index) => (count === null ? [index] : []));
   return {
     state: "ready",
     steps: ready,
-    atMostCalls: ready.reduce<number | undefined>((sum, step) => {
-      if (step.kind === "copy") return sum;
-      return sum === undefined || step.atMostCalls === undefined ? undefined : sum + step.atMostCalls;
-    }, 0),
+    atMostCalls: unboundedEntries.length > 0 ? null : calls.reduce<number>((sum, count) => sum + (count ?? 0), 0),
+    unboundedEntries,
   };
 }
 
