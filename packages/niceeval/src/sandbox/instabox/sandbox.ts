@@ -1,7 +1,7 @@
 import { sandboxCreationMetadata } from "../cloud-lifetime.ts";
 import { buildSandboxInstanceName } from "../remote-snapshot/naming.ts";
-import { Effect } from "effect";
-import { randomUUID } from "node:crypto";
+import { Effect, Schema } from "effect";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { openAsBlob } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -77,6 +77,8 @@ function recoveryForRequest(cause: InstaboxRequestError): "not-found" | "operati
       return cause satisfies never;
   }
 }
+
+const FileWritten = Schema.Struct({ size: Schema.Number, sha256: Schema.String });
 
 export class InstaboxBackend implements SandboxProviderBackend {
   readonly workdir = "/data/home/workspace";
@@ -401,6 +403,35 @@ export class InstaboxBackend implements SandboxProviderBackend {
       throw this.retirementCause ?? cause;
     }
   }
+  /**
+   * The service replaces the file only after every byte arrived and answers with
+   * what it wrote. A timed-out write may still land later and replace newer
+   * content, so only a path written once in its lifetime may ask for more than
+   * one attempt.
+   */
+  private async putFile(path: string, body: Buffer | Blob, size: number, attempts = 1): Promise<void> {
+    const target = `${this.path}/files?parents=true&path=${encodeURIComponent(resolveSandboxPath(this.workdir, path))}`;
+    const timeoutMs = Math.max(attempts > 1 ? 30_000 : 60_000, Math.ceil(size / (64 * 1024)) * 1000);
+    for (let attempt = 1; ; attempt++) {
+      this.assertAvailable();
+      try {
+        const written = await this.api.json(FileWritten, target, {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: body as BodyInit,
+          timeoutMs,
+        });
+        const sha256 = Buffer.isBuffer(body) ? createHash("sha256").update(body).digest("hex") : written.sha256;
+        if (written.size !== size || written.sha256 !== sha256)
+          throw new Error(`Instabox stored ${written.size} of ${size} uploaded bytes or changed their content`);
+        return;
+      } catch (cause) {
+        if (this.retirementCause) throw this.retirementCause;
+        // The shared Sandbox IO retry covers every other transient failure.
+        if (attempt >= attempts || !(cause instanceof Error && cause.name === "TimeoutError")) throw cause;
+      }
+    }
+  }
   async readBytes(path: string): Promise<Uint8Array> {
     const response = await this.fileRequest(
       `${this.path}/files/content?path=${encodeURIComponent(resolveSandboxPath(this.workdir, path))}`,
@@ -414,17 +445,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
     return Buffer.from(await this.readBytes(path)).toString("utf8");
   }
   async writeBytes(path: string, bytes: Uint8Array): Promise<void> {
-    const timeoutMs = Math.max(60_000, Math.ceil(bytes.byteLength / (64 * 1024)) * 1000);
-    const response = await this.fileRequest(
-      `${this.path}/files?parents=true&path=${encodeURIComponent(resolveSandboxPath(this.workdir, path))}`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: Buffer.from(bytes),
-        timeoutMs,
-      },
-    );
-    await response.arrayBuffer();
+    await this.putFile(path, Buffer.from(bytes), bytes.byteLength);
   }
   writeText(path: string, text: string): Promise<void> {
     return this.writeBytes(path, Buffer.from(text));
@@ -454,16 +475,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
   async uploadFile(source: string | URL, target: string): Promise<void> {
     this.assertAvailable();
     const body = await openAsBlob(resolveLocalPath(undefined, source));
-    const response = await this.fileRequest(
-      `${this.path}/files?parents=true&path=${encodeURIComponent(resolveSandboxPath(this.workdir, target))}`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/octet-stream" },
-        body,
-        timeoutMs: Math.max(60_000, Math.ceil(body.size / (64 * 1024)) * 1000),
-      },
-    );
-    await response.arrayBuffer();
+    await this.putFile(target, body, body.size);
   }
   async uploadDirectory(
     source: string | URL,
@@ -498,7 +510,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
     if (!target) throw new Error("Cannot replace the filesystem root with a directory archive");
     const archive = `/tmp/niceeval-upload-${id}.tar`;
     const bytes = await directoryArchive(snapshot);
-    await this.writeBytes(archive, bytes);
+    await this.putFile(archive, Buffer.from(bytes), bytes.byteLength, 3);
     const config = Buffer.from(
       JSON.stringify({
         target,

@@ -38,16 +38,22 @@ export class InstaboxConnection {
     return this.attempts;
   }
 
-  /** All channels join the same bounded connection recovery, including backoff. */
-  reconnect(failed: Client, deadline: number, budget: number): Promise<Client> {
+  /**
+   * All channels join the same bounded connection recovery, including backoff.
+   * `failed` is absent when no connection was established.
+   */
+  reconnect(failed: Client | undefined, deadline: number, budget: number): Promise<Client> {
     if (this.recovery) return this.recovery;
     if (this.current && this.current.client !== failed) return this.current.ready;
-    this.invalidate(failed);
+    if (failed) this.invalidate(failed);
     const recovering = Promise.resolve().then(async () => {
       let last: unknown = new Error("Instabox SSH reconnect budget exhausted");
       let renewed = false;
       for (let attempt = 0; attempt < budget && performance.now() < deadline; attempt++) {
-        if (this.stopped) throw new Error("Instabox SSH connection is closed");
+        if (this.stopped) {
+          last = new Error("Instabox SSH connection is closed");
+          break;
+        }
         const delay = Math.min(250 * 2 ** attempt, Math.max(0, deadline - performance.now()));
         await new Promise((resolve) => setTimeout(resolve, delay));
         if (this.stopped || performance.now() >= deadline) break;

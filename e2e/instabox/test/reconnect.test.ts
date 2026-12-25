@@ -64,12 +64,12 @@ test.concurrent.each(["success", "fail", "wrong-machine", "rejected"])(
           "sandbox-transport-reconnected",
         );
       }
-      const timing = connectionLog.match(/^timing ([\d.]+) ([\d.]+) ([\d.]+)$/m);
-      expect(timing, "Instabox timing receipt (single, round trip, total20 in ms)").not.toBeNull();
-      const [, single, roundTrip, total] = timing!;
-      expect(Number(total), `Instabox timing receipt: ${timing![0]}`).toBeLessThanOrEqual(
-        Number(single) + 20 * Number(roundTrip),
-      );
+      // Twenty commands share the Machine's connection. Their duration depends on
+      // the network, so it is recorded above and not compared. A dropped
+      // connection may add a handshake; one handshake per command may not happen.
+      const beforeTiming = connectionLog.split(/^timing [\d.]+$/m);
+      expect(beforeTiming, `Instabox command timing receipt\n${evidence}`).toHaveLength(2);
+      expect(beforeTiming[0]!.match(/^connect /gm)?.length ?? 0, evidence).toBeLessThanOrEqual(3);
     });
   },
 );

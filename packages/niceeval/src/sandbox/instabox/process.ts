@@ -10,6 +10,8 @@ import type { DiagnosticInput } from "../../types.ts";
 import { Schema } from "effect";
 import { normalizeExternalCause, type ExternalCause } from "../../shared/external-cause.ts";
 
+const RECOVERY_ATTACH_TIMEOUT_MS = 20_000;
+
 const decodeProcessExit = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -51,9 +53,11 @@ export async function startInstaboxProcess(input: {
     stdinClosing: Promise<void> | undefined;
   let channel: ClientChannel | undefined;
   let lastAttachedClient: Client | undefined;
+  // Set by the first ready frame. Until then the target may never have been launched.
+  let launched = false;
   let detach: (() => void) | undefined;
   let reconnecting: Promise<void> | undefined;
-  let queuedRecovery: { reason: ExternalCause; client: Client } | undefined;
+  let queuedRecovery: { reason: ExternalCause; client: Client | undefined } | undefined;
   let originalReason: ExternalCause | undefined;
   let termination: Promise<void> | undefined;
   let terminationRequested = false;
@@ -117,7 +121,7 @@ export async function startInstaboxProcess(input: {
       rejectDone(cause);
     })());
 
-  const recover = (reason: unknown, client: Client): void => {
+  const recover = (reason: unknown, client: Client | undefined): void => {
     if (terminal) return;
     const normalizedReason = normalizeExternalCause(reason);
     if (reconnecting) {
@@ -143,7 +147,9 @@ export async function startInstaboxProcess(input: {
             3 - (input.connection.reconnectAttempts - initialAttempts),
           );
           failedClient = connected;
-          await attach(false, Math.max(1, recoveryDeadline - performance.now()), connected);
+          // One silent channel must not use up the time of the remaining attempts.
+          const remaining = Math.max(1, recoveryDeadline - performance.now());
+          await attach(Math.min(RECOVERY_ATTACH_TIMEOUT_MS, remaining), connected);
           // A short-lived target may already have exited while disconnected.
           input.diagnostic({
             code: "sandbox-transport-reconnected",
@@ -212,7 +218,7 @@ export async function startInstaboxProcess(input: {
     });
   };
 
-  const attach = async (initial: boolean, timeoutMs = 30_000, connected?: Client): Promise<void> => {
+  const attach = async (timeoutMs = 30_000, connected?: Client): Promise<void> => {
     let attachedClient: Client | undefined;
     let rejectAttach!: (cause: unknown) => void;
     let attached = false,
@@ -248,10 +254,10 @@ export async function startInstaboxProcess(input: {
             ...input.process,
             pathPrepend: input.pathPrepend,
             spool,
-            initial,
+            launch: !launched,
             stdoutOffset: stdoutBytes,
             stderrOffset: stderrBytes,
-            ...(initial ? { supervisor: spoolSupervisor } : {}),
+            ...(launched ? {} : { supervisor: spoolSupervisor }),
           }),
         ).toString("base64");
         // New channels on a shared SSH connection inherit its original groups.
@@ -294,6 +300,7 @@ export async function startInstaboxProcess(input: {
                 } else if (tag === 3) {
                   confirmStdin(decodeStdinReceipt(JSON.parse(payload.toString("utf8"))));
                   attached = true;
+                  launched = true;
                   readyForInput = true;
                   for (const [id, item] of pending) send(id, item);
                   sendTermination();
@@ -355,18 +362,14 @@ export async function startInstaboxProcess(input: {
   };
 
   try {
-    await attach(true);
+    await attach();
   } catch (error) {
-    // The SSH request may have started the supervisor before its ready frame
-    // was lost. Recover that spool; never launch the target a second time.
-    if (lastAttachedClient) {
-      recover(error, lastAttachedClient);
-      await reconnecting;
-      if (terminal) await done;
-    } else {
-      await fail(error);
-      await done;
-    }
+    // The target may or may not have been launched before the ready frame was
+    // lost. The reader claims the spool directory atomically, so it launches
+    // the target only when no earlier request did.
+    recover(error, lastAttachedClient);
+    await reconnecting;
+    if (terminal) await done;
   }
 
   const write = (eof: boolean, bytes?: Uint8Array): Promise<void> =>

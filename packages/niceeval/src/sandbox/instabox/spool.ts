@@ -135,12 +135,19 @@ const finish = async (tag, data, code) => {
 const exists = path => { try { return fs.statSync(path); } catch (e) { if (e.code === 'ENOENT') return; throw e; } };
 const alive = () => { try { process.kill(Number(fs.readFileSync(c.spool + '/pid', 'utf8')), 0); return true; } catch { return false; } };
 (async () => {
-  if (c.initial) {
-    fs.mkdirSync(c.spool, { mode: 0700 });
-    const config = Buffer.from(JSON.stringify(c)).toString('base64');
-    const supervisor = spawn(process.execPath, ['-e', c.supervisor, config], { detached: true, stdio: 'ignore' });
-    supervisor.unref();
-    supervisor.on('error', () => {});
+  if (c.launch) {
+    // The client never saw this process become ready. Creating the directory
+    // is the atomic claim to launch it: a repeated or late request that finds
+    // the directory only waits for the supervisor of the first one.
+    let claimed = true;
+    try { fs.mkdirSync(c.spool, { mode: 0700 }); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; claimed = false; }
+    if (claimed) {
+      const config = Buffer.from(JSON.stringify(c)).toString('base64');
+      const supervisor = spawn(process.execPath, ['-e', c.supervisor, config], { detached: true, stdio: 'ignore' });
+      supervisor.unref();
+      supervisor.on('error', () => {});
+    }
     const until = Date.now() + 10000;
     while (!exists(c.spool + '/exit') && (!exists(c.spool + '/stdin.sock') || !exists(c.spool + '/stdout'))) {
       if (Date.now() >= until) throw Error('Supervisor startup did not produce its spool');
