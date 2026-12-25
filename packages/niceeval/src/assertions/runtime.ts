@@ -27,6 +27,7 @@ import { isJudgeImage } from "../judge/image.ts";
 import {
   assertionHandleBrand,
   AssertionAuthoringClosedError,
+  UnusedAssertionError,
   type AssertionCoverage,
   type AssertionCollectionReceipt,
   type AssertionCriterion,
@@ -192,13 +193,13 @@ export function createScopedAssertionRequire<C>(
         throw new TypeError("require() with a measurement Match requires a minimum threshold");
       }
       const gated = (handle as PassMeasurementAssertionHandle<false>).gate(minimum as number);
-      stopPromise = () => gated.orStop();
+      stopPromise = () => gated.require();
     } else {
       if (minimum !== undefined) {
         throw new TypeError("require() with a Boolean Match does not accept a minimum threshold");
       }
       const gated = (handle as PassBooleanAssertionHandle<unknown, false>).gate();
-      stopPromise = () => gated.orStop();
+      stopPromise = () => gated.require();
     }
     const wrapper: import("./api.ts").RequireAssertionHandle<unknown> = {
       label(value: string) {
@@ -298,6 +299,7 @@ interface AssertionEntry {
   readonly terminalSubject?: (() => AssertionMaterial) | undefined;
   readonly terminalCriterion: () => AssertionCriterion;
   optionalConfigured: boolean;
+  recordOnlyConfigured: boolean;
   gateConfigured: boolean;
   conditionMinimum: number | undefined;
   scorePoints: number | undefined;
@@ -871,6 +873,8 @@ function unavailableScore(
   return { state: "unavailable" as const, points, reason };
 }
 
+const recordOnlyConflict = "recordOnly() cannot be combined with gate(), score(), require() or optional()";
+
 class HandleBase {
   readonly [assertionHandleBrand] = true as const;
 
@@ -912,9 +916,9 @@ class BooleanHandle extends HandleBase {
     return this;
   }
 
-  orStop(...extra: readonly unknown[]): Promise<unknown> {
-    if (extra.length > 0) throw new TypeError("Boolean orStop() accepts no arguments");
-    return this.runtime.requestStopBoolean(this.entry);
+  recordOnly(): this {
+    this.runtime.configureRecordOnly(this.entry);
+    return this;
   }
 
   require(...extra: readonly unknown[]): Promise<unknown> {
@@ -932,7 +936,7 @@ function isScoreBooleanAssertionHandle<Refined>(
 /**
  * Gives a post-run producer a configuration-only view of an ordinary Boolean
  * entry. Keeping this as a distinct, null-prototype object matters at the
- * JavaScript boundary too: a cast must not recover `orStop()` and force a
+ * JavaScript boundary too: a cast must not recover `require()` and force a
  * deferred producer to evaluate before its Attempt has frozen its evidence.
  */
 export function postRunBooleanAssertionHandle<Kind extends AssertionEvaluationKind, Refined>(
@@ -960,6 +964,10 @@ export function postRunBooleanAssertionHandle<Kind extends AssertionEvaluationKi
     }),
     group: descriptor((title: string) => {
       handle.group(title);
+      return view;
+    }),
+    recordOnly: descriptor(() => {
+      (handle as { recordOnly(): unknown }).recordOnly();
       return view;
     }),
     ...(evaluationKind === "pass"
@@ -1015,8 +1023,9 @@ class MeasurementHandle extends HandleBase {
     return this;
   }
 
-  orStop(...args: readonly unknown[]): Promise<number> {
-    return this.runtime.requestStopMeasurement(this.entry, args);
+  recordOnly(): this {
+    this.runtime.configureRecordOnly(this.entry);
+    return this;
   }
 
   require(...args: readonly unknown[]): Promise<number> {
@@ -1026,6 +1035,14 @@ class MeasurementHandle extends HandleBase {
 
 class DirectScoreHandle extends HandleBase {
   readonly kind = "direct-score" as const;
+}
+
+function criterionName(criterion: AssertionCriterion): string {
+  if ("matcher" in criterion && typeof criterion.matcher === "object" && criterion.matcher.state === "declared")
+    return criterion.matcher.name;
+  if ("name" in criterion) return criterion.name;
+  if ("scope" in criterion && "assertion" in criterion) return `${criterion.scope} ${criterion.assertion}`;
+  return criterion.kind;
 }
 
 class AssertionsRuntimeImplementation {
@@ -1166,7 +1183,7 @@ class AssertionsRuntimeImplementation {
     const registerReviewEntry = (
       kind: "judge" | "grade",
       prompt: string,
-      options?: { readonly anchors: import("./judge.ts").JudgeAnchorsInput },
+      options?: { readonly anchors: import("./judge.ts").GradeAnchorsInput },
     ) => {
       this.assertCanRegister();
       const index = this.entries.length;
@@ -1187,7 +1204,7 @@ class AssertionsRuntimeImplementation {
         session.chat(message);
       },
       judge: (prompt: string) => registerReviewEntry("judge", prompt),
-      grade: (prompt: string, options: { readonly anchors: import("./judge.ts").JudgeAnchorsInput }) =>
+      grade: (prompt: string, options: { readonly anchors: import("./judge.ts").GradeAnchorsInput }) =>
         registerReviewEntry("grade", prompt, options),
     }) as unknown as JudgeAgentReview<AssertionEvaluationKind>;
   }
@@ -1225,7 +1242,7 @@ class AssertionsRuntimeImplementation {
     if (receiver === undefined || binding === undefined || binding.state !== "bound")
       throw new TypeError("Contextual Match requires an application-bound Assertion receiver");
     const definition = contextMatchDefinitionOf(match);
-    if (qa !== undefined) exactLlmOptions(optionsFor("close-qa", qa.options ?? {}).llm);
+    if (qa !== undefined) exactLlmOptions(optionsFor("judge-evidence", qa.options ?? {}).llm);
     this.readingContext = true;
     let prepared: ReturnType<typeof captureContextualMatch>;
     try {
@@ -1273,7 +1290,7 @@ class AssertionsRuntimeImplementation {
     const value = args[0];
     const qa = typeof value === "object" && value !== null ? compiledMaterialQA.get(value) : undefined;
     if (qa !== undefined) {
-      if (args.length !== 1) throw new TypeError("compiled closeQA Match accepts one argument");
+      if (args.length !== 1) throw new TypeError("compiled judge evidence accepts one argument");
       return this.contextualRegistration(receiver, qa.selector, qa);
     }
     if (isContextualMatch(value)) {
@@ -1626,8 +1643,24 @@ class AssertionsRuntimeImplementation {
     entry.display.groupPath.push(title);
   }
 
+  configureRecordOnly(entry: AssertionEntry): void {
+    this.assertMutable(entry, "recordOnly()");
+    if (entry.recordOnlyConfigured) throw new Error("recordOnly() is already configured");
+    if (entry.gateConfigured || entry.optionalConfigured || entry.scorePoints !== undefined) {
+      throw new Error(recordOnlyConflict);
+    }
+    entry.recordOnlyConfigured = true;
+    // The sealed requirement of a record-only entry is optional.
+    this.recordSourceOccurrence(entry, "optional");
+  }
+
+  private assertNotRecordOnly(entry: AssertionEntry): void {
+    if (entry.recordOnlyConfigured) throw new Error(recordOnlyConflict);
+  }
+
   configureOptional(entry: AssertionEntry): void {
     this.assertMutable(entry, "optional()");
+    this.assertNotRecordOnly(entry);
     if (this.evaluationKind === "score") {
       throw new TypeError("optional() is not available in a Score Eval; every score contribution must be comparable");
     }
@@ -1638,6 +1671,7 @@ class AssertionsRuntimeImplementation {
 
   configureGate(entry: AssertionEntry): void {
     this.assertMutable(entry, "gate()");
+    this.assertNotRecordOnly(entry);
     if (entry.kind === "direct-score") throw new TypeError("A direct-score Assertion cannot be a gate");
     if (entry.kind === "measurement") throw new TypeError("A measurement gate requires gate(minimum)");
     if (entry.gateConfigured) throw new Error("An Assertion gate policy is already configured");
@@ -1647,6 +1681,7 @@ class AssertionsRuntimeImplementation {
 
   configureMeasurementGate(entry: AssertionEntry, minimum: number): void {
     this.assertMutable(entry, "gate()");
+    this.assertNotRecordOnly(entry);
     if (entry.kind !== "measurement") throw new TypeError("gate(minimum) is available only on a measurement Assertion");
     assertUnitInterval(minimum, "gate() minimum");
     if (entry.gateConfigured) throw new Error("An Assertion gate policy is already configured");
@@ -1659,6 +1694,7 @@ class AssertionsRuntimeImplementation {
 
   configureScore(entry: AssertionEntry, points: number): void {
     this.assertMutable(entry, "score()");
+    this.assertNotRecordOnly(entry);
     if (this.evaluationKind !== "score") {
       throw new TypeError("handle.score() is available only in a Score Eval");
     }
@@ -1670,23 +1706,20 @@ class AssertionsRuntimeImplementation {
     this.recordSourceOccurrence(entry, "score");
   }
 
-  requestStopBoolean(entry: AssertionEntry): Promise<unknown> {
+  requestRequireBoolean(entry: AssertionEntry): Promise<unknown> {
     if (entry.stopPromise !== undefined) return entry.stopPromise;
-    this.prepareStop(entry, undefined);
+    if (!entry.gateConfigured) this.configureGate(entry);
+    this.closeForStop(entry);
     const result = this.observeStop(entry, this.requestStop(this.stopBoolean(entry)));
     entry.stopPromise = result;
     return result;
   }
 
-  requestRequireBoolean(entry: AssertionEntry): Promise<unknown> {
-    if (entry.stopPromise !== undefined) return entry.stopPromise;
-    if (!entry.gateConfigured) this.configureGate(entry);
-    return this.requestStopBoolean(entry);
-  }
-
   requestRequireMeasurement(entry: AssertionEntry, args: readonly unknown[]): Promise<number> {
     if (entry.criterion.kind === "agent-judge-measurement") {
-      return this.requestStopMeasurement(entry, args);
+      this.assertMutable(entry, "require()");
+      this.rejectAgentJudgeRegistration(entry);
+      throw new TypeError("judge.agent-stop-unsupported: Agent Judge cannot stop author control flow");
     }
     if (args.length > 1) {
       throw new TypeError("require() accepts zero arguments after gate(minimum), or exactly one minimum");
@@ -1695,54 +1728,18 @@ class AssertionsRuntimeImplementation {
       if (args.length === 1) throw new Error("An Assertion measurement condition is already configured");
       return entry.stopPromise as Promise<number>;
     }
-    if (args.length === 1) {
-      this.configureMeasurementGate(entry, args[0] as number);
-      return this.requestStopMeasurement(entry, []);
-    }
-    if (entry.conditionMinimum === undefined) {
+    if (args.length === 1) this.configureMeasurementGate(entry, args[0] as number);
+    else if (entry.conditionMinimum === undefined) {
       throw new TypeError("require() requires a minimum unless gate(minimum) already configured the condition");
     }
-    if (!entry.gateConfigured) {
-      entry.gateConfigured = true;
-      this.recordSourceOccurrence(entry, "gate");
-    }
-    return this.requestStopMeasurement(entry, []);
-  }
-
-  requestStopMeasurement(entry: AssertionEntry, args: readonly unknown[]): Promise<number> {
-    if (entry.criterion.kind === "agent-judge-measurement") {
-      this.assertMutable(entry, "orStop()");
-      this.rejectAgentJudgeRegistration(entry);
-      throw new TypeError("judge.agent-stop-unsupported: Agent Judge cannot stop author control flow");
-    }
-    if (args.length > 1)
-      throw new TypeError("orStop() accepts zero arguments after gate(minimum), or exactly one minimum");
-    const suppliedMinimum = args.length === 1;
-    if (suppliedMinimum) assertUnitInterval(args[0], "orStop() minimum");
-    if (entry.stopPromise !== undefined) {
-      if (suppliedMinimum) throw new Error("An Assertion measurement condition is already configured");
-      return entry.stopPromise as Promise<number>;
-    }
-    if (!suppliedMinimum && entry.conditionMinimum === undefined) {
-      throw new TypeError("orStop() requires a minimum unless gate(minimum) already configured the condition");
-    }
-    this.prepareStop(entry, suppliedMinimum ? (args[0] as number) : undefined);
+    this.closeForStop(entry);
     const result = this.observeStop(entry, this.requestStop(this.stopMeasurement(entry)));
     entry.stopPromise = result;
     return result;
   }
 
-  private prepareStop(entry: AssertionEntry, minimum: number | undefined): void {
-    this.assertMutable(entry, "orStop()");
-    if (entry.criterion.kind === "agent-judge-measurement")
-      throw new TypeError("judge.agent-stop-unsupported: Agent Judge cannot stop author control flow");
-    if (entry.kind === "direct-score") throw new TypeError("A direct-score Assertion cannot stop author control flow");
-    if (minimum !== undefined) {
-      if (entry.kind !== "measurement") throw new TypeError("Only a measurement Assertion accepts orStop(minimum)");
-      if (entry.conditionMinimum !== undefined)
-        throw new Error("An Assertion measurement condition is already configured");
-      entry.conditionMinimum = minimum;
-    }
+  private closeForStop(entry: AssertionEntry): void {
+    this.assertMutable(entry, "require()");
     entry.stopConfigured = true;
     entry.configurationClosed = true;
   }
@@ -1804,6 +1801,28 @@ class AssertionsRuntimeImplementation {
         }
         return Effect.fail(this.latchStop(entry, settlement));
       }),
+    );
+  }
+
+  /** Entries whose result nothing consumes; the Eval would silently ignore them. */
+  unusedAssertions(): UnusedAssertionError | undefined {
+    if (this.stopped !== undefined) return undefined;
+    const unused = this.entries.filter(
+      (entry) =>
+        !entry.gateConfigured &&
+        !entry.recordOnlyConfigured &&
+        (this.evaluationKind === "score"
+          ? entry.kind !== "direct-score" && entry.scorePoints === undefined
+          : entry.kind === "measurement"),
+    );
+    if (unused.length === 0) return undefined;
+    const capture = sourceCaptureByRuntime.get(this);
+    return new UnusedAssertionError(
+      this.evaluationKind,
+      unused.map((entry) => ({
+        label: entry.display.label ?? criterionName(entry.criterion),
+        location: capture?.byEntry.get(entry)?.occurrences.find((item) => item.role === "declaration")?.site?.location,
+      })),
     );
   }
 
@@ -1908,6 +1927,7 @@ class AssertionsRuntimeImplementation {
       terminalSubject: input.terminalSubject,
       terminalCriterion: input.terminalCriterion,
       optionalConfigured: false,
+      recordOnlyConfigured: false,
       gateConfigured: false,
       conditionMinimum: undefined,
       scorePoints: input.kind === "direct-score" ? input.directScorePoints : undefined,
@@ -2477,16 +2497,19 @@ class AssertionsRuntimeImplementation {
 
   private isGate(entry: AssertionEntry): boolean {
     if (entry.gateConfigured) return true;
+    if (entry.recordOnlyConfigured) return false;
     return this.evaluationKind === "pass" && entry.kind === "boolean";
   }
 
   private isRequired(entry: AssertionEntry): boolean {
     if (entry.kind === "direct-score") return true;
     if (entry.gateConfigured || entry.scorePoints !== undefined || entry.stopConfigured) return true;
+    if (entry.recordOnlyConfigured) return false;
     return this.evaluationKind === "pass" && entry.kind === "boolean" && !entry.optionalConfigured;
   }
 
   private conditionFor(entry: AssertionEntry): SealedAssertionEntry["policy"]["condition"] {
+    if (entry.recordOnlyConfigured) return { kind: "record-only" as const };
     if (entry.kind === "measurement" && entry.conditionMinimum !== undefined) {
       return { kind: "at-least" as const, threshold: entry.conditionMinimum };
     }
@@ -2548,7 +2571,7 @@ class AssertionsRuntimeImplementation {
   private assertMutable(entry: AssertionEntry, method: string): void {
     this.assertCanRegister();
     if (entry.configurationClosed) {
-      throw new Error(`Cannot configure an Assertion after orStop() closed its configuration`);
+      throw new Error(`Cannot configure an Assertion after require() closed its configuration`);
     }
     if (entry.evaluation.state !== "unstarted") {
       throw new Error(`Cannot configure an Assertion after ${method} has begun evaluation`);
@@ -2601,6 +2624,13 @@ export function attachAssertionsRuntimeSourceCapture(
     entries: [],
     byEntry: new WeakMap<AssertionEntry, AssertionRuntimeSourceEntry>(),
   });
+}
+
+/** @internal Called once after `test(t)` returns normally, before the Attempt seals. */
+export function unusedAssertionsError(
+  runtime: AssertionsRuntime<"pass" | "score"> | undefined,
+): UnusedAssertionError | undefined {
+  return runtime === undefined ? undefined : sourceCaptureRuntime(runtime)?.unusedAssertions();
 }
 
 /** @internal Detached immutable journal for the Runner source producer. */
@@ -2692,13 +2722,13 @@ const compiledMaterialQA = new WeakMap<
 export function registerMaterialQA(
   check: object,
   selector: ContextualMatch,
-  question: string,
+  question: unknown,
   options?: JudgePresetOptions,
 ): unknown {
   const runtime = runtimeByCheck.get(check);
-  if (runtime === undefined) throw new TypeError("closeQA requires an Assertion runtime");
+  if (runtime === undefined) throw new TypeError("judge() requires an Assertion runtime");
   if (!isContextualMatch(selector) || selector.kind !== "material")
-    throw new TypeError("closeQA requires a MaterialMatch");
+    throw new TypeError('judge() evidence must be "history", a ToolMatch, an EventMatch or a MaterialMatch');
   validateMaterialQAInputs(question, options);
   const compiled = {};
   compiledMaterialQA.set(compiled, { selector, question, options });

@@ -8,7 +8,7 @@ export default defineEval({
   description: "pty/progress:真实 TTY 中可见 Runner 投影的 user sentinel",
   async test(t) {
     const turn = await t.send(`${USER_SENTINEL}: Reply with exactly this sentence and nothing else: Hello, niceeval!`);
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, pattern(/Hello/i));
   },
 });

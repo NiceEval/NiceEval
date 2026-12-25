@@ -43,7 +43,7 @@ export function sessionShowDocumentToJson(document: InternalSessionShowDocument)
   });
 }
 
-/** Strictly decode the sole document written by `niceeval session list --json`. */
+/** Strictly decode the sole document written by `niceeval exp status --json`. */
 export function decodeSessionListDocument(input: unknown): SessionListDocument {
   return Schema.decodeUnknownSync(SessionListDocumentSchema, {
     errors: "all",
@@ -51,7 +51,7 @@ export function decodeSessionListDocument(input: unknown): SessionListDocument {
   })(input);
 }
 
-/** Strictly decode the sole document written by `niceeval session show --json`. */
+/** Strictly decode the sole document written by `niceeval exp status <invocation-id> --json`. */
 export function decodeSessionShowDocument(input: unknown): SessionShowDocument {
   return Schema.decodeUnknownSync(SessionShowDocumentSchema, {
     errors: "all",

@@ -42,7 +42,7 @@ mismatched 贡献 `0`；measurement `m` 贡献 `m * points`。
 Judge 与其它 measurement Assertion 没有特殊计分分支：
 
 ```typescript
-t.judge({ task, notes }, notesQuality)
+t.check({ task, notes }, notesQuality)
   .score(20).label("说明质量");
 ```
 

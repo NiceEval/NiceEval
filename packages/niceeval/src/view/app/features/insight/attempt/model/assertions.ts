@@ -118,7 +118,9 @@ function assertionReason(
 /** The value the matcher checked, for matchers that retain only what they expected. */
 export function checkedInput(assertion: FullAssertion): Fact | undefined {
   const material = assertion.entry.materials.source;
-  return material.kind === "unavailable" ? undefined : materialFact(material);
+  if (material.kind === "unavailable") return undefined;
+  const input = materialFact(material);
+  return input.kind === "value" && typeof input.value === "string" ? { kind: "text", text: input.value } : input;
 }
 
 type Material = FullAssertion["entry"]["materials"]["source"];

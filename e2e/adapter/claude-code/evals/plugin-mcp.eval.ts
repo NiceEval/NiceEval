@@ -14,7 +14,7 @@ export default defineEval({
         "然后重试同一个工具调用;持续重试直到成功,不要放弃。" +
         "最后只报告工具返回的数字。",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     t.calledTool(
       toolMatch("mcp__plugin_e2e_fixture__get-sum", {

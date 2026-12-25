@@ -16,7 +16,7 @@ import {
 
 const files = {
   "adapters/trace.ts": `
-import { defineAdapter } from "niceeval/adapter";
+import { defineAdapter } from "niceeval";
 const complete = { state: "complete", limitations: [] };
 const event = (index) => ({
   key: "tick-" + index, type: index % 4 === 0 ? "beat" : "tick", summary: "Tick marker " + index,

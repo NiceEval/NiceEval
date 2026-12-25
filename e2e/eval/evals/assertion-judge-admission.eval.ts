@@ -1,10 +1,10 @@
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import { equals } from "niceeval/expect";
 import { judgeImage } from "niceeval/judge";
 import { screenshotBytes } from "../fixtures/judge-image.ts";
 import { markerApplication } from "./assertion-judge-fake.eval.ts";
 
-const quality = defineJudge({ rubric: "The text is useful.", maxMaterialBytes: 128 });
+const quality = defineGrade({ rubric: "The text is useful.", maxMaterialBytes: 128 });
 const foreign = { name: "forged-match" } as unknown as typeof quality;
 
 export default markerApplication.defineEval({
@@ -46,7 +46,7 @@ export default markerApplication.defineEval({
     });
     const sugarRejected = invalid.map((value) => {
       try {
-        t.judge(value, quality);
+        t.judge(value, "The text is useful.");
         return false;
       } catch (error) {
         return error instanceof TypeError;
@@ -70,6 +70,7 @@ export default markerApplication.defineEval({
     }
     let foreignSugarRejected = false;
     try {
+      // @ts-expect-error Judge sugar writes its rubric inline; a Match must be rejected at runtime too.
       t.judge(material, foreign);
     } catch (error) {
       foreignSugarRejected = error instanceof TypeError;
@@ -104,11 +105,10 @@ export default markerApplication.defineEval({
         return error instanceof TypeError;
       }
     });
-    const imageQuality = defineJudge({ rubric: "Assess only supplied evidence." });
     let repeatedImagesRejected = false;
     const image = judgeImage({ body: imageBytes, mediaType: "image/png" });
     try {
-      t.judge({ images: [image, image, image, image, image] }, imageQuality);
+      t.grade({ images: [image, image, image, image, image] }, "Assess only supplied evidence.");
     } catch (error) {
       repeatedImagesRejected = error instanceof TypeError;
     }

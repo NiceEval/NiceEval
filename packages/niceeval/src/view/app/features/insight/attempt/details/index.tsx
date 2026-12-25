@@ -12,15 +12,16 @@ import { assertionRows } from "../model/assertions.ts";
 import type { Attempt, Sources, Trace } from "../model/documents.ts";
 import { attemptSources, type AttemptSources } from "../model/sources.ts";
 import { timingWaterfall } from "../model/trace.ts";
-import { AssertionDetail, Assertions } from "./assertions.tsx";
+import { Assertions, LineAssertions } from "./assertions.tsx";
 import { Commands, Turns } from "./conversation.tsx";
 import { ExecutionTrace } from "./execution-trace.tsx";
 import { Artifacts, AttemptFileChanges } from "./files.tsx";
-import { Disclosure, Loaded } from "./section.tsx";
+import { Disclosure, Loaded } from "../../components/section.tsx";
 import { AttemptSummary, RecordingDetails } from "./summary.tsx";
 import { AttemptUsage, ExternalUsage } from "./usage.tsx";
 
 const NO_POSITIONS: AttemptSources["positions"] = new Map();
+const NO_TURNS: ReadonlySet<string> = new Set();
 
 /**
  * Failures come first, then the evidence behind them.
@@ -54,7 +55,12 @@ export function AttemptDetails({
       ) : null}
       {aspect === undefined ? <Notes attempt={attempt} /> : null}
       {shows("execution") ? (
-        <Execution attempt={attempt} selectedId={aspect === "execution" ? selectedId : undefined} locale={locale} />
+        <Execution
+          attempt={attempt}
+          showConversation={aspect === "execution"}
+          selectedId={aspect === "execution" ? selectedId : undefined}
+          locale={locale}
+        />
       ) : null}
       {shows("timing") ? <Timeline locator={locator} locale={locale} /> : null}
       {shows("usage") ? <UsageSection locator={locator} /> : null}
@@ -178,6 +184,14 @@ function AssertionsAndSource({
           }
         </Loaded>
       ) : null}
+      {showSource && trace.data !== undefined && !sources.isPending ? (
+        <Conversation
+          locator={locator}
+          conversation={trace.data.trace.conversation}
+          shownTurnIds={projected?.shownTurnIds ?? NO_TURNS}
+          locale={locale}
+        />
+      ) : null}
     </>
   );
 }
@@ -202,11 +216,9 @@ function Source({
       <SourceView
         files={sources.used}
         renderOmitted={() => <p>{t("attempt.sourceTooLarge")}</p>}
-        renderDetail={(line) => (
+        renderDetail={(line, opened) => (
           <>
-            {line.assertions.map((row) => (
-              <AssertionDetail key={row.entryId} locator={locator} row={row} locale={locale} />
-            ))}
+            {opened ? <LineAssertions locator={locator} rows={line.assertions} locale={locale} /> : null}
             {trace === undefined || line.turnIds.length === 0 ? null : (
               <Turns locator={locator} conversation={trace.conversation} turnIds={line.turnIds} locale={locale} />
             )}
@@ -251,12 +263,41 @@ function Notes({ attempt }: { readonly attempt: Attempt }): ReactElement | null 
   );
 }
 
+function Conversation({
+  locator,
+  conversation,
+  shownTurnIds,
+  locale,
+}: {
+  readonly locator: string;
+  readonly conversation: Trace["conversation"];
+  readonly shownTurnIds: ReadonlySet<string>;
+  readonly locale: ReportLocale;
+}): ReactElement {
+  const { t } = useTranslation();
+  const turnIds = conversation.turns.map(({ turnId }) => turnId).filter((turnId) => !shownTurnIds.has(turnId));
+  return (
+    <>
+      {conversation.turnsTruncated ? (
+        <p>{t("attempt.turnsOmitted", { count: conversation.omittedTurnCount })}</p>
+      ) : null}
+      {turnIds.length === 0 ? null : (
+        <Disclosure summary={`${t("attempt.conversation")} · ${turnIds.length}`}>
+          {() => <Turns locator={locator} conversation={conversation} turnIds={turnIds} locale={locale} />}
+        </Disclosure>
+      )}
+    </>
+  );
+}
+
 function Execution({
   attempt,
+  showConversation,
   selectedId,
   locale,
 }: {
   readonly attempt: Attempt;
+  readonly showConversation: boolean;
   readonly selectedId: string | undefined;
   readonly locale: ReportLocale;
 }): ReactElement {
@@ -271,21 +312,9 @@ function Execution({
         const standalone = conversation.turns.length === 0;
         return (
           <>
-            {conversation.turnsTruncated ? (
-              <p>{t("attempt.turnsOmitted", { count: conversation.omittedTurnCount })}</p>
+            {showConversation ? (
+              <Conversation locator={locator} conversation={conversation} shownTurnIds={NO_TURNS} locale={locale} />
             ) : null}
-            {standalone ? null : (
-              <Disclosure summary={`${t("attempt.conversation")} · ${conversation.turns.length}`}>
-                {() => (
-                  <Turns
-                    locator={locator}
-                    conversation={conversation}
-                    turnIds={conversation.turns.map(({ turnId }) => turnId)}
-                    locale={locale}
-                  />
-                )}
-              </Disclosure>
-            )}
             <Commands locator={locator} trace={value} />
             {execution.state === "not-recorded" ? null : (
               <Disclosure

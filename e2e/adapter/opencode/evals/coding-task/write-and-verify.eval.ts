@@ -12,7 +12,7 @@ export default defineEval({
         `第二步:用 shell 命令验证 notes.txt 中精确包含 ${TOOL_PAYLOAD} (例如 grep -Fx),` +
         "再把这个值原样告诉我。",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     await t.group("写入 notes.txt,再串行 shell 读回来", () => {
       // marker 同时必须在两个工具输入中出现，能杀死「只留工具名/路径、丢掉实际参数」的归一。
       t.calledTool(
@@ -49,8 +49,8 @@ export default defineEval({
         }),
       );
       t.check(
-        t.events,
-        satisfies<typeof t.events>("no failed tool or subagent actions", (events) =>
+        t.main.events,
+        satisfies<typeof t.main.events>("no failed tool or subagent actions", (events) =>
           events.every((event) => event.type !== "operation.finished" || event.status !== "failed"),
         ),
       );

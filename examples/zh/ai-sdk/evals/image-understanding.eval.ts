@@ -1,8 +1,8 @@
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import { pattern } from "niceeval/expect";
 
-const imageDescriptionQuality = defineJudge({
+const imageDescriptionQuality = defineGrade({
   rubric: "回答是否描述了图片中的蓝色背景和白色方块，而不是答非所问。",
 });
 
@@ -16,7 +16,7 @@ export default defineEval({
 
   async test(t) {
     const turn = await t.sendFile("evals/fixtures/sample.png", "这张图片里有什么？主要是什么颜色？");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     await t.group("助手描述出图片内容", () => {
       t.succeeded();
@@ -25,7 +25,7 @@ export default defineEval({
       t.check(turn.reply, pattern(/白|方块|square/i));
     });
 
-    t.judge(
+    t.check(
       { question: turn.input, answer: turn.reply, expectedVisualFacts: ["蓝色背景", "白色方块"] },
       imageDescriptionQuality,
     )

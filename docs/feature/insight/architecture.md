@@ -33,14 +33,15 @@ Run discovery 唯一调用 `run.list`；Run debugger 唯一调用 `run.get`。
 exact Run 存在但尚有空 Planned attempt 时仍成功，不把 missing 变成失败或零。
 
 本机当前 Results 调用 `project.get`；当前 Experiment detail 通过同一 operation 的 `experimentIds` 精确选择。
-历史 Results 调用 `overview.get`，历史 Experiment detail 调用 `experiment.get`。
+历史范围调用 `overview.get`；单个 Experiment 的费用汇总在两个范围都来自 `experiment.get`，在本机历史范围中省略。
 仅有 Record 的 Preview 没有当前目标能力，显式显示历史模式，不伪装成当前结果可用性。
-Attempt route 先调用 `attempt.get` 与 `attempt.trace` outline，展开时以稳定 identity 调用 `attempt.trace.detail`。
+Attempt route 只等待 `attempt.get`。首屏同时读取 compact `attempt.assertions`、`attempt.trace` outline、`attempt.sources`、`attempt.timing` 与 `attempt.usage`，各自独立失败与重试。
+未保留实际值的失败断言，前三条随首屏读取 `attempt.assertion.detail`；其余断言与 `attempt.trace.detail` 在展开时以稳定 identity 调用。首屏请求数不随断言、工具调用或命令的数量增长。
 数组 index、显示次序和折叠位置都不是查询 identity。
 
 ## SPA、刷新与收尾
 
-Insight 是 React 19 + React Router + Tailwind 4 + Vite SPA。根路由按 repository 的稳定 Experiment 顺序选择默认项；
+Insight 是 React 19 + React Router + Tailwind 4 + Vite SPA。根路由按 repository 的稳定 Experiment 顺序，选择第一组有失败的 Experiment，没有失败时选择第一组；
 selector 写入 URL，语言独立保存。Run/Attempt 软导航保留 background location，深链接与硬加载复用同一详情内容。
 
 浏览器 `ViewRuntime` 独占 QueryClient、候选 identity、location epoch 与 last-good publish；Host 独占 pinned reader、

@@ -93,6 +93,7 @@ Judge Sandbox 按裁判自身 execution 与 cleanup 选择，不借用父 Attemp
 5. 所有破坏动作都能核验归属与 lease。
 
 能力门不满足时，`auto` 得出 `destroy`，并在 plan 中显示原因。
+没有内置 Provider 满足第 2 项，所以 `auto` 对它们都得出 `destroy`。
 这项回退不是配置错误。
 
 `retain` 是显式要求。

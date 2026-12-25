@@ -12,7 +12,7 @@ BeforeCacheKey、能力分类与降级的通用规则在 [Before cache](before-c
 | [RUN-10](../../../user-story.md) 改了一步准备，只重做这一步及之后 | 每个 action 一个节点、一份 snapshot；未变化的最长前缀继续命中 |
 | [OPS-6](../../../user-story.md) 准备结果出问题只变慢，不出错 | 只有 author action 失败让配对失败；其余故障都让节点降级，配对在 Attempt 内真实执行 |
 | [OPS-7](../../../user-story.md) 云账号里不留来历不明的快照 | 每份 NiceEval 发起的 snapshot 在请求前登记；结果不确定的请求按名字回收；按 domain 隔离；从不删除用户声明的 Base |
-| [OPS-8](../../../user-story.md) 换云服务不用改准备写法 | 同一份 before 声明在所有 Provider 上运行；`niceeval debug` 显示 `run-prepared` |
+| [OPS-8](../../../user-story.md) 换云服务不用改准备写法 | 同一份 before 声明在所有 Provider 上运行；`niceeval exp --dry=steps` 显示 `run-prepared` |
 
 ## 为什么由 Run 准备
 

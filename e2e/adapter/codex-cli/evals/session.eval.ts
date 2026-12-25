@@ -8,16 +8,16 @@ export default defineEval({
   async test(t) {
     const suffix = "这轮不用跑命令也不用建文件。";
     const first = await t.send(`我叫 niceeval-e2e-tester,帮我记住这个名字。${suffix}`);
-    await first.succeeded().orStop();
+    await first.succeeded().require();
 
     // 首轮结束后,ctx.session.capture() 应该已经把 thread.started 回传的 id 记下来了。
     t.check(
-      t.sessionId,
+      t.main.sessionId,
       isDefined<string | undefined>("thread.started 的 thread_id 应该已经被 ctx.session.capture() 记下"),
     );
 
     const recall = await t.send(`我刚才说我叫什么名字?${suffix}`);
-    await recall.succeeded().orStop();
+    await recall.succeeded().require();
     t.check(recall.reply, includes("niceeval-e2e-tester"));
   },
 });

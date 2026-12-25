@@ -35,7 +35,7 @@ export default defineEval({
   async test(t) {
     t.check(await t.sandbox.readText("/tmp/sandbox-shell-ready"), includes("sandbox-shell-ready"));
     const turn = await t.send("Confirm that the declared Sandbox preparation completed.");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes("sandbox steps completed"));
   },
 });

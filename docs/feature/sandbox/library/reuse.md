@@ -161,7 +161,7 @@ Provider 可以限制最大值，但不能静默压短。
 
 Eval ID 可能包含项目或业务名称，云端标签对同一账号的其它成员可见；Experiment 配置 `sandboxLabels: "run-only"` 时只写 Run 级标签；这个选项与标签本身都不进入身份。
 标签值不含 prompt、源码、宿主路径、用户名、endpoint 或凭据，只有 Attempt UUID 与 Eval ID，NiceEval 不另设长度上限。
-运行期间对应关系以 `niceeval invocation show` 为准，标签只服务于从 Provider 控制台反查。
+运行期间对应关系以 `niceeval exp status` 为准，标签只服务于从 Provider 控制台反查。
 
 E2B、Instabox 与 OpenSandbox 使用原生 metadata，Docker 与 Compose 使用 labels。Docker、Compose 与自定义 Provider 没有统一的服务端自动销毁参数，不宣称具备云端硬超时；本地 timer 不能替代该保证。
 

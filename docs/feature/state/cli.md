@@ -72,7 +72,7 @@ State mempal cohort 2026-11 · from sha256:3f9a…c21e · 3 earlier attempts in 
 
 ## 中断后恢复
 
-`niceeval exp <selector> --after --recover-shared-state <key>` 只读展示整个自动 State 租约集合的 owner evidence。
+`niceeval exp recover <experiment> --recover-shared-state <key>` 只读展示整个自动 State 租约集合的 owner evidence。
 操作员确认原 owner 终止、远端写入静默后，使用该入口既有的 token 与双确认参数恢复；不支持 JSON recovery。
 纯 State 自动集合仅在没有已登记 after 义务时不要求作者 after；Runner 先调用 Run recovery 对账，再释放集合。混有作者 sharedState 时仍执行作者 after；失败不释放任何 key。
 完整参数与拒绝规则由 [Experiment recovery](../experiments/cli/README.md#协调等待与恢复) 拥有。

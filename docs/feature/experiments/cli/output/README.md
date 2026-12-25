@@ -5,7 +5,7 @@
 ## 计划与调试
 
 - [dry plan](dry-plan.md) —— 指向选择器用例中的完整计划案例。
-- [command plan](debug-command-plan.md) —— `debug` 展示带 Sandbox create 的生命周期树。
+- [command plan](debug-command-plan.md) —— `exp --dry=steps` 展示带 Sandbox create 的生命周期树。
 - [多行 Shell](debug-multiline-shell.md) —— 保留缩进、空行与末尾换行。
 
 ## 运行与结束

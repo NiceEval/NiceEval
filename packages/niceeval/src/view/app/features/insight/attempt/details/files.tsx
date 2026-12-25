@@ -2,7 +2,7 @@ import { useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { useInspectionQuery } from "../../data/index.ts";
 import { attemptOperation } from "../../data/operations.ts";
-import { Loaded } from "./section.tsx";
+import { Loaded } from "../../components/section.tsx";
 
 export function AttemptFileChanges({
   locator,

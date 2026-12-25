@@ -30,7 +30,7 @@ export default defineEval({
   ),
   async test(t) {
     const turn = await t.send(`before-cache-demand:${DEMAND}`);
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes(`before-cache-demand:${DEMAND}`));
     t.check(turn.reply, includes("before-cache-evidence:"));
   },

@@ -1,13 +1,12 @@
 import type { InspectionSuccessDocumentFor } from "../../../../../inspection/public.ts";
 import { sharedExperimentDisplayNames } from "../../../../../experiment/presentation.ts";
-import {
-  type AttemptListItem,
-  type ExperimentListEvalRow,
-  type ExperimentListItem,
-  type ExperimentMetrics,
-  type MetricValue,
-  type Verdict,
-} from "../results/experiment-table/index.tsx";
+import type { MetricValue, Verdict } from "../components/cell.tsx";
+import type {
+  AttemptListItem,
+  ExperimentListEvalRow,
+  ExperimentListItem,
+  ExperimentMetrics,
+} from "./experiment-table/compute.ts";
 import type { ViewCatalogSelection } from "../shell/manifest.ts";
 import { closeAdapterIdentity } from "../data/adapter-identity.ts";
 
@@ -76,29 +75,17 @@ export interface ClosedOverview {
   readonly failingExperiments: readonly { readonly experimentId: string; readonly failing: number }[];
 }
 
-interface ResultsPageBase {
-  readonly overview: ClosedOverview;
-  readonly selectedExperiments: readonly string[];
-  readonly selectionTitle: string;
-}
+export type TargetMode = "current" | "history" | "unavailable";
 
-export type ResultsPageModel = ResultsPageBase &
-  (
-    | {
-        readonly targetMode: "current";
-        readonly current: InspectionSuccessDocumentFor<"project.get">["project"];
-      }
-    | {
-        readonly targetMode: "history";
-        readonly costSummary:
-          | { readonly state: "not-requested" }
-          | {
-              readonly state: "available";
-              readonly value: InspectionSuccessDocumentFor<"experiment.get">["experiment"]["costSummary"];
-            };
-      }
-    | { readonly targetMode: "unavailable" }
-  );
+export type ResultsPageModel =
+  | {
+      readonly targetMode: "current";
+      readonly selectedExperiments: readonly string[];
+      readonly project: InspectionSuccessDocumentFor<"project.get">["project"];
+      /** The same results in the shape shared with recorded Runs. */
+      readonly current: ClosedOverview;
+    }
+  | { readonly targetMode: "history" | "unavailable"; readonly selectedExperiments: readonly string[] };
 
 type CurrentProject = InspectionSuccessDocumentFor<"project.get">["project"];
 
@@ -166,6 +153,8 @@ export function currentExperimentRows(project: CurrentProject) {
       return {
         experiment,
         rows,
+        /** Up-to-date results that passed need no action and stay in the comparison table. */
+        attention: rows.filter((row) => row.slot.state === "gap" || isFailing(row)),
         covered,
         gaps: rows.length - covered - unknown,
         unknown,
@@ -173,6 +162,24 @@ export function currentExperimentRows(project: CurrentProject) {
       };
     })
     .sort((left, right) => Number(right.failing > 0) - Number(left.failing > 0));
+}
+
+type IdentityChange = Extract<
+  NonNullable<Extract<CurrentSlot, { readonly state: "gap" }>["explanation"]>,
+  { readonly kind: "changed" }
+>["deltas"][number];
+
+const INLINE_VALUE_LENGTH = 40;
+const DIGEST = /^(?:sha256:)?[0-9a-f]{12,}$/u;
+
+/** Keeps only values a reader can use; digests stay in the machine output. */
+export function describeChange({ selector, kind, from, to }: IdentityChange) {
+  const readable = (value: string | undefined): value is string =>
+    value !== undefined && value.length <= INLINE_VALUE_LENGTH && !DIGEST.test(value);
+  const file = /^(?:source|data):(.+)$/u.exec(selector)?.[1];
+  if (file === undefined && kind === "changed" && readable(from) && readable(to))
+    return { text: "values" as const, selector, from, to };
+  return { text: kind, selector: file ?? selector };
 }
 
 export function currentFailingExperiments(project: CurrentProject): ClosedOverview["failingExperiments"] {
@@ -188,7 +195,7 @@ export function closeOverview(
     experimentId: cell.experimentId,
     evalId: cell.evalId,
     evaluationKind: cell.evaluationKind,
-    passRate: projectMetric(cell.verdict.passRate),
+    passRate: passRateMetric(cell.verdict.passRate),
     score: projectMetric(cell.score),
     costUSD: projectMetric(cell.costUSD),
     durationMs: projectMetric(cell.durationMs),
@@ -213,7 +220,7 @@ export function closeOverview(
   const experiments = document.overview.experiments.map((experiment) => ({
     experimentId: experiment.experimentId,
     evaluationKind: experiment.evaluationKind,
-    passRate: projectMetric(experiment.verdict.passRate),
+    passRate: passRateMetric(experiment.verdict.passRate),
     score: projectMetric(experiment.score),
     costUSD: projectMetric(experiment.costUSD),
     durationMs: projectMetric(experiment.durationMs),
@@ -224,7 +231,7 @@ export function closeOverview(
     groups: experiment.groups.map((group) => ({
       groupPath: group.groupPath,
       evaluationKind: group.evaluationKind,
-      passRate: projectMetric(group.verdict.passRate),
+      passRate: passRateMetric(group.verdict.passRate),
       score: projectMetric(group.score),
       costUSD: projectMetric(group.costUSD),
       durationMs: projectMetric(group.durationMs),
@@ -276,6 +283,11 @@ function projectAdapter(
   return identity === undefined ? { state: "none" } : { state: "available", value: identity };
 }
 
+/** Inspection reports the rate as a fraction; readers see a percentage. */
+function passRateMetric(metric: OverviewMetric): MetricValue<number> {
+  return { ...projectMetric(metric), unit: "%" };
+}
+
 function projectMetric(metric: OverviewMetric): MetricValue<number> {
   return {
     value: metric.value ?? undefined,
@@ -298,6 +310,7 @@ function projectMetric(metric: OverviewMetric): MetricValue<number> {
 export function overviewData(
   overview: ClosedOverview,
   selectedExperiments: readonly string[],
+  search = "",
 ): readonly ExperimentListItem[] {
   const selected = new Set(selectedExperiments);
   const displayNames = sharedExperimentDisplayNames(overview.catalog.runExperiments);
@@ -328,7 +341,7 @@ export function overviewData(
         missingEvalIds,
         groupMetrics: groupMetrics(experiment.groups),
         evalRows,
-        href: `#/experiment/${encodeURIComponent(experimentId)}`,
+        href: `#/experiment/${encodeURIComponent(experimentId)}${search}`,
       } satisfies ExperimentListItem,
     ];
   });

@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Effect } from "effect";
-import { defineJudge, defineScoreMatch } from "niceeval/expect";
+import { defineGrade, defineScoreMatch } from "niceeval/expect";
 import {
   OpenAIProvider,
   chatToolResponse,
@@ -128,33 +128,33 @@ describe("Managed ScoreMatch definitions and lifecycle boundaries", () => {
         `,
         "extra-field.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           export default defineScoreEval({
             judge: "extra-field-model",
             test(t) {
-              t.judge({ q: "q" }, defineJudge({ rubric: "Check" })).score(1).label("extra-field");
+              t.check({ q: "q" }, defineGrade({ rubric: "Check" })).score(1).label("extra-field");
             },
           });
         `,
         "timeout.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           import { OpenAIProvider } from "niceeval/judge";
           export default defineScoreEval({
             judge: OpenAIProvider({ model: "timeout-model", baseUrl: ${JSON.stringify(cancelServer.baseUrl)}, apiKey: "k", timeoutMs: 80 }),
             test(t) {
-              t.judge({ q: "q" }, defineJudge({ rubric: "Check" })).score(1).label("timeout");
+              t.check({ q: "q" }, defineGrade({ rubric: "Check" })).score(1).label("timeout");
             },
           });
         `,
         "retry-date.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           import { OpenAIProvider } from "niceeval/judge";
           export default defineScoreEval({
             judge: OpenAIProvider({ model: "retry-date-model", baseUrl: ${JSON.stringify(retryDateEmulator.baseUrl)}, apiKey: "k" }),
             test(t) {
-              t.judge({ q: "q" }, defineJudge({ rubric: "Check" })).score(4).label("retry-date");
+              t.check({ q: "q" }, defineGrade({ rubric: "Check" })).score(4).label("retry-date");
             },
           });
         `,
@@ -313,7 +313,7 @@ describe("Managed ScoreMatch definitions and lifecycle boundaries", () => {
   });
 
   // @feature docs/feature/judge/README.md#material-admission
-  test("defineScoreMatch and defineJudge reject invalid options, accessors, and custom anchor properties", () => {
+  test("defineScoreMatch and defineGrade reject invalid options, accessors, and custom anchor properties", () => {
     fc.assert(
       fc.property(fc.integer({ min: -64, max: 0 }), fc.integer({ min: -64, max: 0 }), (badCalls, badBytes) => {
         expect(() =>
@@ -325,8 +325,8 @@ describe("Managed ScoreMatch definitions and lifecycle boundaries", () => {
           defineScoreMatch({ name: "x", version: "1", config: cfgAccessor, llm: {}, score: () => Effect.succeed(1) }),
         ).toThrow("data property");
 
-        expect(() => defineJudge({ rubric: "r", extra: true } as never)).toThrow("unknown option");
-        expect(() => defineJudge(Object.defineProperty({ rubric: "r" }, "anchors", { get: () => [] }) as never)).toThrow(
+        expect(() => defineGrade({ rubric: "r", extra: true } as never)).toThrow("unknown option");
+        expect(() => defineGrade(Object.defineProperty({ rubric: "r" }, "anchors", { get: () => [] }) as never)).toThrow(
           "data property",
         );
 
@@ -341,7 +341,7 @@ describe("Managed ScoreMatch definitions and lifecycle boundaries", () => {
             return [];
           },
         });
-        expect(() => defineJudge({ rubric: "r", anchors: customAnchors })).toThrow("custom properties");
+        expect(() => defineGrade({ rubric: "r", anchors: customAnchors })).toThrow("custom properties");
         expect(customMapCalled).toBe(false);
 
         const accessorAnchors = [
@@ -349,8 +349,8 @@ describe("Managed ScoreMatch definitions and lifecycle boundaries", () => {
           { measurement: 1, description: "yes" },
         ];
         Object.defineProperty(accessorAnchors, "0", { get: () => ({ measurement: 0, description: "no" }) });
-        expect(() => defineJudge({ rubric: "r", anchors: accessorAnchors })).toThrow("data property");
-        expect(() => defineJudge({ rubric: "r", maxMaterialBytes: badBytes })).toThrow("positive safe integer");
+        expect(() => defineGrade({ rubric: "r", anchors: accessorAnchors })).toThrow("data property");
+        expect(() => defineGrade({ rubric: "r", maxMaterialBytes: badBytes })).toThrow("positive safe integer");
       }),
       { numRuns: 20 },
     );

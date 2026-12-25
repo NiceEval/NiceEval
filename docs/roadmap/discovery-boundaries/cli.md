@@ -5,7 +5,7 @@
 
 ## 人类输出
 
-niceeval list 为每条 Eval 同时显示 package owner、定义文件和该文件负责的范围：
+niceeval exp list --evals 为每条 Eval 同时显示 package owner、定义文件和该文件负责的范围：
 
 ```text
 EVAL                         SOURCE           DEFINITION                     SCOPE

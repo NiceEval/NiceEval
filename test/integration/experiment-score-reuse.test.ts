@@ -28,7 +28,7 @@ let gateObserved: {
 beforeAll(async () => {
   project = await createFixtureProject("niceeval-score-reuse", {
     "adapter.ts": `
-      import { defineAdapter } from "niceeval/adapter";
+      import { defineAdapter } from "niceeval";
       export default defineAdapter({ name: "score-fixture", behaviorRevision: "1", create() { return {}; } });
     `,
     "evals/score.eval.ts": `

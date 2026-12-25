@@ -15,7 +15,7 @@ export default defineEval({
         "然后重试同一个工具调用;持续重试直到两次调用都成功,不要放弃。" +
         "把两个结果按调用顺序报告为用空格分隔的两个数字。",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     await t.group("两个已挂载的 MCP server 都以精确入参被调用", () => {
       t.calledTool(

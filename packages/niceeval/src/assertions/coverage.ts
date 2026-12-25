@@ -40,6 +40,21 @@ export const completeEvidenceCoverage: EvidenceCoverage = Object.freeze<Evidence
   data: COMPLETE_ENTRY,
 });
 
+const NOT_DECLARED = Object.freeze({
+  status: "unavailable" as const,
+  reason: "The Agent did not declare that it reports this evidence.",
+});
+
+/** What every Agent already returns: message text and Turn status. Claiming more by default could turn missing data into a wrong pass. */
+const defaultEvidenceCoverage: EvidenceCoverage = Object.freeze<EvidenceCoverage>({
+  events: NOT_DECLARED,
+  actions: NOT_DECLARED,
+  messages: COMPLETE_ENTRY,
+  usage: NOT_DECLARED,
+  status: COMPLETE_ENTRY,
+  data: NOT_DECLARED,
+});
+
 const RANK: globalThis.Record<ResolvedEvidenceCoverageStatus, number> = {
   complete: 3,
   partial: 2,
@@ -71,8 +86,14 @@ function assertEvidenceCoverageEntry(value: unknown, path: string): asserts valu
   }
 }
 
-/** JavaScript 调用同样必须在 Agent 构造期兑现六通道与 reason 契约。 */
-export function assertEvidenceCoverage(value: unknown, owner: string): asserts value is EvidenceCoverage {
+/** 省略时取默认值；一旦声明，JavaScript 调用也必须在 Agent 构造期写全六个通道与 reason。 */
+export function resolveEvidenceCoverage(value: EvidenceCoverage | undefined, owner: string): EvidenceCoverage {
+  if (value === undefined) return defaultEvidenceCoverage;
+  assertEvidenceCoverage(value, owner);
+  return value;
+}
+
+function assertEvidenceCoverage(value: unknown, owner: string): asserts value is EvidenceCoverage {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`${owner} requires evidenceCoverage with all six evidence channels.`);
   }

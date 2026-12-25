@@ -99,25 +99,25 @@ describe("Judge conversation material budgeting", () => {
       evals: {
         "budget.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               const turn1 = await t.send("original-input");
-              t.judge({ nested: [turn1] }, defineJudge({ rubric: "Check unicode", maxMaterialBytes: 913 }))
+              t.check({ nested: [turn1] }, defineGrade({ rubric: "Check unicode", maxMaterialBytes: 913 }))
                 .score(1)
                 .label("unicode-budget");
 
-              t.judge({ plain: "x".repeat(2000) }, defineJudge({ rubric: "Check plain", maxMaterialBytes: 113 }))
+              t.check({ plain: "x".repeat(2000) }, defineGrade({ rubric: "Check plain", maxMaterialBytes: 113 }))
                 .score(1)
                 .label("plain-untrimmed");
 
               const s2 = t.newSession();
               const turn2 = await s2.send("protected");
-              t.judge(turn2, defineJudge({ rubric: "Check priority", maxMaterialBytes: 3013 }))
+              t.check(turn2, defineGrade({ rubric: "Check priority", maxMaterialBytes: 3013 }))
                 .score(1)
                 .label("priority-budget");
 
-              t.judge(turn2, defineJudge({ rubric: "Check tiny", maxMaterialBytes: 113 }))
+              t.check(turn2, defineGrade({ rubric: "Check tiny", maxMaterialBytes: 113 }))
                 .score(1)
                 .label("tiny-protected");
             },

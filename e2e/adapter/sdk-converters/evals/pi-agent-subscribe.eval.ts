@@ -4,7 +4,7 @@ export default defineEval({
   description: "真实 Pi Agent prompt/subscribe 生命周期直入 converter，覆盖成功、工具配对、usage 与 terminal failure",
   async test(t) {
     const completed = await t.send("pi agent completed fixture");
-    await completed.succeeded().orStop();
+    await completed.succeeded().require();
     t.check(completed.reply, includes("pi-agent-subscribe-success-marker"));
     completed.check(
       completed.toolCalls,
@@ -43,7 +43,7 @@ export default defineEval({
           ),
       ),
     );
-    t.check(t.sessionId, equals("pi-agent-completed-session"));
+    t.check(t.main.sessionId, equals("pi-agent-completed-session"));
     t.check(completed.usage.inputTokens, atLeast(10));
     t.check(completed.usage.inputTokens, atMost(10));
     t.check(completed.usage.outputTokens, atLeast(5));

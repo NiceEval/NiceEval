@@ -104,10 +104,10 @@ When a local process is terminated by network loss, power outage, or `kill -9`, 
 When `.before()` steps are declared across Experiments, Eval Groups, and Evals, inspect their final execution order, parameter digests, and cacheability before allocating any Sandbox:
 
 ```bash
-pnpm exec niceeval debug compare/codex memory/commit0
-pnpm exec niceeval debug compare/codex memory/commit0 --json > debug-plan.json
+pnpm exec niceeval exp compare/codex memory/commit0 --dry=steps
+pnpm exec niceeval exp compare/codex memory/commit0 --dry=steps --json > debug-plan.json
 ```
 
 Both arguments must resolve to exactly one Experiment and one Eval. Output shows the real `execution order` (dependencies first, then ascending `changeFrequency`) along with `cache.state` (`declared`, `cumulative`, `providerCoverage`, `barrier`); when caching is broken, `barrierActionId` identifies the first uncacheable step.
 
-`debug` creates no Sandbox, calls no model, writes no Record, and prints only environment variable names and digests—never secret values. To preview which evals and attempts will run, use `niceeval exp <id> --dry`.
+`--dry=steps` creates no Sandbox, calls no model, writes no Record, and prints only environment variable names and digests—never secret values. To preview which evals and attempts will run, use `niceeval exp <id> --dry`.

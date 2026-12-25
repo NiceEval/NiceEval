@@ -78,11 +78,15 @@ Inspection 消费这个冻结输入并关闭当前指标；终端与浏览器不
 | `state` | 字段 |
 | --- | --- |
 | `reuse` | `sourceRunId`、`locator`、`relation`、`action`，均指向已发布 Member 及其 exact Attempt；经身份域变更沿用时另有 `explanation`。 |
-| `gap` | `reason`、`issues`、可空 `sourceRunId`、`latestAttempt`、`previous`；`latestAttempt` 为 `null` 或含 `locator` 与可空 `verdict`。`previous` 为 `null` 或仅含 `sourceRunId`、`locator` 的历史入口。`reason` 为 `identity-mismatch` 或 `adoption-unproven` 时另有 `explanation`。 |
+| `gap` | `reason`、`issues`、可空 `sourceRunId`、`latestAttempt`、`previous`；`latestAttempt` 为 `null` 或含 `locator` 与可空 `verdict`。`previous` 为 `null` 或仅含 `sourceRunId`、`locator` 的历史入口。`reason` 为 `identity-mismatch` 或 `adoption-unproven` 时另有 `explanation`，为 `applicability-unknown` 时另有 `blocker`。 |
 
-`latestAttempt` 指向执行身份与当前目标一致、但不能计入当前结果的最近 Attempt，例如执行出错或超时的那一次。
+`latestAttempt` 指向不能计入当前结果的最近 Attempt：执行身份与当前目标一致但不能计入，例如执行出错或超时；或者身份无法比较。
 它不是历史参照，因此不需要 `includeHistory`，也不进入覆盖数、判定计数或分数。
 `identity-mismatch`、`adoption-unproven`、`stateful-input` 与没有已发布 Attempt 的位置为 `null`。
+
+规划当前目标时，某些位置可能算不出执行身份，例如 Docker 没有运行。这些位置的 reason 为 `applicability-unknown`，其余位置照常比较。
+`blocker` 含 `code`、`summary` 与 `actions`，说明原因和处理办法，只在该 reason 下出现且必须出现。`latestAttempt` 是该位置最近一次已发布的 Attempt，`sourceRunId` 是它所在的 Run。
+这些位置计入 `expected` 与 `gaps`，不计入 `covered`、通过率或分数。
 
 `explanation` 是[差异说明](../experiments/architecture/cache.md#差异说明)的 `IdentityExplanation`，与 `exp --dry --json`、`accept --dry` 同一结构和同一比较对象。
 reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变更；digest 直接相等的沿用不带该字段。
@@ -92,7 +96,7 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 
 - `no-result`、`pending`、`not-published`；
 - `identity-mismatch`、`outcome-ineligible`、`score-incomplete`；
-- `evidence-unavailable`、`timeout-exceeded`、`adoption-unproven`、`stateful-input`、`dynamic-module-unresolved`。
+- `evidence-unavailable`、`timeout-exceeded`、`adoption-unproven`、`stateful-input`、`dynamic-module-unresolved`、`applicability-unknown`。
 
 人读输出不印 reason 代码，也不出现 `gap` 一词，按下表写成读者能直接理解的英文短语；`--json` 仍交付原始 reason。有差异说明时，短语后直接接变化摘要，例如 `Needs rerun: candidateVersion changed (0.20.1-canary.123 → 0.21.0)`。
 
@@ -109,8 +113,10 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 | `adoption-unproven` | `Needs review: earlier result not proven equivalent` |
 | `stateful-input` | `Reruns every time: uses state` |
 | `dynamic-module-unresolved` | `Needs rerun: source could not be resolved` |
+| `applicability-unknown` | `Cannot tell if it still applies` |
 
 概览的计数同样用普通的话：`Covered N/M` 写成 `Up to date N/M`，`Gaps K` 写成 `Need a run K`，`Reference results` 写成 `Earlier results for these`。
+`applicability-unknown` 的位置不算进 `Need a run`，单独写成 `Cannot tell U`；每个不同的 `blocker` 只写一次 summary 与 actions，不逐行重复。
 
 State 位置在 `project.get` 中是 `gap`，reason 为 `stateful-input`；没有 reader 错误时 issues 为空，previous 可以指向历史 Attempt。
 例如位置片段为 `{"experimentId":"codex-mempal","evalId":"react-hook-form/first","attemptOrdinal":1,"state":"gap","reason":"stateful-input","issues":[],"sourceRunId":null,"latestAttempt":null,"previous":null}`。
@@ -591,9 +597,10 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
   有封存事实时，Agent install 区段显示安装结果、身份和相应原因。加上 `--json` 时，从 `attempt.agentInstall` 读取安装事实和可用状态，字段见 [Inspection Library](library.md#attempt-install-facts)。
   `kind` 为 `advisory` 的诊断保留原 Verdict，不是结果的原因：文本视图把它们列在 `Advisories` 标题下，Failure diagnostics 只列其余诊断。
 
-  显式 skip 的原因紧随 Verdict 显示，与 `Advisories` 分开。`Outcome` 分别显示 `explicit skip`、`cancelled` 或 `cancelled (historical)`。
-  更高优先级的失败决定 Verdict 时，`Outcome` 显示 Core outcome，`Skip reason` 仍保留已发生的 skip。
-  `attempt.get` 的 `terminal` 交付 `explicit-skip` 的 `reason` 与 `truncated`、实际 `cancelled` 或 `historical-cancelled` 的 `not-recorded` 原因。
+  显式 skip 的原因来自当前[判分](../run/architecture/README.md#attempt-终态事实)，紧随 Verdict 以 `Skip reason` 显示，与 `Advisories` 分开。
+  `Outcome` 只说明执行如何结束：`t.skip()` 后正常收尾的执行是 `completed`，`cancelled` 只表示实际取消。
+  更高优先级的失败决定 Verdict 时，`Skip reason` 仍保留已发生的 skip。
+  `attempt.get` 在当前判分执行了 skip 时交付 `skip`，含已脱敏的 `reason` 与是否裁剪的 `truncated`；没有 skip 时不带该字段。
 
   Verdict 为 `errored` 且原因包含 required Assertion `unavailable` 或 `errored` 时，`attempt.get` 的 result 带 `verdictCauses`。
   每项给出 entryId、label、result（`unavailable | errored`）、decision reason 与已留存的失败细节代码（例如 `judge-call-failed`）；同一 reason 与细节代码的条目聚合计数，列表有界。
@@ -766,8 +773,9 @@ Evals compared        20
 Samples per Eval      1 baseline; 1 candidate
 ```
 
-最后一张表列出有变化的题：两侧的通过率或得分、变化、平均成本差和示例 Attempt，下降最多的排在最前。
-只在一侧有结果或没有可用采样的题也列出，标为 `not compared`。没有变化的题只写题数与平均成本差，逐题数据用 `--json` 读取。
+最后一张表列出有变化的题：两侧的通过率或得分、变化与平均成本差，下降最多的排在最前。
+只在一侧有结果或没有可用采样的题也列出，标为 `not compared`。没有变化的题只写题数、平均成本差和仍未满分的题，逐题数据用 `--json` 读取。
+表后为前 10 道题各给出一对可打开的 Attempt。
 
 ### 下降门禁 {#drop-gate}
 
@@ -1050,7 +1058,7 @@ reason 写出 entryId、已用时长与期限；correction 给出单独读取这
 | `NOTE` | 既不是 gate 也不计分 | `met`、`unmet`、`unavailable`、`errored`、`n/a` |
 
 同时是 gate 又计分的条目两个标记都写，`GATE` 在前。
-`NOTE` 条目不影响 Verdict 与 score，包括只用 `.orStop()` 控制流程的条目；它的 `unmet` 不写成 `FAIL`。
+`NOTE` 条目不影响 Verdict 与 score，包括 `.recordOnly()` 的条目；它的 `unmet` 不写成 `FAIL`。
 计分条目不写 `PASS` 或 `FAIL`：零分与满分的区别由 `earned/points` 表达。
 
 标题下第一行写 Verdict 与 score，第二行按作用计数；某一类没有条目时省略该段。

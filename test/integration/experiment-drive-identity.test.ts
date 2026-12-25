@@ -20,14 +20,14 @@ const CALLS = {
 // Digests from before these methods failed the Eval on a failed Turn. Results
 // published under them may hold a wrong pass.
 const BEFORE: Record<keyof typeof CALLS, string> = {
-  none: "6d58589e2add622c474cead44b404c17f3870d37a522398d6f8321b3679f4148",
-  send: "e3320de582f8135942ca6b79dcbef301339df0f25a282cd2b6e4c8dd80182a1c",
-  sendFile: "40d0e0240301d9135c0d15d16141dfbcdcbd44db9da0310fedb0012ceeff1b49",
-  respond: "7fb5b7c909a38af767d9dae306ff0dc036131d5ead0f11d82a7b7e511ebed123",
-  respondDestructured: "5dcb2c82f5b42f7f337cfcfd631e9c103783636bf1a2f7d189cd48dce0e59ca9",
-  respondAll: "d51358a88d45ba57c83b67b115c8ed0f97949d7bfa66ce08634303231e516648",
-  user: "edf99edc1cd85c4355ab0c21184d3bd796324689af957f64d10230b22596c034",
-  prose: "769bfcd9d6abd40aec150a9c13e1b98e51b594c9ab04b3929b3f422fbc649be8",
+  none: "c3cd55f991b590da70126adc312608a92001171e9d9bc8ffa6764bbc91d6d391",
+  send: "b65fc30d7c4a98952eb52bdd0b6d8d5cecf19eb1a60780dbb6b903779c4c1c89",
+  sendFile: "6a27881d7528c5e27a9bad84494933a8cba488cda9f4679f748efa3af65be633",
+  respond: "c9f67509d6744a3ccae092fe34a6ba9e740900afc9316bbe44e68cacde3e93db",
+  respondDestructured: "b4f5885ccbbabfc9b2a59218b66636c759ec2ff5abeaff9b4b64ffdc48e8d001",
+  respondAll: "f21b8174e3ad41caadc12c39e6c6653c1a7ab26f3e473088b6952d5ef9e1a957",
+  user: "8833754823c953b3380ecc564b999523d756d9926756ee80624b858ce56fa3da",
+  prose: "0c03fac3a39b7870b267abdd125a5fc39068567f999e68053b4cdcd88f3ca082",
 };
 
 const digests: Record<string, string> = {};

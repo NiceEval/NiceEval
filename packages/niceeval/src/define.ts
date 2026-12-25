@@ -38,8 +38,6 @@ import type {
   ScoreTestContext,
   TestContext,
   JsonValue,
-  DatasetInput,
-  DatasetDefinition,
 } from "./types.ts";
 import { normalizeJudgeSelection } from "./runner/judge-config.ts";
 import { assertStableAgentIdentity } from "./agents/provisioner.ts";
@@ -48,13 +46,7 @@ import { isJudgeProvider } from "./judge/provider.ts";
 import { isTraceSource } from "./o11y/telemetry/source.ts";
 import { MigrationRequiredError, captureMigrationSource } from "./error-assistance/index.ts";
 
-import {
-  brandDatasetDefinition,
-  brandEvalDefinition,
-  brandEvalGroupDefinition,
-  brandExperimentDefinition,
-  isEvalDefinition,
-} from "./types.ts";
+import { brandEvalDefinition, brandEvalGroupDefinition, brandExperimentDefinition, isEvalDefinition } from "./types.ts";
 import {
   customProviderSandbox,
   isSandboxLayer,
@@ -63,7 +55,7 @@ import {
   type SandboxLayer,
 } from "./sandbox/layer.ts";
 import { Effect, Result, Schema } from "effect";
-import { assertEvidenceCoverage } from "./assertions/coverage.ts";
+import { resolveEvidenceCoverage } from "./assertions/coverage.ts";
 import {
   effectAgentCallback,
   attachAgentEffects,
@@ -155,7 +147,7 @@ export function defineSandboxAgent(def: SandboxAgentDef): SandboxAgent {
   const after = def.after;
   assertAuthorLifecycleNames(def, "Agent");
   if (!def.name) throw new Error(`defineSandboxAgent requires name.`);
-  assertEvidenceCoverage(def.evidenceCoverage, "defineSandboxAgent");
+  const evidenceCoverage = resolveEvidenceCoverage(def.evidenceCoverage, "defineSandboxAgent");
   if (Object.hasOwn(def, "install") && Object.hasOwn(def, "ensure")) {
     throw new TypeError("defineSandboxAgent cannot declare both install and ensure; use install only.");
   }
@@ -186,7 +178,7 @@ export function defineSandboxAgent(def: SandboxAgentDef): SandboxAgent {
     kind: "sandbox",
     defineEval,
     defineScoreEval,
-    evidenceCoverage: def.evidenceCoverage,
+    evidenceCoverage,
     sandbox: def.sandbox,
     install,
     installers: def.installers ?? [],
@@ -253,7 +245,7 @@ export function defineAgent(
   if (create !== undefined && typeof create !== "function") {
     throw new TypeError("defineAgent create must be a function.");
   }
-  assertEvidenceCoverage(def.evidenceCoverage, "defineAgent");
+  const evidenceCoverage = resolveEvidenceCoverage(def.evidenceCoverage, "defineAgent");
   const contract = create === undefined ? undefined : createDirectAgentContract<object>(def.name);
   const agent: DirectAgentRuntime = {
     name: def.name,
@@ -266,7 +258,7 @@ export function defineAgent(
       contract === undefined
         ? (defineScoreEval as DirectAgentRuntime["defineScoreEval"])
         : (contract.defineScoreEval as DirectAgentRuntime["defineScoreEval"]),
-    evidenceCoverage: def.evidenceCoverage,
+    evidenceCoverage,
     before: def.before,
     ...(create === undefined ? {} : { create }),
     tracing: def.tracing,
@@ -321,51 +313,6 @@ export function defineScoreEval<const Sandbox extends SandboxLayer | undefined =
   def: ScoreEvalInput<Sandbox>,
 ): EvalDefinition<"score", ScoreTestContext, Sandbox> {
   return defineEvalForContext("score", def);
-}
-
-/** 数据集评测(通过制:按数据行展开一批 eval)。options 不接受 id；入口可用 export const id 固定 ID，缺省从路径推导。 */
-export function defineDataset<TRow>(
-  def: Omit<DatasetInput<TRow, "pass">, "evaluationKind">,
-): DatasetDefinition<TRow, "pass"> {
-  if (typeof def.test !== "function") {
-    throw new TypeError("defineDataset requires an async test(t, row) function.");
-  }
-  if (!Array.isArray(def.data) && typeof def.data !== "function") {
-    throw new TypeError("defineDataset data must be an array or a function returning an array.");
-  }
-  return brandDatasetDefinition({
-    ...def,
-    ...(def.workspaceAccess === undefined
-      ? {}
-      : {
-          workspaceAccess: normalizeWorkspaceAccessRequirement(def.workspaceAccess, "defineDataset() workspaceAccess"),
-        }),
-    evaluationKind: "pass",
-  });
-}
-
-/** 计分制数据集评测(按数据行展开一批 score eval)。options 不接受 id；入口可用 export const id 固定 ID，缺省从路径推导。 */
-export function defineScoreDataset<TRow>(
-  def: Omit<DatasetInput<TRow, "score">, "evaluationKind">,
-): DatasetDefinition<TRow, "score"> {
-  if (typeof def.test !== "function") {
-    throw new TypeError("defineScoreDataset requires an async test(t, row) function.");
-  }
-  if (!Array.isArray(def.data) && typeof def.data !== "function") {
-    throw new TypeError("defineScoreDataset data must be an array or a function returning an array.");
-  }
-  return brandDatasetDefinition({
-    ...def,
-    ...(def.workspaceAccess === undefined
-      ? {}
-      : {
-          workspaceAccess: normalizeWorkspaceAccessRequirement(
-            def.workspaceAccess,
-            "defineScoreDataset() workspaceAccess",
-          ),
-        }),
-    evaluationKind: "score",
-  });
 }
 
 type EvalFactoryInput<Sandbox extends SandboxLayer | undefined> = Omit<

@@ -144,7 +144,13 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       expect(locatorPreview.exitCode, locatorPreview.diagnostic()).toBe(0);
       expect(locatorPreview.stdout).toContain(`  accept/accept-target #0 ${oldLocator} eligible`);
       expect(locatorPreview.stdout).not.toMatch(/[{}]|"members"|"comparisons"/u);
-      const runPreview = await niceeval.run(["exp", "accept", "--run", initial.expReceipt().createdRunIds[0]!, "--dry"]);
+      const runPreview = await niceeval.run([
+        "exp",
+        "accept",
+        "--run",
+        initial.expReceipt().createdRunIds[0]!,
+        "--dry",
+      ]);
       appendFileSync(join(root, "human-output.txt"), `\naccept --run --dry\n${runPreview.stdout}`, "utf8");
       expect(runPreview.exitCode, runPreview.diagnostic()).toBe(0);
       expect(runPreview.stdout).toContain(`  accept/accept-target #0 ${oldLocator} eligible`);

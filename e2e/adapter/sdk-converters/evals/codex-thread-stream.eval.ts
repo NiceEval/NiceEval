@@ -5,7 +5,7 @@ export default defineEval({
     "Codex ThreadEvent raw frames 经 converter 保留 command/file canonical、call ID、usage/thread 与 terminal failure",
   async test(t) {
     const completed = await t.send("codex completed fixture");
-    await completed.succeeded().orStop();
+    await completed.succeeded().require();
     t.check(completed.reply, includes("codex-sdk-message-marker"));
     t.check(
       completed.events,
@@ -58,7 +58,7 @@ export default defineEval({
           ),
       ),
     );
-    t.check(t.sessionId, equals("codex-sdk-completed-thread"));
+    t.check(t.main.sessionId, equals("codex-sdk-completed-thread"));
     t.check(completed.usage.inputTokens, atLeast(13));
     t.check(completed.usage.inputTokens, atMost(13));
     t.check(completed.usage.cacheReadTokens, atLeast(8));

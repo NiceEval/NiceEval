@@ -27,7 +27,7 @@ export default defineEval({
       ),
     );
     const approved = await t.respond("approve");
-    await approved.succeeded().orStop();
+    await approved.succeeded().require();
     t.check(approved.reply, includes("local-approval-approved"));
     t.check(
       approved.events,
@@ -52,7 +52,7 @@ export default defineEval({
     t.check(deniedDraft.status, equals("waiting"));
     denied.requireInputRequest({ action: "calculate" });
     const rejected = await denied.respond("deny");
-    await rejected.succeeded().orStop();
+    await rejected.succeeded().require();
     t.check(rejected.reply, includes("local-approval-denied"));
     t.check(
       denied.events,

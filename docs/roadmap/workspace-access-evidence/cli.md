@@ -1,6 +1,6 @@
 # 工作目录访问证据 —— CLI
 
-本方向不新增 CLI 命令或 flag。访问证据通过既有的 `niceeval check`、`niceeval exp`、`niceeval exp --dry`、机器 `niceeval show --json` 与人用 `niceeval view` 呈现。
+本方向不新增 CLI 命令或 flag。访问证据通过既有的 `niceeval exp --dry=check`、`niceeval exp`、`niceeval exp --dry`、机器 `niceeval show --json` 与人用 `niceeval view` 呈现。
 
 ## 人类输出
 

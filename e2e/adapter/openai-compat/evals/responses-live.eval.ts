@@ -4,7 +4,7 @@ export default defineEval({
   description: "真实 Response 保留强制 function_call 的 call_id/name/arguments 与 usage",
   async test(t) {
     const turn = await t.send("run the one-request Responses compatibility check");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     turn.calledTool(
       toolMatch("lookup_live_responses_fixture", {
         input: satisfies(

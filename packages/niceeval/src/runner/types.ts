@@ -362,7 +362,7 @@ export interface AcceptedDifference {
   to?: string;
 }
 
-/** `niceeval accept @<locator>` 写入新结果的来源与重锚审计记录。 */
+/** `niceeval exp accept @<locator>` 写入新结果的来源与重锚审计记录。 */
 export interface AcceptedResult {
   /** 被复制的历史 attempt locator。 */
   locator: string;
@@ -374,7 +374,7 @@ export interface AcceptedResult {
   differences: AcceptedDifference[];
 }
 
-/** `niceeval exp rename` 写入新结果的来源与身份审计记录。 */
+/** `niceeval exp accept --run --to` 写入新结果的来源与身份审计记录。 */
 export interface RenamedResult {
   /** 被重绑结果原属的 experimentId。 */
   experimentId: string;
@@ -507,7 +507,7 @@ export interface EvalResult {
   carriedAccepting?: CarriedAcceptance[];
   /** 当前确定性指纹替换已知旧 opaque carryEpoch 指纹时保留的来源。 */
   /**
-   * 人工 `niceeval accept @<locator>` 产生的新结果：来源 locator、旧/新 fingerprint
+   * 人工 `niceeval exp accept @<locator>` 产生的新结果：来源 locator、旧/新 fingerprint
    * 与 manifest 差异摘要。与 `carriedAccepting`（旧版 --accept 携入痕迹）并列保留，
    * 读取旧记录时不做迁移。
    */
@@ -708,7 +708,7 @@ type ExperimentIdComesFromEntry = {
 
 /** Eval 作者自行选择的字段；不包含路径、factory 和规划期事实。 */
 export interface EvalAuthorFields {
-  /** 一句话描述,展示在 `niceeval list` 和 view 里;纯说明,不影响调度或打分。 */
+  /** 一句话描述,展示在 `niceeval exp list --evals` 和 view 里;纯说明,不影响调度或打分。 */
   description?: string | undefined;
   /** 标签,供 CLI `--tag` 过滤和 view 分类;与 id 前缀过滤是两套独立的筛选维度。 */
   tags?: string[] | undefined;
@@ -831,41 +831,6 @@ export function isEvalGroupDefinition(value: unknown): value is EvalGroupDefinit
     typeof value === "object" &&
     value !== null &&
     (value as { readonly [EVAL_GROUP_DEFINITION]?: unknown })[EVAL_GROUP_DEFINITION] === true
-  );
-}
-
-const DATASET_DEFINITION: unique symbol = Symbol("niceeval.datasetDefinition");
-
-/** Defines data rows and a test that runs for each row; evaluationKind selects Pass or Score semantics rather than being inferred from returned values. */
-export interface DatasetInput<TRow = unknown, Kind extends EvaluationKind = "pass"> {
-  readonly description?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly timeoutMs?: number | undefined;
-  readonly workspaceAccess?: WorkspaceAccessRequirement | undefined;
-  readonly evaluationKind?: Kind | undefined;
-  readonly data: readonly TRow[] | (() => Promise<readonly TRow[]> | readonly TRow[]);
-  readonly key?: ((row: TRow, index: number) => string) | undefined;
-  test(t: Kind extends "score" ? ScoreTestContext : TestContext, row: TRow): EvalTestReturn;
-}
-
-/** A dataset declaration created by defineDataset; use stable row keys to preserve identity when dataset order changes. */
-export interface DatasetDefinition<TRow = unknown, Kind extends EvaluationKind = "pass">
-  extends DatasetInput<TRow, Kind> {
-  readonly [DATASET_DEFINITION]: true;
-}
-
-export function brandDatasetDefinition<TRow, Kind extends EvaluationKind>(
-  value: DatasetInput<TRow, Kind>,
-): DatasetDefinition<TRow, Kind> {
-  Object.defineProperty(value, DATASET_DEFINITION, { value: true });
-  return Object.freeze(value) as DatasetDefinition<TRow, Kind>;
-}
-
-export function isDatasetDefinition(value: unknown): value is DatasetDefinition {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { readonly [DATASET_DEFINITION]?: unknown })[DATASET_DEFINITION] === true
   );
 }
 

@@ -240,30 +240,21 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
     expect(erroredResult.stdout).toMatch(/Verdict kind\s+execution\/environment error \(not a product assertion failure\)/u);
   });
 
-  test("compare renders an upfront eval-level triage table separating regressions, errors, persistent failures, recoveries, and score changes", async () => {
-    const passCompare = await invokeCli(cwd, ["compare", `run:${passBaseRunId}`, "--", `run:${passCandRunId}`, "--mode", "paired"]);
-    expect(passCompare.code).toBe(0);
-    expect(passCompare.stdout).toContain("Triage by eval");
-    expect(passCompare.stdout).toContain("Errored (execution/env)");
-    expect(passCompare.stdout).toContain("execution-error");
-    expect(passCompare.stdout).toContain("pass-error");
-    expect(passCompare.stdout).toContain("regressed");
-    expect(passCompare.stdout).toContain("pass-regress");
-    expect(passCompare.stdout).toContain("persistent-failed");
-    expect(passCompare.stdout).toContain("pass-persistent-fail");
-    expect(passCompare.stdout).toContain("recovered");
-    expect(passCompare.stdout).toContain("pass-recover");
+  test("compare separates dropped, recovered, unchanged and uncompared Evals", async () => {
+    const pass = await invokeCli(cwd, ["compare", `run:${passBaseRunId}`, "--", `run:${passCandRunId}`]);
+    expect(pass.code).toBe(0);
+    const table = pass.stdout.slice(pass.stdout.indexOf("Changed Evals, largest drop first"));
+    expect(table).toMatch(/pass-regress\s+100% \(1.*-100\.0/u);
+    expect(table).toMatch(/pass-recover\s+0% \(1.*\+100\.0/u);
+    expect(table).toMatch(/pass-error\s.*not compared/u);
+    expect(table).toMatch(/Unchanged below full\s+1: pass-persistent-fail/u);
+    expect(table.indexOf("pass-regress")).toBeLessThan(table.indexOf("pass-recover"));
 
-    const scoreCompare = await invokeCli(cwd, ["compare", `run:${baseRunId}`, "--", `run:${candRunId}`, "--mode", "paired"]);
-    expect(scoreCompare.code).toBe(0);
-    expect(scoreCompare.stdout).toContain("Triage by eval");
-    expect(scoreCompare.stdout).toContain("execution-error");
-    expect(scoreCompare.stdout).toContain("error-case");
-    expect(scoreCompare.stdout).toContain("score-changed");
-    expect(scoreCompare.stdout).toContain("scored-partial");
-    expect(scoreCompare.stdout).toContain("regress-case");
-    expect(scoreCompare.stdout).toContain("recover-case");
-    expect(scoreCompare.stdout.indexOf("Triage by eval")).toBeLessThan(scoreCompare.stdout.indexOf("scored-partial · 0"));
+    const score = await invokeCli(cwd, ["compare", `run:${baseRunId}`, "--", `run:${candRunId}`]);
+    expect(score.code).toBe(0);
+    expect(score.stdout).toContain("Difference across Evals · score");
+    for (const id of ["scored-partial", "regress-case", "recover-case"]) expect(score.stdout).toContain(id);
+    expect(score.stdout).toMatch(/error-case\s.*not compared/u);
   });
 
   test("show assertions --unmet filters out met assertions and show run --compact renders a single table", async () => {
@@ -280,12 +271,11 @@ describe("CLI config error surface, verdict diagnosis, and compare triage", () =
     expect(compactRun.stdout).not.toContain("Planned attempt slot-");
   });
 
-  test("compare pairs single-experiment runs across different experimentIds by evalId and ordinal", async () => {
-    const result = await invokeCli(cwd, ["compare", `run:${baseRunId}`, "--", `run:${crossExpRunId}`, "--mode", "paired"]);
+  test("compare pairs single-experiment runs across different experimentIds by evalId", async () => {
+    const result = await invokeCli(cwd, ["compare", `run:${baseRunId}`, "--", `run:${crossExpRunId}`]);
     expect(result.code).toBe(0);
-    expect(result.stdout).toMatch(/Paired\s+5/u);
-    expect(result.stdout).toContain("Triage by eval");
+    expect(result.stdout).toMatch(/Evals compared\s+4/u);
     expect(result.stdout).toContain("regress-case");
-    expect(result.stdout).toContain("error-case");
+    expect(result.stdout).toMatch(/error-case\s.*not compared/u);
   });
 });

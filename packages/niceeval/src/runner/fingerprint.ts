@@ -1,6 +1,7 @@
 import {
   agentJudgeIdentity,
   FAITHFULNESS_ALGORITHM_REVISION,
+  judgeApiIdentity,
   ordinaryJudgeIdentity,
   selectsFaithfulness,
   selectsOrdinaryJudge,
@@ -277,6 +278,7 @@ function fingerprintPreparedPair(
       ...(selectsSimulatedUser ? { simulatedUser: { behavior: 6, ...piRuntime } } : {}),
       ...(selectsFailedDrive ? { failedDrive: { behavior: 1 } } : {}),
       ...(selectsOrdinaryJudge(normalized) ? { ordinaryJudge: ordinaryJudgeIdentity() } : {}),
+      ...judgeApiIdentity(normalized),
       ...(selectsFaithfulness(normalized) ? { faithfulness: { behavior: FAITHFULNESS_ALGORITHM_REVISION } } : {}),
     };
     const payload = {

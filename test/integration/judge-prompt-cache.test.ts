@@ -95,14 +95,14 @@ async function exercise(reject: "ordinary" | "pi" | "unrelated" | undefined) {
       `,
       evals: { "cache.eval.ts": `
         import { defineScoreEval, defineUser } from "niceeval";
-        import { binaryJudge, defineJudgeAgent } from "niceeval/expect";
+        import { defineJudge, defineJudgeAgent } from "niceeval/expect";
         export default defineScoreEval({ async test(t) {
           const material = ${JSON.stringify(marker)};
           const turn = await t.send("Begin");
           await t.user(defineUser({ instructions: "Fixture simulated user instructions." })).reply(turn);
-          const first = t.judge(material, binaryJudge({ rubric: "first-rubric" })).score(1);
-          ${reject === "unrelated" ? "" : "await first.orStop(1);"}
-          t.judge(material, binaryJudge({ rubric: "second-rubric" })).score(1);
+          const first = t.check(material, defineJudge({ rubric: "first-rubric" })).score(1);
+          ${reject === "unrelated" ? "" : "await first.require(1);"}
+          t.check(material, defineJudge({ rubric: "second-rubric" })).score(1);
           const review = defineJudgeAgent({})(t, { context: { reviewMaterial: material } });
           review.judge("agent-rubric-explicit-zero").score(1);
           review.judge("agent-rubric-unreported").score(1);

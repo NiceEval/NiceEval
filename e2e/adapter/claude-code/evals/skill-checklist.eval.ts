@@ -13,7 +13,7 @@ export default defineEval({
     const turn1 = await session1.send(
       `${TOPIC} 是什么？先调用 Skill 工具加载 e2e-checklist；加载完成后再按该 Skill 回答。`,
     );
-    await turn1.succeeded().orStop();
+    await turn1.succeeded().require();
     t.check(
       turn1.events,
       satisfies<typeof turn1.events>("loaded skill e2e-checklist", (events) => loadedSkill(events, "e2e-checklist")),

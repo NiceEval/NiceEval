@@ -13,7 +13,7 @@ NiceEval 因此有两种评估用例：
 - `defineEval` 是通过制。回答“这次做到了没有”，结果读通过率。适合必须全部满足才有意义的任务，例如测试必须通过、不能泄露密钥。
 - `defineScoreEval` 是计分制。回答“完成了多少”，结果读累计分数。适合有部分进展的任务，例如分步骤的安装、多项质量要求。
 
-一个 Experiment 或评估组里只能有一种。`niceeval check`、`--dry` 和正常运行都会在启动 Agent 或 Sandbox 之前拒绝混用；两种读数都需要时，拆成两个 Experiment。
+一个 Experiment 或评估组里只能有一种。`niceeval exp --dry=check`、`--dry` 和正常运行都会在启动 Agent 或 Sandbox 之前拒绝混用；两种读数都需要时，拆成两个 Experiment。
 
 ## 必须做到的事用 `defineEval`
 

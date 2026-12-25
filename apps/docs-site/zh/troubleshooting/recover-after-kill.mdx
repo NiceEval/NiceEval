@@ -75,14 +75,14 @@ instabox rm <instance-name>
 先运行不带 token 的检查命令，查看当前持有者的信息：
 
 ```bash
-pnpm exec niceeval exp <experiment> --after \
+pnpm exec niceeval exp recover <experiment> \
   --recover-shared-state <key>
 ```
 
 确认原运行已经终止，它操作的远程服务和 checkpoint 也都已停止变化后，复制命令显示的 token，再显式确认：
 
 ```bash
-pnpm exec niceeval exp <experiment> --after \
+pnpm exec niceeval exp recover <experiment> \
   --recover-shared-state <key> \
   --owner-token <displayed-token> \
   --confirm-owner-terminated \

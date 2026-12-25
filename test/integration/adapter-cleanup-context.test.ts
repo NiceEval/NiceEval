@@ -10,7 +10,7 @@ beforeAll(async () => {
       "evals/one.eval.ts": `import { adapter } from "../adapter.ts"; export default adapter.defineEval({ async test() {} });`,
       "experiments/one.ts": `import { defineExperiment } from "niceeval"; import { adapter } from "../adapter.ts"; export default defineExperiment({ evals: ["one"], adapter });`,
       "adapter.ts": `import { writeFile } from "node:fs/promises";
-        import { defineAdapter } from "niceeval/adapter";
+        import { defineAdapter } from "niceeval";
         export const adapter = defineAdapter({ name: "cleanup", cleanupTimeoutMs: 1000,
           create(ctx) { const rows = []; let first;
             for (let i = 0; i < ${count}; i++) ctx.onCleanup(async cleanup => {

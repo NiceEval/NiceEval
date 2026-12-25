@@ -10,8 +10,8 @@ niceeval run recover <run-id> [--yes] [--json]
 niceeval run recover --orphaned [--yes] [--json]
 niceeval run import <record-file> [--json]
 niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--overwrite] [--public] [--env-file <file>] [--json]
-niceeval invocation list [--all] [<experiment-prefix>] [--json]
-niceeval invocation show <invocation-id> [--json]
+niceeval exp status [--experiment <prefix>] [--all] [--json]
+niceeval exp status <invocation-id> [--json]
 ```
 
 凡显式传入 Run ID 都要求 exact identity，不接受前缀、`latest` 或隐式当前 Run。`recover --orphaned` 是显式的集合恢复入口，按下文冻结完整 ID 集合，不把 selector 当作 Run ID。
@@ -113,10 +113,10 @@ interface RunRecoverOrphanedDocument {
 }
 ```
 
-`session list` 默认只列 active Invocation；`--all` 加入已收口的 durable Session。`session show` 以 exact invocation ID
+`exp status` 默认只列 active Invocation；`--all` 加入已收口的 durable Session。`exp status <invocation-id>` 以 exact invocation ID
 显示这次 Invocation 的 terminal projection、created Run IDs、completion 与 publication cutoff；它不会重新构建 live 面板，也不提供后台接管。
 
-对 active Invocation，`invocation show` 还列出每个已派发、尚未发布的 Planned attempt，让另一个终端里的人或 agent 不必解读运行日志：
+对 active Invocation，`exp status <invocation-id>` 还列出每个已派发、尚未发布的 Planned attempt，让另一个终端里的人或 agent 不必解读运行日志：
 
 - Experiment ID、Eval ID 与从 1 开始的 Attempt 序号；
 - 当前阶段及进入该阶段的时间。阶段取自 Runner 的 lifecycle，与 live 面板和 `show @<locator> timing` 使用同一组名称；

@@ -35,7 +35,7 @@ test.concurrent("Bub 固定版本样本保留文本和用量并汇总未知事�
       export default defineEval({ async test(t) {
         for (let i = 0; i < 2; i++) {
           const turn = await t.send("Replay the captured response.");
-          await turn.succeeded().orStop();
+          await turn.succeeded().require();
           t.check(turn.reply, equals("Protocol fixture complete."));
           const input = i === 0 ? 16 : 8;
           const output = i === 0 ? 10 : 5;

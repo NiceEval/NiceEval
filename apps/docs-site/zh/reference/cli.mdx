@@ -46,11 +46,11 @@ description: "用 show 和 view 读取运行记录。"
 | `source-attachment-unsupported` | 当前安装版本不支持来源附件 | 核对安装版本，用 `niceeval show @<locator>` 保存诊断并报告 |
 | `source-attachment-invalid` | 所需附件内容无效 | 保留记录，用 `niceeval show @<locator>` 取证并报告 |
 | `reuse-contract-mismatch` | 沿用契约不同 | 核对 `--dry --json` 中的比较项，再重跑 |
-| `identity-mismatch` | 当前执行身份与来源不同 | 阅读具体差异；必要时用 `niceeval accept @<locator> --dry` 检查采用资格，否则重跑 |
+| `identity-mismatch` | 当前执行身份与来源不同 | 阅读具体差异；必要时用 `niceeval exp accept @<locator> --dry` 检查采用资格，否则重跑 |
 | `duration-domain-mismatch` | 历史耗时与当前超时规则使用不同的计量域 | 用 `niceeval show @<locator> timing` 核对，再重跑 |
 | `timeout-exceeded` | 历史执行耗时超过当前超时限制 | 核对当前 `timeout`；用 `timing` 查看耗时，确认限制后重跑 |
 | `attempt-outcome-ineligible` | 历史执行状态不符合沿用条件 | 用 `niceeval show @<locator>` 排查执行问题，再重跑 |
-| `adoption-unproven` | 无法证明引用的旧结果适用于当前目标 | 用 `niceeval accept @<locator> --dry` 查看拒绝原因；不要强行采用，必要时重跑 |
+| `adoption-unproven` | 无法证明引用的旧结果适用于当前目标 | 用 `niceeval exp accept @<locator> --dry` 查看拒绝原因；不要强行采用，必要时重跑 |
 | `verdict-ineligible` | 历史判定不是可沿用的 `passed` 或 `failed` | 用 `niceeval show @<locator>` 排查 `errored` 或 `skipped`，再重跑 |
 | `score-incomplete` | 纯分数评估没有完整分数 | 用 `niceeval show @<locator> assertions` 排查判分，再重跑 |
 | `dynamic-module-unresolved` | 无法静态确定源码依赖，不能证明旧结果仍适用 | 按诊断的文件与行列改用字面量导入或受管 loader，再运行 `--dry`；保持动态加载时每次执行 |
@@ -294,4 +294,4 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 
 评估用例的准备链结算后即可派发；其它配对可以继续准备。相同频率的线性 action 共用一个准备实例，只在配对终端、分叉或频率变化处发布缓存。
 
-用 `niceeval invocation show <id>` 查看未结算的准备节点、阶段开始时间与 Provider 原生实例标识。加 `--json` 可供脚本读取同一组观察值。机器调用方可从 `niceeval/experiment/host` 导入 `decodeExpPrepareEvent` 和 `decodeSessionShowDocument` 校验输出。
+用 `niceeval exp status <id>` 查看未结算的准备节点、阶段开始时间与 Provider 原生实例标识。加 `--json` 可供脚本读取同一组观察值。机器调用方可从 `niceeval/experiment/host` 导入 `decodeExpPrepareEvent` 和 `decodeSessionShowDocument` 校验输出。

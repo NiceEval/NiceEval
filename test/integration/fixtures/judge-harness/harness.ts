@@ -14,8 +14,8 @@ import { runCliInProcess } from "../../../../packages/niceeval/src/cli/in-proces
 
 export {
   defineJudgeAgent,
+  defineGrade,
   defineJudge,
-  binaryJudge,
   factuality,
   faithfulness,
   instructionFollowing,

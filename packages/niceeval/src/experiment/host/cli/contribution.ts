@@ -499,7 +499,7 @@ function acceptRunPlanText(plan: {
 }): string {
   if (plan.sourceConfirmation)
     return `Accept source Run ${plan.sourceRunId}\n${acceptMembersText(plan.members)}${sourceReviewText(plan.sourceConfirmation)}`;
-  return `Accept source Run ${plan.sourceRunId}\n${acceptMembersText(plan.members)}${String(plan.members.length)} members eligible\nApply: niceeval accept --run ${plan.sourceRunId}\n`;
+  return `Accept source Run ${plan.sourceRunId}\n${acceptMembersText(plan.members)}${String(plan.members.length)} members eligible\nApply: niceeval exp accept --run ${plan.sourceRunId}\n`;
 }
 
 function acceptedRunText(

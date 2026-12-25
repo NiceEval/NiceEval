@@ -108,7 +108,13 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
       join(paths.projectRoot, "experiments", "sandbox-action-debug.ts"),
     );
     const sideEffects = join(paths.projectRoot, "sandbox-action-debug-side-effects.ndjson");
-    const receipt = await niceeval.run(["exp", "sandbox-action-debug", "sandbox-action-debug/plan", "--dry=steps", "--json"]);
+    const receipt = await niceeval.run([
+      "exp",
+      "sandbox-action-debug",
+      "sandbox-action-debug/plan",
+      "--dry=steps",
+      "--json",
+    ]);
 
     expect(receipt.exitCode, receipt.diagnostic()).toBe(0);
     expect(receipt.stderr).toBe("");
@@ -384,7 +390,13 @@ test("debug 交付统一且无副作用的 Sandbox action 计划", async () => {
       join(paths.projectRoot, "experiments", "sandbox-action-debug.ts"),
       join(paths.projectRoot, "experiments", "sandbox-action-shared.ts"),
     );
-    const shared = await niceeval.run(["exp", "sandbox-action-shared", "sandbox-action-debug/plan", "--dry=steps", "--json"]);
+    const shared = await niceeval.run([
+      "exp",
+      "sandbox-action-shared",
+      "sandbox-action-debug/plan",
+      "--dry=steps",
+      "--json",
+    ]);
     expect(shared.exitCode, shared.diagnostic()).toBe(0);
     const sharedPlan = decodeDebugPlanDocument(shared.json<unknown>());
     const sharedNodes = actionNodes(sharedPlan.commandPlan);

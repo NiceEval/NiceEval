@@ -75,14 +75,14 @@ For an Experiment that declares `sharedState.key`, only one run can hold the sam
 First run the check command without a token to see the current holder's information:
 
 ```bash
-pnpm exec niceeval exp <experiment> --after \
+pnpm exec niceeval exp recover <experiment> \
   --recover-shared-state <key>
 ```
 
 After confirming that the original run has ended, and that the remote services and checkpoints it operated on have stopped changing, copy the token the command shows and confirm explicitly:
 
 ```bash
-pnpm exec niceeval exp <experiment> --after \
+pnpm exec niceeval exp recover <experiment> \
   --recover-shared-state <key> \
   --owner-token <displayed-token> \
   --confirm-owner-terminated \

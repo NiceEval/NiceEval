@@ -10,7 +10,7 @@ export default defineEval({
   async test(t) {
     const session1 = t.newSession();
     const turn1 = await session1.send(`这是普通对话。不要使用任何工具或 Skill，只回复 ${MARKER}`);
-    await turn1.succeeded().orStop();
+    await turn1.succeeded().require();
     t.check(turn1.reply, includes(MARKER));
     t.check(
       turn1.events,
@@ -25,8 +25,8 @@ export default defineEval({
       ),
     );
     t.check(
-      t.events,
-      satisfies<typeof t.events>("no skill.loaded event", (events) =>
+      t.main.events,
+      satisfies<typeof t.main.events>("no skill.loaded event", (events) =>
         events.every((event) => event.type !== "skill.loaded"),
       ),
     );
@@ -39,8 +39,8 @@ export default defineEval({
       satisfies<typeof session1.events>("no tool calls", (events) => noToolCalls(events)),
     );
     t.check(
-      t.events,
-      satisfies<typeof t.events>("no tool calls", (events) => noToolCalls(events)),
+      t.main.events,
+      satisfies<typeof t.main.events>("no tool calls", (events) => noToolCalls(events)),
     );
   },
 });

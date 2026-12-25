@@ -52,12 +52,7 @@ export default defineExperiment({ adapter: snapshotAgent, evals: ["snapshot-shar
             )!;
             const observed = await pollUntil(
               async () => {
-                const shown = await context.commands.niceeval.run([
-                  "exp",
-                  "status",
-                  invocation.sessionId,
-                  "--json",
-                ]);
+                const shown = await context.commands.niceeval.run(["exp", "status", invocation.sessionId, "--json"]);
                 const session = decodeSessionShowDocument(shown.json<unknown>()).session;
                 if (!("experiments" in session)) return undefined;
                 const experiment = session.experiments.find((e) => e.experimentId === "snapshot-first");

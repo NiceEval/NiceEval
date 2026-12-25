@@ -30,7 +30,7 @@ NiceEval 的 TypeScript 作者面同时包含作者声明、框架派生值和�
 | 发现阶段确定的 id、factory 生成的 `evaluationKind`、规划生成的 configHash | 发现器、factory、规划器 | 对应阶段构造，不回流到作者输入 |
 | 文件是否存在、URL 是否可达、请求 options 的实际成员 | 运行时资源 | 运行时 |
 | JSON 行的真实结构、跨行一致性和数值关系 | 数据读取边界 | 运行时 |
-| 实际 Eval × Experiment 是否恰好一份 Sandbox template | discovery、selector 与 CLI filter 形成的配对 | 资源前 linker；`niceeval check` 与正常运行共用 |
+| 实际 Eval × Experiment 是否恰好一份 Sandbox template | discovery、selector 与 CLI filter 形成的配对 | 资源前 linker；`niceeval exp --dry=check` 与正常运行共用 |
 
 类型使用四种固定工具：
 
@@ -82,14 +82,14 @@ Experiment 走同一条规则：`ExperimentInput` → `ExperimentDefinition` →
 因此边界固定为两层：
 
 - TypeScript 拒绝单个声明内可知的错误：伪造 layer、非法 factory options、kind 品牌错配，以及在已有 layer 上追加 template / Provider。
-- discovery 后的纯 linker 穷举实际 Eval × Experiment 配对；Sandbox Agent 的 1×1 是 `sandbox.template-conflict`，0×0 是 `sandbox.template-missing`。`niceeval check` 与正常运行消费同一个 linker，任何 Provider 网络、fingerprint、build 或 Sandbox create 都在它之后。
+- discovery 后的纯 linker 穷举实际 Eval × Experiment 配对；Sandbox Agent 的 1×1 是 `sandbox.template-conflict`，0×0 是 `sandbox.template-missing`。`niceeval exp --dry=check` 与正常运行消费同一个 linker，任何 Provider 网络、fingerprint、build 或 Sandbox create 都在它之后。
 
 这仍是 author-time feedback，只是属于项目级 configuration link，而不是单文件 TypeScript inference。真正的生命周期 command 只负责 shell 能否成功，template 唯一性检查不属于它。
 
 把这条 XOR 前移到 `tsc` 的两种办法都不采用。
 值引用 selector（`evals` 接受 Eval 定义值，kind 用条件类型互斥）给“选哪些 eval”开了第二种语义，与 CLI Model 的 id 前缀选择和逐题自包含相抵。
 codegen manifest（discovery 生成 eval id 到 kind 的字面量表，模板字面量类型对前缀 selector 求值）引入生成物新鲜度环，与 tsx 直跑、零构建的形态相抵。
-资源前 linker 因此是这条约束的唯一权威；只有当 `niceeval check` 的反馈延迟成为真实痛点时才重启裁决。
+资源前 linker 因此是这条约束的唯一权威；只有当 `niceeval exp --dry=check` 的反馈延迟成为真实痛点时才重启裁决。
 
 ## 运行时校验仍是契约
 

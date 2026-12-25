@@ -17,7 +17,7 @@ export default defineEval({
         `第二步:作为单独一步,用 shell 原样运行 \`cat notes.txt\` 把 notes.txt 读回来,` +
         `并把它打印的内容原样告诉我。`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     await t.group("写入 notes.txt,再串行 shell 读回来验证", () => {
       t.calledTool(

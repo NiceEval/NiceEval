@@ -25,7 +25,7 @@ export function contextualCheckTypes(
   expectTypeOf(check(union)).toEqualTypeOf<
     BooleanAssertionHandle<"score", void> | MeasurementAssertionHandle<"score">
   >();
-  expectTypeOf(check(1, equals(1)).orStop()).toEqualTypeOf<Promise<1>>();
+  expectTypeOf(check(1, equals(1)).require()).toEqualTypeOf<Promise<1>>();
   // @ts-expect-error Context is supplied by the receiver, not an explicit subject.
   check({ count: 1 }, boolean);
   // @ts-expect-error A value Match still needs an explicit subject.

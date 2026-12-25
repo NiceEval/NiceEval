@@ -10,7 +10,10 @@ import { ResultsRoute } from "../results/ResultsPage.tsx";
 import type { ClosedOverview } from "../results/model.ts";
 import { RunRoute } from "../run/RunPage.tsx";
 import {
+  groupOfTarget,
   resolveSurfacePlan,
+  resultsScope,
+  scopeSearch,
   shouldNavigateBackToCloseDialog,
   surfaceKey,
   targetForRoute,
@@ -132,8 +135,8 @@ function InsightShell({
   useEffect(() => {
     document.title = t("insight.title");
   }, [t]);
-  const options = manifest.experimentSelection?.options ?? [];
-  const selected = options.find(({ route }) => location.pathname === route) ?? options[0];
+  const options = manifest.groups;
+  const selected = groupOfTarget(manifest, surfaces.background.target) ?? options[0];
   const interceptInsightLink = useCallback(
     (event: MouseEvent<HTMLDivElement>) => {
       if (
@@ -209,7 +212,9 @@ function InsightShell({
               <select
                 disabled={interactionLocked}
                 value={selected.route}
-                onChange={(event) => navigate(event.target.value)}
+                onChange={(event) =>
+                  navigate(event.target.value + scopeSearch(resultsScope(surfaces.background.location.search)))
+                }
               >
                 {options.map((option) => (
                   <option key={option.route} value={option.route}>
@@ -279,7 +284,8 @@ function SurfaceView({
   readonly close: { readonly kind: "page" } | { readonly kind: "dialog"; readonly onClose: () => void };
 }): ReactElement {
   const { target, presentation } = surface;
-  if (target.kind === "group" || target.kind === "experiment") return <ResultsRoute target={target} />;
+  if (target.kind === "group" || target.kind === "experiment")
+    return <ResultsRoute target={target} location={surface.location} />;
   if (target.kind === "run") {
     if (presentation === "page") return <RunRoute runId={target.runId} presentation="page" />;
     if (close.kind !== "dialog") throw new Error("Run dialog close target is missing.");

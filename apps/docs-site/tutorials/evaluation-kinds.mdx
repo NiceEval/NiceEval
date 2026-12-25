@@ -13,7 +13,7 @@ So NiceEval has two kinds of evals:
 - `defineEval` is pass/fail. It answers "was it done this time", and you read the pass rate. It suits tasks that are only meaningful when everything holds, such as tests that must pass or keys that must not leak.
 - `defineScoreEval` is scored. It answers "how much was done", and you read the accumulated score. It suits tasks with partial progress, such as step-by-step installation or several quality requirements.
 
-An Experiment or eval group can contain only one kind. `niceeval check`, `--dry`, and normal runs all reject mixing them before starting the Agent or Sandbox; when you need both readings, split them into two Experiments.
+An Experiment or eval group can contain only one kind. `niceeval exp --dry=check`, `--dry`, and normal runs all reject mixing them before starting the Agent or Sandbox; when you need both readings, split them into two Experiments.
 
 ## Use `defineEval` for what must be done
 

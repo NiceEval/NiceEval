@@ -9,7 +9,7 @@ import { useInspectionQuery } from "../../data/index.ts";
 import { attemptOperation } from "../../data/operations.ts";
 import type { Trace } from "../model/documents.ts";
 import { commandEvidence, conversationTurns, itemText, type OutlineItem } from "../model/trace.ts";
-import { Disclosure, Loaded } from "./section.tsx";
+import { Disclosure, Loaded } from "../../components/section.tsx";
 
 type Conversation = Trace["conversation"];
 

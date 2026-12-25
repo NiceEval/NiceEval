@@ -56,7 +56,7 @@ docker compose up -d
 另开一个终端（同在 `examples/zh/ai-sdk`，`niceeval` 已是本项目依赖）：
 
 ```sh
-pnpm exec niceeval list           # 列出当前示例里的 eval
+pnpm exec niceeval exp list --evals           # 列出当前示例里的 eval
 pnpm exec niceeval exp compare-models  # 跑 compare-models 实验组
 pnpm exec niceeval exp compare-models weather-tool  # 在实验组里只跑某个 eval
 ```

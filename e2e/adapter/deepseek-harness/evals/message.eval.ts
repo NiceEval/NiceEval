@@ -26,7 +26,7 @@ export default defineEval({
       t.check(observation.firstRequest.tools.includes("team_task_list"), equals(true));
     });
     const turn = await t.send(`只回答这一段文本：${DEEPSEEK_HARNESS_MARKER}`);
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes(DEEPSEEK_HARNESS_MARKER));
   },
 });

@@ -33,14 +33,13 @@ beforeAll(async () => {
         import { faithfulness } from "niceeval/expect";
         export default defineScoreEval({
           test(t) {
-            t.judge({ input: "Question", output: "Answer", context: "Reference" }, faithfulness()).score(1);
+            t.check({ input: "Question", output: "Answer", context: "Reference" }, faithfulness()).score(1);
           },
         });
       `,
       "ordinary.eval.ts": `
         import { defineScoreEval } from "niceeval";
-        import { defineJudge } from "niceeval/expect";
-        export default defineScoreEval({ test(t) { t.judge("answer", defineJudge({ rubric: "Check" })).score(1); } });
+        export default defineScoreEval({ test(t) { t.grade("answer", "Check").score(1); } });
       `,
     },
     experiments: {
@@ -107,6 +106,6 @@ test("Faithfulness continues extraction and scores all batches while ordinary Ju
   if (entry.scoreMatchAudit?.state !== "available") throw new Error("Expected a readable Faithfulness audit");
   expect(entry.scoreMatchAudit.audit.result).toEqual({ state: "measured", value: 34 / 35 });
 
-  expect(digests["ordinary"]).toBe("9bff9eb911488c27a95619f62f21f99784d87d044e2cf293a89a342a4a6d0791");
-  expect(digests["claims"]).not.toBe("e4f8d58ee09adf197edcb6ca50c69272cab2ec31317bbdcaa8157ddf5f011418");
+  expect(digests["ordinary"]).toBe("9b2c45a95a4ccf4b79509f4822e7f9dd12b328cbb5d080521b6fbb70525107af");
+  expect(digests["claims"]).not.toBe("9ce028470f8fe3afa1b6c0a1a68d2f92d49adea43de391db42ce9c49f88111c7");
 });

@@ -17,7 +17,7 @@ export default defineEval({
           `x.install?.resolvedVersion==="2026.11.7"&&x.diagnostics?.length===0;` +
           `process.stdout.write(ok?"ready":"missing");process.exit(ok?0:1)})'`,
       );
-      await t.check(inspected.exitCode, equals(0)).orStop();
+      await t.check(inspected.exitCode, equals(0)).require();
       t.check(inspected.stdout, includes("ready"));
     });
     await t.group("安装痕迹:目标与 decoy Skill 都落在可发现目录", async () => {
@@ -30,7 +30,7 @@ export default defineEval({
         `不要读取 ${SKILL_DIR}/${DECOY_NAME}/SKILL.md。然后创建 ${REPORT_PATH}，` +
         `内容是“all systems nominal”的 status report，并严格遵循刚读取的 Skill 约定。`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(
       turn.toolCalls,
       satisfies("no failed actions", (calls) => calls.every((call) => call.status !== "failed")),

@@ -92,7 +92,11 @@ import {
   type AssertFirstCoreContextState,
 } from "../context/assert-first.ts";
 import { AssertionAuthoringClosedError } from "../assertions/api.ts";
-import { createAssertionsRuntime, attachAssertionsAgentJudgeSandbox } from "../assertions/runtime.ts";
+import {
+  createAssertionsRuntime,
+  attachAssertionsAgentJudgeSandbox,
+  unusedAssertionsError,
+} from "../assertions/runtime.ts";
 import type { AssertionStopError, AssertionsRuntime, SealedAttemptAssertions } from "../assertions/api.ts";
 import type { AgentWorkspaceDiff } from "../assertions/workspace-diff.ts";
 import { assertionEvaluationFacts, sealAttemptAssertions } from "./assertions.ts";
@@ -1953,7 +1957,10 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
               });
               const authorExit = yield* Effect.exit(author.pipe(Effect.ensuring(Effect.sync(testCleanup.close))));
               if (Exit.isSuccess(authorExit)) {
-                yield* assertFirst.completeAuthor({ _tag: "succeeded" });
+                const unused = unusedAssertionsError(liveAssertionState?.assertions);
+                yield* assertFirst.completeAuthor(
+                  unused === undefined ? { _tag: "succeeded" } : { _tag: "failed", error: unused },
+                );
               } else {
                 if (Cause.hasInterruptsOnly(authorExit.cause)) return yield* Effect.interrupt;
                 const failure = Cause.findErrorOption(authorExit.cause);
@@ -2412,11 +2419,17 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
         if (cause instanceof EvalSkipped) {
           skipReason = cause.reason;
         } else if (isAssertionStopError(cause)) {
-          // orStop() is ordinary author control flow; the sealed entry owns
+          // require() is ordinary author control flow; the sealed entry owns
           // the failed/unavailable terminal result.
         } else {
           declareFailure("eval.run", cause);
           error = errorFromThrown(cause, "eval.run");
+        }
+      } else {
+        const unused = unusedAssertionsError(state.assertions);
+        if (unused !== undefined) {
+          declareFailure("eval.run", unused);
+          error = errorFromThrown(unused, "eval.run");
         }
       }
     }

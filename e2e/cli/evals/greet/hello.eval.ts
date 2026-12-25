@@ -7,7 +7,7 @@ export default defineEval({
   description: "greet/hello:确定性 Agent 一次问候,验证 send / messageIncludes 走通",
   async test(t) {
     const turn = await t.send("Reply with exactly this sentence and nothing else: Hello, niceeval!");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, pattern(/Hello/i));
   },
 });

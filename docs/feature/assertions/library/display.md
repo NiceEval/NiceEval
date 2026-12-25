@@ -72,7 +72,7 @@ Filter 视图的首屏先把 Query summary 翻成人类规则，并紧接权威�
 Filter 只展示当前格式保存的 matcher query 与逐条 relation。旧格式在打开 Record 时拒绝，提示重跑或清理；页面不重跑 matcher，也不推断未保存的命中。
 
 Assertions display 不携带 source path、origin source snapshot 或跨 family content handle。需要源码导航时，固定 `attempt.sources` operation 组合 Assertions payload 内的 `sourceSites` 与 origin Sources snapshot。
-没有对应 row 或 Sources 无法形成可用值时，entry 位置显示 `unmapped`，不能猜测当前 worktree。`.orStop()` 已执行的位置可由 role 为 `stop` 的 source site 显示，不能由未保存的控制流推断。
+没有对应 row 或 Sources 无法形成可用值时，entry 位置显示 `unmapped`，不能猜测当前 worktree。`.require()` 已执行的位置可由 role 为 `stop` 的 source site 显示，不能由未保存的控制流推断。
 
 ## identity 与 route
 

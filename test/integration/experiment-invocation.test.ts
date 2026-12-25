@@ -39,7 +39,7 @@ function execute(invocationPlan: Awaited<ReturnType<typeof plan>>) {
 const usageFiles = {
   "adapter.ts": `
     import { readFileSync } from "node:fs";
-    import { defineAdapter } from "niceeval/adapter";
+    import { defineAdapter } from "niceeval";
     export default defineAdapter({
       name: "invocation-usage", behaviorRevision: "1",
       create(ctx) {

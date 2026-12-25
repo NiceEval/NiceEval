@@ -2,7 +2,9 @@
 
 `niceeval` 把命令输入分到运行、读取与恢复三条路径。面向用户的命令和选项由各 Feature 的 CLI 页定义；本页只定义入口模块的责任边界。
 
-- [Experiments CLI](feature/experiments/cli/README.md) 定义 `exp`、`debug`、`accept`、机器反馈和 Invocation receipt。
+日常使用只需要 `init`、`exp`、`show`、`compare` 与 `view`。`run`、`sandbox` 与 `docker` 只在维护时使用；根帮助逐条列出前者，用一行列出后者。
+
+- [Experiments CLI](feature/experiments/cli/README.md) 定义 `exp` 及其子命令、机器反馈和 Invocation receipt。
 - [Run CLI](feature/run/cli.md) 定义 Run 生命周期、canonical Record 交付与外部 artifact 导入。
 - [Inspection CLI](feature/inspection/cli.md) 定义 `show` 与 `compare` 的对象寻址、终端输出与机器 document。
 - [Insight CLI](feature/insight/cli.md) 定义 runtime `view` 的输入、输出与 lifecycle。
@@ -16,7 +18,7 @@
 |---|---|
 | `src/cli/` | 聚合冻结 contribution、定位 root、应用级 help/version、信号、最终退出状态与唯一 runtime。 |
 | 各 Feature 的 `cli/` | 自己命令的 option schema、command help、参数组合、呈现与领域退出判定。 |
-| `experimentHost` | 当前目标及适用性输入，以及 `exp`、`--dry`、只读 `debug` 与 `accept` 的发现、计划、运行和采用。 |
+| `experimentHost` | 当前目标及适用性输入，以及 `exp`、`--dry` 各级别与 `exp accept` 的发现、计划、运行和采用。 |
 | `runHost` | Run 的 list、get、delete 与 recover 领域操作；canonical Record publication 留在内部 adapter。 |
 | Inspection protocol + internal source adapter | `niceeval/inspection` 提供固定 registry 派生的 Schema、类型与 decoder；内部 selector 消费 facts，当前 `project.get` 另消费 Host 冻结的目标输入。 |
 | `viewHost` | 固定 browser View 的 loopback session、revision 与 refresh。 |
@@ -28,8 +30,7 @@
 
 | root command | contribution owner | Host / capability owner |
 |---|---|---|
-| `list` | Eval catalog CLI | `evalHost.catalog` |
-| `check`、`exp`、`debug`、`accept`、`session` | Experiment Host CLI | `experimentHost`；session 是 ephemeral Invocation status，不是可恢复 Record |
+| `exp` | Experiment Host CLI | `experimentHost`；`exp list --evals` 不带 Experiment 时使用 `evalHost.catalog`；`exp status` 是 ephemeral Invocation status，不是可恢复 Record |
 | `show`、`compare`、`view` | Inspection / View CLI | 固定 operation 与对象寻址；当前结果由 Experiment Host 准备输入；固定历史不求值源码、不隐式迁移 |
 | `run` | Run CLI | `runHost` lifecycle operations |
 | `sandbox` | Sandbox CLI | Sandbox registry、detached provider 与 provider 自己的能力 |
@@ -46,22 +47,29 @@ positional token 是 root，路由只删除它。root 前后的 option、值与 
 $ niceeval --json exp list
 {"experiments":[]}
 
-$ niceeval check --json
-niceeval error: Unknown option '--json'
+$ niceeval exp accept --tag smoke
+Unknown option '--tag'
 ```
 
 第二条在读取 `.env`、求值 config 或连接任何 Sandbox Provider 之前失败。不存在 compatibility-only option、
 中央 shadow schema 或静默忽略的跨命令 flag。应用级 help/version、最终 failure/exit、OS signal 与唯一 runtime
 留在 CLI core；command help 与领域错误属于对应 contribution。
 
-## 从发现到查看的 command ownership
-
-根 CLI 的职责是把 token 交给正确的 contribution，不把相邻命令合并成一个含糊入口。`list` 与 `exp list`
-都只读，但前者列 Eval，后者列可运行的 Experiment；`check` 验证 Experiment 与 Sandbox 的选择和 link，
-`exp --dry` 才继续形成不派发的运行计划。
+已并入 `exp` 的旧命令在聚合解析之前识别：`check`、`debug`、`list`、`accept`、`invocation`、`session`、`exp rename` 与 `exp --after`。
+它们不执行任何操作，也不读取配置，以与未知命令相同的状态码退出，并给出带原参数的新命令：
 
 ```console
-$ niceeval list --tag smoke
+$ niceeval check compare/codex --tag smoke
+check is now exp --dry=check. Run: niceeval exp compare/codex --tag smoke --dry=check
+```
+
+## 从发现到查看的 command ownership
+
+根 CLI 的职责是把 token 交给正确的 contribution，不在根层重复同一领域的入口。`exp list` 列可运行的 Experiment，
+加 `--evals` 改列 Eval；`exp --dry=check` 验证 Experiment 与 Sandbox 的选择和 link，`exp --dry` 才继续形成不派发的运行计划。
+
+```console
+$ niceeval exp list --evals --tag smoke
 Discovered 2 evals:
   onboarding/tool-first  — installs the tool before the first request
   onboarding/tool-retry  — retries after a transient tool failure
@@ -69,7 +77,7 @@ Discovered 2 evals:
 $ niceeval exp list compare/codex
 compare/codex  codex · gpt-5.6 · 3 attempts · 12 evals
 
-$ niceeval check compare/codex --tag smoke
+$ niceeval exp compare/codex --dry=check --tag smoke
 Sandbox layers linked: 2 pairs.
 ```
 
@@ -86,11 +94,11 @@ $ niceeval docker cache inventory --json
   "providerObservations": []
 }
 
-$ niceeval check --json
-niceeval error: Unknown option '--json'
+$ niceeval exp --dry=check --json
+--dry=check does not support --json: it only checks selection and Sandbox linking. Use --dry for the full plan.
 ```
 
-第一个命令由 Docker 自己定义 JSON 文档。第二个命令由 check schema 在任何 Provider I/O 前拒绝；它不会因
+第一个命令由 Docker 自己定义 JSON 文档。第二个命令在任何 Provider I/O 前拒绝；它不会因
 另一个 contribution 使用同名 option 而接受它。
 
 ## 三条数据路径
@@ -130,10 +138,10 @@ experimentHost.debug()
   ↓
 commandPlan
   ↓
-debug terminal / JSON
+steps terminal / JSON
 ```
 
-`niceeval debug` 只调用具名只读 `experimentHost.debug()` 操作。Host 在内部完成发现、选择、link
+`niceeval exp --dry=steps` 只调用具名只读 `experimentHost.debug()` 操作。Host 在内部完成发现、选择、link
 与 physical planning；CLI 只接收闭合的 commandPlan，不构造或直连 Runner。该操作不创建
 Invocation、Run、Record、lease、Sandbox 或 build。
 

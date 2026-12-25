@@ -13,7 +13,7 @@ export default defineEval({
     if (!checkpoint.ok) throw new Error("The waiting callback closed its HTTP stream");
     if (process.env.NICEEVAL_FRAME_SCENARIO === "abandon") return;
     const resumed = await t.respond("approve");
-    await resumed.succeeded().orStop();
+    await resumed.succeeded().require();
     t.check(resumed.reply, equals("same-connection-resumed"));
   },
 });

@@ -218,7 +218,7 @@ describe.for(experimentScopeSchedules)(
              export default defineEval({
                async test(t) {
                  const turn = await t.send(${JSON.stringify(name)});
-                 await turn.succeeded().orStop();
+                 await turn.succeeded().require();
                },
              });`,
           ),
@@ -355,7 +355,7 @@ describe.for(evalScopeSchedules)(
            plugins: [${evalMarkers.map((m) => `evalPlugin(${JSON.stringify(m)})`).join(", ")}],
            async test(t) {
              const turn = await t.send("owned");
-             await turn.succeeded().orStop();
+             await turn.succeeded().require();
            },
          });`,
       );
@@ -365,7 +365,7 @@ describe.for(evalScopeSchedules)(
          export default defineEval({
            async test(t) {
              const turn = await t.send("plain");
-             await turn.succeeded().orStop();
+             await turn.succeeded().require();
            },
          });`,
       );
@@ -498,7 +498,7 @@ describe.for(carrySchedules)("Plugin carry and partial rerun scoping ($label)", 
            plugins: [evalPlugin("eval-${index}", "1", false)],
            async test(t) {
              const turn = await t.send("case-${index}");
-             await turn.succeeded().orStop();
+             await turn.succeeded().require();
            },
          });`,
       );
@@ -543,7 +543,7 @@ describe.for(carrySchedules)("Plugin carry and partial rerun scoping ($label)", 
          plugins: [evalPlugin("eval-${rerunIndex}", "2", false)],
          async test(t) {
            const turn = await t.send("case-${rerunIndex}");
-           await turn.succeeded().orStop();
+           await turn.succeeded().require();
          },
        });`,
     );
@@ -624,7 +624,7 @@ test("Group Plugin covers the shared EvalGroup lane once in CommandPlan while Sa
                  plugins: [${evalMarkers.map((m) => `evalPlugin(${JSON.stringify(m)}, "1", false)`).join(", ")}],
                  async test(t) {
                    const turn = await t.send(${JSON.stringify(name)});
-                   await turn.succeeded().orStop();
+                   await turn.succeeded().require();
                  },
                });`,
             );

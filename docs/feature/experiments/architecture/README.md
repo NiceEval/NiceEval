@@ -23,7 +23,7 @@ Runner 在调用开始时取得 `invocationId`，并为每个选中的 Experimen
 立即可发现。reuse planning 在一个 `PublicationCutoff` 下只考察已发布 Attempt；不要求 origin Run 已经收口。
 
 Invocation receipt 以 `createdRunIds` 关联本次已提交创建的 Run。终态 Session 是 receipt 的 durable portable Invocation projection；
-它保留 completion 与 cutoff，供 `session list --all` / `session show` 读取，而不是重建 live 面板。Run/Member/Attempt 的身份、分母、
+它保留 completion 与 cutoff，供 `exp status --all` / `exp status <invocation-id>` 读取，而不是重建 live 面板。Run/Member/Attempt 的身份、分母、
 action、reference 与 outcome 由 Run Core 唯一保存。
 
 Assertions、五类 Observability source receipt、File Changes、Sources 与 Artifacts 按九项 Record catalog 的 owner 各自保存固定事实。source navigation 仅由 Turn Contexts、Runner Activities 与 Sources 在读侧形成。`points` 只在 Assertion 的 score facts 中出现，Inspection 只能从这些既有事实投影，不能另存 evaluation 或 verdict family。
@@ -105,7 +105,7 @@ Hook 通过 `ExperimentHookContext` 上报 Run 范围的 progress 与 diagnostic
 Runner 在触发 `before` 前，把 after 所需的稳定输入写入 ProjectDatabase 的 teardown-obligation row；它属于 Invocation Session，不建立 `.niceeval/teardowns/` 目录。
 
 正常退出时，Runner 执行 after 并以短事务完成对应 obligation。下一次启动先按旧 obligation 的持久归属决定恢复入口，不根据当前声明推断。
-通过集合的唯一 `after_registration_id` 关联到 State 集合时，启动自愈和普通 `exp --after` 都不能仅凭原宿主死亡执行或删除旧义务。
+通过集合的唯一 `after_registration_id` 关联到 State 集合时，启动自愈和普通 `exp recover` 都不能仅凭原宿主死亡执行或删除旧义务。
 active/recovering 集合必须走显式集合恢复：验证 exact token、原 owner 终止与远端静默，再依次执行 Run 对账、exact after 和整组释放。
 
 这也适用于纯 State，以及当前配置已删除或改变 State/sharedState 的情况；等待不占用新集合或执行资源。
@@ -113,7 +113,7 @@ active/recovering 集合必须走显式集合恢复：验证 exact token、原 o
 
 这项启动义务独立于 `ExperimentLifecycleCell`：即使本次所有结果都 carry、没有任何 Attempt，selected Experiment 也必须等到旧登记已在同 key authority 下完成，或等操作员显式恢复；它不会借零 Attempt 跳过安全边界。
 
-`niceeval exp <selector> --after` 只运行这条补偿路径。它不建立 Run、Member 或 Attempt。
+`niceeval exp recover <experiment>` 只运行这条补偿路径。它不建立 Run、Member 或 Attempt。
 
 ## 并发 Invocation
 

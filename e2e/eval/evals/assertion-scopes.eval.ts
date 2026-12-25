@@ -31,10 +31,10 @@ export default defineEval({
     const main = t.newSession();
     const mainTurn = await main.send("assertion/scopes-main");
     const firstUsage = t.usage;
-    await mainTurn.succeeded().orStop();
+    await mainTurn.succeeded().require();
     const branch = t.newSession();
     const branchTurn = await branch.send("assertion/scopes-branch");
-    await branchTurn.succeeded().orStop();
+    await branchTurn.succeeded().require();
     const idle = t.newSession();
     const branchOrder = [toolMatch("scope_branch_tool"), toolMatch("scope_branch_tool")] as const;
     await t.group("turn scope", () => {
@@ -237,7 +237,7 @@ export default defineEval({
     });
     await t.group("session order", async () => {
       const laterTurn = await branch.send("assertion/scopes-branch");
-      await laterTurn.succeeded().orStop();
+      await laterTurn.succeeded().require();
       branch.check(branch.toolCalls, inOrder(branchOrder)).label("session explicit inOrder");
       branch.toolOrder(branchOrder).label("session toolOrder");
     });

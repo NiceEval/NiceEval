@@ -185,7 +185,7 @@ try {
 
 应用动作、Agent Turn、Sandbox 命令和 Assertion 按作者代码执行。
 调用 `check` 时冻结 subject、callsite、source order 与 groupPath，handle 只配置同一 entry。
-`.orStop()` 停止 awaited continuation，已登记 evaluator 仍按封口规则结算；关闭后的新登记明确拒绝。
+`.require()` 停止 awaited continuation，已登记 evaluator 仍按封口规则结算；关闭后的新登记明确拒绝。
 普通 JavaScript 副作用不回滚，应用拥有状态事务和外部操作幂等性。
 
 ## Agent 的作用域

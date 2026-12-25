@@ -13,6 +13,7 @@ export default defineScoreEval({
     const turn = await t.send("produce deterministic inspection evidence");
     turn
       .check(turn.toolCalls, toolMatch("inspection_fixture", { status: "completed" }).exactly(1))
+      .gate()
       .label("Inspection tool occurrence");
     t.check("inspection-fixture", equals("inspection-fixture"))
       .score(34.111111111111114)
@@ -33,6 +34,8 @@ export default defineScoreEval({
       satisfies("inspection lifecycle exists", (items: typeof eventGallery) =>
         items.some((event) => event.type === "subagent.completed"),
       ),
-    ).label("Collection evidence remains bounded");
+    )
+      .gate()
+      .label("Collection evidence remains bounded");
   },
 });

@@ -5,7 +5,7 @@ export default defineEval({
   description: "runner carry alpha",
   async test(t) {
     const turn = await t.send("alpha");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes("runner-fixture-ok"));
   },
 });

@@ -17,7 +17,7 @@ ADMISSION DECLARATIONS
 compare/codex  service endpoint/primary  health check · timeout 5s
 ```
 
-它不调用 `probe()`、不启动计时器、不建立 Invocation，也不写 Run。`niceeval debug` 以一个
+它不调用 `probe()`、不启动计时器、不建立 Invocation，也不写 Run。`niceeval exp --dry=steps` 以一个
 `admission-health` phase 标出该动作，但不虚构网络命令。
 
 ## 人读反馈

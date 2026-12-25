@@ -7,7 +7,7 @@ export default defineEval({
   description: "transport-ok: canned UI Message Stream 文本往返",
   async test(t) {
     const turn = await t.send("ping local-protocol transport");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, pattern(/local-protocol-ok/));
   },
 });

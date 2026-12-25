@@ -36,7 +36,7 @@ test.concurrent("判定完成后按逆序释放评估与 before 登记的资源"
       import assert from "node:assert/strict";
       import { appendFileSync } from "node:fs";
       import { defineEval } from "niceeval";
-      import { defineJudge } from "niceeval/expect";
+      import { defineGrade } from "niceeval/expect";
       export default defineEval({
         test(t) {
           t.onCleanup(() => {
@@ -51,7 +51,7 @@ test.concurrent("判定完成后按逆序释放评估与 before 登记的资源"
             appendFileSync("cleanup.log", "second cleanup\\n");
             throw new Error("cleanup fixture failed");
           });
-          t.judge("answer", defineJudge({ rubric: "Evaluate the answer." })).gate(0.5).label("deferred judge");
+          t.check("answer", defineGrade({ rubric: "Evaluate the answer." })).gate(0.5).label("deferred judge");
           appendFileSync("cleanup.log", "test ending\\n");
           queueMicrotask(() => {
             try {

@@ -1,4 +1,4 @@
-import { defineAdapter } from "niceeval/adapter";
+import { defineAdapter } from "niceeval";
 
 export const executionTrace = defineAdapter({
   name: "execution-trace-browser",

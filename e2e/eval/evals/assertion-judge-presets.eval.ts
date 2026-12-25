@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { defineAdapter } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import {
   and,
   defineMaterialMatch,
@@ -15,7 +15,7 @@ import {
 } from "niceeval/expect";
 
 const limits = {};
-const quality = defineJudge({ rubric: "Rate the clarity of the answer.", ...limits });
+const quality = defineGrade({ rubric: "Rate the clarity of the answer.", ...limits });
 // A Judge is a ScoreMatch, not a separate kind accepted by another check overload.
 const ordinaryMatch: ScoreMatch<unknown> = quality;
 
@@ -157,29 +157,34 @@ export default judgePresetApplication.defineScoreEval({
       .score(10)
       .label("Preference");
     t.check({ output }, ordinaryMatch).score(10).label("Quality");
-    t.closeQA(source(actor), "ACCEPT: do all these events show participation?", limits)
+    t.judge("ACCEPT: do all these events show participation?", { evidence: source(actor), ...limits })
       .score(2)
       .label("Material QA accepted");
-    t.closeQA(source(and(actor, speech)), "REJECT: is every speech complete?", limits)
+    t.judge("REJECT: is every speech complete?", { evidence: source(and(actor, speech)), ...limits })
       .gate(0.8)
       .score(2)
       .label("Material QA rejected");
-    t.closeQA(source(actor), "UNKNOWN: do these records prove the original request was complete?", limits).label(
-      "Material QA unknown",
-    );
-    t.closeQA(
-      materialMatch({ state: "complete", items: [] as { id: string; value: Event }[] }, actor),
-      "ACCEPT: did the actor participate?",
-      limits,
-    )
+    t.judge("UNKNOWN: do these records prove the original request was complete?", {
+      evidence: source(actor),
+      ...limits,
+    })
+      .recordOnly()
+      .label("Material QA unknown");
+    t.judge("ACCEPT: did the actor participate?", {
+      evidence: materialMatch({ state: "complete", items: [] as { id: string; value: Event }[] }, actor),
+      ...limits,
+    })
       .score(2)
       .label("Material QA empty");
-    t.closeQA(
-      materialMatch({ state: "partial", items: [], reason: "missing-journal" }, actor),
-      "ACCEPT: did the actor participate?",
-      limits,
-    ).label("Material QA partial");
-    t.closeQA(source(unknown), "ACCEPT: were the requests adequate?", limits).label("Material QA predicate unknown");
+    t.judge("ACCEPT: did the actor participate?", {
+      evidence: materialMatch({ state: "partial", items: [], reason: "missing-journal" }, actor),
+      ...limits,
+    })
+      .recordOnly()
+      .label("Material QA partial");
+    t.judge("ACCEPT: were the requests adequate?", { evidence: source(unknown), ...limits })
+      .recordOnly()
+      .label("Material QA predicate unknown");
     t.hasSpeech().gate().score(1).label("Material existence");
     t.check(
       materialMatch(
@@ -195,8 +200,8 @@ export default judgePresetApplication.defineScoreEval({
     )
       .score(1)
       .label("Same event conjunction");
-    t.closeQA(
-      materialMatch(
+    t.judge("ACCEPT: is every item natural?", {
+      evidence: materialMatch(
         {
           state: "complete",
           items: Array.from({ length: 257 }, (_, index) => ({
@@ -206,17 +211,17 @@ export default judgePresetApplication.defineScoreEval({
         },
         actor,
       ),
-      "ACCEPT: is every item natural?",
-      {},
-    ).label("Material QA over capacity");
-    t.closeQA(
-      materialMatch(
+    })
+      .recordOnly()
+      .label("Material QA over capacity");
+    t.judge("ACCEPT: is the original available?", {
+      evidence: materialMatch(
         { state: "complete", items: [{ id: "undefined", value: { actor: "a", original: undefined } }] },
         satisfies("actor-undefined", (event: { actor: string; original: undefined }) => event.actor === "a"),
       ),
-      "ACCEPT: is the original available?",
-      {},
-    ).label("Material QA non JSON");
+    })
+      .recordOnly()
+      .label("Material QA non JSON");
 
     const capacity = { maxItems: 4096, maxBytes: 4 * 1024 * 1024, maxNodes: 1048576, maxDepth: 64 };
     const fullOperations = defineMaterialMatch<ApplicationContext, Event>({
@@ -232,10 +237,13 @@ export default judgePresetApplication.defineScoreEval({
       capture: capacity,
     });
     const wholeJudge = { maxMaterialBytes: 4 * 1024 * 1024 };
-    t.closeQA(fullOperations, "ACCEPT: evaluate all 1000 actual operations including failures", wholeJudge)
+    t.judge("ACCEPT: evaluate all 1000 actual operations including failures", {
+      evidence: fullOperations,
+      ...wholeJudge,
+    })
       .score(1)
       .label("Whole operations");
-    t.closeQA(fullDialogue, "ACCEPT: evaluate the complete two-person 180-second dialogue", wholeJudge)
+    t.judge("ACCEPT: evaluate the complete two-person 180-second dialogue", { evidence: fullDialogue, ...wholeJudge })
       .score(1)
       .label("Whole dialogue");
     t.check(
@@ -255,7 +263,9 @@ export default judgePresetApplication.defineScoreEval({
         match: satisfies<Event>("actor-z", (event) => event.actor === "z"),
         capture: { ...capacity, maxItems: 1 },
       }),
-    ).label("Capacity unknown absence");
+    )
+      .recordOnly()
+      .label("Capacity unknown absence");
     t.check(
       defineContextMatch<ApplicationContext, { count: number }>({
         name: "operation-count",
@@ -279,7 +289,9 @@ export default judgePresetApplication.defineScoreEval({
           },
         }),
       }),
-    ).label("Context unknown score");
+    )
+      .recordOnly()
+      .label("Context unknown score");
     t.mutate();
     const customMaterial = { output: "ORIGINAL_CUSTOM_MARKER" };
     t.check(customMaterial, custom).score(20).label("Custom");

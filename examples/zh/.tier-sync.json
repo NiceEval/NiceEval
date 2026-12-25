@@ -34,49 +34,49 @@
       "from": "examples/zh/tier1/ai-sdk-v7",
       "to": "examples/zh/tier2/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "11e0d4f76f40ed07fd2ae624440f7aa31d3787b8"
+      "baseTree": "b36300a6e8c76052511bbb0f4110cb2967394480"
     },
     {
       "from": "examples/zh/tier1/codex-sdk",
       "to": "examples/zh/tier2/codex-sdk",
       "contract": "overlay",
-      "baseTree": "2f286a911876979633b41f857fd2b2312197c725"
+      "baseTree": "07249b958f65dc8fcffba776149d98f51b6cdab0"
     },
     {
       "from": "examples/zh/tier1/langgraph",
       "to": "examples/zh/tier2/langgraph",
       "contract": "overlay",
-      "baseTree": "254db9e9c151aa41914ac256e56f164ef341838c"
+      "baseTree": "9cc4f564741e57d2685ceffc111f9b39e4dc1915"
     },
     {
       "from": "examples/zh/tier2/ai-sdk-v7",
       "to": "examples/zh/tier3/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "3c27f953a0c90e73ae9562cd93807da2d471fe60"
+      "baseTree": "8ef907a82ff612ddfcfccf30f9986be4fb331942"
     },
     {
       "from": "examples/zh/tier2/codex-sdk",
       "to": "examples/zh/tier3/codex-sdk",
       "contract": "overlay",
-      "baseTree": "65d7875eafca6207f9c1fd9a2f90edccd32c921c"
+      "baseTree": "aeedcb9ed2ed7d42b436ec593c3e4ccb3aa2c632"
     },
     {
       "from": "examples/zh/tier2/langgraph",
       "to": "examples/zh/tier3/langgraph",
       "contract": "overlay",
-      "baseTree": "ffe5cb2d4ed5d95672b551b013935516ce1f3cb1"
+      "baseTree": "09792b52d7974c2a80f47c21ac5ad8e87ff2fae6"
     },
     {
       "from": "examples/zh/tier1/claude-sdk",
       "to": "examples/zh/tier3/claude-sdk",
       "contract": "overlay",
-      "baseTree": "457f11f9325be55abb7520d1ef229074f6d7c2f9"
+      "baseTree": "72d6c14acef8728f442ef91c0aab155c17c44f97"
     },
     {
       "from": "examples/zh/tier1/pi-sdk",
       "to": "examples/zh/tier3/pi-sdk",
       "contract": "overlay",
-      "baseTree": "738f82d4297d8d818a0cda9edc7c388ea8723c12"
+      "baseTree": "39d21378c1302b57a76f694067841c7949009883"
     }
   ]
 }

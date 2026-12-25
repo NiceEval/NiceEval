@@ -74,7 +74,7 @@ interface SandboxProviderModule<Plan> {
 
 - `AttemptCaptured` 的实现作用于已创建的实例，所以由实例交出：声明 `AttemptCaptured` 的 module 的 `materialize` 返回类型带必填的 `attemptBeforeCache: AttemptBeforeCache`，其它 module 不带。缺失时无法通过类型检查，Runner 不在运行时跳过。
 - 发布出去的 plan 只带静态投影 `SandboxBeforeCacheCapability`：`RunPrepared` 与 `AttemptCaptured` 保留 `coverage`，`Unsupported` 保留 `reason`，不带实现。投影由 core 从 module 派生，Provider 不另写一份。
-- `niceeval debug` 的 `capability` 取 `run-prepared | attempt-captured | unsupported`，与三种能力一一对应。
+- `niceeval exp --dry=steps` 的 `capability` 取 `run-prepared | attempt-captured | unsupported`，与三种能力一一对应。
 
 `AttemptCaptured` 的实现作用于当前 Attempt 的实例：
 
@@ -288,7 +288,7 @@ lookup 对配对链上的全部 key 从深到浅查找，命中任意一层已�
 
 Attempt locator 只在配对放行后实际 dispatch 时由当前 `RecordWriteSession` 分配；从调度、收尾反馈到 Record 提交始终使用同一个值。未派发 Planned attempt、queued prefix node 与 Run activity 都不制造 locator。
 
-静态 `niceeval debug` 不读取 cache，固定输出 `cacheLookup: "not-probed"`。运行反馈的闭合结果只有 `hit`、`replay`、`unsupported` 与 `degraded`；`replay` 另带 `miss | bypass` reason。Record 不保存本地 image/container locator、credential value 或 secret bytes。
+静态 `niceeval exp --dry=steps` 不读取 cache，固定输出 `cacheLookup: "not-probed"`。运行反馈的闭合结果只有 `hit`、`replay`、`unsupported` 与 `degraded`；`replay` 另带 `miss | bypass` reason。Record 不保存本地 image/container locator、credential value 或 secret bytes。
 
 ## 名字与哈希内容
 

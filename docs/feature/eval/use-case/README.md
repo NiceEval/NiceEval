@@ -36,11 +36,11 @@ Assertions 与显式 skip 的 Verdict 读侧折叠；其它 Assertion 继续结�
 
 | API | 所在篇目 |
 |---|---|
-| `t.send` / `t.sendFile` / `t.reply` / `turn.reply` / `turn.data` | [单轮](first-single-turn.md) |
+| `t.send` / `t.sendFile` / `turn.reply` / `turn.data` | [单轮](first-single-turn.md) |
 | `turn.succeeded` / `turn.input` / `t.newSession()` / `session.*` | [多轮与并行会话](multi-turn-sessions.md) |
 | `calledTool` / `notCalledTool` / `toolOrder` / `event` | [过程与成本](process-and-cost.md) · [calledTool 匹配](calledtool.md) |
-| `t.check(subject, match)` / `.orStop()` / `niceeval/expect` matcher | [单轮](first-single-turn.md) · [沙箱](sandbox-coding.md) |
-| `defineJudge(...)` / `t.judge(material, definition)` / `t.check(material, definition)` | [裁判评质量](judge-quality.md) |
+| `t.check(subject, match)` / `t.require(...)` / `niceeval/expect` matcher | [单轮](first-single-turn.md) · [沙箱](sandbox-coding.md) |
+| `defineJudge(...)` / `defineGrade(...)` / `t.check(material, definition)` | [裁判评质量](judge-quality.md) |
 | `.score(points)` / `t.score(points)` | [Score Eval](rubric-points.md) |
 | 入口导出 `id` | [把评估或实验文件移到子目录](../../experiments/use-case/move-files.md) |
 | 数组导出 / keyed record 导出 / `loadYaml` / `loadJson` | [测试集](dataset-fanout.md) |

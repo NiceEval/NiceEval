@@ -38,7 +38,7 @@ Judge 的 measurement 属于 evaluation，输入属于 materials。只有 Judge 
 
 作者调用图、evaluator 内部实现、memoization、求值控制流、未执行的源码和当前 worktree 都不属于 Assertions payload。它们可以变化；只要已保存 criterion、materials、evaluation、decision、policy 与 contribution 的含义不变，Assertions 事实不变。
 
-`.orStop()` 和 detached async 都不改变 entry 的 sealed result，也不会凭空产生 `notReached` 条目或补零。已经执行的 assertion modifier 位置可作为 `sourceSites` row 保存；未执行源码不是持久事实。
+`.require()` 和 detached async 都不改变 entry 的 sealed result，也不会凭空产生 `notReached` 条目或补零。已经执行的 assertion modifier 位置可作为 `sourceSites` row 保存；未执行源码不是持久事实。
 
 ## 源码导航
 
@@ -76,8 +76,7 @@ Score Eval 从同一份 sealed Assertions 中的 `points`、earned contribution 
 作者在观察结果的位置登记 Assertion：
 
 ```ts
-const answerQuality = defineJudge({ rubric: "根据 question 评价 answer 是否准确、完整地回答问题。",
-});
+const answerQuality = defineGrade("根据 question 评价 answer 是否准确、完整地回答问题。");
 const question = "搜索资料并说明结论。";
 const turn = await t.send(question);
 
@@ -87,26 +86,38 @@ t.check(turn.reply, includes("已完成"))
 turn.succeeded().label("Turn 完成");
 turn.calledTool("search").label("调用搜索工具");
 t.check({ question, answer: turn.reply }, answerQuality).gate(0.8);
-turn.closeQA("这轮全部材料是否支持结论？").gate(0.8);
+turn.judge("这轮全部材料是否支持结论？", { evidence: "history" }).gate(1);
 ```
 
-通用层拥有 Match、`check`、`closeQA`、Assertion handle、受管 Judge 与审计。
+通用层拥有 Match、`check`、`judge`、`grade`、Assertion handle、受管 Judge 与审计。
 应用层提供事实 reader 与领域断言。游戏的 `systemTwo`、`said`、`operations` 与 Agent 的 `usedNoTools`、`calledTool` 属于同一层；Agent 再适配各具体 Agent。
 领域断言通过同一 Match 和 `check` 登记，不另建 evaluator。分层边界见 [Architecture](../../architecture.md#一个评估模型按应用组合上下文)。
 
 `check(value, match)` 检查显式事实；`check(contextualMatch)` 从当前接收者的只读 ctx 读取材料或单个聚合事实。
 链路追踪事实与会话事件均属于 Attempt 内建状态；`faithfulness()`、`contextRecall(truth)` 与 `llmCalls(match)` 作为 Contextual Matcher 直接读取上下文，无需外部手动提取变量。
-`defineJudge` 返回真实 ScoreMatch；`judge(value, scoreMatch)` 是转交同一 `check` 的便利入口。
+`defineJudge` 与 `defineGrade` 返回真实 ScoreMatch，经 `check` 登记。`judge` 与 `grade` 就地写标准，不接受现成的 Match。
 这些入口与 scope 方法都登记同一种 Assertion，handle 只配置该 entry。
 
-`closeQA(selector, question)` 对完整匹配集合提出验收问题，将两者编译为受管评分 Match，再交给同一 `check`。
-游戏的 `t.closeQA(saidMatch(...), question)` 使用业务 ctx reader。
-Agent 的 `t.closeQA(question)`、`turn.closeQA(question)` 和 `session.closeQA(question)` 默认读取当前 scope 的完整材料；显式领域 Match 可筛选全部命中项。
-默认与显式选择共用完整性、预算、取消和审计规则，具体材料要求见 [Judge Library](../judge/library.md)。
+`judge(question, { evidence })` 对一组完整证据提出验收问题。`evidence: "history"` 取接收者范围内的完整历史；
+传入 ToolMatch、EventMatch 或业务 MaterialMatch 时只取全部命中项，例如 `t.judge(question, { evidence: saidMatch(...) })`。
+它与普通 `judge` 的材料和提示不同，差别见 [Judge Library](../judge/library.md)。
 
 `usedNoTools()` 是零参数领域断言，不接受额外 Match。它要求工具集合计数为 exact zero；未知集合不能证明没有发生。
 
-Score Eval 使用 `handle.score(points)` 或 `t.score(points)` 写明贡献。后者仍形成一个 Assertions entry，criterion 为内建 direct-score，而不是不透明的分数旁路。Score Eval 折叠为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`；Boolean `.gate()` 与 measurement `.gate(minimum)` 形成显式归零门，条件不满足时最终得分归 `0` 并保留原始累加值与 gate 诊断。Score 不提供 generic optional contribution；它保留受约束的 `.orStop()` 控制流 barrier 与 `t.skip(reason)`。
+Score Eval 使用 `handle.score(points)` 或 `t.score(points)` 写明贡献。后者仍形成一个 Assertions entry，criterion 为内建 direct-score，而不是不透明的分数旁路。Score Eval 折叠为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`；Boolean `.gate()` 与 measurement `.gate(minimum)` 形成显式归零门，条件不满足时最终得分归 `0` 并保留原始累加值与 gate 诊断。`.require()` 在条件不满足时停止当前流程，`t.skip(reason)` 跳过这次 Attempt。
+
+### 每个结果都要有用途
+
+作者函数正常返回后，NiceEval 检查每条 Assertion 是否影响结果。没有用途的结果会让 Attempt 成为 `errored`，错误列出源码行：
+
+- Score Eval 中，每条检查都要有 `.score(points)`、`.gate()`、`.require()` 或 `.recordOnly()`。
+- Pass Eval 中，每个 measurement 都要有 `.gate(minimum)`、`.require(minimum)` 或 `.recordOnly()`；Boolean 检查默认就是 gate。
+
+`.recordOnly()` 用于诊断性检查。它的结果照常保存和展示，但不改变 Verdict 或分数，不满足、不可用和求值失败都是如此。
+它与 `.gate()`、`.score()`、`.require()`、`.optional()` 互斥，之后只能设置 `.label()` 与 `.group()`。
+
+`.require()` 已经停止、显式跳过或作者代码抛错时不做这项检查，因为后面的配置可能还没有执行。
+需要停止但保留已得分数时，用普通 `if` 返回，见 [Score Eval](library/score-points.md)。
 
 完整字段、封口、边界与读侧形成规则见 [Architecture](architecture/README.md)。
 
@@ -140,6 +151,11 @@ Score Eval 使用 `handle.score(points)` 或 `t.score(points)` 写明贡献。�
 ### 登记与停止 {#registration-and-stop}
 
 观察封存条目、后续动作和 Verdict。条件不满足的 stop 立即中止，gate 只改变判定，重复等待复用同一条目。动作包括组合 Boolean、measurement、optional、gate 与 stop。
+
+### 没有用途的结果 {#unused-results}
+
+观察 Verdict、错误位置与记录的条目。未配置用途的结果使 Attempt 成为 `errored` 并指向声明行，只记录的结果在任何状态下都不改变 Verdict 与分数。
+动作包括省略配置、在配置前停止、提前返回，以及让只记录的 Judge 不可用。
 
 ### 计分与顺序 {#score-order}
 

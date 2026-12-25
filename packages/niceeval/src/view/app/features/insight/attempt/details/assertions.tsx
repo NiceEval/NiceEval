@@ -11,9 +11,8 @@ import { assertionEvidence } from "../model/assertion-evidence.ts";
 import { pagedAssertion, readPagedAssertion } from "../model/assertion-pages.ts";
 import { checkedInput, type AssertionResult, type AssertionRow, type AssertionRows } from "../model/assertions.ts";
 import { fullAssertion, type FullAssertion } from "../model/documents.ts";
-import type { Fact } from "../model/facts.ts";
 import type { SourcePosition } from "../model/sources.ts";
-import { Disclosure, Loaded } from "./section.tsx";
+import { Disclosure, Loaded } from "../../components/section.tsx";
 
 /** Failures shown open with the page; the rest open on request, so many failures cost few requests. */
 const OPEN_FAILURES = 3;
@@ -119,6 +118,31 @@ export function Assertions({
   );
 }
 
+/** One line can hold many Assertions, for example in a loop; those load one by one. */
+export function LineAssertions({
+  locator,
+  rows,
+  locale,
+}: {
+  readonly locator: string;
+  readonly rows: readonly AssertionRow[];
+  readonly locale: ReportLocale;
+}): ReactElement {
+  return (
+    <>
+      {rows.map((row) =>
+        rows.length === 1 ? (
+          <AssertionDetail key={row.entryId} locator={locator} row={row} locale={locale} />
+        ) : (
+          <Disclosure key={row.entryId} summary={<AssertionTitle row={row} />}>
+            {() => <AssertionDetail locator={locator} row={row} locale={locale} />}
+          </Disclosure>
+        ),
+      )}
+    </>
+  );
+}
+
 function AssertionTitle({ row }: { readonly row: AssertionRow }): ReactElement {
   const { t } = useTranslation();
   return (
@@ -178,8 +202,48 @@ function AssertionFacts({
   );
 }
 
-function useAssertion(locator: string, entryId: string) {
-  return useInspectionQuery(attemptOperation("attempt.assertion.detail", locator, { entryId }));
+/** Reads one Assertion in full; a detail split into pages waits until the reader asks for it. */
+function FullDetail({
+  locator,
+  entryId,
+  loadPages = false,
+  children,
+}: {
+  readonly locator: string;
+  readonly entryId: string;
+  readonly loadPages?: boolean;
+  readonly children: (assertion: FullAssertion | undefined) => ReactNode;
+}): ReactElement {
+  const { t } = useTranslation();
+  const generation = useCurrentGeneration();
+  const query = useInspectionQuery(attemptOperation("attempt.assertion.detail", locator, { entryId }));
+  const [requested, setRequested] = useState(loadPages);
+  const paged = query.data !== undefined && pagedAssertion(query.data) !== undefined ? query.data : undefined;
+  const pages = useQuery({
+    queryKey: ["insight-paged-assertion", generation.identity, locator, entryId] as const,
+    queryFn: () =>
+      readPagedAssertion(paged!, (continuation) =>
+        generation.inspectRepository(
+          attemptOperation("attempt.assertion.detail", locator, { entryId, projection: "full", continuation }),
+        ),
+      ),
+    enabled: requested && paged !== undefined,
+    retry: false,
+  });
+  if (paged !== undefined && !requested && pages.data === undefined)
+    return (
+      <p>
+        {t("attempt.detailPaged")}{" "}
+        <button type="button" onClick={() => setRequested(true)}>
+          {t("attempt.loadAssertion")}
+        </button>
+      </p>
+    );
+  return (
+    <Loaded query={paged === undefined ? query : pages}>
+      {(document) => children(fullAssertion(document.assertion))}
+    </Loaded>
+  );
 }
 
 /** Text matchers retain what they expected but not what they read, so the value comes from the detail. */
@@ -193,25 +257,21 @@ function CheckedInput({
   readonly locale: ReportLocale;
 }): ReactElement {
   const { t } = useTranslation();
-  const query = useAssertion(locator, entryId);
-  const value = (fact: Fact | undefined) =>
-    fact === undefined || fact.kind === "unavailable" ? (
-      t("usage.notRecorded")
-    ) : (
-      <FactValue value={fact} locale={locale} />
-    );
   return (
-    <Loaded query={query}>
-      {(document) => {
-        if (pagedAssertion(document) !== undefined) return t("attempt.actualInFullEvidence");
-        const full = fullAssertion(document.assertion);
-        return value(full === undefined ? undefined : checkedInput(full));
+    <FullDetail locator={locator} entryId={entryId}>
+      {(assertion) => {
+        const input = assertion === undefined ? undefined : checkedInput(assertion);
+        return input === undefined || input.kind === "unavailable" ? (
+          t("usage.notRecorded")
+        ) : (
+          <FactValue value={input} locale={locale} />
+        );
       }}
-    </Loaded>
+    </FullDetail>
   );
 }
 
-export function AssertionDetail({
+function AssertionDetail({
   locator,
   row,
   locale,
@@ -224,45 +284,20 @@ export function AssertionDetail({
 }): ReactElement {
   const { t } = useTranslation();
   const generation = useCurrentGeneration();
-  const query = useAssertion(locator, row.entryId);
-  const [requested, setRequested] = useState(loadPages);
-  const paged = query.data !== undefined && pagedAssertion(query.data) !== undefined ? query.data : undefined;
-  const pages = useQuery({
-    queryKey: ["insight-paged-assertion", generation.identity, locator, row.entryId] as const,
-    queryFn: () =>
-      readPagedAssertion(paged!, (continuation) =>
-        generation.inspectRepository(
-          attemptOperation("attempt.assertion.detail", locator, {
-            entryId: row.entryId,
-            projection: "full",
-            continuation,
-          }),
-        ),
-      ),
-    enabled: requested && paged !== undefined,
-    retry: false,
-  });
-  const evidence = (assertion: FullAssertion | undefined) =>
-    assertion === undefined ? (
-      <p>{t("attempt.unresolved.not-recorded")}</p>
-    ) : (
-      <AssertionEvidence
-        content={assertionEvidence(assertion, locator, generation.identity)}
-        label={row.name}
-        state={row.result === "matched" || row.result === "mismatched" ? row.result : "unavailable"}
-        locale={locale}
-      />
-    );
-  if (paged !== undefined && !requested)
-    return (
-      <p>
-        {t("attempt.detailPaged")}{" "}
-        <button type="button" onClick={() => setRequested(true)}>
-          {t("attempt.loadAssertion")}
-        </button>
-      </p>
-    );
-  if (paged !== undefined)
-    return <Loaded query={pages}>{(document) => evidence(fullAssertion(document.assertion))}</Loaded>;
-  return <Loaded query={query}>{(document) => evidence(fullAssertion(document.assertion))}</Loaded>;
+  return (
+    <FullDetail locator={locator} entryId={row.entryId} loadPages={loadPages}>
+      {(assertion) =>
+        assertion === undefined ? (
+          <p>{t("attempt.unresolved.not-recorded")}</p>
+        ) : (
+          <AssertionEvidence
+            content={assertionEvidence(assertion, locator, generation.identity)}
+            label={row.name}
+            state={row.result === "matched" || row.result === "mismatched" ? row.result : "unavailable"}
+            locale={locale}
+          />
+        )
+      }
+    </FullDetail>
+  );
 }

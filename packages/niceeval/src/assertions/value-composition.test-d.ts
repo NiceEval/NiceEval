@@ -27,17 +27,17 @@ import type { AssertionCheck, AssertionRequire } from "./api.ts";
 // Compile against the unchanged public check overload, including collection subtypes.
 declare const check: AssertionCheck<"pass">;
 const subject = [1, 2] as readonly number[];
-const counted = check(subject, countWhere(equals(0), equals(1))).orStop();
+const counted = check(subject, countWhere(equals(0), equals(1))).require();
 expectTypeOf(counted).toEqualTypeOf<Promise<readonly number[]>>();
 const mapped = check(
   subject,
   mapEach((value: number) => value, equals(subject)),
-).orStop();
+).require();
 expectTypeOf(mapped).toEqualTypeOf<Promise<readonly number[]>>();
-const filtered = check(subject, filterWhere(equals(0), equals([]))).orStop();
+const filtered = check(subject, filterWhere(equals(0), equals([]))).require();
 expectTypeOf(filtered).toEqualTypeOf<Promise<readonly number[]>>();
 const material = { state: "complete", items: [{ id: "first", value: 1 }] } as const;
-const materialCount = check(material, countWhere(equals(1), equals(1))).orStop();
+const materialCount = check(material, countWhere(equals(1), equals(1))).require();
 expectTypeOf(materialCount).toEqualTypeOf<Promise<typeof material>>();
 
 type RecordedActor = { readonly kind: "actor"; readonly hp: number };
@@ -50,7 +50,7 @@ declare const hp: (
 ) => unknown;
 hp(npcMatch, countWhere(equals(0), equals(3)));
 const actors: CollectionValue<RecordedActor> = [];
-const actorsCount = check(actors, countWhere(npcMatch, equals(3))).orStop();
+const actorsCount = check(actors, countWhere(npcMatch, equals(3))).require();
 expectTypeOf(actorsCount).toEqualTypeOf<Promise<readonly RecordedActor[]>>();
 const selector = satisfies<RecordedActor>("alive", (value) => value.hp > 0);
 const selected = filterWhere(
@@ -77,20 +77,20 @@ filterWhere(
   mapEach((actor) => actor.missingField, countWhere(equals(0), equals(3))),
 );
 
-const ordered = check(subject, inOrder([equals(1), equals(2)])).orStop();
+const ordered = check(subject, inOrder([equals(1), equals(2)])).require();
 expectTypeOf(ordered).toEqualTypeOf<Promise<readonly number[]>>();
-const materialOrder = check(material, inOrder([equals(1), equals(2)])).orStop();
+const materialOrder = check(material, inOrder([equals(1), equals(2)])).require();
 expectTypeOf(materialOrder).toEqualTypeOf<Promise<typeof material>>();
-const alternatives = check(subject, or(inOrder([equals(1), equals(2)]), inOrder([equals(2), equals(3)]))).orStop();
+const alternatives = check(subject, or(inOrder([equals(1), equals(2)]), inOrder([equals(2), equals(3)]))).require();
 expectTypeOf(alternatives).toMatchTypeOf<Promise<readonly number[]>>();
 expectTypeOf<Promise<readonly number[]>>().toMatchTypeOf<typeof alternatives>();
-const negated = check(subject, not(inOrder([equals(1), equals(2)]))).orStop();
+const negated = check(subject, not(inOrder([equals(1), equals(2)]))).require();
 expectTypeOf(negated).toEqualTypeOf<Promise<readonly number[]>>();
-const conjunction = check(subject, and(inOrder([equals(1), equals(2)]), inOrder([equals(2), equals(3)]))).orStop();
+const conjunction = check(subject, and(inOrder([equals(1), equals(2)]), inOrder([equals(2), equals(3)]))).require();
 expectTypeOf(conjunction).toMatchTypeOf<Promise<readonly number[]>>();
 expectTypeOf<Promise<readonly number[]>>().toMatchTypeOf<typeof conjunction>();
 const reusableSequence = inOrder([equals(1), equals(2)]);
-const reused = check(subject, reusableSequence).orStop();
+const reused = check(subject, reusableSequence).require();
 expectTypeOf(reused).toEqualTypeOf<Promise<readonly number[]>>();
 
 type OrderedGameEvent = { readonly type: "heard" | "movement"; readonly actorId: string; readonly adopted: boolean };
@@ -101,9 +101,9 @@ const adoptedMovement = satisfies<OrderedGameEvent>(
 );
 declare const gameEvents: readonly OrderedGameEvent[];
 declare const gameMaterials: MaterialCollection<OrderedGameEvent>;
-const eventOrder = check(gameEvents, inOrder([heard, adoptedMovement])).orStop();
+const eventOrder = check(gameEvents, inOrder([heard, adoptedMovement])).require();
 expectTypeOf(eventOrder).toEqualTypeOf<Promise<readonly OrderedGameEvent[]>>();
-const eventMaterialOrder = check(gameMaterials, inOrder([heard, adoptedMovement])).orStop();
+const eventMaterialOrder = check(gameMaterials, inOrder([heard, adoptedMovement])).require();
 expectTypeOf(eventMaterialOrder).toEqualTypeOf<Promise<MaterialCollection<OrderedGameEvent>>>();
 const sequence: BooleanMatch<CollectionValue<OrderedGameEvent>, CollectionValue<OrderedGameEvent>> = inOrder([
   heard,
@@ -139,12 +139,12 @@ inOrder([heard, stringOnly]);
 // every, some, nonEmpty composition & AssertionRequire
 declare const requireAssert: AssertionRequire;
 const strings = ["ok", "ok-2"] as readonly string[];
-const allMatch = check(strings, and(nonEmpty(), every(includes("ok")))).orStop();
+const allMatch = check(strings, and(nonEmpty(), every(includes("ok")))).require();
 expectTypeOf(allMatch).toMatchTypeOf<Promise<readonly string[]>>();
 expectTypeOf<Promise<readonly string[]>>().toMatchTypeOf<typeof allMatch>();
-const someMatch = check(strings, some(includes("ok"))).orStop();
+const someMatch = check(strings, some(includes("ok"))).require();
 expectTypeOf(someMatch).toEqualTypeOf<Promise<readonly string[]>>();
-const materialEvery = check(material, every(equals(1))).orStop();
+const materialEvery = check(material, every(equals(1))).require();
 expectTypeOf(materialEvery).toEqualTypeOf<Promise<typeof material>>();
 // @ts-expect-error String-only item match cannot inspect number collections.
 check(subject, every(stringOnly));
@@ -155,7 +155,7 @@ check(subject, some(stringOnly));
 const requiredVal = requireAssert(strings, and(nonEmpty(), every(includes("ok")))).label("all ok");
 expectTypeOf(requiredVal).toMatchTypeOf<PromiseLike<readonly string[]>>();
 const reusableAllPassed = and(nonEmpty(), every(equals("passed")));
-const reusedCollectionCheck = check(strings, reusableAllPassed).orStop();
+const reusedCollectionCheck = check(strings, reusableAllPassed).require();
 expectTypeOf(reusedCollectionCheck).toMatchTypeOf<Promise<readonly string[]>>();
 const requiredScore = requireAssert(1, defineScoreMatch<number>({ name: "score", score: () => 1 }), 0.8);
 expectTypeOf(requiredScore).toMatchTypeOf<PromiseLike<number>>();

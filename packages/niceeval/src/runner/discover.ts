@@ -37,7 +37,6 @@ import {
   isEvalDefinition,
   isExperimentDefinition,
   isEvalGroupDefinition,
-  isDatasetDefinition,
 } from "../types.ts";
 import type {
   AnyEvalDefinition,
@@ -45,9 +44,7 @@ import type {
   DiscoveredExperiment,
   ExperimentDefinition,
   EvalGroupDefinition,
-  DatasetDefinition,
 } from "../types.ts";
-import { defineEvalForContext } from "../define.ts";
 import { hashEvalSource, normalizeEvalSource } from "../record/source-hash.ts";
 import { digestOf } from "../sandbox/identity.ts";
 import { canonicalProjectRoot } from "../shared/project-root.ts";
@@ -107,8 +104,7 @@ interface EvalEntry {
 type EvalModuleExport =
   | AnyEvalDefinition
   | readonly AnyEvalDefinition[]
-  | Readonly<globalThis.Record<string, AnyEvalDefinition>>
-  | DatasetDefinition;
+  | Readonly<globalThis.Record<string, AnyEvalDefinition>>;
 
 interface EvalModule {
   readonly default: EvalModuleExport;
@@ -126,16 +122,11 @@ const EvalDefinitionSchema = Schema.declare(isEvalDefinition, {
   identifier: "EvalDefinition",
   description: "a value returned by defineEval() or defineScoreEval()",
 });
-const DatasetDefinitionSchema = Schema.declare(isDatasetDefinition, {
-  identifier: "DatasetDefinition",
-  description: "a value returned by defineDataset() or defineScoreDataset()",
-});
 const EvalModuleSchema: Schema.Schema<EvalModule> = Schema.Struct({
   default: Schema.Union([
     Schema.toType(EvalDefinitionSchema),
     Schema.Array(Schema.toType(EvalDefinitionSchema)),
     Schema.Record(Schema.String, Schema.toType(EvalDefinitionSchema)),
-    Schema.toType(DatasetDefinitionSchema),
   ]),
 });
 const ExperimentDefinitionSchema = Schema.declare(isExperimentDefinition, {
@@ -426,49 +417,6 @@ function expandEvalExport(
         definition,
       })),
     );
-  }
-  if (isDatasetDefinition(exported)) {
-    const datasetError = (cause: unknown) =>
-      issue(
-        relative(root, entry.file),
-        "discovery.invalid-dataset-key",
-        causeMessage(cause),
-        ["Check that dataset data and keys are valid."],
-        cause,
-      );
-    return Effect.gen(function* () {
-      const data = exported.data;
-      const rows =
-        typeof data === "function"
-          ? yield* Effect.tryPromise({ try: () => Promise.resolve(data()), catch: datasetError })
-          : data;
-      return yield* Effect.try({
-        try: () => {
-          if (!Array.isArray(rows)) {
-            throw new TypeError("Dataset data must evaluate to an array.");
-          }
-          return rows.map((row, index) => {
-            const key = exported.key ? exported.key(row, index) : pad4(index);
-            if (!validDatasetKey(key)) {
-              throw new Error(`Invalid dataset key ${JSON.stringify(key)}.`);
-            }
-            const kind = exported.evaluationKind ?? "pass";
-            const definition = defineEvalForContext(kind, {
-              ...(exported.description === undefined ? {} : { description: exported.description }),
-              ...(exported.tags === undefined ? {} : { tags: [...exported.tags] }),
-              ...(exported.timeoutMs === undefined ? {} : { timeoutMs: exported.timeoutMs }),
-              ...(exported.workspaceAccess === undefined ? {} : { workspaceAccess: exported.workspaceAccess }),
-              test: (t) => exported.test(t as never, row),
-            });
-            return {
-              id: `${entry.baseId}/${key}`,
-              definition,
-            };
-          });
-        },
-        catch: datasetError,
-      });
-    });
   }
   // `Array.isArray` does not narrow readonly arrays; the array branch above has already returned.
   const dataset = exported;

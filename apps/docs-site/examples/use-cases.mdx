@@ -45,7 +45,7 @@ As prompts, CLI contracts, SDKs, or agent frameworks evolve, evaluations need to
 
 - **What to verify**: whether a PR introduces regressions, how score and cost evolve across releases, and whether external users can inspect reproducible evidence.
 - **Recommended setup**:
-  - Run `niceeval exp <id> --dry` after changes to carry forward unaffected Attempts; use `niceeval accept --confirm-source` after reviewing behavior-preserving refactors to avoid paying twice.
+  - Run `niceeval exp <id> --dry` after changes to carry forward unaffected Attempts; use `niceeval exp accept --confirm-source` after reviewing behavior-preserving refactors to avoid paying twice.
   - Emit `--junit` and `show --json` in CI, gate regressions with `niceeval compare --max-regressions 0`, and stream live progress to team dashboards with the built-in `Remote` reporter.
   - Export redacted single-file Records via `niceeval run export --public`, or drive README badges, comparison tables, and static scoreboards via `withInspectionReader`.
 - **Related guides**: [CI integration](/tutorials/ci-integration), [README badges and showcase](/tutorials/readme-badges), [Showcase: NiceEval-Eval](/examples/showcase-niceeval-eval).

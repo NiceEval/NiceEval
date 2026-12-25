@@ -11,9 +11,8 @@
    import {
      includes,
      instructionFollowing,
-     defineMaterialMatch,
      eventMatch,
-     type AgentMatchContext,
+     toolMatch,
    } from "niceeval/expect";
 
    const request = "帮我拟一封跟进邮件。";
@@ -30,16 +29,15 @@
    ).gate(0.8).label("草稿语气");
    ```
 
-2. Judge 材料由作者选择。逐轮判断可以各登记一次；需要评价多轮关系时，传入带语义字段的会话片段：
+2. Judge 材料由作者选择。逐轮判断可以各登记一次；需要评价多轮关系时，在 `t` 上提问，它读取整个 Attempt 的全部 Session；只看主 Session 用 `t.main`：
 
    ```typescript
    const first = await t.send("列出风险。");
    const second = await t.send("再给出回滚方案。");
 
-   t.closeQA(
-     defineMaterialMatch<AgentMatchContext<"attempt">>({ name: "assistant-history", read: (ctx) => ctx.eventOccurrences, match: eventMatch("message", { role: "assistant" }) }),
-     "全部发言是否说明了风险及相应回滚方案？",
-   ).gate(0.8);
+   t.judge("全部发言是否说明了风险及相应回滚方案？", {
+     evidence: eventMatch("message", { role: "assistant" }),
+   }).gate(1);
    ```
 
 3. 需要互不干扰的会话时使用 `t.newSession()`。session 仍可登记作用域 Assertion：
@@ -54,8 +52,8 @@
 
 - Judge 材料在 Assertion 登记时快照。后续修改源对象不会改变已登记请求。
 - 多轮材料使用命名对象表达各段内容的角色，不用 `JSON.stringify` 拼接成无结构文本。
-- `t.newSession()` 的事件仍会汇入根级 `t.*` 聚合 Assertion，但不改变主 session 的 `t.reply` / `t.events` 即时视图。
-- Judge 可由 `judge` 语法糖、`check` 或接收者的 `factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference`、`closeQA` 登记。closeQA 接收读取当前 ctx 的 MaterialMatch 与验收问题，其它预设等价于 `check(material, factory(options))`。Judge evaluator 在同一 Attempt 内串行运行。
+- `t.newSession()` 的事件仍会汇入根级 `t.*` 聚合 Assertion，但不改变 `t.main.reply` 与 `t.main.events`。
+- 就地写的标准用 `judge` 或 `grade`，现成裁判与复用的定义用 `check(material, match)`。
 
 ## 相关阅读
 

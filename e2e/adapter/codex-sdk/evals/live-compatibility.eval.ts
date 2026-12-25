@@ -23,7 +23,7 @@ export default defineEval({
         `Then report its output and remember this private sentinel for the next turn: ${sentinel}. ` +
         "Do not use network access, edit files, or run any other command.",
     );
-    await first.succeeded().orStop();
+    await first.succeeded().require();
     t.check(first.reply, includes(marker));
 
     // The public converter supplies the canonical shell identity and the paired
@@ -43,12 +43,12 @@ export default defineEval({
     );
     t.check(first.usage.inputTotalTokens, greaterThan(0));
     t.check(first.usage.outputTokens, greaterThan(0));
-    t.check(t.sessionId, isDefined<string | undefined>("thread.started must be captured as the session id"));
+    t.check(t.main.sessionId, isDefined<string | undefined>("thread.started must be captured as the session id"));
 
     const resumed = await t.send(
       `Continue this same thread without running a command. Acknowledge this resume probe: ${sentinel}.`,
     );
-    await resumed.succeeded().orStop();
+    await resumed.succeeded().require();
     t.succeeded().label("attempt completed");
   },
 });

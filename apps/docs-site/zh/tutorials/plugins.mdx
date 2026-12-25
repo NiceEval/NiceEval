@@ -68,12 +68,12 @@ Bub 不接受 MCP；自定义 Adapter 不接受 agent 扩展。声明专用子�
 Eval 模块仍遵循源文件闭包规则。条件身份不会自动进入 `ctx.flags`，运行参数仍显式写在 flags 中。
 
 ```bash
-pnpm exec niceeval debug compare/codex memory/smoke
+pnpm exec niceeval exp compare/codex memory/smoke --dry=steps
 pnpm exec niceeval show exp:compare/codex
 pnpm exec niceeval show exp:compare/codex --json
 ```
 
-`debug` 展示展开步骤、实际 Action 顺序与 Plugin 来源。`show` 和 `view` 的 Experiment 信息列出 Plugin 的 name、key 与 identity。
+`--dry=steps` 展示展开步骤、实际 Action 顺序与 Plugin 来源。`show` 和 `view` 的 Experiment 信息列出 Plugin 的 name、key 与 identity。
 
 ## 接着看
 

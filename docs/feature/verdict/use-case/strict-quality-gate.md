@@ -3,28 +3,26 @@
 开放式质量检查先用代表性结果校准 rubric 和最低值。把最低值写在 measurement handle 的 `.gate(n)` 上，让已确定的要求参与 Verdict fold。
 
 ```typescript
-t.judge({ question, answer }, answerQuality)
+t.check({ question, answer }, answerQuality)
   .gate(0.8).label("回答质量");
 ```
 
 measurement 低于阈值时 Attempt 为 `failed`；Judge 无法评估时 Attempt 为 `errored`，
 不会把配置或网络问题伪装成 Agent 失败。
 
-需要让依赖后续步骤在阈值不满足时停下的场景，在同一 handle 上 await `.orStop()`：
+需要让依赖后续步骤在阈值不满足时停下的场景，用 `.require(minimum)`：
 
 ```typescript
-const quality = t.judge({ policy, answer }, safetyQuality)
-  .gate(0.9).label("安全质量");
-await quality.orStop();
+await t.check({ policy, answer }, safetyQuality).label("安全质量").require(0.9);
 await t.send("继续执行下一步");
 ```
 
-`.orStop()` 只停止当前 continuation。正常 stop 后 Attempt 仍按触发 Assertion 得到 `failed` Verdict。
+`.require(0.9)` 同时设置质量门并停止当前流程。停止后 Attempt 仍按触发 Assertion 得到 `failed` Verdict。
 
 计分制若要按质量比例贡献分数，使用 `.score(points)`：measurement `m` 贡献 `m * points`。同一项也可调用 `.gate(minimum)`；在 Score Eval 中，显式 gate 不满足时整题最终得分归 `0`（仍为 `scored`），同时保留原始累加值与未满足的 gate 诊断。
 
 ```typescript
-t.judge({ task, explanation }, explanationQuality)
+t.check({ task, explanation }, explanationQuality)
   .score(20).label("说明质量");
 ```
 

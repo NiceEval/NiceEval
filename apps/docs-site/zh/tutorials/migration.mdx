@@ -1,10 +1,33 @@
 ---
 title: "版本迁移指南"
 sidebarTitle: "版本迁移"
-description: "按版本倒序汇总 NiceEval 0.20、0.19 与 0.18 的破坏性变更与迁移步骤，方便升级时逐项核对。"
+description: "按版本倒序汇总命令收敛以及 NiceEval 0.20、0.19 与 0.18 的破坏性变更与迁移步骤，方便升级时逐项核对。"
 ---
 
-本页按版本号从高到低汇总破坏性变更与迁移步骤。升级后先运行 `niceeval check` 与 `niceeval exp <id> --dry`，确认配置加载与结果沿用状态正常。
+本页按版本号从高到低汇总破坏性变更与迁移步骤。升级后先运行 `niceeval exp --dry=check` 与 `niceeval exp <id> --dry`，确认配置加载与结果沿用状态正常。
+
+## 命令并入 `exp`
+
+`check`、`debug`、`list`、`accept` 和 `invocation` 不再是单独的命令。旧写法不会执行，只会报错并给出对应的新命令。脚本和 CI 按下表替换：
+
+| 旧命令 | 新命令 |
+| --- | --- |
+| `niceeval check [选择]` | `niceeval exp [选择] --dry=check` |
+| `niceeval debug <实验> [<评估用例>]` | `niceeval exp <实验> [<评估用例>] --dry=steps` |
+| `niceeval list` | `niceeval exp list --evals` |
+| `niceeval accept …` | `niceeval exp accept …` |
+| `niceeval exp rename <新 ID> --run <run-id>` | `niceeval exp accept --run <run-id> --to <新 ID>` |
+| `niceeval invocation list` | `niceeval exp status` |
+| `niceeval invocation list <实验前缀>` | `niceeval exp status --experiment <实验前缀>` |
+| `niceeval invocation show <id>` | `niceeval exp status <id>` |
+| `niceeval exp <实验> --after …` | `niceeval exp recover <实验> …` |
+
+检查配置的脚本还要注意两处变化：
+
+- 没有匹配的 Experiment 时，退出码由 `1` 变为 `2`。
+- `check --tag` 过去接受参数但不生效，`--dry=check --tag` 会按标签过滤。
+
+`status`、`accept`、`recover` 和 `list` 是 `exp` 的子命令。Experiment 与它们同名时，用 `--experiment <id>` 选择。
 
 ## 升级到 0.20
 
@@ -95,10 +118,10 @@ pnpm --silent exec niceeval show run:<run-id> --json
 | `t.o11y`、`O11ySummary` | `t.observability`、`ObservabilitySummary` |
 | `turn.message` | `turn.reply` |
 | `Experiment.judgeRuntime`、`Config.judgeRuntime` | `Experiment.judge`、`Config.judgeProvider` |
-| `niceeval session list/show` | `niceeval invocation list/show` |
+| `niceeval session list/show` | `niceeval exp status [<invocation-id>]` |
 | `niceeval sandbox --record` | `niceeval sandbox --record-root` |
 
-Experiment、`defineAgent`、`defineSandboxAgent` 与内建 Agent 工厂统一使用 `before` / `after`。CLI 的手动收尾改用 `exp <selector> --after`。
+Experiment、`defineAgent`、`defineSandboxAgent` 与内建 Agent 工厂统一使用 `before` / `after`。CLI 的手动收尾改用 `niceeval exp recover <experiment>`。
 Plugin 写法与生命周期字段详见 [Plugin](/zh/tutorials/plugins)。
 
 ## 升级到 0.18

@@ -22,7 +22,7 @@ export default defineEval({
       `Use the installed frontend-design Skill, then reply with exactly ${LIVE_MARKER}. ` +
         "Do not use tools or edit files.",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(
       turn.events,
       satisfies<typeof turn.events>("loaded skill frontend-design:frontend-design", (events) =>
@@ -31,8 +31,8 @@ export default defineEval({
     );
     t.check(turn.reply, includes(LIVE_MARKER));
     t.check(
-      t.events,
-      satisfies<typeof t.events>(
+      t.main.events,
+      satisfies<typeof t.main.events>(
         "no failed tool or subagent actions",
         (events) => !events.some((event) => event.type === "operation.finished" && event.status === "failed"),
       ),

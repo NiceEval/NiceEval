@@ -19,7 +19,7 @@ export default defineEval({
         "前两步禁止用 Bash、Python、sed 或重定向写文件。" +
         "(3) 用 Bash 工具运行命令 'cat notes.txt',并把它的输出展示给我。",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.succeeded();
 
     await t.group("file 与 shell 工具事件均已出现且状态为 completed", () => {

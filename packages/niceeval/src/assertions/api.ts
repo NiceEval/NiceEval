@@ -449,6 +449,11 @@ export interface AssertionHandleBase<HasCondition extends boolean = boolean, Has
   group(title: string): this;
 }
 
+/** A result kept for diagnosis. It has no gate, score or stop operation. */
+export interface RecordOnlyAssertionHandle extends AssertionHandleBase<false, false> {
+  readonly kind: "boolean" | "measurement";
+}
+
 /** A value that is not an AssertionHandle. */
 export type AssertionSubject<Value> = Value extends AssertionHandleBase ? never : Value;
 
@@ -477,6 +482,29 @@ export class AssertionAuthoringClosedError extends Error {
     super(`Cannot use an Assertion authoring handle after ${reason}`);
     this.reason = reason;
     this.name = "AssertionAuthoringClosedError";
+  }
+}
+
+/** An Eval returned with checks whose result reaches neither the Verdict nor the score. */
+export class UnusedAssertionError extends Error {
+  override readonly name = "UnusedAssertionError";
+
+  constructor(
+    evaluationKind: AssertionEvaluationKind,
+    unused: readonly {
+      readonly label: string;
+      readonly location: import("../shared/types.ts").SourceLoc | undefined;
+    }[],
+  ) {
+    const where = unused.map(({ label, location }) =>
+      location === undefined ? JSON.stringify(label) : `${location.file}:${location.line} ${JSON.stringify(label)}`,
+    );
+    const fix =
+      evaluationKind === "score"
+        ? "A check in a Score Eval needs .score(points), .gate(), .require() or .recordOnly()."
+        : "A measurement in a Pass Eval needs .gate(minimum), .require(minimum) or .recordOnly().";
+    // Long messages lose their middle, so the first location and the fix stay at the ends.
+    super(`Result ignored: ${where.join(", ")}. ${fix}`);
   }
 }
 
@@ -600,9 +628,10 @@ export interface PassBooleanAssertionHandle<out Refined, HasGate extends boolean
   /** An unavailable/errored optional entry does not independently error Verdict. */
   optional(): this;
   gate(this: PassBooleanAssertionHandle<Refined, false>): PassBooleanAssertionHandle<Refined, true>;
-  orStop(): Promise<Refined>;
   /** Marks this assertion as a gate and stops the current continuation if unmet. */
   require(): Promise<Refined>;
+  /** Keeps the result as a diagnostic: it never changes the Verdict or the score, even when unavailable. */
+  recordOnly(this: PassBooleanAssertionHandle<Refined, false>): RecordOnlyAssertionHandle;
 }
 
 export interface ScoreBooleanAssertionHandle<
@@ -619,20 +648,21 @@ export interface ScoreBooleanAssertionHandle<
     this: ScoreBooleanAssertionHandle<Refined, HasGate, false>,
     points: number,
   ): ScoreBooleanAssertionHandle<Refined, HasGate, true>;
-  orStop(): Promise<Refined>;
   /** Marks this assertion as a gate and stops the current continuation if unmet. */
   require(): Promise<Refined>;
+  /** Keeps the result as a diagnostic: it never changes the Verdict or the score, even when unavailable. */
+  recordOnly(this: ScoreBooleanAssertionHandle<Refined, false, false>): RecordOnlyAssertionHandle;
 }
 
 export interface PassMeasurementAssertionHandle<HasCondition extends boolean = false>
   extends AssertionHandleBase<HasCondition, false> {
   readonly kind: "measurement";
   gate(this: PassMeasurementAssertionHandle<false>, minimum: number): PassMeasurementAssertionHandle<true>;
-  orStop(this: PassMeasurementAssertionHandle<false>, minimum: number): Promise<number>;
-  orStop(this: PassMeasurementAssertionHandle<true>): Promise<number>;
   /** Marks this assertion as a gate at `minimum` and stops the current continuation if unmet. */
   require(this: PassMeasurementAssertionHandle<false>, minimum: number): Promise<number>;
   require(this: PassMeasurementAssertionHandle<true>): Promise<number>;
+  /** Keeps the result as a diagnostic: it never changes the Verdict or the score, even when unavailable. */
+  recordOnly(this: PassMeasurementAssertionHandle<false>): RecordOnlyAssertionHandle;
 }
 
 export interface ScoreMeasurementAssertionHandle<HasCondition extends boolean = false, HasScore extends boolean = false>
@@ -646,11 +676,11 @@ export interface ScoreMeasurementAssertionHandle<HasCondition extends boolean = 
     this: ScoreMeasurementAssertionHandle<HasCondition, false>,
     points: number,
   ): ScoreMeasurementAssertionHandle<HasCondition, true>;
-  orStop(this: ScoreMeasurementAssertionHandle<false, HasScore>, minimum: number): Promise<number>;
-  orStop(this: ScoreMeasurementAssertionHandle<true, HasScore>): Promise<number>;
   /** Marks this assertion as a gate at `minimum` and stops the current continuation if unmet. */
   require(this: ScoreMeasurementAssertionHandle<false, HasScore>, minimum: number): Promise<number>;
   require(this: ScoreMeasurementAssertionHandle<true, HasScore>): Promise<number>;
+  /** Keeps the result as a diagnostic: it never changes the Verdict or the score, even when unavailable. */
+  recordOnly(this: ScoreMeasurementAssertionHandle<false, false>): RecordOnlyAssertionHandle;
 }
 
 /** A Boolean Assertion that intentionally has no author control-flow operation. */
@@ -660,6 +690,8 @@ interface PostRunPassBooleanAssertionHandle<Refined, HasGate extends boolean = f
   readonly [assertionGateStateBrand]: HasGate;
   optional(): this;
   gate(this: PostRunPassBooleanAssertionHandle<Refined, false>): PostRunPassBooleanAssertionHandle<Refined, true>;
+  /** Keeps the result as a diagnostic: it never changes the Verdict or the score, even when unavailable. */
+  recordOnly(this: PostRunPassBooleanAssertionHandle<Refined, false>): RecordOnlyAssertionHandle;
 }
 
 interface PostRunScoreBooleanAssertionHandle<Refined, HasGate extends boolean = false, HasScore extends boolean = false>
@@ -673,6 +705,8 @@ interface PostRunScoreBooleanAssertionHandle<Refined, HasGate extends boolean = 
     this: PostRunScoreBooleanAssertionHandle<Refined, HasGate, false>,
     points: number,
   ): PostRunScoreBooleanAssertionHandle<Refined, HasGate, true>;
+  /** Keeps the result as a diagnostic: it never changes the Verdict or the score, even when unavailable. */
+  recordOnly(this: PostRunScoreBooleanAssertionHandle<Refined, false, false>): RecordOnlyAssertionHandle;
 }
 
 /** Configures an already recorded Boolean assertion for Pass or Score evaluation; modifiers update the same entry rather than rerunning its Match. */
@@ -700,7 +734,6 @@ export interface PolymorphicBooleanAssertionHandle<out Refined, HasGate extends 
   readonly kind: "boolean";
   readonly [assertionGateStateBrand]: HasGate;
   gate(this: PolymorphicBooleanAssertionHandle<Refined, false>): PolymorphicBooleanAssertionHandle<Refined, true>;
-  orStop(): Promise<Refined>;
   require(): Promise<Refined>;
 }
 
@@ -712,8 +745,6 @@ export interface PolymorphicMeasurementAssertionHandle<HasCondition extends bool
     this: PolymorphicMeasurementAssertionHandle<false>,
     minimum: number,
   ): PolymorphicMeasurementAssertionHandle<true>;
-  orStop(this: PolymorphicMeasurementAssertionHandle<false>, minimum: number): Promise<number>;
-  orStop(this: PolymorphicMeasurementAssertionHandle<true>): Promise<number>;
   require(this: PolymorphicMeasurementAssertionHandle<false>, minimum: number): Promise<number>;
   require(this: PolymorphicMeasurementAssertionHandle<true>): Promise<number>;
 }
@@ -731,7 +762,7 @@ type CheckedMeasurementHandle<Kind extends AssertionCheckKind> = Kind extends As
 /**
  * A gated assertion handle that stops the current continuation when awaited and
  * unmet. Calling `require(...)` registers and gates the entry synchronously;
- * awaiting it runs `orStop()` once and resolves to the refined value or
+ * awaiting it settles the entry once and resolves to the refined value or
  * measurement.
  */
 export interface RequireAssertionHandle<out Refined> extends PromiseLike<Refined> {

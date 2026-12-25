@@ -3,7 +3,7 @@
 // @concord-implements docs/feature/judge/architecture.md
 
 import { Predicate } from "effect";
-import type { JudgeAnchorsInput } from "./judge.ts";
+import type { GradeAnchorsInput } from "./judge.ts";
 import { judgeMaterialBudget, judgeRubricAndAnchors } from "./judge-definition.ts";
 
 /** Configures one judge agent for conversational scoring in the Attempt's exclusive Sandbox. */
@@ -34,7 +34,7 @@ export interface JudgeAgentReview<Kind extends import("./api.ts").AssertionEvalu
   judge(criterion: string): import("./api.ts").MeasurementAssertionHandle<Kind>;
   grade(
     prompt: string,
-    options: { readonly anchors: JudgeAnchorsInput },
+    options: { readonly anchors: GradeAnchorsInput },
   ): import("./api.ts").MeasurementAssertionHandle<Kind>;
   chat(message: string): void;
 }
@@ -141,7 +141,7 @@ export function defineJudgeAgent(definition: string | JudgeAgentDefinition): Jud
 export function agentJudgeQuestion(
   kind: "judge" | "grade",
   prompt: string,
-  options?: { readonly anchors: JudgeAnchorsInput },
+  options?: { readonly anchors: GradeAnchorsInput },
 ) {
   const input = options === undefined ? {} : dataObject(options, "Agent Judge question options", ["anchors"]);
   if (kind === "grade" && input.anchors === undefined) throw new TypeError("Agent Judge grade requires anchors");

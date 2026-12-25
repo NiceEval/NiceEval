@@ -4,7 +4,7 @@ export default defineEval({
   description: "openai@6.49 ChatCompletion raw response 保留 function/custom tool 与互斥 usage",
   async test(t) {
     const turn = await t.send("openai chat completion fixture");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     turn.calledTool(toolMatch("weather_lookup", { status: "pending" }));
     turn.calledTool(toolMatch("grammar_query", { status: "pending" }));
     t.check(turn.reply, includes("openai-chat-completion-message-marker"));

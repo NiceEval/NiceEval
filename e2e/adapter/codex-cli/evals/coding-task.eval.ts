@@ -33,7 +33,7 @@ export default defineEval({
         `(2) 必须原样运行 \`echo ${cmdMarker}\` 并等待它完成,把命令的输出告诉我。` +
         `当前目录刻意不是 Git 仓库：不要运行 git 或 git diff；需要核对文件时请用 rg、sed 或 cat。`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     await t.group("文件变更事件已归一,调用与结果配对", () => {
       t.calledTool(

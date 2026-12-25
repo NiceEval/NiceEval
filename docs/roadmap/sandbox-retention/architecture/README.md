@@ -48,11 +48,11 @@ registry 只保存 `controllerId` 与版本，不序列化任意 callback。
 |---|---|---|---|---|
 | Docker | container / Compose project identity | stopped container 与伴随资源 | destroy | 支持，需 active failsafe |
 | E2B | sandbox id | paused filesystem + memory | destroy | 支持，dormant 无硬到期 |
-| Vercel | persistent sandbox name | stopped named sandbox + snapshot | suspend | 支持，Provider 到期 |
 | Local | 无隔离资源 | 宿主工作树 | destroy | 不支持 |
 | process-scoped custom | callback handle | 无 detached controller | destroy | 不支持 |
 
-矩阵不是永久 allowlist。
+没有内置 Provider 满足 `auto` 的全部条件，`auto` 一律得出 destroy。
+矩阵不是永久 allowlist：Provider 提供 dormant 硬到期并通过能力证明后，`auto` 才会停驻它的实例。
 controller schema version 必须绑定能力证明；Provider 行为漂移或无法复核时，`auto` 立即退回 destroy。
 
 Docker 停止后 writable layer 会持续占用本机磁盘，Docker 不提供容器 TTL。
@@ -61,10 +61,6 @@ Docker 停止后 writable layer 会持续占用本机磁盘，Docker 不提供�
 
 E2B pause 保存 filesystem、memory、进程与 loaded variables，且 paused Sandbox 没有自动删除期限。
 参见 [E2B persistence](https://e2b.dev/docs/sandbox/persistence)。
-
-Vercel persistent sandbox 使用稳定 name 跨 session 保存 filesystem。
-controller 把 `snapshotExpiration` 设为 `idleTtlMs`，并只保留最近一代 snapshot。
-参见 [Vercel persistence](https://vercel.com/kb/guide/vercel-sandbox-duration-and-persistence)。
 
 完整 Sandbox 可能包含 Agent 写入的未知敏感数据。
 已知值脱敏不能证明 filesystem 已无凭据，因此“能 suspend”不等于“可默认 suspend”。
@@ -156,12 +152,12 @@ active commit 失败时，尚在进程内的 handle 立即 destroy，再按 toke
 无法销毁或复核时保留 intent、写入 resource error，并阻止同 project 与 Provider 继续 provisioning。
 
 managed Provider 必须支持按 metadata 列出主 Sandbox 及全部伴随资源，或按确定性 logical identity inspect 它们。
-Docker 使用 label，E2B 使用 metadata，Vercel 使用唯一 persistent name。
+Docker 使用 label，E2B 使用 metadata。
 Compose 的 container、network 与 volume 必须作为一组发现。
 
 ## 代际与崩溃恢复
 
-Vercel 的 persistent sandbox 是稳定逻辑实体，每次 wake 可以产生新 VM session。
+logical identity 在 wake 前后保持不变，但 Provider 每次 wake 可以产生新的 session。
 registry generation 随 wake 递增，Attempt Record 仍保存当时真正执行的 provider session id。
 
 `suspending`、`waking` 或 `destroying` 期间崩溃时，registry 不猜操作结果。
@@ -210,7 +206,7 @@ release failure 不反写 Attempt Verdict。
 资源仍可能 active 或 unknown 时，Invocation 写 `resourceErrors`，并阻止同 Provider 新建更多资源。
 
 active failsafe 在 Provider create 时建立，不依赖父进程继续存活。
-Vercel session timeout、E2B `onTimeout: "pause"` 和受约束 Docker PID 1 deadline 分别兑现该保证。
+E2B `onTimeout: "pause"` 和受约束 Docker PID 1 deadline 分别兑现该保证。
 
 Docker 显式 retain 要求非 root Agent execution identity。
 Provider session 上限、Invocation deadline、Attempt deadline 与 `maxActiveMs` 都不能给出有限上界时，规划在 create 前拒绝。

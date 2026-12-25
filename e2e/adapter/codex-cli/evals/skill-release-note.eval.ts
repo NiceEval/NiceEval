@@ -15,7 +15,7 @@ export default defineEval({
         `Then create ${relPath} announcing "adapter skill matrix expanded", following only that convention. ` +
         `Before finishing, use a shell command to print ${relPath} and verify that it exists and contains the required marker.`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(
       turn.events,
       satisfies<typeof turn.events>("no failed tool or subagent actions", (events) =>
@@ -60,8 +60,8 @@ export default defineEval({
       ),
     );
     t.check(
-      t.events,
-      satisfies<typeof t.events>("no skill.loaded event", (events) =>
+      t.main.events,
+      satisfies<typeof t.main.events>("no skill.loaded event", (events) =>
         events.every((event) => event.type !== "skill.loaded"),
       ),
     );
