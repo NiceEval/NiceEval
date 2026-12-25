@@ -138,6 +138,7 @@
     "usage.noJudgeCalls": "未调用 Judge",
     "usage.physicalCalls": "物理调用",
     "usage.cacheReadRate": "缓存读取率",
+    "usage.cacheReadByModel": "各模型的缓存读取率",
     "usage.cacheTotal": "总计",
     "usage.cacheScope": "范围",
     "usage.cacheCoverage": "覆盖调用",

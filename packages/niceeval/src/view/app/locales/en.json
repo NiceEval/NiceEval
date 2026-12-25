@@ -138,6 +138,7 @@
     "usage.noJudgeCalls": "No Judge calls",
     "usage.physicalCalls": "Physical calls",
     "usage.cacheReadRate": "Cache read rate",
+    "usage.cacheReadByModel": "Cache read rate by model",
     "usage.cacheTotal": "Total",
     "usage.cacheScope": "Scope",
     "usage.cacheCoverage": "Covered calls",

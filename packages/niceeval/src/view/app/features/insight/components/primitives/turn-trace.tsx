@@ -68,8 +68,7 @@ function isToolLike(kind: string): boolean {
 }
 
 function callCount(events: readonly TraceEvent[]): number {
-  const started = events.filter((event) => event.entry.callPhase === "started").length;
-  return started === 0 ? events.filter((event) => event.toolLike).length : started;
+  return new Set(events.filter((event) => event.toolLike).map(({ entry }) => entry.callId ?? entry.id)).size;
 }
 
 function statusFor(entry: ConversationEntry, locale: ReportLocale): string {
@@ -194,7 +193,10 @@ function TraceToolbar({
               ⊟
             </span>
             <span>{text(locale, "Calls", "调用")}</span>
-            <b>{calls}</b>
+            <b>
+              {calls}
+              {turns.some(({ partial }) => partial) ? "+" : ""}
+            </b>
           </button>
         </div>
       </div>
@@ -434,6 +436,7 @@ function TraceTurn({
   locale: ReportLocale;
 } & Pick<TurnTraceProps, "renderItem" | "renderRest">): ReactElement {
   const calls = callCount(events);
+  const more = turn.partial ? "+" : "";
   const failed = events.some((event) => event.entry.failed === true);
   const interaction = useTraceInteraction();
   const [collapsed, setCollapsed] = useState(false);
@@ -466,11 +469,11 @@ function TraceTurn({
           <span className="niceeval-trace-turn-label">{turn.label}</span>
           <span className="niceeval-trace-turn-facts">
             <span>
-              {events.length} {text(locale, "events", "事件")}
+              {`${events.length}${more}`} {text(locale, "events", "事件")}
             </span>
             {calls > 0 ? (
               <span>
-                {calls} {text(locale, "calls", "调用")}
+                {`${calls}${more}`} {text(locale, "calls", "调用")}
               </span>
             ) : null}
           </span>

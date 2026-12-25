@@ -36,7 +36,11 @@ export function Turns({
   for (const item of conversation.items) byTurn.set(item.turnId, [...(byTurn.get(item.turnId) ?? []), item]);
   return (
     <TurnTrace
-      turns={conversationTurns(turns, (turnId) => byTurn.get(turnId) ?? [])}
+      turns={conversationTurns(
+        turns,
+        (turnId) => byTurn.get(turnId) ?? [],
+        (turnId) => cut.has(turnId),
+      )}
       locale={locale}
       renderItem={(itemId, view) => <Item locator={locator} itemId={itemId} view={view} locale={locale} />}
       renderRest={(turnId) =>
@@ -81,7 +85,11 @@ function LoadedRest({ locator, turn, shown, locale }: Parameters<typeof RestOfTu
       {({ detail }) =>
         detail.kind === "turn" ? (
           <TurnTrace
-            turns={conversationTurns([turn], () => detail.items.slice(shown))}
+            turns={conversationTurns(
+              [turn],
+              () => detail.items.slice(shown),
+              () => false,
+            )}
             locale={locale}
             renderItem={(itemId, view) => <Item locator={locator} itemId={itemId} view={view} locale={locale} />}
             renderRest={() => null}
