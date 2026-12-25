@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
+import { basename, join } from "node:path";
 import fc from "fast-check";
-import { beforeAll, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import {
   HOST_SANDBOX_SOURCE,
   OpenAIProvider,
@@ -16,6 +17,7 @@ import {
   startHttpServer,
   validPngBytes,
 } from "./fixtures/judge-harness/harness.ts";
+import { createArchiveProject } from "./fixtures/run-archive/project.ts";
 import { respondStream } from "./fixtures/simulated-user-harness/harness.ts";
 
 const examples: [string, string][] = [["fixture-key-1", "command-key-1"], ["eightkey", "command-key-1"], ['fixture"quote-key', "command-key-1"]];
@@ -276,4 +278,52 @@ test("Judge Provider credentials echoed back by a simulated user are registered 
     expect(containsText(activity.answer, providerKey)).toBe(false);
     expect(containsText(activity.answer, providerHeader)).toBe(false);
   }
+});
+
+describe("names of Assertions that contain a registered value", () => {
+  const secret = "label-secret-key-1";
+  let titles: readonly string[];
+  let stored: Record<"record" | "archive", string>;
+  beforeAll(async () => {
+    const { cwd, results, store, archive, cli, dispose } = await createArchiveProject("niceeval-sensitive-labels", {
+      "evals/named.eval.ts": `
+        import { equals } from "niceeval/expect";
+        import agent from "../agent.ts";
+        // The source is recorded, so it must not contain the value.
+        const secret = ["label", "secret", "key", "1"].join("-");
+        export default agent.defineEval({ async test(t) {
+          t.check(1, equals(1)).label("before " + secret);
+          t.sensitiveValues(secret);
+          await t.group("group " + secret, () => { t.check(1, equals(2)).label("after " + secret); });
+        } });
+      `,
+      "experiments/named.ts": `
+        import { defineExperiment } from "niceeval";
+        import agent from "../agent.ts";
+        export default defineExperiment({ adapter: agent, evals: ["named"] });
+      `,
+    });
+    try {
+      const run = await cli("exp", "named", "--json");
+      expect(run.stdout, run.stderr).toContain("after <redacted>");
+      expect(run.stdout + run.stderr).not.toContain(secret);
+      const [runId] = await readdir(archive);
+      const archived = await readFile(join(archive, runId!, "run.json"), "utf8");
+      titles = JSON.parse(archived).gradings[0].assertions.map(({ label }: { label: string }) => label);
+      const files = (await readdir(results)).filter((name) => name.startsWith(basename(store)));
+      stored = {
+        record: (await Promise.all(files.map((name) => readFile(join(results, name), "latin1")))).join(""),
+        archive: archived,
+      };
+    } finally {
+      await dispose();
+    }
+  }, 60_000);
+
+  // @feature docs/feature/eval/library/context.md#登记敏感值
+  test("are stored and archived redacted, also when the value was registered later", () => {
+    expect(titles).toEqual(["before <redacted>", "after <redacted>"]);
+    expect(stored.record).toContain("group <redacted>");
+    expect([stored.record.includes(secret), stored.archive.includes(secret)]).toEqual([false, false]);
+  });
 });

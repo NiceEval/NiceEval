@@ -2308,9 +2308,11 @@ class AssertionsRuntimeImplementation {
       settlement.state === "errored" && settlement.failure !== undefined
         ? evaluatorFailureSummary(settlement.failure.cause, this.redactEvidenceText ?? redactOperandText)
         : undefined;
+    // Authors build names from values too, and every reader shows them.
+    const name = redactOperandText ?? ((value: string) => value);
     const display: AssertionDisplay = {
-      label: entry.display.label,
-      groupPath: entry.display.groupPath,
+      label: entry.display.label === undefined ? undefined : name(entry.display.label),
+      groupPath: entry.display.groupPath.map(name),
     };
     const redacted = redactEqualitySubject(settlement, redactOperandText);
     const subject = redacted?.material ?? entry.terminalSubject?.() ?? entry.subject;
