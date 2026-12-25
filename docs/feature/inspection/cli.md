@@ -600,17 +600,17 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
   文本视图在 Verdict 下写 `Errored because <N> required assertions are <result>: <原因短语> ×<count>`，末尾优先给出第一条的 `niceeval show @<locator> ae_<id> --full`。
   读者不下钻 `--full` 就能知道 errored 来自 Judge 调用失败、材料缺失还是执行错误。
 
+  Verdict 为 `failed`，或 Score Eval 因质量门失败归零时，result 带 `failedGates`，列出 `decision.gate` 为 `failed` 的断言。
+  每项给出 entryId、label、groupPath、`expected`、`actual`、`detail` 与 `truncated`。列表最多 20 项，另给 `total` 与 `omittedCount`。
+  期望与实际取自封存时已脱敏的判定说明。matcher 没有保存某个操作数时该字段为 `null`，文本写 `not recorded`，不从源码推断。
+  文本视图把这些断言放在费用之前，最多显示 5 项。每项附上读取完整证据的命令，其余用 `assertions --unmet` 读取。
+
   `attempt.get` 的 result 带 `stoppedAt`，读自 Assertions entry 的 `control`：有 entry 为 `stopped` 时是 `{ state: "available", value: { entryId, label } }`；
   全部 entry 的 control 都已记录且没有 `stopped` 时 value 为 `null`；有 entry 为 `not-recorded`（升级前的 Record）且没有 `stopped` 时为 `{ state: "unavailable", reason: "not-recorded" }`。
   它不改变 Verdict；只停不 gate 的检查失败后 Verdict 仍可能是 `passed`。
   文本视图在 Verdict 下写 `Stopped at <label>; later steps did not run`，Experiment 与 Results 表在该 Attempt 的 Verdict 后标注 `stopped`。
   errored Attempt 的诊断阶段是 `sandbox.prepare`、`sandbox.command` 或 `agent.install` 时，末尾 `Next` 优先给出 `execution` 里对应命令输出的命令。
   overview 与 `execution` 的 `cache-degraded` 诊断显示具名降级 reason 与受影响的 Before 节点；若有远端调用错误，给出可展开的稳定 ID。
-  Verdict 为 `failed`，或 Score Eval 因质量门失败归零时，result 带 `failedGates`，列出 `decision.gate` 为 `failed` 的断言。
-  每项给出 entryId、label、groupPath、`expected`、`actual`、`detail` 与 `truncated`。列表最多 20 项，另给 `total` 与 `omittedCount`。
-  期望与实际取自封存时已脱敏的判定说明。matcher 没有保存某个操作数时该字段为 `null`，文本写 `not recorded`，不从源码推断。
-  文本视图把这些断言放在费用之前，最多显示 5 项。每项附上读取完整证据的命令，其余用 `assertions --unmet` 读取。
-
 - `@<locator> assertions` 调用 `attempt.assertions`，显示断言条目的判定、分值、结构化理由与聚焦证据。
   `@<locator> ae_<id>` 选择单项断言；默认以 compact 紧凑摘要交付，加 `--full` 包含完整原始材料与上下文行。
 - `exp:<id>... assertions` 调用 `experiments.assertions`，按 Eval 把各 Experiment 的断言条目排成判据矩阵，见[跨 Experiment 的判据矩阵](#跨-experiment-的判据矩阵)。
@@ -771,18 +771,18 @@ Samples per Eval      1 baseline; 1 candidate
 
 指定 `--max-regressions <n>` 时，若退化题数超过门限则以非零退出，用于 CI 对照版本发布门禁（见 [REL-6](../../../user-story.md#周芷宁在发布前选出更合适的-agent-配置)）。
 门限只数单次退化，不读取按题结论。门禁失败而结论是 `inconclusive` 时，错误输出说明证据不足。
-按 Eval 把它们的断言条目排成「判据 × Planned attempt」矩阵。
-
-```sh
-niceeval show exp:harness/v0.19.0 exp:harness/canary assertions
-niceeval show exp:install/v0.20.0 exp:install/canary assertions --eval install/db-gpt
-```
 文本输出的 `Next` 与 document 的 `links` 指向两侧的 Run 与发生变化的 Attempt。
 
 ### 跨 Experiment 的判据矩阵
 
 校准评分判据时，作者要回答三个问题：哪条判据在所有候选上都是零分或满分，哪条只在某个候选上丢分，哪条没有被求值。
 单个 Attempt 的断言列表回答不了这些问题。`experiments.assertions` 在一个 `PublicationCutoff` 下读取一组 Experiment，
+按 Eval 把它们的断言条目排成「判据 × Planned attempt」矩阵。
+
+```sh
+niceeval show exp:harness/v0.19.0 exp:harness/canary assertions
+niceeval show exp:install/v0.20.0 exp:install/canary assertions --eval install/db-gpt
+```
 
 request 是 `{ kind: "experiments.assertions", experimentIds, evalIdPrefix?, continuation? }`；`continuation` 来自上一页 result，绑定同一 Experiment 集合、筛选与 cutoff。`experimentIds` 至少一项，去重后按 ID 排序；
 任一 ID 未命中时整次失败。`evalIdPrefix` 按 Eval ID 的路径前缀筛选，省略时包含全部 Eval。
