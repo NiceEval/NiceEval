@@ -1129,7 +1129,10 @@ export function createAssertionsRecordSchemas<Material, MaterialEncoded>(
     evaluatorFailure: Schema.optionalKey(Schema.toType(EvaluatorFailureSchema)),
     policy: Schema.toType(AssertionDecisionPolicySchema),
     control: Schema.Union([
-      Schema.Struct({ state: Schema.Literal("available"), value: Schema.Literals(["none", "continued", "stopped"]) }),
+      Schema.Struct({
+        state: Schema.Literal("available"),
+        value: Schema.Literals(["none", "pending", "continued", "stopped"]),
+      }),
       Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literal("not-recorded") }),
     ]),
     contribution: Schema.Union([
@@ -1170,7 +1173,10 @@ export function createAssertionsRecordSchemas<Material, MaterialEncoded>(
     evaluatorFailure: Schema.optionalKey(Schema.toType(EvaluatorFailureSchema)),
     policy: Schema.toType(AssertionDecisionPolicySchema),
     control: Schema.Union([
-      Schema.Struct({ state: Schema.Literal("available"), value: Schema.Literals(["none", "continued", "stopped"]) }),
+      Schema.Struct({
+        state: Schema.Literal("available"),
+        value: Schema.Literals(["none", "pending", "continued", "stopped"]),
+      }),
       Schema.Struct({ state: Schema.Literal("unavailable"), reason: Schema.Literal("not-recorded") }),
     ]),
     contribution: Schema.Union([

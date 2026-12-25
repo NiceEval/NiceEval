@@ -360,7 +360,7 @@ type AssertionDecisionPolicy = {
 };
 
 type AssertionControl =
-  | { readonly state: "available"; readonly value: "none" | "continued" | "stopped" }
+  | { readonly state: "available"; readonly value: "none" | "pending" | "continued" | "stopped" }
   | { readonly state: "unavailable"; readonly reason: "not-recorded" };
 
 type ExplanationRetention =
@@ -376,9 +376,13 @@ current writer 明确形成 requirement。Pass Boolean 默认 required，既有 
 
 stop 不能被 optional 豁免；它的 unavailable／errored 会让 Attempt errored。
 
-每个 entry 的 `control` 记录这条检查对后续步骤的实际影响：没有 `.require()` 为 `none`，有 `.require()` 且 condition 满足为 `continued`，condition 不满足、当前 continuation 因此停止为 `stopped`。
-它是运行时发生的事实，writer 在 `.require()` 结算时写入，reader 不从 policy、decision 或 source site 反推。
+每个 entry 的 `control` 记录这条检查对后续步骤的实际影响：没有 `.require()`，或 `t.require()` 从未启动时为 `none`；有 `.require()` 且 condition 满足为 `continued`，condition 不满足、当前 continuation 因此停止为 `stopped`。
+它是运行时发生的事实，writer 在 `.require()` 结算或 `test(t)` 结束时写入，reader 不从 policy、decision 或 source site 反推。
 漏写 `await` 时后续步骤照常执行，因此无论 condition 是否满足都为 `continued`。
+
+作者等待过、但到 `test(t)` 结束时仍未返回的 `.require()` 为 `pending`，例如它在 `Promise.race` 中输给定时器，或 Attempt 在等待中被中断。
+`test(t)` 结束后先结算漏写 `await` 的调用，再确定全部 `control`；此后返回的结果不再改变它。
+`pending` 表示这条检查的耗时已经影响后续步骤，因此与 `continued`、`stopped` 一样，不能只重新求值这条 Judge 而不重放 `test(t)`。
 
 `stopped` 不改变 Verdict 或归零规则：只停不 gate 的检查未满足时，Pass Eval 不因 stop 变为 `failed`，Score Eval 也不因 stop 归零。Score 的 gate condition 不改变单条 entry 自身的 contribution，因而允许同一 entry 同时保存未满足的 gate disposition 与连续 contribution（进入 `rawScore`），再在 Attempt 读侧将最终 `score` 归 `0`。
 
