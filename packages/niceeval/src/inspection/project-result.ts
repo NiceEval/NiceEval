@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import { ExperimentIdSchema, EvalIdSchema, RunIdSchema } from "../record/codec/identifiers.ts";
 import { NonNegativeSafeIntegerSchema } from "../record/family/common.ts";
 import { ATTEMPT_LOCATOR_PATTERN } from "../attempt-locator.ts";
-import { InspectionOverviewResultSchema } from "./results.ts";
+import { InspectionOverviewResultSchema, PlannedAttemptMetricsSchema } from "./results.ts";
 
 const LocatorSchema = Schema.String.check(Schema.makeFilter((value) => ATTEMPT_LOCATOR_PATTERN.test(value)));
 const PositionFields = {
@@ -11,6 +11,10 @@ const PositionFields = {
   evalId: EvalIdSchema,
   attemptOrdinal: NonNegativeSafeIntegerSchema,
 };
+const LatestAttemptSchema = Schema.Struct({
+  locator: LocatorSchema,
+  verdict: PlannedAttemptMetricsSchema.fields.verdict,
+});
 const PreviousResultSchema = Schema.Struct({ sourceRunId: RunIdSchema, locator: LocatorSchema });
 const ProjectIssueSchema: Schema.Codec<Schema.Json> = Schema.suspend(() =>
   Schema.Union([
@@ -34,6 +38,7 @@ export const InspectionProjectGapReasonSchema = Schema.Literals([
   "evidence-unavailable",
   "timeout-exceeded",
   "adoption-unproven",
+  "stateful-input",
 ]);
 
 export const InspectionProjectPlannedAttemptSchema = Schema.Union([
@@ -53,6 +58,8 @@ export const InspectionProjectPlannedAttemptSchema = Schema.Union([
     explanation: Schema.optionalKey(IdentityExplanationSchema),
     issues: Schema.Array(ProjectIssueSchema),
     sourceRunId: Schema.NullOr(RunIdSchema),
+    /** The Attempt already recorded for the current identity that still cannot fill this position. */
+    latestAttempt: Schema.NullOr(LatestAttemptSchema),
     previous: Schema.NullOr(PreviousResultSchema),
   }).check(
     Schema.makeFilter(

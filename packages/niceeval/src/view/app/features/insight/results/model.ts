@@ -20,7 +20,6 @@ interface OverviewCell {
   readonly costUSD: MetricValue<number>;
   readonly durationMs: MetricValue<number>;
   readonly tokens: MetricValue<number>;
-  readonly tally: Readonly<Record<Verdict, number>>;
   readonly members: readonly OverviewMember[];
 }
 
@@ -33,6 +32,7 @@ interface OverviewMember {
     | {
         readonly state: "published";
         readonly locator: string;
+        readonly verdict: Verdict | undefined;
         readonly score: MetricValue<number>;
         readonly costUSD: MetricValue<number>;
         readonly durationMs: MetricValue<number>;
@@ -72,6 +72,8 @@ export interface ClosedOverview {
   readonly cells: readonly OverviewCell[];
   readonly experiments: readonly OverviewExperiment[];
   readonly catalog: ViewCatalogSelection;
+  /** Experiments of the current project whose latest usable Attempts failed or errored, in contract order. */
+  readonly failingExperiments: readonly { readonly experimentId: string; readonly failing: number }[];
 }
 
 interface ResultsPageBase {
@@ -100,13 +102,65 @@ export type ResultsPageModel = ResultsPageBase &
 
 type CurrentProject = InspectionSuccessDocumentFor<"project.get">["project"];
 
-/** Groups already closed project.get slots for presentation; no recorded member is reselected. */
+type CurrentSlot = CurrentProject["plannedAttempts"][number];
+
+export interface CurrentResultRow {
+  readonly slot: CurrentSlot;
+  readonly verdict: Verdict | null;
+  /** Present only for a scored Attempt that counts toward the current results. */
+  readonly score: CurrentProject["cells"][number]["score"] | undefined;
+  /** The Attempt that explains this row; null when the position has none under the current identity. */
+  readonly locator: string | null;
+}
+
+function isFailing({ verdict }: CurrentResultRow): boolean {
+  return verdict === "failed" || verdict === "errored";
+}
+
+/**
+ * Groups already closed project.get slots for presentation; no recorded member is reselected.
+ * Failures come first, and the contract order is otherwise preserved.
+ */
 export function currentExperimentRows(project: CurrentProject) {
-  return project.experiments.map((experiment) => {
-    const slots = project.plannedAttempts.filter((slot) => slot.experimentId === experiment.experimentId);
-    const covered = slots.filter((slot) => slot.state === "reuse").length;
-    return { experiment, slots, covered, gaps: slots.length - covered };
-  });
+  const members = new Map(
+    project.cells.flatMap((cell) =>
+      cell.members.flatMap((member) =>
+        member.publication.state === "published" ? [[member.publication.attemptLocator, member] as const] : [],
+      ),
+    ),
+  );
+  function closeRow(slot: CurrentSlot): CurrentResultRow {
+    if (slot.state === "gap")
+      return {
+        slot,
+        verdict: slot.latestAttempt?.verdict ?? null,
+        score: undefined,
+        locator: slot.latestAttempt?.locator ?? null,
+      };
+    const member = members.get(slot.locator);
+    return {
+      slot,
+      verdict: member?.verdict ?? null,
+      score: member?.verdict === "scored" ? member.score : undefined,
+      locator: slot.locator,
+    };
+  }
+  return project.experiments
+    .map((experiment) => {
+      const rows = project.plannedAttempts
+        .filter((slot) => slot.experimentId === experiment.experimentId)
+        .map(closeRow)
+        .sort((left, right) => Number(isFailing(right)) - Number(isFailing(left)));
+      const covered = rows.filter(({ slot }) => slot.state === "reuse").length;
+      return { experiment, rows, covered, gaps: rows.length - covered, failing: rows.filter(isFailing).length };
+    })
+    .sort((left, right) => Number(right.failing > 0) - Number(left.failing > 0));
+}
+
+export function currentFailingExperiments(project: CurrentProject): ClosedOverview["failingExperiments"] {
+  return currentExperimentRows(project).flatMap(({ experiment: { experimentId }, failing }) =>
+    failing === 0 ? [] : [{ experimentId, failing }],
+  );
 }
 
 export function closeOverview(
@@ -121,7 +175,6 @@ export function closeOverview(
     costUSD: projectMetric(cell.costUSD),
     durationMs: projectMetric(cell.durationMs),
     tokens: projectMetric(cell.tokens),
-    tally: cell.verdict.tally,
     members: cell.members.map((member) => ({
       runId: member.runId,
       attemptOrdinal: member.attemptOrdinal,
@@ -130,6 +183,7 @@ export function closeOverview(
           ? {
               state: "published" as const,
               locator: member.publication.attemptLocator,
+              verdict: member.verdict ?? undefined,
               score: projectMetric(member.score),
               costUSD: projectMetric(member.costUSD),
               durationMs: projectMetric(member.durationMs),
@@ -183,6 +237,7 @@ export function closeOverview(
     ({ locator }) => locator,
   );
   return {
+    failingExperiments: [],
     cells,
     experiments,
     catalog: {
@@ -264,14 +319,13 @@ export function overviewData(
 function closeEvalRow(cell: OverviewCell): ExperimentListEvalRow {
   const attempts = cell.members.flatMap((member): readonly AttemptListItem[] => {
     if (member.publication.state !== "published") return [];
-    const verdict = cell.members.length === 1 ? onlyVerdict(cell.tally) : undefined;
     return [
       {
         locator: member.publication.locator,
         experimentId: cell.experimentId,
         evalId: cell.evalId,
         attemptOrdinal: member.attemptOrdinal,
-        verdict,
+        verdict: member.publication.verdict,
         failureSummary: undefined,
         evaluationKind: cell.evaluationKind === "pass" ? "pass" : "points",
         score: member.publication.score,
@@ -312,25 +366,6 @@ function groupMetrics(groups: readonly OverviewGroup[]): ReadonlyMap<string, Exp
         ] as const,
     ),
   );
-}
-
-function onlyVerdict(tally: Readonly<Record<Verdict, number>>): Verdict | undefined {
-  if (tally.passed === 1 && tally.failed === 0 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 0) {
-    return "passed";
-  }
-  if (tally.passed === 0 && tally.failed === 1 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 0) {
-    return "failed";
-  }
-  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 1 && tally.errored === 0 && tally.skipped === 0) {
-    return "scored";
-  }
-  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 0 && tally.errored === 1 && tally.skipped === 0) {
-    return "errored";
-  }
-  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 1) {
-    return "skipped";
-  }
-  return undefined;
 }
 
 function uniqueBy<Value>(values: readonly Value[], keyOf: (value: Value) => string): readonly Value[] {

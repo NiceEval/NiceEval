@@ -47,13 +47,16 @@ export function unavailableValue<Value>(): AvailableValue<Value> {
   return { state: "unavailable" };
 }
 
+/** A partial duration is a known lower bound because some activities are missing. */
+export type AttemptDurationView = AvailableValue<number> | { readonly state: "partial"; readonly value: number };
+
 export interface AttemptSummaryData {
   readonly experimentId: string;
   readonly adapter: ClosedAdapterIdentity | undefined;
   readonly identity: AttemptIdentityView;
   readonly verdict: import("../../../../../../shared/types.ts").ProjectedVerdict;
   readonly startedAt: string | undefined;
-  readonly durationMs: AvailableValue<number>;
+  readonly durationMs: AttemptDurationView;
   readonly capabilities: AttemptCapabilitiesView;
   readonly totalScore: number | undefined;
 }
@@ -165,7 +168,15 @@ export interface AttemptAssertionView {
   readonly score: AttemptScoreView | undefined;
 }
 
+/** An Assertion whose full detail is not on the page; it is always listed with the reason. */
+export type AttemptUnresolvedAssertion = { readonly entryId: string } & (
+  | { readonly state: "paged" }
+  | { readonly state: "not-recorded" | "invalid" }
+  | { readonly state: "unreadable"; readonly reason: string }
+);
+
 export interface AttemptAssertionsData {
+  readonly unresolved: readonly AttemptUnresolvedAssertion[];
   readonly attention: readonly AttemptAssertionView[];
   readonly passedGroups: readonly {
     readonly group: string;

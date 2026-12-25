@@ -26,12 +26,17 @@ Header 右上角先显示 `Experiments` selector，再显示 `Language`。Result
 通过率或分数为纵轴。Run identity 是 Attempt member 的 provenance；读者可以
 按 exact Run identity 打开 Run debugger，或从 Attempt 行打开 Attempt debugger。
 
+当前 Results 的每个位置直接显示判定或分数，并链接到对应 Attempt。失败与错误排在最前，含有它们的 Experiment 默认展开。
+执行出错的 Attempt 虽然不能计入当前结果，仍显示判定、入口和需要重跑的原因。未选中的 Experiment 有失败时，概览下方列出名称、数量与链接。
+需要运行的位置使用 [Inspection 的人读短语](../inspection/cli.md#当前-results)，不显示内部原因码。
+
 Experiment、Eval 与 Attempt 行的 token 和单一 cost 列读取同一个 Inspection selector。父行按 origin Attempt 与 call identity
 并集聚合，不因引用或展示分页重复计量；partial 与 unknown 在每一层保持可见。
 
 Run debugger 显示 state、`expected`／`published`／`missing`、pending/absence、coverage、指标分母、Planned attempt bindings 与
 Attempt locators。Attempt debugger 连续呈现身份、判定、source、assertions、trace、tool input/output、timeline、
-usage、commands、diagnostics 与 diff。partial、unavailable 与 truncated 始终是可见事实。
+usage、commands、diagnostics 与 diff。未通过的断言先于用量和证据列出，并附期望与原因。
+详情过大的断言先显示名称与结果，读者点击后加载完整内容。未记录、损坏或无法显示的断言逐条列出原因，不从页面消失。partial、unavailable 与 truncated 始终是可见事实。
 
 ## 预设调试能力：Match 判定、Trace 瀑布图与 Diff
 

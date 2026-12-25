@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { beforeAll, expect, test } from "vitest";
+import { readPagedAssertion } from "../../packages/niceeval/src/view/app/features/insight/attempt/model/assertion-pages.ts";
 import {
   createJudgeProject,
   invokeCli,
@@ -122,4 +123,22 @@ test("full assertion pages reconstruct the sealed UTF-8 source facts", () => {
   }
   expect([...sourceCopies].sort()).toEqual(["atEvaluation", "final"]);
   expect(restoredBytes).toBeGreaterThan(512 * 1024);
+});
+
+// @feature docs/feature/insight/README.md#first-party-review
+test("View rebuilds a paged assertion into the detail it renders for an unpaged one", async () => {
+  const pages = documents.map((doc) => {
+    const detail = narrowInspectionSuccess(doc, "attempt.assertion.detail");
+    if (!detail.success) throw new Error(detail.reason);
+    return detail.value;
+  });
+  const [first, ...rest] = pages;
+  const { assertion } = await readPagedAssertion(first!, async () => rest.shift()!);
+  expect(rest).toEqual([]);
+  if (!("matcher" in assertion) || !("entry" in assertion)) throw new Error("Expected a full assertion detail");
+  expect(assertion.display.label).toBe("complete source");
+  expect(assertion.entry.decision.result).toBe("matched");
+  expect(JSON.stringify(assertion.matcher)).toContain("é".repeat(repeat));
+
+  await expect(readPagedAssertion(first!, async () => pages.at(-1)!)).rejects.toThrow(/contiguous/u);
 });

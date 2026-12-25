@@ -179,6 +179,12 @@ test("a group accumulates across attempts and resumes from the last committed ch
     const accepted = await invokeCli(cwd, ["accept", published[0]!, "--dry"]);
     expect(accepted.code).not.toBe(0);
     expect(accepted.stderr).toContain("state-adoption-unsupported");
+    const current = await runCli(cwd, ["show", "--json"]);
+    expect(current.exitCode, current.stderr).toBe(0);
+    expect(JSON.parse(current.stdout.trim().split("\n")[0]!).project.plannedAttempts).toMatchObject([
+      { state: "gap", reason: "stateful-input", latestAttempt: null },
+      { state: "gap", reason: "stateful-input", latestAttempt: null },
+    ]);
     expect(first[1].checkpoint.digest).toBe("sha256:d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35");
     const next = await execute(cwd, "runs");
     expect(next.map(({ event }) => event)).toEqual(["restored", "saved"]);

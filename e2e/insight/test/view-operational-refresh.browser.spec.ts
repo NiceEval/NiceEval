@@ -224,10 +224,11 @@ test("当前 Results 在仅修改评估用例后刷新为缺口，显式展开�
           .getByRole("combobox", { name: "Experiments" })
           .selectOption({ label: "singleton/main" });
         const summary = page.getByRole("region", { name: "Summary" });
-        await expect(summary.getByText("Covered")).toBeVisible();
+        await expect(summary.getByText("Up to date", { exact: true })).toBeVisible();
         await expect(summary.getByText("1/1")).toBeVisible();
-        await expect(summary.getByText("Gaps")).toBeVisible();
-        await expect(summary.getByText("0", { exact: true })).toBeVisible();
+        await expect(summary.getByText("Need a run", { exact: true })).toBeVisible();
+        await expect(summary.getByText("Failed or errored", { exact: true })).toBeVisible();
+        await expect(summary.getByText("0", { exact: true })).toHaveCount(2);
         await expect(summary.getByText("Total score")).toBeVisible();
 
         const evalPath = join(projectRoot, "evals", "inspection.eval.ts");
@@ -251,7 +252,7 @@ test("当前 Results 在仅修改评估用例后刷新为缺口，显式展开�
         await expect(summary.getByText("1", { exact: true })).toBeVisible();
         await openMainHierarchy(page);
         const experiment = page.getByRole("region", { name: "main" });
-        await expect(experiment.getByText("Gap: identity-mismatch")).toBeVisible();
+        await expect(experiment.getByText(/^Needs rerun: .*inspection\.eval\.ts changed/u)).toBeVisible();
         await expect(experiment.getByRole("button", { name: "niceeval exp main --dry" })).toBeVisible();
         const showHistory = page.getByRole("checkbox", { name: "Show history" });
         const previous = experiment.getByRole("link", { name: "Previous result" });

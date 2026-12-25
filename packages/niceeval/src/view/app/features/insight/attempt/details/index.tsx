@@ -9,7 +9,7 @@ import type {
   InspectionSuccessDocumentFor,
 } from "@niceeval/inspection/public.ts";
 import { inspectionQueryOptions, useCurrentGeneration, useInspectionQuery } from "../../data/index.ts";
-import { attemptOperations, detailOperation } from "../../data/operations.ts";
+import { attemptOperations, attemptTimingOperation, detailOperation } from "../../data/operations.ts";
 import {
   Callouts,
   Col,
@@ -28,6 +28,8 @@ import {
   type ReportLocale,
 } from "../../components/primitives/shared.ts";
 import type { AttemptPageModel } from "../model/page.ts";
+import { pagedAssertion, readPagedAssertion } from "../model/assertion-pages.ts";
+import { AssertionOverview, type UnresolvedAssertionRow } from "./assertion-overview.tsx";
 import {
   projectAssertions,
   projectCommands,
@@ -83,6 +85,11 @@ export function AttemptSummary({
             ? t("attempt.adapterRevisionNotDeclared")
             : data.adapter.behaviorRevision
         }`;
+  function durationText(): string {
+    if (data.durationMs.state === "unavailable") return t("cell.metricUnavailable");
+    const duration = formatDurationMs(data.durationMs.value);
+    return data.durationMs.state === "partial" ? `${duration} (${t("current.partial")})` : duration;
+  }
   return (
     <div className="niceeval-attempt-summary">
       <div className="niceeval-attempt-summary-head">
@@ -105,10 +112,7 @@ export function AttemptSummary({
         {data.startedAt === undefined ? null : (
           <Kpi label={t("attempt.started")} value={formatInstant(data.startedAt, locale)} />
         )}
-        <Kpi
-          label={t("attempt.duration")}
-          value={data.durationMs.state === "available" ? formatDurationMs(data.durationMs.value) : "—"}
-        />
+        <Kpi label={t("attempt.duration")} value={durationText()} />
       </div>
     </div>
   );
@@ -486,14 +490,37 @@ export function AttemptDetails({
   const assertionQueries = useQueries({
     queries: assertionOperations.map((value) => inspectionQueryOptions(generation, value)),
   });
+  // Large details arrive in pages. Their outcome is read at once; the full evidence only on request.
+  const [requested, setRequested] = useState<ReadonlySet<string>>(
+    new Set(aspect === "assertions" && selectedId !== undefined ? [selectedId] : []),
+  );
+  const paged = assertionOperations.flatMap((value, index) => {
+    const document = assertionQueries[index]?.data;
+    return document === undefined || pagedAssertion(document) === undefined ? [] : [{ operation: value, document }];
+  });
+  const outcomeQueries = useQueries({
+    queries: paged.map(({ operation: value }) =>
+      inspectionQueryOptions(generation, { ...value, projection: "compact" as const }),
+    ),
+  });
+  const fullQueries = useQueries({
+    queries: paged.map(({ operation: value, document }) => ({
+      queryKey: ["insight-paged-assertion", generation.identity, value.locator, value.entryId] as const,
+      queryFn: () =>
+        readPagedAssertion(document, (continuation) =>
+          generation.inspectRepository({ ...value, projection: "full" as const, continuation }),
+        ),
+      enabled: requested.has(value.entryId),
+      retry: false,
+    })),
+  });
   const traceDetailQueries = useQueries({
     queries: traceOperations.map((value) => inspectionQueryOptions(generation, value)),
   });
   const traceQuery = useInspectionQuery(attemptOperations(model.locator)[1]);
-  const timingQuery = useInspectionQuery(
-    operation("attempt.timing", { kind: "attempt.timing", locator: model.locator }),
-    { select: (value) => projectTiming(value, model.locator) },
-  );
+  const timingQuery = useInspectionQuery(attemptTimingOperation(model.locator), {
+    select: (value) => projectTiming(value, model.locator),
+  });
   const usageQuery = useInspectionQuery(operation("attempt.usage", { kind: "attempt.usage", locator: model.locator }));
   const sourcesQuery = useInspectionQuery(
     operation("attempt.sources", { kind: "attempt.sources", locator: model.locator }),
@@ -524,9 +551,16 @@ export function AttemptDetails({
       </div>
     );
 
-  const assertionDocuments = assertionQueries.map(
-    (query) => query.data as InspectionSuccessDocumentFor<"attempt.assertion.detail">,
+  const pagedRows = new Map(
+    paged.map(({ operation: { entryId } }, index) => [
+      entryId as string,
+      { outcome: outcomeQueries[index]?.data, full: fullQueries[index] },
+    ]),
   );
+  const assertionDocuments = assertionQueries.map((query) => {
+    const document = query.data as InspectionSuccessDocumentFor<"attempt.assertion.detail">;
+    return pagedRows.get(document.assertion.entryId)?.full?.data ?? document;
+  });
   const traceDetails = traceDetailQueries.map(
     (query) => query.data as InspectionSuccessDocumentFor<"attempt.trace.detail">,
   );
@@ -542,6 +576,21 @@ export function AttemptDetails({
     ),
     sliceData(conversation),
   );
+  const unresolvedAssertions = (sliceData(assertions)?.unresolved ?? []).map((item): UnresolvedAssertionRow => {
+    const row = pagedRows.get(item.entryId);
+    const compact = row?.outcome?.assertion;
+    return {
+      ...item,
+      label: model.assertionLabels.get(item.entryId) ?? item.entryId,
+      result: compact !== undefined && "entry" in compact ? compact.entry.decision.result : undefined,
+      loading: row?.full?.isFetching ?? false,
+      failure: row?.full?.error?.message,
+      load: () => {
+        if (requested.has(item.entryId)) void row?.full?.refetch();
+        else setRequested(new Set([...requested, item.entryId]));
+      },
+    };
+  });
   const notices = [
     ...attemptDiagnosticsContent(sliceData(diagnostics)),
     ...evidenceSliceCallouts("Assertions", assertions),
@@ -613,6 +662,15 @@ export function AttemptDetails({
           </section>
         );
       })}
+      {aspect === undefined || aspect === "assertions" || aspect === "source" ? (
+        <AssertionOverview
+          locator={model.locator}
+          state={model.assertionsState}
+          failed={sliceData(assertions)?.attention.filter(({ display }) => display.outcome === "failed") ?? []}
+          unresolved={unresolvedAssertions}
+          locale={locale}
+        />
+      ) : null}
       {aspect === undefined || aspect === "usage" ? <ExternalUsage usage={usageQuery.data!.usage} /> : null}
       <Callouts items={notices} locale={locale} className="" />
       {sourceEvidence()}

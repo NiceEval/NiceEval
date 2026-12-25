@@ -78,7 +78,11 @@ Inspection 消费这个冻结输入并关闭当前指标；终端与浏览器不
 | `state` | 字段 |
 | --- | --- |
 | `reuse` | `sourceRunId`、`locator`、`relation`、`action`，均指向已发布 Member 及其 exact Attempt；经身份域变更沿用时另有 `explanation`。 |
-| `gap` | `reason`、`issues`、可空 `sourceRunId`、`previous`；`previous` 为 `null` 或仅含 `sourceRunId`、`locator` 的历史入口。`reason` 为 `identity-mismatch` 或 `adoption-unproven` 时另有 `explanation`。 |
+| `gap` | `reason`、`issues`、可空 `sourceRunId`、`latestAttempt`、`previous`；`latestAttempt` 为 `null` 或含 `locator` 与可空 `verdict`。`previous` 为 `null` 或仅含 `sourceRunId`、`locator` 的历史入口。`reason` 为 `identity-mismatch` 或 `adoption-unproven` 时另有 `explanation`。 |
+
+`latestAttempt` 指向执行身份与当前目标一致、但不能计入当前结果的最近 Attempt，例如执行出错或超时的那一次。
+它不是历史参照，因此不需要 `includeHistory`，也不进入覆盖数、判定计数或分数。
+`identity-mismatch`、`adoption-unproven`、`stateful-input` 与没有已发布 Attempt 的位置为 `null`。
 
 `explanation` 是[差异说明](../experiments/architecture/cache.md#差异说明)的 `IdentityExplanation`，与 `exp --dry --json`、`accept --dry` 同一结构和同一比较对象。
 reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变更；digest 直接相等的沿用不带该字段。
@@ -88,7 +92,7 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 
 - `no-result`、`pending`、`not-published`；
 - `identity-mismatch`、`outcome-ineligible`、`score-incomplete`；
-- `evidence-unavailable`、`timeout-exceeded`、`adoption-unproven`、`stateful-input`。
+- `evidence-unavailable`、`timeout-exceeded`、`adoption-unproven`、`stateful-input`、`dynamic-module-unresolved`。
 
 人读输出不印 reason 代码，也不出现 `gap` 一词，按下表写成读者能直接理解的英文短语；`--json` 仍交付原始 reason。有差异说明时，短语后直接接变化摘要，例如 `Needs rerun: candidateVersion changed (0.20.1-canary.123 → 0.21.0)`。
 
@@ -104,11 +108,12 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 | `timeout-exceeded` | `Needs rerun: timed out` |
 | `adoption-unproven` | `Needs review: earlier result not proven equivalent` |
 | `stateful-input` | `Reruns every time: uses state` |
+| `dynamic-module-unresolved` | `Needs rerun: source could not be resolved` |
 
 概览的计数同样用普通的话：`Covered N/M` 写成 `Up to date N/M`，`Gaps K` 写成 `Need a run K`，`Reference results` 写成 `Earlier results for these`。
 
 State 位置在 `project.get` 中是 `gap`，reason 为 `stateful-input`；没有 reader 错误时 issues 为空，previous 可以指向历史 Attempt。
-例如位置片段为 `{"experimentId":"codex-mempal","evalId":"react-hook-form/first","attemptOrdinal":1,"state":"gap","reason":"stateful-input","issues":[],"sourceRunId":null,"previous":null}`。
+例如位置片段为 `{"experimentId":"codex-mempal","evalId":"react-hook-form/first","attemptOrdinal":1,"state":"gap","reason":"stateful-input","issues":[],"sourceRunId":null,"latestAttempt":null,"previous":null}`。
 这不修改固定历史 Run 的 Verdict；`exp --dry` 说明本轮执行，不能把历史 saved 当作下一次起点等价证明。
 
 底层 reader 或 planning 的具名原因及其作用域保留在 `issues`，不能把损坏或不支持折成 `no-result`。

@@ -58,7 +58,8 @@ export function assertionDetailOf(assertion: AttemptAssertionView): SourceLineDe
 
 export function attemptAssertionsContent(data: AttemptAssertionsData | undefined): TableContent | undefined {
   if (data === undefined || (data.attention.length === 0 && data.passedGroups.length === 0)) return undefined;
-  const rows: TableContentRow[] = data.attention.map((assertion) => ({
+  const listed = [...data.attention, ...data.passedGroups.flatMap(({ items }) => items)];
+  const rows: TableContentRow[] = listed.map((assertion) => ({
     key: assertion.entryId,
     cells: {
       name: { kind: "text", text: assertion.display.name },

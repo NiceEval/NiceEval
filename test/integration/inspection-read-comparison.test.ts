@@ -1638,6 +1638,12 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
           expect.objectContaining({ evalId: "score/partial", state: "gap", reason: "outcome-ineligible" }),
         ]),
       );
+      // The latest Attempt already matches the current identity, so its failure is reachable without history.
+      const partial = scoreProject.plannedAttempts.find((slot) => slot.evalId === "score/partial")!;
+      expect(partial).toMatchObject({
+        previous: null,
+        latestAttempt: { locator: expect.stringMatching(/^@/u), verdict: "errored" },
+      });
 
       const passProj = selectInspectionOperation(facts, {
         kind: "project.get",
@@ -1693,7 +1699,9 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
           experimentIds: ["current-pass" as ExperimentId],
         }).project;
         const changedSlot = passProj.plannedAttempts.find((slot) => slot.evalId === "changed")!;
-        expect(changedSlot).toMatchObject({ state: "gap", reason: "identity-mismatch", previous: null });
+        expect(changedSlot).toMatchObject({
+          state: "gap", reason: "identity-mismatch", previous: null, latestAttempt: null,
+        });
         const reference = selectInspectionOperation(facts, {
           kind: "project.get",
           experimentIds: ["current-pass" as ExperimentId],

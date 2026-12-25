@@ -110,7 +110,14 @@ function CurrentResultsPage({
   const historical = showHistory ? references.data : undefined;
   return (
     <>
-      <CurrentResults project={historical?.project ?? model.current} locale={locale}>
+      <CurrentResults
+        project={historical?.project ?? model.current}
+        otherFailures={model.overview.failingExperiments.filter(
+          ({ experimentId }) =>
+            model.selectedExperiments.length > 0 && !model.selectedExperiments.includes(experimentId),
+        )}
+        locale={locale}
+      >
         <label>
           <input
             type="checkbox"

@@ -12,6 +12,7 @@ import type {
   AttemptDiagnosticsData,
   AttemptMatcherDetail,
   AttemptMatcherTarget,
+  AttemptUnresolvedAssertion,
   AttemptUsageObservation,
   ClosedEvidenceSlice,
   UsageTableData,
@@ -158,13 +159,20 @@ function closeAssertions(
   readonly data: AttemptAssertionsData;
   readonly slice: ClosedEvidenceSlice<AttemptAssertionsData>;
 } {
-  const entries = details.flatMap((detail) => {
-    try {
-      return [closeAssertion(detail, locator, generationId)];
-    } catch {
-      return [];
+  const entries: AttemptAssertionView[] = [];
+  const unresolved: AttemptUnresolvedAssertion[] = [];
+  for (const detail of details) {
+    const entryId = stringField(detail, "entryId");
+    if (detail.state === "paged" || detail.state === "not-recorded" || detail.state === "invalid") {
+      unresolved.push({ entryId, state: detail.state });
+      continue;
     }
-  });
+    try {
+      entries.push(closeAssertion(detail, locator, generationId));
+    } catch (cause) {
+      unresolved.push({ entryId, state: "unreadable", reason: cause instanceof Error ? cause.message : String(cause) });
+    }
+  }
   const attention = entries.filter((entry) => entry.display.outcome !== "passed" || entry.score !== undefined);
   const passed = entries.filter((entry) => entry.display.outcome === "passed" && entry.score === undefined);
   const byGroup = new Map<string, AttemptAssertionView[]>();
@@ -176,6 +184,7 @@ function closeAssertions(
   }
   const scoreEntries = entries.flatMap(({ score }) => (score === undefined ? [] : [score]));
   const data: AttemptAssertionsData = {
+    unresolved,
     attention,
     passedGroups: [...byGroup].map(([group, items]) => ({
       group,

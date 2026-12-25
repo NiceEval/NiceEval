@@ -4,7 +4,7 @@ import { ViewRuntime, InspectionRuntimeProvider, type GenerationLease } from "./
 import { overviewOperation, projectOperation, RouteInputError } from "./features/insight/data/operations.ts";
 import { attemptQueryOptions } from "./features/insight/attempt/data/load.ts";
 import { resultsQueryOptions, experimentQueryOptions } from "./features/insight/results/load.ts";
-import { closeOverview, type ClosedOverview } from "./features/insight/results/model.ts";
+import { closeOverview, currentFailingExperiments, type ClosedOverview } from "./features/insight/results/model.ts";
 import { runQueryOptions } from "./features/insight/run/load.ts";
 import {
   InsightApp,
@@ -484,10 +484,11 @@ async function loadOverview(
 ): Promise<ClosedOverview> {
   if (mode === "current") {
     const { project, selection } = await lease.inspect(projectOperation());
-    if (runIds.length === 0) return closeOverview({ overview: project, selection });
+    const failingExperiments = currentFailingExperiments(project);
+    if (runIds.length === 0) return { ...closeOverview({ overview: project, selection }), failingExperiments };
     const requested = closeOverview(await lease.inspect(overviewOperation(runIds)));
     return withCurrentCatalog(
-      requested,
+      { ...requested, failingExperiments },
       project.experiments.map((entry) => entry.experimentId),
     );
   }

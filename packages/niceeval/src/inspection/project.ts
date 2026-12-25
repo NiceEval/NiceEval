@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { resolveInspectionMemberAttempt } from "./facts.ts";
+import { attemptVerdict } from "./verdict.ts";
 import { isSuperseded, positionKey as logicalKey } from "./run-selection.ts";
 import { aggregateInspectionCurrentSlots, selectInspectionOverview } from "./overview.ts";
 import type { FrozenProjectInput } from "./project-input.ts";
@@ -104,6 +105,7 @@ export function selectInspectionProject(
       state: "gap" as const,
       reason,
       sourceRunId: !includeHistory && isSuperseded(slot) ? null : (slot.sourceBarrier?.runId ?? null),
+      latestAttempt: latestAttempt(input, slot),
       previous: publishedPrevious,
       ...(explanation === undefined ? {} : { explanation }),
       issues: [
@@ -135,6 +137,26 @@ export function selectInspectionProject(
     cells: overview.cells,
     history,
   });
+}
+
+// Attempts recorded under another identity stay behind the explicit history request.
+function latestAttempt(
+  input: FrozenProjectInput,
+  slot: Extract<FrozenProjectInput["assessments"][number], { state: "gap" }>,
+) {
+  const candidate = slot.candidate;
+  if (candidate === undefined || isSuperseded(slot)) return null;
+  const run = input.runs.find((run) => run.run.runId === candidate.sourceRunId);
+  const expected = run?.run.expectedSlots.find(
+    (expected) => expected.evalId === slot.evalId && expected.attemptOrdinal === slot.attempt,
+  );
+  const member = run?.members.find((member) => member.slotId === expected?.slotId);
+  const resolved = run && member ? resolveInspectionMemberAttempt(input.runs, run, member) : undefined;
+  if (resolved === undefined) return null;
+  return {
+    locator: candidate.locator,
+    verdict: attemptVerdict(resolved, undefined, slot.evaluationKind) ?? null,
+  };
 }
 
 // Current coverage counts reusable results. Recorded plans also retain published
@@ -222,6 +244,8 @@ function gapReason(
       return "timeout-exceeded";
     case "adoption-unproven":
       return "adoption-unproven";
+    case "stateful-input":
+      return "stateful-input";
     default:
       return "evidence-unavailable";
   }

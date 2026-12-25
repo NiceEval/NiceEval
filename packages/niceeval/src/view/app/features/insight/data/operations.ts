@@ -47,6 +47,12 @@ export function attemptOperations(
   return [attempt, trace];
 }
 
+export function attemptTimingOperation(locator: string): InspectionOperationFor<"attempt.timing"> {
+  const timing = decoded({ kind: "attempt.timing", locator });
+  if (timing.kind !== "attempt.timing") throw new RouteInputError("Invalid attempt route.");
+  return timing;
+}
+
 export function detailOperation(input: unknown) {
   const operation = decoded(input);
   switch (operation.kind) {
