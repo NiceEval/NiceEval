@@ -8,6 +8,7 @@ import { experimentHost } from "niceeval/experiment/host";
 import { OpenAIProvider } from "niceeval/judge";
 import { prepareCurrentTarget } from "../../packages/niceeval/src/experiment/host/current.ts";
 import { compareAttemptIdentities } from "../../packages/niceeval/src/runner/manifest.ts";
+import { createRecordProject } from "./fixtures/record-harness/project.ts";
 
 const BASE = {
   // Experiment
@@ -166,13 +167,15 @@ test("combined changes never cancel out, and undoing them restores both identiti
 });
 
 // @feature docs/feature/replayable-grading/README.md#identity-classification
-test("the public plan reports both identities", async () => {
-  const identity = await identify();
+test("the public plan reports both identities", async ({ onTestFinished }) => {
+  const cwd = await createRecordProject("niceeval-plan-identity-", { held: false });
+  onTestFinished(() => rm(cwd, { recursive: true, force: true }));
+  const target = await Effect.runPromise(prepareCurrentTarget({ cwd, config, freshImport: true }));
   const result = await Effect.runPromise(
     experimentHost.invocation.plan({ cwd, experimentSelector: "runs", config, preview: true, overrides: {} }),
   );
   if (result.status !== "ready" || !result.dry) throw new Error(JSON.stringify(result));
-  expect(result.dry.slots.map((slot) => slot.target.identity)).toEqual([identity]);
+  expect(result.dry.slots.map((slot) => slot.target.identity)).toEqual([target.slots[0]!.identity]);
 });
 
 // @feature docs/feature/replayable-grading/README.md#identity-classification
