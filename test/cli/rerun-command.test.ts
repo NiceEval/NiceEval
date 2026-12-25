@@ -58,13 +58,17 @@ async function planned(argv: readonly string[]): Promise<Set<string> | undefined
   );
 }
 
-/** What a real shell passes on when the suggestion is pasted. */
-function shellWords(command: string): string[] {
-  const output = execFileSync("sh", ["-c", `niceeval() { printf '%s\\0' "$@"; }; ${command}`], {
+/** What one real shell passes on for each suggestion that is pasted into it. */
+function shellWords(commands: readonly string[]): string[][] {
+  const output = execFileSync("sh", ["-c", `niceeval() { printf '%s\\0' "$#" "$@"; }\n${commands.join("\n")}`], {
     encoding: "utf8",
     env: { HOME: "/expanded" },
   });
-  return output.split("\0").slice(0, -1);
+  const fields = output.split("\0").slice(0, -1);
+  const words: string[][] = [];
+  for (let at = 0; at < fields.length; at += Number(fields[at]) + 1)
+    words.push(fields.slice(at + 1, at + 1 + Number(fields[at])));
+  return words;
 }
 
 const optional = <T>(value: fc.Arbitrary<T>) => fc.option(value, { nil: undefined });
@@ -86,52 +90,61 @@ const commands = fc.record({
   }),
 });
 
+const coverage: { original: string[]; selected: Set<string> | undefined; rerun: Set<string> | undefined }[] = [];
+
+beforeAll(async () => {
+  for (const { experiment, selector, evals, values } of fc.sample(commands, 20)) {
+    const positionals = experiment !== undefined ? evals : selector === undefined ? [] : [selector, ...evals];
+    const original = [
+      "exp",
+      ...positionals,
+      ...(experiment ?? []).flatMap((id) => ["--experiment", id]),
+      ...Object.entries(values).flatMap(([name, value]) =>
+        value === undefined ? [] : [value === true ? `--${name}` : `--${name}=${value}`],
+      ),
+    ];
+    coverage.push({
+      original,
+      selected: await planned(original),
+      rerun: await planned(shellWords([rerunCommand({ ...values, experiment }, positionals)])[0]!),
+    });
+  }
+}, 120_000);
+
 // @feature docs/feature/experiments/README.md#cli-failures
-test("the suggested rerun covers exactly what the original command selected", async () => {
-  await fc.assert(
-    fc.asyncProperty(commands, async ({ experiment, selector, evals, values }) => {
-      const positionals = experiment !== undefined ? evals : selector === undefined ? [] : [selector, ...evals];
-      const original = [
-        "exp",
-        ...positionals,
-        ...(experiment ?? []).flatMap((id) => ["--experiment", id]),
-        ...Object.entries(values).flatMap(([name, value]) =>
-          value === undefined ? [] : [value === true ? `--${name}` : `--${name}=${value}`],
-        ),
-      ];
-      const selected = await planned(original);
-      const rerun = await planned(shellWords(rerunCommand({ ...values, experiment }, positionals)));
-      expect(rerun).toEqual(selected);
-    }),
-    { numRuns: 20 },
-  );
-}, 60_000);
+test("the suggested rerun covers exactly what the original command selected", () => {
+  expect(coverage).toHaveLength(20);
+  for (const { original, selected, rerun } of coverage) expect(rerun, original.join(" ")).toEqual(selected);
+});
 
 // @feature docs/feature/experiments/README.md#cli-failures
 test("the suggested rerun survives the shell and keeps every selection and spending limit", () => {
   const text = fc.string({ unit: "grapheme", minLength: 1 }).filter((value) => !value.includes("\0"));
   const limits = ["attempts", "budget", "timeout", "max-concurrency", "max-build-concurrency"] as const;
-  fc.assert(
-    fc.property(fc.array(text), fc.array(text), text, text, (positionals, experiment, tag, limit) => {
+  const samples = fc.sample(fc.tuple(fc.array(text), fc.array(text), text, text), 60);
+  const pasted = shellWords(
+    samples.map(([positionals, experiment, tag, limit]) => {
       const values = { experiment, tag, ...Object.fromEntries(limits.map((name) => [name, limit])) };
-      const words = shellWords(rerunCommand({ ...values, "no-early-exit": true, "keep-sandbox": "all" }, positionals));
-      const option = (name: string, value: string) =>
-        value.startsWith("-") ? [`--${name}=${value}`] : [`--${name}`, value];
-      const options = [
-        ...experiment.flatMap((id) => option("experiment", id)),
-        ...option("tag", tag),
-        ...option("attempts", limit),
-        "--no-early-exit",
-        ...limits.slice(1).flatMap((name) => option(name, limit)),
-      ];
-      expect(words).toEqual(
-        positionals.some((value) => value.startsWith("-"))
-          ? ["exp", ...options, "--rerun", "--", ...positionals]
-          : ["exp", ...positionals, ...options, "--rerun"],
-      );
+      return rerunCommand({ ...values, "no-early-exit": true, "keep-sandbox": "all" }, positionals);
     }),
-    { numRuns: 60 },
   );
+  expect(pasted).toHaveLength(samples.length);
+  for (const [index, [positionals, experiment, tag, limit]] of samples.entries()) {
+    const option = (name: string, value: string) =>
+      value.startsWith("-") ? [`--${name}=${value}`] : [`--${name}`, value];
+    const options = [
+      ...experiment.flatMap((id) => option("experiment", id)),
+      ...option("tag", tag),
+      ...option("attempts", limit),
+      "--no-early-exit",
+      ...limits.slice(1).flatMap((name) => option(name, limit)),
+    ];
+    expect(pasted[index]).toEqual(
+      positionals.some((value) => value.startsWith("-"))
+        ? ["exp", ...options, "--rerun", "--", ...positionals]
+        : ["exp", ...positionals, ...options, "--rerun"],
+    );
+  }
 });
 
 // @feature docs/feature/experiments/README.md#cli-failures

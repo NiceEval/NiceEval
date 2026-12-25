@@ -42,7 +42,7 @@ Run
 | --- | --- |
 | 判据、阈值、分值、rubric、Judge 标准答案 | 重判 |
 | 对已有回复、工具调用、命令输出或工作区变化新增检查 | 重判 |
-| Judge 模型、Provider 或 Judge 行为 | 只重新求值 Judge |
+| Judge 模型、Provider 或 Judge 行为 | 只重新求值 Judge；Eval 使用模拟用户时，改模型或 Provider 须重跑 |
 | 上次 Judge 不可用或出错 | 只重新求值失败的 Judge |
 | 消息、附件、模拟用户、Agent、模型、flags、Sandbox 或 Fixture | 重跑 |
 | 隐藏测试文件、测试命令或它们的次序 | 重跑 |

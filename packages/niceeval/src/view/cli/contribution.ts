@@ -135,6 +135,10 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
     });
     if (address.imageId !== undefined)
       return yield* usage("View accepts an Attempt, Experiment, Run, or current results address.");
+    if (address.runs)
+      return yield* usage(
+        "View has no Run list. Open one Run with niceeval view run:<run-id>, or list Runs with niceeval show runs.",
+      );
     const runIds = parseRunIds(address.runIds);
     if (typeof runIds === "string") return yield* usage(runIds);
     const port = parsePort(parsed.values.port);

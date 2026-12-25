@@ -580,7 +580,7 @@ function runShow(
           const next =
             nextLines.length === 0 ? "" : `\nNext\n${nextLines.map((command) => `  ${command}`).join("\n")}\n`;
           const open =
-            comparison !== undefined || typeof parsed.values.record === "string"
+            comparison !== undefined || runs || typeof parsed.values.record === "string"
               ? ""
               : `\nOpen: niceeval view${viewAddress.length === 0 ? "" : " " + viewAddress.map(inspectionShellWord).join(" ")}\n`;
           return write("stdout", text + open + next);

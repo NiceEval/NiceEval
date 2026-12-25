@@ -684,7 +684,7 @@ argv 错误、source 无法打开等无法形成 document 的失败与文本模�
 ### 在浏览器打开同一个 selection
 
 文本模式在输出末尾给出一行 `Open: niceeval view <对象> [<方面>] [<ID>]`，对象、方面与 ID 与本次命令相同：省略对象时为 `niceeval view`。
-方面专属 flag、`--all` 与 `--json` 不带入。`--record` 读取的是搬迁文件，没有对应的 View，省略这一行；断言图片与 `--reprice` 同样省略。
+方面专属 flag、`--all` 与 `--json` 不带入。`runs` 没有对应的页面，省略这一行。`--record` 读取的是搬迁文件，没有对应的 View，省略这一行；断言图片与 `--reprice` 同样省略。
 [`niceeval view`](../insight/cli.md#niceeval-view) 接受与 `show` 相同的对象、方面与 ID，打开对应位置。
 
 ### 展示块呈现
