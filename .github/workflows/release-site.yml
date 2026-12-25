@@ -64,9 +64,10 @@ jobs:
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
+  # A called workflow sees its caller's event name, so only `ref` tells a call apart.
   build:
     if: >-
-      (github.event_name == 'workflow_call' &&
+      (inputs.ref != '' &&
         vars.APP_RELEASE_TS_CLIENT_ID != '' &&
         vars.APP_RELEASE_TS_AUDIENCE != '' &&
         vars.APP_RELEASE_DEPLOYER_URL != '') ||
@@ -123,7 +124,7 @@ jobs:
     if: >-
       !cancelled() &&
       needs.build.result == 'success' &&
-      (github.event_name == 'workflow_call' ||
+      (inputs.ref != '' ||
        (github.ref == 'refs/heads/main' &&
         (github.event_name == 'push' ||
          (needs.e2e-suite.result == 'success' && needs.property-suite.result == 'success'))))
