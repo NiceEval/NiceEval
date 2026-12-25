@@ -134,8 +134,44 @@ interface RunRecoverOrphanedDocument {
 活跃 Invocation 的每个 Experiment 条目在 `--json` 中总是带 `attempts` 与 `activeAttempts` 数组，没有条目时为空数组；已收口的 Invocation 不带这两个键。
 
 `run import` 将外部已交付、已验证的单文件 Record 中的已发布 Run、Attempt 闭包、family 事实与 Content chunk 汇入当前项目数据库。
-它只导入完整封口的已发布 Run。目标项目已存在相同 Run ID 且散列一致时幂等跳过；Run ID 冲突但内容不一致时完整拒绝且零写入。
+它只导入完整封口的已发布 Run，不能导入的 Run 逐项列为跳过：
+
+| `reason` | 含义 |
+| --- | --- |
+| `archived` | 源库中的这个 Run 由归档载入，没有完整证据 |
+| `active` | Run 尚未收口，包括 `recovering`。收口后重新导入即可补上 |
+| `references-skipped` | 它的 binding 引用了被跳过的 Run，`because` 列出直接引用的那些 Run |
+
+只有这三种情形可以跳过。目标项目已存在相同 Run ID 且散列一致时，该 Run 记入 `alreadyPresent`。
+源库损坏、待导入的 Run ID 内容冲突或已在目标项目中删除时，完整拒绝且零写入。
+
 导入成功后更新项目发布时钟，新汇入的 Run 立即对 Inspection 与后续沿用可见。
+
+```text
+Imported 2 Runs; already present 1; skipped 2.
+  01JZ8Q4M  archived
+  01JZ8Q9T  references-skipped (01JZ8Q4M)
+The skipped Runs were not copied. Keep the source Record.
+```
+
+`--json` 返回以下文档。`skipped` 不为空时，源库仍保存着没有导入的 Run：
+
+```ts
+interface RunImportDocument {
+  readonly operation: "run.import";
+  readonly outcome: "imported" | "already-present" | "nothing-imported";
+  readonly counts: { readonly imported: number; readonly alreadyPresent: number; readonly skipped: number };
+  readonly imported: readonly string[];
+  readonly alreadyPresent: readonly string[];
+  readonly skipped: readonly (
+    | { readonly runId: string; readonly reason: "archived" | "active" }
+    | { readonly runId: string; readonly reason: "references-skipped"; readonly because: readonly string[] }
+  )[];
+}
+```
+
+至少导入了一个 Run，或有 Run 已存在时，退出码为 0，跳过不算失败。
+两者都没有时，`outcome` 为 `nothing-imported`，人读输出写明 `No Runs were imported.`，退出码为 1。
 
 ## 导出可移植 Record {#run-export}
 
