@@ -1,33 +1,38 @@
 import type { Turn } from "../agents/types.ts";
 import { encodeExactJson } from "../record/family/interaction-log/definition.ts";
+import type { SendFailure } from "./send-failures.ts";
 
 const exactTurns = new WeakSet<Turn>();
+
+/** A separate equal value, or the same object when it has no exact JSON form and a copy could differ. */
+function exactCopy<Value>(value: Value): { readonly value: Value; readonly exact: boolean } {
+  if (value === undefined) return { value, exact: true };
+  try {
+    return { value: JSON.parse(encodeExactJson(value)) as Value, exact: true };
+  } catch {
+    return { value, exact: false };
+  }
+}
 
 /**
  * Takes the Turn away from the Adapter when it returns. An Adapter may keep one state object, change it on every
  * call and return it each time; author code and Records must not see those later changes.
  *
- * `data` is frozen because the author and the interaction log share it. A value without an exact JSON form stays the
- * Adapter's own object, since a copy could be a different value; `isExactTurn` then refuses it for the log.
+ * The author may change `data`: the interaction log is encoded before the author gets the Turn. `isExactTurn` refuses
+ * a Turn for the log when one of its values has no exact JSON form.
  */
 export function snapshotTurn(turn: Turn): Turn {
   let exact = true;
   const copy = <Value>(value: Value): Value => {
-    if (value === undefined) return value;
-    try {
-      return JSON.parse(encodeExactJson(value)) as Value;
-    } catch {
-      exact = false;
-      return value;
-    }
+    const copied = exactCopy(value);
+    exact &&= copied.exact;
+    return copied.value;
   };
   const { data, events, usage, evidenceCoverage } = turn;
-  const frozen = copy(data);
-  if (exact) deepFreeze(frozen);
   const snapshot: Turn = {
     ...turn,
     events: copy(events),
-    ...(data === undefined ? {} : { data: frozen }),
+    ...(data === undefined ? {} : { data: copy(data) }),
     ...(usage === undefined ? {} : { usage: copy(usage) }),
     ...(evidenceCoverage === undefined ? {} : { evidenceCoverage: copy(evidenceCoverage) }),
   };
@@ -35,10 +40,14 @@ export function snapshotTurn(turn: Turn): Turn {
   return snapshot;
 }
 
-export const isExactTurn = (turn: Turn): boolean => exactTurns.has(turn);
-
-function deepFreeze(value: unknown): void {
-  if (typeof value !== "object" || value === null) return;
-  for (const child of Object.values(value)) deepFreeze(child);
-  Object.freeze(value);
+/** The same for a call that failed: an Adapter may reuse its event list for the call that replaces this one. */
+export function snapshotSendFailure(failure: SendFailure): SendFailure {
+  const { events, usage } = failure;
+  // A failure can be an Error, and its class is attached under keys that a spread would lose.
+  const own = Object.getOwnPropertyDescriptors(failure) as PropertyDescriptorMap;
+  if (events !== undefined) own.events = { value: exactCopy(events).value, enumerable: true };
+  if (usage !== undefined) own.usage = { value: exactCopy(usage).value, enumerable: true };
+  return Object.create(Object.getPrototypeOf(failure) as object | null, own) as SendFailure;
 }
+
+export const isExactTurn = (turn: Turn): boolean => exactTurns.has(turn);

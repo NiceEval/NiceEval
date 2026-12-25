@@ -308,7 +308,7 @@ interface AssertionEntry {
   scorePoints: number | undefined;
   configurationClosed: boolean;
   stopConfigured: boolean;
-  control: "none" | "continued" | "stopped";
+  control: "none" | "pending" | "continued" | "stopped";
   stopPromise: Promise<unknown> | undefined;
   evaluation:
     | { readonly state: "unstarted" }
@@ -1084,6 +1084,8 @@ class AssertionsRuntimeImplementation {
   private readonly groupStack: string[] = [];
   private stopped: AssertionStopError | undefined;
   private readonly requires = new Map<AssertionEntry, AuthorPromise<unknown> | undefined>();
+  /** Set when `test(t)` has ended: whatever a `.require()` still returns, no author code acts on it. */
+  private controlsClosed = false;
   private readonly groups: {
     readonly title: string;
     readonly location: SourceLoc | undefined;
@@ -1782,6 +1784,7 @@ class AssertionsRuntimeImplementation {
     const occurrence = this.recordSourceOccurrence(entry, "stop");
     return result.then(
       (value) => {
+        if (this.controlsClosed) return value;
         entry.control = "continued";
         if (occurrence !== undefined && occurrence.outcome === undefined) {
           occurrence.outcome = "continued";
@@ -1789,6 +1792,7 @@ class AssertionsRuntimeImplementation {
         return value;
       },
       (error: unknown) => {
+        if (this.controlsClosed) throw error;
         if (isAssertionStop(error)) entry.control = "stopped";
         if (occurrence !== undefined && occurrence.outcome === undefined) {
           if (isAssertionStop(error)) occurrence.outcome = "stopped";
@@ -1842,6 +1846,21 @@ class AssertionsRuntimeImplementation {
     this.requires.set(entry, undefined);
   }
 
+  /**
+   * Fixes what each `.require()` did to the author's later steps. One the author waited for that has not returned,
+   * as when it lost a `Promise.race`, is `pending`: how long it took decided what ran next.
+   */
+  private closeControls(): void {
+    if (this.controlsClosed) return;
+    this.controlsClosed = true;
+    for (const [entry, promise] of this.requires) {
+      if (promise === undefined) continue;
+      // Nothing waited for it, so whatever the condition said, the later steps ran.
+      if (!promise.consumed) entry.control = "continued";
+      else if (entry.control === "none") entry.control = "pending";
+    }
+  }
+
   /** Waits for every `.require()` and group the author did not, including ones started meanwhile. */
   async settleUnawaited(): Promise<UnawaitedControls> {
     const seen = new Set<AuthorPromise<unknown>>();
@@ -1862,6 +1881,7 @@ class AssertionsRuntimeImplementation {
         else if (!(error instanceof AssertionAuthoringClosedError)) failure ??= { error };
       }
     }
+    this.closeControls();
     const at = (location: SourceLoc | undefined) =>
       location === undefined ? "" : ` at ${location.file}:${location.line}`;
     const capture = sourceCaptureByRuntime.get(this);
@@ -1872,8 +1892,6 @@ class AssertionsRuntimeImplementation {
       const stop = occurrences?.find((item) => item.role === "stop");
       const site = (stop ?? occurrences?.[0])?.site;
       if (promise !== undefined) {
-        // Nothing waited for it, so whatever the condition said, the later steps ran.
-        entry.control = "continued";
         if (stop !== undefined) stop.outcome = "continued";
       }
       const label = JSON.stringify(entry.display.label ?? criterionName(entry.criterion));
@@ -1918,6 +1936,7 @@ class AssertionsRuntimeImplementation {
   ): Effect.Effect<SealedAssertionsRuntime, AssertionSealError, never> {
     return Effect.suspend(() => {
       if (this.sealed !== undefined) return Effect.succeed(this.sealed);
+      this.closeControls();
       if (options.interrupted) {
         this.closeAuthoring("attempt-interrupted");
         for (const entry of this.entries) {

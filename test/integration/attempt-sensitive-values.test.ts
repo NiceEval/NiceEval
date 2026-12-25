@@ -332,6 +332,7 @@ describe("names of Assertions that contain a registered value", () => {
 describe("matchers that receive a registered value", () => {
   let outcomes: Record<string, string>;
   let raw: Record<string, boolean>;
+  let output: string;
   beforeAll(async () => {
     // The value has characters that JSON and RegExp escape. The source is recorded, so it must not contain the host.
     const parts =
@@ -352,7 +353,7 @@ describe("matchers that receive a registered value", () => {
       `,
       "evals/matchers.eval.ts": `
         import { defineEval } from "niceeval";
-        import { equals, eventMatch, includes, satisfies, toolMatch } from "niceeval/expect";
+        import { and, equals, eventMatch, includes, not, or, pattern, satisfies, toolMatch } from "niceeval/expect";
         ${parts}
         export default defineEval({ async test(t) {
           t.sensitiveValues(secret);
@@ -365,12 +366,19 @@ describe("matchers that receive a registered value", () => {
             turn.calledTool(login(value)).label(name + " toolMatch");
             turn.event(message(value)).label(name + " event");
             t.check({ [secret]: 1 }, satisfies("is " + secret, () => name === "same")).label(name + " satisfies");
+            t.check(turn.reply, not(not(includes(value)))).label(name + " not");
+            t.check(turn.reply, and(not(equals(value)), or(includes(value), equals(value)))).label(name + " and/or");
+            const source = value.replace(/[.*+?^$(){}|[\\]\\\\]/g, "\\\\$&");
+            t.check(turn.reply, pattern(new RegExp(source + "$"))).label(name + " pattern");
+            t.check({ a: [{ [secret]: secret }] }, equals({ a: [{ [secret]: value }] })).label(name + " object");
           }
           turn.eventOrder([message(secret), message(secret)]).label("other order");
           // Without a label the matcher is the title; the previews of long operands cut the value.
           t.check(turn.reply, includes(secret));
           turn.calledTool(login("p".repeat(200) + secret.repeat(8)));
           t.check("q".repeat(225) + secret, includes("missing")).label("other long");
+          t.require(turn.reply, not(includes(secret + "y")));
+          await t.require(turn.reply, or(includes(secret + "z"), pattern(/missing/)));
         } });
       `,
       "experiments/matchers.ts": `
@@ -396,6 +404,7 @@ describe("matchers that receive a registered value", () => {
         ]),
       );
       const exp = human.stdout + human.stderr + json.stdout + json.stderr;
+      output = exp + show.stdout;
       const texts = { exp, show: show.stdout + show.stderr, record, archive: archived };
       // The host survives every escaping and every cut that keeps more than a few characters.
       raw = Object.fromEntries(Object.entries(texts).map(([name, text]) => [name, text.includes("matcher.example")]));
@@ -407,13 +416,14 @@ describe("matchers that receive a registered value", () => {
   // @feature docs/feature/eval/library/context.md#登记敏感值
   test("decide with the original value", () => {
     const labelled = Object.entries(outcomes).filter(([label]) => /^(?:same|other) /u.test(label));
-    expect(labelled).toHaveLength(12);
+    expect(labelled).toHaveLength(20);
     for (const [label, result] of labelled) expect(`${label}: ${result}`).toMatch(/^(?:same .*: passed|other .*: failed)$/u);
   });
 
   // @feature docs/feature/eval/library/context.md#登记敏感值
   test("leave no original text in terminal output, the Record or the archive", () => {
     expect(Object.keys(outcomes)).toContain('includes("<redacted>")');
+    expect(output).toMatch(/Missing await.*<redacted>/u);
     expect(raw).toEqual({ exp: false, show: false, record: false, archive: false });
   });
 });
@@ -427,5 +437,62 @@ describe("matcher text", () => {
     expect(spellings.map((text) => redact(`<${text}>`))).toEqual(spellings.map(() => "<<redacted>>"));
     expect(redact(`x ${value.slice(0, 12)}… y`)).toBe("x <redacted>… y");
     expect(redact("https://other.example/a\nb htt…")).toBe("https://other.example/a\nb htt…");
+  });
+});
+
+describe("files written with a registered value", () => {
+  const secrets = ["before", "after"].map((time) => `written-${time}-secret`);
+  let record: string;
+  beforeAll(async () => {
+    const { results, store, cli, dispose } = await createArchiveProject("niceeval-sensitive-writes", {
+      "evals/writes.eval.ts": `
+        import { defineEval } from "niceeval";
+        // The source is recorded, so it must not contain the values.
+        const [before, after] = ["before", "after"].map((time) => ["written", time, "secret"].join("-"));
+        export default defineEval({ async test(t) {
+          t.sensitiveValues(before);
+          await t.sandbox.writeText("before.txt", before);
+          await t.sandbox.writeBytes("before.bin", Buffer.from(before));
+          await t.sandbox.writeText("after.txt", after);
+          await t.sandbox.writeBytes("after.bin", Buffer.from(after));
+          t.sensitiveValues(after);
+        } });
+      `,
+      "evals/plain.eval.ts": `
+        import { defineEval } from "niceeval";
+        export default defineEval({ async test(t) { await t.sandbox.writeText("plain.txt", "plain content"); } });
+      `,
+      "sandbox.ts": HOST_SANDBOX_SOURCE,
+      "sandbox-agent.ts": `
+        import { completeEvidenceCoverage, defineSandboxAgent } from "niceeval/adapter";
+        import { shell } from "niceeval/sandbox";
+        export default defineSandboxAgent({ name: "writes", evidenceCoverage: completeEvidenceCoverage,
+          install: { identity: { agent: "writes", version: "1", revision: "1" }, probe: shell("true") },
+          send: async () => ({ status: "completed", events: [] }) });
+      `,
+      "experiments/writes.ts": `
+        import { defineExperiment } from "niceeval";
+        import agent from "../sandbox-agent.ts";
+        import sandbox from "../sandbox.ts";
+        export default defineExperiment({ adapter: agent, sandbox, evals: ["writes", "plain"] });
+      `,
+    });
+    try {
+      const run = await cli("exp", "writes");
+      expect(run.code, run.stdout + run.stderr).toBe(0);
+      const files = (await readdir(results)).filter((name) => name.startsWith(basename(store)));
+      record = (await Promise.all(files.map((name) => readFile(join(results, name), "latin1")))).join("");
+    } finally {
+      await dispose();
+    }
+  }, 60_000);
+
+  const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+  // @feature docs/feature/eval/library/context.md#登记敏感值
+  test("leave neither the value nor its digest in the Record, whenever it was registered", () => {
+    // The digest of other content is there, so the search looks in the right place.
+    expect(record).toContain(sha256("plain content"));
+    expect(secrets.flatMap((secret) => [record.includes(secret), record.includes(sha256(secret))])).toEqual([false, false, false, false]);
   });
 });

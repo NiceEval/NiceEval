@@ -591,7 +591,7 @@ export type ExplanationRetention =
   | { readonly state: "unavailable"; readonly reason: "not-recorded" };
 
 export type AssertionControl =
-  | { readonly state: "available"; readonly value: "none" | "continued" | "stopped" }
+  | { readonly state: "available"; readonly value: "none" | "pending" | "continued" | "stopped" }
   | { readonly state: "unavailable"; readonly reason: "not-recorded" };
 
 /** The sole current semantic entry. Each fact has exactly one durable owner. */

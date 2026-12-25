@@ -481,7 +481,9 @@ test("an Adapter that keeps changing the state it returns changes neither the au
   const expected = { calls: 1, seen: ["one"] };
   expect(first.data).toEqual(expected);
   expect(first.data).toBe(held);
-  expect(() => (held as unknown as typeof state.data).seen.push("author")).toThrow(TypeError);
+  // The author owns the value; the log was written before.
+  (held as unknown as typeof state.data).seen.unshift("author");
+  expect(first.data).toEqual({ calls: 1, seen: ["author", "one"] });
   expect(first.events).toEqual([assistant("reply 1")]);
   const [recorded] = only(harness.seal(), "turn");
   expect(recorded!.result).toMatchObject({
@@ -511,6 +513,96 @@ test("the events of a call that a retry replaced stay with their Turn", async ({
       { sendAttempt: 1, events: [] },
     ],
   ]);
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("an author who sorts turn.data in place leaves the log in the original order", async ({ harness }) => {
+  harness.reply = () => ({ status: "completed", events: [], data: [3, 1, 2] });
+  const { data } = await harness.t.send("one");
+  expect((data as number[]).sort()).toEqual([1, 2, 3]);
+  const replayed = only(harness.seal(), "turn")[0]!.result.data as number[];
+  expect(replayed).toEqual([3, 1, 2]);
+  // A replay gives the author the logged value, and the same code gets the same result from it.
+  expect(replayed.sort()).toEqual(data);
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("an Adapter that empties its event list before a retry does not empty the log", async ({ harness }) => {
+  const events: Turn["events"][number][] = [];
+  const usage = { inputTokens: 0, outputTokens: 0 };
+  harness.reply = () => {
+    const first = usage.inputTokens === 0;
+    events.length = 0;
+    usage.inputTokens += 5;
+    if (!first) return { status: "completed", events: [assistant("done")] };
+    events.push({ type: "error", message: "overloaded" });
+    throw makeSendFailure({ acceptance: "rejected", message: "busy", events, usage });
+  };
+  await harness.t.send("one");
+  const [turn] = only(harness.seal(), "turn");
+  expect(turn!.result.rejectedSends).toEqual([{ sendAttempt: 0, events: [{ type: "error", message: "overloaded" }] }]);
+  expect(turn!.result.usageContributions[0]).toMatchObject({ usage: { inputTokens: 5 } });
+});
+
+/** Everything the log keeps only a digest of. */
+const DIGESTED: Record<string, (harness: Harness, secret: string) => Promise<unknown>> = {
+  writeText: ({ t }, secret) => t.sandbox.writeText("/work/key", secret),
+  writeBytes: async ({ t }, secret) => {
+    const bytes = Buffer.from(secret);
+    await t.sandbox.writeBytes("/work/key", bytes);
+    // The author may reuse the buffer.
+    bytes.fill(0);
+  },
+  "writeBytes in UTF-16": ({ t }, secret) => t.sandbox.writeBytes("/work/key", Buffer.from(secret, "utf16le")),
+  uploadFile: async ({ t, baseDir }, secret) => {
+    await writeFile(join(baseDir, "key"), secret);
+    await t.sandbox.uploadFile("key", "/work/key");
+  },
+  uploadDirectory: async ({ t, baseDir }, secret) => {
+    await mkdir(join(baseDir, "keys"));
+    await writeFile(join(baseDir, "keys/key"), secret);
+    await t.sandbox.uploadDirectory("keys", "/work/keys");
+  },
+  "an attachment": ({ t, baseDir }, secret) =>
+    writeFile(join(baseDir, "key.txt"), secret).then(() => t.sendFile(join(baseDir, "key.txt"), "read it")),
+};
+describe.each(Object.keys(DIGESTED))("a sensitive value given to %s", (name) => {
+  const secret = "hunter2-hunter2";
+  const redacted = [expect.objectContaining({ code: "recording-incomplete", detail: "redacted" })];
+
+  // @feature docs/feature/replayable-grading/README.md#replay-identity
+  test("leaves no digest when it was registered before", async ({ harness }) => {
+    harness.registered.add(secret);
+    await DIGESTED[name]!(harness, secret);
+    expect(blocks(harness.seal())).toEqual(redacted);
+  });
+
+  // @feature docs/feature/replayable-grading/README.md#replay-identity
+  test("leaves no digest when it is registered afterwards", async ({ harness }) => {
+    harness.registered.add("another-secret");
+    await DIGESTED[name]!(harness, secret);
+    harness.registered.add(secret);
+    expect(blocks(harness.seal())).toEqual(redacted);
+  });
+
+  // @feature docs/feature/replayable-grading/README.md#replay-identity
+  test("does not matter to other content", async ({ harness }) => {
+    harness.registered.add("another-secret");
+    await DIGESTED[name]!(harness, secret);
+    harness.registered.add("a-third-secret");
+    expect(harness.seal().replay).toEqual({ state: "replayable" });
+  });
+});
+
+// @feature docs/feature/replayable-grading/README.md#replay-identity
+test("an uploaded file that is gone cannot be checked for a value registered later", async ({ harness }) => {
+  const upload = async () => {
+    await DIGESTED.uploadFile!(harness, "plain content");
+    await rm(join(harness.baseDir, "key"));
+  };
+  await upload();
+  harness.registered.add("hunter2-hunter2");
+  expect(blocks(harness.seal())).toEqual([expect.objectContaining({ detail: "redacted" })]);
 });
 
 // @feature docs/feature/replayable-grading/README.md#regrade-equivalence

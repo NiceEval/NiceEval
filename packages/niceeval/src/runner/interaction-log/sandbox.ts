@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { InteractionParams, InteractionResult } from "../../record/family/interaction-log/definition.ts";
-import { registeredSandboxContentSnapshotOf } from "../../sandbox/content.ts";
+import { registeredSandboxContentSnapshotOf, type RegisteredSandboxContentSnapshot } from "../../sandbox/content.ts";
 import { SandboxCommandExitError } from "../../sandbox/operations.ts";
 import { resolveEvalLocalPath } from "../../sandbox/paths.ts";
 import {
+  activeEvidenceRedactor,
   commandSensitiveValues,
   createSensitiveTextRedactor,
   type RedactEvidenceText,
@@ -17,7 +18,7 @@ import type {
   SandboxTransferOperations,
 } from "../../sandbox/types.ts";
 import { captureTransferInput } from "../transfer-inputs.ts";
-import type { InteractionRecorder, OpenInteraction } from "./recorder.ts";
+import { holdsSensitiveValue, type InteractionRecorder, type OpenInteraction } from "./recorder.ts";
 
 /** The Sandbox operations an author can call. An operation outside this type does not reach `t.sandbox`. */
 export type AuthorSandboxOperations = SandboxOperations & SandboxTransferOperations & BackgroundCommandOperations;
@@ -131,23 +132,46 @@ export function recordSandboxInteractions(
   };
 
   type UploadKind = "upload" | "uploadFile" | "uploadDirectory";
-  /** Host files may change while they are sent; only an unchanged source is an exact record. */
+  /**
+   * Host files may change while they are sent; only an unchanged source is an exact record.
+   * They can be large, so they are not kept: a value registered later makes the seal read the source again.
+   */
   const upload = (
     kind: UploadKind,
     target: string | undefined,
     ignore: readonly string[],
-    read: () => InteractionParams<UploadKind>["source"],
+    read: () => RegisteredSandboxContentSnapshot,
     run: () => Promise<void>,
   ): Promise<void> => {
-    let before: InteractionParams<UploadKind>["source"] | undefined;
-    const open = recorder.begin(kind, () => ({
-      target: target ?? null,
-      ignore: [...ignore],
-      source: (before = read()),
-    }));
+    let digest: string | undefined;
+    let sensitive = false;
+    const checkedValues = options.redact?.valueCount?.();
+    const open = recorder.begin(
+      kind,
+      () => {
+        const source = read();
+        digest = source.digest;
+        sensitive = options.redact !== undefined && uploadHoldsSensitiveValue(source, options.redact);
+        return { target: target ?? null, ignore: [...ignore], source: { kind: source.kind, digest: source.digest } };
+      },
+      undefined,
+      () => [
+        (redact) => {
+          if (checkedValues !== undefined && redact.valueCount?.() === checkedValues) return false;
+          try {
+            const source = read();
+            return source.digest !== digest || uploadHoldsSensitiveValue(source, redact);
+          } catch {
+            // The source is gone, so nothing shows that the digest gives no value away.
+            return true;
+          }
+        },
+      ],
+    );
+    if (sensitive) open.block({ code: "recording-incomplete", detail: "redacted" });
     return settle(open, run, () => {
       open.complete(() => {
-        if (before !== undefined && read().digest !== before.digest)
+        if (digest !== undefined && read().digest !== digest)
           open.block({ code: "recording-incomplete", detail: "input-changed" });
         return {};
       });
@@ -155,12 +179,7 @@ export function recordSandboxInteractions(
   };
   const hostSource = (operation: "uploadFile" | "uploadDirectory", source: string | URL, ignore: readonly string[]) => {
     const resolved = resolveEvalLocalPath(options.baseDir, source);
-    const snapshot = captureTransferInput(
-      operation,
-      typeof resolved === "string" ? resolved : fileURLToPath(resolved),
-      ignore,
-    );
-    return { kind: snapshot.kind, digest: snapshot.digest };
+    return captureTransferInput(operation, typeof resolved === "string" ? resolved : fileURLToPath(resolved), ignore);
   };
 
   return Object.freeze({
@@ -220,11 +239,12 @@ export function recordSandboxInteractions(
       );
     },
     writeText: (path, content) => {
-      const open = recorder.begin("writeText", () => ({
-        path,
-        digest: interactionDigest(content),
-        byteLength: Buffer.byteLength(content),
-      }));
+      const open = recorder.begin(
+        "writeText",
+        () => ({ path, digest: interactionDigest(content), byteLength: Buffer.byteLength(content) }),
+        undefined,
+        () => [content],
+      );
       return settle(
         open,
         () => sandbox.writeText(path, content),
@@ -232,11 +252,13 @@ export function recordSandboxInteractions(
       );
     },
     writeBytes: (path, content) => {
-      const open = recorder.begin("writeBytes", () => ({
-        path,
-        digest: interactionDigest(content),
-        byteLength: content.byteLength,
-      }));
+      const open = recorder.begin(
+        "writeBytes",
+        () => ({ path, digest: interactionDigest(content), byteLength: content.byteLength }),
+        undefined,
+        // Not slice(): on a Buffer that is a view, and the author may reuse the bytes.
+        () => [new Uint8Array(content)],
+      );
       return settle(
         open,
         () => sandbox.writeBytes(path, content),
@@ -248,10 +270,7 @@ export function recordSandboxInteractions(
         "upload",
         target,
         [],
-        () => {
-          const snapshot = registeredSandboxContentSnapshotOf(content);
-          return { kind: snapshot.kind, digest: snapshot.digest };
-        },
+        () => registeredSandboxContentSnapshotOf(content),
         () => sandbox.upload(content, target),
       ),
     uploadFile: (source, target) =>
@@ -303,6 +322,17 @@ export function recordSandboxInteractions(
       );
     },
   } satisfies Required<AuthorSandboxOperations>);
+}
+
+function uploadHoldsSensitiveValue(source: RegisteredSandboxContentSnapshot, redact: RedactEvidenceText): boolean {
+  if (activeEvidenceRedactor(redact) === undefined) return false;
+  if (source.kind === "file") return holdsSensitiveValue(Buffer.from(source.contentBase64, "base64"), redact);
+  return source.entries.some(
+    (entry) =>
+      holdsSensitiveValue(entry.path, redact) ||
+      (entry.kind === "symlink" && holdsSensitiveValue(entry.target, redact)) ||
+      (entry.kind === "file" && holdsSensitiveValue(Buffer.from(entry.contentBase64, "base64"), redact)),
+  );
 }
 
 /** Destructured completely, so a new command option cannot be left out of the record unnoticed. */

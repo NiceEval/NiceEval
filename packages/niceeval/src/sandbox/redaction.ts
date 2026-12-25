@@ -8,7 +8,11 @@
 
 export const REDACTED_SENSITIVE_VALUE = "<redacted>";
 
-export type RedactEvidenceText = ((value: string) => string) & { readonly hasValues?: () => boolean };
+export type RedactEvidenceText = ((value: string) => string) & {
+  readonly hasValues?: () => boolean;
+  /** Grows with every newly registered value, so an equal count means that an earlier check still holds. */
+  readonly valueCount?: () => number;
+};
 
 export function createSensitiveTextRedactor(values: ReadonlySet<string>): RedactEvidenceText {
   let size = 0;
@@ -22,7 +26,7 @@ export function createSensitiveTextRedactor(values: ReadonlySet<string>): Redact
       }
       return pattern === undefined ? text : text.replace(pattern, REDACTED_SENSITIVE_VALUE);
     },
-    { hasValues: () => values.size > 0 },
+    { hasValues: () => values.size > 0, valueCount: () => values.size },
   );
 }
 

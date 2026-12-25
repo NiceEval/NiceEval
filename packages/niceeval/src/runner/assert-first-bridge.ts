@@ -184,11 +184,19 @@ export function makeAssertFirstAttemptBridge<Context>(): Effect.Effect<
         );
       });
 
-    const awaitClose = (kind: AttemptEffectRequestKind) =>
-      Effect.raceFirst(
-        Deferred.await(effectRequestsClosed),
-        kind === "assertion" ? Deferred.await(assertionRequestsClosed) : Effect.never,
-      ).pipe(Effect.exit);
+    const awaitClose = Deferred.await(effectRequestsClosed).pipe(Effect.exit);
+
+    /**
+     * Answers a `require()` whose authoring has closed, without stopping its evaluation: the seal needs the same
+     * result, and a Judge call that is cut off here would be paid for twice.
+     */
+    const answerWhenAuthoringCloses = (request: AttemptEffectRequest): Effect.Effect<unknown> =>
+      request.kind === "assertion"
+        ? Deferred.await(assertionRequestsClosed).pipe(
+            Effect.exit,
+            Effect.flatMap((exit) => completeRequest(request, exit, assertionCloseError)),
+          )
+        : Effect.void;
 
     const closeCleanupRequestsNow = (error: unknown): Effect.Effect<void> => {
       if (cleanupTerminalError !== undefined) return Effect.void;
@@ -206,7 +214,11 @@ export function makeAssertFirstAttemptBridge<Context>(): Effect.Effect<
     const runRequest = (request: AttemptEffectRequest): Effect.Effect<void> => {
       const closureError = (): unknown | undefined =>
         terminalError ?? (request.kind === "assertion" ? assertionCloseError : undefined);
-      return Effect.raceFirst(request.effect.pipe(Effect.exit), awaitClose(request.kind)).pipe(
+      return Effect.scoped(
+        Effect.forkScoped(answerWhenAuthoringCloses(request)).pipe(
+          Effect.andThen(Effect.raceFirst(request.effect.pipe(Effect.exit), awaitClose)),
+        ),
+      ).pipe(
         Effect.flatMap((exit) => completeRequest(request, exit, closureError())),
         // Scope interruption can arrive while the Queue worker is running the
         // race. This finalizer is the in-flight counterpart to Queue.takeAll:
