@@ -113,7 +113,8 @@ const ArchivedConditionsSchema = Schema.Struct({
 
 const ArchivedEvalSchema = Schema.Struct({
   evalId: DomainId,
-  evaluationKind: Schema.Literals(["pass", "score"]),
+  /** Omitted when neither the manifest nor a result says it. */
+  evaluationKind: Schema.optionalKey(Schema.Literals(["pass", "score"])),
   identityManifest: Json,
 });
 

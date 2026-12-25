@@ -61,7 +61,8 @@ interface ArchivedConditions {
 
 interface ArchivedEval {
   readonly evalId: string;
-  readonly evaluationKind: "pass" | "score";
+  /** 取自 identityManifest 或已有结果。两处都没有时省略，表示未知。 */
+  readonly evaluationKind?: "pass" | "score";
   /** 与 niceeval.identity-manifests 的对应条目相同。 */
   readonly identityManifest: JsonValue;
 }

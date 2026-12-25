@@ -1,5 +1,5 @@
 // 跨进程保证：进程终止与信号——终态 Run 沿用了未收口 Run 的结果时，归档仍能在升级后完整载入
-import { cp, mkdtemp, realpath, rename, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -44,9 +44,13 @@ function published(cwd: string): number {
 }
 
 /** A Run in another process that has published `first` and is still executing `held`. */
-async function unfinishedRun() {
+async function unfinishedRun({ scored = false } = {}) {
   const cwd = await createRecordProject("niceeval-archive-origin-", { held: true });
   directories.push(cwd);
+  for (const name of scored ? ["first", "held"] : []) {
+    const path = join(cwd, "evals", `${name}.eval.ts`);
+    await writeFile(path, (await readFile(path, "utf8")).replace("adapter.defineEval", "adapter.defineScoreEval"));
+  }
   const owner = execa(process.execPath, [...process.execArgv, cli, "exp", "runs", "--json"], { cwd, reject: false });
   let exited = false;
   void owner.then(() => { exited = true; });
@@ -55,7 +59,11 @@ async function unfinishedRun() {
     await delay(50);
   }
   const [origin] = await listed(cwd);
-  return { cwd, origin: origin!.runId, kill: async () => (owner.kill("SIGKILL"), void (await owner)) };
+  return {
+    cwd,
+    origin: origin!.runId,
+    kill: async () => (owner.kill("SIGKILL"), void (await owner)),
+  };
 }
 
 /** The project after a version with another store format was installed. */
@@ -169,5 +177,23 @@ describe("a Run that is still being written while another Run uses its results",
     expect(JSON.parse(recovered.exact.stdout)).toMatchObject({ runId: origin, state: "interrupted" });
     expect(recovered.orphaned.code).toBe(0);
     expect(JSON.parse(recovered.orphaned.stdout).items).toEqual([{ runId: origin, outcome: "recovered" }]);
+  });
+});
+
+describe("a Run that ended before one of its Score Evals had a result", () => {
+  let evals: readonly { readonly evalId: string; readonly evaluationKind?: string }[];
+  beforeAll(async () => {
+    const { cwd, origin, kill } = await unfinishedRun({ scored: true });
+    await kill();
+    await invokeCli(cwd, ["run", "recover", origin, "--yes"]);
+    ({ evals } = JSON.parse(await readFile(join(cwd, ".niceeval/archive", origin, "run.json"), "utf8")));
+  }, 60_000);
+
+  // @feature docs/feature/result-retention/README.md#archive-roundtrip
+  test("is archived with the kind that the Eval declared", () => {
+    expect(evals.map(({ evalId, evaluationKind }) => [evalId, evaluationKind]).sort()).toEqual([
+      ["first", "score"],
+      ["held", "score"],
+    ]);
   });
 });

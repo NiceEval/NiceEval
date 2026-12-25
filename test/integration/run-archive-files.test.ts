@@ -409,6 +409,14 @@ test("a conversation above the size limit is left out and reported, the results 
   expect(reason(root, "run-1")).toBe("shape-invalid");
 });
 
+// @feature docs/feature/result-retention/README.md#archive-roundtrip
+test("an unknown evaluation kind stays unknown", async ({ root }) => {
+  const run = content("run-1");
+  const evals = run.evals.map(({ evaluationKind: _, ...entry }) => entry);
+  await written(root, { ...run, evals });
+  expect(Result.getOrThrow(readRunArchive(root, "run-1")).run.evals).toEqual(evals);
+});
+
 // @feature docs/feature/result-retention/README.md#archive-convergence
 test("a loaded archive is written again from its own bytes, unknown fields included", async ({ root }) => {
   await written(root, content("run-1"));

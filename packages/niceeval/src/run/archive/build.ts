@@ -68,6 +68,17 @@ export function buildRunArchive(source: InspectionFactSource, runId: string): Ru
   const gradings: ArchivedGrading[] = [];
   const attempts: ArchivedAttempt[] = [];
   const kinds = new Map<string, "pass" | "score">();
+  const manifests = readCurrentAttachment(
+    NiceEvalCurrentRecordAttachments.identityManifests,
+    runAttachment(own, NiceEvalRecordAttachments.identityManifests.family),
+  );
+  const manifestOf = new Map(
+    manifests.state === "available" ? manifests.value.entries.map((entry) => [String(entry.evalId), entry]) : [],
+  );
+  for (const [evalId, { eval: definition }] of manifestOf) {
+    const kind = definition?.evaluationKind;
+    if (kind === "pass" || kind === "score") kinds.set(evalId, kind);
+  }
   const slots = own.physical.slots.map((slot): ArchivedSlot => {
     const { slotId, evalId, attemptOrdinal, executionIdentityDigest, gradingIdentityDigest } = slot;
     const position = { slotId, evalId, attemptOrdinal, executionIdentityDigest, gradingIdentityDigest };
@@ -77,11 +88,11 @@ export function buildRunArchive(source: InspectionFactSource, runId: string): Ru
     if (member.attempt === null) return { ...position, result: { absenceReason: member.absenceReason } };
     const resolved = resolveInspectionMemberAttempt(runs, own, member);
     if (!("bindingRevision" in binding)) throw new Error(`Slot ${slotId} does not bind a published Attempt`);
-    const kind = resolved === undefined ? undefined : evaluationKindOf(resolved);
+    const kind = kinds.get(evalId) ?? (resolved === undefined ? undefined : evaluationKindOf(resolved));
     if (kind !== undefined) kinds.set(evalId, kind);
     if (member.action === "executed" || member.action === "regraded") {
       if (resolved === undefined) throw new Error(`Slot ${slotId} does not bind a published Attempt`);
-      gradings.push(archivedGrading(resolved, kind ?? "pass"));
+      gradings.push(archivedGrading(resolved, kind));
       if (member.action === "executed") {
         executed.set(String(resolved.attempt.attemptId), resolved);
         attempts.push(archivedAttempt(resolved));
@@ -102,13 +113,6 @@ export function buildRunArchive(source: InspectionFactSource, runId: string): Ru
   const presentation = readCurrentAttachment(
     NiceEvalCurrentRecordAttachments.experimentPresentation,
     runAttachment(own, NiceEvalRecordAttachments.experimentPresentation.family),
-  );
-  const manifests = readCurrentAttachment(
-    NiceEvalCurrentRecordAttachments.identityManifests,
-    runAttachment(own, NiceEvalRecordAttachments.identityManifests.family),
-  );
-  const manifestOf = new Map(
-    manifests.state === "available" ? manifests.value.entries.map((entry) => [String(entry.evalId), entry]) : [],
   );
   return {
     run: {
@@ -133,8 +137,7 @@ export function buildRunArchive(source: InspectionFactSource, runId: string): Ru
       },
       evals: [...new Set(slots.map(({ evalId }) => evalId))].map((evalId) => ({
         evalId,
-        // Without a readable result there is nothing that the kind could describe.
-        evaluationKind: kinds.get(evalId) ?? "pass",
+        ...evaluationKindField(kinds.get(evalId)),
         identityManifest: manifestOf.get(evalId) ?? null,
       })),
       slots,
@@ -177,7 +180,9 @@ function evaluationKindOf(resolved: ResolvedInspectionAttempt): "pass" | "score"
   const assertions = readInspectionAssertions(resolved);
   if (assertions.state !== "available") return undefined;
   const { evaluationKind, entries } = assertions.value;
-  return evaluationKind ?? (entries.some(({ contribution }) => contribution.state !== "not-scored") ? "score" : "pass");
+  return (
+    evaluationKind ?? (entries.some(({ contribution }) => contribution.state !== "not-scored") ? "score" : undefined)
+  );
 }
 
 const agentTurnsOf = (resolved: ResolvedInspectionAttempt): InspectionAgentTurnsRead =>
@@ -243,7 +248,10 @@ function archivedCosts(
   }));
 }
 
-function archivedGrading(resolved: ResolvedInspectionAttempt, kind: "pass" | "score"): ArchivedGrading {
+const evaluationKindField = (evaluationKind: "pass" | "score" | undefined) =>
+  evaluationKind === undefined ? {} : { evaluationKind };
+
+function archivedGrading(resolved: ResolvedInspectionAttempt, kind: "pass" | "score" | undefined): ArchivedGrading {
   const { gradingId, attemptId, cause, baseGradingId, skip } = resolved.grading.document;
   const assertions = readInspectionAssertions(resolved);
   const entries = assertions.state === "available" ? assertions.value.entries : [];
