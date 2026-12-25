@@ -146,11 +146,11 @@ function suggestedArgv(stderr: string): string[] {
 }
 
 // @feature docs/feature/experiments/cli/README.md
-test("root help lists the five daily commands and names the maintenance commands on one line", async () => {
+test("root help lists the daily commands and names the maintenance commands on one line", async () => {
   const help = await invokeCli(cwd, ["--help"]);
   expect(help.code).toBe(0);
   const commands = [...help.stdout.matchAll(/^  niceeval ([a-z]+) /gmu)].map((match) => match[1]);
-  expect(commands).toEqual(["init", "exp", "show", "compare", "view"]);
+  expect(commands).toEqual(["init", "exp", "lint", "show", "compare", "view"]);
   expect(help.stdout.trimEnd().split("\n").at(-1)).toBe(
     "Maintenance: run, sandbox, docker. Run `niceeval <command> --help` for usage.",
   );

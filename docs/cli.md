@@ -2,12 +2,13 @@
 
 `niceeval` 把命令输入分到运行、读取与恢复三条路径。面向用户的命令和选项由各 Feature 的 CLI 页定义；本页只定义入口模块的责任边界。
 
-日常使用只需要 `init`、`exp`、`show`、`compare` 与 `view`。`run`、`sandbox` 与 `docker` 只在维护时使用；根帮助逐条列出前者，用一行列出后者。
+日常使用只需要 `init`、`exp`、`lint`、`show`、`compare` 与 `view`。`run`、`sandbox` 与 `docker` 只在维护时使用；根帮助逐条列出前者，用一行列出后者。
 
 - [Experiments CLI](feature/experiments/cli/README.md) 定义 `exp` 及其子命令、机器反馈和 Invocation receipt。
 - [Run CLI](feature/run/cli.md) 定义 Run 生命周期、canonical Record 交付与外部 artifact 导入。
 - [Inspection CLI](feature/inspection/cli.md) 定义 `show` 与 `compare` 的对象寻址、终端输出与机器 document。
 - [Insight CLI](feature/insight/cli.md) 定义 runtime `view` 的输入、输出与 lifecycle。
+- [Lint CLI](feature/lint/cli.md) 定义 `lint` 静态检查的参数、内置规则、输出与抑制注释。
 - [Sandbox CLI](feature/sandbox/cli.md) 定义留存 Sandbox 与远端 snapshot 缓存的管理入口。
 - [Docker cache CLI](roadmap/sandbox-cache-lifecycle/cli.md) 定义 Docker cache 与 BuildKit 管理。
 - [Getting Started](getting-started.md) 定义 `init` 建立项目入口后的第一条使用路径。
@@ -31,6 +32,7 @@
 | root command | contribution owner | Host / capability owner |
 |---|---|---|
 | `exp` | Experiment Host CLI | `experimentHost`；`exp list --evals` 不带 Experiment 时使用 `evalHost.catalog`；`exp status` 是 ephemeral Invocation status，不是可恢复 Record |
+| `lint` | Lint CLI | `lintHost.lint` |
 | `show`、`compare`、`view` | Inspection / View CLI | 固定 operation 与对象寻址；当前结果由 Experiment Host 准备输入；固定历史不求值源码、不隐式迁移 |
 | `run` | Run CLI | `runHost` lifecycle operations |
 | `sandbox` | Sandbox CLI | Sandbox registry、detached provider 与 provider 自己的能力 |
