@@ -1,263 +1,243 @@
-import { useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Result } from "effect";
-import { decodeInspectionOperation } from "@niceeval/inspection/public.ts";
-import { useState, type ReactElement } from "react";
-import { projectOperation } from "../data/operations.ts";
+import type { ReactElement, ReactNode } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ExperimentResults } from "./experiment-table/index.tsx";
-import type { Locale } from "../shell/types.ts";
-import { overviewData, type ResultsPageModel } from "./model.ts";
-import { useInspectionQuery, useCurrentGeneration } from "../data/index.ts";
-import { experimentQueryOptions, resultsQueryOptions } from "./load.ts";
-import type { InsightRuntimeSnapshot } from "../shell/App.tsx";
-import type { InsightTarget } from "../shell/types.ts";
-import { Grid } from "../components/primitives/index.tsx";
-import { CurrentResults } from "./CurrentResults.tsx";
-import { CostGaps } from "../components/primitives/cost-gaps.tsx";
+
+import { decodeInspectionOperation } from "@niceeval/inspection/public.ts";
 import { experimentDisplayLabel } from "../../../../../experiment/presentation.ts";
-import type { ViewCatalogSelection } from "../shell/manifest.ts";
+import { Loaded } from "../components/section.tsx";
+import { useCurrentGeneration, useInspectionQuery } from "../data/index.ts";
+import { overviewOperation } from "../data/operations.ts";
+import type { InsightRuntimeSnapshot } from "../shell/App.tsx";
+import { resultsScope, scopeSearch, type ResultsScope } from "../shell/manifest.ts";
+import type { InsightSurface, InsightTarget, Locale } from "../shell/types.ts";
+import { CurrentResults } from "./CurrentResults.tsx";
+import { ExperimentCosts } from "./ExperimentCosts.tsx";
+import { ExperimentResults } from "./experiment-table/index.tsx";
+import { resultsQueryOptions } from "./load.ts";
+import { closeOverview, overviewData, type ClosedOverview, type ResultsPageModel } from "./model.ts";
 
-export function ResultsPage({
-  model,
-  locale,
-  unavailableReason,
+type ResultsTarget = Extract<InsightTarget, { readonly kind: "group" | "experiment" }>;
+
+export function ResultsRoute({
+  target,
+  location,
 }: {
-  readonly model: ResultsPageModel;
-  readonly locale: Locale;
-  readonly unavailableReason: string | undefined;
+  readonly target: ResultsTarget;
+  readonly location: InsightSurface["location"];
 }): ReactElement {
-  const { t } = useTranslation();
-  if (model.targetMode === "current") {
-    return (
-      <CurrentResultsPage
-        key={JSON.stringify([model.current.targetIdentity, model.selectedExperiments])}
-        model={model}
-        locale={locale}
-      />
-    );
-  }
-  if (model.targetMode === "unavailable") {
-    const historicalRun = model.overview.catalog.runExperiments[0]?.runId;
-    return (
-      <section className="niceeval-report niceeval-section" role="alert">
-        <h1>{t("current.unavailable")}</h1>
-        <p>{t("current.unavailableDetail")}</p>
-        {unavailableReason === undefined || unavailableReason === null ? null : (
-          <p>
-            {t("current.unavailableReason")}: {unavailableReason}
-          </p>
-        )}
-        {historicalRun === undefined ? null : (
-          <a href={`#/run/${encodeURIComponent(historicalRun)}`}>{t("current.historicalRun")}</a>
-        )}
-      </section>
-    );
-  }
-  const experiments = overviewData(model.overview, model.selectedExperiments);
-  const historicalRuns = model.overview.catalog.runExperiments.filter(({ experimentId }) =>
-    experiments.some((experiment) => experiment.experimentId === experimentId),
+  const selection = new URLSearchParams(location.search);
+  if (selection.get("aspect") !== "assertions") return <ResultsPage target={target} location={location} />;
+  const requested = selection.getAll("experiment");
+  const fallback = target.kind === "experiment" ? [target.experimentId] : [];
+  return <AssertionMatrix experimentIds={requested.length > 0 ? requested : fallback} />;
+}
+
+/** One page for every scope: what needs attention, then the comparison with its Attempt hierarchy, then costs. */
+function ResultsPage({
+  target,
+  location,
+}: {
+  readonly target: ResultsTarget;
+  readonly location: InsightSurface["location"];
+}): ReactElement {
+  const { i18n, t } = useTranslation();
+  const locale: Locale = i18n.resolvedLanguage === "zh-CN" ? "zh-CN" : "en";
+  const generation = useCurrentGeneration();
+  const snapshot = generation.snapshot as InsightRuntimeSnapshot;
+  const { data: model } = useSuspenseQuery(
+    resultsQueryOptions(generation, snapshot.manifest, snapshot.overview, snapshot.targetMode, target),
   );
+  const scope = model.targetMode === "history" ? "recorded" : resultsScope(location.search);
   return (
     <>
-      <header className="niceeval-report niceeval-hero">
-        <h1 className="niceeval-hero-title">{t("insight.title")}</h1>
-        <p>{t("current.historicalResults")}</p>
-        <RunLinks runs={historicalRuns} />
+      <header className="niceeval-report niceeval-page-header">
+        <h1>{t("insight.title")}</h1>
+        {model.targetMode === "history" ? (
+          <p>{t("current.historicalResults")}</p>
+        ) : (
+          <ScopeSwitch scope={scope} pathname={location.pathname} />
+        )}
       </header>
-      <div className="niceeval-view-report-slot">
-        {model.costSummary.state === "not-requested" ? null : <ExperimentCosts summary={model.costSummary.value} />}
-        {experiments.length <= 1 ? null : (
-          <nav aria-label={t("nav.experiments")}>
-            <ul>
-              {experiments.map((experiment) => (
-                <li key={experiment.experimentId}>
-                  <a href={experiment.href}>{experimentDisplayLabel(experiment)}</a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
-        <ExperimentResults
-          data={{
-            selectionTitle: model.selectionTitle,
-            experiments,
-          }}
-          locale={locale}
+      {snapshot.targetMode === "unavailable" ? (
+        <TargetUnavailable
+          reason={snapshot.targetFailureReason}
+          historicalRun={snapshot.overview.catalog.runExperiments[0]?.runId}
         />
-      </div>
+      ) : null}
+      {scope === "recorded" ? (
+        <RecordedResults model={model} overview={snapshot.overview} locale={locale} />
+      ) : model.targetMode === "current" ? (
+        <CurrentResults
+          project={model.project}
+          otherFailures={snapshot.overview.failingExperiments.filter(
+            ({ experimentId }) =>
+              model.selectedExperiments.length > 0 && !model.selectedExperiments.includes(experimentId),
+          )}
+          locale={locale}
+        >
+          <Comparison
+            overview={model.current}
+            experimentIds={model.selectedExperiments}
+            scope={scope}
+            locale={locale}
+          />
+        </CurrentResults>
+      ) : null}
     </>
   );
 }
 
-function CurrentResultsPage({
-  model,
-  locale,
-}: {
-  readonly model: Extract<ResultsPageModel, { readonly targetMode: "current" }>;
-  readonly locale: Locale;
-}) {
+function ScopeSwitch({ scope, pathname }: { readonly scope: ResultsScope; readonly pathname: string }): ReactElement {
   const { t } = useTranslation();
-  const [showHistory, setShowHistory] = useState(false);
-  const references = useInspectionQuery<"project.get">(
-    showHistory
-      ? {
-          ...projectOperation(model.selectedExperiments.length ? model.selectedExperiments : undefined),
-          includeHistory: true,
-        }
-      : undefined,
-  );
-  const historical = showHistory ? references.data : undefined;
-  return (
-    <>
-      <CurrentResults project={historical?.project ?? model.current} locale={locale}>
-        <label>
-          <input
-            type="checkbox"
-            checked={showHistory}
-            onChange={(event) => setShowHistory(event.currentTarget.checked)}
-          />{" "}
-          {t("current.showHistory")}
-        </label>
-        {showHistory && references.isPending ? <p role="status">{t("report.loadingDetails")}</p> : null}
-        {showHistory && references.isError ? <p role="alert">{t("report.unableToLoadDetails")}</p> : null}
-      </CurrentResults>
-      <RunLinks runs={historical?.selection.selectedRuns ?? []} />
-    </>
-  );
-}
-
-function RunLinks({ runs }: { readonly runs: ViewCatalogSelection["runExperiments"] }): ReactElement | null {
-  const { t } = useTranslation();
-  if (runs.length === 0) return null;
-  return (
-    <ul className="niceeval-report">
-      {runs.map((run) => (
-        <li key={run.runId}>
-          <a href={`#/run/${encodeURIComponent(run.runId)}`}>{t("current.historicalRun")}</a>
-          {" · "}
-          {experimentDisplayLabel(run)}
-          {" · "}
-          <code>{run.runId}</code>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function ExperimentCosts({
-  summary,
-}: {
-  readonly summary: Extract<
-    Extract<ResultsPageModel, { readonly targetMode: "history" }>["costSummary"],
-    { readonly state: "available" }
-  >["value"];
-}): ReactElement {
-  const { t } = useTranslation();
-  const { totalCosts, coverage } = summary;
-  const complete = totalCosts.state === "complete";
-  const title = t(complete ? "experimentCost.totalCosts" : "experimentCost.knownSubtotal");
-  function costSourceText(source: "reported" | "estimated" | "mixed"): string {
-    switch (source) {
-      case "reported":
-        return t("cell.costReported");
-      case "estimated":
-        return t("cell.costEstimated");
-      default:
-        return t("cell.costMixed");
-    }
-  }
-  const counts = [
-    ["experimentCost.selectedSlots", coverage.plannedAttemptCount],
-    ["experimentCost.resolvedSlots", coverage.recordedAttemptCount],
-    ["experimentCost.originAttempts", coverage.originAttemptCount],
-    ["experimentCost.completeAttempts", coverage.completeAttemptCount],
-    ["experimentCost.partialAttempts", coverage.partialAttemptCount],
-    ["experimentCost.unavailableAttempts", coverage.unavailableAttemptCount],
-    ["experimentCost.unresolvedSlots", coverage.missingAttemptCount],
+  const navigate = useNavigate();
+  const options = [
+    ["current", t("current.title")],
+    ["recorded", t("current.historicalResults")],
   ] as const;
   return (
-    <section className="niceeval-report niceeval-section" aria-label={title}>
-      <h2 className="niceeval-section-title">{title}</h2>
-      <p>{t("experimentCost.scope")}</p>
-      <p>{t(complete ? "usage.costComplete" : "usage.costIncomplete")}</p>
-      <CostGaps costs={totalCosts} />
-      {totalCosts.values.length === 0 ? (
-        <p>{t(complete ? "usage.noRecordedCharges" : "cell.metricUnavailable")}</p>
-      ) : (
-        totalCosts.values.map((cost) => (
-          <p key={cost.currency}>
-            {cost.value} {cost.currency} · {costSourceText(cost.source)}
-          </p>
-        ))
+    <fieldset className="niceeval-scope-switch">
+      <legend className="niceeval-view-sr-only">{t("results.scope")}</legend>
+      {options.map(([value, label]) => (
+        <label key={value}>
+          <input
+            type="radio"
+            name="results-scope"
+            checked={scope === value}
+            onChange={() => navigate(`${pathname}${scopeSearch(value)}`, { state: null })}
+          />
+          {label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function TargetUnavailable({
+  reason,
+  historicalRun,
+}: {
+  readonly reason: string | undefined;
+  readonly historicalRun: string | undefined;
+}): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <section className="niceeval-report niceeval-section" role="alert">
+      <h2 className="niceeval-section-title">{t("current.unavailable")}</h2>
+      <p>{t("current.unavailableDetail")}</p>
+      {reason === undefined ? null : (
+        <p>
+          {t("current.unavailableReason")}: {reason}
+        </p>
       )}
-      <Grid className="">
-        {counts.map(([label, count]) => (
-          <div className="niceeval-kpi" key={label}>
-            <span className="niceeval-kpi-label">{t(label)}</span>
-            <span className="niceeval-kpi-value">{count}</span>
-          </div>
-        ))}
-      </Grid>
+      {historicalRun === undefined ? null : (
+        <a href={`#/run/${encodeURIComponent(historicalRun)}`}>{t("current.historicalRun")}</a>
+      )}
     </section>
   );
 }
 
-export function ResultsRoute({
-  target,
+/** The latest recorded Run of each Experiment, whether or not it still matches the project. */
+function RecordedResults({
+  model,
+  overview,
+  locale,
 }: {
-  readonly target: Extract<InsightTarget, { readonly kind: "group" | "experiment" }>;
+  readonly model: ResultsPageModel;
+  readonly overview: ClosedOverview;
+  readonly locale: Locale;
 }): ReactElement {
-  const selection = new URLSearchParams(useLocation().search);
-  const ids = selection.getAll("experiment");
-  function assertionExperimentIds(): readonly string[] {
-    if (ids.length > 0) return ids;
-    if (target.kind === "experiment") return [target.experimentId];
-    return [];
-  }
-  if (selection.get("aspect") === "assertions") return <AssertionMatrix experimentIds={assertionExperimentIds()} />;
-  return target.kind === "group" ? (
-    <GroupResultsRoute groupKind={target.groupKind} groupKey={target.key} />
+  const { t } = useTranslation();
+  // Without a current project the prepared overview already holds the recorded results.
+  const recorded = useInspectionQuery<"overview.get">(model.targetMode === "current" ? overviewOperation() : undefined);
+  const page = (results: ClosedOverview): ReactNode => {
+    const experimentIds =
+      model.selectedExperiments.length > 0
+        ? model.selectedExperiments
+        : results.experiments.map(({ experimentId }) => experimentId);
+    return (
+      <>
+        <Comparison overview={results} experimentIds={experimentIds} scope="recorded" locale={locale}>
+          {model.targetMode === "history" && experimentIds.length === 1 ? (
+            <ExperimentCosts experimentId={experimentIds[0]!} />
+          ) : null}
+        </Comparison>
+        <RunLinks
+          title={t("results.runs")}
+          runs={results.catalog.runExperiments.filter(({ experimentId }) => experimentIds.includes(experimentId))}
+        />
+        {model.targetMode === "current" ? (
+          <RunLinks
+            title={t("results.removedExperiments")}
+            runs={results.catalog.runExperiments.filter(
+              ({ experimentId }) => !overview.catalog.experiments.includes(experimentId),
+            )}
+          />
+        ) : null}
+      </>
+    );
+  };
+  return model.targetMode === "current" ? (
+    <Loaded query={recorded}>{(document) => page(closeOverview(document))}</Loaded>
   ) : (
-    <ExperimentResultsRoute experimentId={target.experimentId} />
+    <>{page(overview)}</>
   );
 }
 
-function GroupResultsRoute({
-  groupKind,
-  groupKey,
+function Comparison({
+  overview,
+  experimentIds,
+  scope,
+  locale,
+  children,
 }: {
-  readonly groupKind: string | undefined;
-  readonly groupKey: string | undefined;
-}) {
-  const generation = useCurrentGeneration();
-  const snapshot = generation.snapshot as InsightRuntimeSnapshot;
-  const { data: model } = useSuspenseQuery(
-    resultsQueryOptions(generation, snapshot.manifest, snapshot.overview, snapshot.targetMode, groupKind, groupKey),
+  readonly overview: ClosedOverview;
+  readonly experimentIds: readonly string[];
+  readonly scope: ResultsScope;
+  readonly locale: Locale;
+  readonly children?: ReactNode;
+}): ReactElement {
+  const { t } = useTranslation();
+  const experiments = overviewData(
+    overview,
+    experimentIds.length > 0 ? experimentIds : overview.experiments.map(({ experimentId }) => experimentId),
+    scopeSearch(scope),
   );
-  return <LocalizedResultsPage model={model} />;
-}
-
-function ExperimentResultsRoute({ experimentId }: { readonly experimentId: string }) {
-  const generation = useCurrentGeneration();
-  const snapshot = generation.snapshot as InsightRuntimeSnapshot;
-  const { data: model } = useSuspenseQuery(
-    experimentQueryOptions(generation, snapshot.overview, snapshot.targetMode, experimentId),
-  );
-  return <LocalizedResultsPage model={model} />;
-}
-
-function LocalizedResultsPage({ model }: { readonly model: ResultsPageModel }) {
-  const { i18n } = useTranslation();
-  const generation = useCurrentGeneration();
-  const snapshot = generation.snapshot as InsightRuntimeSnapshot;
-  const locale = (i18n.resolvedLanguage ?? "en") as Locale;
   return (
-    <ResultsPage
-      model={model}
-      locale={locale}
-      unavailableReason={snapshot.targetMode === "unavailable" ? snapshot.targetFailureReason : undefined}
-    />
+    <div className="niceeval-view-report-slot">
+      {experiments.length === 0 ? (
+        <p>{t("results.none")}</p>
+      ) : (
+        <ExperimentResults experiments={experiments} locale={locale} />
+      )}
+      {children}
+    </div>
+  );
+}
+
+function RunLinks({
+  title,
+  runs,
+}: {
+  readonly title: string;
+  readonly runs: ClosedOverview["catalog"]["runExperiments"];
+}): ReactElement | null {
+  const { t } = useTranslation();
+  if (runs.length === 0) return null;
+  return (
+    <section className="niceeval-report niceeval-section" aria-label={title}>
+      <h2 className="niceeval-section-title">{title}</h2>
+      <ul>
+        {runs.map((run) => (
+          <li key={run.runId}>
+            <a href={`#/run/${encodeURIComponent(run.runId)}`}>{t("current.historicalRun")}</a>
+            {" · "}
+            {experimentDisplayLabel(run)} · <code>{run.runId}</code>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -8,7 +8,7 @@ export default defineEval({
   description: "helper loader alpha",
   async test(t) {
     const turn = await t.send(`${fixture.trim()} ${sharedNote.trim()}`);
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes("runner-fixture-ok"));
   },
 });

@@ -16,7 +16,7 @@ export default defineEval({
         "如果 WebSearch 不在可用工具中，直接说它不可用并结束。" +
         "不要使用 WebFetch、Bash 或其它替代工具，不要重试。",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     const expectedWebSearch = t.flags.expectedWebSearch;
     if (expectedWebSearch !== true && expectedWebSearch !== false) {

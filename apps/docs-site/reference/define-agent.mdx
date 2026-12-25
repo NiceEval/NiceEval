@@ -153,7 +153,9 @@ Frozen application model selections for this Attempt.
 
 ```ts
 recordUsage(
-  input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & { readonly modelRole?: Roles | null },
+  input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & {
+    readonly modelRole?: Roles | null | undefined;
+  },
 ): void;
 ```
 
@@ -291,10 +293,10 @@ The agent's display name/identifier, copied verbatim into `Agent.name`. It is no
 #### `evidenceCoverage`
 
 ```ts
-evidenceCoverage: EvidenceCoverage;
+evidenceCoverage?: EvidenceCoverage | undefined;
 ```
 
-This Adapter's normal evidence coverage declaration; use `completeEvidenceCoverage` for complete collection.
+Evidence this Adapter can provide. When omitted, only messages and status count as complete and every other channel is unavailable. Declare it for assertions on tools, events, usage or `turn.data`; a declaration names all six channels.
 
 #### `before`
 
@@ -366,10 +368,10 @@ The agent's display name/identifier, copied verbatim into `Agent.name`. It is no
 #### `evidenceCoverage`
 
 ```ts
-evidenceCoverage: EvidenceCoverage;
+evidenceCoverage?: EvidenceCoverage | undefined;
 ```
 
-This Adapter's normal evidence coverage declaration; use `completeEvidenceCoverage` for complete collection.
+Evidence this Adapter can provide. When omitted, only messages and status count as complete and every other channel is unavailable. Declare it for assertions on tools, events, usage or `turn.data`; a declaration names all six channels.
 
 #### `sandbox`
 
@@ -916,7 +918,7 @@ the Compose service `user:`, the E2B template default user; see
 docs/feature/sandbox/library/README.md "Execution identity").
 
 The semantics are consistent across providers, and each provider maps them to its own native mechanism (docker: `exec --user`; E2B:
-`{ user }`; Vercel: accepts only `"root"`, mapped to `{ sudo: true }`, other values error).
+`{ user }`).
 Providers that run as root throughout treat it as a no-op; providers that cannot switch identity at all may not support it (and throw), but **the semantics of omission and
 explicit values stay consistent** and do not vary by provider.
 

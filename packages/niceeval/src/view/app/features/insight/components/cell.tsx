@@ -26,9 +26,9 @@ export type MetricState =
   | "unsupported"
   | "migration-required";
 
-export type MetricBasis = "attempt" | "eval" | "run" | "pair" | "slot";
+type MetricBasis = "attempt" | "eval" | "run" | "pair" | "slot";
 
-export interface EvidenceRef {
+interface EvidenceRef {
   readonly identity: {
     readonly kind: "attempt";
     readonly locator: AttemptLocator;
@@ -36,13 +36,7 @@ export interface EvidenceRef {
 }
 
 /** Inspection issues are closed JSON and deliberately remain producer-owned opaque evidence. */
-export type MetricIssue =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly MetricIssue[]
-  | { readonly [key: string]: MetricIssue };
+type MetricIssue = null | boolean | number | string | readonly MetricIssue[] | { readonly [key: string]: MetricIssue };
 
 /** A closed metric cell. Extra producer-owned fields remain structurally compatible. */
 export interface MetricValue<Value = number> {
@@ -58,7 +52,7 @@ export interface MetricValue<Value = number> {
 }
 
 /** 判定计票:passed / failed / scored / errored / skipped。 */
-export interface VerdictCounts {
+interface VerdictCounts {
   readonly passed: number;
   readonly failed: number;
   readonly scored?: number;
@@ -111,6 +105,7 @@ export type Cell =
       readonly verdict: Verdict | undefined;
     }
   | { readonly kind: "text"; readonly text: string; readonly detail: string | undefined }
+  | { readonly kind: "link"; readonly text: string; readonly href: string; readonly title: string }
   | { readonly kind: "notApplicable" }
   | {
       readonly kind: "missing";
@@ -234,6 +229,8 @@ export function formatCellText(cell: Cell | undefined, locale?: ReportLocale): s
     }
     case "text":
       return cell.detail ? `${cell.text}\n  ${cell.detail}` : cell.text;
+    case "link":
+      return cell.text;
     case "locator": {
       const mark = cell.verdict !== undefined ? `${verdictMark(cell.verdict)} ` : "";
       return `${mark}${cell.locator}`;

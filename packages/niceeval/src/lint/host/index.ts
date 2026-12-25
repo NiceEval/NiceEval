@@ -546,7 +546,7 @@ function lint(input: LintRequest): Effect.Effect<LintResult, LintError> {
       );
     }
 
-    // 3. Pure static cross-file rules (mixed evaluation kind, timeout truncation, closeQA partial coverage)
+    // 3. Pure static cross-file rules (mixed evaluation kind, timeout truncation, evidence judge partial coverage)
     const validEvals: ParsedEvalEntry[] = [];
     const validEvalGroups: ParsedEvalGroupEntry[] = [];
     const validHelpers: ParsedHelperEntry[] = [];

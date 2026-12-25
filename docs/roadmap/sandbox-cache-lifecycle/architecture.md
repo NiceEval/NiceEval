@@ -4,14 +4,14 @@
 
 缓存不是 `Sandbox` 的通用能力。`SandboxLayer` 仍是纯声明，单个已创建 Sandbox 是由
 `Effect.acquireRelease` 管理的 scoped handle；二者都不携带 Docker image、E2B template、
-Vercel snapshot 或 GC 语义。
+Instabox snapshot 或 GC 语义。
 
 Runner 只协调 provider 给出的 `MaterializationScopeId`、`BuildKey` 与 opaque artifact source。
 scope id 是 `{ providerFamily, authorityFingerprint, materializationProtocolVersion }` 的 canonical digest；
 Runner 只比较它，不能解释或把它当成可库存的 Cache Domain。
 
 single-flight identity 固定为 `(MaterializationScopeId, BuildKey)`：Docker 可以把 verified image Domain
-投影进 scope，E2B 可以使用 template authority。Vercel 即使不提供持久 cache，
+投影进 scope，E2B 可以使用 template authority。Provider 即使不提供持久 cache，
 也可以在一次 Invocation 内 build once。
 
 Provider lookup 返回 `Hit | Miss | Unsupported`。`Unsupported` 只表示没有持久 lookup，不会关闭 invocation-local
@@ -26,7 +26,7 @@ Effect 边界按生命周期分层：
 - operation/consumer scope 持有 reservation、entry lock、lease、scratch 与 use handle；
 - Layer 只在具体 provider 的 composition root 组装 live adapter，不承载策略。
 
-Docker provider 私有组合 Docker Engine port、Docker registry 与 task-build cache。E2B、Vercel 与未来 provider
+Docker provider 私有组合 Docker Engine port、Docker registry 与 task-build cache。E2B、Instabox 与未来 provider
 无需实现 Docker Domain、SQLite、image lease 或 GC。Docker feature 的 CLI handler 直接依赖 Docker-owned
 administration service；不建立 provider-neutral cache registry，也不要求其它 Sandbox provider 补齐相同能力。
 共享 BuildKit observation 没有 Domain controller，类型上不存在 plan/apply。

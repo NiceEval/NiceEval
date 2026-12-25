@@ -330,13 +330,13 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
             description: "OpenAI Chat unary text + forced tool call via turnFromChatCompletion",
             async test(t) {
               const plain = await t.send("plain-chat-unary");
-              await plain.succeeded().orStop();
+              await plain.succeeded().require();
               t.check(plain.reply, includes("Hello from emulate unary chat."));
               t.check(plain.usage.inputTotalTokens, greaterThan(0));
               t.check(plain.usage.outputTokens, greaterThan(0));
 
               const toolTurn = await t.send("[FORCE_TOOL] run chat compatibility check");
-              await toolTurn.succeeded().orStop();
+              await toolTurn.succeeded().require();
               toolTurn.calledTool(
                 toolMatch("lookup_live_chat_fixture", {
                   input: satisfies(
@@ -362,13 +362,13 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
             description: "OpenAI Chat streaming text, full tool loop, multi-turn session, and newSession isolation",
             async test(t) {
               const plain = await t.send("stream-plain-text");
-              await plain.succeeded().orStop();
+              await plain.succeeded().require();
               t.check(plain.reply, includes("Streamed chat response from emulate."));
               t.check(plain.usage.inputTotalTokens, greaterThan(0));
               t.check(plain.usage.outputTokens, greaterThan(0));
 
               const weather = await t.send("weather-in-beijing");
-              await weather.succeeded().orStop();
+              await weather.succeeded().require();
               weather.calledTool(
                 toolMatch("get_weather", {
                   input: jsonMatch({ city: "Beijing" }),
@@ -381,14 +381,14 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
 
               const sessionA = t.newSession();
               const remembered = await sessionA.send("Please remember CHAT_SENTINEL_91.");
-              await remembered.succeeded().orStop();
+              await remembered.succeeded().require();
               const recalled = await sessionA.send("recall-chat-sentinel");
-              await recalled.succeeded().orStop();
+              await recalled.succeeded().require();
               t.check(recalled.reply, includes("CHAT_SENTINEL_91"));
 
               const sessionB = t.newSession();
               const fresh = await sessionB.send("recall-chat-sentinel");
-              await fresh.succeeded().orStop();
+              await fresh.succeeded().require();
               t.check(fresh.reply, not(includes("CHAT_SENTINEL_91")));
             },
           });
@@ -400,7 +400,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
             description: "OpenAI Responses unary forced function_call via turnFromResponses",
             async test(t) {
               const turn = await t.send("[FORCE_TOOL] run responses compatibility check");
-              await turn.succeeded().orStop();
+              await turn.succeeded().require();
               turn.calledTool(
                 toolMatch("lookup_live_responses_fixture", {
                   input: satisfies(
@@ -426,13 +426,13 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
             description: "OpenAI Responses streaming text, function_call_output loop, and previous_response_id session",
             async test(t) {
               const plain = await t.send("resp-stream-plain");
-              await plain.succeeded().orStop();
+              await plain.succeeded().require();
               t.check(plain.reply, includes("Streamed responses reply."));
               t.check(plain.usage.inputTotalTokens, greaterThan(0));
               t.check(plain.usage.outputTokens, greaterThan(0));
 
               const toolTurn = await t.send("compute-expression (23+19)*3");
-              await toolTurn.succeeded().orStop();
+              await toolTurn.succeeded().require();
               toolTurn.calledTool(
                 toolMatch("calculate", {
                   input: jsonMatch({ expression: "(23+19)*3" }),
@@ -443,15 +443,15 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
 
               const sessionA = t.newSession();
               const remembered = await sessionA.send("Store RESP_SENTINEL_44");
-              await remembered.succeeded().orStop();
+              await remembered.succeeded().require();
               t.check(sessionA.sessionId, isDefined<string | undefined>("Responses id captured as sessionId"));
               const recalled = await sessionA.send("recall-resp-sentinel");
-              await recalled.succeeded().orStop();
+              await recalled.succeeded().require();
               t.check(recalled.reply, includes("RESP_SENTINEL_44"));
 
               const sessionB = t.newSession();
               const fresh = await sessionB.send("recall-resp-sentinel");
-              await fresh.succeeded().orStop();
+              await fresh.succeeded().require();
               t.check(fresh.reply, not(includes("RESP_SENTINEL_44")));
             },
           });
@@ -463,7 +463,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
             description: "Anthropic Messages streaming thinking, tool_use/tool_result loop, and session isolation",
             async test(t) {
               const thinking = await t.send("anth-thinking-check");
-              await thinking.succeeded().orStop();
+              await thinking.succeeded().require();
               t.check(thinking.reply, includes("42"));
               t.check(
                 thinking.events,
@@ -475,7 +475,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
               t.check(thinking.usage.outputTokens, greaterThan(0));
 
               const toolTurn = await t.send("anth-lookup-alpha");
-              await toolTurn.succeeded().orStop();
+              await toolTurn.succeeded().require();
               toolTurn.calledTool(
                 toolMatch("lookup_record", {
                   input: jsonMatch({ key: "alpha" }),
@@ -485,14 +485,14 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
               t.check(toolTurn.reply, includes("resolved:alpha"));
 
               const sessionA = t.newSession();
-              await (await sessionA.send("Store ANTH_SENTINEL_88")).succeeded().orStop();
+              await (await sessionA.send("Store ANTH_SENTINEL_88")).succeeded().require();
               const recalled = await sessionA.send("recall-anth-sentinel");
-              await recalled.succeeded().orStop();
+              await recalled.succeeded().require();
               t.check(recalled.reply, includes("ANTH_SENTINEL_88"));
 
               const sessionB = t.newSession();
               const fresh = await sessionB.send("recall-anth-sentinel");
-              await fresh.succeeded().orStop();
+              await fresh.succeeded().require();
               t.check(fresh.reply, not(includes("ANTH_SENTINEL_88")));
             },
           });
@@ -504,7 +504,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
             description: "Built-in aiSdkAgent tool loop, session history, newSession isolation, and HITL approval",
             async test(t) {
               const first = await t.send("Save marker AI_SDK_DIRECT_EMULATE_7F31");
-              await first.succeeded().orStop();
+              await first.succeeded().require();
               first.calledTool(
                 toolMatch("remember_marker", {
                   input: jsonMatch({ marker: "AI_SDK_DIRECT_EMULATE_7F31" }),
@@ -513,15 +513,15 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
               );
               t.check(first.usage.inputTotalTokens, greaterThan(0));
               t.check(first.usage.outputTokens, greaterThan(0));
-              t.check(t.sessionId, isDefined<string | undefined>("aiSdkAgent captures sessionId"));
+              t.check(t.main.sessionId, isDefined<string | undefined>("aiSdkAgent captures sessionId"));
 
               const recall = await t.send("recall-aisdk-marker");
-              await recall.succeeded().orStop();
+              await recall.succeeded().require();
               t.check(recall.reply, includes("AI_SDK_DIRECT_EMULATE_7F31"));
 
               const fresh = t.newSession();
               const isolated = await fresh.send("recall-aisdk-marker");
-              await isolated.succeeded().orStop();
+              await isolated.succeeded().require();
               t.check(isolated.reply, not(includes("AI_SDK_DIRECT_EMULATE_7F31")));
 
               // HITL approve branch
@@ -530,7 +530,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
               t.check(draft.status, equals("waiting"));
               approveSession.requireInputRequest({ action: "calculate" });
               const approved = await approveSession.respond("approve");
-              await approved.succeeded().orStop();
+              await approved.succeeded().require();
               approveSession.calledTool(toolMatch("calculate", { status: "completed" }));
               t.check(approved.reply, includes("126"));
 
@@ -540,7 +540,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
               t.check(deniedDraft.status, equals("waiting"));
               denySession.requireInputRequest({ action: "calculate" });
               const denied = await denySession.respond("deny");
-              await denied.succeeded().orStop();
+              await denied.succeeded().require();
               denySession.calledTool(toolMatch("calculate", { status: "rejected" }));
               denySession.notCalledTool(toolMatch("calculate", { status: "completed" }));
             },
@@ -553,7 +553,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
             description: "Built-in aiSdkAgent via emulate@0.15.0 Vercel AI Gateway /v4/ai/language-model",
             async test(t) {
               const turn = await t.send("gateway-ping");
-              await turn.succeeded().orStop();
+              await turn.succeeded().require();
               t.check(turn.reply, includes("Gateway pong from emulate v4."));
               t.check(turn.usage.inputTotalTokens, greaterThan(0));
               t.check(turn.usage.outputTokens, greaterThan(0));
@@ -567,7 +567,7 @@ describe("SDK Adapter protocols driven deterministically by emulate@0.15.0", () 
             description: "Transient 429 rate-limit classified retryable and recovered automatically",
             async test(t) {
               const turn = await t.send("trigger-transient-429");
-              await turn.succeeded().orStop();
+              await turn.succeeded().require();
               t.check(turn.reply, includes("Recovered after 429 retry."));
               t.check(turn.usage.inputTotalTokens, greaterThan(0));
               t.check(turn.usage.outputTokens, greaterThan(0));

@@ -6,6 +6,7 @@ import { AttemptNotesCollector } from "./notes.ts";
 import { bindSimulatedUser, isBoundUserHandle } from "../simulated-user/binding.ts";
 import {
   SimulatedUserError,
+  type DriveOptions,
   type SendOptions,
   type UserDefinition,
   type UserHandle,
@@ -117,21 +118,19 @@ import {
   type EventOccurrenceView,
   type ManagedEventOccurrences,
   type ManagedToolCalls,
-  type ScoreMatch,
   type ToolMatch,
   type ToolMatchOptions,
   type ToolOccurrenceMatch,
 } from "../assertions/match.ts";
 import {
-  binaryJudge,
+  defineGrade,
   defineJudge,
-  type AnchorJudgeOptions,
-  type BinaryJudgeOptions,
-  type ChecklistJudgeOptions,
-  type JudgeCriterion,
+  type AnchorGradeOptions,
+  type ChecklistGradeOptions,
+  type GradeCriterion,
+  type GradeOptions,
   type JudgeOptions,
 } from "../assertions/judge.ts";
-import type { JudgePresetOptions } from "../assertions/judge-presets.ts";
 import {
   buildO11ySummary,
   deriveRunFacts,
@@ -219,7 +218,7 @@ export interface AssertFirstCoreContextDeps extends AttemptSensitiveValuesDeps {
   readonly evaluationKind: RuntimeKind;
 }
 
-export type AssertFirstCoreTestContext<Kind extends RuntimeKind = RuntimeKind> = JudgePresetMethods<Kind> & {
+export type AssertFirstCoreTestContext<Kind extends RuntimeKind = RuntimeKind> = {
   /** 登记当前 Attempt 后续封存证据需要隐藏的原文。每个值至少 8 个字符，实际发送内容保持原样。 */
   sensitiveValues(...values: readonly string[]): void;
   /** Record display data without affecting Assertions, Verdict or score. */
@@ -299,100 +298,61 @@ export interface AssertFirstContextDeps extends AttemptSensitiveValuesDeps {
 type RuntimeKind = "pass" | "score";
 type AssertFirstRespondAnswer = { readonly request: InputRequest } & AnswerValue;
 
-export interface JudgePresetMethods<Kind extends RuntimeKind, Context = unknown> {
-  closeQA<T>(
-    selector: MaterialMatch<Context, T>,
-    question: string,
-    options?: JudgePresetOptions,
-  ): MeasurementAssertionHandle<Kind>;
-}
-
-/** Agent supplies its receiver's complete default history to the shared QA capability. */
-export interface AgentJudgePresetMethods<Kind extends RuntimeKind, Context> extends JudgePresetMethods<Kind, Context> {
-  closeQA(question: string, options?: JudgePresetOptions): MeasurementAssertionHandle<Kind>;
-  closeQA(
-    selector: ToolMatch | EventMatch,
-    question: string,
-    options?: JudgePresetOptions,
-  ): MeasurementAssertionHandle<Kind>;
-  closeQA<T>(
-    selector: MaterialMatch<Context, T>,
-    question: string,
-    options?: JudgePresetOptions,
-  ): MeasurementAssertionHandle<Kind>;
+/** Rejects a second answer passed in the options position, which would otherwise be dropped silently. */
+function assertRespondOptions(options: unknown, extra: readonly unknown[]): void {
+  const valid =
+    options === undefined ||
+    (typeof options === "object" && options !== null && Object.keys(options).every((key) => key === "allowFailed"));
+  if (!valid || extra.length > 0) {
+    throw new TypeError(
+      "respond() accepts (answer, options?) or ([answer, ...], options?). Pass several answers as one array.",
+    );
+  }
 }
 
 interface AgentHistoryFrame {
   cut: MatcherSourceSnapshot | undefined;
   read: (cut: MatcherSourceSnapshot) => MaterialCollection<Readonly<Record<string, unknown>>>;
 }
-function agentJudgePresetMethods<Kind extends RuntimeKind, S extends AssertionScope>(
-  check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<S>>,
-  frame: AgentHistoryFrame,
-): AgentJudgePresetMethods<Kind, AgentMatchContext<S>> {
-  const defaults = defineMaterialMatch<AgentMatchContext<S>, Readonly<Record<string, unknown>>>({
-    name: "agent-history",
-    read: () =>
-      frame.cut === undefined
-        ? { state: "unavailable", reason: "agent-history-receiver-closed" }
-        : frame.read(frame.cut),
-    match: satisfies("all-history-items", (_value: Readonly<Record<string, unknown>>) => true),
-  });
-  const closeQA = (first: unknown, second?: unknown, third?: JudgePresetOptions, ...extra: readonly unknown[]) => {
-    if (extra.length > 0)
-      throw new TypeError("closeQA accepts question and options, or selector, question and options");
-    let selector: ContextualMatch;
-    let question: string;
-    let options: JudgePresetOptions | undefined;
-    if (typeof first === "string") {
-      if (third !== undefined) throw new TypeError("closeQA(question, options) accepts two arguments");
-      selector = defaults as ContextualMatch;
-      question = first;
-      options = second as JudgePresetOptions | undefined;
-    } else {
-      question = second as string;
-      options = third;
-      function contextualSelector(): ContextualMatch {
-        if (isManagedToolMatch(first))
-          return defineMaterialMatch<AgentMatchContext<S>>({
-            name: "agent-tool-history",
-            read: (ctx) => ctx.toolCalls as ManagedToolCalls<S>,
-            match: first,
-          }) as ContextualMatch;
-        if (isManagedEventMatch(first))
-          return defineMaterialMatch<AgentMatchContext<S>>({
-            name: "agent-event-history",
-            read: (ctx) => ctx.eventOccurrences as ManagedEventOccurrences<S>,
-            match: first,
-          }) as ContextualMatch;
-        return first as ContextualMatch;
-      }
-      selector = contextualSelector();
-    }
-    return registerMaterialQA(check, selector, question, options) as MeasurementAssertionHandle<Kind>;
-  };
-  return { ...judgePresetMethods(check), closeQA } as AgentJudgePresetMethods<Kind, AgentMatchContext<S>>;
+
+/** Resolves `evidence` in one receiver's scope to the items the Judge must cite. */
+function agentEvidenceSelector<S extends AssertionScope>(evidence: unknown, frame: AgentHistoryFrame): ContextualMatch {
+  if (evidence === "history")
+    return defineMaterialMatch<AgentMatchContext<S>, Readonly<Record<string, unknown>>>({
+      name: "agent-history",
+      read: () =>
+        frame.cut === undefined
+          ? { state: "unavailable", reason: "agent-history-receiver-closed" }
+          : frame.read(frame.cut),
+      match: satisfies("all-history-items", (_value: Readonly<Record<string, unknown>>) => true),
+    }) as ContextualMatch;
+  if (isManagedToolMatch(evidence))
+    return defineMaterialMatch<AgentMatchContext<S>>({
+      name: "agent-tool-history",
+      read: (ctx) => ctx.toolCalls as ManagedToolCalls<S>,
+      match: evidence,
+    }) as ContextualMatch;
+  if (isManagedEventMatch(evidence))
+    return defineMaterialMatch<AgentMatchContext<S>>({
+      name: "agent-event-history",
+      read: (ctx) => ctx.eventOccurrences as ManagedEventOccurrences<S>,
+      match: evidence,
+    }) as ContextualMatch;
+  return evidence as ContextualMatch;
 }
 
-function judgePresetMethods<Kind extends RuntimeKind, C = unknown>(
-  check: import("../assertions/api.ts").AssertionCheck<Kind, C>,
-): JudgePresetMethods<Kind, C> {
-  return {
-    closeQA: <T>(
-      selector: MaterialMatch<C, T>,
-      question: string,
-      options?: JudgePresetOptions,
-      ...extra: readonly unknown[]
-    ) => {
-      if (extra.length > 0) throw new TypeError("closeQA accepts selector, question and optional options");
-      return registerMaterialQA(
-        check,
-        selector as ContextualMatch,
-        question,
-        options,
-      ) as MeasurementAssertionHandle<Kind>;
-    },
-  };
+/** Returns undefined unless the call is `judge(rubric, { evidence, ... })`. */
+function judgeWithEvidence<Kind extends RuntimeKind>(
+  check: object,
+  args: readonly unknown[],
+  select: (evidence: unknown) => ContextualMatch,
+): MeasurementAssertionHandle<Kind> | undefined {
+  const [rubric, options] = args;
+  if (args.length !== 2 || typeof options !== "object" || options === null || !Object.hasOwn(options, "evidence"))
+    return undefined;
+  const { evidence, ...limits } = options as Readonly<Record<string, unknown>>;
+  if ("context" in limits) throw new TypeError("judge() accepts either evidence or context, not both");
+  return registerMaterialQA(check, select(evidence), rubric, limits) as MeasurementAssertionHandle<Kind>;
 }
 
 export interface FileChangedOptions {
@@ -436,8 +396,7 @@ export type AssertFirstTurnSandbox<Kind extends RuntimeKind> = Pick<
   | "notInDiff"
 >;
 
-export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
-  extends AgentJudgePresetMethods<Kind, AgentMatchContext<"turn">> {
+export interface AssertFirstTurnHandle<Kind extends RuntimeKind> {
   readonly input: string;
   /** Diff Assertions over this Turn's send window only; same semantics as `t.sandbox`. */
   readonly sandbox: AssertFirstTurnSandbox<Kind>;
@@ -452,7 +411,7 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
   readonly usage: EvalUsage;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"turn">>;
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn">>;
-  judge: ScopedJudgeFunction<Kind>;
+  judge: ScopedJudgeFunction<Kind, AgentMatchContext<"turn">>;
   grade: ScopedGradeFunction<Kind>;
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
@@ -472,18 +431,20 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind>
   maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
 }
 
-export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
-  extends AgentJudgePresetMethods<Kind, AgentMatchContext<"session">> {
+export interface AssertFirstSessionHandle<Kind extends RuntimeKind> {
   user(definition: UserDefinition): UserHandle<Kind>;
   user(instructions: string, options?: UserOptions): UserHandle<Kind>;
   send(
     input: string | { readonly text: string; readonly files?: readonly InputFile[] },
     options?: SendOptions<Kind>,
   ): Promise<AssertFirstTurnHandle<Kind>>;
-  sendFile(path: string, text?: string): Promise<AssertFirstTurnHandle<Kind>>;
+  sendFile(path: string, text?: string, options?: DriveOptions): Promise<AssertFirstTurnHandle<Kind>>;
   requireInputRequest(filter?: InputRequestFilter): InputRequest;
-  respond(...responses: readonly (string | AssertFirstRespondAnswer)[]): Promise<AssertFirstTurnHandle<Kind>>;
-  respondAll(optionId: string): Promise<AssertFirstTurnHandle<Kind>>;
+  respond(
+    answers: string | AssertFirstRespondAnswer | readonly AssertFirstRespondAnswer[],
+    options?: DriveOptions,
+  ): Promise<AssertFirstTurnHandle<Kind>>;
+  respondAll(optionId: string, options?: DriveOptions): Promise<AssertFirstTurnHandle<Kind>>;
   readonly evaluationKind: Kind;
   readonly reply: string;
   readonly sessionId: string | undefined;
@@ -493,7 +454,7 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   readonly eventOccurrences: ManagedEventOccurrences<"session">;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"session">>;
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"session">>;
-  judge: ScopedJudgeFunction<Kind>;
+  judge: ScopedJudgeFunction<Kind, AgentMatchContext<"session">>;
   grade: ScopedGradeFunction<Kind>;
   succeeded(): BooleanAssertionHandle<Kind, void>;
   calledTool(match: ToolMatch | ToolOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
@@ -513,65 +474,57 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
   maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
 }
 
-export type JudgeRubricOptions = Omit<BinaryJudgeOptions, "rubric">;
-export type GradeRubricOptions = Omit<JudgeOptions, "rubric">;
+export type JudgeRubricOptions = Omit<JudgeOptions, "rubric">;
+export type GradeRubricOptions = Omit<GradeOptions, "rubric">;
 
-export type ScopedJudgeRubricOptions = JudgeRubricOptions & {
+type ScopedOptions<Options> = Options & {
   readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
 };
+export type ScopedJudgeRubricOptions = ScopedOptions<JudgeRubricOptions>;
+export type ScopedGradeRubricOptions = ScopedOptions<GradeRubricOptions>;
+export type ScopedChecklistGradeOptions = ScopedOptions<ChecklistGradeOptions>;
+export type ScopedAnchorGradeOptions = ScopedOptions<AnchorGradeOptions>;
 
-export type ScopedGradeRubricOptions = GradeRubricOptions & {
-  readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
-};
+/** Judges only the selected items: every one must be readable, and the answer cites them. */
+export type JudgeEvidenceOptions<Evidence> = JudgeRubricOptions & { readonly evidence: Evidence };
 
-export type ScopedChecklistJudgeOptions = ChecklistJudgeOptions & {
-  readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
-};
-
-export type ScopedAnchorJudgeOptions = AnchorJudgeOptions & {
-  readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
-};
-
-/** 二元判定（满足 1 / 不满足 0）；传入已构造的 ScoreMatch 时原样使用。 */
-export interface JudgeFunction<Kind extends RuntimeKind> {
+/** Decides whether material satisfies a rubric: 1 or 0. Register a ready-made definition with check(). */
+export interface JudgeFunction<Kind extends RuntimeKind, Context = unknown> {
   (value: AssertionSubject<unknown>, rubric: string, options?: JudgeRubricOptions): MeasurementAssertionHandle<Kind>;
-  <Value>(value: AssertionSubject<Value>, definition: ScoreMatch<NoInfer<Value>>): MeasurementAssertionHandle<Kind>;
+  <T>(rubric: string, options: JudgeEvidenceOptions<MaterialMatch<Context, T>>): MeasurementAssertionHandle<Kind>;
 }
 
-/** 连续打分（0 ~ 1，支持要点清单、部分分与 anchors）；传入已构造的 ScoreMatch 时原样使用。 */
+/** Scores material from 0 to 1 by rubric, checklist or anchors. Register a ready-made definition with check(). */
 export interface GradeFunction<Kind extends RuntimeKind> {
   (value: AssertionSubject<unknown>, rubric: string, options?: GradeRubricOptions): MeasurementAssertionHandle<Kind>;
-  (value: AssertionSubject<unknown>, options: AnchorJudgeOptions): MeasurementAssertionHandle<Kind>;
+  (value: AssertionSubject<unknown>, options: AnchorGradeOptions): MeasurementAssertionHandle<Kind>;
   (
     value: AssertionSubject<unknown>,
-    criteria: readonly JudgeCriterion[],
-    options?: ChecklistJudgeOptions,
+    criteria: readonly GradeCriterion[],
+    options?: ChecklistGradeOptions,
   ): MeasurementAssertionHandle<Kind>;
-  <Value>(value: AssertionSubject<Value>, definition: ScoreMatch<NoInfer<Value>>): MeasurementAssertionHandle<Kind>;
 }
 
-export interface ScopedJudgeFunction<Kind extends RuntimeKind> extends JudgeFunction<Kind> {
+/** Without explicit material, judges the conversation of its receiver: this Turn, this Session, or every Session of the Attempt. */
+export interface ScopedJudgeFunction<Kind extends RuntimeKind, Context = unknown> extends JudgeFunction<Kind, Context> {
   (rubric: string, options?: ScopedJudgeRubricOptions): MeasurementAssertionHandle<Kind>;
-  (
-    definition: ScoreMatch<unknown>,
-    options?: { readonly context?: import("../judge/image.ts").JudgeMaterial | undefined },
-  ): MeasurementAssertionHandle<Kind>;
+  (rubric: string, options: JudgeEvidenceOptions<"history" | ToolMatch | EventMatch>): MeasurementAssertionHandle<Kind>;
 }
 
+/** Without explicit material, scores the conversation of its receiver: this Turn, this Session, or every Session of the Attempt. */
 export interface ScopedGradeFunction<Kind extends RuntimeKind> extends GradeFunction<Kind> {
   (rubric: string, options?: ScopedGradeRubricOptions): MeasurementAssertionHandle<Kind>;
-  (options: ScopedAnchorJudgeOptions): MeasurementAssertionHandle<Kind>;
-  (criteria: readonly JudgeCriterion[], options?: ScopedChecklistJudgeOptions): MeasurementAssertionHandle<Kind>;
-  (
-    definition: ScoreMatch<unknown>,
-    options?: { readonly context?: import("../judge/image.ts").JudgeMaterial | undefined },
-  ): MeasurementAssertionHandle<Kind>;
+  (options: ScopedAnchorGradeOptions): MeasurementAssertionHandle<Kind>;
+  (criteria: readonly GradeCriterion[], options?: ScopedChecklistGradeOptions): MeasurementAssertionHandle<Kind>;
 }
 
-export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetMethods<
-  Kind,
-  AgentMatchContext<"attempt">
-> & {
+/**
+ * `t` drives the main Session, and its facts, checks and Judges cover every Session of the Attempt.
+ * Read one Session's own reply, events and ID from `main` or from the handle that `newSession()` returns.
+ */
+export type AssertFirstTestContext<Kind extends RuntimeKind> = {
+  /** The Session that `t.send()` and the other `t` drive methods use. */
+  readonly main: AssertFirstSessionHandle<Kind>;
   user(definition: UserDefinition): UserHandle<Kind>;
   user(instructions: string, options?: UserOptions): UserHandle<Kind>;
   /** 登记当前 Attempt 后续封存证据需要隐藏的原文。每个值至少 8 个字符，实际发送内容保持原样。 */
@@ -585,13 +538,13 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
     input: string | { readonly text: string; readonly files?: readonly InputFile[] | undefined },
     options?: SendOptions<Kind>,
   ): Promise<AssertFirstTurnHandle<Kind>>;
-  sendFile(path: string, text?: string): Promise<AssertFirstTurnHandle<Kind>>;
+  sendFile(path: string, text?: string, options?: DriveOptions): Promise<AssertFirstTurnHandle<Kind>>;
   requireInputRequest(filter?: InputRequestFilter): InputRequest;
-  respond(...responses: readonly (string | AssertFirstRespondAnswer)[]): Promise<AssertFirstTurnHandle<Kind>>;
-  respondAll(optionId: string): Promise<AssertFirstTurnHandle<Kind>>;
-  readonly reply: string;
-  readonly sessionId: string | undefined;
-  readonly events: readonly StreamEvent[];
+  respond(
+    answers: string | AssertFirstRespondAnswer | readonly AssertFirstRespondAnswer[],
+    options?: DriveOptions,
+  ): Promise<AssertFirstTurnHandle<Kind>>;
+  respondAll(optionId: string, options?: DriveOptions): Promise<AssertFirstTurnHandle<Kind>>;
   readonly eventOccurrences: ManagedEventOccurrences<"attempt">;
   newSession(): AssertFirstSessionHandle<Kind>;
   readonly signal: AbortSignal;
@@ -605,7 +558,7 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   check: import("../assertions/api.ts").AssertionCheck<Kind, AgentMatchContext<"attempt">>;
   require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"attempt">>;
-  judge: ScopedJudgeFunction<Kind>;
+  judge: ScopedJudgeFunction<Kind, AgentMatchContext<"attempt">>;
   grade: ScopedGradeFunction<Kind>;
   readonly toolCalls: ManagedToolCalls<"attempt">;
   readonly sandbox: AssertFirstSandbox<Kind>;
@@ -1967,77 +1920,56 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
   // receiver through this check, independently of JavaScript's call-site `this`.
   const check = runtime.t.check;
   const require = createScopedAssertionRequire(check);
-  const isAnchorGradeOptions = (value: unknown): value is AnchorJudgeOptions =>
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    managedScoreMatchOf(value) === undefined &&
-    "anchors" in value;
-  const makeRubricEvaluator =
-    (
-      label: "judge" | "grade",
-      buildDefinition: (
-        rubricOrCriteria: string | readonly JudgeCriterion[] | AnchorJudgeOptions,
-        options: unknown,
-      ) => ScoreMatch<unknown>,
-    ) =>
-    (subject: unknown, definitionOrRubric: unknown, options?: unknown, ...extra: readonly unknown[]) => {
-      if (extra.length > 0) {
-        throw new TypeError(`${label}() accepts (subject, rubric, options?) or (subject, definition)`);
-      }
-      runtime.assertAuthoringOpen();
-      assertAssertionSubject(subject, label);
-      if (label === "grade" && isAnchorGradeOptions(definitionOrRubric)) {
-        if (options !== undefined) {
-          throw new TypeError("grade(subject, { anchors, ... }) accepts two arguments");
-        }
-        const definition = buildDefinition(definitionOrRubric, undefined);
-        return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
-          subject,
-          definition,
-        );
-      }
-      const isInlineRubric =
-        typeof definitionOrRubric === "string" || (label === "grade" && Array.isArray(definitionOrRubric));
-      if (isInlineRubric) {
-        if (options !== undefined && (typeof options !== "object" || options === null || Array.isArray(options))) {
-          throw new TypeError(`${label}() options must be a plain object`);
-        }
-        const definition = buildDefinition(definitionOrRubric as string | readonly JudgeCriterion[], options);
-        return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
-          subject,
-          definition,
-        );
-      }
-      if (options !== undefined) throw new TypeError(`${label}(subject, definition) accepts exactly two arguments`);
-      if (managedScoreMatchOf(definitionOrRubric) === undefined) {
-        throw new TypeError(
-          label === "grade"
-            ? `${label}() definition must be a rubric string, criteria array, anchor options, or managed ScoreMatch`
-            : `${label}() definition must be a rubric string or managed ScoreMatch`,
-        );
-      }
-      return (runtime.t.check as (subject: unknown, match: unknown) => MeasurementAssertionHandle<RuntimeKind>)(
-        subject,
-        definitionOrRubric,
+  const isAnchorGradeOptions = (value: unknown): value is AnchorGradeOptions =>
+    typeof value === "object" && value !== null && !Array.isArray(value) && "anchors" in value;
+  const checkMaterial = runtime.t.check as (
+    subject: unknown,
+    match: unknown,
+  ) => MeasurementAssertionHandle<RuntimeKind>;
+  const assertInlineRubric = (label: "judge" | "grade", subject: unknown, rubric: unknown): void => {
+    if (managedScoreMatchOf(subject) !== undefined || managedScoreMatchOf(rubric) !== undefined) {
+      throw new TypeError(
+        `${label}() writes its rubric inline. Register a ready-made Match with check(material, match).`,
       );
-    };
-  const judge = makeRubricEvaluator("judge", (rubric, options) =>
-    binaryJudge(rubric as string, options as Omit<BinaryJudgeOptions, "rubric"> | undefined),
-  ) as JudgeFunction<RuntimeKind>;
-  const grade = makeRubricEvaluator("grade", (rubricOrCriteria, options) =>
-    Array.isArray(rubricOrCriteria)
-      ? defineJudge(rubricOrCriteria, options as ChecklistJudgeOptions | undefined)
-      : typeof rubricOrCriteria === "string"
-        ? defineJudge(rubricOrCriteria, options as Omit<JudgeOptions, "rubric"> | undefined)
-        : defineJudge(rubricOrCriteria as AnchorJudgeOptions),
-  ) as GradeFunction<RuntimeKind>;
+    }
+  };
+  const judge = ((subject: unknown, rubric: unknown, options?: unknown, ...extra: readonly unknown[]) => {
+    if (extra.length > 0) throw new TypeError("judge() accepts (material, rubric, options?) or (rubric, { evidence })");
+    runtime.assertAuthoringOpen();
+    assertAssertionSubject(subject, "judge");
+    assertInlineRubric("judge", subject, rubric);
+    const selected =
+      options === undefined
+        ? judgeWithEvidence<RuntimeKind>(check, [subject, rubric], (evidence) => evidence as ContextualMatch)
+        : undefined;
+    if (selected !== undefined) return selected;
+    if (typeof rubric !== "string") throw new TypeError("judge() rubric must be a string. Use grade() for a scale.");
+    return checkMaterial(subject, defineJudge(rubric, options as Omit<JudgeOptions, "rubric"> | undefined));
+  }) as JudgeFunction<RuntimeKind>;
+  const grade = ((subject: unknown, scale: unknown, options?: unknown, ...extra: readonly unknown[]) => {
+    if (extra.length > 0) throw new TypeError("grade() accepts (material, rubric | criteria | { anchors }, options?)");
+    runtime.assertAuthoringOpen();
+    assertAssertionSubject(subject, "grade");
+    assertInlineRubric("grade", subject, scale);
+    if (isAnchorGradeOptions(scale)) {
+      if (options !== undefined) throw new TypeError("grade(material, { anchors, ... }) accepts two arguments");
+      return checkMaterial(subject, defineGrade(scale));
+    }
+    if (Array.isArray(scale))
+      return checkMaterial(
+        subject,
+        defineGrade(scale as readonly GradeCriterion[], options as ChecklistGradeOptions | undefined),
+      );
+    if (typeof scale !== "string") {
+      throw new TypeError("grade() needs a rubric string, a criteria array or { anchors }");
+    }
+    return checkMaterial(subject, defineGrade(scale, options as Omit<GradeOptions, "rubric"> | undefined));
+  }) as GradeFunction<RuntimeKind>;
   const state: AssertFirstCoreContextState = {
     assertions: runtime,
     notes: new AttemptNotesCollector(),
     skipReason: undefined,
   };
-  const presets = judgePresetMethods(runtime.t.check);
   const sensitiveValues = deps.sensitiveValues ?? new Set<string>();
   const readUsage = (): EvalUsage => {
     runtime.assertAuthoringOpen();
@@ -2118,7 +2050,6 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
     require,
     judge,
     grade,
-    ...presets,
   };
   if (deps.evaluationKind === "score")
     Object.defineProperty(base, "score", { value: (runtime as AssertionsRuntime<"score">).t.score, enumerable: true });
@@ -2231,88 +2162,46 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const check = core.context.check;
   const judge = core.context.judge;
   const grade = core.context.grade;
-  const createScopedEvaluator =
-    <Kind extends RuntimeKind>(
-      label: "judge" | "grade",
-      baseFn: JudgeFunction<RuntimeKind> | GradeFunction<RuntimeKind>,
-      readDefaultMaterial: () => unknown,
-    ) =>
-    (...args: readonly unknown[]) => {
-      if (args.length < 1 || args.length > 3) {
-        throw new TypeError(
-          `${label}() accepts (rubric | definition, options?) or (subject, rubric | definition, options?)`,
-        );
-      }
-      const [first, second] = args;
-      const isAnchorOnly = (value: unknown): value is ScopedAnchorJudgeOptions =>
-        typeof value === "object" &&
-        value !== null &&
-        !Array.isArray(value) &&
-        managedScoreMatchOf(value) === undefined &&
-        "anchors" in value;
-      // Only scoped grade options accept context. With anchors alone, the two-argument
-      // overload continues to treat the first argument as explicit material.
-      const explicitScale = isAnchorOnly(second) && !(typeof first === "string" && "context" in second);
-      const isExplicit =
-        args.length === 3 ||
-        (args.length === 2 &&
-          (typeof second === "string" ||
-            (label === "grade" && (Array.isArray(second) || explicitScale)) ||
-            managedScoreMatchOf(second) !== undefined));
-      if (isExplicit) {
-        return (baseFn as (...a: readonly unknown[]) => MeasurementAssertionHandle<Kind>)(...args);
-      }
-      const buildMaterial = (extraContext: unknown) =>
-        extraContext === undefined
-          ? readDefaultMaterial()
-          : { conversation: readDefaultMaterial(), context: extraContext };
-      if (label === "grade" && args.length === 1 && isAnchorOnly(first)) {
-        const { context: extraContext, ...rest } = first;
-        return (baseFn as (s: unknown, o: unknown) => MeasurementAssertionHandle<Kind>)(
-          buildMaterial(extraContext),
-          rest,
-        );
-      }
-      if (typeof first === "string" || (label === "grade" && Array.isArray(first))) {
-        if (second === undefined) {
-          return (baseFn as (s: unknown, r: unknown) => MeasurementAssertionHandle<Kind>)(readDefaultMaterial(), first);
-        }
-        if (typeof second !== "object" || second === null || Array.isArray(second)) {
-          throw new TypeError(`${label}(rubric, options) options must be a plain object`);
-        }
-        const { context: extraContext, ...rest } = second as globalThis.Record<string, unknown>;
-        const restOptions = Object.keys(rest).length === 0 ? undefined : rest;
-        return (baseFn as (s: unknown, r: unknown, o?: unknown) => MeasurementAssertionHandle<Kind>)(
-          buildMaterial(extraContext),
-          first,
-          restOptions,
-        );
-      }
-      if (managedScoreMatchOf(first) !== undefined) {
-        let extraContext: unknown;
-        if (second !== undefined) {
-          if (typeof second !== "object" || second === null || Array.isArray(second)) {
-            throw new TypeError(`${label}(definition, options) options must be a plain object`);
-          }
-          const keys = Reflect.ownKeys(second);
-          for (const key of keys) {
-            if (key !== "context") {
-              throw new TypeError(`${label}(definition, options) does not accept unknown option ${String(key)}`);
-            }
-          }
-          extraContext = (second as { readonly context?: unknown }).context;
-        }
-        return (baseFn as (s: unknown, def: unknown) => MeasurementAssertionHandle<Kind>)(
-          buildMaterial(extraContext),
-          first,
-        );
-      }
-      throw new TypeError(`${label}() requires a rubric string, ScoreMatch, or (subject, rubric | definition)`);
-    };
-  const createScopedJudge = <Kind extends RuntimeKind>(readDefaultMaterial: () => unknown): ScopedJudgeFunction<Kind> =>
-    createScopedEvaluator<Kind>("judge", judge, readDefaultMaterial) as ScopedJudgeFunction<Kind>;
-  const createScopedGrade = <Kind extends RuntimeKind>(readDefaultMaterial: () => unknown): ScopedGradeFunction<Kind> =>
-    createScopedEvaluator<Kind>("grade", grade, readDefaultMaterial) as ScopedGradeFunction<Kind>;
+  /** Adds the receiver's conversation as material when the author passes none. */
+  const scopedMaterialArgs = (
+    label: "judge" | "grade",
+    args: readonly unknown[],
+    readConversation: () => unknown,
+  ): readonly unknown[] => {
+    const [first, second] = args;
+    const isOptions = (value: unknown): value is Readonly<Record<string, unknown>> =>
+      typeof value === "object" && value !== null && !Array.isArray(value) && managedScoreMatchOf(value) === undefined;
+    const isScale = (value: unknown) =>
+      typeof value === "string" ||
+      (label === "grade" && (Array.isArray(value) || (isOptions(value) && "anchors" in value)));
+    // grade("rubric", { anchors, context }) is a rubric with options: only the scoped form accepts context.
+    const isScopedAnchors = typeof first === "string" && isOptions(second) && "context" in second;
+    const isExplicit = args.length > 2 || (args.length === 2 && isScale(second) && !isScopedAnchors);
+    // judge() and grade() report a ready-made Match in either position.
+    if (isExplicit || args.some((value) => managedScoreMatchOf(value) !== undefined)) return args;
+    if (!isScale(first)) return [readConversation(), ...args];
+    const options = isOptions(first) ? first : second;
+    if (options !== undefined && !isOptions(options)) throw new TypeError(`${label}() options must be a plain object`);
+    const { context, ...rest } = options ?? {};
+    const material = context === undefined ? readConversation() : { conversation: readConversation(), context };
+    if (isOptions(first)) return [material, rest];
+    return Object.keys(rest).length === 0 ? [material, first] : [material, first, rest];
+  };
+  const createScopedJudge = <Kind extends RuntimeKind, S extends AssertionScope>(
+    scopedCheck: object,
+    frame: AgentHistoryFrame,
+    readConversation: () => unknown,
+  ): ScopedJudgeFunction<Kind, AgentMatchContext<S>> =>
+    ((...args: readonly unknown[]) =>
+      judgeWithEvidence<Kind>(scopedCheck, args, (evidence) => agentEvidenceSelector<S>(evidence, frame)) ??
+      (judge as unknown as (...material: readonly unknown[]) => unknown)(
+        ...scopedMaterialArgs("judge", args, readConversation),
+      )) as ScopedJudgeFunction<Kind, AgentMatchContext<S>>;
+  const createScopedGrade = <Kind extends RuntimeKind>(readConversation: () => unknown): ScopedGradeFunction<Kind> =>
+    ((...args: readonly unknown[]) =>
+      (grade as unknown as (...material: readonly unknown[]) => unknown)(
+        ...scopedMaterialArgs("grade", args, readConversation),
+      )) as ScopedGradeFunction<Kind>;
   const simulatedUserCleanups: Array<() => Promise<void>> = [];
   let simulatedUsersClosed = false;
   const closeSimulatedUsers = async () => {
@@ -2825,7 +2714,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       notInDiff: windowSandbox.notInDiff,
     });
     let handle!: AssertFirstTurnHandle<Kind>;
-    const turnJudge = createScopedJudge<Kind>(() => handle);
+    const turnJudge = createScopedJudge<Kind, "turn">(scopedCheck, frame, () => handle);
     const turnGrade = createScopedGrade<Kind>(() => handle);
     handle = bindConversationMaterial(
       Object.freeze({
@@ -2853,7 +2742,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         require: createScopedAssertionRequire(scopedCheck),
         judge: turnJudge,
         grade: turnGrade,
-        ...agentJudgePresetMethods<Kind, "turn">(scopedCheck, frame),
         succeeded: () =>
           succeededHandle({
             runtime: runtime as AssertionsRuntime<Kind>,
@@ -2873,7 +2761,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         maxTokens,
         maxCost,
       }),
-      () => projectConversation([conversationTurn(matcherTurn)]),
+      () => projectConversation([[conversationTurn(matcherTurn)]]),
     );
     bindScopedJudgeAgentTarget(runtime, handle, () => ({ reply: snapshot.output }));
     scope.latestTurn = handle;
@@ -2920,6 +2808,20 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       .finally(() => {
         scope.queuedDrives--;
       });
+  };
+
+  /**
+   * The only failed-Turn rule. Every author-facing drive method returns through
+   * it exactly once, after its last Turn. Those methods must stay `async` and
+   * `await` this call: the registered Assertion takes its source location from
+   * the async stack, which a bare `return promise` would cut off.
+   */
+  const settleDrive = async <Kind extends RuntimeKind>(
+    turn: AssertFirstTurnHandle<Kind>,
+    options: DriveOptions | undefined,
+  ): Promise<AssertFirstTurnHandle<Kind>> => {
+    if (turn.status === "failed" && options?.allowFailed !== true) await turn.succeeded().require();
+    return turn;
   };
 
   const makeSession = <Kind extends RuntimeKind>(scope: SessionScopeState): AssertFirstSessionHandle<Kind> => {
@@ -3005,7 +2907,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     };
     const { maxTokens, maxCost } = usageBudgetMethods(runtime as AssertionsRuntime<Kind>, readSessionUsage);
     let sessionHandle!: AssertFirstSessionHandle<Kind>;
-    const sessionJudge = createScopedJudge<Kind>(() => sessionHandle);
+    const sessionJudge = createScopedJudge<Kind, "session">(scopedCheck, frame, () => sessionHandle);
     const sessionGrade = createScopedGrade<Kind>(() => sessionHandle);
     sessionHandle = bindConversationMaterial(
       Object.freeze({
@@ -3044,6 +2946,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
                     : sendEffect<Kind>(scope, answer.text, undefined, answer.responses);
                 return deps.requestEffect(operation);
               },
+              settle: settleDrive,
             },
             {
               signal: deps.signal,
@@ -3089,19 +2992,17 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
                 : sessionHandle.user(options.user);
             let count = 0;
             while (turn.status === "waiting" && count < maxReplies) {
-              turn = await bound.reply(turn);
+              // The rule applies once, to the last Turn of this send.
+              turn = await bound.reply(turn, { allowFailed: true });
               count += 1;
             }
           }
-          if (turn.status === "failed" && options?.allowFailed !== true) {
-            await turn.succeeded().require();
-          }
-          return turn;
+          return await settleDrive(turn, options);
         },
-        sendFile: (path: string, text?: string) => {
+        async sendFile(path: string, text?: string, options?: DriveOptions) {
           const loc = captureLoc({ registry: deps.sourceRegistry });
           scope.queuedDrives += 1;
-          return deps
+          const turn = await deps
             .requestEffect(
               readInputFileEffect(path).pipe(
                 Effect.flatMap((file) => sendEffect<Kind>(scope, text ?? "", [file], undefined, loc)),
@@ -3110,27 +3011,35 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
             .finally(() => {
               scope.queuedDrives--;
             });
+          return await settleDrive(turn, options);
         },
         requireInputRequest: (filter?: InputRequestFilter) => requireInputRequest(session, filter),
-        async respond(...responses: readonly (string | AssertFirstRespondAnswer)[]) {
+        async respond(
+          answers: string | AssertFirstRespondAnswer | readonly AssertFirstRespondAnswer[],
+          options?: DriveOptions,
+          ...extra: readonly unknown[]
+        ) {
+          assertRespondOptions(options, extra);
+          const responses = [answers].flat() as readonly (string | AssertFirstRespondAnswer)[];
           if (responses.length === 0) throw new Error("respond() requires at least one answer");
           const built = buildRespondInput(session, responses);
           session.pendingInputRequests.length = 0;
-          return send<Kind>(scope, built.text, undefined, built.responses);
+          return await settleDrive(await send<Kind>(scope, built.text, undefined, built.responses), options);
         },
-        async respondAll(optionId: string) {
+        async respondAll(optionId: string, options?: DriveOptions) {
           if (session.pendingInputRequests.length === 0) {
             throw new Error("There is no pending input request to answer");
           }
           const requests = session.pendingInputRequests.slice();
           for (const request of requests) validateOptionId(request, optionId);
           session.pendingInputRequests.length = 0;
-          return send<Kind>(
+          const turn = await send<Kind>(
             scope,
             requests.map(() => optionId).join("\n"),
             undefined,
             requests.map((request) => ({ requestId: requireRequestId(request), optionId })),
           );
+          return await settleDrive(turn, options);
         },
         evaluationKind: deps.evaluationKind as Kind,
         get reply() {
@@ -3158,7 +3067,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         require: createScopedAssertionRequire(scopedCheck),
         judge: sessionJudge,
         grade: sessionGrade,
-        ...agentJudgePresetMethods<Kind, "session">(scopedCheck, frame),
         succeeded: () =>
           succeededHandle({
             runtime: runtime as AssertionsRuntime<Kind>,
@@ -3202,7 +3110,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         maxTokens,
         maxCost,
       }),
-      () => projectConversation(scope.turns.map(conversationTurn)),
+      () => projectConversation([scope.turns.map(conversationTurn)]),
     );
     bindScopedJudgeAgentTarget(runtime, sessionHandle, () => ({ reply: session.lastMessage }));
     return sessionHandle;
@@ -3350,12 +3258,9 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         .filter(([, descriptor]) => "value" in descriptor)
         .map(([key, descriptor]) => [key, descriptor.value]),
     ),
-    ...agentJudgePresetMethods<RuntimeKind, "attempt">(
-      check as import("../assertions/api.ts").AssertionCheck<RuntimeKind, AgentMatchContext<"attempt">>,
-      rootFrame,
-    ),
-    judge: createScopedJudge<RuntimeKind>(() => primary),
-    grade: createScopedGrade<RuntimeKind>(() => primary),
+    main: primary,
+    judge: createScopedJudge<RuntimeKind, "attempt">(check, rootFrame, () => context),
+    grade: createScopedGrade<RuntimeKind>(() => context),
     get elapsedMs() {
       return core.context.elapsedMs;
     },
@@ -3365,15 +3270,6 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     requireInputRequest: primary.requireInputRequest,
     respond: primary.respond,
     respondAll: primary.respondAll,
-    get reply() {
-      return primary.reply;
-    },
-    get sessionId() {
-      return primary.sessionId;
-    },
-    get events() {
-      return primary.events;
-    },
     get eventOccurrences() {
       return attemptEventOccurrences();
     },
@@ -3456,7 +3352,20 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   };
   if (deps.evaluationKind === "score")
     Object.defineProperty(base, "score", { value: (runtime as AssertionsRuntime<"score">).t.score, enumerable: true });
-  const context = Object.freeze(base);
+  // These read the main Session only. Without types, a missing member would make a check fail silently.
+  for (const name of ["reply", "events", "sessionId"]) {
+    Object.defineProperty(base, name, {
+      enumerable: false,
+      get() {
+        throw new TypeError(`t.${name} was removed. Use t.main.${name}, or the Turn or Session you want to read.`);
+      },
+    });
+  }
+  const context: object = bindConversationMaterial(Object.freeze(base), () =>
+    projectConversation(
+      sessions.filter((scope) => scope.turns.length > 0).map((scope) => scope.turns.map(conversationTurn)),
+    ),
+  );
   forwardJudgeAgentTarget(core.context, context);
   return {
     context: context as AssertFirstTestContext<RuntimeKind>,

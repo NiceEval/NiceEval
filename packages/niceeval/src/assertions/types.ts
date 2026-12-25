@@ -3,98 +3,12 @@
 import type { SourceLoc } from "../shared/types.ts";
 import type { JudgeProviderIdentity } from "../judge/provider.ts";
 
-// Historical fact-use result types remain only for the current Record reader
-// bridge. Active authoring and evaluation use the Assert-first entry runtime.
-
-export interface FactResultBase {
-  readonly factId: string;
-  readonly name: string;
-  readonly groupPath: readonly string[] | undefined;
-  readonly producerLoc: SourceLoc | undefined;
-  readonly sourceOrder: number;
-  readonly dependencyFactIds: readonly string[];
-  readonly expected: string | undefined;
-  readonly received: string | undefined;
-  /** Evaluator-supplied explanation, distinct from the scored material. */
-  readonly explanation: string | undefined;
-  readonly evidence: string | undefined;
-}
-
-/** A terminal Attempt issue as seen by Fact folding; Fact evaluator errors narrow this further. */
+/** The error behind an errored Score outcome. */
 export interface AttemptFactError {
   readonly class: "agent" | "execution" | "author" | "evaluator";
   readonly code: string;
   readonly message: string;
 }
-
-export interface EvaluationFactError extends AttemptFactError {
-  readonly class: "evaluator";
-}
-
-export type EvaluationFactResult =
-  | (FactResultBase & {
-      readonly factKind: "boolean";
-      readonly outcome: "passed" | "failed";
-    })
-  | (FactResultBase & {
-      readonly factKind: "score";
-      readonly outcome: "scored";
-      readonly normalizedScore: number;
-    })
-  | (FactResultBase & {
-      readonly factKind: "boolean" | "score";
-      readonly outcome: "unavailable";
-      readonly reason: string;
-    })
-  | (FactResultBase & {
-      readonly factKind: "boolean" | "score";
-      readonly outcome: "errored";
-      readonly error: EvaluationFactError;
-    })
-  | (FactResultBase & {
-      readonly factKind: "boolean" | "score";
-      readonly outcome: "notReachedByControl" | "notReachedByError";
-      readonly reason: string;
-    });
-
-export interface FactUseBase {
-  readonly key: string | undefined;
-  readonly consumerLoc: SourceLoc | undefined;
-  readonly sourceOrder: number;
-}
-
-export type VerdictFactUseResult = FactUseBase & {
-  readonly useKind: "verdict";
-  readonly method: "check" | "require" | "checkIfCovered";
-  readonly label: string | undefined;
-  readonly target:
-    | { readonly kind: "boolean"; readonly factId: string }
-    | { readonly kind: "score"; readonly factId: string; readonly atLeast: number };
-} & (
-    | { readonly outcome: "passed" | "failed" }
-    | { readonly outcome: "unavailable" | "notApplicable"; readonly reason: string }
-    | { readonly outcome: "errored"; readonly error: EvaluationFactError }
-    | { readonly outcome: "notReachedByControl" | "notReachedByError"; readonly reason: string }
-  );
-
-export type ScoreFactUseResult = FactUseBase & {
-  readonly useKind: "score";
-  readonly label: string;
-} & (
-    | {
-        readonly input: { readonly kind: "direct"; readonly earned: number };
-        readonly outcome: "scored";
-        readonly earned: number;
-      }
-    | ({
-        readonly input: { readonly kind: "fact"; readonly factId: string; readonly max: number };
-      } & (
-        | { readonly outcome: "scored"; readonly earned: number }
-        | { readonly outcome: "unavailable"; readonly reason: string }
-        | { readonly outcome: "errored"; readonly error: EvaluationFactError }
-        | { readonly outcome: "notReachedByControl" | "notReachedByError"; readonly reason: string }
-      ))
-  );
 
 export interface UnavailableAttemptIssue {
   readonly kind: "unavailable";
@@ -150,17 +64,28 @@ export type {
   ResolvedEvidenceCoverageStatus,
 } from "./coverage.ts";
 
-/** A structured one-line projection of the primary causal Fact/use. */
+/** One Assertion that made an Attempt fail or error, projected from its sealed entry. */
+export interface FailedAssertion {
+  /** Author label, falling back to a description of the criterion. */
+  readonly title: string;
+  /** What the check did, when that says more than the title. */
+  readonly matcher: string | undefined;
+  readonly expected: string | undefined;
+  readonly received: string | undefined;
+  /** The Agent error reported in the same Attempt. */
+  readonly reason: string | undefined;
+  /** Where the Eval declared the Assertion; reused results do not carry it. */
+  readonly location: SourceLoc | undefined;
+}
+
+/** The first Assertion that made an Attempt fail or error, ready for one feedback line. */
 export interface PrimaryFactSummary {
-  /** Fact use label, falling back to its Fact name or stable id. */
   title: string;
-  /** Distinct producer name, when the use label names a different check. */
   matcher: string | undefined;
   expected: string | undefined;
   received: string | undefined;
-  /** Structured unavailable/evaluator reason. */
   reason: string | undefined;
-  /** Further causal Fact/use rows after this primary entry. */
+  /** Further failing Assertions after this one. */
   additionalFailures: number;
 }
 

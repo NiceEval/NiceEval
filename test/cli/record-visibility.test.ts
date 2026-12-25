@@ -130,7 +130,7 @@ test("a published Attempt is readable and its Run lists as active with pending s
 });
 
 async function readInvocationRun(verb: "list" | "show", json: boolean) {
-  const invocation = verb === "list" ? ["invocation", "list"] : ["invocation", "show", invocationId];
+  const invocation = verb === "list" ? ["exp", "status"] : ["exp", "status", invocationId];
   if (json) invocation.push("--json");
   const result = await cli(invocation);
   if (result.code !== 0) throw new Error(`${invocation.join(" ")}: ${result.stderr}`);

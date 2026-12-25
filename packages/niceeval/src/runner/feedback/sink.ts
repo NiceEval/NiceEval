@@ -79,14 +79,6 @@ export interface ExperimentProgressInput {
   detail: string;
 }
 
-/** `sink.precheck()` 的输入 —— 与 `DurableFeedbackEvent` 的 "precheck" 变体字段一致,省略
- *  `type`/`at`(由 coordinator 补上)。调用方(run.ts)在预检真正开始/结束时各调一次;
- *  `durationMs` 在 done 与 failed 上给。 */
-export interface PrecheckInput {
-  status: "started" | "done" | "failed";
-  durationMs: number | undefined;
-}
-
 /** `sink.lockWait()` 的输入 —— 与 `DurableFeedbackEvent` 的 "lock-wait" 变体字段一致,省略
  *  `type`/`at`(由 coordinator 补上)。调用方(run.ts)只在真正探测到撞上新鲜锁、需要等待时才
  *  调一次 "started"(取锁立即成功或接管成功都不调用这个函数);等待解决(锁释放/接管后重查
@@ -127,7 +119,6 @@ export interface KeptInput {
   sandboxId: string;
   nativeCommand: string;
   cleanCommand: string;
-  expiresAt: string | undefined;
 }
 
 /** `sink.ts` façade 函数实际转发到的最小接口 —— `FeedbackCoordinator`(coordinator.ts)实现它。
@@ -148,8 +139,6 @@ export interface FeedbackSink {
   kept(input: KeptInput): void;
   /** 实验级钩子(`ExperimentDef.setup` / teardown)的起止(见 `ExperimentHookInput`)。 */
   experimentHook(input: ExperimentHookInput): void;
-  /** judge 预检的起止(见 `PrecheckInput`)。整次运行至多一次,发生在任何 attempt 派发之前。 */
-  precheck(input: PrecheckInput): void;
   /** 用例锁等待的起止(见 `LockWaitInput`)。 */
   lockWait(input: LockWaitInput): void;
   /** Run 级开放 activity 的起止(见 `RunActivityInput`)。不占 attempt 并发位。 */
@@ -191,8 +180,8 @@ export function activeFeedbackSinkCount(): number {
   return activeStack.length;
 }
 
-/** 不需要去重、不进入 RunFeedbackState 的瞬时活动文本(docker 镜像拉取进度、vercel session
- *  rotate 成功通知……)。没有活跃 coordinator 时退回一行 stderr,与迁移前的裸写视觉效果一致。 */
+/** 不需要去重、不进入 RunFeedbackState 的瞬时活动文本(如 docker 镜像拉取进度)。
+ * 没有活跃 coordinator 时退回一行 stderr,与迁移前的裸写视觉效果一致。 */
 export function reportActivity(text: string): void {
   const sink = current();
   if (sink) {
@@ -249,7 +238,7 @@ export function reportKept(input: KeptInput): void {
     return;
   }
   writeStderrLine(
-    `kept sandbox ${input.sandboxId} (${input.provider}) — ${input.identity.evalId} #${input.identity.attempt} ${input.verdict}\n`,
+    `kept sandbox ${input.sandboxId} (${input.provider}) — ${input.identity.evalId} #${input.identity.attempt + 1} ${input.verdict}\n`,
   );
 }
 
@@ -269,19 +258,6 @@ export function reportExperimentHook(input: ExperimentHookInput): void {
  *  dashboard,没有活跃 coordinator 时静默 no-op。 */
 export function reportExperimentProgress(input: ExperimentProgressInput): void {
   current()?.experimentProgress(input);
-}
-
-/** judge 预检的起止(见 `PrecheckInput`)。没有活跃 coordinator 时退回一行 stderr ——
- *  慢预检的可见性正是这条通道存在的理由,不能像 lifecycle 那样静默丢弃。 */
-export function reportPrecheck(input: PrecheckInput): void {
-  const sink = current();
-  if (sink) {
-    sink.precheck(input);
-    return;
-  }
-  const duration = input.durationMs !== undefined ? ` (${Math.round(input.durationMs / 1000)}s)` : "";
-  const word = input.status === "done" ? `judge config ok` : `judge precheck failed`;
-  writeStderrLine(input.status === "started" ? `${`prechecking judge config`}\n` : `${word}${duration}\n`);
 }
 
 /** 用例锁等待的起止(见 `LockWaitInput`)。没有活跃 coordinator 时退回一行 stderr ——

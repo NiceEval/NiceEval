@@ -3,7 +3,7 @@ import { only } from "@niceeval/testkit";
 import { createServer } from "node:http";
 import { expect, test } from "vitest";
 import { evalE2E } from "./context.ts";
-import { assertionEntry, inspectAssertion, inspectAttempt } from "./inspection.ts";
+import { assertionEntry, inspectAssertion, inspectAttempt, recordedAssertion } from "./inspection.ts";
 
 // This fixture speaks only at the external model boundary. Scores, aggregation,
 // gate policy, persistence and public readback are all executed by the candidate.
@@ -155,7 +155,8 @@ test.concurrent("现成与自定义 Match 的组合分数和完整模型步骤�
         const detail = await inspectAssertion(niceeval, projectRoot, evaluation.locator!, entry.entryId);
         expect(detail.receipt.exitCode, detail.receipt.diagnostic()).toBe(0);
         const detailEntry = assertionEntry(detail.document, detail.receipt.diagnostic());
-        expect(detail.document.assertion.sourceSites.filter(({ role }) => role === "declaration")).toHaveLength(1);
+        const { sourceSites } = recordedAssertion(detail.document, detail.receipt.diagnostic());
+        expect(sourceSites.filter(({ role }) => role === "declaration")).toHaveLength(1);
         const audit = detailEntry.scoreMatchAudit;
         expect(audit).toMatchObject({
           state: "available",
@@ -351,7 +352,8 @@ test.concurrent("现成与自定义 Match 的组合分数和完整模型步骤�
         const entry = only(agentEntries, (item) => item.display.label === label, agentAttempt.receipt.diagnostic());
         const detail = await inspectAssertion(niceeval, projectRoot, agentEvaluation.locator!, entry.entryId);
         expect(detail.receipt.exitCode, detail.receipt.diagnostic()).toBe(0);
-        expect(detail.document.assertion.sourceSites.filter(({ role }) => role === "declaration")).toHaveLength(1);
+        const { sourceSites } = recordedAssertion(detail.document, detail.receipt.diagnostic());
+        expect(sourceSites.filter(({ role }) => role === "declaration")).toHaveLength(1);
         const recorded = assertionEntry(detail.document, detail.receipt.diagnostic());
         expect(recorded.materials.coverage).toEqual({ state: "complete" });
         const retained = recorded.scoreMatchAudit;
@@ -471,7 +473,8 @@ test.concurrent("现成与自定义 Match 的组合分数和完整模型步骤�
         const detail = await inspectAssertion(niceeval, projectRoot, agentEvaluation.locator!, entry.entryId);
         expect(detail.receipt.exitCode, detail.receipt.diagnostic()).toBe(0);
         const recorded = assertionEntry(detail.document, detail.receipt.diagnostic());
-        expect(detail.document.assertion.sourceSites.filter(({ role }) => role === "declaration")).toHaveLength(1);
+        const { sourceSites } = recordedAssertion(detail.document, detail.receipt.diagnostic());
+        expect(sourceSites.filter(({ role }) => role === "declaration")).toHaveLength(1);
         expect(JSON.stringify(detail.document)).not.toContain('"state":"invalid"');
         if (label === "Agent QA empty") {
           expect(JSON.stringify(recorded.evaluation.observed)).toContain('"value":0');
@@ -562,7 +565,8 @@ test.concurrent("现成与自定义 Match 的组合分数和完整模型步骤�
         for (const entry of entries) {
           const detail = await inspectAssertion(niceeval, projectRoot, evaluation.locator!, entry.entryId);
           expect(detail.receipt.exitCode, detail.receipt.diagnostic()).toBe(0);
-          expect(detail.document.assertion.sourceSites.filter(({ role }) => role === "declaration")).toHaveLength(1);
+          const { sourceSites } = recordedAssertion(detail.document, detail.receipt.diagnostic());
+          expect(sourceSites.filter(({ role }) => role === "declaration")).toHaveLength(1);
           const recorded = assertionEntry(detail.document, detail.receipt.diagnostic());
           expect(JSON.stringify(detail.document)).not.toContain('"state":"invalid"');
           const label = entry.display.label!;

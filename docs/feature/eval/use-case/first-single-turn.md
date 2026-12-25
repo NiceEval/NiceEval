@@ -3,7 +3,7 @@
 ## 解决什么问题
 
 最常见的 eval 是「发一句话，看 agent 答得对不对、做没做该做的事」。
-它需要的全部 API 就是三个动作：`t.send` 驱动、`t.reply` 读取、断言写入。
+它需要的全部 API 就是三个动作：`t.send` 驱动、`turn.reply` 读取、断言写入。
 这一篇是所有其它用例的地基。
 
 ## 全流程
@@ -18,26 +18,25 @@
    export default defineEval({
      description: "布鲁克林天气查询",
      async test(t) {
-       await t.send("布鲁克林今天天气怎么样?");
+       const turn = await t.send("布鲁克林今天天气怎么样?");
 
-       t.succeeded();
        t.calledTool(
          toolMatch("get_weather", { input: jsonMatch({ city: "Brooklyn" }) }).exactly(1),
        );
-       t.check(t.reply, includes("晴"));
+       t.check(turn.reply, includes("晴"));
      },
    });
    ```
 
-2. `await t.send(input)` 把输入交给 agent，等这一轮稳定后返回不可变 Turn。
-   之后 `t.reply` 是最后一条 assistant 消息，`t.events` 是到目前为止的强类型事件流（[读取结果](../library/context.md#读取结果)）。
+2. `await t.send(input)` 把输入交给 agent，等这一轮稳定后返回不可变 Turn。Turn 失败时 Eval 默认失败并停止，不需要另写检查。
+   `turn.reply` 是这一轮最后一条 assistant 消息，`turn.events` 是这一轮的强类型事件流（[读取结果](../library/context.md#读取结果)）。
    带本地文件的一轮用 `t.sendFile(path, text?)`，文件按扩展名推断 MIME、随本轮输入附上。
 
 3. 断言分两类，写在你观察结果的地方：
    - **作用域断言**（`t.succeeded()`、`t.calledTool(...)`）：调用时直接登记 Boolean Assertion；封口后它参与
      Core `outcome`、sealed Assertions 与显式 skip 的 Verdict 读侧折叠。
    - **值断言**（`t.check(value, match)`）：就地对一个具体值登记 Assertion，match 从 `niceeval/expect` 导入（`includes` / `equals` / `matches` / `satisfies` …，全表见[值断言](../../assertions/library/value-assertions.md)）。
-      后续代码依赖这个值时 `await handle.orStop()`——不通过就停止当前 continuation。
+      后续代码依赖这个值时用 `await t.require(value, match)`——不通过就停止。
 
 4. 结构化输出用 turn 接收者就地断：
 

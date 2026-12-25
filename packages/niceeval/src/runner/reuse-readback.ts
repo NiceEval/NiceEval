@@ -1,6 +1,7 @@
 import { Effect, Result } from "effect";
 
 import { encodeAttemptLocator } from "../attempt-locator.ts";
+import type { FailedAssertion } from "../assertions/types.ts";
 import type { RecordIssue } from "../record/errors/record-errors.ts";
 import type {
   RecordAttachmentRead,
@@ -15,6 +16,7 @@ import { foldRecordedAttemptScore, type ScorePayload, type ScorePayloadBuildErro
 import { foldRecordedAttemptVerdict } from "../eval/record/verdict.ts";
 import { projectSourcesAttachment } from "../sources/projector.ts";
 import type { Verdict } from "../shared/types.ts";
+import { readFailedAssertions, readRecordedAssertions, type RecordedAssertions } from "./failed-assertions.ts";
 import {
   type ExecutionReusePlan,
   type ExecutionReusePlanSource,
@@ -30,6 +32,8 @@ export interface CurrentReusedAttemptReadback {
   readonly target: CurrentReusedAttemptTarget;
   readonly source: CurrentReusedAttemptSource;
   readonly verdict: "passed" | "failed" | "scored";
+  /** Why a failed Attempt failed, for display; reuse eligibility never reads it. */
+  readonly failedAssertions: readonly FailedAssertion[];
   readonly score: CurrentReusedAttemptScore;
   readonly executionErrors: CurrentRecordRead<readonly CurrentReusedExecutionError[]>;
 }
@@ -168,6 +172,7 @@ function detailsFor(input: {
   readonly evaluationKind: ExecutionReusePlanSource["evaluationKind"];
 }): Effect.Effect<
   {
+    readonly recorded: RecordedAssertions;
     readonly assertions: CurrentRecordRead<Verdict>;
     readonly score: CurrentReusedAttemptScore;
     readonly executionErrors: CurrentRecordRead<readonly CurrentReusedExecutionError[]>;
@@ -175,7 +180,7 @@ function detailsFor(input: {
   RecordReaderReadError | CurrentReuseReadbackPlanInvalid
 > {
   return Effect.gen(function* () {
-    const assertions = yield* input.reader.read(input.attempt.owner, NiceEvalRecordAttachments.assertions);
+    const assertions = yield* readRecordedAssertions(input.reader, input.attempt);
     const assertionRead: CurrentRecordRead<Verdict> =
       assertions.state === "available"
         ? {
@@ -225,7 +230,7 @@ function detailsFor(input: {
       input.evaluationKind === "score"
         ? { state: "applicable" as const, attachment: scoreAttachment }
         : { state: "not-applicable" as const };
-    return { assertions: assertionRead, score, executionErrors };
+    return { recorded: assertions, assertions: assertionRead, score, executionErrors };
   });
 }
 
@@ -240,7 +245,7 @@ export function readCurrentReusedAttempt(input: {
       attempt,
       evaluationKind: input.slot.source.evaluationKind,
     });
-    if (details.assertions.state !== "available") {
+    if (details.recorded.state !== "available" || details.assertions.state !== "available") {
       return yield* Effect.fail(invalid("source-verdict-unavailable"));
     }
     if (
@@ -250,11 +255,14 @@ export function readCurrentReusedAttempt(input: {
     ) {
       return yield* Effect.fail(invalid("source-verdict-ineligible"));
     }
+    const failedAssertions =
+      details.assertions.value === "failed" ? yield* readFailedAssertions(input.reader, attempt, details.recorded) : [];
     return {
       state: "reused" as const,
       target: targetOf(input.slot),
       source: sourceOf(input.slot.source),
       verdict: details.assertions.value,
+      failedAssertions,
       score: details.score,
       executionErrors: details.executionErrors,
     };

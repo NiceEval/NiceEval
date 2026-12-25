@@ -4,7 +4,7 @@ import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
 import type { RunSummary } from "../run/protocol.ts";
 import type { ReadableRunResource } from "../run/storage/types.ts";
 import { loadInspectionRuns, loadSelectedInspectionRuns } from "./facts.ts";
-import { projectInput, type FrozenProjectInput } from "./project-input.ts";
+import { declaredRunsInput, projectInput, type FrozenProjectInput } from "./project-input.ts";
 import type { InspectionFactSource } from "./source.ts";
 
 const RUN_LIST_PAGE_SIZE = 100;
@@ -57,11 +57,9 @@ export function latestPlans(runs: Iterable<ReadableRunResource>) {
 }
 
 function currentPlans(source: InspectionFactSource) {
-  const input = projectInput(source);
+  const input = declaredRunsInput(source);
   if (input === undefined) return latestPlans(resources(source));
-  const positions = new Set(
-    input.target.slots.map((slot) => positionKey(slot.experimentId, slot.evalId, slot.attempt)),
-  );
+  const positions = new Set(input.positions.map((slot) => positionKey(slot.experimentId, slot.evalId, slot.attempt)));
   return latestPlans(input.resources).filter((run) =>
     run.slots.some((slot) => positions.has(positionKey(run.experimentId, slot.evalId, slot.attemptOrdinal))),
   );

@@ -1,0 +1,182 @@
+// The Assertions that made an Attempt fail or error, for JUnit and terminal feedback.
+//
+// A fresh Attempt is encoded the way the Record stores it before it is projected, so the run that
+// produced a failure and a later run that reuses it give the same reason.
+
+import { Effect } from "effect";
+import type { SealedAttemptAssertions } from "../assertions/api.ts";
+import { encodeSealedAssertionEntry } from "../assertions/record/attachment.ts";
+import type {
+  AssertionCriterionRecord,
+  AssertionCriterionRecordOuter,
+  AssertionEntryOuter,
+  AssertionFactValue,
+} from "../assertions/record/model.ts";
+import { assertionTitle, builtInCriterion, type Criterion } from "../assertions/record/title.ts";
+import type { FailedAssertion } from "../assertions/types.ts";
+import { NiceEvalRecordAttachments } from "../record/family/catalog.ts";
+import type { ReadableAttempt, RecordReadSession } from "../record/host/types.ts";
+import type { SourceLoc, Verdict } from "../shared/types.ts";
+import { attemptTerminalOf } from "../shared/verdict.ts";
+import type { RunnerAttemptSourceCaptureSnapshot } from "./source-producer.ts";
+import type { EvalResult } from "./types.ts";
+
+type FailedTerminal = Extract<Verdict, "failed" | "errored">;
+type ProjectedEntry = Pick<
+  AssertionEntryOuter<unknown>,
+  "display" | "evaluation" | "decision" | "policy" | "explanationRetention"
+> & { readonly criterion: AssertionCriterionRecord | AssertionCriterionRecordOuter };
+
+const locationsByResult = new WeakMap<EvalResult, readonly (SourceLoc | undefined)[]>();
+
+/** Keeps where each Assertion was declared; the sealed value itself has no source field. */
+export function retainAssertionLocations(result: EvalResult, capture: RunnerAttemptSourceCaptureSnapshot): void {
+  locationsByResult.set(
+    result,
+    capture.entries.map(
+      (entry) => entry.occurrences.find((occurrence) => occurrence.role === "declaration")?.site?.location,
+    ),
+  );
+}
+
+function decided(entry: Pick<ProjectedEntry, "decision">, terminal: FailedTerminal): boolean {
+  return terminal === "failed"
+    ? entry.decision.gate === "failed"
+    : entry.decision.result === "errored" || entry.decision.gate === "unavailable";
+}
+
+/** Projects a completed Attempt; other verdicts have no failing Assertion. */
+export function failedAssertionsOf(
+  result: EvalResult,
+  sealed: SealedAttemptAssertions | undefined,
+): readonly FailedAssertion[] {
+  const terminal = attemptTerminalOf(result);
+  if (sealed === undefined || (terminal !== "failed" && terminal !== "errored")) return [];
+  const reason = result.events?.findLast((event) => event.type === "error")?.message;
+  const captured = locationsByResult.get(result);
+  // Locations join by position, which only holds while every entry was captured.
+  const locations = captured?.length === sealed.entries.length ? captured : undefined;
+  return sealed.entries.flatMap((entry, index) => {
+    const { result: decision } = entry;
+    if (!decided({ decision: { result: decision.state, reason: null, gate: decision.gate } }, terminal)) return [];
+    const subject = entry.subject.kind === "snapshot" ? entry.subject.value : undefined;
+    return [
+      failedAssertion(encodeSealedAssertionEntry(entry), {
+        status: statusOf(subject),
+        reason,
+        location: locations?.[index],
+      }),
+    ];
+  });
+}
+
+export type RecordedAssertions = Effect.Success<ReturnType<typeof readRecordedAssertions>>;
+
+export function readRecordedAssertions(reader: RecordReadSession, attempt: ReadableAttempt) {
+  return reader.read(attempt.owner, NiceEvalRecordAttachments.assertions);
+}
+
+/** Explains a recorded failed Attempt from its Assertions. */
+export function readFailedAssertions(
+  reader: RecordReadSession,
+  attempt: ReadableAttempt,
+  assertions: Extract<RecordedAssertions, { readonly state: "available" }>,
+) {
+  return Effect.gen(function* () {
+    const failed = assertions.value.entries.filter((entry) => decided(entry, "failed"));
+    if (failed.length === 0) return [];
+    const turns = yield* reader.read(attempt.owner, NiceEvalRecordAttachments.agentTurns);
+    const reason =
+      turns.state === "available"
+        ? turns.value.segments
+            .flatMap((segment) => segment.items)
+            .flatMap((item) => (item.kind === "conversation-error" ? [item.summary] : []))
+            .at(-1)
+        : undefined;
+    return yield* Effect.forEach(failed, (entry) =>
+      Effect.gen(function* () {
+        const source = entry.materials.source;
+        const readsStatus =
+          entry.criterion.state === "available" &&
+          entry.criterion.value.id === "scope-status" &&
+          source.kind === "content";
+        const status = readsStatus
+          ? statusOf(JSON.parse(new TextDecoder().decode(yield* assertions.content.bytes(source.content))))
+          : undefined;
+        return failedAssertion(entry, { status, reason, location: undefined });
+      }),
+    );
+  });
+}
+
+function statusOf(subject: unknown): string | undefined {
+  if (typeof subject !== "object" || subject === null || !("status" in subject)) return undefined;
+  return typeof subject.status === "string" ? subject.status : undefined;
+}
+
+function failedAssertion(
+  entry: ProjectedEntry,
+  context: {
+    readonly status: string | undefined;
+    readonly reason: string | undefined;
+    readonly location: SourceLoc | undefined;
+  },
+): FailedAssertion {
+  const criterion = entry.criterion.state === "available" ? entry.criterion.value : undefined;
+  const title = assertionTitle(entry);
+  const { matcher, expected, received } = comparison(entry, criterion, context.status);
+  return {
+    title,
+    // An unlabelled value check is named after its matcher, which its message repeats.
+    matcher: matcher?.startsWith(`${title} `) ? matcher.slice(title.length + 1) : matcher,
+    expected,
+    received,
+    reason: context.reason,
+    location: context.location,
+  };
+}
+
+function comparison(
+  entry: ProjectedEntry,
+  criterion: Criterion | undefined,
+  status: string | undefined,
+): Pick<FailedAssertion, "matcher" | "expected" | "received"> {
+  const known = builtInCriterion(criterion);
+  if (known?.id === "scope-status") {
+    return {
+      matcher: undefined,
+      expected: known.data.assertion === "succeeded" ? "completed" : undefined,
+      received: status,
+    };
+  }
+  if (known?.id === "occurrence" && known.data.quantifier !== undefined) {
+    const quantifier = known.data.quantifier;
+    const receipt =
+      entry.evaluation.kind === "matcher-current" && entry.evaluation.artifact.kind === "collection-filter"
+        ? entry.evaluation.artifact.receipt
+        : undefined;
+    return {
+      matcher: known.data.matcher,
+      expected: quantifier.kind === "absent" ? "none" : `${quantifier.kind.replaceAll("-", " ")} ${quantifier.count}`,
+      received: receipt === undefined ? undefined : `${receipt.matched}`,
+    };
+  }
+  const condition = entry.policy.condition;
+  if (condition.state === "available" && condition.value.kind === "at-least") {
+    const measured = field(entry.evaluation.observed, "value");
+    return { matcher: undefined, expected: `at least ${condition.value.threshold}`, received: measured };
+  }
+  const explanation = entry.explanationRetention.state === "retained" ? entry.explanationRetention.value : undefined;
+  return {
+    matcher: field(explanation, "message"),
+    expected: field(explanation, "expected"),
+    received: field(explanation, "received"),
+  };
+}
+
+function field(value: AssertionFactValue | undefined, label: string): string | undefined {
+  if (value?.kind !== "fields") return undefined;
+  const found = value.fields.find((candidate) => candidate.label === label)?.value;
+  if (found?.kind === "text") return found.text;
+  return found?.kind === "value" && found.value !== null ? String(found.value) : undefined;
+}

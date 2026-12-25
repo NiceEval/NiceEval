@@ -39,14 +39,14 @@ niceeval lint --help
 
 | 规则 ID | 品味依据 | 检查内容 |
 | --- | --- | --- |
-| `assertion/unawaited-control` | [T-23](../../taste.md#t-23) | 独立语句调用 `t.require()`、`.require()` 或 `.orStop()` 却未 `await` |
-| `assertion/awaited-non-control` | [T-23](../../taste.md#t-23) | `await` 未链 `.require()` 或 `.orStop()` 的同步断言句柄 |
-| `assertion/score-eval-ungated-or-stop` | [T-23](../../taste.md#t-23) | `defineScoreEval` 中调用 `.orStop()` 但未链 `.gate()`、`.require()` 或 `.score()` |
-| `assertion/score-in-pass-eval` | [T-23](../../taste.md#t-23) | 在非计分制 `defineEval` / `defineDataset` 中调用 `.score()` |
+| `assertion/unawaited-control` | [T-23](../../taste.md#t-23) | 独立语句调用 `t.require()` 或 `.require()` 却未 `await` |
+| `assertion/awaited-non-control` | [T-23](../../taste.md#t-23) | `await` 未链 `.require()` 的同步断言句柄 |
+| `assertion/score-eval-dangling-check` | [T-23](../../taste.md#t-23) | `defineScoreEval` 中独立断言语句未写明 `.score()`、`.gate()`、`.require()` 或 `.recordOnly()`，运行时该 Attempt 为 `errored` |
+| `assertion/score-in-pass-eval` | [T-23](../../taste.md#t-23) | 在非计分制 `defineEval` 中调用 `.score()` |
 | `assertion/constant-check` | [T-9](../../taste.md#t-9) | `*.check(true, ...)` 或 `*.check(false, ...)` 直接检查布尔字面量 |
 | `assertion/map-value-is-defined` | [T-9](../../taste.md#t-9) | `mapValue(..., isDefined())` 在 `isDefined()` 看到空值前就被 `mapValue` 截成不可用 |
 | `assertion/missing-data-zero-fallback` | [T-9](../../taste.md#t-9) | 对用量、token（含缓存与输入输出 token）或 cost 字段用 `?? 0` 或 `\|\| 0` 掩盖缺失 |
-| `assertion/closeqa-partial-coverage` | [T-9](../../taste.md#t-9) | Eval 导入声明了 `partial` / `unavailable` 覆盖度的本地适配器后调用 `closeQA()` |
+| `assertion/judge-evidence-partial-coverage` | [T-9](../../taste.md#t-9) | Eval 导入声明了 `partial` / `unavailable` 覆盖度的本地适配器后调用 `judge(..., { evidence })` |
 | `eval/missing-default-export` | [T-13](../../taste.md#t-13) | Eval 入口文件缺少默认导出 |
 | `experiment/mixed-evaluation-kind` | [T-13](../../taste.md#t-13) | `eval-group.ts` 或静态 `evals: [...]` 列表同时选中通过制与计分制 Eval |
 | `sandbox/compose-unsafe-config` | [T-10](../../taste.md#t-10) | Compose 服务声明固定 `container_name`，或在同目录存在 `tests/` / `solution.sh` 时挂载 `.` / `./` |
@@ -56,7 +56,6 @@ niceeval lint --help
 
 | 规则 ID | 品味依据 | 检查内容 |
 | --- | --- | --- |
-| `assertion/score-eval-dangling-check` | [T-23](../../taste.md#t-23) | `defineScoreEval` 中独立断言语句既无 `.score()` 也无 `.gate()`、`.require()` 或 `.orStop()` |
 | `assertion/missing-evidence-coercion` | [T-9](../../taste.md#t-9) | `(x?.y ?? 0) === 0` / `<= 0`、`.check(x ?? <非零数>)`、`toolCalls?.some(...) ?? false` 或 `readText().catch(() => "")` |
 | `assertion/nullable-equals-expected` | [T-9](../../taste.md#t-9) | 未配 `isDefined()` 且无回退值的 `equals(foo?.bar)` 可空预期值 |
 | `assertion/conditional-registration` | [T-7](../../taste.md#t-7) | `test(t)` 中 `if` 登记 `.score()` / `.gate()` 缺少匹配 `else`，或分支静态 `.label()` 不一致 |
@@ -78,11 +77,11 @@ niceeval lint --help
 | `taste/loop-registered-assertions` | [T-37](../../taste.md#t-37) | 在 `for...of`、`for` 或 `.forEach()` 遍历静态数组时登记断言或裁判检查 |
 | `taste/manual-waiting-loop` | [T-39](../../taste.md#t-39) | 手写 `status === "waiting"` 分支，或在等待分支内及非 `{ request, optionId }` 形态下调用 `.respond()` |
 | `taste/judge-protocol-in-rubric` | [T-39](../../taste.md#t-39) | `.judge()` 含 `Y/N` 协议词或 0-1 口述打分，或无 `anchors` 的 `.grade()` 含 0-1 口述打分 |
-| `taste/judge-truncated-or-filtered-material` | [T-9](../../taste.md#t-9) | 传给 `judge` / `grade` / `closeQA` 的材料被 `.slice()` 截断或直接过滤发言与事件集合 |
+| `taste/judge-truncated-or-filtered-material` | [T-9](../../taste.md#t-9) | 传给 `judge` / `grade` 的材料被 `.slice()` 截断或直接过滤发言与事件集合 |
 | `taste/single-item-grade-checklist` | [T-39](../../taste.md#t-39) | `.grade([单项])` 使用仅含一项的数组检查表 |
 | `taste/manual-wall-clock-timing` | [T-9](../../taste.md#t-9) | 在 Eval `test()` 内用 `Date.now()` 或 `performance.now()` 手写耗时计算 |
 | `taste/manual-git-diff-check` | [T-36](../../taste.md#t-36) | 在 Eval `test()` 内通过 `runShell*` / `runCommand*` 执行 `git status` 或 `git diff` |
-| `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()`、`.grade()` 或 `.closeQA()` |
+| `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()` |
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
 | `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
 
@@ -104,7 +103,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 41 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 40 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

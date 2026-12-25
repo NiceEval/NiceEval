@@ -1,5 +1,8 @@
+import { assertionTitle } from "../assertions/record/title.ts";
 import { foldRecordedAttemptVerdict, type VerdictState } from "../eval/record/verdict.ts";
 import { recordedAttemptExecutionFailed } from "../eval/record/sealed-assertion.ts";
+import type { AssertionFactValue } from "../assertions/record/model.ts";
+import type { InspectionAttemptResult } from "./results.ts";
 import type { InspectionJson } from "./codec.ts";
 import { readInspectionAssertions, type ResolvedInspectionAttempt } from "./facts.ts";
 
@@ -80,9 +83,9 @@ function assertionWireEntries(value: InspectionJson): readonly InspectionJson[] 
 export function attemptVerdictCauses(
   verdict: VerdictState | undefined,
   assertions: ReturnType<typeof readInspectionAssertions>,
-): import("./results.ts").InspectionAttemptResult["verdictCauses"] {
+): InspectionAttemptResult["verdictCauses"] {
   if (verdict !== "errored" || assertions.state !== "available") return undefined;
-  type Causes = NonNullable<import("./results.ts").InspectionAttemptResult["verdictCauses"]>;
+  type Causes = NonNullable<InspectionAttemptResult["verdictCauses"]>;
   const items: Causes["items"][number][] = [];
   const groups = new Map<string, Causes["groups"][number]>();
   const limit = 20;
@@ -102,8 +105,7 @@ export function attemptVerdictCauses(
       failureDetail,
     };
     total++;
-    if (items.length < limit)
-      items.push({ entryId: entry.entryId, label: entry.display.label ?? entry.entryId, ...cause });
+    if (items.length < limit) items.push({ entryId: entry.entryId, label: assertionTitle(entry), ...cause });
     const key = JSON.stringify(cause);
     const previous = groups.get(key);
     groups.set(key, { ...cause, count: (previous?.count ?? 0) + 1 });
@@ -119,7 +121,63 @@ export function attemptVerdictCauses(
   };
 }
 
-function retainedFailureCode(value: import("../assertions/record/model.ts").AssertionFactValue): string | undefined {
+const FAILED_GATE_LIMIT = 20;
+const FAILED_GATE_TEXT_LIMIT = 400;
+
+/** Gates that failed a Pass Eval or zeroed a Score Eval. An errored Attempt has other causes. */
+export function attemptFailedGates(
+  verdict: VerdictState | undefined,
+  assertions: ReturnType<typeof readInspectionAssertions>,
+): InspectionAttemptResult["failedGates"] {
+  if ((verdict !== "failed" && verdict !== "scored") || assertions.state !== "available") return undefined;
+  const failed = assertions.value.entries.filter((entry) => entry.decision.gate === "failed");
+  if (failed.length === 0) return undefined;
+  const items = failed.slice(0, FAILED_GATE_LIMIT).map((entry) => {
+    const retained = entry.explanationRetention.state === "retained" ? entry.explanationRetention.value : undefined;
+    const observed = entry.evaluation.observed;
+    const condition = entry.policy.condition.state === "available" ? entry.policy.condition.value : undefined;
+    const threshold = condition?.kind === "at-least" ? condition.threshold : undefined;
+    const texts = {
+      expected:
+        factText(retained, "expected") ??
+        (threshold === undefined ? declaredMatcher(entry.criterion) : `at least ${threshold}`),
+      actual: factText(retained, "received") ?? (threshold === undefined ? undefined : factText(observed, "value")),
+      detail: factText(observed, "rationale") ?? factText(retained, "rationale") ?? factText(retained, "message"),
+    };
+    const preview = (text: string | undefined) =>
+      text === undefined ? null : [...text].slice(0, FAILED_GATE_TEXT_LIMIT).join("");
+    return {
+      entryId: entry.entryId,
+      label: assertionTitle(entry),
+      groupPath: entry.display.groupPath,
+      expected: preview(texts.expected),
+      actual: preview(texts.actual),
+      detail: preview(texts.detail),
+      truncated: Object.values(texts).some((text) => text !== undefined && [...text].length > FAILED_GATE_TEXT_LIMIT),
+    };
+  });
+  return { items, total: failed.length, omittedCount: failed.length - items.length };
+}
+
+/** Names the matcher when it did not retain an expected operand. */
+function declaredMatcher(criterion: { readonly state: string; readonly value?: unknown }): string | undefined {
+  const read = (value: unknown, key: string): unknown =>
+    typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+  if (criterion.state !== "available" || read(criterion.value, "id") !== "value-match") return undefined;
+  const name = read(read(read(criterion.value, "data"), "matcher"), "name");
+  return typeof name === "string" ? name : undefined;
+}
+
+/** Reads one named fact, including the `{ state, value }` form used by measured facts. */
+function factText(fact: AssertionFactValue | undefined, label: string): string | undefined {
+  if (fact?.kind !== "fields") return undefined;
+  const value = fact.fields.find((field) => field.label === label)?.value;
+  if (value?.kind === "text") return value.text;
+  if (value?.kind === "value") return value.value === null ? undefined : String(value.value);
+  return factText(value, "value");
+}
+
+function retainedFailureCode(value: AssertionFactValue): string | undefined {
   if (value.kind !== "fields") return undefined;
   // These are retained evaluator detail fields, never inferred from human messages.
   for (const name of ["failureDetail", "code"]) {

@@ -77,6 +77,6 @@ root 输入与 package owner 沿用 [外部根配置](../../feature/eval/library
 
 ## 生产入口验收
 
-1. niceeval list 必须把 file、folder、array 与 keyed record 的 root、entry、cutoff 稳定投影出来。
-2. niceeval check 必须在 Sandbox link 前拒绝重叠 root、重复 id、root entry 与非法 symlink entry。
+1. niceeval exp list --evals 必须把 file、folder、array 与 keyed record 的 root、entry、cutoff 稳定投影出来。
+2. niceeval exp --dry=check 必须在 Sandbox link 前拒绝重叠 root、重复 id、root entry 与非法 symlink entry。
 3. niceeval exp --dry 与真实运行必须消费同一份 frozen discovery，不能因并发或文件遍历顺序选择不同 Eval。

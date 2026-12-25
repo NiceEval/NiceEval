@@ -14,13 +14,13 @@ export default defineEval({
     const first = await t.send(
       `${firstUserSentinel}: 我叫 Ada，请记住这个名字。先执行 shell 命令 \"printf '%s\\n' ${firstCommandSentinel}; sleep 10\"，然后用一句简短的话确认。`,
     );
-    await first.succeeded().orStop();
+    await first.succeeded().require();
     t.check(first.usage.totalTokens, greaterThan(0));
 
     const recall = await t.send(
       `${secondUserSentinel}: 我叫什么名字？先执行 shell 命令 \"printf '%s\\n' ${secondCommandSentinel}; sleep 10\"，最后只回答名字。`,
     );
-    await recall.succeeded().orStop();
+    await recall.succeeded().require();
     t.check(recall.reply, includes("Ada"));
     t.check(recall.usage.totalTokens, greaterThan(0));
   },

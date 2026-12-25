@@ -8,7 +8,7 @@
 |---|---|---|---|---|
 | Docker | OCI image | `dockerSandbox({ source: { type: "image", image } })` | 本地或任意 registry | 自管 |
 | E2B | template | `e2bSandbox({ template })` | team 私有,可公开发布 | 随 E2B 模板生命周期 |
-| Vercel Sandbox | sandbox snapshot | `vercelSandbox({ snapshotId })` | 仅 Team/Project 内 | Run 有效期由 Vercel 定 |
+| Instabox | snapshot | `instaboxSandbox({ snapshotId })` | 仅所属 org 内 | 自管 |
 
 ## 按 Eval 选预制实例
 
@@ -46,7 +46,7 @@ export const py39Astropy = () =>
 
 - [Docker：Dockerfile 派生](providers/docker/README.md#预制实例)
 - [E2B：TemplateBuilder 派生](providers/e2b/README.md#预制实例)
-- [Vercel Sandbox：从运行实例拍 snapshot](providers/vercel/README.md#预制实例)
+- [Instabox：从准备好的 Machine 保存 snapshot](providers/instabox/README.md)
 
 ## 官方 coding agent 起点
 
@@ -65,7 +65,7 @@ NiceEval 为 coding Agent 维护公共 Docker image 与 E2B template：Docker im
 | [Oh My Pi](../../adapters/library/sdk/omp/README.md) | — | `niceeval/omp` | Docker 烘焙精确版本的 Bun 与 `omp`;Adapter 同时复检两者 |
 | [DeepSeek Harness](../../adapters/library/sdk/deepseek-harness/README.md) | — | `niceeval/deepseek-harness` | Docker 烘焙 `dsh`;Adapter 检测 PATH 上的 `dsh` |
 
-Vercel 没有可公开发布的构建结果原语,官方起点止步于 E2B 与 Docker;Vercel 用户按 [Vercel Sandbox 的构建流程](providers/vercel/README.md#预制实例)在自己的 Project 里构建。
+官方起点止步于 E2B 与 Docker；Instabox 用户在自己的 org 里构建 snapshot。
 
 ### 跨 provider 起点工具面
 
@@ -122,14 +122,14 @@ dockerSandbox({ source: { type: "image", image: NICEEVAL_OPENCODE_DOCKER_IMAGE }
 
 常量指向**已发布的**镜像或模板。E2B 侧由维护者发布后登记进[发布清单](../../../../sandbox/README.md)。Docker 侧由配方变更触发 CI 发布。Docker 镜像自检在 Nightly 和每次发布前运行。E2B 模板自检在发布前运行，见 [E2B 预制实例](providers/e2b/README.md#预制实例)。
 
-Adapter 不自动替 experiment 选择 image / template / snapshot。同一个 Codex Adapter 可以跑 Docker、E2B 或 Vercel，选择权属于 template-bearing Sandbox factory；反过来，Sandbox 也不猜要运行哪个 Agent。
+Adapter 不自动替 experiment 选择 image / template / snapshot。同一个 Codex Adapter 可以跑 Docker、E2B 或 Instabox，选择权属于 template-bearing Sandbox factory；反过来，Sandbox 也不猜要运行哪个 Agent。
 预装只是 install 探测 的快速命中路径；缺失时由 identity 匹配的 Installer 安装并复检。各 Agent 的身份与 探测 语义见各自接入页（上表链接）。
 
 ## 新 provider 的预制实例义务
 
 [接一个新 provider](../architecture/README.md#再接一个-provider)时,预制实例的故事随接口一起交付:
 
-- **factory 上有一个消费字段**,语义是"从这个构建结果起实例"——对应 Docker 的 `image`、E2B 的 `template`、Vercel 的 `snapshotId`。字段名用该服务的原生词汇,不翻译成统一术语。
+- **factory 上有一个消费字段**,语义是"从这个构建结果起实例"——对应 Docker 的 `image`、E2B 的 `template`、Instabox 的 `snapshotId`。字段名用该服务的原生词汇,不翻译成统一术语。
 - **构建留在服务原生工具**:不为新 provider 发明 niceeval 构建命令,也不包一层构建 API;项目保留原生构建脚本,spec 只引用构建结果。
 - **共享与过期语义如实文档化**:构建结果是账号私有还是可公开、会不会过期、跨 team 引用要什么 namespace,写进该 provider 的接入文档,不许诺服务给不了的可见性。
 - **服务没有可发布构建结果原语时不伪造**：factory 不加假字段；该 Provider 的用户用 layer 的 [`before()`](layers.md)做运行时安装，或用下面的 runtime checkpoint 保存实例私有状态。

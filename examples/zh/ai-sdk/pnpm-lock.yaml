@@ -6,7 +6,7 @@ settings:
 
 overrides:
   shell-quote: 1.11.0
-  niceeval: link:../../..
+  niceeval: link:../../../packages/niceeval
 
 importers:
 
@@ -25,8 +25,8 @@ importers:
         specifier: ^6.0.315
         version: 6.0.315(zod@4.6.7)
       niceeval:
-        specifier: link:../../..
-        version: link:../../..
+        specifier: link:../../../packages/niceeval
+        version: link:../../../packages/niceeval
       react:
         specifier: ^19.3.1
         version: 19.3.1

@@ -65,12 +65,12 @@ Changing only a callback body in an Experiment module does not change Plugin ide
 Eval modules retain their source-closure rules. Plugin identity does not populate `ctx.flags`; declare runtime parameters explicitly in flags.
 
 ```bash
-pnpm exec niceeval debug compare/codex memory/smoke
+pnpm exec niceeval exp compare/codex memory/smoke --dry=steps
 pnpm exec niceeval show exp:compare/codex
 pnpm exec niceeval show exp:compare/codex --json
 ```
 
-`debug` shows expanded steps, actual Action order, and Plugin sources. Experiment information in `show` and `view` lists Plugin name, key, and identity.
+`--dry=steps` shows expanded steps, actual Action order, and Plugin sources. Experiment information in `show` and `view` lists Plugin name, key, and identity.
 
 ## Next steps
 

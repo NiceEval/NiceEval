@@ -29,7 +29,7 @@
 │ change frequency: 10 · rare · explicit                               │
 │ scheduling reason: lowest change frequency among ready actions       │
 │ prefix: sha256:50d2...                                               │
-│ cache support: saved after an attempt                                │
+│ cache support: prepared before attempts                              │
 │ cache lookup: not checked                                            │
 │ cache eligibility: preparation can be reused                         │
 │ command: shell ./import-runtimes.sh                                  │
@@ -45,7 +45,7 @@
 │ step #0: tool install 1.4.0                                      │
 │ step #1: write text .tool-version · sha256:35b4... · 5 bytes             │
 │ redaction: content projected as digest and size                      │
-│ cache support: saved after an attempt                                │
+│ cache support: prepared before attempts                              │
 │ cache lookup: not checked                                            │
 ╰──────────────────────────────────────────────────────────────────────╯
 
@@ -60,7 +60,7 @@
 │ change frequency: 40 · explicit                                      │
 │ scheduling reason: lowest change frequency among ready actions       │
 │ prefix: sha256:aa41...                                               │
-│ cache support: saved after an attempt                                │
+│ cache support: prepared before attempts                              │
 │ cache lookup: not checked                                            │
 │ cache eligibility: preparation can be reused                         │
 │ command: shell printf fixture-ready                                  │
@@ -124,7 +124,7 @@ Human 框与 JSON `commandPlan` 投影同一棵结构化树和同一组字段；
   "schedulingReason": "ready-lowest-change-frequency",
   "cache": {
     "prefix": "sha256:aa41...",
-    "capability": "attempt-captured",
+    "capability": "run-prepared",
     "lookup": "not-probed",
     "eligibility": "eligible"
   },
@@ -135,4 +135,4 @@ Human 框与 JSON `commandPlan` 投影同一棵结构化树和同一组字段；
 以上三项不是从 command 文本猜出的展示值。exact 只表示安全规范化后的 action；secret、credential、stdin、危险 locator 与 callback 仍然 Redacted 或 Opaque。
 
 运行时反馈才会把 before occurrence 报告为 `hit → restore`、`miss → replay` 或 `unsupported → execute`。省略的 Agent/test 与 after 节点只缩短案例，不改变完整计划的拓扑。完整语义见
-[CLI · `debug`](../README.md#debug)。
+[CLI · `--dry=steps`](../README.md#dry-steps)。

@@ -1,6 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/cli.md
 // @concord-implements docs/feature/inspection/architecture.md#run-inspection-insight
+import { uncountedVerdicts } from "../inspection/uncounted-verdicts.ts";
 import type { AgentJudgeTrace } from "../assertions/agent-judge-audit.ts";
 import { assertionRoleLabel, assertionRoleCounts, assertionVerdictLine } from "../assertions/display.ts";
 import type { InspectionSuccessDocumentFor } from "../inspection/protocol.ts";
@@ -50,7 +51,7 @@ import { displayTextHasForbiddenCharacter } from "../record/family/execution-tra
 import type { InspectionProjectResult } from "../inspection/project-result.ts";
 import type { IdentityExplanation } from "../runner/manifest.ts";
 import { countedSummaries, factPhrase, recordedTextSummary, structuredSummary } from "./human-summary.ts";
-import { structuredIdentityPaths } from "../runner/identity-summary.ts";
+import { isFileIdentityDelta, structuredIdentityPaths } from "../runner/identity-summary.ts";
 import { normalizationSuffix, toolCommandText } from "../inspection/tool-command.ts";
 
 const TERMINAL_OPTIONS = Object.freeze({ width: 80, mode: "plain" as const });
@@ -65,6 +66,9 @@ const metric = (value: Metric, formatValue: (value: number) => string = fmt): st
   const rendered = formatValue(value.value);
   return value.state === "available" ? rendered : `${rendered} (${value.state})`;
 };
+
+/** Readers count Attempts from 1; the machine field `attemptOrdinal` starts at 0. */
+const attemptNumber = ({ attemptOrdinal }: { readonly attemptOrdinal: number }): string => String(attemptOrdinal + 1);
 
 const passRate = (value: Metric): string => metric(value, (rate) => `${fmt(rate * 100)}%`);
 
@@ -285,7 +289,7 @@ function explanationKey(explanation: IdentityExplanation | undefined): string | 
       explanation.deltas.map((delta) => [
         delta.selector,
         delta.kind,
-        structuredIdentityPaths(delta) ?? [delta.from, delta.to],
+        isFileIdentityDelta(delta) ? null : (structuredIdentityPaths(delta) ?? [delta.from, delta.to]),
       ]),
     );
   if (explanation?.kind === "unexplained") return JSON.stringify(explanation.diagnostic);
@@ -300,16 +304,14 @@ function gapExplanation(explanation: IdentityExplanation | undefined, count?: nu
       ? [`Unexplained  ${explanation.diagnostic.summary}`]
       : [
           ...explanation.deltas.slice(0, 3).map((delta) => {
+            if (isFileIdentityDelta(delta))
+              return `Changed  ${delta.selector}${delta.kind === "changed" ? "" : ` (${delta.kind})`}`;
             const paths = structuredIdentityPaths(delta);
             if (paths !== undefined) return `Changed  ${delta.selector} (${paths})`;
-            function bounded(value: string | undefined): string {
-              if (value === undefined) return "?";
-              return /^(?:source|data):/u.test(delta.selector) ? value.slice(0, 8) : value;
-            }
             function deltaDetail(): string {
-              if (delta.kind === "added") return `${bounded(delta.to)}; added`;
-              if (delta.kind === "removed") return `${bounded(delta.from)}; removed`;
-              return `${bounded(delta.from)} → ${bounded(delta.to)}`;
+              if (delta.kind === "added") return `${delta.to ?? "?"}; added`;
+              if (delta.kind === "removed") return `${delta.from ?? "?"}; removed`;
+              return `${delta.from ?? "?"} → ${delta.to ?? "?"}`;
             }
             return `Changed  ${delta.selector} (${deltaDetail()})`;
           }),
@@ -349,7 +351,10 @@ function referenceSummary(project: InspectionProjectResult, attempts: ReferenceA
     {
       kind: "keyValue",
       entries: [
-        { key: "Previous attempts", value: `${previous.length} of ${project.coverage.gaps} needing a run` },
+        {
+          key: "Previous attempts",
+          value: `${previous.length} of ${project.coverage.gaps - undeterminedCount(project)} needing a run`,
+        },
         {
           key: "Verdicts",
           value: (pass.length === 0
@@ -403,6 +408,8 @@ function changedSelectorSummary(gaps: readonly ProjectGap[]): string {
   return visible.join(", ");
 }
 
+const CANNOT_TELL = "Cannot tell if it still applies";
+
 function gapReasonSummary(gap: ProjectGap, changes: string): string {
   const reason: string = gap.reason;
   switch (reason) {
@@ -426,6 +433,8 @@ function gapReasonSummary(gap: ProjectGap, changes: string): string {
       return "Needs rerun: source could not be resolved";
     case "stateful-input":
       return "Reruns every time: uses state";
+    case "applicability-unknown":
+      return CANNOT_TELL;
     default:
       return "Needs rerun: evidence missing";
   }
@@ -443,6 +452,84 @@ function projectGaps(project: InspectionProjectResult, experimentId: string): Pr
   );
 }
 
+const isUndetermined = (gap: ProjectGap): boolean => gap.reason === "applicability-unknown";
+
+/** Positions that a new Run would fill. Undetermined positions wait for their blocker, not for a rerun. */
+function gapsToRun(project: InspectionProjectResult, experimentId: string): ProjectGap[] {
+  return projectGaps(project, experimentId).filter((gap) => !isUndetermined(gap));
+}
+
+function undeterminedCount(project: InspectionProjectResult): number {
+  return project.plannedAttempts.filter((slot) => slot.state === "gap" && isUndetermined(slot)).length;
+}
+
+/** Counts undetermined positions per Experiment, then states each distinct blocker once. */
+function undeterminedPanel(project: InspectionProjectResult): TerminalBlock[] {
+  const byExperiment = project.experiments.flatMap(({ experimentId }) => {
+    const gaps = projectGaps(project, experimentId).filter(isUndetermined);
+    return gaps.length === 0 ? [] : [{ experimentId, gaps }];
+  });
+  if (byExperiment.length === 0) return [];
+  const blockers = new Map(
+    byExperiment.flatMap(({ gaps }) =>
+      gaps.flatMap(({ blocker }) => (blocker === undefined ? [] : [[JSON.stringify(blocker), blocker] as const])),
+    ),
+  );
+  return [
+    {
+      meta: undefined,
+      footerCommand: undefined,
+      capWidth: true,
+      kind: "panel",
+      title: CANNOT_TELL,
+      blocks: [
+        ...byExperiment.flatMap(({ experimentId, gaps }): TerminalPanelContentBlock[] => {
+          const latest = gaps.flatMap(({ evalId, latestAttempt }) =>
+            latestAttempt === null
+              ? []
+              : [[evalId, latestAttempt.locator, latestAttempt.verdict ?? "unavailable"] as const],
+          );
+          return [
+            {
+              meta: undefined,
+              attachNext: false,
+              kind: "divider",
+              title: `${experimentId}  ${gaps.length} cannot tell`,
+            },
+            ...(latest.length === 0
+              ? []
+              : [
+                  {
+                    kind: "table" as const,
+                    columns: ["Eval", "Latest Attempt", "Verdict"].map((header) => ({ maxWidth: 40, header })),
+                    rows: latest.slice(0, EXAMPLE_LIMIT),
+                    overflow: "wrap" as const,
+                  },
+                ]),
+            ...(latest.length > EXAMPLE_LIMIT
+              ? [
+                  {
+                    kind: "keyValue" as const,
+                    entries: [
+                      { key: "More", value: `${latest.length - EXAMPLE_LIMIT}; niceeval show exp:${experimentId}` },
+                    ],
+                  },
+                ]
+              : []),
+          ];
+        }),
+        ...[...blockers.values()].map(({ summary, actions }) => ({
+          kind: "keyValue" as const,
+          entries: [
+            { key: "Cause", value: summary },
+            ...actions.map((action, index) => ({ key: index === 0 ? "Fix" : "", value: action })),
+          ],
+        })),
+      ],
+    },
+  ];
+}
+
 function isSourceReviewedSlot(slot: InspectionProjectResult["plannedAttempts"][number]): boolean {
   return (
     slot.state === "reuse" && slot.explanation?.kind === "match" && slot.explanation.via.includes("source-review/v1")
@@ -457,11 +544,9 @@ function projectSourceReviewedCount(project: InspectionProjectResult, experiment
 
 export function currentProjectNextCommands(project: InspectionProjectResult): readonly string[] {
   const experiments = project.experiments
-    .filter((experiment) => experiment.denominator.missing > 0)
-    .sort(
-      (left, right) =>
-        right.denominator.missing - left.denominator.missing || left.experimentId.localeCompare(right.experimentId),
-    );
+    .map(({ experimentId }) => ({ experimentId, count: gapsToRun(project, experimentId).length }))
+    .filter(({ count }) => count > 0)
+    .sort((left, right) => right.count - left.count || left.experimentId.localeCompare(right.experimentId));
   const count = experiments.length > 3 ? 2 : 3;
   const commands = experiments.slice(0, count).map((experiment) => `niceeval exp ${experiment.experimentId} --dry`);
   if (experiments.length > 3)
@@ -474,7 +559,7 @@ export function renderCurrentExperimentNeedsRun(project: InspectionProjectResult
   const blocks: TerminalBlock[] = [];
   if (project.coverage.gaps === 0) return "";
   for (const experiment of project.experiments) {
-    const gaps = projectGaps(project, experiment.experimentId);
+    const gaps = gapsToRun(project, experiment.experimentId);
     if (gaps.length === 0) continue;
     const first = gaps[0]!;
     const key = explanationKey(first.explanation);
@@ -514,7 +599,7 @@ export function renderCurrentExperimentNeedsRun(project: InspectionProjectResult
       ],
     });
   }
-  return terminal(blocks);
+  return terminal([...blocks, ...undeterminedPanel(project)]);
 }
 
 export function renderOverview(
@@ -530,7 +615,12 @@ export function renderOverview(
   const displayNames = sharedExperimentDisplayNames(selectedRuns);
   const all = options.all;
   const current = options.source.kind === "current" ? options.source.project : undefined;
+  const cannotTell = current === undefined ? 0 : undeterminedCount(current);
+  const needRun = current === undefined ? 0 : current.coverage.gaps - cannotTell;
+  // A zero is only worth stating when nothing else explains the missing results.
+  const showNeedRun = needRun > 0 || cannotTell === 0;
   const sourceReviewedTotal = current === undefined ? 0 : projectSourceReviewedCount(current);
+  const uncounted = current === undefined ? [] : uncountedVerdicts(current);
   function resultsTitle(): string {
     if (current !== undefined) return "Current results";
     return options.source.kind === "recorded" ? "Recorded results" : "NiceEval results";
@@ -558,11 +648,20 @@ export function renderOverview(
                       },
                     ]
                   : []),
-                { key: "Need a run", value: String(current.coverage.gaps) },
+                ...(showNeedRun ? [{ key: "Need a run", value: String(needRun) }] : []),
+                ...(cannotTell > 0 ? [{ key: "Cannot tell", value: String(cannotTell) }] : []),
                 {
                   key: "Verdicts",
                   value: aggregateVerdictSummary(value.totals),
                 },
+                ...(uncounted.length === 0
+                  ? []
+                  : [
+                      {
+                        key: "Not counted",
+                        value: uncounted.map(({ verdict, count }) => `${count} ${verdict}`).join("; "),
+                      },
+                    ]),
                 ...(value.totals.evaluationKind === "points"
                   ? []
                   : [{ key: "Pass rate", value: passRate(value.totals.passRate) }]),
@@ -610,7 +709,10 @@ export function renderOverview(
                     { maxWidth: 40, header: "Adapter" },
                     { maxWidth: 40, header: "Model" },
                   ]
-                : [{ maxWidth: 40, header: "Need a run" }]),
+                : [
+                    ...(showNeedRun ? [{ maxWidth: 40, header: "Need a run" }] : []),
+                    ...(cannotTell > 0 ? [{ maxWidth: 40, header: "Cannot tell" }] : []),
+                  ]),
               ...(showPassRate ? [{ maxWidth: 40, header: "Pass rate" }] : []),
               ...(showScore ? [{ maxWidth: 40, header: "Score" }] : []),
             ],
@@ -624,10 +726,15 @@ export function renderOverview(
                 ...(current === undefined
                   ? [adapterValue(experiment.adapter), executionValue(experiment.model)]
                   : [
-                      String(
-                        current.experiments.find(({ experimentId }) => experimentId === experiment.experimentId)!
-                          .denominator.missing,
-                      ),
+                      ...(showNeedRun ? [String(gapsToRun(current, experiment.experimentId).length)] : []),
+                      ...(cannotTell > 0
+                        ? [
+                            String(
+                              projectGaps(current, experiment.experimentId).length -
+                                gapsToRun(current, experiment.experimentId).length,
+                            ),
+                          ]
+                        : []),
                     ]),
                 ...(showPassRate ? [passRate(experiment.aggregate.passRate)] : []),
                 ...(showScore ? [metric(experiment.aggregate.score)] : []),
@@ -639,7 +746,7 @@ export function renderOverview(
     });
   }
   if (current !== undefined) {
-    if (current.coverage.gaps > 0)
+    if (needRun > 0)
       blocks.push({
         meta: undefined,
         footerCommand: undefined,
@@ -647,7 +754,7 @@ export function renderOverview(
         kind: "panel",
         title: "Need a run",
         blocks: current.experiments.flatMap((experiment): TerminalPanelContentBlock[] => {
-          const gaps = projectGaps(current, experiment.experimentId);
+          const gaps = gapsToRun(current, experiment.experimentId);
           if (gaps.length === 0) return [];
           return [
             {
@@ -659,6 +766,7 @@ export function renderOverview(
           ];
         }),
       });
+    blocks.push(...undeterminedPanel(current));
     if (all)
       for (const experiment of value.experiments)
         blocks.push({
@@ -946,9 +1054,9 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "table",
           columns: [
             { maxWidth: 40, header: "Eval" },
-            { maxWidth: 40, header: "Attempt ordinal" },
+            { maxWidth: 40, header: "Attempt number" },
           ],
-          rows: affected.map((member) => [member.evalId, String(member.attemptOrdinal)]),
+          rows: affected.map((member) => [member.evalId, attemptNumber(member)]),
         },
       ],
     });
@@ -966,7 +1074,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "table",
           columns: [
             { maxWidth: 44, header: "Eval" },
-            { maxWidth: 6, header: "Ord" },
+            { maxWidth: 6, header: "No." },
             { maxWidth: 12, header: "Verdict" },
             { maxWidth: 16, header: "Score" },
             { maxWidth: 14, header: "State" },
@@ -974,7 +1082,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           ],
           rows: value.members.map((member) => [
             member.evalId,
-            String(member.attemptOrdinal),
+            attemptNumber(member),
             member.verdict ?? "not recorded",
             metric(member.score),
             factPhrase(member.state),
@@ -1008,7 +1116,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "keyValue",
           entries: [
             { key: "Eval", value: member.evalId },
-            { key: "Attempt ordinal", value: String(member.attemptOrdinal) },
+            { key: "Attempt number", value: attemptNumber(member) },
             { key: "Attempt", value: member.locator ?? "not recorded" },
             {
               key: "Execution",
@@ -1185,6 +1293,7 @@ export function renderAttempt(
       title: `Attempt ${value.locator}`,
       meta: value.verdict ?? value.outcome,
       blocks: [
+        ...failedGateBlocks(value, record),
         ...(value.totalCosts === undefined ? [] : totalCostBlocks(value.totalCosts)),
         {
           kind: "keyValue",
@@ -1257,7 +1366,7 @@ export function renderAttempt(
             { maxWidth: 40, header: "Group" },
           ],
           rows: value.assertions.entries.map((entry) => [
-            entry.label ?? entry.entryId,
+            entry.title,
             entry.entryId,
             entry.groupPath.length === 0 ? "root" : entry.groupPath.join(" / "),
           ]),
@@ -1309,6 +1418,42 @@ export function renderAttempt(
       ],
     },
   ]);
+}
+
+const VISIBLE_FAILED_GATES = 5;
+
+function failedGateBlocks(value: AttemptView, record: string | undefined): TerminalPanelContentBlock[] {
+  const gates = value.failedGates;
+  if (gates === undefined) return [];
+  const visible = gates.items.slice(0, VISIBLE_FAILED_GATES);
+  const hidden = gates.total - visible.length;
+  return [
+    {
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title: `${value.verdict === "scored" ? "Score zeroed" : "Failed"} because ${gates.total} gates did not pass`,
+    },
+    ...visible.flatMap((gate): TerminalPanelContentBlock[] => [
+      {
+        kind: "keyValue",
+        entries: [
+          { key: "Gate", value: [...gate.groupPath, gate.label].join(" / ") },
+          { key: "Expected", value: gate.expected ?? "not recorded" },
+          { key: "Actual", value: gate.actual ?? "not recorded" },
+          ...(gate.detail === null ? [] : [{ key: "Detail", value: gate.detail }]),
+          ...(gate.truncated ? [{ key: "Preview", value: "truncated; open the evidence for the full text" }] : []),
+        ],
+      },
+      { kind: "command", command: diagnosticShowCommand(value.locator, `${gate.entryId} --full`, record) },
+    ]),
+    ...(hidden === 0
+      ? []
+      : ([
+          { kind: "keyValue", entries: [{ key: "More failed gates", value: String(hidden) }] },
+          { kind: "command", command: diagnosticShowCommand(value.locator, "assertions --unmet", record) },
+        ] satisfies TerminalPanelContentBlock[])),
+  ];
 }
 
 function agentInstallBlocks(install: AttemptView["agentInstall"]): TerminalPanelContentBlock[] {
@@ -3262,310 +3407,319 @@ export function traceSelector(value: TraceView, id: string) {
 }
 
 type Comparison = import("../inspection/index.ts").InspectionSuccessDocumentFor<"runs.compare">["comparison"];
+type ComparisonMetric = Comparison["evalDifference"]["metrics"][number];
 export type ComparisonAttempt = Pick<AttemptView, "verdict" | "score" | "totalCosts">;
 type ComparisonAttempts = ReadonlyMap<string, ComparisonAttempt>;
 
-export function comparisonTransition(left: Pick<AttemptView, "verdict">, right: Pick<AttemptView, "verdict">): string {
-  if (left.verdict === "passed" && right.verdict === "passed") return "stable-passed";
-  if (left.verdict === "scored" && right.verdict === "scored") return "stable-scored";
-  if (left.verdict === "failed" && right.verdict === "failed") return "stable-failed";
-  if (left.verdict === "passed" && right.verdict === "failed") return "regressed";
-  if (left.verdict === "failed" && right.verdict === "passed") return "improved";
-  return "incomparable";
+const COST_DIGITS = 4;
+const EXAMPLE_LIMIT = 10;
+
+/** Mean recorded cost per currency, as integers of 10^-places so money never passes through binary floats. */
+function meanCosts(attempts: readonly ComparisonAttempt[], places: number): ReadonlyMap<string, bigint> | undefined {
+  if (attempts.length === 0 || attempts.some(({ totalCosts }) => totalCosts?.state !== "complete")) return undefined;
+  const totals = new Map<string, bigint>();
+  for (const { totalCosts } of attempts)
+    for (const { currency, value } of totalCosts!.values) {
+      const [whole, fraction = ""] = value.split(".");
+      totals.set(currency, (totals.get(currency) ?? 0n) + BigInt(`${whole}${fraction.padEnd(places, "0")}`));
+    }
+  return new Map([...totals].map(([currency, total]) => [currency, total / BigInt(attempts.length)]));
 }
 
-export function comparisonRegressions(comparison: Comparison, attempts: ComparisonAttempts): number {
-  return comparison.pairs.filter(
-    ({ left, right }) =>
-      comparisonTransition(attempts.get(left.locator)!, attempts.get(right.locator)!) === "regressed",
-  ).length;
+function costChange(left: readonly ComparisonAttempt[], right: readonly ComparisonAttempt[]): string {
+  const recorded = [...left, ...right].flatMap(({ totalCosts }) => totalCosts?.values ?? []);
+  const places = Math.max(0, ...recorded.map(({ value }) => value.split(".")[1]?.length ?? 0)) + COST_DIGITS;
+  const baseline = meanCosts(left, places);
+  const candidate = meanCosts(right, places);
+  if (baseline === undefined || candidate === undefined) return "unavailable";
+  const currencies = new Set([...baseline.keys(), ...candidate.keys()]);
+  if (currencies.size === 0) return "no charged calls";
+  return [...currencies]
+    .map((currency) => {
+      const a = baseline.get(currency);
+      const b = candidate.get(currency);
+      if (a === undefined || b === undefined) return `${currency} unavailable`;
+      const delta = b - a;
+      const digits = (delta < 0n ? -delta : delta).toString().padStart(places + 1, "0");
+      const text = `${digits.slice(0, -places)}.${digits.slice(-places)}`.replace(/\.?0+$/u, "");
+      if (delta === 0n) return `${currency} 0`;
+      return `${currency} ${delta < 0n ? "-" : "+"}${text}`;
+    })
+    .join("; ");
 }
 
-function comparisonCostDelta(left: ComparisonAttempt, right: ComparisonAttempt): string {
-  if (left.totalCosts?.state !== "complete" || right.totalCosts?.state !== "complete") return "unavailable";
-  const currencies = new Set([...left.totalCosts.values, ...right.totalCosts.values].map(({ currency }) => currency));
-  return (
-    [...currencies]
-      .map((currency) => {
-        const a = left.totalCosts!.values.find((value) => value.currency === currency);
-        const b = right.totalCosts!.values.find((value) => value.currency === currency);
-        if (a === undefined || b === undefined) return `${currency} unavailable`;
-        // Align decimal places before subtraction so recorded money never passes through binary floats.
-        const places = Math.max(a.value.split(".")[1]?.length ?? 0, b.value.split(".")[1]?.length ?? 0);
-        const integer = (value: string) => {
-          const [whole, fraction = ""] = value.split(".");
-          return BigInt(`${whole}${fraction.padEnd(places, "0")}`);
-        };
-        const delta = integer(b.value) - integer(a.value);
-        const digits = (delta < 0n ? -delta : delta).toString().padStart(places + 1, "0");
-        function deltaSign(): string {
-          if (delta < 0n) return "-";
-          return delta > 0n ? "+" : "";
-        }
-        return `${currency} ${deltaSign()}${places === 0 ? digits : `${digits.slice(0, -places)}.${digits.slice(-places)}`}`;
-      })
-      .join("; ") || "No charged calls"
-  );
-}
+const CONCLUSIONS = {
+  better: "candidate is better (the 95% interval is above zero)",
+  worse: "candidate is worse (the 95% interval is below zero)",
+  inconclusive: "inconclusive (insufficient evidence that either side is better)",
+} as const;
+const METRIC_TITLES = { "pass-rate": "Pass rate", score: "Score" } as const;
+const METRIC_UNITS = { "pass-rate": "percentage points", score: "points" } as const;
 
-type TriageCategory =
-  | "execution-error"
-  | "regressed"
-  | "mixed/flaky"
-  | "persistent-failed"
-  | "score-changed"
-  | "recovered"
-  | "stable-passed"
-  | "stable-scored";
-
-const TRIAGE_PRIORITY: Readonly<Record<TriageCategory, number>> = {
-  "execution-error": 0,
-  regressed: 1,
-  "mixed/flaky": 2,
-  "persistent-failed": 3,
-  "score-changed": 4,
-  recovered: 5,
-  "stable-passed": 6,
-  "stable-scored": 7,
+const signed = (value: number): string => {
+  const text = value.toFixed(1);
+  return Number(text) > 0 ? `+${text}` : text.replace(/^-0\.0$/u, "0.0");
 };
 
-function classifyEvalTriage(
-  pairs: readonly {
-    readonly left: Comparison["pairs"][number]["left"];
-    readonly right: Comparison["pairs"][number]["right"];
-    readonly a: ComparisonAttempt;
-    readonly b: ComparisonAttempt;
-  }[],
-): {
-  readonly category: TriageCategory;
-  readonly summary: string;
-  readonly samplePair: string;
-} {
-  const rightErrored = pairs.filter(({ b }) => b.verdict === "errored").length;
-  const leftErrored = pairs.filter(({ a }) => a.verdict === "errored").length;
-  const regressed = pairs.filter(({ a, b }) => a.verdict === "passed" && b.verdict === "failed").length;
-  const improved = pairs.filter(({ a, b }) => a.verdict === "failed" && b.verdict === "passed").length;
-  const stableFailed = pairs.filter(({ a, b }) => a.verdict === "failed" && b.verdict === "failed").length;
-  const rightPassed = pairs.filter(({ b }) => b.verdict === "passed").length;
-  const rightFailed = pairs.filter(({ b }) => b.verdict === "failed").length;
-  const scoreChanged = pairs.filter(
-    ({ a, b }) =>
-      (a.verdict === "scored" || a.verdict === "passed") &&
-      (b.verdict === "scored" || b.verdict === "passed") &&
-      a.score.state === "complete" &&
-      b.score.state === "complete" &&
-      a.score.possible === b.score.possible &&
-      a.score.earned !== b.score.earned,
-  );
-  const pick = (predicate: (entry: (typeof pairs)[number]) => boolean) => pairs.find(predicate) ?? pairs[0]!;
-  const pairRef = (entry: (typeof pairs)[number]) => `${entry.left.locator} -> ${entry.right.locator}`;
+type GateMetric = NonNullable<Comparison["gate"]>["metrics"][number];
 
-  if (rightErrored > 0 || leftErrored > 0) {
-    const entry = pick(({ a, b }) => b.verdict === "errored" || a.verdict === "errored");
-    return {
-      category: "execution-error",
-      summary: `baseline errored ${leftErrored}/${pairs.length}; candidate errored ${rightErrored}/${pairs.length}`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (pairs.length > 1 && rightPassed > 0 && rightFailed > 0) {
-    const entry = pick(({ b }) => b.verdict === "failed");
-    return {
-      category: "mixed/flaky",
-      summary: `candidate ${rightPassed}/${pairs.length} passed, ${rightFailed}/${pairs.length} failed (regressed ${regressed})`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (regressed > 0) {
-    const entry = pick(({ a, b }) => a.verdict === "passed" && b.verdict === "failed");
-    return {
-      category: "regressed",
-      summary: `${regressed}/${pairs.length} passed -> failed`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (stableFailed > 0) {
-    const entry = pick(({ a, b }) => a.verdict === "failed" && b.verdict === "failed");
-    return {
-      category: "persistent-failed",
-      summary: `${stableFailed}/${pairs.length} failed in both runs`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (improved > 0) {
-    const entry = pick(({ a, b }) => a.verdict === "failed" && b.verdict === "passed");
-    return {
-      category: "recovered",
-      summary: `${improved}/${pairs.length} failed -> passed`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (scoreChanged.length > 0) {
-    const entry = scoreChanged[0]!;
-    const delta =
-      entry.a.score.state === "complete" && entry.b.score.state === "complete"
-        ? fmt(entry.b.score.earned - entry.a.score.earned)
-        : "changed";
-    return {
-      category: "score-changed",
-      summary: `${scoreChanged.length}/${pairs.length} scored with score delta ${delta}`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (pairs.every(({ a, b }) => a.verdict === "scored" && b.verdict === "scored")) {
-    return {
-      category: "stable-scored",
-      summary: `${pairs.length}/${pairs.length} stable-scored`,
-      samplePair: pairRef(pairs[0]!),
-    };
-  }
-  return {
-    category: "stable-passed",
-    summary: `${pairs.length}/${pairs.length} stable-passed`,
-    samplePair: pairRef(pairs[0]!),
-  };
+function candidateGapsText(gaps: NonNullable<GateMetric["candidateGaps"]>): string {
+  const counts = (["errored", "skipped", "missing", "unscored"] as const)
+    .filter((kind) => gaps[kind] > 0)
+    .map((kind) => `${gaps[kind]} ${kind}`);
+  const count = gaps.evalsWithoutResult;
+  const without = count === 0 ? [] : [`the candidate has no usable result for ${count} Eval${count === 1 ? "" : "s"}`];
+  const attempts = counts.length === 0 ? [] : [`candidate Attempts: ${counts.join(", ")}`];
+  const more = gaps.evalIds.length > 5 ? `, +${gaps.evalIds.length - 5} more` : "";
+  return `${[...without, ...attempts].join("; ")} (${gaps.evalIds.slice(0, 5).join(", ")}${more})`;
 }
 
-export function renderComparison(comparison: Comparison, attempts: ComparisonAttempts): string {
-  const erroredPairs =
-    comparison.mode === "side-by-side"
-      ? 0
-      : comparison.pairs.filter(
-          ({ left, right }) =>
-            attempts.get(left.locator)?.verdict === "errored" || attempts.get(right.locator)?.verdict === "errored",
-        ).length;
-  const blocks: TerminalBlock[] = [
-    { meta: undefined, attachNext: false, kind: "divider", title: `Run comparison · ${comparison.mode}` },
+function gateMetricText(value: GateMetric, maxDrop: number): string {
+  const result = gateReasonText(value, maxDrop);
+  if (value.candidateGaps === null) return result;
+  return `${result}${result.endsWith(".") ? "" : "."} Incomplete candidate: ${candidateGapsText(value.candidateGaps)}`;
+}
+
+function gateReasonText({ metric, outcome, reason, needed }: GateMetric, maxDrop: number): string {
+  const limit = `${fmt(maxDrop)} ${METRIC_UNITS[metric]}`;
+  if (outcome === "passed") return `passed: the 95% interval excludes a drop larger than ${limit}`;
+  if (outcome === "regressed") return `regressed: the whole 95% interval is a drop larger than ${limit}`;
+  if (reason === "candidate-incomplete")
+    return "insufficient evidence: the compared results stay within the allowed drop, but the candidate left results out";
+  if (reason === "no-paired-evals") return "insufficient evidence: no Eval has usable samples on both sides";
+  const options = [
+    ...(needed?.samplesPerEval == null ? [] : [`${needed.samplesPerEval} samples per Eval`]),
+    ...(needed?.evals == null ? [] : [`${needed.evals} Evals`]),
+  ];
+  return `insufficient evidence: the 95% interval includes drops both within and beyond ${limit}. ${
+    options.length === 0
+      ? "The observed difference is too close to the limit for more samples or Evals to settle it; allow a larger drop."
+      : `If results stay similar, about ${options.join(" or ")} would settle it.`
+  }`;
+}
+
+/** Explains a gate that did not pass. */
+export function comparisonGateFailure({ gate }: Comparison): string {
+  if (gate === null || gate.outcome === "passed") return "";
+  const reasons = gate.metrics
+    .filter(({ outcome }) => outcome === gate.outcome)
+    .map((metric) => `${METRIC_TITLES[metric.metric]} ${gateMetricText(metric, gate.maxDrop)}`);
+  const title = gate.outcome === "regressed" ? "Drop gate failed" : "Drop gate undecided";
+  return `${title}: ${reasons.length === 0 ? NO_PAIRED_EVAL : reasons.join("\n")}\n`;
+}
+
+const NO_PAIRED_EVAL = "insufficient evidence: no Eval has usable samples on both sides";
+
+function gateBlocks({ gate }: Comparison): TerminalBlock[] {
+  if (gate === null) return [];
+  const results = { passed: "passed", regressed: "regressed", inconclusive: "insufficient evidence" } as const;
+  return [
+    { meta: undefined, attachNext: false, kind: "divider", title: "Drop gate" },
     {
       kind: "keyValue",
       entries: [
-        {
-          key: "Members",
-          value: `${comparison.left.members.length} baseline; ${comparison.right.members.length} candidate`,
-        },
-        { key: "Paired", value: String(comparison.pairs.length) },
-        ...["stable-passed", "stable-scored", "stable-failed", "improved", "incomparable"].map((transition) => ({
-          key: transition,
-          value:
-            comparison.mode === "side-by-side"
-              ? "not evaluated"
-              : String(
-                  comparison.pairs.filter(
-                    ({ left, right }) =>
-                      comparisonTransition(attempts.get(left.locator)!, attempts.get(right.locator)!) === transition,
-                  ).length,
-                ),
+        { key: "Result", value: gate.metrics.length === 0 ? NO_PAIRED_EVAL : results[gate.outcome] },
+        ...gate.metrics.map((metric) => ({
+          key: METRIC_TITLES[metric.metric],
+          value: gateMetricText(metric, gate.maxDrop),
         })),
         {
-          key: "Regressed",
-          value:
-            comparison.mode === "side-by-side" ? "not evaluated" : String(comparisonRegressions(comparison, attempts)),
+          key: "Coverage",
+          value: gate.complete
+            ? "complete"
+            : "incomplete: some Attempts or Evals were not compared; see Not counted below",
         },
-        {
-          key: "Errored (execution/env)",
-          value: comparison.mode === "side-by-side" ? "not evaluated" : String(erroredPairs),
-        },
-        { key: "Exact member set", value: String(comparison.exactMemberSet) },
       ],
     },
   ];
-  if (comparison.mode !== "side-by-side" && comparison.pairs.length > 0) {
-    const byEval = new Map<
-      string,
-      {
-        readonly left: Comparison["pairs"][number]["left"];
-        readonly right: Comparison["pairs"][number]["right"];
-        readonly a: ComparisonAttempt;
-        readonly b: ComparisonAttempt;
-      }[]
-    >();
-    for (const pair of comparison.pairs) {
-      const list = byEval.get(pair.left.evalId) ?? [];
-      list.push({
-        left: pair.left,
-        right: pair.right,
-        a: attempts.get(pair.left.locator)!,
-        b: attempts.get(pair.right.locator)!,
-      });
-      byEval.set(pair.left.evalId, list);
-    }
-    const triageRows = [...byEval.entries()]
-      .map(([evalId, entries]) => ({ evalId, ...classifyEvalTriage(entries) }))
-      .filter((row) => row.category !== "stable-passed" && row.category !== "stable-scored")
-      .sort((a, b) => TRIAGE_PRIORITY[a.category] - TRIAGE_PRIORITY[b.category] || a.evalId.localeCompare(b.evalId));
-    blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: "Triage by eval" });
-    if (triageRows.length === 0) {
-      blocks.push({
-        kind: "keyValue",
-        entries: [{ key: "Status", value: `All ${byEval.size} paired evals stable-passed` }],
-      });
-    } else {
-      blocks.push({
-        kind: "table",
-        columns: ["Category", "Eval", "Detail", "Sample pair"].map((header) => ({ maxWidth: 48, header })),
-        rows: triageRows.map((row) => [row.category, row.evalId, row.summary, row.samplePair]),
-        overflow: "wrap",
-      });
-    }
-  }
-  const memberRows = (members: Comparison["left"]["members"]) =>
-    members.map((member) => {
-      const attempt = attempts.get(member.locator)!;
-      return [
-        member.evalId,
-        String(member.attemptOrdinal),
-        member.locator,
-        attempt.verdict ?? "unavailable",
-        score(attempt.score, attempt.verdict),
-        attempt.totalCosts?.values.map(({ currency, value }) => `${currency} ${value}`).join("; ") || "unavailable",
-        attempt.totalCosts?.state ?? "unavailable",
-      ];
-    });
-  if (comparison.mode === "side-by-side") {
-    for (const side of ["left", "right"] as const) {
-      blocks.push(
-        { meta: undefined, attachNext: false, kind: "divider", title: side === "left" ? "Baseline" : "Candidate" },
+}
+
+function metricBlocks(metric: ComparisonMetric): TerminalBlock[] {
+  const samples = ({ min, max }: { readonly min: number; readonly max: number }) =>
+    min === max ? String(min) : `${min}-${max}`;
+  return [
+    {
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title: `Difference across Evals · ${METRIC_TITLES[metric.metric].toLowerCase()}`,
+    },
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Conclusion", value: CONCLUSIONS[metric.conclusion] },
         {
-          kind: "table",
-          columns: ["Eval", "Ordinal", "Attempt", "Verdict", "Score", "Costs", "Cost state"].map((header) => ({
-            maxWidth: 40,
-            header,
-          })),
-          rows: memberRows(comparison[side].members),
-          overflow: "wrap",
+          key: "Candidate - baseline",
+          value: `${signed(metric.difference)} ${METRIC_UNITS[metric.metric]}; 95% interval ${signed(metric.interval.lower)} to ${signed(metric.interval.upper)}`,
         },
-      );
-    }
-  } else {
-    for (const { left, right } of comparison.pairs) {
-      const a = attempts.get(left.locator)!;
-      const b = attempts.get(right.locator)!;
-      const delta =
-        a.score.state === "complete" && b.score.state === "complete" && a.score.possible === b.score.possible
-          ? fmt(b.score.earned - a.score.earned)
-          : "unavailable";
-      blocks.push(
-        { meta: undefined, attachNext: false, kind: "divider", title: `${left.evalId} · ${left.attemptOrdinal}` },
+        { key: "Evals compared", value: String(metric.evalCount) },
         {
-          kind: "keyValue",
-          entries: [
-            {
-              key: "Baseline",
-              value: `${left.locator} · ${a.verdict ?? "unavailable"} · ${score(a.score, a.verdict)}`,
-            },
-            {
-              key: "Candidate",
-              value: `${right.locator} · ${b.verdict ?? "unavailable"} · ${score(b.score, b.verdict)}`,
-            },
-            { key: "Transition", value: comparisonTransition(a, b) },
-            { key: "Score delta", value: delta },
-            { key: "Cost delta", value: comparisonCostDelta(a, b) },
-          ],
+          key: "Samples per Eval",
+          value: `${samples(metric.samplesPerEval.left)} baseline; ${samples(metric.samplesPerEval.right)} candidate`,
         },
-      );
+      ],
+    },
+  ];
+}
+
+function evalDifferenceBlocks(value: Comparison["evalDifference"]): TerminalBlock[] {
+  const excluded = (side: "left" | "right") => {
+    const { errored, skipped, missing, unscored } = value.excluded[side];
+    return `${errored} errored; ${skipped} skipped; ${missing} missing; ${unscored} unscored`;
+  };
+  return [
+    ...(value.metrics.length > 0
+      ? value.metrics.flatMap(metricBlocks)
+      : [
+          { meta: undefined, attachNext: false, kind: "divider" as const, title: "Difference across Evals" },
+          { kind: "keyValue" as const, entries: [{ key: "Conclusion", value: NO_PAIRED_EVAL }] },
+        ]),
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Not counted, baseline", value: excluded("left") },
+        { key: "Not counted, candidate", value: excluded("right") },
+        ...(value.excluded.sharedAttempts === 0
+          ? []
+          : [{ key: "Shared Attempts", value: `${value.excluded.sharedAttempts} reused by both sides; not counted` }]),
+        ...(value.excluded.evalsWithoutPair === 0
+          ? []
+          : [{ key: "Evals without a pair", value: String(value.excluded.evalsWithoutPair) }]),
+      ],
+    },
+  ];
+}
+
+function comparisonRuns(side: Comparison["left"]): string {
+  const runs = side.runs.map((run) => `run:${run.runId}`).join(", ");
+  return side.experimentIds.length === 0
+    ? runs
+    : `${runs} (selected by ${side.experimentIds.map((id) => `exp:${id}`).join(", ")})`;
+}
+
+function evalBlocks({ evalDifference, left, right }: Comparison, attempts: ComparisonAttempts): TerminalBlock[] {
+  const byEval = (side: Comparison["left"]) => {
+    const groups = new Map<string, string[]>();
+    for (const { evalId, locator } of side.members) groups.set(evalId, [...(groups.get(evalId) ?? []), locator]);
+    return groups;
+  };
+  const sides = { left: byEval(left), right: byEval(right) };
+  const compared = new Set(evalDifference.evals.map(({ evalId }) => evalId));
+  const unpaired = [...new Set([...sides.left.keys(), ...sides.right.keys()])]
+    .filter((evalId) => !compared.has(evalId))
+    .sort((a, b) => a.localeCompare(b));
+  const verdicts = (locators: readonly string[]) => {
+    const counts = new Map<string, number>();
+    for (const locator of locators) {
+      const verdict = attempts.get(locator)!.verdict ?? "unavailable";
+      counts.set(verdict, (counts.get(verdict) ?? 0) + 1);
     }
-  }
-  return terminal(blocks);
+    return counts.size === 0 ? "no Attempt" : [...counts].map(([verdict, count]) => `${count} ${verdict}`).join(", ");
+  };
+  // Prefer the Attempts that explain a drop: a passed baseline and a failed candidate.
+  const example = (locators: readonly string[], preferred: AttemptView["verdict"]) =>
+    locators.find((locator) => attempts.get(locator)!.verdict === preferred) ?? locators[0] ?? "none";
+  const costs = (evalIds: readonly string[]) => {
+    const loaded = (side: ReadonlyMap<string, readonly string[]>) =>
+      evalIds.flatMap((evalId) => (side.get(evalId) ?? []).map((locator) => attempts.get(locator)!));
+    return costChange(loaded(sides.left), loaded(sides.right));
+  };
+  const row = (evalId: string, value?: Comparison["evalDifference"]["evals"][number]) => {
+    const baseline = sides.left.get(evalId) ?? [];
+    const candidate = sides.right.get(evalId) ?? [];
+    const cell = (locators: readonly string[], mean: number | undefined) => {
+      if (value === undefined || mean === undefined) return verdicts(locators);
+      const rate = value.metric === "pass-rate" ? `${fmt(mean)}%` : `${fmt(mean)}/${fmt(value.possible)} points`;
+      return `${rate} (${verdicts(locators)})`;
+    };
+    return [
+      evalId,
+      cell(baseline, value?.leftMean),
+      cell(candidate, value?.rightMean),
+      value === undefined ? "not compared" : signed(value.difference),
+      costs([evalId]),
+    ];
+  };
+  const changed = evalDifference.evals.filter(({ difference }) => difference !== 0);
+  const same = evalDifference.evals.filter(({ difference }) => difference === 0);
+  const unchanged = same.map(({ evalId }) => evalId);
+  const incomplete = same.filter(({ rightMean, possible }) => rightMean < possible).map(({ evalId }) => evalId);
+  const listed = incomplete.slice(0, 5).join(", ");
+  changed.sort((a, b) => a.difference / a.possible - b.difference / b.possible || a.evalId.localeCompare(b.evalId));
+  const rows = [...changed.map((value) => row(value.evalId, value)), ...unpaired.map((evalId) => row(evalId))];
+  const columns = ["Eval", "Baseline", "Candidate", "Change", "Cost change"];
+  // An empty cost column would only narrow the Eval IDs.
+  const width = rows.some((cells) => cells[4] !== "unavailable") ? 5 : 4;
+  const examples = rows.slice(0, EXAMPLE_LIMIT).map(([evalId]) => ({
+    key: evalId!,
+    value: `${example(sides.left.get(evalId!) ?? [], "passed")}  ${example(sides.right.get(evalId!) ?? [], "failed")}`,
+  }));
+  return [
+    { meta: undefined, attachNext: false, kind: "divider", title: "Changed Evals, largest drop first" },
+    ...(rows.length === 0
+      ? []
+      : [
+          {
+            kind: "table" as const,
+            columns: columns.slice(0, width).map((header) => ({ maxWidth: 40, header })),
+            rows: rows.map((cells) => cells.slice(0, width)),
+            overflow: "wrap" as const,
+          },
+        ]),
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Changed", value: String(changed.length) },
+        {
+          key: "Unchanged",
+          value: unchanged.length === 0 ? "0" : `${unchanged.length}; mean cost change ${costs(unchanged)}`,
+        },
+        ...(incomplete.length === 0
+          ? []
+          : [
+              {
+                key: "Unchanged below full",
+                value: `${incomplete.length}: ${listed}${incomplete.length > 5 ? `, +${incomplete.length - 5} more` : ""}`,
+              },
+            ]),
+      ],
+    },
+    ...(examples.length === 0
+      ? []
+      : [
+          {
+            meta: undefined,
+            attachNext: false,
+            kind: "divider" as const,
+            title: "Attempts to open: baseline, candidate",
+          },
+          {
+            kind: "keyValue" as const,
+            entries: [
+              ...examples,
+              ...(rows.length > examples.length
+                ? [{ key: "More", value: `${rows.length - examples.length} Evals; use --json` }]
+                : []),
+            ],
+          },
+        ]),
+  ];
+}
+
+export function renderComparison(comparison: Comparison, attempts: ComparisonAttempts): string {
+  return terminal([
+    { meta: undefined, attachNext: false, kind: "divider", title: "Comparison" },
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Baseline", value: comparisonRuns(comparison.left) },
+        { key: "Candidate", value: comparisonRuns(comparison.right) },
+      ],
+    },
+    ...gateBlocks(comparison),
+    ...evalDifferenceBlocks(comparison.evalDifference),
+    ...evalBlocks(comparison, attempts),
+  ]);
 }
 
 export function renderReferences(project: InspectionProjectResult, attempts: ReferenceAttempts = new Map()): string {
@@ -3585,7 +3739,7 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
           meta: undefined,
           attachNext: false,
           kind: "divider" as const,
-          title: `${slot.experimentId} · ${slot.evalId} · ${slot.attemptOrdinal} · ${previousResultText(slot.previous.locator, attempts)}`,
+          title: `${slot.experimentId} · ${slot.evalId} · ${attemptNumber(slot)} · ${previousResultText(slot.previous.locator, attempts)}`,
         })),
         ...(project.history.length === 0
           ? []
@@ -3602,7 +3756,7 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
                 rows: project.history.map((slot) => [
                   slot.experimentId,
                   slot.evalId,
-                  String(slot.attemptOrdinal),
+                  attemptNumber(slot),
                   slot.locator ?? slot.sourceRunId,
                 ]),
               },
@@ -4015,7 +4169,7 @@ export function renderAssertionMatrix(matrix: import("../inspection/assertion-ma
     value.columns.forEach((column, index) =>
       blocks.push({
         kind: "raw",
-        text: `${index + 1}: ${column.experimentId} #${column.attemptOrdinal} ${column.locator ?? (column.publication.state === "absent" ? column.publication.reason : "pending")}`,
+        text: `${index + 1}: ${column.experimentId} #${attemptNumber(column)} ${column.locator ?? (column.publication.state === "absent" ? column.publication.reason : "pending")}`,
       }),
     );
     blocks.push({

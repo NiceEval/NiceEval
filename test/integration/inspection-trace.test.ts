@@ -77,7 +77,8 @@ describe("portable trace", () => {
       writeFile(
         join(cwd, "adapters", "trace.ts"),
         `
-        import { defineAdapter, type ExecutionTraceInput } from "niceeval";
+        import { defineAdapter } from "niceeval";
+        import { type ExecutionTraceInput } from "niceeval/adapter";
         import { completeEvidenceCoverage, defineAgent, defineSandboxAgent } from "niceeval/adapter";
         import { shell } from "niceeval/sandbox";
         import { writeFile } from "node:fs/promises";

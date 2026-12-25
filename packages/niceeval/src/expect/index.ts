@@ -1,6 +1,6 @@
 // niceeval/expect：只导出纯 Match factories。Fact、verdict 与 score use 由 context 负责。
 
-export { defineJudge, binaryJudge } from "../assertions/judge.ts";
+export { defineGrade, defineJudge } from "../assertions/judge.ts";
 export { defineJudgeAgent } from "../assertions/agent-judge-definition.ts";
 export type {
   JudgeAgent,
@@ -10,15 +10,15 @@ export type {
 } from "../assertions/agent-judge-definition.ts";
 export type { JudgeAgentSessionOptions } from "../assertions/api.ts";
 export type {
-  JudgeAnchor,
-  JudgeAnchorScale,
-  JudgeAnchorsInput,
-  JudgeCriterion,
+  AnchorGradeOptions,
+  ChecklistGradeOptions,
+  GradeAnchor,
+  GradeAnchorScale,
+  GradeAnchorsInput,
+  GradeCriterion,
+  GradeOptions,
   JudgeDefinition,
   JudgeOptions,
-  AnchorJudgeOptions,
-  ChecklistJudgeOptions,
-  BinaryJudgeOptions,
 } from "../assertions/judge.ts";
 
 export {

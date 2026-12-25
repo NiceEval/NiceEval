@@ -5,7 +5,7 @@
 import type { AttemptLocator, MetricValue, Verdict } from "../../components/cell.tsx";
 import type { ClosedAdapterIdentity } from "../../data/adapter-identity.ts";
 
-export type EvaluationKindComposition = "pass" | "points" | "mixed";
+type EvaluationKindComposition = "pass" | "points" | "mixed";
 
 export type ExecutionValue =
   | { readonly state: "available"; readonly value: string }
@@ -17,7 +17,7 @@ export type AdapterValue =
   | { readonly state: "mixed" }
   | { readonly state: "none" };
 
-export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
 /** 一个层级共用的四枚闭合读数。 */
 export interface ExperimentMetrics {
@@ -143,7 +143,7 @@ function layoutLevel(members: readonly string[], dirPrefix: string): readonly Ev
       const head = [...groups.keys()][0]!;
       return layoutLevel(members, joinEvalPath(dirPrefix, head));
     }
-    return [...leaves]
+    return [...members]
       .sort((left, right) => left.localeCompare(right))
       .map((member): EvalLayoutNode => ({ kind: "leaf", evalId: member }));
   }

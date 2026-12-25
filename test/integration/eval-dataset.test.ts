@@ -3,32 +3,26 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { expect, test } from "vitest";
 import { Effect } from "effect";
-import { defineDataset, defineScoreDataset } from "niceeval";
 import { experimentHost } from "niceeval/experiment/host";
 import { createRecordProject } from "./fixtures/record-harness/project.ts";
 
 const ids = fc.uniqueArray(fc.nat(999), { minLength: 1, maxLength: 5 });
 
 // @feature docs/feature/eval/README.md#dataset-fanout
-test("array and asynchronous datasets discover one correctly typed Eval per row", async () => {
+test("array and keyed exports discover one correctly typed Eval per row", async () => {
   const cwd = await createRecordProject("niceeval-datasets-", { held: false });
   try {
     await fc.assert(
       fc.asyncProperty(ids, fc.boolean(), async (rows, useKeys) => {
-        const declaration = (kind: "defineDataset" | "defineScoreDataset", data: string) => `
-          import { ${kind} } from "niceeval";
-          export default ${kind}({
-            description: "rows", tags: ["generated"], data: ${data},
-            ${useKeys ? "key: (row) => `row-${row}`," : ""}
-            test() {},
-          });
+        const declaration = (define: "defineEval" | "defineScoreEval") => `
+          import { ${define} } from "niceeval";
+          const rows = await Promise.resolve(${JSON.stringify(rows)});
+          const row = () => ${define}({ description: "rows", tags: ["generated"], test() {} });
+          export default ${useKeys ? "Object.fromEntries(rows.map((id) => [`row-${id}`, row()]))" : "rows.map(row)"};
         `;
         await Promise.all([
-          writeFile(join(cwd, "evals", "pass.eval.ts"), declaration("defineDataset", JSON.stringify(rows))),
-          writeFile(
-            join(cwd, "evals", "score.eval.ts"),
-            declaration("defineScoreDataset", `async () => ${JSON.stringify(rows)}`),
-          ),
+          writeFile(join(cwd, "evals", "pass.eval.ts"), declaration("defineEval")),
+          writeFile(join(cwd, "evals", "score.eval.ts"), declaration("defineScoreEval")),
         ]);
         const { evals } = await Effect.runPromise(experimentHost.catalog({ cwd }));
         const observed = evals.filter(({ id }) => /^(pass|score)\//u.test(id));
@@ -53,17 +47,4 @@ test("array and asynchronous datasets discover one correctly typed Eval per row"
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
-});
-
-// @feature docs/feature/eval/README.md#dataset-fanout
-test("dataset declarations reject missing or wrongly typed test functions and data sources", () => {
-  fc.assert(
-    fc.property(fc.constantFrom(undefined, null, 0, "invalid", {}), fc.boolean(), (invalid, brokenData) => {
-      for (const define of [defineDataset, defineScoreDataset]) {
-        const input = { data: [], test() {} };
-        Object.assign(input, brokenData ? { data: invalid } : { test: invalid });
-        expect(() => define(input)).toThrow(TypeError);
-      }
-    }),
-  );
 });

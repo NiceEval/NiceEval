@@ -15,7 +15,13 @@ const SHELL_COMMAND = "printf 'sandbox-shell-ready\\n' > /tmp/sandbox-shell-read
 test.concurrent("脚本准备按冻结内容执行，TTY 显示动作名并保留完整命令供查询", async () => {
   await cliE2E.case("sandbox-step-activity", async ({ paths, commands: { niceeval } }) => {
     const debug = async () => {
-      const receipt = await niceeval.run(["debug", "sandbox-step-activity", "sandbox-step-activity/display", "--json"]);
+      const receipt = await niceeval.run([
+        "exp",
+        "sandbox-step-activity",
+        "sandbox-step-activity/display",
+        "--dry=steps",
+        "--json",
+      ]);
       expect(receipt.exitCode, receipt.diagnostic()).toBe(0);
       return decodeDebugPlanDocument(receipt.json<unknown>());
     };
@@ -23,13 +29,13 @@ test.concurrent("脚本准备按冻结内容执行，TTY 显示动作名并保�
       const steps = plan.commandPlan.experiments.flatMap((experiment) =>
         experiment.lanes.flatMap((lane) => lane.slots.flatMap((slot) => slot.steps)),
       );
-      const step = steps.find((step) => step.action?.id === "activity-shell");
-      expect(step?.action).toBeDefined();
-      if (!step?.action || !("fingerprint" in step.action)) throw new Error("Missing public script action plan");
+      const step = steps.find((step) => "action" in step && step.action.id === "activity-shell");
+      if (step === undefined || !("action" in step) || !("fingerprint" in step.action))
+        throw new Error("Missing public script action plan");
       return step.action;
     };
     const initial = action(await debug());
-    const human = await niceeval.run(["debug", "sandbox-step-activity", "sandbox-step-activity/display"]);
+    const human = await niceeval.run(["exp", "sandbox-step-activity", "sandbox-step-activity/display", "--dry=steps"]);
     expect(human.exitCode, human.diagnostic()).toBe(0);
     expect(human.stdout).toContain("fixtures/sandbox-step-activity/prepare.sh");
     expect(human.stdout).toContain(SHELL_COMMAND);
@@ -151,7 +157,13 @@ test.concurrent.each([
           ),
         );
       await writeFile(evalPath, source);
-      const receipt = await niceeval.run(["debug", "sandbox-step-activity", "sandbox-step-activity/display", "--json"]);
+      const receipt = await niceeval.run([
+        "exp",
+        "sandbox-step-activity",
+        "sandbox-step-activity/display",
+        "--dry=steps",
+        "--json",
+      ]);
       expect(receipt.exitCode, receipt.diagnostic()).not.toBe(0);
       expect(receipt.stdout).toBe("");
       expect(receipt.stderr).toContain(

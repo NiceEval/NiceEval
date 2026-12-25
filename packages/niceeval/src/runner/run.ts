@@ -11,7 +11,7 @@ import {
   declaredBeforeCachePositions,
   observeAttemptBeforeCacheConflicts,
 } from "./before-cache-collisions.ts";
-import { captureAssertionFeedback } from "./feedback/assertions.ts";
+import { failedAssertionsOf } from "./failed-assertions.ts";
 import { Effect, Cause, Data, Deferred, Result, Exit, Option, Scope, Semaphore, Latch, Fiber } from "effect";
 import { adapterIdentity } from "../adapter.ts";
 import { agentHostServicesOf } from "../agents/host-services.ts";
@@ -39,6 +39,7 @@ import { adapterEvidenceUnavailable } from "./attempt-resources.ts";
 import type { DiagnosticRecord, EvalResult, InvocationShape, JsonValue, SandboxBuildRecord } from "../types.ts";
 import type {
   AgentRun,
+  ReusedAttemptResult,
   Attempt,
   AttemptError,
   ExperimentHookContext,
@@ -49,7 +50,11 @@ import type {
   RunRuntimeOptions,
 } from "./types.ts";
 import { attemptOrigin, artifactPrepareTimingHook, createRunTimingRecorder, runOrigin } from "./timing.ts";
-import { buildFailureOrigin, startSandboxBuildsEffect } from "../sandbox/build-coordinator.ts";
+import {
+  buildFailureOrigin,
+  startSandboxBuildsEffect,
+  type SandboxBuildFailure,
+} from "../sandbox/build-coordinator.ts";
 import { ArtifactPrepareCoordinator } from "../agents/provisioner.ts";
 import { collectBuildPreparation, toBuildPreparation } from "./build-preparation.ts";
 import type { BuildKey } from "../sandbox/identity.ts";
@@ -72,7 +77,6 @@ import { ReusableSandboxPool } from "./sandbox-pool.ts";
 import { liveSandboxRuntimeServices } from "../sandbox/runtime.ts";
 import { detectReuseFailureClusters, reuseFailureClusterMessage } from "./reuse-diagnostics.ts";
 import { selectedEvalsForRun } from "./eval-selection.ts";
-import { registerExperimentTeardown, unregisterExperimentTeardown } from "./experiment-cleanup-registry.ts";
 import { cleanupCallback } from "./cleanup-timeout.ts";
 import { resolveAttemptTimeout } from "./timeout.ts";
 import { hostname } from "node:os";
@@ -124,31 +128,32 @@ export class RunModeConflictError extends Data.TaggedError("RunModeConflictError
 }> {}
 
 function beforeCacheActivityLabel(event: BeforeCachePreparationActivityEvent): string {
-  const scope = `${event.experimentId} × ${event.evalId}`;
+  const others = event.pairs > 1 ? ` and ${event.pairs - 1} more` : "";
+  const scope = `${event.experimentId} × ${event.evalId}${others} · ${event.provider}`;
+  const waiting = `${event.attempts} ${event.attempts === 1 ? "attempt" : "attempts"} waiting`;
   if (event.status === "started")
-    return `checking sandbox before cache · ${scope} · ${event.provider} · ${event.actionCount} actions · ${event.attempts} attempts`;
+    return event.phase === "base"
+      ? `getting the base image · ${scope} · ${waiting}`
+      : `checking sandbox before cache · ${scope} · ${waiting}`;
   if (event.status === "done") {
-    if (event.outcome === "hit")
-      return `sandbox before cache hit · ${scope} · ${event.provider} · ${event.actionCount} actions · ${event.attempts} attempts`;
-    if (event.outcome === "degraded")
-      return `sandbox before cache degraded · ${scope} · ${event.provider} · ${event.actionCount} actions · ${event.attempts} attempts`;
-    return `sandbox before cache prepared · ${scope} · ${event.provider} · ${event.actionCount} actions · ${event.attempts} attempts`;
+    if (event.outcome === "base-resolved") return `base image ready · ${scope}`;
+    const outcome = event.outcome === "hit" || event.outcome === "degraded" ? event.outcome : "prepared";
+    return `sandbox before cache ${outcome} · ${scope}`;
   }
-  if (event.status === "failed")
-    return `sandbox before cache failed · ${scope} · ${event.provider} · ${event.actionCount} actions · ${event.attempts} attempts`;
+  if (event.status === "failed") return `sandbox before cache failed · ${scope}`;
 
-  const progress = `action ${event.actionIndex}/${event.actionCount} · ${event.attempts} attempts`;
+  const progress = `${event.actionId} (action ${event.actionIndex}/${event.actionCount}) · ${scope} · ${waiting}`;
   switch (event.phase) {
     case "materialize":
-      return `creating sandbox before cache staging · ${scope} · ${event.provider} · ${progress}`;
+      return `creating a sandbox to prepare ${progress}`;
     case "action":
-      return `preparing sandbox before cache · ${scope} · ${event.actionId} · ${progress}`;
+      return `running before action ${progress}`;
     case "capture":
-      return `publishing sandbox before cache · ${scope} · ${event.actionId} · ${progress}`;
+      return `saving the result of ${progress}`;
     case "waiting":
-      return `waiting for sandbox before cache · ${scope} · ${progress}`;
+      return `waiting for ${event.detail ?? "a free preparation slot"} before ${progress}`;
     case "provider":
-      return `preparing sandbox before cache · ${scope} · ${event.detail ?? ""} · ${progress}`;
+      return `running before action ${progress} · ${event.detail ?? ""}`;
   }
 }
 
@@ -372,6 +377,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         plannedFingerprints,
         renameFingerprintsByKey,
         plannedConfigHashes,
+        attemptIdentitiesByKey: targetPlan.attemptIdentitiesByKey,
         rerun: opts.rerun,
         keepSandbox: opts.keepSandbox,
       });
@@ -394,9 +400,9 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         targetPlan.stateByPair.size === 0 ? undefined : (yield* projectStateDatabase.bind(caseLockRoot)).sharedState;
       const carriedAttemptsByKey = recordCoordinator.carriedAttemptsByKey;
 
-      const reusedAttempts = yield* recordCoordinator.readCarriedResults();
+      const reusedReadbacks = yield* recordCoordinator.readCarriedResults();
       const runsByExperimentId = new Map(opts.agentRuns.map((run) => [run.experimentId, run] as const));
-      const runForReusedAttempt = (readback: (typeof reusedAttempts)[number]): AgentRun => {
+      const runForReusedAttempt = (readback: (typeof reusedReadbacks)[number]): AgentRun => {
         const run = runsByExperimentId.get(readback.target.experimentId);
         if (run === undefined) {
           throw new Error(
@@ -405,6 +411,10 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         }
         return run;
       };
+      const reusedAttempts = reusedReadbacks.map((readback): ReusedAttemptResult => {
+        const run = runForReusedAttempt(readback);
+        return { ...readback, adapter: adapterIdentity(run.adapter), model: run.model };
+      });
       // Readback is the sole authority for the externally visible carry count.
       // In particular, the CLI must not guess this before the frozen current view
       // has rejected every non-reusable source.
@@ -655,54 +665,6 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         diagnostics: [],
       };
       const projectName = resolveProjectDisplayName(opts.projectRoot);
-      const beforeCacheFiber = yield* Effect.forkScoped(
-        prepareBeforeCaches(
-          attempts.filter((a) => !targetPlan.stateByPair.has(cacheKey(a.run, a.evalDef.id))),
-          {
-            runIds,
-            projectName,
-            artifactPrepare,
-            signal: opts.signal,
-            onWarning: (warning) => {
-              replacementWarnings.push(warning);
-              reportReplacementWarning(warning);
-            },
-            onPairReady: (pairKey, prepared, failure) =>
-              Effect.gen(function* () {
-                if (prepared !== undefined) preparedPairs.set(pairKey, prepared);
-                if (failure !== undefined) failedPairs.set(pairKey, failure);
-                yield* Deferred.succeed(preparationReady.get(pairKey)!, undefined);
-              }),
-            maxConcurrency: opts.maxBeforeCacheConcurrency ?? opts.maxConcurrency,
-            onActivity: (event) => {
-              reportRunActivity({
-                id: event.id,
-                key: event.key,
-                prepare: event.prepare,
-                sandbox: event.sandbox,
-                label: beforeCacheActivityLabel(event),
-                status: event.status,
-                durationMs: event.status === "done" || event.status === "failed" ? event.durationMs : undefined,
-              });
-            },
-          },
-        ).pipe(
-          Effect.tap((result) =>
-            Effect.sync(() => {
-              beforeCachePreparation = result;
-            }),
-          ),
-          Effect.onExit((exit) =>
-            Effect.forEach(
-              preparationReady.values(),
-              (ready) =>
-                Exit.isFailure(exit) ? Deferred.failCause(ready, exit.cause) : Deferred.succeed(ready, undefined),
-              { discard: true },
-            ),
-          ),
-        ),
-      );
-
       // Run 级共享构建准备:携带规划后只为仍需 fresh 的 BuildKey 工作。独立并发、不占
       // attempt 并发位;失败按依赖 eval 扇出,origin 指向同一个 sandbox.build timing node。
       // 显式 buildPreparation 优先(测试注入);否则从 pair-owned ProviderPlan 自动收集。
@@ -773,9 +735,51 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
       // 逐 pair 的放行闸:第一次问到就记下等待,之后同 pair 的其它 attempt 复用同一条。
       const buildUseKey = (a: Attempt): string => `${cacheKey(a.run, a.evalDef.id)}|${a.attempt}`;
       const buildWaits = new Map<string, Effect.Effect<void, unknown>>();
-      const buildUseHandles = new Map<string, Array<{ release(): Promise<void> | void }>>();
-      const buildLocatorsByAttempt = new Map<string, Map<BuildKey, JsonValue>>();
+      const buildUseHandles = new Map<string, readonly { release(): Promise<void> | void }[]>();
+      const buildLocatorsByAttempt = new Map<string, ReadonlyMap<BuildKey, JsonValue>>();
       const buildWorkByRef = new Map(buildPrep?.works.map((work) => [work.ref, work]) ?? []);
+      type BuildUses =
+        | {
+            readonly _tag: "Ready";
+            readonly locators: ReadonlyMap<BuildKey, JsonValue>;
+            readonly handles: readonly { release(): Promise<void> | void }[];
+          }
+        | { readonly _tag: "Failed"; readonly failure: SandboxBuildFailure };
+      const settleBuilds = (pairKey: string): Effect.Effect<void> =>
+        Effect.forEach(buildPrep?.pairBuildKeys[pairKey] ?? [], (key) => runningBuilds?.settled(key) ?? Effect.void, {
+          discard: true,
+        });
+      /** Takes one use of each image a pair's settled builds produced; the caller releases the handles. */
+      const acquireBuilds = (pairKey: string): Effect.Effect<BuildUses, Error> =>
+        Effect.gen(function* () {
+          const locators = new Map<BuildKey, JsonValue>();
+          const handles: Array<{ release(): Promise<void> | void }> = [];
+          const keys = buildPrep?.pairBuildKeys[pairKey] ?? [];
+          if (runningBuilds === undefined) return { _tag: "Ready", locators, handles };
+          for (const key of keys) {
+            const failure = runningBuilds.failures.get(key);
+            if (failure !== undefined) return { _tag: "Failed", failure };
+          }
+          for (const key of keys) {
+            const source = runningBuilds.sources.get(key);
+            const work = buildWorkByRef.get(key);
+            if (source === undefined || work === undefined) continue;
+            const handle = yield* Effect.tryPromise({
+              try: () => source.acquireUse(opts.signal ?? new AbortController().signal),
+              catch: (error) => (error instanceof Error ? error : new Error(String(error))),
+            }).pipe(Effect.onError(() => releaseHandles(handles)));
+            handles.push(handle);
+            locators.set(work.buildKey, handle.locator);
+          }
+          return { _tag: "Ready", locators, handles };
+        });
+      const releaseHandles = (handles: readonly { release(): Promise<void> | void }[]): Effect.Effect<void> =>
+        Effect.tryPromise({
+          try: () => Promise.all(handles.map((handle) => handle.release())),
+          catch: () => undefined,
+        }).pipe(Effect.ignore);
+      const releaseBuildUses = (builds: BuildUses): Effect.Effect<void> =>
+        builds._tag === "Ready" ? releaseHandles(builds.handles) : Effect.void;
       const awaitBuildsFor = (a: Attempt): Effect.Effect<void, unknown> => {
         const pairKey = cacheKey(a.run, a.evalDef.id);
         const keys = buildPrep?.pairBuildKeys[pairKey];
@@ -784,47 +788,86 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         let pending = buildWaits.get(useKey);
         if (pending !== undefined) return pending;
         pending = Effect.gen(function* () {
-          for (const key of keys) yield* runningBuilds.settled(key);
-          const locators = new Map<BuildKey, JsonValue>();
-          const handles: Array<{ release(): Promise<void> | void }> = [];
-          buildUseHandles.set(useKey, handles);
-          for (const key of keys) {
-            const failure = runningBuilds.failures.get(key);
-            if (failure !== undefined) {
-              const originFields = buildFailureOrigin(failure);
-              buildFailureByPair.set(pairKey, {
-                code: originFields.code,
-                message: originFields.message,
-                origin: runOrigin(originFields.timingNodeId),
-                ...(originFields.cause !== undefined ? { cause: originFields.cause } : {}),
-              });
-              return;
-            }
-            const source = runningBuilds.sources.get(key);
-            const work = buildWorkByRef.get(key);
-            if (source !== undefined && work !== undefined) {
-              const handle = yield* Effect.tryPromise({
-                try: () => source.acquireUse(opts.signal ?? new AbortController().signal),
-                catch: (error) => error,
-              });
-              handles.push(handle);
-              locators.set(work.buildKey, handle.locator);
-            }
+          yield* settleBuilds(pairKey);
+          const builds = yield* acquireBuilds(pairKey);
+          if (builds._tag === "Failed") {
+            const originFields = buildFailureOrigin(builds.failure);
+            buildFailureByPair.set(pairKey, {
+              code: originFields.code,
+              message: originFields.message,
+              origin: runOrigin(originFields.timingNodeId),
+              ...(originFields.cause !== undefined ? { cause: originFields.cause } : {}),
+            });
+            return;
           }
-          if (locators.size > 0) buildLocatorsByAttempt.set(useKey, locators);
+          buildUseHandles.set(useKey, builds.handles);
+          if (builds.locators.size > 0) buildLocatorsByAttempt.set(useKey, builds.locators);
         });
         buildWaits.set(useKey, pending);
         return pending;
       };
       const releaseBuildUsesFor = (a: Attempt): Effect.Effect<void> =>
-        Effect.tryPromise({
-          try: async () => {
-            const handles = buildUseHandles.get(buildUseKey(a)) ?? [];
-            buildUseHandles.delete(buildUseKey(a));
-            await Promise.all(handles.map((handle) => handle.release()));
+        Effect.suspend(() => {
+          const handles = buildUseHandles.get(buildUseKey(a)) ?? [];
+          buildUseHandles.delete(buildUseKey(a));
+          return releaseHandles(handles);
+        });
+
+      const beforeCacheFiber = yield* Effect.forkScoped(
+        prepareBeforeCaches(
+          attempts.filter((a) => !targetPlan.stateByPair.has(cacheKey(a.run, a.evalDef.id))),
+          {
+            runIds,
+            projectName,
+            artifactPrepare,
+            awaitBuilds: (attempt) => {
+              const pairKey = cacheKey(attempt.run, attempt.evalDef.id);
+              // Acquisition cannot be interrupted, and builds stop only after this fiber: wait outside it.
+              return settleBuilds(pairKey).pipe(
+                Effect.andThen(Effect.acquireRelease(acquireBuilds(pairKey), releaseBuildUses)),
+                Effect.map((builds) => (builds._tag === "Ready" ? builds.locators : undefined)),
+              );
+            },
+            signal: opts.signal,
+            onWarning: (warning) => {
+              replacementWarnings.push(warning);
+              reportReplacementWarning(warning);
+            },
+            onPairReady: (pairKey, prepared, failure) =>
+              Effect.gen(function* () {
+                if (prepared !== undefined) preparedPairs.set(pairKey, prepared);
+                if (failure !== undefined) failedPairs.set(pairKey, failure);
+                yield* Deferred.succeed(preparationReady.get(pairKey)!, undefined);
+              }),
+            maxConcurrency: opts.maxBeforeCacheConcurrency ?? opts.maxConcurrency,
+            onActivity: (event) => {
+              reportRunActivity({
+                id: event.id,
+                key: event.key,
+                prepare: event.prepare,
+                sandbox: event.sandbox,
+                label: beforeCacheActivityLabel(event),
+                status: event.status,
+                durationMs: event.status === "done" || event.status === "failed" ? event.durationMs : undefined,
+              });
+            },
           },
-          catch: () => undefined,
-        }).pipe(Effect.ignore);
+        ).pipe(
+          Effect.tap((result) =>
+            Effect.sync(() => {
+              beforeCachePreparation = result;
+            }),
+          ),
+          Effect.onExit((exit) =>
+            Effect.forEach(
+              preparationReady.values(),
+              (ready) =>
+                Exit.isFailure(exit) ? Deferred.failCause(ready, exit.cause) : Deferred.succeed(ready, undefined),
+              { discard: true },
+            ),
+          ),
+        ),
+      );
 
       // The shared receiver belongs to this invocation Scope. Closing through its
       // finalizer covers ordinary completion, Record write failure, and interrupt
@@ -1198,7 +1241,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
        * Dormant → Active(setup 进行中/成功/失败) → TearingDown → TornDown
        *        ↘ UntriggeredComplete（所有 attempt 都在触发点前结算）
        *
-       * TearingDown/TornDown 仍携带 setup 与 pendingAttempts，因为强清 drain 可以在 setup 或
+       * TearingDown/TornDown 仍携带 setup 与 pendingAttempts，因为中断后的收尾可以在 setup 或
        * attempt 尚在飞时先取得收尾执行权；后续 attempt 恢复时仍须读到 setup 的失败结果。
        */
       type ExperimentLifecycle =
@@ -1382,8 +1425,10 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
           data: undefined,
           command: undefined,
         });
-        if (!emittedPreDispatchFailures.has(key)) {
-          emittedPreDispatchFailures.add(key);
+        // Preparation is shared across Experiments: every Run records its failure, the output reports it once.
+        const outputKey = code === "sandbox-before-cache-failed" ? `${code}:${failureId}` : key;
+        if (!emittedPreDispatchFailures.has(outputKey)) {
+          emittedPreDispatchFailures.add(outputKey);
           reportDiagnostic({
             key,
             code,
@@ -1449,7 +1494,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
       /**
        * Owner tokens are an explicit inspection capability, not ordinary Runner
        * feedback. Keep both the live feedback event and the durable Run diagnostic
-       * limited to the key and recovery obligation; `exp --after` is the only
+       * limited to the key and recovery obligation; `exp recover` is the only
        * public surface that renders immutable owner evidence.
        */
       const reportSharedStateRecoveryRequired = (input: {
@@ -1460,7 +1505,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
       }): void => {
         const key = leaseKeys(input.run)[0] ?? "";
         const message =
-          `sharedState key ${key} requires explicit recovery before another Invocation can use it. Inspect immutable owner evidence with \`niceeval exp <selector> --after --recover-shared-state <key>\`.
+          `sharedState key ${key} requires explicit recovery before another Invocation can use it. Inspect immutable owner evidence with \`niceeval exp recover <experiment> --recover-shared-state <key>\`.
 `.trimEnd();
         reportDiagnostic({
           key: `state-lease-recovery-required:${key || input.experimentId}`,
@@ -1694,7 +1739,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                 }
                 if (current._tag === "TearingDown") return current.completion;
 
-                // 正常路径、强清 drain 与崩溃路径共同把 Active 原子转成 TearingDown；后到者只 await
+                // 正常路径与中断后的收尾共同把 Active 原子转成 TearingDown；后到者只 await
                 // 同一个 Deferred，因此不双跑、也不空转。
                 const completion = yield* Deferred.make<void, unknown>();
                 const experimentId = run.experimentId ?? run.adapter?.name ?? "";
@@ -1858,8 +1903,6 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                           state._tag === "TearingDown" ? state.pendingAttempts : current.pendingAttempts;
                         const setup = state._tag === "TearingDown" ? state.setup : current.setup;
                         cell.state = { _tag: "TornDown", pendingAttempts, setup: setupOutcomeOf(setup) };
-                        // settle 后才注销：drain 在执行体在飞时仍能看见本项。
-                        yield* unregisterExperimentTeardown(experimentId);
                         if (run.experimentId && !hasLease(run)) {
                           yield* removeTeardownRegistrationIfPresentEffect(
                             coordinationRoot,
@@ -2059,19 +2102,12 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                       cell.sharedStateClaim = yield* acquireSharedStateClaim(run, experimentId);
                     }
                     const completion = yield* Deferred.make<void, unknown>();
-                    // 先写 Active、再登记和启动 worker：随后任何 attempt 或强清都会复用同一个 Effect 完成点。
+                    // 先写 Active 再启动 worker：随后任何 attempt 都会复用同一个 Effect 完成点。
                     cell.state = {
                       _tag: "Active",
                       pendingAttempts: current.pendingAttempts,
                       setup: { _tag: "InProgress", completion },
                     };
-                    if (run.teardown || hasLease(run)) {
-                      yield* registerExperimentTeardown(experimentId, () =>
-                        runExperimentTeardown(run, cell).pipe(
-                          Effect.provideService(ProjectStateDatabase, projectStateDatabase),
-                        ),
-                      );
-                    }
                     let setupStartedAt: number | undefined;
                     const setupBody = Effect.gen(function* () {
                       // startup gate 已补做已有遗留收尾；sharedState 时此处已经持有同 key exact authority。
@@ -2100,7 +2136,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                               ? Effect.fail(error)
                               : Effect.sync(() => {
                                   const message =
-                                    `writing the crash-recovery teardown registration for experiment ${experimentId} failed: ${error instanceof Error ? error.message : String(error)}. The run continues normally, but a SIGKILL during this run cannot be recovered via \`niceeval exp --after\` or the startup self-heal — check the canonical ProjectDatabase write failure.
+                                    `writing the crash-recovery teardown registration for experiment ${experimentId} failed: ${error instanceof Error ? error.message : String(error)}. The run continues normally, but a SIGKILL during this run cannot be recovered via \`niceeval exp recover <experiment>\` or the startup self-heal — check the canonical ProjectDatabase write failure.
 `.trimEnd();
                                   reportDiagnostic({
                                     key: `teardown-registration-write-failed:${experimentId}`,
@@ -3372,8 +3408,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                         attempt: a.attempt,
                         startedAt: new Date().toISOString(),
                         durationMs: 0,
-                        factResults: [],
-                        factUses: [],
+                        failedAssertions: [],
                         evaluationKind: a.evalDef.evaluationKind,
                         ...(a.evalDef.evaluationKind === "score"
                           ? { scoreResult: scoreFactOutcomeForAttemptError(blockedError) }
@@ -3451,7 +3486,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                               attemptState,
                             );
                             if (published !== undefined) result.locator = published.locator;
-                            captureAssertionFeedback(result, sealedEvaluation);
+                            result.failedAssertions = failedAssertionsOf(result, sealedEvaluation);
                             results.push(result);
                             reportAttemptLifecycle({
                               type: "attempt:complete",
@@ -3579,7 +3614,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
                 lastErrorCode.delete(a.key);
               }
 
-              captureAssertionFeedback(result, sealedEvaluation);
+              result.failedAssertions = failedAssertionsOf(result, sealedEvaluation);
               results.push(result);
               // 反馈层的永久失败通知(见 sink.ts 的 FailureInput / docs/feature/experiments/
               // cli.md「什么动态更新,什么逐条追加」表的「failed / errored + locator」行)——
@@ -3587,7 +3622,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
               // 的省略规则一致),且只报真正计入 results 的 attempt(上面的并发去重分支已经
               // return 掉、不会走到这里,不会为一条被丢弃的重复 attempt 误报失败)。
               if (locator) {
-                const failure = failureDetailFromResult(result, sealedEvaluation, a.run.displayName);
+                const failure = failureDetailFromResult(result, a.run.displayName);
                 if (failure) reportFailure(failure);
               }
               yield* reportMutex.withPermits(1)(

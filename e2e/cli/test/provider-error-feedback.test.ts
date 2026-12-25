@@ -2,6 +2,7 @@
 // rerun: pnpm e2e test --repo cli -- --run test/provider-error-feedback.test.ts
 
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect, test } from "vitest";
 import { cliE2E } from "./context.ts";
 
@@ -45,7 +46,8 @@ test.concurrent("provider 与 sandbox 错误只展示真实问题并给出所属
         DOCKER_DEFAULT_PLATFORM: "linux/amd64",
         XDG_STATE_HOME: join(paths.projectRoot, "state"),
         NICEEVAL_HOME: join(paths.projectRoot, "user"),
-        NICEEVAL_INCUS_DESCRIPTOR: join(paths.projectRoot, "fixtures/provider-error-sandbox/incus-provider.json"),
+        INSTABOX_API_KEY: "fixture-not-a-real-key",
+        NODE_OPTIONS: `--import=${pathToFileURL(join(paths.projectRoot, "fixtures/provider-error-sandbox/reject-instabox-allocation.mjs")).href}`,
       };
       const shortError = await niceeval.run(["exp", "short-error", "--rerun", "all"], { env: providerEnvironment });
       expect(shortError.exitCode, shortError.diagnostic()).toBe(1);
@@ -87,7 +89,7 @@ test.concurrent("provider 与 sandbox 错误只展示真实问题并给出所属
       expect(compact.match(/build failed · docker:dockerfile:greet\/hello · 1 attempt/gu) ?? []).toHaveLength(2);
       expect.soft(compact, result.diagnostic()).toContain("4 attempts not started");
       expect(compact).toContain("Before caches: 0 hit · 0 prepared · 1 degraded · 0 failed (1 total)");
-      expect(compact).toContain("error: PREFIX_ALLOCATION_FAILED");
+      expect(compact).toContain("error: Instabox allocation failed: HTTP 400, prefix_allocation_failed");
       expect.soft(compact, result.diagnostic()).toContain("req_prefix_capacity_123");
       expect(result.stdout).not.toContain("e2b-cause-secret-must-not-reach-human");
       expect(result.stdout).not.toContain("vercel-cause-secret-must-not-reach-human");
@@ -215,7 +217,7 @@ test.concurrent("provider 与 sandbox 错误只展示真实问题并给出所属
         ["provider-error/vercel", /403 Forbidden — Vercel .*request iad1::feedback-456/u],
         [
           "provider-error/prefix",
-          /Incus POST .* failed: PREFIX_ALLOCA.*\[\d+ bytes omitted\].*request req_prefix_capacity_123/u,
+          /Instabox allocation failed: HTTP 400, prefix_allocation_failed, requestId=req_prefix_capacity_123/u,
         ],
       ]);
       for (const { locator, experimentId } of errorAttempts) {
@@ -256,7 +258,7 @@ test.concurrent("provider 与 sandbox 错误只展示真实问题并给出所属
         Array.from({ length: 3 }, () =>
           expect.objectContaining({
             phase: "sandbox.create",
-            reason: expect.stringContaining("PREFIX_ALLOCATION_FAILED"),
+            reason: expect.stringContaining("prefix_allocation_failed"),
           }),
         ),
       );

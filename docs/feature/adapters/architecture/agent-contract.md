@@ -69,7 +69,7 @@ Adapter 只负责把行为落进 `events` 单源，`send` 返回的 `Turn` 不�
 - `completed` / `waiting` 是正常终态；
 - `failed` 是协议已经给出完整、可信、可评分的任务失败，例如 Agent 明确结束并报告无法完成；它不是 transport error，也不自动触发重试；
 - CLI 非零退出、signal、transport 中断、无法辨认终态，或协议没有给出可信终态时，`send()` 必须 reject `SendFailure`，不能伪造 `failed` Turn；
-- Eval 若要求任务必须完成，显式写 `await turn.succeeded().orStop()`；框架不提供把执行错误和领域失败混在一起的 `expectOk()`。
+- Eval 若要求任务必须完成，显式写 `await turn.succeeded().require()`；框架不提供把执行错误和领域失败混在一起的 `expectOk()`。
 
 `SendFailure` 必须携带受理事实 `acceptance: "rejected" | "started" | "unknown"`，并尽可能保存 events、usage、进程状态与正规化后的 `ExternalCause`。只有协议能证明输入未被受理时才写 `rejected`；空事件、非零退出或一句 “retry later” 都不能独自证明未受理。完整分类与重试门见[执行失败分类](../../error-classification/architecture.md)。
 
@@ -164,6 +164,7 @@ HITL `waiting` 可以保留等待输入的 Agent 状态，但它必须静止。�
 正常命令执行成功后，关闭 transport / PTY / 会话本身不得顺带杀死作者启动的任务服务。反过来，命令 timeout、取消、Attempt interruption 或 Agent runtime cancellation 时，Provider 必须在 Promise settle 前确认**该受管命令树**已终止；若 Provider 无法精确终止命令树，就退休并停止整个 Sandbox。只关闭输出流后宣称取消成功是非法实现。
 
 before、send 与 after 的 Promise callback 由所属 Attempt fiber 在边界适配。
+公开 callback 返回 Effect 时，Runner 不执行它，并以说明改法的错误结束该 callback；`after` 按 cleanup failure 记为诊断。
 内置 Adapter 可以登记私有 Effect 实现，Runner 直接执行它；这个实现不进入公开类型或 package export。
 
 Promise rejection 在 Session 的 send choke point 规范化；内部 Effect failure 同样在该点处理。

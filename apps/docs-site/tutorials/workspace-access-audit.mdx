@@ -59,7 +59,7 @@ Collection modes:
 
 ## Combine OS audit, tool arguments, and diff bounds
 
-OS-level collection runs on Linux Providers with `strace` support (Docker, Instabox, Incus). Combine all three layers for tight anti-shortcut enforcement:
+OS-level collection runs on Linux Providers with `strace` support (such as Docker and Instabox). Combine all three layers for tight anti-shortcut enforcement:
 
 ```ts
 import { defineScoreEval } from "niceeval";
@@ -90,6 +90,6 @@ export default defineScoreEval({
 
 ## Troubleshooting
 
-- **`provider-unsupported`**: the Sandbox Provider or image lacks Linux `strace`. Use a supported Linux image on Docker, Instabox, or Incus, or switch non-critical checks to `collection: "best-effort"`.
+- **`provider-unsupported`**: the Sandbox Provider or image lacks Linux `strace`. Use a supported Linux image on Docker or Instabox, or switch non-critical checks to `collection: "best-effort"`.
 - **`path-unresolved` / `stream-truncated`**: collection settled as `partial`. Inspect `niceeval show @<locator> --json` for limitation reasons and reduce noisy background file churn.
 - **Missing `workspaceAccess` declaration**: calling `accessedWorkspace` / `didNotAccessWorkspace` without declaring `workspaceAccess` throws immediately at runtime.

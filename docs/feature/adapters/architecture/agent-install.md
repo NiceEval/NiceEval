@@ -129,7 +129,7 @@ interface StagedAgentInstallContext extends AgentInstallContext {
 
 安装层拥有 staged payload、安装模式与 payload 校验;目标平台由 pair 的 `ProviderPlan` 在创建前确定。
 凭据与鉴权始终归 Adapter 的 runtime `before`,不进安装层。
-`install` 全部经主 Sandbox 的命令与文件 API 执行;安装只修改主 Sandbox,外层 DinD VM 与 sidecar 不安装 Agent、不向 Agent 暴露文件 API。
+`install` 全部经主 Sandbox 的命令与文件 API 执行;安装只修改主 Sandbox,sidecar 不安装 Agent、不向 Agent 暴露文件 API。
 
 官方内置 adapter 出厂自带配对安装层:同一个包发布,identity 里的版本常量同源,与 Prebuilt environment「命中预装与回退安装装同一版」是同一条规则。
 identity 对不上时没有配对安装层,探测 未命中的失败大声报出,不静默换一版安装。
@@ -156,7 +156,7 @@ Agent layer 仍是 command-only、永远排在两方作者 layer 之后、不能
    安装层在耗时步骤开始时自己更新 active 行，让上传与解压不停留在触发安装的未命中原因之下。
    内置 staged 安装层依次写 `uploading the <agent> <version> package into the Sandbox` 与 `unpacking <agent> <version> in the Sandbox`，复检前再投影 `progress.checking`。
 
-   安装事实、探测未命中原因与修复失败原因也出现在 Human active 行和 `invocation show` 的 Attempt detail 中。
+   安装事实、探测未命中原因与修复失败原因也出现在 Human active 行和 `exp status <invocation-id>` 的 Attempt detail 中。
 
 离线网络与内部镜像源走同样的两条出路:预装进 Prebuilt environment,或用 `installTool` 按内部渠道安装;install 循环只认 探测 的运行事实,不问安装出自哪条渠道。
 

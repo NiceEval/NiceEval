@@ -6,7 +6,7 @@
 
 ```sh
 niceeval show [<对象>...] [<方面>] [<ID>] [--json] [--explain] [--all] [--continuation <token>] [方面专属 flag]
-niceeval compare <run>... -- <run>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+niceeval compare <对象>... -- <对象>... [--max-drop <n>] [--json]
 niceeval view [<对象>] [<方面>] [<ID>]
 ```
 
@@ -52,7 +52,7 @@ Run、Run 列表与当前结果没有方面。
 
 断言图片写作 `niceeval show @<locator> ae_<id> image <image-id> --output <file>`，只把字节写入文件，不向终端输出二进制。
 
-比较两组 Run 不是“看一个对象”，因此是独立动词 `niceeval compare`，左右两组用 `--` 分开，见[比较两组 Run](#比较两组-run)。
+比较两组 Run 或 Experiment 不是“看一个对象”，因此是独立动词 `niceeval compare`，左右两组用 `--` 分开，见[比较两组 Run](#比较两组-run)。
 
 ## 当前 Results
 
@@ -78,7 +78,15 @@ Inspection 消费这个冻结输入并关闭当前指标；终端与浏览器不
 | `state` | 字段 |
 | --- | --- |
 | `reuse` | `sourceRunId`、`locator`、`relation`、`action`，均指向已发布 Member 及其 exact Attempt；经身份域变更沿用时另有 `explanation`。 |
-| `gap` | `reason`、`issues`、可空 `sourceRunId`、`previous`；`previous` 为 `null` 或仅含 `sourceRunId`、`locator` 的历史入口。`reason` 为 `identity-mismatch` 或 `adoption-unproven` 时另有 `explanation`。 |
+| `gap` | `reason`、`issues`、可空 `sourceRunId`、`latestAttempt`、`previous`；`latestAttempt` 为 `null` 或含 `locator` 与可空 `verdict`。`previous` 为 `null` 或仅含 `sourceRunId`、`locator` 的历史入口。`reason` 为 `identity-mismatch` 或 `adoption-unproven` 时另有 `explanation`，为 `applicability-unknown` 时另有 `blocker`。 |
+
+`latestAttempt` 指向不能计入当前结果的最近 Attempt：执行身份与当前目标一致但不能计入，例如执行出错或超时；或者身份无法比较。
+它不是历史参照，因此不需要 `includeHistory`，也不进入覆盖数、判定计数或分数。
+`identity-mismatch`、`adoption-unproven`、`stateful-input` 与没有已发布 Attempt 的位置为 `null`。
+
+规划当前目标时，某些位置可能算不出执行身份，例如 Docker 没有运行。这些位置的 reason 为 `applicability-unknown`，其余位置照常比较。
+`blocker` 含 `code`、`summary` 与 `actions`，说明原因和处理办法，只在该 reason 下出现且必须出现。`latestAttempt` 是该位置最近一次已发布的 Attempt，`sourceRunId` 是它所在的 Run。
+这些位置计入 `expected` 与 `gaps`，不计入 `covered`、通过率或分数。
 
 `explanation` 是[差异说明](../experiments/architecture/cache.md#差异说明)的 `IdentityExplanation`，与 `exp --dry --json`、`accept --dry` 同一结构和同一比较对象。
 reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变更；digest 直接相等的沿用不带该字段。
@@ -88,7 +96,7 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 
 - `no-result`、`pending`、`not-published`；
 - `identity-mismatch`、`outcome-ineligible`、`score-incomplete`；
-- `evidence-unavailable`、`timeout-exceeded`、`adoption-unproven`、`stateful-input`。
+- `evidence-unavailable`、`timeout-exceeded`、`adoption-unproven`、`stateful-input`、`dynamic-module-unresolved`、`applicability-unknown`。
 
 人读输出不印 reason 代码，也不出现 `gap` 一词，按下表写成读者能直接理解的英文短语；`--json` 仍交付原始 reason。有差异说明时，短语后直接接变化摘要，例如 `Needs rerun: candidateVersion changed (0.20.1-canary.123 → 0.21.0)`。
 
@@ -104,11 +112,14 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 | `timeout-exceeded` | `Needs rerun: timed out` |
 | `adoption-unproven` | `Needs review: earlier result not proven equivalent` |
 | `stateful-input` | `Reruns every time: uses state` |
+| `dynamic-module-unresolved` | `Needs rerun: source could not be resolved` |
+| `applicability-unknown` | `Cannot tell if it still applies` |
 
 概览的计数同样用普通的话：`Covered N/M` 写成 `Up to date N/M`，`Gaps K` 写成 `Need a run K`，`Reference results` 写成 `Earlier results for these`。
+`applicability-unknown` 的位置不算进 `Need a run`，单独写成 `Cannot tell U`；每个不同的 `blocker` 只写一次 summary 与 actions，不逐行重复。
 
 State 位置在 `project.get` 中是 `gap`，reason 为 `stateful-input`；没有 reader 错误时 issues 为空，previous 可以指向历史 Attempt。
-例如位置片段为 `{"experimentId":"codex-mempal","evalId":"react-hook-form/first","attemptOrdinal":1,"state":"gap","reason":"stateful-input","issues":[],"sourceRunId":null,"previous":null}`。
+例如位置片段为 `{"experimentId":"codex-mempal","evalId":"react-hook-form/first","attemptOrdinal":1,"state":"gap","reason":"stateful-input","issues":[],"sourceRunId":null,"latestAttempt":null,"previous":null}`。
 这不修改固定历史 Run 的 Verdict；`exp --dry` 说明本轮执行，不能把历史 saved 当作下一次起点等价证明。
 
 底层 reader 或 planning 的具名原因及其作用域保留在 `issues`，不能把损坏或不支持折成 `no-result`。
@@ -176,7 +187,7 @@ Insight 的历史 Results 调用同一个 `overview.get` result meaning，当前
 ## 从 Attempt outline 下钻到一项详情
 
 `attempt.get` 是 Attempt 首页：它交付身份、Verdict、score、Assertion Evidence、coverage 与 limitations。
-它列出 Assertion `entryId`／display，并逐项声明 section 状态。section 包括 assertions、trace、sources、diff、
+它列出 Assertion `entryId`、`title` 与 display（`title` 的取值见 [Assertion 名称](../assertions/library/README.md#默认名称)），并逐项声明 section 状态。section 包括 assertions、trace、sources、diff、
 artifacts、timing、usage、commands 与 diagnostics，状态为 `available | not-recorded | partial | unavailable`。
 需要看一项 Assertion 的完整调试依据时按稳定 `entryId` 读取：
 
@@ -578,7 +589,7 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
 - 一个或多个 `run:<id>` 逐个调用 exact `run.get`，并且只消费这一份闭合 result。
   它显示指定 Run 的 identity、时间、denominator、Member/Attempt locators、Verdict、score、coverage、usage 与 limitations。
   重复对象的输入顺序不是业务排序 authority。
-- `@<locator>` 在同一读取 cut 调用 `attempt.get` 和 `attempt.usage`，首先显示该 Attempt 的总费用，再显示精确身份、Verdict、score、coverage、Assertion
+- `@<locator>` 在同一读取 cut 调用 `attempt.get` 和 `attempt.usage`。有质量门失败时先列出这些断言，然后显示该 Attempt 的总费用，再显示精确身份、Verdict、score、coverage、Assertion
   摘要、section states 与 limitations。末尾 `Next` 优先给出 assertions 与 execution，其余入口由同一读取的 `--json` 列出。
 
   `attempt.get` 的 result 直接带 `diagnostics.items`：每项的 phase、code、有界 summary、是否截断与可展开的 Evidence ID。
@@ -586,14 +597,20 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
   有封存事实时，Agent install 区段显示安装结果、身份和相应原因。加上 `--json` 时，从 `attempt.agentInstall` 读取安装事实和可用状态，字段见 [Inspection Library](library.md#attempt-install-facts)。
   `kind` 为 `advisory` 的诊断保留原 Verdict，不是结果的原因：文本视图把它们列在 `Advisories` 标题下，Failure diagnostics 只列其余诊断。
 
-  显式 skip 的原因紧随 Verdict 显示，与 `Advisories` 分开。`Outcome` 分别显示 `explicit skip`、`cancelled` 或 `cancelled (historical)`。
-  更高优先级的失败决定 Verdict 时，`Outcome` 显示 Core outcome，`Skip reason` 仍保留已发生的 skip。
-  `attempt.get` 的 `terminal` 交付 `explicit-skip` 的 `reason` 与 `truncated`、实际 `cancelled` 或 `historical-cancelled` 的 `not-recorded` 原因。
+  显式 skip 的原因来自当前[判分](../run/architecture/README.md#attempt-终态事实)，紧随 Verdict 以 `Skip reason` 显示，与 `Advisories` 分开。
+  `Outcome` 只说明执行如何结束：`t.skip()` 后正常收尾的执行是 `completed`，`cancelled` 只表示实际取消。
+  更高优先级的失败决定 Verdict 时，`Skip reason` 仍保留已发生的 skip。
+  `attempt.get` 在当前判分执行了 skip 时交付 `skip`，含已脱敏的 `reason` 与是否裁剪的 `truncated`；没有 skip 时不带该字段。
 
   Verdict 为 `errored` 且原因包含 required Assertion `unavailable` 或 `errored` 时，`attempt.get` 的 result 带 `verdictCauses`。
   每项给出 entryId、label、result（`unavailable | errored`）、decision reason 与已留存的失败细节代码（例如 `judge-call-failed`）；同一 reason 与细节代码的条目聚合计数，列表有界。
   文本视图在 Verdict 下写 `Errored because <N> required assertions are <result>: <原因短语> ×<count>`，末尾优先给出第一条的 `niceeval show @<locator> ae_<id> --full`。
   读者不下钻 `--full` 就能知道 errored 来自 Judge 调用失败、材料缺失还是执行错误。
+
+  Verdict 为 `failed`，或 Score Eval 因质量门失败归零时，result 带 `failedGates`，列出 `decision.gate` 为 `failed` 的断言。
+  每项给出 entryId、label、groupPath、`expected`、`actual`、`detail` 与 `truncated`。列表最多 20 项，另给 `total` 与 `omittedCount`。
+  期望与实际取自封存时已脱敏的判定说明。matcher 没有保存某个操作数时该字段为 `null`，文本写 `not recorded`，不从源码推断。
+  文本视图把这些断言放在费用之前，最多显示 5 项。每项附上读取完整证据的命令，其余用 `assertions --unmet` 读取。
 
   `attempt.get` 的 result 带 `stoppedAt`，读自 Assertions entry 的 `control`：有 entry 为 `stopped` 时是 `{ state: "available", value: { entryId, label } }`；
   全部 entry 的 control 都已记录且没有 `stopped` 时 value 为 `null`；有 entry 为 `not-recorded`（升级前的 Record）且没有 `stopped` 时为 `{ state: "unavailable", reason: "not-recorded" }`。
@@ -626,7 +643,7 @@ denominator、pass rate、score、coverage、usage、timing、diff 或 Evidence�
 - `@<locator> ae_<id> image <image-id> --output <file>` 调用 `attempt.assertion.image`，把图片字节写入 `--output` 指定的文件；
   `image` 必须跟在一条断言之后并与 `--output` 同用，不向终端写二进制。
 - `@<locator> usage --reprice <pricing-file>` 调用 `attempt.reprice`，`<pricing-file>` 是下文[只读重计价](#只读重计价历史成本)的 `pricing` 对象。
-- `runs` 调用 `run.list` 分页列出每个 Experiment 最新的 Run。本机只对已有 Run 的 Experiment 求值当前声明，仅列出仍有声明位置的最新计划。摘要保留 Run ID 与发布进度，执行身份变化不删除列表入口。
+- `runs` 调用 `run.list` 分页列出每个 Experiment 最新的 Run。本机只对已有 Run 的 Experiment 求值当前声明，不规划 Sandbox，也不加载 Attempt，仅列出仍有声明位置的最新计划。摘要保留 Run ID 与发布进度，执行身份变化不删除列表入口。
   运行环境已撤下时，用 `runs --include-history` 直接从 Record 分页列出全部 Run，无需重新准备当前目标。JSON 为每个条目提供 `run` link。
   还有下一页时 `selection.truncated` 为 true，JSON 提供 `next-page` link，文本提示还有 Run 并在 `Next` 给出同一续读命令。
 
@@ -667,7 +684,7 @@ argv 错误、source 无法打开等无法形成 document 的失败与文本模�
 ### 在浏览器打开同一个 selection
 
 文本模式在输出末尾给出一行 `Open: niceeval view <对象> [<方面>] [<ID>]`，对象、方面与 ID 与本次命令相同：省略对象时为 `niceeval view`。
-方面专属 flag、`--all` 与 `--json` 不带入。`--record` 读取的是搬迁文件，没有对应的 View，省略这一行；断言图片与 `--reprice` 同样省略。
+方面专属 flag、`--all` 与 `--json` 不带入。`runs` 没有对应的页面，省略这一行。`--record` 读取的是搬迁文件，没有对应的 View，省略这一行；断言图片与 `--reprice` 同样省略。
 [`niceeval view`](../insight/cli.md#niceeval-view) 接受与 `show` 相同的对象、方面与 ID，打开对应位置。
 
 ### 展示块呈现
@@ -725,15 +742,71 @@ Events 的全部人读字符串按码点去掉控制字符与双向格式控制�
 ## 比较两组 Run
 
 ```sh
-niceeval compare <run-id>... -- <run-id>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+niceeval compare <对象>... -- <对象>... [--max-drop <n>] [--json]
+niceeval compare exp:harness/stable -- exp:harness/canary
 ```
 
-`compare` 调用固定 Inspection 操作 `runs.compare`，比较两组已封口的 Run。`--` 左侧是对照版本，右侧是候选，各至少一项。
-`--mode` 默认为 `paired`，亦可选 `side-by-side` 或 `exact`。`--json` 写一行 `runs.compare` 的 document，规则同 [machine 输出与错误面](#machine-输出与错误面)。
+`compare` 调用固定 Inspection 操作 `runs.compare`。`--` 左侧是对照版本，右侧是候选，各至少一项。
+对象是 `run:<id>`、不带前缀的 Run ID 或 `exp:<id>`，同一侧可以混用。
 
-`paired` 模式按 `(evalId, attemptOrdinal)` 逐题配对，呈现两侧 Verdict、Score、Transition、得分差与成本差。
-Transition 列区分 `stable-passed`、`stable-failed`、`regressed`、`improved` 与 `incomparable`。
-指定 `--max-regressions <n>` 时，若退化题数超过门限则以非零退出，用于 CI 对照版本发布门禁（见 [REL-6](../../../user-story.md#周芷宁在发布前选出更合适的-agent-配置)）。
+`exp:<id>` 选中的结果与 `show exp:<id>` 相同：各计划位置在最新 Run 中的结果。本机有项目配置时，去掉当前声明已不支持的位置。
+输出列出两侧实际使用的 Run，机器结果在 `left.runs`、`right.runs` 与 `experimentIds` 中给出。
+Experiment 没有可用结果时，命令以 `inspection-selection-missing` 失败并写出该 `exp:<id>`，不改用更早的 Run。
+
+`--json` 写一行 `runs.compare` 的 document，规则同 [machine 输出与错误面](#machine-输出与错误面)。
+比较只有一种方式：以题为单位，每题先汇总多次采样，再比较两侧。同一序号的两次采样没有对应关系，不逐次配对。
+
+输出按评估类型分别写出：
+
+- 候选减对照的平均差值、95% 区间与结论 `better`、`worse` 或 `inconclusive`。Pass Eval 以百分点计，Score Eval 以分计。
+- 参与比较的题数，以及两侧每题的采样数。
+- 未计入的 `errored`、`skipped`、缺失与无完整得分的 Attempt，两侧共用的 Attempt，以及没有配对的题。
+
+机器结果是 `comparison.evalDifference`。没有可配对的题时 `metrics` 为空。方法、假设与局限见[按题比较的区间](architecture.md#paired-eval-difference)。
+
+```text
+Difference across Evals · pass rate
+
+Conclusion            inconclusive (insufficient evidence that either side is better)
+Candidate - baseline  -10.0 percentage points; 95% interval -31.2 to +15.4
+Evals compared        20
+Samples per Eval      1 baseline; 1 candidate
+```
+
+最后一张表列出有变化的题：两侧的通过率或得分、变化与平均成本差，下降最多的排在最前。
+只在一侧有结果或没有可用采样的题也列出，标为 `not compared`。没有变化的题只写题数、平均成本差和仍未满分的题，逐题数据用 `--json` 读取。
+表后为前 10 道题各给出一对可打开的 Attempt。
+
+### 下降门禁 {#drop-gate}
+
+`--max-drop <n>` 允许候选比对照低 `n`：Pass Eval 以百分点计，Score Eval 以每题平均分计。`n` 是非负数，可以带小数。
+判定看 95% 区间，通过时还要求候选的结果齐全：
+
+| 区间 | 判定 | 退出码 |
+|---|---|---:|
+| 下界不低于 `-n`，且候选结果齐全 | `passed` | 0 |
+| 上界低于 `-n` | `regressed` | 1 |
+| 其余情况，包括候选结果不齐全或没有可配对的题 | `inconclusive` | 3 |
+
+同时有 Pass 与 Score 时分别判定，不合成一个数。任一类 `regressed` 则退出 1；否则任一类 `inconclusive` 则退出 3。
+
+证据不足时，文本写出缺什么：没有可配对的题，或者按现有结果推算大约需要多少题、每题多少次采样。
+真实差值贴近门限时，增加采样也难以判定，文本改为建议放宽门限。`--max-drop 0` 只有候选明显更好时才会通过。
+
+对照有可用采样的每道题，候选都必须满足以下条件，否则不能判为 `passed`：
+
+- 至少有一个可用采样，或沿用对照的同一 Attempt；没有选择这道题也算不满足。
+- 没有 `errored`、`skipped`、无完整得分或缺失的 Attempt。因 early exit 没有运行的位置不算缺失。
+
+这时 `reason` 为 `candidate-incomplete`，`candidateGaps` 给出各类数量、没有可用结果的题数与题目 ID，文本写 `Incomplete candidate`。
+已确认的退化优先，仍以 1 退出。只在候选中出现的新题和对照自身的执行错误不影响判定。
+有任何结果未计入时 `complete` 为 `false`，文本写 `Coverage incomplete`。
+
+机器结果是 `comparison.gate`，含 `maxDrop`、`outcome`、`complete` 与按类型的 `metrics`；没有传 `--max-drop` 时为 `null`，命令退出 0。
+
+参数、读取或选择错误也以 1 退出，但不输出 `gate`。自动流程用 `gate.outcome` 区分它与退化。
+CI 用法见[对照版本发布门禁](../experiments/use-case/machine-output-ci-gate.md#对照版本发布门禁)。
+
 文本输出的 `Next` 与 document 的 `links` 指向两侧的 Run 与发生变化的 Attempt。
 
 ### 跨 Experiment 的判据矩阵
@@ -801,7 +874,7 @@ Next
   niceeval exp my-agent --dry
 ```
 
-`Verdicts` 与 `Pass rate` 只统计 covered 位置，缺口不计 failed；有缺口时 Pass rate 的 state 是 `partial`，人读输出保留该标记。纯计分制范围显示 `Score` 而不显示 `Pass rate`，
+`Verdicts` 与 `Pass rate` 只统计 covered 位置，缺口不计 failed；缺口最近一次 Attempt 有判定时，`Not counted` 行按判定计数，例如 `2 errored`；有缺口时 Pass rate 的 state 是 `partial`，人读输出保留该标记。纯计分制范围显示 `Score` 而不显示 `Pass rate`，
 规则同下文历史 Results。当前目标求值失败时不输出这张表，stderr 给出错误并提示 `niceeval show run:<run-id>`
 等固定历史读取命令。
 
@@ -811,13 +884,16 @@ Next
 
 | `explanation.kind` | 说明行 |
 |---|---|
-| `changed` | 每条 delta 一行：`Changed  <selector> (<from> → <to>)`；`added` 与 `removed` 只写一侧的值并注明 `added` 或 `removed` |
+| `changed` | 每条 delta 一行：`Changed  <selector> (<from> → <to>)`；`added` 与 `removed` 只写一侧的值并注明 `added` 或 `removed`。`source:` 与 `data:` 只写文件，见下文 |
 | `unexplained` | `Unexplained  <diagnostic.summary>` |
 
 一个缺口最多显示三条 delta，其余合成一行 `+N more`；完整列表由 `Next` 行的 `exp <id> --dry` 给出。
 同一个 Experiment 的全部缺口说明相同时，说明只在 `Attempts · <experiment>` 标题下写一次并注明 `all N attempts`，各缺口不再重复。
 标量值的说明相同指 delta 的数量、顺序、`selector`、`kind`、`from` 与 `to` 全部相等。
-`from` 与 `to` 沿用差异说明的有界摘要；内容哈希显示前 8 位。其余 reason 没有说明行，它们的人读短语已经写明原因。
+`from` 与 `to` 沿用差异说明的有界摘要。
+
+`source:` 与 `data:` 的值是文件内容哈希，人读输出只写哪个文件已修改，例如 `Changed  source:evals/db-gpt.eval.ts`；新增或删除的文件注明 `(added)` 或 `(removed)`。
+判断说明是否相同时，这类差异只比较 `selector` 与 `kind`。两侧哈希保留在 `--json`。其余 reason 没有说明行，它们的人读短语已经写明原因。
 结构化值（如 `plan:physical`）不展开原始 JSON：说明行写出发生变化的字段路径，例如 `Changed  plan:physical (template.publishable.spec, commands[0].inputs)`，最多三个路径，其余合成 `+N more`。
 判断「说明相同」时比较这一路径形态，不比较 Eval 自己的 ID 等每格必然不同的字段，因此只因候选版本或共享准备变化而产生的缺口能合并成 `all N attempts`。
 
@@ -993,7 +1069,7 @@ reason 写出 entryId、已用时长与期限；correction 给出单独读取这
 | `NOTE` | 既不是 gate 也不计分 | `met`、`unmet`、`unavailable`、`errored`、`n/a` |
 
 同时是 gate 又计分的条目两个标记都写，`GATE` 在前。
-`NOTE` 条目不影响 Verdict 与 score，包括只用 `.orStop()` 控制流程的条目；它的 `unmet` 不写成 `FAIL`。
+`NOTE` 条目不影响 Verdict 与 score，包括 `.recordOnly()` 的条目；它的 `unmet` 不写成 `FAIL`。
 计分条目不写 `PASS` 或 `FAIL`：零分与满分的区别由 `earned/points` 表达。
 
 标题下第一行写 Verdict 与 score，第二行按作用计数；某一类没有条目时省略该段。
@@ -1069,7 +1145,8 @@ Open: niceeval view exp:main
 component、renderer、静态导出、显示位置 handle 或其它作者面。机器输出只有 `--json` 一种，它不新增 operation 或 result shape。
 CLI 不探测 locale，只输出由 Inspection CLI presenter 直接拥有的英语文本，不建立中文或英语 message catalog。
 
-读取失败保留底层 Record 错误分类、操作与原因。旧格式明确提示保留原存储后重新运行，不建议不存在的迁移命令；忙碌读取和资源限额表示本次读取未完成，不推断已发布数据损坏。
+读取失败保留底层 Record 错误分类、操作与原因。结果库格式不符时改读归档；没有归档时拒绝读取，处理办法见[结果保留 CLI](../result-retention/cli.md#读取归档)。
+忙碌读取和资源限额表示本次读取未完成，不推断已发布数据损坏。
 
 ## Judge 用量与总费用
 

@@ -101,13 +101,13 @@ instabox rm niceeval-97511d9a
 
 ## 运行前预览 Sandbox 准备计划
 
-在 Experiment、评估组和评估用例上组合了多个 `.before()` 步骤时，可在创建任何 Sandbox 之前用 `niceeval debug` 预览最终执行顺序、参数摘要与缓存状态：
+在 Experiment、评估组和评估用例上组合了多个 `.before()` 步骤时，可在创建任何 Sandbox 之前用 `niceeval exp <experiment> <eval> --dry=steps` 预览最终执行顺序、参数摘要与缓存状态：
 
 ```bash
-pnpm exec niceeval debug compare/codex memory/commit0
-pnpm exec niceeval debug compare/codex memory/commit0 --json > debug-plan.json
+pnpm exec niceeval exp compare/codex memory/commit0 --dry=steps
+pnpm exec niceeval exp compare/codex memory/commit0 --dry=steps --json > debug-plan.json
 ```
 
 两个参数必须精确命中一个 Experiment 和一条评估用例。输出按 `execution order` 展示真实运行顺序（依赖优先，其次按 `changeFrequency` 从小到大排序），并在每步给出 `cache.state` 的 `declared`、`cumulative`、`providerCoverage` 与 `barrier`；遇到无法缓存的步骤时，`barrierActionId` 会指出截断缓存的那一步。
 
-`debug` 不启动 Sandbox、不调用模型、不写入结果文件，环境变量只展示变量名与摘要，不输出密钥原文。要确认选中哪些评估用例与重复次数，请使用 `niceeval exp <id> --dry`。
+`--dry=steps` 不启动 Sandbox、不调用模型、不写入结果文件，环境变量只展示变量名与摘要，不输出密钥原文。要确认选中哪些评估用例与重复次数，请使用 `niceeval exp <id> --dry`。

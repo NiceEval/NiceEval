@@ -30,4 +30,4 @@ overrides:
   "proxy-addr@<2.0.8": 2.0.8
   "body-parser@>=2.0.0 <2.4.0": 2.4.0
   shell-quote: 1.11.0
-  niceeval: link:../../../..
+  niceeval: link:../../../../packages/niceeval

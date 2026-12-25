@@ -11,10 +11,10 @@
 
 ## 能做什么
 
-- **断言缺陷检查**：发现漏 `await` 的 `.require()` / `.orStop()`、误 `await` 同步断言链、在非计分题调用 `.score()`、`mapValue(..., isDefined())`、常量假断言与用量缺失补零等确定错误（[T-9](../../taste.md#t-9)、[T-23](../../taste.md#t-23)）。
+- **断言缺陷检查**：发现漏 `await` 的 `.require()`、误 `await` 同步断言链、Score Eval 中未声明用途的检查、非计分题调用 `.score()`、`mapValue(..., isDefined())`、常量假断言与用量缺失补零等确定错误（[T-9](../../taste.md#t-9)、[T-23](../../taste.md#t-23)）。
 - **配置与安全检查**：发现 `niceeval.config.ts` 中的顶层 `loadEnvFile()`、硬编码远端上报地址、自定义 `baseUrl` 缺少 `contextWindow`、向提示词或文件写入插值敏感环境变量，以及 Docker Compose 固定容器名、端口冲突与根挂载泄题（[T-10](../../taste.md#t-10)、[T-13](../../taste.md#t-13)）。
-- **品味反模式提示**：发现悬空检查、条件登记与动态权重或标签、布尔折叠检查、缺失证据强转、截断或预筛裁判材料、单条 `grade` 列表、手写 `waiting` 循环、`Y/N` 协议词、手写计时、`git diff` 命令、预热 `.chat()` 与跨文件隐藏断言（[T-17](../../taste.md#t-17)、[T-26](../../taste.md#t-26)、[T-35](../../taste.md#t-35)、[T-38](../../taste.md#t-38)、[T-39](../../taste.md#t-39)）。
-- **跨文件静态检查**：纯静态比对重复 Experiment、检测混用通过制与计分制的 Eval Group 或 Experiment、发现 Experiment `timeoutMs` 截断 Eval 超时，以及检查局部覆盖适配器上的 `closeQA()`（[T-7](../../taste.md#t-7)、[T-9](../../taste.md#t-9)、[T-13](../../taste.md#t-13)）。
+- **品味反模式提示**：发现条件登记与动态权重或标签、布尔折叠检查、缺失证据强转、截断或预筛裁判材料、单条 `grade` 列表、手写 `waiting` 循环、`Y/N` 协议词、手写计时、`git diff` 命令、预热 `.chat()` 与跨文件隐藏断言（[T-17](../../taste.md#t-17)、[T-26](../../taste.md#t-26)、[T-35](../../taste.md#t-35)、[T-38](../../taste.md#t-38)、[T-39](../../taste.md#t-39)）。
+- **跨文件静态检查**：纯静态比对重复 Experiment、检测混用通过制与计分制的 Eval Group 或 Experiment、发现 Experiment `timeoutMs` 截断 Eval 超时，以及检查局部覆盖适配器上的 `judge(..., { evidence })`（[T-7](../../taste.md#t-7)、[T-9](../../taste.md#t-9)、[T-13](../../taste.md#t-13)）。
 - **精准行级抑制**：通过源码注释 `// niceeval-lint-disable-next-line <rule-id>` 或 `// niceeval-lint-disable-file <rule-id>` 显式说明例外，Compose YAML 支持 `#` 注释。
 
 ## 快速开始
@@ -29,11 +29,11 @@ niceeval lint
 存在 `error` 时以状态码 `1` 退出；只有 `warning` 时默认以 `0` 退出，传入 `--strict` 后同样以 `1` 退出。
 传入 `--json` 可获得单条结构化 JSON 文档，供脚本或 Coding Agent 消费。
 
-## 与 `niceeval check` 的边界
+## 与 `niceeval exp --dry=check` 的边界
 
 | 命令 | 职责 | 典型输入 |
 | --- | --- | --- |
-| `niceeval check` | 发现并求值配置、校验 Sandbox template 唯一性与运行前 link | Experiment / Eval 选择器 |
+| `niceeval exp --dry=check` | 发现并求值配置、校验 Sandbox template 唯一性与运行前 link | Experiment / Eval 选择器 |
 | `niceeval lint` | 纯静态检查 Eval、Experiment、配置、本地适配器与 Compose YAML 写法及跨文件约束 | 可选路径或前缀、`--rule`、`--strict`、`--json` |
 
 两者都只在准备与运行之前工作，不创建 Sandbox、不建立 Run，也不写入 Record。
@@ -62,7 +62,7 @@ niceeval lint
 ### 嵌套目录、跨文件关系与 Compose 检查 {#cross-file-and-compose-checks}
 
 观察 `niceeval lint --json` 对嵌套 `evals/niceeval.config.ts` 项目、Eval Group、超时配置、适配器覆盖度与 Compose YAML 的诊断。
-嵌套工程自动将评估根目录定位到 `evals/` 并保持输出路径相对原始 `cwd`；跨文件规则识别混型、超时截断与局部覆盖下的 `closeQA()`；Compose 规则识别固定容器名、根挂载泄题与固定宿主端口。
+嵌套工程自动将评估根目录定位到 `evals/` 并保持输出路径相对原始 `cwd`；跨文件规则识别混型、超时截断与局部覆盖下的 `judge(..., { evidence })`；Compose 规则识别固定容器名、根挂载泄题与固定宿主端口。
 动作包括构造嵌套工作区、含 `docker-compose.yaml` 与多文件关系的临时项目并经公开 CLI 执行。
 
 ### 零副作用只读执行 {#read-only-execution}

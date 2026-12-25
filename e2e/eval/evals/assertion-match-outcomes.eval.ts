@@ -74,35 +74,61 @@ export default defineScoreEval({
     });
     for (const p of [-0.1, 1.1, NaN, Infinity]) throws(() => quantile(samples, p), TypeError);
     throws(() => measured(null, { unavailable: " " }), TypeError);
-    t.check(median, atMost(1500)).label("quantile:matched");
-    t.check(quantile(samples, 0.9), atMost(2500)).label("quantile:mismatched");
-    t.check(quantile([], 0.5), atMost(1200)).label("quantile.empty:unavailable");
-    t.check(quantile([0, NaN], 0.5), atMost(1200)).label("quantile.invalid:unavailable");
-    t.check(measured(0, { unavailable: "no-actions" }), atMost(0)).label("measured:matched");
-    t.check(measured(null, { unavailable: "no-actions" }), atMost(0)).label("measured:unavailable");
-    t.check(measured(Infinity, { unavailable: "no-actions" }), atMost(0)).label("measured.invalid:unavailable");
-    t.check(measured(ms(512), { unavailable: "missing" }), atMost(ms(600))).label("units.ms:matched");
-    t.check(measured(ratio(0.612), { unavailable: "missing" }), atLeast(ratio(0.6))).label("units.ratio:matched");
-    t.check(measured(usd(0.031), { unavailable: "missing" }), lessThan(usd(0.04))).label("units.usd:matched");
-    t.check(ms(512), and(greaterThan(ms(500)), lessThan(ms(600)))).label("units.combined:matched");
-    t.check(quantile([ms(100), ms(200)], 0.5), between(ms(150), ms(150))).label("units.between:matched");
-    t.check(measured(ms(512), { unavailable: "missing" }), between(ms(100), ms(500))).label("units.between:mismatched");
-    t.check({ state: "lower-bound", value: 512, unit: "ms" }, between(ms(100), ms(500))).label(
-      "units.partial:mismatched",
-    );
-    t.check({ state: "lower-bound", value: 200, unit: "ms" }, between(ms(100), ms(500))).label(
-      "units.partial:unavailable",
-    );
+    t.check(median, atMost(1500)).recordOnly().label("quantile:matched");
+    t.check(quantile(samples, 0.9), atMost(2500)).recordOnly().label("quantile:mismatched");
+    t.check(quantile([], 0.5), atMost(1200)).recordOnly().label("quantile.empty:unavailable");
+    t.check(quantile([0, NaN], 0.5), atMost(1200))
+      .recordOnly()
+      .label("quantile.invalid:unavailable");
+    t.check(measured(0, { unavailable: "no-actions" }), atMost(0))
+      .recordOnly()
+      .label("measured:matched");
+    t.check(measured(null, { unavailable: "no-actions" }), atMost(0))
+      .recordOnly()
+      .label("measured:unavailable");
+    t.check(measured(Infinity, { unavailable: "no-actions" }), atMost(0))
+      .recordOnly()
+      .label("measured.invalid:unavailable");
+    t.check(measured(ms(512), { unavailable: "missing" }), atMost(ms(600)))
+      .recordOnly()
+      .label("units.ms:matched");
+    t.check(measured(ratio(0.612), { unavailable: "missing" }), atLeast(ratio(0.6)))
+      .recordOnly()
+      .label("units.ratio:matched");
+    t.check(measured(usd(0.031), { unavailable: "missing" }), lessThan(usd(0.04)))
+      .recordOnly()
+      .label("units.usd:matched");
+    t.check(ms(512), and(greaterThan(ms(500)), lessThan(ms(600))))
+      .recordOnly()
+      .label("units.combined:matched");
+    t.check(quantile([ms(100), ms(200)], 0.5), between(ms(150), ms(150)))
+      .recordOnly()
+      .label("units.between:matched");
+    t.check(measured(ms(512), { unavailable: "missing" }), between(ms(100), ms(500)))
+      .recordOnly()
+      .label("units.between:mismatched");
+    t.check({ state: "lower-bound", value: 512, unit: "ms", provenance: undefined }, between(ms(100), ms(500)))
+      .recordOnly()
+      .label("units.partial:mismatched");
+    t.check({ state: "lower-bound", value: 200, unit: "ms", provenance: undefined }, between(ms(100), ms(500)))
+      .recordOnly()
+      .label("units.partial:unavailable");
     // Runtime must also reject incompatible units when JavaScript bypasses TypeScript.
     // @ts-expect-error Deliberate runtime unit mismatch.
-    t.check(measured(ms(512), { unavailable: "missing" }), atMost(seconds(1))).label("units.mismatch:unavailable");
+    t.check(measured(ms(512), { unavailable: "missing" }), atMost(seconds(1)))
+      .recordOnly()
+      .label("units.mismatch:unavailable");
     // @ts-expect-error Deliberate runtime unitless threshold.
-    t.check(measured(ms(512), { unavailable: "missing" }), atMost(600)).label("units.unwrapped:unavailable");
+    t.check(measured(ms(512), { unavailable: "missing" }), atMost(600))
+      .recordOnly()
+      .label("units.unwrapped:unavailable");
     // @ts-expect-error Deliberate runtime unitless subject.
-    t.check(512, atMost(ms(600))).label("units.unitless:unavailable");
+    t.check(512, atMost(ms(600)))
+      .recordOnly()
+      .label("units.unitless:unavailable");
 
     const turn = await t.send("assertion/match-outcomes");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     t.check([0, 1, 0, 0], countWhere(equals(0), equals(3)))
       .score(1)
@@ -110,7 +136,9 @@ export default defineScoreEval({
     t.check([0, 1], countWhere(equals(0), equals(3)))
       .score(1)
       .label("countWhere:mismatched");
-    t.check([], countWhere(equals(0), equals(0))).label("countWhere.empty:matched");
+    t.check([], countWhere(equals(0), equals(0)))
+      .recordOnly()
+      .label("countWhere.empty:matched");
     const actors = {
       state: "complete" as const,
       items: [
@@ -140,59 +168,85 @@ export default defineScoreEval({
       .label("filterWhere.mapEach:mismatched");
     t.check(
       { actors },
-      mapValue("actors at end", (value) => value.actors, countWhere(selected, equals(2))),
+      mapValue("actors at end", (value: { actors: typeof actors }) => value.actors, countWhere(selected, equals(2))),
     )
       .score(1)
       .label("mapValue:matched");
     t.check(
       { actors },
-      mapValue("actors at end", (value) => value.actors, countWhere(selected, equals(1))),
+      mapValue("actors at end", (value: { actors: typeof actors }) => value.actors, countWhere(selected, equals(1))),
     )
       .score(1)
       .label("mapValue:mismatched");
-    t.check([NaN], countWhere(equals(0), equals(0))).label("countWhere.nan:unavailable");
+    t.check([NaN], countWhere(equals(0), equals(0)))
+      .recordOnly()
+      .label("countWhere.nan:unavailable");
     t.check(
       { state: "partial" as const, reason: "actors-not-sealed", items: actors.items },
       countWhere(selected, equals(2)),
-    ).label("countWhere.partial:unavailable");
+    )
+      .recordOnly()
+      .label("countWhere.partial:unavailable");
     const uncertain = satisfies<number>("unknown-item", () => ({ state: "unavailable", reason: "missing-hp" }));
-    t.check([0], countWhere(uncertain, equals(0))).label("countWhere.item:unavailable");
-    t.check([0], filterWhere(uncertain, countWhere(equals(0), equals(0)))).label("filterWhere.item:unavailable");
+    t.check([0], countWhere(uncertain, equals(0)))
+      .recordOnly()
+      .label("countWhere.item:unavailable");
+    t.check([0], filterWhere(uncertain, countWhere(equals(0), equals(0))))
+      .recordOnly()
+      .label("filterWhere.item:unavailable");
     t.check(
       [1],
       mapEach((_item: number) => NaN, countWhere(equals(0), equals(0))),
-    ).label("mapEach.nan:unavailable");
+    )
+      .recordOnly()
+      .label("mapEach.nan:unavailable");
     t.check(
       { hp: NaN },
       mapValue("hp", (value) => value.hp, equals(0)),
-    ).label("mapValue.nan:unavailable");
+    )
+      .recordOnly()
+      .label("mapValue.nan:unavailable");
 
     const sequence = inOrder([equals(1), equals(2)]);
-    t.check([1, 2], sequence).label("inOrder.adjacent:matched");
-    t.check([1, 0, 2], sequence).label("inOrder.subsequence:matched");
-    t.check([2, 1], sequence).label("inOrder.reverse:mismatched");
-    t.check([], sequence).label("inOrder.empty:mismatched");
-    t.check([1], inOrder([equals(1), equals(1)])).label("inOrder.single-item:mismatched");
-    t.check([1, 1], inOrder([equals(1), equals(1)])).label("inOrder.distinct-items:matched");
-    t.check([undefined, 1, 2], sequence).label("inOrder.known-witness:matched");
-    t.check([undefined, 2], sequence).label("inOrder.possible:unavailable");
-    t.check([undefined, 0], sequence).label("inOrder.impossible:mismatched");
-    t.check([NaN, 2], sequence).label("inOrder.nonfinite:unavailable");
-    t.check([null, 2], sequence).label("inOrder.null:unavailable");
+    t.check([1, 2], sequence).recordOnly().label("inOrder.adjacent:matched");
+    t.check([1, 0, 2], sequence).recordOnly().label("inOrder.subsequence:matched");
+    t.check([2, 1], sequence).recordOnly().label("inOrder.reverse:mismatched");
+    t.check([], sequence).recordOnly().label("inOrder.empty:mismatched");
+    t.check([1], inOrder([equals(1), equals(1)]))
+      .recordOnly()
+      .label("inOrder.single-item:mismatched");
+    t.check([1, 1], inOrder([equals(1), equals(1)]))
+      .recordOnly()
+      .label("inOrder.distinct-items:matched");
+    t.check([undefined, 1, 2], sequence).recordOnly().label("inOrder.known-witness:matched");
+    t.check([undefined, 2], sequence).recordOnly().label("inOrder.possible:unavailable");
+    t.check([undefined, 0], sequence).recordOnly().label("inOrder.impossible:mismatched");
+    t.check([NaN, 2], sequence).recordOnly().label("inOrder.nonfinite:unavailable");
+    t.check([null, 2], sequence).recordOnly().label("inOrder.null:unavailable");
     const sparse = new Array<number>(2);
     sparse[1] = 2;
-    t.check(sparse, sequence).label("inOrder.hole:unavailable");
-    t.check([3, 0, 4], or(inOrder([equals(1), equals(2)]), inOrder([equals(3), equals(4)]))).label(
-      "inOrder.alternatives:matched",
-    );
-    t.check([2, 1], not(inOrder([equals(1), equals(2)]))).label("inOrder.not:matched");
-    t.check([1, 2], not(inOrder([equals(1), equals(2)]))).label("inOrder.not:mismatched");
-    t.check([undefined, 2], not(inOrder([equals(1), equals(2)]))).label("inOrder.not:unavailable");
+    t.check(sparse, sequence).recordOnly().label("inOrder.hole:unavailable");
+    t.check([3, 0, 4], or(inOrder([equals(1), equals(2)]), inOrder([equals(3), equals(4)])))
+      .recordOnly()
+      .label("inOrder.alternatives:matched");
+    t.check([2, 1], not(inOrder([equals(1), equals(2)])))
+      .recordOnly()
+      .label("inOrder.not:matched");
+    t.check([1, 2], not(inOrder([equals(1), equals(2)])))
+      .recordOnly()
+      .label("inOrder.not:mismatched");
+    t.check([undefined, 2], not(inOrder([equals(1), equals(2)])))
+      .recordOnly()
+      .label("inOrder.not:unavailable");
     const uncertainFirst = satisfies<number>("uncertain-first", (value) =>
       value === 0 ? { state: "unavailable", reason: "heard-not-verified" } : value === 1,
     );
-    t.check([0, 2], inOrder([uncertainFirst, equals(2)])).label("inOrder.step:unavailable");
-    t.check([0, 1, 2], inOrder([uncertainFirst, equals(2)])).label("inOrder.step-known-witness:matched");
+    t.check([0, 2], inOrder([uncertainFirst, equals(2)]))
+      .recordOnly()
+      .label("inOrder.step:unavailable");
+    t.check([0, 1, 2], inOrder([uncertainFirst, equals(2)]))
+      .recordOnly()
+      .label("inOrder.step-known-witness:matched");
     const forbiddenStep = satisfies<unknown>("incomplete-step-must-not-run", () => {
       throw new Error("Incomplete order evaluated a child");
     });
@@ -206,11 +260,12 @@ export default defineScoreEval({
         ],
       },
       inOrder([forbiddenStep, forbiddenStep]),
-    ).label("inOrder.partial:unavailable");
-    t.check(
-      { state: "unavailable" as const, reason: "events-not-sealed" },
-      inOrder([forbiddenStep, forbiddenStep]),
-    ).label("inOrder.source:unavailable");
+    )
+      .recordOnly()
+      .label("inOrder.partial:unavailable");
+    t.check({ state: "unavailable" as const, reason: "events-not-sealed" }, inOrder([forbiddenStep, forbiddenStep]))
+      .recordOnly()
+      .label("inOrder.source:unavailable");
     type GameEvent = { readonly type: "heard" | "movement"; readonly listener: string; readonly adopted: boolean };
     const heard = satisfies<GameEvent>("heard-by-b", (event) => event.type === "heard" && event.listener === "b");
     const adoptedMovement = satisfies<GameEvent>(
@@ -225,11 +280,12 @@ export default defineScoreEval({
         { id: "adopted-movement", value: { type: "movement" as const, listener: "b", adopted: true } },
       ],
     };
-    t.check(gameEvents, inOrder([heard, adoptedMovement])).label("inOrder.heard-movement:matched");
-    t.check(
-      { state: "complete" as const, items: [...gameEvents.items].reverse() },
-      inOrder([heard, adoptedMovement]),
-    ).label("inOrder.heard-movement:mismatched");
+    t.check(gameEvents, inOrder([heard, adoptedMovement]))
+      .recordOnly()
+      .label("inOrder.heard-movement:matched");
+    t.check({ state: "complete" as const, items: [...gameEvents.items].reverse() }, inOrder([heard, adoptedMovement]))
+      .recordOnly()
+      .label("inOrder.heard-movement:mismatched");
 
     t.check("alpha", includes("alpha")).score(1).label("includes:matched");
     t.check("alpha", includes("beta")).score(1).label("includes:mismatched");

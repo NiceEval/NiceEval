@@ -16,8 +16,6 @@ export const SourceItemSchema = Schema.Struct({
   content: RecordTextContentSchema,
 });
 
-export type SourceItem = Schema.Schema.Type<typeof SourceItemSchema>;
-
 /**
  * Sources are deliberately a flat manifest. `sourceItemId` is opaque and is
  * neither a path, content identity, array index, nor storage-key derivation.

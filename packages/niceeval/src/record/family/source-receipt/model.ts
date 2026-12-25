@@ -142,16 +142,6 @@ export function makeCurrencyCode(value: string): CurrencyCode | undefined {
   return isCurrencyCode(value) ? (value as CurrencyCode) : undefined;
 }
 
-/** Returns the byte length of a serializable durable payload without accepting a JSON bag API. */
-export function jsonUtf8ByteLength(value: object): number | undefined {
-  try {
-    const encoded = JSON.stringify(value);
-    return typeof encoded === "string" ? utf8ByteLength(encoded) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 export const TURN_ID__BRAND = "@niceeval/o11y/TurnId" as const;
 export const ITEM_ID__BRAND = "@niceeval/o11y/ItemId" as const;
 export const CALL_ID__BRAND = "@niceeval/o11y/CallId" as const;
@@ -203,8 +193,6 @@ export interface ObservabilityEntityIdByKind {
 }
 
 export type ObservabilityEntityIdForKind<Kind extends ObservabilityEntityKind> = ObservabilityEntityIdByKind[Kind];
-
-export type ObservabilityEntityId = ObservabilityEntityIdByKind[ObservabilityEntityKind];
 
 const CROCKFORD_BASE32_LOWER = "0123456789abcdefghjkmnpqrstvwxyz";
 const CROCKFORD_BASE32_CHARACTER = "[0123456789abcdefghjkmnpqrstvwxyz]";
@@ -277,59 +265,8 @@ export function isDiagnosticId(value: string): value is DiagnosticId {
   return DIAGNOSTIC_ID_PATTERN.test(value);
 }
 
-export function isObservabilityEntityId(value: string): value is ObservabilityEntityId {
-  return (
-    isTurnId(value) ||
-    isItemId(value) ||
-    isCallId(value) ||
-    isEventId(value) ||
-    isToolOccurrenceId(value) ||
-    isSessionScopeId(value) ||
-    isCommandId(value) ||
-    isUsageObservationId(value) ||
-    isIntervalId(value) ||
-    isDiagnosticId(value)
-  );
-}
-
 export function makeTurnId(value: string): TurnId | undefined {
   return isTurnId(value) ? (value as TurnId) : undefined;
-}
-
-export function makeItemId(value: string): ItemId | undefined {
-  return isItemId(value) ? (value as ItemId) : undefined;
-}
-
-export function makeCallId(value: string): CallId | undefined {
-  return isCallId(value) ? (value as CallId) : undefined;
-}
-
-export function makeEventId(value: string): EventId | undefined {
-  return isEventId(value) ? (value as EventId) : undefined;
-}
-
-export function makeToolOccurrenceId(value: string): ToolOccurrenceId | undefined {
-  return isToolOccurrenceId(value) ? (value as ToolOccurrenceId) : undefined;
-}
-
-export function makeSessionScopeId(value: string): SessionScopeId | undefined {
-  return isSessionScopeId(value) ? (value as SessionScopeId) : undefined;
-}
-
-export function makeCommandId(value: string): CommandId | undefined {
-  return isCommandId(value) ? (value as CommandId) : undefined;
-}
-
-export function makeUsageObservationId(value: string): UsageObservationId | undefined {
-  return isUsageObservationId(value) ? (value as UsageObservationId) : undefined;
-}
-
-export function makeIntervalId(value: string): IntervalId | undefined {
-  return isIntervalId(value) ? (value as IntervalId) : undefined;
-}
-
-export function makeDiagnosticId(value: string): DiagnosticId | undefined {
-  return isDiagnosticId(value) ? (value as DiagnosticId) : undefined;
 }
 
 export function isObservabilityEntityIdForKind<Kind extends ObservabilityEntityKind>(
@@ -412,16 +349,6 @@ export const RUN_OBSERVABILITY_FAMILY_SCHEMA_IDS = Object.freeze([
 
 export type AttemptObservabilityFamilySchemaId = (typeof ATTEMPT_OBSERVABILITY_FAMILY_SCHEMA_IDS)[number];
 export type RunObservabilityFamilySchemaId = (typeof RUN_OBSERVABILITY_FAMILY_SCHEMA_IDS)[number];
-export type ObservabilityFamilySchemaId = AttemptObservabilityFamilySchemaId | RunObservabilityFamilySchemaId;
-export type ObservabilityOwner = "attempt" | "run";
-
-export function isAttemptObservabilityFamilySchemaId(value: string): value is AttemptObservabilityFamilySchemaId {
-  return ATTEMPT_OBSERVABILITY_FAMILY_SCHEMA_IDS.includes(value as AttemptObservabilityFamilySchemaId);
-}
-
-export function isRunObservabilityFamilySchemaId(value: string): value is RunObservabilityFamilySchemaId {
-  return RUN_OBSERVABILITY_FAMILY_SCHEMA_IDS.includes(value as RunObservabilityFamilySchemaId);
-}
 
 export type ConversationTurnReferenceTarget = {
   readonly family: "niceeval.agent-turns";
@@ -491,7 +418,6 @@ export type ObservabilityReferenceTarget = AttemptReferenceTarget | RunReference
 
 /** Intermediate capture joins remain local to one Observability payload. */
 export type ConversationReferences = AttemptReferenceTarget;
-export type CommandsReferences = AttemptReferenceTarget;
 export type UsageReferences = AttemptReferenceTarget;
 export type AttemptTimingReferences = AttemptReferenceTarget;
 export type AttemptDiagnosticsReferences = AttemptReferenceTarget;
@@ -718,9 +644,6 @@ export type Collection<Limitation extends ObservabilityLimitation = Observabilit
       readonly state: "partial";
       readonly limitations: NonEmptyReadonlyArray<Limitation>;
     };
-
-export type ObservabilityCollection<Limitation extends ObservabilityLimitation = ObservabilityLimitation> =
-  Collection<Limitation>;
 
 export function limitationTarget(limitation: ObservabilityLimitation): CollectionTarget {
   switch (limitation.code) {

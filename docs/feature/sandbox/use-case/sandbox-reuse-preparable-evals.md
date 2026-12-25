@@ -55,7 +55,7 @@ export default defineExperiment({
   // 只能放:怎么连上这个 agent——CLI probe 与安装、鉴权、agent 主配置、MCP、skills。
   // 不许放:任何读「当前是哪条 eval」的分支。这条不是建议,是配置归属不变量。
   // 每条 Attempt 重探:模板已预装 CLI,probe 命中即快速返回,只写本 Attempt 的鉴权与主配置。
-  agent: claudeCodeAgent({
+  adapter: claudeCodeAgent({
     apiKey: process.env.DEEPSEEK_API_KEY,
     baseUrl: process.env.DEEPSEEK_BASE_URL,
   }),
@@ -177,8 +177,8 @@ export default defineEval({
 
     // send 之前写的文件 = eval 归因(Fixture),永不进 agent diff。
     // send 窗口内的 workdir 变化 = agent 归因。
-    await (await t.send("…add `toggl entry stats`…")).succeeded().orStop();
-    await (await t.send("…now give it `--json`…")).succeeded().orStop();
+    await t.send("…add `toggl entry stats`…");
+    await t.send("…now give it `--json`…");
 
     // 这里只运行不含隐藏文件的公开 probe。需要本地测试文件时,
     // 在对应 send 返回后通过普通 API 上传、运行并断言。

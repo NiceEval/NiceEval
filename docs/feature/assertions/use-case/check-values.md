@@ -11,7 +11,7 @@
 
 ## 完整路径
 
-1. 在 Eval 目录保存 `answer-check.ts`，先登记状态检查，再等待同一检查的 `.orStop()`。 {#author}
+1. 在 Eval 目录保存 `answer-check.ts`，先登记状态检查，再等待同一检查的 `.require()`。 {#author}
 
    ```ts
    import { defineEval } from "niceeval";
@@ -24,7 +24,7 @@
        const turn = await t.send("订单 4821 的退款卡了三天，帮我处理一下。");
        await t.check(turn.status, equals("completed"))
          .label("回答已完成")
-         .orStop();
+         .require();
 
        const ticket = await latestTicket({ order: "4821" });
        t.check(turn.reply, includes(ticket.id))
@@ -36,7 +36,7 @@
    题面只说用户的问题。工单号从应用的公开接口读出，题面里没有它，照抄题面的回复拿不到这一项（[T-27](../../../taste.md#t-27)）。
 
    预期输出：状态匹配后继续检查 `turn.reply`；这两个 `check` 各登记一条断言。
-   `.label` 与 `.orStop` 配置或等待第一条断言，不额外登记检查。
+   `.label` 与 `.require` 配置或等待第一条断言，不额外登记检查。
 
 2. 执行这条 Eval，按实际返回值观察检查结果。 {#run}
 
@@ -59,6 +59,6 @@
 ## 相关契约
 
 - [值检查](../library/value-assertions.md)：显式 subject、Match 与 refinement。
-- [handle 配置](../library/README.md#handle-配置)：同一条检查的 `.label` 与 `.orStop()`。
+- [handle 配置](../library/README.md#handle-配置)：同一条检查的 `.label` 与 `.require()`。
 - [Pass Eval](../library/README.md#两种-eval)：Boolean condition 与 Verdict。
 - [Experiment CLI](../../experiments/cli/README.md#命令)：执行入口。

@@ -4,6 +4,7 @@ import type { AttemptSignal } from "./shared/attempt-lifecycle.ts";
 export type { AttemptCancellation, AttemptSignal } from "./shared/attempt-lifecycle.ts";
 import { bindAssertionContext } from "./assertions/runtime.ts";
 import { forwardJudgeAgentTarget } from "./assertions/agent-judge-definition.ts";
+import { forwardConversationMaterial } from "./assertions/conversation-material.ts";
 import type { MatchContext } from "./assertions/context-match.ts";
 import type { EvalUsage } from "./o11y/eval-usage.ts";
 import type { ExperimentFlags } from "./shared/types.ts";
@@ -25,12 +26,7 @@ import type {
 import { defineEvalForContext } from "./define.ts";
 import type { EvalDefinition, EvalInput, ScoreEvalInput } from "./runner/types.ts";
 import type { EvaluationKind } from "./shared/evaluation.ts";
-import type {
-  AssertFirstCoreTestContext,
-  GradeFunction,
-  JudgeFunction,
-  JudgePresetMethods,
-} from "./context/assert-first.ts";
+import type { AssertFirstCoreTestContext, GradeFunction, JudgeFunction } from "./context/assert-first.ts";
 import type { DiagnosticInput, ProgressUpdate } from "./shared/types.ts";
 import type { AdapterIdentity } from "./record/model/run-context.ts";
 export type { AdapterIdentity } from "./record/model/run-context.ts";
@@ -87,7 +83,6 @@ const RESERVED_ADAPTER_CONTEXT_KEYS = [
   "require",
   "judge",
   "grade",
-  "closeQA",
   "usage",
   "elapsedMs",
   "maxTokens",
@@ -195,7 +190,9 @@ export interface AdapterCreateContext<Flags = ExperimentFlags, Roles extends str
   /** Frozen application model selections for this Attempt. */
   readonly models: Readonly<Record<Roles, ResolvedModelRole>>;
   recordUsage(
-    input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & { readonly modelRole?: Roles | null },
+    input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & {
+      readonly modelRole?: Roles | null | undefined;
+    },
   ): void;
   /** Close application usage admission and declare whether the recorded collection is complete. */
   sealUsage(input: import("./adapter-usage.ts").AdapterUsageSeal): void;
@@ -235,7 +232,7 @@ export interface AdapterCreateContext<Flags = ExperimentFlags, Roles extends str
   onCleanup(cleanup: (context: AdapterCleanupContext) => void | Promise<void>): void;
 }
 
-type EvalContextBase<Kind extends EvaluationKind, Flags, Context> = JudgePresetMethods<Kind, Context> & {
+type EvalContextBase<Kind extends EvaluationKind, Flags, Context> = {
   /** 登记当前 Attempt 后续封存证据需要隐藏的原文。每个值至少 8 个字符，实际发送内容保持原样。 */
   readonly sensitiveValues: AssertFirstCoreTestContext<Kind>["sensitiveValues"];
   readonly note: AssertFirstCoreTestContext<Kind>["note"];
@@ -256,7 +253,7 @@ type EvalContextBase<Kind extends EvaluationKind, Flags, Context> = JudgePresetM
   group<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>>;
   readonly check: AssertionCheck<Kind, Context>;
   readonly require: import("./assertions/api.ts").AssertionRequire<Context>;
-  readonly judge: JudgeFunction<Kind>;
+  readonly judge: JudgeFunction<Kind, Context>;
   readonly grade: GradeFunction<Kind>;
 };
 
@@ -796,6 +793,7 @@ export function bindDirectAgentEvalContext<Core extends object, App extends obje
   }
   const frozen = Object.freeze(target) as Core & Readonly<App>;
   forwardJudgeAgentTarget(core, frozen);
+  forwardConversationMaterial(core, frozen);
   return frozen;
 }
 
@@ -835,14 +833,14 @@ function forwardProperties(target: object, source: object, guardAccess: boolean,
           }
         : descriptor.value.bind(source);
       Object.defineProperty(target, key, {
-        enumerable: true,
+        enumerable: descriptor.enumerable === true,
         configurable: false,
         writable: false,
         value: method,
       });
     } else {
       Object.defineProperty(target, key, {
-        enumerable: true,
+        enumerable: descriptor.enumerable === true,
         configurable: false,
         get: () => {
           if (guardAccess) assertAuthorOpen();

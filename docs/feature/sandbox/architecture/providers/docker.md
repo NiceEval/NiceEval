@@ -14,8 +14,7 @@
 - **超时** —— 命令到点销毁流并报错;上限按[时限归属](../README.md#命令时限与实例寿命)从 attempt deadline 派生。
 
 这条路径不把 Docker API 交给 Agent。
-Agent 需要 `docker` / `compose` 时走 [Nested Docker](../../../sandbox-nested-docker/README.md) 的 Incus VM。
-`dockerAccess` socket / DinD 不是 adopted nested-Docker public path。
+`dockerAccess` 的宿主 socket 与 DinD 写法会被拒绝，见[在 Sandbox 内使用 Docker](../../README.md#docker-inside-sandbox)。
 
 ```typescript
 const sandbox = await createSandbox({ provider: "docker", runtime: "node24", timeoutMs });
@@ -65,6 +64,51 @@ Agent 只能进入 main 容器;sidecar 文件系统只经题目网络交互或�
 
 逐服务日志由 `ServiceController` 取得并按有界 command / diagnostics 进入 Observability；需要保留的大型具类型捕获才进入 Artifacts。Artifact 声明只引用主 Sandbox 时所有 provider 都能运行,引用 sidecar 时启动期要求 `services` 能力并校验服务名存在。
 
+## Before cache snapshot driver
+
+单容器 Docker 以 `RunPrepared` 能力进入[准备图](../before-cache.md#provider-能力)，协议、账本与回收由 core 负责，见 [远端 snapshot Before cache](../remote-snapshot-cache.md)。driver 只提供下列原语：
+
+| 成员 | Docker 的实现 |
+|---|---|
+| `preserves` | 磁盘 `/`；不含内存与进程 |
+| `sourceUsableAfterSnapshot` | `true`：提交后容器恢复运行，可以继续执行下一个动作 |
+| Base 身份 | 镜像的 exact image ID。起点是 Dockerfile 时，用本次构建结果的 image ID |
+| `baseReference` | 镜像引用；Dockerfile 用 context、文件名、target、build args 与平台的摘要，不含文件内容，所以修改 Dockerfile 后新前缀取代旧前缀 |
+| execution domain | Docker images Domain，与构建镜像缓存相同 |
+| `createSnapshot` | 暂停容器后 `docker commit`，得到镜像 `niceeval-before-cache:<snapshot_name>` |
+| `deleteSnapshot` | 只移除自己的 tag，不使用 force。仍有容器使用时返回 `in-use` |
+| `containsSensitive` | 在宿主读取 `docker export` 的字节流与容器配置，镜像不需要安装 Node.js |
+| `instanceExists` | 按容器 ID 查询；没有 ID 时查询使用该镜像的容器 |
+
+读取、恢复或删除镜像前先核对它的 label：`io.niceeval.cache.kind` 为 `before-cache-snapshot`，名称与 Domain 和账本一致。其它镜像一律不动。
+
+下列情形不缓存，before 在每个 Attempt 内真实执行：
+
+- 镜像声明了 `VOLUME`，因为 `docker commit` 不包含卷里的内容；
+- 容器使用只读 rootfs 或 tmpfs；
+- 准备动作新增了可写挂载，或容器里含有已知敏感字节。
+
+### 提交前后的一致性
+
+提交前执行 `sync` 并暂停容器，保存的是那一刻的磁盘内容，与云 Provider 的磁盘 snapshot 一致。进程和内存不在其中。
+
+before 动作里启动的后台服务会因此留下痕迹：恢复后的容器里没有这个进程，但它的锁文件或 PID 文件还在，服务可能拒绝再次启动。处理方法有两种：
+
+- 在同一个 before 动作里正常停止服务，再结束动作；
+- 把启动命令写进传给 `before` 的回调函数。回调不缓存，在每个 Attempt 内执行。
+
+### 从旧版本升级 {#docker-before-cache-upgrade}
+
+旧版本保存的准备镜像不迁移，第一次运行会重新准备。旧镜像与当前镜像的 kind 不同，可以用 Docker CLI 单独列出并删除：
+
+```bash
+docker image ls --filter label=io.niceeval.cache.kind=sandbox-before-cache
+docker image ls niceeval-agent
+docker image rm <image-id>...
+```
+
+`niceeval-agent` 是旧版本为 Dockerfile 起点保存的 Agent 安装结果，由[派生节点](../remote-snapshot-cache.md#agent-派生节点)取代。
+
 ## Provisioning 对账与重试
 
 通用分类与两道防线见 [Architecture · Provisioning 失败与重试](../README.md#provisioning-失败与重试)。Docker 与 Docker Compose 的对账通道与重试面：
@@ -78,6 +122,8 @@ Agent 只能进入 main 容器;sidecar 文件系统只经题目网络交互或�
 
 ## Cache inventory projection
 
-Docker cache repository 以单个只读 inventory operation 在同一 transaction snapshot 中列出 task-build 与 before-cache entry 及其 active lease 与 hold。该 operation 不做 startup reconcile、lease prune、provider mutation 或 GC planning。Docker administration 再复核 task-build image identity，并把两类 entry 投影为以 `kind` 判别的公开联合；Before cache 只采用 registry 已有 state，不因 inventory 改变 generation 或索引。
+`niceeval docker cache inventory` 与 `docker cache gc` 管理构建镜像。before 前缀登记在 snapshot 账本，由 [`niceeval sandbox cache`](../../cli.md#远端-snapshot-before-cache-库存与清理) 查看与清理。
 
-公开 identity 只包含定位 artifact 所需的 task build key/tag/image id，或 before-cache entry id/key/image/base image id；计数只聚合 entry-local lease 与 hold。holder、operation lineage、声明正文和 GC lock 留在 repository 内部。Before cache 的公开归属不扩大 GC：现有 task-build plan/apply 是唯一删除入口。
+Docker cache repository 以单个只读 operation 在同一 transaction snapshot 中列出 entry 及其 active lease 与 hold。该 operation 不做 startup reconcile、lease prune、provider mutation 或 GC planning。公开 identity 只包含定位镜像所需的 build key、tag 与 image ID；holder、operation lineage 和 GC lock 留在 repository 内部。
+
+作为某个 before 前缀 Base 的构建镜像不进入 GC 候选：删除后重新构建会得到新的 image ID，前缀随之失效。

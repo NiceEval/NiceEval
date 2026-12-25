@@ -57,8 +57,8 @@ export interface ParsedHelperEntry {
   readonly program: SyntaxNode;
 }
 
-const PASS_CALLEES = new Set(["defineEval", "defineDataset"]);
-const SCORE_CALLEES = new Set(["defineScoreEval", "defineScoreDataset"]);
+const PASS_CALLEES = new Set(["defineEval"]);
+const SCORE_CALLEES = new Set(["defineScoreEval"]);
 const ADAPTER_CALLEES = new Set(["defineAgent", "defineAdapter"]);
 
 interface EvalStaticFacts {
@@ -244,12 +244,21 @@ function degradedCoverageChannels(program: SyntaxNode): readonly string[] {
   return [...new Set(degraded)].toSorted();
 }
 
-function findCloseQACallOffsets(program: SyntaxNode): readonly number[] {
+function findEvidenceJudgeCallOffsets(program: SyntaxNode): readonly number[] {
+  const topLevelConsts = collectTopLevelConsts(program);
   const offsets: number[] = [];
   walkSyntax(program, (node) => {
     if (node.type !== "CallExpression") return;
     const callee = unwrap(node.callee);
-    if (callee?.type === "MemberExpression" && uncomputedMemberProperty(callee) === "closeQA") {
+    if (callee?.type !== "MemberExpression" || uncomputedMemberProperty(callee) !== "judge") return;
+    const args = callArguments(node);
+    if (args.length !== 2) return;
+    const rawOpts = unwrap(args[1]);
+    const opts =
+      rawOpts?.type === "Identifier" && typeof rawOpts.name === "string"
+        ? (topLevelConsts.get(rawOpts.name) ?? rawOpts)
+        : rawOpts;
+    if (opts?.type === "ObjectExpression" && objectProperty(opts, "evidence") !== undefined) {
       offsets.push(node.start);
     }
   });
@@ -260,7 +269,7 @@ function findCloseQACallOffsets(program: SyntaxNode): readonly number[] {
  * Pure static cross-file checks:
  * - `experiment/mixed-evaluation-kind`
  * - `experiment/timeout-truncates-eval`
- * - `assertion/closeqa-partial-coverage`
+ * - `assertion/judge-evidence-partial-coverage`
  */
 export function lintCrossFileRules(input: {
   readonly evals: readonly ParsedEvalEntry[];
@@ -272,8 +281,8 @@ export function lintCrossFileRules(input: {
 }): readonly LintDiagnostic[] {
   const checkMixed = input.enabledRules.has("experiment/mixed-evaluation-kind");
   const checkTimeout = input.enabledRules.has("experiment/timeout-truncates-eval");
-  const checkCloseQA = input.enabledRules.has("assertion/closeqa-partial-coverage");
-  if (!checkMixed && !checkTimeout && !checkCloseQA) return [];
+  const checkEvidenceJudge = input.enabledRules.has("assertion/judge-evidence-partial-coverage");
+  if (!checkMixed && !checkTimeout && !checkEvidenceJudge) return [];
 
   const diagnostics: LintDiagnostic[] = [];
   const evalFactsByAbsPath = new Map<string, EvalStaticFacts>();
@@ -451,9 +460,9 @@ export function lintCrossFileRules(input: {
     }
   }
 
-  // 3. assertion/closeqa-partial-coverage
-  if (checkCloseQA) {
-    const meta = ruleMeta("assertion/closeqa-partial-coverage");
+  // 3. assertion/judge-evidence-partial-coverage
+  if (checkEvidenceJudge) {
+    const meta = ruleMeta("assertion/judge-evidence-partial-coverage");
     const helperByAbsPath = new Map<string, ParsedHelperEntry>();
     const degradedByAbsPath = new Map<string, readonly string[]>();
 
@@ -490,8 +499,8 @@ export function lintCrossFileRules(input: {
     if (degradedByAbsPath.size > 0) {
       for (const evalEntry of input.evals) {
         if (!inScope(evalEntry.relativePath)) continue;
-        const closeQAOffsets = findCloseQACallOffsets(evalEntry.program);
-        if (closeQAOffsets.length === 0) continue;
+        const evidenceJudgeOffsets = findEvidenceJudgeCallOffsets(evalEntry.program);
+        if (evidenceJudgeOffsets.length === 0) continue;
 
         const matchedAdapters: { readonly path: string; readonly channels: readonly string[] }[] = [];
         for (const stmt of nodesOf(evalEntry.program.body)) {
@@ -510,7 +519,7 @@ export function lintCrossFileRules(input: {
 
         if (matchedAdapters.length === 0) continue;
         const firstAdapter = matchedAdapters[0]!;
-        for (const offset of closeQAOffsets) {
+        for (const offset of evidenceJudgeOffsets) {
           const { line, column } = sourcePosition(evalEntry.source, offset);
           if (isSuppressed(evalEntry.suppressions, line, meta.id)) continue;
           diagnostics.push({
@@ -519,9 +528,9 @@ export function lintCrossFileRules(input: {
             file: evalEntry.relativePath,
             line,
             column,
-            message: `closeQA() is used with adapter "${firstAdapter.path}" whose evidenceCoverage declares non-complete channels (${firstAdapter.channels.join(", ")}).`,
+            message: `judge(..., { evidence }) is used with adapter "${firstAdapter.path}" whose evidenceCoverage declares non-complete channels (${firstAdapter.channels.join(", ")}).`,
             suggestion:
-              "Use judge()/grade() on the observed subset or complete adapter evidenceCoverage before claiming closed-world closeQA().",
+              "Use judge()/grade() on the observed subset or complete adapter evidenceCoverage before requiring evidence-grounded citations.",
             tasteRef: meta.tasteRef,
           });
         }

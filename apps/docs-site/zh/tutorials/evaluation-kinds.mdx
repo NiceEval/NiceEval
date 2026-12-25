@@ -13,7 +13,7 @@ NiceEval 因此有两种评估用例：
 - `defineEval` 是通过制。回答“这次做到了没有”，结果读通过率。适合必须全部满足才有意义的任务，例如测试必须通过、不能泄露密钥。
 - `defineScoreEval` 是计分制。回答“完成了多少”，结果读累计分数。适合有部分进展的任务，例如分步骤的安装、多项质量要求。
 
-一个 Experiment 或评估组里只能有一种。`niceeval check`、`--dry` 和正常运行都会在启动 Agent 或 Sandbox 之前拒绝混用；两种读数都需要时，拆成两个 Experiment。
+一个 Experiment 或评估组里只能有一种。`niceeval exp --dry=check`、`--dry` 和正常运行都会在启动 Agent 或 Sandbox 之前拒绝混用；两种读数都需要时，拆成两个 Experiment。
 
 ## 必须做到的事用 `defineEval`
 
@@ -28,28 +28,28 @@ export default defineEval({
     t.check(turn.reply, includes("原因")).label("说明失败原因");
 
     const tests = await t.sandbox.runCommand("pnpm", ["test"]);
-    await t.check(tests, commandSucceeded()).label("测试通过").orStop();
+    t.check(tests, commandSucceeded()).label("测试通过");
   },
 });
 ```
 
-Boolean `matched` 进入 Verdict；`mismatched` 使最终 Verdict 为 `failed`，但不会阻止其它 Assertion 继续登记和结算。需要让后续代码依赖这条结果时，`await handle.orStop()`。
+Boolean `matched` 进入 Verdict；`mismatched` 使最终 Verdict 为 `failed`，但不会阻止其它 Assertion 继续登记和结算。需要让后续代码依赖这条结果时，写 `await handle.require()`。
 
 ## 连续质量线
 
-`defineScoreMatch(...)` 和 `defineJudge(...)` 这类 Match 产生 `[0, 1]` 的 measurement。通过制评估在 handle 上用 `.gate(minimum)` 建立质量门：
+`t.grade(...)`、`defineScoreMatch(...)` 这类检查产生 `[0, 1]` 的 measurement。通过制评估在 handle 上用 `.gate(minimum)` 建立质量门：
 
 ```ts
-t.judge(turn.reply, "回答准确说明了预期要点。")
+t.grade(turn.reply, "回答说明预期要点的完整程度。")
   .gate(0.8)
   .label("回答接近期望内容");
 ```
 
-低于 Match 上形成的阈值时，这项要求失败。只想留下不影响判定的说明时用 `t.diagnostic(...)`，不要登记无消费的测量值。
+低于最低分时，这项要求失败。只想记录、不想影响判定时写 `.recordOnly()`；两者都不写会报错，指出是哪一行。
 
 ## 走完三步也要记三分
 
-分步骤任务适合 `defineScoreEval`。Assertion 默认只保存 evaluation，不计分；`.score(n)` 才让该项贡献分数。Boolean matched 贡献 `n`，mismatched 贡献 `0`；measurement `m` 贡献 `m * n`。
+分步骤任务适合 `defineScoreEval`。每条检查都要写明用途，`.score(n)` 让该项贡献分数。Boolean matched 贡献 `n`，mismatched 贡献 `0`；measurement `m` 贡献 `m * n`。
 
 ```ts
 import { defineScoreEval } from "niceeval";
@@ -73,7 +73,7 @@ export default defineScoreEval({
 });
 ```
 
-`t.score(n)` 直接登记 contribution，`n` 必须 finite 且不小于零，返回的 handle 只能配置 `key` 与 `label`。Judge 或其他 measurement 可以在同一 handle 上调用 `.gate(minimum)` 和 `.score(n)`；两者任意先后，evaluator 都只求值一次。
+`t.score(n)` 直接登记 contribution，`n` 必须 finite 且不小于零，返回的 handle 只能配置 `label`。Judge 或其他 measurement 可以在同一 handle 上调用 `.gate(minimum)` 和 `.score(n)`；两者任意先后，evaluator 都只求值一次。
 
 `test` 正常返回时，NiceEval 自动算出最终分数。没有计分项也是有效结果，得到正式 `score: 0`；这表示评估成功形成了零分，不是执行失败或证据不足。
 
@@ -88,22 +88,16 @@ export default defineScoreEval({
 
 ## Judge 也是 Measurement
 
-`defineJudge` 声明一个受管 Judge Match。作者把完成判断所需的值组成带语义字段的材料。
-裁判可以直接传给 `t.judge`，无需在评估上登记。模型默认使用项目的 `judgeProvider`；单题只换模型时设置 `judge: "judge-model"`。
+`judge` 判断是否满足，得到 `0` 或 `1`；`grade` 按程度评分。标准直接写在检查处，默认材料是这一轮的对话，补充背景用 `context`。
+模型默认使用项目的 `judgeProvider`；单题只换模型时设置 `judge: "judge-model"`。
 
 ```ts
-const explainsMotive = defineJudge({ rubric: "根据 change 评价 explanation 是否说明变更动机。",
-});
-const explainsRisk = defineJudge({ rubric: "根据 change 评价 explanation 是否识别具体风险。",
-});
-
 export default defineEval({
   async test(t) {
     const change = "把缓存键加入模型版本";
     const turn = await t.send(`说明这项变更的动机和风险：${change}`);
-    const material = { change, explanation: turn.reply };
-    t.judge(material, explainsMotive).gate(0.8).label("变更动机");
-    t.judge(material, explainsRisk).gate(0.8).label("具体风险");
+    turn.judge("说明了变更动机。").gate(1).label("变更动机");
+    turn.grade("识别具体风险的完整程度。").gate(0.8).label("具体风险");
   },
 });
 ```
@@ -127,7 +121,7 @@ t.check(quantile(intervalsMs, 0.9), atMost(3000)).gate();
 
 `measured` 将 null 保留为带原因的不可判定材料，不会当成零。`t.score` 要求比例在 0 到 1 之间，不隐式截断；领域确需限定范围时请显式处理。
 `quantile` 默认采用线性插值，也可传 `{ method: "nearest-rank" }`。结果的 `statistics` 提供样本数、分位点和算法；空样本返回 `no-samples`，无效样本返回 `non-finite-sample`。
-纯统计报告可以由 Adapter 用 `ctx.attach` 保存为 Markdown 或 JSON 附件，无需创建恒真 check。
+只想展示一个数值时用 `t.note(label, value)`。纯统计报告可以由 Adapter 用 `ctx.attach` 保存为 Markdown 或 JSON 附件，无需创建恒真 check。
 
 ## 代码任务用真实命令验收
 
@@ -145,6 +139,7 @@ await t.check(
 - 把每个必须成立的条件登记为 Boolean Assertion，让一次 Attempt 收集完整失败信息。
 - 把可以独立失败、独立计权或需要单独诊断的开放式标准拆成多个 Judge。
 - 只有不可分割的整体质量维度才使用一个 Judge 的 measurement 乘单项权重。
-- 后续步骤依赖某条结果时，`await handle.orStop()`。
+- 后续步骤依赖某条结果时，写 `await handle.require()`。计分制里想提前结束但保留得分时，用普通的 `if` 返回。
+- 诊断性检查写 `.recordOnly()`，它不可用时不影响正式成绩。
 - 任务存在有意义的部分完成度时使用 `defineScoreEval`；`test` 正常返回时自动收尾。
 - 开放式语义用 Judge；可精确检查的文件、命令与结构化输出优先用确定性 Match。

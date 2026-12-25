@@ -46,11 +46,11 @@ When `locked` also appears, wait for the lock holder to finish before assessing 
 | `source-attachment-unsupported` | The installed version does not support a source attachment | Check the installed version, save diagnostics with `niceeval show @<locator>`, and report it |
 | `source-attachment-invalid` | A required attachment has invalid contents | Preserve the records, collect evidence with `niceeval show @<locator>`, and report it |
 | `reuse-contract-mismatch` | The reuse contracts differ | Check the comparison items in `--dry --json`, then rerun |
-| `identity-mismatch` | The current execution identity differs from the source | Read the specific differences; if needed, check adoption eligibility with `niceeval accept @<locator> --dry`, otherwise rerun |
+| `identity-mismatch` | The current execution identity differs from the source | Read the specific differences; if needed, check adoption eligibility with `niceeval exp accept @<locator> --dry`, otherwise rerun |
 | `duration-domain-mismatch` | Historical duration and current timeout rules use different measurement domains | Inspect duration with `niceeval show @<locator> timing`, then rerun |
 | `timeout-exceeded` | Historical execution exceeded the current timeout | Check the current `timeout`; inspect duration with `timing`, confirm the limit, then rerun |
 | `attempt-outcome-ineligible` | The historical execution outcome is ineligible for reuse | Diagnose execution issues with `niceeval show @<locator>`, then rerun |
-| `adoption-unproven` | The referenced previous result cannot be proved applicable to the current target | Inspect the rejection reason with `niceeval accept @<locator> --dry`; do not force adoption, and rerun if needed |
+| `adoption-unproven` | The referenced previous result cannot be proved applicable to the current target | Inspect the rejection reason with `niceeval exp accept @<locator> --dry`; do not force adoption, and rerun if needed |
 | `verdict-ineligible` | The historical Verdict is neither reusable `passed` nor `failed` | Diagnose `errored` or `skipped` with `niceeval show @<locator>`, then rerun |
 | `score-incomplete` | A score-only Eval has no complete score | Diagnose scoring with `niceeval show @<locator> assertions`, then rerun |
 | `dynamic-module-unresolved` | Source dependencies cannot be determined statically, so the previous result cannot be proved still applicable | Switch to a literal import or a managed loader at the file, line, and column in the diagnostic, then run `--dry` again; with dynamic loading kept, it executes every time |
@@ -113,11 +113,29 @@ The assertion image command writes the complete image to a file and rejects `--j
 ## `niceeval compare`
 
 ```sh
-niceeval compare run:<baseline-id> -- run:<candidate-id> --mode paired --max-regressions 0
+niceeval compare run:<baseline-id> -- run:<candidate-id> --max-drop 5
+niceeval compare exp:<baseline-id> -- exp:<candidate-id>
 ```
 
-Each group needs at least one Run. Separate Runs within a group with spaces. Modes are `paired`, `side-by-side`, and `exact`.
-`--max-regressions` applies to paired or exact mode and fails when regressions exceed the allowance. Add `--json` for the same comparison's machine result.
+Each group needs at least one Run or Experiment, separated by spaces. `exp:<id>` uses the results that `show exp:<id>` displays, and the output lists the Runs it read.
+
+The command averages the pass rate or score of each eval on both sides. It then reports the mean difference, a 95% interval, and a conclusion: `better`, `worse`, or `inconclusive`.
+`inconclusive` means there is not enough evidence. It does not mean both sides are equal. Add evals, or raise `attempts` per eval, and compare again.
+Errored, skipped, and missing Attempts are counted separately and are not failures.
+
+`--max-drop <n>` allows the candidate to be `n` below the baseline. Pass rates use percentage points; scores use the mean points per eval:
+
+| Exit code | Meaning |
+| ---: | --- |
+| `0` | The 95% interval excludes a drop larger than `n`, and the candidate results are complete |
+| `1` | The whole interval is a drop larger than `n`, or the command itself failed |
+| `3` | Not enough evidence, or the candidate has errored, skipped, or missing Attempts; the output says what is missing |
+
+Small samples usually end in `3`, for example 20 evals with one Attempt each. The common approach is to raise `attempts` so each eval is sampled several times.
+Attempts that early exit made unnecessary are not missing.
+
+Pass and score evals are judged separately. Any regression gives `1`; otherwise any lack of evidence gives `3`.
+With `--json`, read the difference from `comparison.evalDifference` and the decision from `comparison.gate`.
 
 ## `niceeval view`
 
@@ -183,8 +201,6 @@ The table below is generated from each command's own option definitions. Flags n
 |---|---|---|---|
 | `--help` | `niceeval` | boolean | Print the root command index. |
 | `--version` | `niceeval` | boolean | Print the installed NiceEval version. |
-| `--tag` | `niceeval check`, `niceeval exp`, `niceeval exp list` | string | Select only Evals with this tag. |
-| `--help` | `niceeval check`, `niceeval exp`, `niceeval exp list`, `niceeval exp rename`, `niceeval exp --after`, `niceeval debug`, `niceeval accept`, `niceeval invocation` | boolean | Print help for this command. |
 | `--experiment` | `niceeval exp` | string[] | Narrow the current project's results by Experiment selector. |
 | `--attempts` | `niceeval exp` | number | Run each selected Eval the given number of times. |
 | `--max-concurrency` | `niceeval exp` | number | Limit the number of Attempts executing at the same time. |
@@ -193,31 +209,30 @@ The table below is generated from each command's own option definitions. Flags n
 | `--sandbox-before-cache` | `niceeval exp` | string | Use or bypass the Sandbox preparation cache. |
 | `--timeout` | `niceeval exp` | number | Set each Attempt's timeout in milliseconds. |
 | `--budget` | `niceeval exp` | number | Set this Invocation's budget in US dollars. |
+| `--tag` | `niceeval exp`, `niceeval exp list` | string | Select only Evals with this tag. |
 | `--junit` | `niceeval exp` | string | Write the required JUnit report. |
 | `--json` | `niceeval exp` | boolean | Write this command's machine document or event stream. |
-| `--dry` | `niceeval exp` | boolean | Plan without creating an Invocation. |
+| `--dry` (alone means `plan`) / `--dry=plan\|check\|steps` | `niceeval exp` | `plan` \| `check` \| `steps` | Preview without running: `check` checks selection and Sandbox linking, `plan` lists reused and rerun results, `steps` lists preparation steps. |
 | `--rerun` (alone means `failed`) / `--rerun=failed\|all` / `--rerun failed\|all` | `niceeval exp` | `failed` \| `all` | Request a rerun of failed targets or all targets. |
 | `--keep-sandbox` (alone means `failed`) / `--keep-sandbox=failed\|all` | `niceeval exp` | `failed` \| `all` | Keep the Sandbox of failed or all finished Attempts. |
 | `--pause-on-failure` | `niceeval exp` | boolean | Pause failed Attempts before cleanup for native debugging. |
 | `--no-pause` | `niceeval exp` | boolean | Disable failure pauses configured by the project. |
 | `--early-exit` / `--no-early-exit` | `niceeval exp` | boolean | Stop the Eval's remaining Attempts after one result passes. |
+| `--help` | `niceeval exp`, `niceeval exp list`, `niceeval exp status`, `niceeval exp accept`, `niceeval exp recover` | boolean | Print help for this command. |
+| `--evals` | `niceeval exp list` | boolean | List Evals instead of Experiments. |
 | `--json` | `niceeval exp list` | boolean | Write this command's machine document or event stream. |
-| `--run` | `niceeval exp rename` | string[] | Select one exact Run to adopt into the target Experiment; repeating it is rejected. |
-| `--dry` | `niceeval exp rename` | boolean | Preview an explicit Experiment rename. |
-| `--json` | `niceeval exp rename` | boolean | Write this command's machine document or event stream. |
-| `--after` | `niceeval exp --after` | boolean | Run explicit Experiment after recovery. |
-| `--json` | `niceeval exp --after` | boolean | Write this command's machine document or event stream. |
-| `--recover-shared-state` | `niceeval exp --after` | string | Name the shared state key to recover explicitly. |
-| `--owner-token` | `niceeval exp --after` | string | Provide the exact shared state owner token. |
-| `--confirm-owner-terminated` | `niceeval exp --after` | boolean | Confirm that the recorded owner has terminated. |
-| `--confirm-remote-quiesced` | `niceeval exp --after` | boolean | Confirm that the remote shared state is quiescent. |
-| `--json` | `niceeval debug` | boolean | Write this command's machine document or event stream. |
-| `--run` | `niceeval accept` | string[] | Adopt one published exact Run; repeating it is rejected. |
-| `--to` | `niceeval accept` | string | Adopt unchanged locators into a renamed target Experiment under experiment-rename/v1. |
-| `--dry` | `niceeval accept` | boolean | Complete adoption preflight without publishing a new Run. |
-| `--confirm-source` | `niceeval accept` | string | Confirm equivalent behavior with the digest from the reviewed source preview. |
-| `--all` | `niceeval invocation` | boolean | Include status entries for completed Invocations. |
-| `--json` | `niceeval invocation` | boolean | Write this command's machine document or event stream. |
+| `--experiment` | `niceeval exp status` | string[] | List only Invocations of Experiments under this path prefix. |
+| `--all` | `niceeval exp status` | boolean | Include status entries for completed Invocations. |
+| `--json` | `niceeval exp status` | boolean | Write this command's machine document or event stream. |
+| `--run` | `niceeval exp accept` | string[] | Adopt one published exact Run; repeating it is rejected. |
+| `--to` | `niceeval exp accept` | string | Adopt into a renamed target Experiment; its execution behavior must be unchanged. |
+| `--dry` | `niceeval exp accept` | boolean | Complete adoption preflight without publishing a new Run. |
+| `--confirm-source` | `niceeval exp accept` | string | Confirm equivalent behavior with the digest from the reviewed source preview. |
+| `--json` | `niceeval exp accept` | boolean | Write the machine document of a whole-Run rename; only when both `--run` and `--to` are given. |
+| `--recover-shared-state` | `niceeval exp recover` | string | Name the shared state key to recover explicitly. |
+| `--owner-token` | `niceeval exp recover` | string | Provide the exact shared state owner token. |
+| `--confirm-owner-terminated` | `niceeval exp recover` | boolean | Confirm that the recorded owner has terminated. |
+| `--confirm-remote-quiesced` | `niceeval exp recover` | boolean | Confirm that the remote shared state is quiescent. |
 | `--state` | `niceeval run list` | string[] | Filter by Run state; repeat to match any of the selected states. |
 | `--experiment` | `niceeval run list` | string[] | Filter Runs by one Experiment ID path prefix. |
 | `--limit` | `niceeval run list` | string | Limit the number of Runs and report the omitted count. |
@@ -252,8 +267,7 @@ The table below is generated from each command's own option definitions. Flags n
 | `--compact` | `niceeval show` | boolean | Render Run planned attempts as a compact table. |
 | `--output` | `niceeval show` | string | Write an attachment or an Assertion image to this file. |
 | `--help` | `niceeval show` | boolean | Print help for this command. |
-| `--mode` | `niceeval compare` | string | Comparison mode: paired (default), side-by-side, or exact. |
-| `--max-regressions` | `niceeval compare` | string | Maximum allowed regressions; paired or exact mode. |
+| `--max-drop` | `niceeval compare` | string | Allowed drop: percentage points for pass rates, points for scores. Exits 0, 1, or 3 if undecided. |
 | `--help` | `niceeval compare` | boolean | Print compare help. |
 | `--no-open` | `niceeval view` | boolean | Do not ask the operating system to open a browser. |
 | `--port` | `niceeval view` | string | Choose the loopback listening port; 0 picks one automatically. |
@@ -264,21 +278,16 @@ The table below is generated from each command's own option definitions. Flags n
 | `--domain` | `niceeval docker cache inventory`, `niceeval docker cache gc` | string | Select one Docker cache domain managed by NiceEval. |
 | `--apply` | `niceeval docker cache gc` | string | Apply a previously issued Docker cache reclamation plan. |
 | `--help` | `niceeval docker` | boolean | Print help for this command. |
-| `--development` | `niceeval sandbox provider doctor`, `niceeval sandbox provider inventory`, `niceeval sandbox provider gc` | boolean | Diagnose the isolated Incus development domain instead of reference. |
 | `--json` | `niceeval sandbox` | boolean | Print sandbox maintenance output as JSON. |
-| `--apply` | `niceeval sandbox provider gc` | string | Apply an immutable Incus GC preview by plan id. |
-| `--unused-for` | `niceeval sandbox provider gc` | string | Preview Incus artifacts unused for a duration such as 30d. |
-| `--provider` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter remote snapshot cache entries by provider (instabox, e2b, opensandbox). |
-| `--project` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter remote snapshot cache entries by project name. |
-| `--state` | `niceeval sandbox cache ls` | string[] | Filter remote snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all). |
+| `--provider` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter snapshot cache entries by provider (docker, instabox, e2b, opensandbox). |
+| `--project` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter snapshot cache entries by project name. |
+| `--state` | `niceeval sandbox cache ls` | string[] | Filter snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all). |
 | `--older-than` | `niceeval sandbox cache prune` | string | Include ready snapshots older than a duration such as 7d or 24h when pruning. |
 | `--all` | `niceeval sandbox cache prune` | boolean | Include all unheld ready snapshots in the current execution domain when pruning. |
 | `--remote` | `niceeval sandbox cache ls` | boolean | Also inspect remote niceeval-* snapshots on the Instabox account. |
 | `--untracked` | `niceeval sandbox cache prune` | boolean | Also prune remote niceeval-* snapshots absent from the current ledger (requires --older-than or --all). |
-| `--dry` | `niceeval sandbox cache prune` | boolean | Preview remote snapshot cache prune candidates without mutating the ledger or provider. |
+| `--dry` | `niceeval sandbox cache prune` | boolean | Preview snapshot cache prune candidates without mutating the ledger or provider. |
 | `--help` | `niceeval sandbox` | boolean | Print help for this command. |
-| `--tag` | `niceeval list` | string | Select only Evals with this tag. |
-| `--help` | `niceeval list` | boolean | Print help for this command. |
 
 {/* GENERATED:END cli-flags */}
 
@@ -288,4 +297,4 @@ The table below is generated from each command's own option definitions. Flags n
 
 An Eval can be dispatched as soon as its preparation chain settles; other pairs can continue preparing in parallel. Linear actions with the same frequency share one preparation instance and publish a cache entry only at pair terminals, branches, or frequency changes.
 
-Use `niceeval invocation show <id>` to inspect unsettled preparation nodes, phase start times, and Provider-native instance identifiers. Add `--json` so scripts can read the same observations. Machine callers can import `decodeExpPrepareEvent` and `decodeSessionShowDocument` from `niceeval/experiment/host` to validate the output.
+Use `niceeval exp status <id>` to inspect unsettled preparation nodes, phase start times, and Provider-native instance identifiers. Add `--json` so scripts can read the same observations. Machine callers can import `decodeExpPrepareEvent` and `decodeSessionShowDocument` from `niceeval/experiment/host` to validate the output.

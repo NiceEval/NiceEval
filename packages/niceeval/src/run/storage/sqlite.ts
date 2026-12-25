@@ -1215,24 +1215,6 @@ export function readRunResource(recordStorageRoot: string, runId: string, cutoff
   });
 }
 
-export function listRunResources(
-  recordStorageRoot: string,
-  input?: Parameters<typeof listRunResourcesOnConnection>[1],
-) {
-  return runCommand<RunResourcePage>(recordStorageRoot, {
-    _tag: "run-list",
-    input,
-  });
-}
-
-export function readPublishedAttempt(recordStorageRoot: string, attemptId: string, cutoff?: PublicationCutoff) {
-  return runCommand<PublishedAttempt | undefined>(recordStorageRoot, {
-    _tag: "run-read-attempt",
-    attemptId,
-    cutoff,
-  });
-}
-
 /** Convert unexpected SQLite constraint failures into the internal storage vocabulary. */
 export function asRunStorageError(cause: unknown): RunStorageError {
   if (cause instanceof RunStorageError) return cause;

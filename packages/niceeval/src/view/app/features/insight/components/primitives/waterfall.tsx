@@ -21,7 +21,7 @@ export interface WaterfallNode {
   children: readonly WaterfallNode[];
 }
 
-export interface WaterfallRow {
+interface WaterfallRow {
   key: string;
   label: LocalizedText;
   durationMs: number | undefined;
@@ -33,7 +33,7 @@ export interface WaterfallRow {
 
 export type WaterfallContent = readonly WaterfallRow[];
 
-export interface WaterfallProps {
+interface WaterfallProps {
   /** 多 attempt 行为 WaterfallRow[]；单树可包成一行。 */
   nodes: WaterfallContent | undefined;
   /** 区块标题;Content 缺席或空时整块(含标题)不渲染。 */
@@ -357,23 +357,6 @@ function renderWaterfallWeb(
       </ul>
     </section>
   );
-}
-
-export function waterfallText(rows: WaterfallContent, locale: ReportLocale, title?: LocalizedText): string {
-  const lines = rows
-    .map((row) => {
-      const totalNodes = countNodes(row.nodes);
-      const failedNodes = countFailed(row.nodes);
-      const parts = [
-        resolveLocalizedText(row.label, locale),
-        formatDurationOrMissing(row.durationMs),
-        countText(locale, "nodes", totalNodes),
-        ...(failedNodes > 0 ? [`✗ ${countText(locale, "failed", failedNodes)}`] : []),
-      ];
-      return parts.join(" · ");
-    })
-    .join("\n");
-  return title !== undefined ? `${resolveLocalizedText(title, locale)}\n${lines}` : lines;
 }
 
 /** 时间树与瀑布:一批带起止偏移的节点,可逐层展开。 */

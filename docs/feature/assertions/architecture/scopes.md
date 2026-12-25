@@ -29,14 +29,14 @@ Session scope 包含本 Session 在 getter 处之前的全部 Turn，因此 scop
 ## 材料 receiver 与调用切面
 
 每个 receiver 私有保存 runtime、assertOpen、readContext、scopeIdentity、readCut 与 closed。
-check 和 closeQA 是捕获 receiver 的闭包；提取方法后仍使用原 scope，不读取 this、全局 ctx 或按名称探测应用。
+check、judge 和 grade 是捕获 receiver 的闭包；提取方法后仍使用原 scope，不读取 this、全局 ctx 或按名称探测应用。
 Adapter ctx 来自 create 的返回值，没有 Agent scope 字段；材料定义不建立另一份 reader 注册表。
 
 Agent scopeIdentity 校验 Turn 的 sessionId/turnId/scopeId、Session 的 sessionId/scopeId，以及 Attempt 的 scopeId。
 reader 前先捕获正式 producer sequence，将不可变 cut 放入本次调用的私有 frame，再读取 ctx。
 getter 从正式 owner 取得新不可变切面，facade 转发属性描述符，不能在对象 spread 时提前求值。
 
-reader 同步且纯，不调用断言、模型或应用动作。读取期间重入 check/closeQA 在下一次读取前拒绝，finally 清除私有读取标记。
+reader 同步且纯，不调用断言、模型或应用动作。读取期间重入 check 或 judge 在下一次读取前拒绝，finally 清除私有读取标记。
 reader 返回的受管集合必须具有相同 runtime owner、scope 与 sequence cut。
 跨 owner 或 scope 为作者错误；材料 reader 返回旧 cut 为 unavailable，不以旧前缀证明完整问答。
 显式 managed subject 的 check 仍按前文使用 subject 自带 cut，不重新裁切。
@@ -62,7 +62,7 @@ Session 与 Attempt 使用各自 call-time cut；关联、enrichment 和完整�
 排序按正式 Session 分组与 sessionSequence，不把跨 Session 数组顺序解释为墙钟因果。
 正式 summary 保持字段标签，不冒充 provider 原文。
 
-通用 closeQA 在参数验证后把材料声明与问题编译为私有评分 Match，再交给同一 receiver 的 check。
+带 `evidence` 的 judge 在参数验证后把材料声明与问题编译为私有评分 Match，再交给同一 receiver 的 check。
 编译不执行 reader、不捕获应用事实、不取得新 runtime；Agent 默认与领域简写都归一化为现有 MaterialMatch。
 关闭作者阶段先禁止登记和读取，清除全部 receiver 的 readContext/readCut/default-reader 与私有 cut frame。
 提取的方法同样先被 guard 拒绝；已登记断言只持有捕获事实，不能重新读应用或发送模型。
@@ -110,6 +110,6 @@ Adapter 或 transport 不能给出可信 snapshot 时，Attempt 是 execution er
 
 ## 停止
 
-scoped Boolean handle 可 `await .orStop()`。mismatch 会设置 authoring stop latch；已登记 scope Assertion
+scoped Boolean handle 可 `await .require()`。mismatch 会设置 authoring stop latch；已登记 scope Assertion
 仍结算，未执行到的源码不会凭空产生结果。`stop` 的持久 source site 只保存实际执行的位置；详细的
 handle 规则见 [Assertions Library](../library/README.md#handle-配置)。

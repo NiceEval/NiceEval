@@ -3,7 +3,6 @@ import { access } from "node:fs/promises";
 import { Effect, type Scope } from "effect";
 import { normalizeExternalCause } from "../shared/external-cause.ts";
 import { isDockerCacheRepositoryResult } from "../sandbox/docker-cache-repository.ts";
-import { isIncusRepositoryResult } from "../sandbox/incus/repository.ts";
 import { isBeforeCacheSnapshotRepositoryResult } from "../sandbox/remote-snapshot/ledger.ts";
 import {
   UserDatabaseBusy,
@@ -83,11 +82,7 @@ function isResult(value: unknown): value is UserDatabaseRepositoryResult | { rea
   if (typeof value !== "object" || value === null) return false;
   if (Reflect.get(value, "kind") === "void") return true;
   if (Reflect.get(value, "repository") !== DURABLE_STATE_REPOSITORY) {
-    return (
-      isDockerCacheRepositoryResult(value) ||
-      isIncusRepositoryResult(value) ||
-      isBeforeCacheSnapshotRepositoryResult(value)
-    );
+    return isDockerCacheRepositoryResult(value) || isBeforeCacheSnapshotRepositoryResult(value);
   }
   const operation = Reflect.get(value, "operation");
   if (operation === "put") return Number.isSafeInteger(Reflect.get(value, "changes"));

@@ -364,9 +364,3 @@ export function canonicalizeRecordJson(
   const result = canonicalizeRecordValue(input, limits);
   return Result.isFailure(result) ? Result.fail(result.failure) : Result.succeed(result.success as RecordJson);
 }
-
-export function canonicalRecordJsonText(value: RecordJson): string {
-  const text = JSON.stringify(value);
-  if (text === undefined) throw new Error("Canonical Record JSON must be serializable");
-  return text;
-}

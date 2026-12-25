@@ -22,7 +22,7 @@ export default defineEval({
       `${SKIP_BUILD_NOTE}${REPLY_DIRECTIVE}请精确执行以下 shell 命令,把它的 stdout 原样贴回来,` +
         `不要输出其它内容:\n${PLUGIN_CHECK_CMD}`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     // Bub 会在工具完成后自动追问“继续任务”；模型可能不再逐字复述 stdout。协议证据应落在
     // 同一笔已完成的工具调用及其结果上，不能把最终措辞当成 pythonPlugins 契约。
     turn.calledTool(

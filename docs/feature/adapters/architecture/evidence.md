@@ -43,7 +43,7 @@ interface EvidenceCoverage {
   readonly events: EvidenceCoverageEntry;
   /** action 生命周期（工具正负断言、顺序、失败的依据）。 */
   readonly actions: EvidenceCoverageEntry;
-  /** assistant / user message（turn.reply / t.reply 的值 Match 与 eventMatch(message) 的依据）。 */
+  /** assistant / user message（turn.reply / session.reply 的值 Match 与 eventMatch(message) 的依据）。 */
   readonly messages: EvidenceCoverageEntry;
   /** usage（token / cost 上限断言的依据）。 */
   readonly usage: EvidenceCoverageEntry;
@@ -56,14 +56,14 @@ interface EvidenceCoverage {
 type TurnEvidenceCoverage = Partial<EvidenceCoverage>;
 ```
 
-声明分两层。Agent 层必须把六个通道逐一说清，不能靠省略表达“不知道”：
+声明分两层：
 
-- **Agent 级默认**：`defineAgent` / `defineSandboxAgent` 的 `evidenceCoverage` 是必填字段，声明该 Adapter 的常态完整性。
-  官方 SDK 适配器可以用全通道 complete 的 `completeEvidenceCoverage` 常量；手写映射必须为每个通道选择 complete、partial 或 unavailable，并为后两者写原因。
+- **Agent 级默认**：`defineAgent` / `defineSandboxAgent` 的 `evidenceCoverage` 声明该 Adapter 的常态完整性。省略时只有 `messages` 与 `status` 为 complete，其余通道为 unavailable，原因写明 Agent 没有声明。
+  一旦声明就写全六个通道，为 partial 与 unavailable 写原因；官方 SDK 适配器可以用全通道 complete 的 `completeEvidenceCoverage` 常量。
 - **Turn 级降级**：`Turn.evidenceCoverage?: TurnEvidenceCoverage` 只列本轮相对 Agent 默认值的降级（这一轮流断了、这一轮拿不到 usage）。省略整个字段表示本轮沿用 Agent 声明；省略其中某个通道表示该通道沿用，不能升格。
 - attempt 级聚合取各 turn 的最差值（unavailable < partial < complete），随判定提交进 Record 的必填 `evidenceCoverage` 事实（见 [Record](../../run/architecture/README.md)），报告据此展示证据完整性。
 
-这种强制显式声明不是 capability 问卷：它不启用功能，只阻止“Adapter 什么都没说”被持久化成含糊的第四种状态。JavaScript 输入漏字段同样在 Agent 构造期报错。
+默认值只承诺一次成功的 `send` 必然提供的事实，所以省略不会让看不见的工具调用、事件或用量被当成没有发生。声明不启用任何功能；声明里漏写通道会在 Agent 构造期报错。
 
 消费规则单点定义在 [Severity 与 Verdict](../../verdict/architecture.md)，核心是**三值逻辑对正负断言都成立**：
 

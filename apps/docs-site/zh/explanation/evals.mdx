@@ -17,12 +17,11 @@ import { includes, jsonMatch, toolMatch } from "niceeval/expect";
 export default defineEval({
   description: "Brooklyn weather query",
   async test(t) {
-    await t.send("What's the weather like in Brooklyn today?");
-    t.succeeded();
+    const turn = await t.send("What's the weather like in Brooklyn today?");
     t.calledTool(
       toolMatch("get_weather", { input: jsonMatch({ city: "Brooklyn" }) }).exactly(1),
     );
-    t.check(t.reply, includes("sunny"));
+    t.check(turn.reply, includes("sunny"));
   },
 });
 ```
@@ -102,7 +101,7 @@ npx niceeval exp local weather/brooklyn
 
 ## 判定与测量值
 
-通过制里，Boolean 检查默认影响判定；计分制里，Boolean 检查默认只记录结果。连续测量值和 Judge 打分是 0 到 1 之间的数，两种题型都用 `.gate(minimum)` 设最低分：通过制低于最低分判 `failed`，计分制低于最低分将整题最终得分归 `0` 并保留原始累加值与诊断。完整规则见 [Assertion 与 Match](/zh/explanation/assert)。
+通过制里，Boolean 检查默认影响判定；计分制里，每条检查都要写明用途：计分、设门槛，或用 `.recordOnly()` 只记录。连续测量值和 Judge 打分是 0 到 1 之间的数，两种题型都用 `.gate(minimum)` 设最低分：通过制低于最低分判 `failed`，计分制低于最低分将整题最终得分归 `0` 并保留原始累加值与诊断。完整规则见 [Assertion 与 Match](/zh/explanation/assert)。
 
 ## `*.eval.ts` 约定
 
@@ -123,8 +122,8 @@ export default rows.map((row) =>
   defineEval({
     description: row.task,
     async test(t) {
-      await t.send(row.prompt);
-      t.check(t.reply, equals(row.expected));
+      const turn = await t.send(row.prompt);
+      t.check(turn.reply, equals(row.expected));
     },
   }),
 );

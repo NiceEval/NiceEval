@@ -12,9 +12,10 @@ Run 保存已发布 Attempt 与 Planned attempt binding。当前目标先逐位�
 
 | 当前位置 | 适用性 | 当前质量指标 | 默认执行选择 |
 | --- | --- | --- | --- |
-| 有符合输入与证据条件的 Attempt | `reuse` | 按 Pass 或 Score 规则计入 | 沿用 |
+| 有符合输入与证据条件的 Attempt 和判分 | `reuse` | 按 Pass 或 Score 规则计入 | 沿用 |
 | 没有历史位置或 Member | `gap`，保留具体缺失原因 | 不计零分 | 执行 |
-| 只有输入不同的旧 Attempt | `gap: identity-mismatch`，附旧 locator | 旧分数只在历史中显示 | 执行，或先审阅允许的采用 |
+| 执行身份相同、判分身份不同，或判分缺少 Judge 结果 | `gap`，附[重判资格](../../replayable-grading/architecture.md#处理选择) | 旧分数只在历史中显示 | 能证明正确时重判，否则执行 |
+| 只有执行身份不同的旧 Attempt | `gap: identity-mismatch`，附旧 locator | 旧分数只在历史中显示 | 执行，或先审阅允许的采用 |
 | 绑定 State 的位置 | `gap: stateful-input` | 历史分数只在固定 Run 中显示 | 真实执行，仍受预算与取消约束 |
 | 最近位置仍在运行 | `gap`，显示 pending | 不计零分 | 按 Coordination 的占用等待 |
 | 历史执行出错、证据不完整或时长不合格 | `gap`，显示实际原因 | 不以旧分数补齐 | 执行 |
@@ -34,6 +35,7 @@ ProjectTarget + published facts at cutoff
               ↓ invocation options
         ExecutionReusePlan
           ├─ reuse ───────────────────┐
+          ├─ regrade → replay / Judge ┤
           └─ execute → scheduler → outcomes
                                       ↓
                   coordinator → slot publications → Run close
@@ -69,6 +71,7 @@ interface TargetSlot {
   /** Zero-based current attempt; copied to Core SlotIdentity.attemptOrdinal. */
   readonly attempt: number;
   readonly executionIdentityDigest: string;
+  readonly gradingIdentityDigest: string;
   readonly timeout?: DurationLimit;
 }
 
@@ -79,6 +82,7 @@ interface DurationLimit {
 
 type RecordedAttemptClaim =
   | "execution-identity"
+  | "grading-identity"
   | "attempt-outcome"
   | "assertion-verdict"
   | "execution-duration";
@@ -92,7 +96,7 @@ interface ExecutionComparison {
   readonly sourceState: string; // exact state returned by the relevant Core or fixed-Attachment reader
   readonly result: "match" | "mismatch" | "ineligible" | "not-comparable";
   readonly reason: string;
-  readonly explanation?: IdentityExplanation; // execution-identity 不相等时说明输入差异，见「差异说明」
+  readonly explanation?: IdentityExplanation; // 任一身份不相等时说明输入差异，见「差异说明」
 }
 ```
 
@@ -123,11 +127,12 @@ interface CurrentTarget {
 }
 
 type CurrentTargetSlot = Pick<TargetSlot,
-  "experimentId" | "evalId" | "attempt" | "executionIdentityDigest" | "timeout">;
+  "experimentId" | "evalId" | "attempt" | "executionIdentityDigest" | "gradingIdentityDigest" | "timeout">;
 
 interface ProjectTargetPolicy {
   readonly identity: ExecutionPolicyIdentity;
   readonly rerun: "none" | "failed" | "all";
+  readonly regrade: "auto" | "only" | "all";
   readonly keepSandbox: boolean;
 }
 
@@ -137,6 +142,7 @@ interface ExecutionReusePlan {
   readonly effectiveOptions: Readonly<JsonValue>;
   readonly slots: readonly ExecutionReusePlanSlot[];
   readonly reuse: readonly ReusePlanSlot[];
+  readonly regrade: readonly RegradePlanSlot[];
   readonly execute: readonly ExecutePlanSlot[];
 }
 
@@ -150,6 +156,16 @@ interface ReusePlanSlot extends ExecutionReusePlanSlotBase {
   readonly availability: "reuse";
   readonly adoption: "carried";
   readonly attemptId: string;
+  readonly gradingId: string;
+  readonly origin: { readonly runId: string; readonly slotId: string };
+  readonly sourceBarrier: { readonly runId: string; readonly startedAt: UtcMillis };
+}
+
+interface RegradePlanSlot extends ExecutionReusePlanSlotBase {
+  readonly state: "regrade";
+  readonly method: "replay" | "judge-only";
+  readonly attemptId: string;
+  readonly baseGradingId: string;
   readonly origin: { readonly runId: string; readonly slotId: string };
   readonly sourceBarrier: { readonly runId: string; readonly startedAt: UtcMillis };
 }
@@ -162,10 +178,11 @@ interface ExecutePlanSlot extends ExecutionReusePlanSlotBase {
   readonly sourceBarrier?: { readonly runId: string; readonly startedAt?: UtcMillis };
 }
 
-type ExecutionReusePlanSlot = ReusePlanSlot | ExecutePlanSlot;
+type ExecutionReusePlanSlot = ReusePlanSlot | RegradePlanSlot | ExecutePlanSlot;
 ```
 
-`slots` 与 target Planned attempts 一一对应，并保持 target 顺序。`reuse` 与 `execute` 是互斥、保序子序列。
+`slots` 与 target Planned attempts 一一对应，并保持 target 顺序。`reuse`、`regrade` 与 `execute` 是互斥、保序子序列。
+重放不一致的 `regrade` 位置按[重判规则](../../replayable-grading/cli.md#参数)转入执行，或保留为缺口。
 `availability` 解释当前结果可用性，`state` 解释本次动作。`rerun-requested` 或 `sandbox-retention-requested`
 可以使 `availability: reuse` 的位置进入 `state: execute`，不能改写它的当前适用性。
 
@@ -201,6 +218,7 @@ active 空位置显示 pending，终态空位置保留 absence reason。其它 o
 |---|---|---|
 | Core identity | source expected Planned attempt 与当前目标的逻辑位置及 `executionIdentityDigest` 相同；origin 与 source 不同 identity 时按下文重验采用见证 | `identity-mismatch` |
 | Attempt outcome | Core Attempt outcome 是 `completed` | `attempt-outcome-ineligible` |
+| 判分身份 | source binding 引用的判分与当前目标的 `gradingIdentityDigest` 相同 | `grading-identity-mismatch` |
 | 质量结果 | Pass Eval 折叠为 `passed` 或 `failed`；Score Eval 有 complete 的 scored 结果，合法零分同样合格 | `verdict-ineligible` |
 | timeout | `niceeval.runner-activities` 是 complete，且 timing projection 可证明连续 root window 与真实 duration 不超过当前 timeout | `source-attachment-*`、`duration-domain-mismatch` 或 `timeout-exceeded` |
 
@@ -209,25 +227,28 @@ Assertions 必须以 `RecordAttachmentRead.available` 取得 exact decoded paylo
 为 `partial`、`not-recorded` 或 `invalid`，缺少 root activity，或不能组成连续 root window 时同样 fail closed；
 不会把 duration 伪造为 `0`。
 
-`errored`、`cancelled`、`interrupted`、`skipped`、不存在和无法读取的 Attempt 都不能 reuse。
+`errored`、`cancelled`、`interrupted`、不存在和无法读取的 Attempt 都不能 reuse。
+Verdict 为 `skipped` 的结果也不能 reuse，原因是 `verdict-ineligible`。已经 skip 而 Verdict 为 `failed` 的结果按 `failed` 判断。
+执行已完成而只有判分不合格时，先按[重判资格](../../replayable-grading/architecture.md#处理选择)判断，不直接重跑 Agent。
 Score 的 partial 或 unavailable 不能作为完整结果沿用；`scored` 不转换成 Pass Verdict。
 `runId` 是全局 Run identity，`slotId` 是 Run 内位置身份；两者都不要求与另一 Run 的目标相等。
 跨 Run 的适用性比较使用逻辑位置与输入 identity。
 
-fingerprint/config identity 由上游已求值 ProjectTarget 用来生成组合 execution identity；reuse planning 只比较 Core digest，不重新发现配置，也不把 digest 回填成两份 identity。凭据不进入 identity 或 manifest；Judge Provider 的 `apiKeyEnv` 只表示读取凭据的位置。`sharedState` 未声明时不在配置身份对象或 manifest 写键，因而保持既有 base config hash；声明、删除或变更 key 分别产生具名 `config:sharedState.key` added、removed、changed 差异。
+fingerprint/config identity 由上游已求值 ProjectTarget 用来生成执行身份与判分身份；reuse planning 只比较 Core digest，不重新发现配置，也不把 digest 回填成两份 identity。凭据不进入 identity 或 manifest；Judge Provider 的 `apiKeyEnv` 只表示读取凭据的位置。`sharedState` 未声明时不在配置身份对象或 manifest 写键，因而保持既有 base config hash；声明、删除或变更 key 分别产生具名 `config:sharedState.key` added、removed、changed 差异。
 
 自动 `carried` 只沿用同一逻辑位置最新 source barrier 中、通过全部资格条件的 Attempt。
 移动后使用[源码身份](source-identity.md#移动源码时的执行指纹)重新求值。ID 和指纹相同即可按原资格沿用，目标 Run 引用原 locator，原 Sources 保留执行时的路径。
 同一摘要的其它 ID 或更早 Run 均不能填补当前位置。仅有旧算法产生的不同摘要时，按普通缺口处理，不从历史路径、Git rename 或相似文件重建身份。
 
-Eval sourceClosure、已登记的 Judge 数据或该配对的有效 Judge 配置变化，都会改变 execution identity 并形成 `identity-mismatch`。
+Eval sourceClosure、已登记的 Judge 数据或该配对的有效 Judge 配置变化，都会改变判分身份。
+两种身份各自包含的输入由[两种身份](../../replayable-grading/architecture.md#两种身份)定义。
 源码闭包与 Eval Group 共用[冻结模块图和规范化身份](source-identity.md)；普通注释和排版仅在规范化文本相同时沿用。
 Judge 的运行时 version/config 摘要只解释已完成的评价，不能证明尚未执行的定义未变。
 未捕获的宿主条件改变时，必须用 `--rerun all` 重验选中范围；不带范围的 `--rerun` 不足以替代它。
 
 ## 外部 Eval 的身份与携带
 
-[挂载](../../eval/library/sharing.md) 不增加专用 cache。ProjectTarget 按每条 Eval 的运行输入形成 identity，再交给既有组合 execution identity 与 source barrier 比较。
+[挂载](../../eval/library/sharing.md) 不增加专用 cache。ProjectTarget 按每条 Eval 的输入形成执行身份与判分身份，再交给 source barrier 比较。
 输入包括已求值配置、项目内 Eval id、源码闭包、可达 bare dependency、NiceEval 内容与行为组件、loader 数据、Sandbox 身份、可重验 transfer 输入与 Eval 的运行字段。
 
 package 的 name、version、repository、安装 commit 与 lockDigest 是审计事实，不是整套题的失效键。
@@ -298,8 +319,12 @@ interface IdentityManifestEntry {
   readonly plugins?: Readonly<Record<string, JsonValue>>;
   readonly source: Readonly<Record<string, string>>;    // owner 相对逻辑路径 → sha256，不含宿主绝对路径
   readonly data: Readonly<Record<string, string>>;      // 受管数据路径 → sha256
+  readonly eval?: Readonly<Record<string, JsonValue>>;  // 按值进入身份的 Eval 字段，例如 diff 与 workspaceAccess
+  readonly executionPaths?: Readonly<Record<string, "execution" | "both">>; // source 与 data 中属于执行身份的路径
 }
 ```
+
+比较时，每项差异按归属列在执行身份或判分身份下。`executionPaths` 未列出的路径属于判分身份，`both` 表示同时属于两份身份。
 
 没有该 attachment 的历史 Run 只能部分解释。比较只使用已持久化的事实：Run context 的 adapter、model、reasoningEffort、
 flags 与 Plugin identity，以及 Sources 中与当前源码闭包同路径文件的 sha256。结果为 `unexplained`，code `identity-manifest-missing`，
@@ -338,10 +363,11 @@ interface IdentityDiagnostic {
 - digest 直接相等时不带 explanation；有限等价证明可以使用 `match` 与规则名。
 - 两端 manifest 的 NiceEval 组件相同且存在具名输入差异时为 `changed`。
 - NiceEval 组件不同或计算摘要变化却没有可比输入差异时为 `unexplained`，code 为 `niceeval-identity-changed`。
-  dry 说明这是 NiceEval 身份变化，要求重跑受影响位置，不归因于用户配置。
+  dry 说明这是 NiceEval 身份变化，列出受影响位置需要重判还是重跑，不归因于用户配置。
 - 缺少 manifest 时为 `unexplained`，保留诊断能够证明的字段与缺口；空差异不证明等价。
 
-Human `--dry` 在原因后列出 selector 与有界值，例如 `will run — configuration changed: config:judge.model (gpt-5.6 → gpt-5.6-sol)`；
+Human `--dry` 在原因后列出 selector 与有界值，例如 `Needs rerun: config:judge.model changed (gpt-5.6 → gpt-5.6-sol)`；
+源码与受管数据只写哪个文件已修改，例如 `source:evals/db-gpt.eval.ts changed`，内容哈希留在 `--json`；
 `unexplained` 显示诊断摘要与 facts。`--dry --json`、`project.get` 与 `accept --dry` 输出同一结构，不各自相减或降级成没有语义的文案。
 
 结构化值的有界摘要不是完整 JSON 时，Human 用两侧摘要的短 SHA-256 区分可观察内容，明确标为摘要哈希，不称为执行身份 digest。
@@ -350,12 +376,16 @@ Human `--dry` 在原因后列出 selector 与有界值，例如 `will run — co
 
 ## NiceEval 身份域变更
 
-相同输入与计算规则产生相同摘要。NiceEval 改变计算方式时，受影响结果重新执行。
+相同输入与计算规则产生相同摘要。NiceEval 改变执行行为时，受影响结果重新执行；只改变判分行为时，能重判的结果重新判分。
 身份 manifest 用 `niceeval` 保存当前组件，区分库行为与用户输入。
 
 Agent Judge 的系统提示、工具说明与提交 Schema 按实际内容求摘要；普通 Judge 的安全指令、渲染模板、判据和类别映射同样按内容计算。
 内置 preset 与 binary 判据使用实际配置派生身份。自定义 callback 的行为由作者声明的版本负责。
 不能由内容表达的代码行为每项能力只保留一个计数：Agent Judge、普通 Judge、模拟用户、评估算法与执行时长策略。
+普通 Judge、Agent Judge 与评估算法进入判分身份，模拟用户与执行时长策略进入执行身份。没有声明归属的计数进入执行身份。
+
+使用模拟用户的 Eval 还把[生成回复的 Judge 模型配置](../../replayable-grading/architecture.md#interaction-log)计入执行身份。
+
 这些组件只进入依赖该能力的 Eval。源码闭包选择可以保守多选，不能漏掉通过别名或包装使用的能力。
 
 Eval 缺少用量读取声明。运行期可通过动态属性读取用量，绕过源码词法信号。
@@ -364,9 +394,9 @@ Adapter 用量覆盖的修正因此无法按使用条件纳入执行身份。全
 
 当 NiceEval 组件改变时，dry 给出 `niceeval-identity-changed`，并列出 `niceeval:` 差异。
 当前用户输入变化继续使用 `config:`、`source:`、`data:`、`plan:` 与 `plugins:`。
-NiceEval 身份域变化时必须重跑，人工确认仅适用于同一身份域。
+NiceEval 身份域变化时必须重判或重跑，人工确认仅适用于同一身份域。
 
-Record 的格式不符时在 reader / writer 建立前明确拒绝，说明需要重跑或清理该存储；原文件保留。
+Record 的格式不符时在 reader / writer 建立前明确拒绝，提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade)；原文件保留。由归档载入的结果按相同的身份规则沿用。
 格式一致而内容非法时报告损坏。未知格式只报告不支持，不能没有证据地称为旧版本。
 
 ## 错误与缺口作用域
@@ -414,7 +444,8 @@ execution claim（执行占用）、同一 Experiment 的 dispatch claim 和并�
 
 coordinator 最后把 target、reuse intents 与 executed outcomes 交给各自的 Planned attempt publication：
 
-- reuse 以 reference binding 引用已发布 Attempt，并保存 `carried` action；
+- reuse 以 reference binding 引用已发布 Attempt 与判分，并保存 `carried` action；
+- regrade 发布新判分与 `regraded` binding，引用已发布 Attempt；
 - executed 位置以独立 transaction 发布新 Attempt closure、publication identity 与 origin binding；
 - 未派发 Planned attempt 不伪造 Member。active Run 显示 `pending`；Run close 从闭集 absence reason 中选择并冻结对应原因。
 
@@ -422,11 +453,11 @@ coordinator 对每个 origin 或 reference Planned attempt 执行原子 binding 
 Assertions 或 Runner Activities、改写 reason 或作第二次资格判断。收到 `SIGINT` 时保留已发布
 Attempt，Run close 为其余 Planned attempt 写 `interrupted-before-publication`；不创建虚构 Member。
 
-Core Member/reference 是 accepted 与 reused 的唯一持久复核路径：reference 给出 exact origin Attempt，action 给出 `carried` 或 `accepted`；执行或未派发也由 Core action 表达。executed outcome 关联新 attemptId。Record 不把当前 comparison 或 policy 另存为未来资格。
+binding 是 accepted、reused 与 regraded 的唯一持久复核路径：reference 给出 exact origin Attempt 与判分，action 给出 `carried`、`accepted` 或 `regraded`；执行或未派发也由 Core action 表达。executed outcome 关联新 attemptId。Record 不把当前 comparison 或 policy 另存为未来资格。
 
 ## ExplicitAdoptionPlan
 
-`niceeval accept` 与 rename 使用独立的 explicit adoption planning。显式 locator 列表或一个 exact source Run
+`niceeval exp accept` 与 rename 使用独立的 explicit adoption planning。显式 locator 列表或一个 exact source Run
 是 accept 的两种授权范围；普通 `project-target/v2` reuse planning 不能猜出 `accepted`。Run 授权先在同一 frozen reader
 中展开为 immutable locator 集，再进入下方同一 Member planning，不把 Run selector 写成第二种 durable adoption 关系。
 
@@ -468,7 +499,7 @@ accepted 的唯一含义是“操作者当时明确采用这个 immutable Attemp
 源码中的语义变化无法靠文件摘要判定，由审阅者负责。缺少确认或重新预检得到不同摘要时整批零写入。
 采用后只发布精确引用。后续沿用仍须核对原始位置、仅源码差异与当前目标的采用见证，不能把原始执行说成按新版本重跑。
 
-NiceEval 自身的[身份计算变化](#niceeval-身份域变更)要求重跑，显式采用不能越过该限制。
+NiceEval 自身的[身份计算变化](#niceeval-身份域变更)要求重判或重跑，显式采用不能越过该限制。
 
 `sandbox-image-reference/v1` 只允许官方 Docker 单容器镜像引用发生以下变化：
 
@@ -506,7 +537,7 @@ origin identity 相同时直接按普通资格检查；不同时必须有该 ori
 
 这些规则属于 `project-target/v2`，不改变 Core reference/action 或 Sources 的持久形状。
 当前格式内已有的 accepted 按原样读取；跨 identity 沿用须重新通过当前规则，无法证明时形成 gap。
-policy 改变不改写历史事实；旧 Record 格式由存储入口拒绝，不自动迁移或删除。
+policy 改变不改写历史事实；格式不符的 Record 由存储入口拒绝，不自动迁移或删除。
 
 ## policy 演进
 
@@ -522,6 +553,9 @@ policy 可以改变当前 planner 的 source barrier、rerun 与 sandbox 行为�
 | 不带 | 当前合格的 `passed`、`failed` 与完整 `scored` | 当前缺口 |
 | `--rerun` / `--rerun failed` | 当前合格的 `passed` 与完整 `scored` | 当前缺口与所有 `failed` |
 | `--rerun all` | 无 | 选中矩阵中的全部成员 |
+
+不带 `--rerun` 时，可重判的缺口先重判。只重判而不启动 Agent 使用 [`--regrade`](../../replayable-grading/cli.md#参数)，它与 `--rerun` 互斥。
+`--rerun failed` 中，可重判的缺口仍先重判；重判得到 `failed` 的位置在同一 Invocation 中不再执行。
 
 `--rerun` 只作用于本次 policy options，不改 fingerprint，也不修改已有 Run。
 

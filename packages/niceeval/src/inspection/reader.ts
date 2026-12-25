@@ -869,7 +869,7 @@ export function withInspectionReader<A>(
               assertions.push({
                 entryId: item.entryId,
                 groupPath: [...entry.display.groupPath],
-                label: entry.display.label ?? item.display.label ?? item.entryId,
+                label: item.check.label,
                 gate: entry.decision.gate,
                 result: entry.decision.result,
                 reason: entry.decision.reason ?? null,

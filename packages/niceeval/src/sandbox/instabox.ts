@@ -84,8 +84,6 @@ const providerModule: SandboxProviderModule<InstaboxProviderPlan> = {
     reuse: { _tag: "Unsupported", reason: "Instabox machines belong to one Attempt." },
     sessionLimit: { _tag: "ProviderValidated", reason: "Instabox validates the declared deletion deadline." },
     workspaceAccess: { _tag: "Supported" },
-
-    dockerExecution: undefined,
   },
   collectBuildPreparation: () => Effect.succeed(Option.none()),
   materialize: (plan, context) =>

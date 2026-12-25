@@ -57,7 +57,8 @@
 ## 边界
 
 - `respond` 的 `optionId` 必须存在于 `request.options` 里，写错直接抛；自由文本回答用 `text` 字段，二选一。
-- 多个请求同时待处理且要**分别**回答时，用对象形式 `respond({ request, ... })` 逐一指名——字符串形式无法消歧。
+- 多个请求同时待处理且要**分别**回答时，把对象形式的回答放进一个数组 `respond([{ request, ... }, ...])` 逐一指名——字符串形式无法消歧。
+- 回答后的 Turn 失败时，Eval 立即失败并停止。要检查失败 Turn，传 `{ allowFailed: true }`，见[失败 Turn](../library/context.md#失败-turn)。
 - `draft.succeeded()` 与 `t.check(draft.status, equals("waiting"))` 互斥：停着未回答的请求不会成功完成。
   测「全程无停顿」就不要中途 `respond`。
 - agent 怎样把停点表达成输入请求是 adapter 的责任，见 [Adapter · Session 与 HITL](../../adapters/library/sessions-and-hitl.md)。

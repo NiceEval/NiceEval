@@ -78,13 +78,7 @@ export function analyzeBeforeCacheDryPlan(
       attemptCapturedPlans.push(pair.plan);
       continue;
     }
-    if (
-      support._tag !== "RunPrepared" ||
-      target.stateByPair.has(pairKey) ||
-      pair.plan.providerPlan.build.buildKeys.length > 0
-    ) {
-      continue;
-    }
+    if (support._tag !== "RunPrepared" || target.stateByPair.has(pairKey)) continue;
     const binding = Option.getOrUndefined(sandboxProviderBindingOf(pair.plan.providerPlan));
     if (binding === undefined || binding.beforeCache._tag !== "RunPrepared") continue;
 

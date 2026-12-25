@@ -4,7 +4,7 @@ export default defineEval({
   description: "真实 ChatCompletion 保留强制 function call 的 id/name/arguments 与 usage",
   async test(t) {
     const turn = await t.send("run the one-request Chat Completions compatibility check");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     turn.calledTool(
       toolMatch("lookup_live_chat_fixture", {
         input: satisfies(

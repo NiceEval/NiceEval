@@ -57,7 +57,7 @@ test("an unreaped owner permits exact Run recovery and compensating after", { ti
     expect((await Effect.runPromise(runHost.get({ cwd, runId }))).run.state).toBe("active");
     expect(await readFile(external, "utf8")).toBe("owned");
 
-    const base = ["exp", "runs", "--after", "--recover-shared-state", key];
+    const base = ["exp", "recover", "runs", "--recover-shared-state", key];
     const observed = await execa(process.execPath, [...args, ...base], options);
     const token = /owner token:\s*(\S+)/u.exec(observed.stderr)?.[1];
     if (token === undefined) throw new Error(observed.stderr);

@@ -13,7 +13,6 @@ import { computeBuildKey, unresolvedProviderFingerprintMarker, type BuildKey } f
 export const DOCKERFILE_MATERIALIZER_REVISION = "dockerfile-2";
 
 export interface DockerfileBuildIdentityInput {
-  readonly provider: "docker" | "e2b";
   readonly context: string | URL;
   readonly dockerfile: string;
   readonly buildArgs: Readonly<Record<string, string>>;
@@ -75,7 +74,7 @@ export function resolveDockerfileBuildIdentity(
       try: () => {
         const base = dockerfileBaseIdentity(dockerfile, input.target);
         const buildKey = computeBuildKey({
-          builderKind: `${input.provider}-dockerfile`,
+          builderKind: "docker-dockerfile",
           builderRevision: DOCKERFILE_MATERIALIZER_REVISION,
           platform: input.platform,
           dockerfile,

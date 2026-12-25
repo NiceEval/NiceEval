@@ -1,7 +1,6 @@
-import { defineJudge, instructionFollowing } from "niceeval/expect";
+import { defineGrade, instructionFollowing } from "niceeval/expect";
 
-export const discoveryRelevance = defineJudge({
-  name: "discovery-relevance",
+export const discoveryRelevance = defineGrade({
   rubric: "评价 posts 是否围绕 scenario 展开，并以具体、自然的中文内容呈现城市夜生活。",
   anchors: [
     { measurement: 0, description: "多数内容偏离主题、空泛或无法理解" },
@@ -10,8 +9,7 @@ export const discoveryRelevance = defineJudge({
   ],
 });
 
-export const discoveryDiversity = defineJudge({
-  name: "discovery-diversity",
+export const discoveryDiversity = defineGrade({
   rubric: "评价 posts 是否呈现不同人物的观点与关注点，避免重复万能套话。",
   anchors: [
     { measurement: 0, description: "内容高度重复，人物观点几乎可以互换" },
@@ -20,10 +18,9 @@ export const discoveryDiversity = defineJudge({
   ],
 });
 
-export const followsPostIntent = instructionFollowing({ name: "follows-post-intent" });
+export const followsPostIntent = instructionFollowing();
 
-export const responseContextQuality = defineJudge({
-  name: "response-context-quality",
+export const responseContextQuality = defineGrade({
   rubric: "根据 post 与 userReply 评价 characterReplies 是否直接回应夜拍活动和下雨取消安排，并提供相关信息。",
   anchors: [
     { measurement: 0, description: "回复误解或忽略活动与下雨取消安排，内容无关" },
@@ -32,8 +29,7 @@ export const responseContextQuality = defineJudge({
   ],
 });
 
-export const characterConsistency = defineJudge({
-  name: "character-consistency",
+export const characterConsistency = defineGrade({
   rubric: "根据 characters[].character 与 characters[].bio，评价对应 characters[].reply 是否符合人物，并体现可区分的关注点或表达方式。",
   anchors: [
     { measurement: 0, description: "回复与人物简介冲突，或所有人物都是可互换的同质套话" },

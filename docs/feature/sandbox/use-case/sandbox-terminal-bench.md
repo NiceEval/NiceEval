@@ -34,7 +34,7 @@ import { codexAgent } from "niceeval/adapter";
 import { defineExperiment } from "niceeval";
 
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   evals: ["terminal-bench/"],
 });
 ```
@@ -61,7 +61,7 @@ template 按配对求值,Experiment 不需要按 Provider 分叉。
 ```typescript
 export default defineExperiment({
   sandbox: sandboxLayer().before(installCompanyCertificate),
-  agent: codexAgent(),
+  adapter: codexAgent(),
   evals: ["terminal-bench/"],
 });
 ```

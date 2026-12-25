@@ -28,7 +28,7 @@ export default defineEval({
     });
 
     const resumed = await t.respond({ request, optionId: "Node.js" });
-    await resumed.succeeded().orStop();
+    await resumed.succeeded().require();
     t.check(resumed.reply, includes("selected:Node.js"));
   },
 });

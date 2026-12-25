@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { createNiceEvalCredentials, resolveEnvCredential, resolveEnvMap } from "niceeval";
+import { createNiceEvalCredentials, resolveEnvCredential, resolveEnvMap } from "niceeval/adapter";
 import { OpenAIProvider } from "niceeval/judge";
 import { secretEnvFile } from "niceeval/sandbox";
 import { resolveJudgeCredential, resolveJudgeProvider } from "../../packages/niceeval/src/judge/provider.ts";

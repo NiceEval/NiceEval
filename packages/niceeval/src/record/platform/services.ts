@@ -11,10 +11,6 @@ export interface RecordPortablePath {
   readonly segments: readonly string[];
 }
 
-export function recordPortablePath(root: RecordRoot, ...segments: readonly string[]): RecordPortablePath {
-  return { root, segments };
-}
-
 export interface RecordDirectoryEntry {
   readonly name: string;
   readonly kind: Exclude<RecordPathKind, "missing">;

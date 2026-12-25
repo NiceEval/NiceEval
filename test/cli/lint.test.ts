@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
@@ -86,7 +86,6 @@ export default defineScoreEval({
     const elapsed = performance.now();
     const turn = await t.send("hello");
     turn.succeeded().gate().require();
-    await turn.succeeded().orStop();
     turn.succeeded().label("Turn 成功");
     t.check(false, equals(true)).score(5);
     const total = t.usage.totalTokens ?? 0;
@@ -119,7 +118,7 @@ import { makeConfig } from "./helper.ts";
 export default defineExperiment(makeConfig("v1"));
 `;
 
-  // Zero-FP regression cases: rubric.eval.ts:43 (.score(3).orStop()), hitl.eval.ts:21 (t.respond({ request, optionId })),
+  // Zero-FP regression cases: hitl.eval.ts (t.respond({ request, optionId })), .recordOnly(),
   // Object.fromEntries(...map(...)) dataset record pattern, and anchored .grade()
   const cleanEval = `import { defineScoreEval } from "niceeval";
 import { atMost, countWhere, equals } from "niceeval/expect";
@@ -130,16 +129,16 @@ export default Object.fromEntries(
   CASES.map((item) => [
     item.id,
     defineScoreEval({
-      description: "clean score eval with scored orStop and HITL respond",
+      description: "clean score eval with HITL respond and recordOnly",
       async test(t) {
         const turn = await t.send(item.prompt, { user: "use celsius" });
         await turn.succeeded().require();
         const request = t.requireInputRequest({ action: "deploy" });
         const resumed = await t.respond({ request, optionId: "approve" });
         resumed.succeeded().gate();
-        await t.check("actual", equals("expected")).score(3).label("Stopping mismatch").orStop();
         const items = [{ done: true }];
         t.check(items, countWhere(equals({ done: true }), equals(1))).score(5).label("completed item count");
+        t.check(items, countWhere(equals({ done: true }), equals(1))).recordOnly().label("observed only");
         t.grade({ reply: turn.reply }, "Score from 0 to 1 with anchors", {
           anchors: [
             { measurement: 0, description: "missing" },
@@ -157,6 +156,15 @@ export default Object.fromEntries(
   const cwd = await createTempProject({
     "evals/dirty.eval.ts": dirtyEval,
     "evals/clean.eval.ts": cleanEval,
+    "evals/rows.eval.ts": `import { defineEval } from "niceeval";
+const rows = [{ id: "a", prompt: "A" }, { id: "b", prompt: "B" }];
+export default Object.fromEntries(rows.map((row) => [row.id, defineEval({
+  async test(t) {
+    await t.send(row.prompt);
+    t.succeeded();
+  },
+})]));
+`,
     "experiments/wrapped.ts": wrappedExp,
   });
 
@@ -167,10 +175,13 @@ export default Object.fromEntries(
   expect(first.stdout).toBe(second.stdout);
 
   const doc = decodeLintDocument(first.stdout);
-  expect(doc.filesScanned).toBe(3);
+  expect(doc.filesScanned).toBe(4);
   expect(doc.rulesRun).toEqual([...LINT_RULE_IDS]);
 
-  expect(doc.diagnostics.filter((item) => item.file === "evals/clean.eval.ts")).toEqual([]);
+  const cleanDiagnostics = doc.diagnostics.filter(
+    (item) => item.file !== "evals/dirty.eval.ts" && item.file !== "experiments/wrapped.ts",
+  );
+  expect(cleanDiagnostics).toEqual([]);
 
   const foundRules = new Set(doc.diagnostics.map((item) => item.ruleId));
   expect([...foundRules].toSorted()).toEqual(
@@ -178,7 +189,6 @@ export default Object.fromEntries(
       "assertion/constant-check",
       "assertion/missing-data-zero-fallback",
       "assertion/score-eval-dangling-check",
-      "assertion/score-eval-ungated-or-stop",
       "assertion/unawaited-control",
       "taste/judge-protocol-in-rubric",
       "taste/loop-registered-assertions",
@@ -198,6 +208,11 @@ export default Object.fromEntries(
   // Verify both interpolated Y/N judge rubric and unanchored prose 0-1 grade rubric were caught
   const protocolHits = doc.diagnostics.filter((d) => d.ruleId === "taste/judge-protocol-in-rubric");
   expect(protocolHits).toHaveLength(2);
+
+  // Verify score-eval-dangling-check is reported as error (runtime Attempt is errored)
+  const danglingHits = doc.diagnostics.filter((d) => d.ruleId === "assertion/score-eval-dangling-check");
+  expect(danglingHits).toHaveLength(1);
+  expect(danglingHits[0]?.severity).toBe("error");
 
   // Deterministic sort invariant
   for (let i = 1; i < doc.diagnostics.length; i++) {
@@ -470,6 +485,18 @@ export default defineExperiment({
 
   const strictResult = await runLint(cwd, ["--rule", "experiment/duplicate-config", "--strict"]);
   expect(strictResult.code).toBe(1);
+
+  // Symlinked project root must report identical relative paths inside the symlinked cwd
+  const linkParent = await mkdtemp(join(tmpdir(), "niceeval-lint-symlink-"));
+  tempDirs.push(linkParent);
+  const linkedCwd = join(linkParent, "linked-project");
+  await symlink(cwd, linkedCwd, "dir");
+  const symlinkResult = await runLint(linkedCwd, ["--rule", "experiment/duplicate-config", "--json"]);
+  expect(symlinkResult.stderr).toBe("");
+  expect(symlinkResult.code).toBe(0);
+  const symlinkDoc = decodeLintDocument(symlinkResult.stdout);
+  expect(symlinkDoc.diagnostics).toHaveLength(1);
+  expect(symlinkDoc.diagnostics[0]?.file).toBe("experiments/group-b/nested/beta.ts");
 });
 
 // @feature docs/feature/lint/README.md#cross-file-and-compose-checks
@@ -495,7 +522,7 @@ export default defineEval({
   timeoutMs: 120_000,
   async test(t) {
     void partialAgent;
-    t.closeQA("all replies", "Check everything");
+    t.judge("Check everything", { evidence: "history" });
   },
 });
 `,
@@ -551,7 +578,7 @@ export default defineExperiment({
   expect(doc.diagnostics.filter((d) => d.ruleId === "lint/parse-error")).toEqual([]);
 
   const hits = doc.diagnostics.map((d) => `${d.file}:${d.ruleId}:${d.severity}`);
-  expect(hits).toContain("evals/evals/pass-case.eval.ts:assertion/closeqa-partial-coverage:error");
+  expect(hits).toContain("evals/evals/pass-case.eval.ts:assertion/judge-evidence-partial-coverage:error");
   expect(hits).toContain("evals/evals/mixed/eval-group.ts:experiment/mixed-evaluation-kind:error");
   expect(hits).toContain("evals/experiments/mixed-short.ts:experiment/mixed-evaluation-kind:error");
   expect(hits).toContain("evals/experiments/mixed-short.ts:experiment/timeout-truncates-eval:warning");

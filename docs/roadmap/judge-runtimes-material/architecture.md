@@ -1,11 +1,11 @@
 # Judge Material —— Architecture
 
-Judge Material 把可复用的执行事实、当前评分定义的私有输入和一次 evaluator 求值分成不同 owner。Material View 只是绑定句柄，不把任意 Record blob 暴露成公共 API。
+Judge Material 把可复用的执行事实、当前 Eval 定义的私有输入和一次 evaluator 求值分成不同 owner。Material View 只是绑定句柄，不把任意 Record blob 暴露成公共 API。
 
 ## 实体与 owner
 
 ```text
-Execution graph                         Grading definition
+Execution graph                         Eval definition
   └─ sealed semantic source refs          └─ current private inputs
                   │                              │
                   └──────────┬───────────────────┘
@@ -22,19 +22,19 @@ Execution graph                         Grading definition
              presented  investigation  Decision
                              │
                              ▼
-                       GradingClaim
+                         判分
                   AssertionResult + projection
 ```
 
 | 实体 | owner | 内容 |
 |---|---|---|
 | Execution graph | 一次 Agent execution | Session/Turn input 与 reply、Action occurrence/result、显式快照的 custom text/file |
-| Grading definition source | 当前 GradingDefinition | rubric、anchors、reference text/file、definition custom text |
+| Eval definition source | 当前 Eval 定义 | rubric、anchors、reference text/file、definition custom text |
 | MaterialBindingManifest | 一次 Judge Check 求值 | input 声明、已定位 source、实际 presentation 与授权能力 |
 | JudgeEvaluation | 一次 evaluator occurrence | manifest、LLM presentation 或 Agent investigation closure、Decision |
-| GradingClaim | 一次评分投影 | subject/check identity、AssertionResult、threshold/score/control policy |
+| [判分](../../feature/replayable-grading/architecture.md#判分) | 一次评分 | subject/check identity、AssertionResult、threshold/score/control policy |
 
-Execution source ref 只在所属 Execution graph 内有语义。新的 Grading 可以重新选择和绑定已经封口的 source，但不能从 Attachment/blob 猜 ref，也不能恢复当时未采集的 bytes。
+Execution source ref 只在所属 Execution graph 内有语义。新的判分可以重新选择和绑定已经封口的 source，但不能从 Attachment/blob 猜 ref，也不能恢复当时未采集的 bytes。
 
 ## MaterialBindingManifest
 
@@ -170,17 +170,17 @@ Evaluator 未启动时只显示声明、已定位事实与 unavailable reason，
 
 ## Identity 与复用
 
-`evaluatorPrivateInputDigest` 只纳入 rubric、anchors、Decision protocol、definition reference/custom bytes 与受管 loader identity。GradingDefinition version、evaluation kind、threshold、score contribution、control 与 label 都不进入这个摘要。
+`evaluatorPrivateInputDigest` 只纳入 rubric、anchors、Decision protocol、definition reference/custom bytes 与受管 loader identity。Evaluation kind、threshold、score contribution、control 与 label 都不进入这个摘要。
 
 Judge Evaluation reuse identity 包含 recipe/control identity、manifest digest、runtime kind、provider/model 或 Agent identity/version。它还包含 rendering/security/runtime profile、workspace/tool/network capability digest，以及 batch composition 与 batch-safe recipe identity。
 
 相同 reuse identity 只表示可以沿用，不表示随机 evaluator 必然产生同一 Decision。每次执行都有独立 occurrence ID。
 
-Grading Claim identity 另含 GradingDefinition identity/version、精确 execution subject ref、Check declaration/source identity 与 Judge Evaluation ID。Evaluation kind、threshold、score contribution 与 control policy 也属于 Claim identity。
+判分身份由[可重评分 Eval](../../feature/replayable-grading/architecture.md#两种身份)定义，它包含 threshold、score contribution 与 control policy 的源码。
 
-只改 projection policy 时创建新 Claim 并复用旧 Evaluation。Material、reference、rubric、runtime/security 或 batch 改变时必须运行新 Evaluation。
+只改这些 projection policy 时创建新判分并引用旧 Evaluation。Material、reference、rubric、runtime/security 或 batch 改变时必须运行新 Evaluation。
 
-若另有纳入整个 GradingDefinition 的 digest，它只能进入 Claim identity，不能进入 manifest 或 Judge Evaluation reuse identity。`--force` 在同一 eligibility identity 下创建新的 Evaluation occurrence 和 Claim，并保存 forced provenance。
+判分身份不能进入 manifest 或 Judge Evaluation reuse identity。`--regrade all` 在同一 reuse identity 下创建新的 Evaluation occurrence 和判分。
 
 ## Judge Evaluation
 

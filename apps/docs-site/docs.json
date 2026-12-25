@@ -502,7 +502,11 @@
     },
     {
       "source": "/zh/tutorials/nixos-managed-dind",
-      "destination": "/zh/tutorials/docker-in-docker"
+      "destination": "/zh/tutorials/sandbox-providers"
+    },
+    {
+      "source": "/zh/tutorials/docker-in-docker",
+      "destination": "/zh/tutorials/sandbox-providers"
     },
     {
       "source": "/zh/tutorials/compare-runs",
@@ -522,7 +526,11 @@
     },
     {
       "source": "/tutorials/nixos-managed-dind",
-      "destination": "/tutorials/docker-in-docker"
+      "destination": "/tutorials/sandbox-providers"
+    },
+    {
+      "source": "/tutorials/docker-in-docker",
+      "destination": "/tutorials/sandbox-providers"
     },
     {
       "source": "/tutorials/compare-runs",
@@ -593,8 +601,7 @@
                   "tutorials/prebuilt-sandbox",
                   "tutorials/sandbox-reuse",
                   "tutorials/persistent-state",
-                  "tutorials/install-custom-sandbox-agent",
-                  "tutorials/docker-in-docker"
+                  "tutorials/install-custom-sandbox-agent"
                 ]
               },
               {
@@ -783,8 +790,7 @@
                   "zh/tutorials/prebuilt-sandbox",
                   "zh/tutorials/sandbox-reuse",
                   "zh/tutorials/persistent-state",
-                  "zh/tutorials/install-custom-sandbox-agent",
-                  "zh/tutorials/docker-in-docker"
+                  "zh/tutorials/install-custom-sandbox-agent"
                 ]
               },
               {

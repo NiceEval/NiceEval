@@ -90,7 +90,6 @@ export {
   type BudgetExhaustedEvent,
   type ReporterErrorEvent,
   type InterruptedEvent,
-  type JudgePrecheckEvent,
   type ExperimentSetupEvent,
   type ExperimentTeardownEvent,
   type LockWaitEvent,

@@ -1,5 +1,5 @@
 // 在沙箱内部起一个轻量 OTLP/HTTP 接收器,供不承诺宿主回连的 provider 使用
-// (Docker / e2b / vercel 等)。
+// (Docker / e2b 等)。
 // 流程:
 //   1. writeText 把 collector 脚本上传到沙箱
 //   2. runShell 在后台启动它(node ... & echo $!),拿 PID;collector 用内核分配端口

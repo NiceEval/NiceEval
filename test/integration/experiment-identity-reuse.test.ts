@@ -47,11 +47,11 @@ const refreshSamples = fc.sample(fc.uniqueArray(fc.nat(999), { minLength: 2, max
 // Follow docs/feature/experiments/architecture/cache.md#niceeval-身份域变更
 // and account for affected Runs before updating these values.
 const expectedModelDigests = {
-  omitted: "1c50927a665be5ece2aa2b180a71f1ef5dfd683153b65cfeb0f1d1002f12f1e9",
-  model: "f1744f50050361804c88388a889dd921099268f87a750646e9f01fdfec17cbc3",
-  effort: "579f346009bba8c0635d782b54eb12227014ec32c2cd263746caf79f5dc098e0",
-  both: "899f92e7cf39bd8bd028efae07ba1986284acb83a1e6843cc8259521005ebeab",
-  multi: "b3fd7264614892076ec49fb92352588664340f5c198bf8b29d8a0c287ff198fa",
+  omitted: "3a6a8f68dacba329e30c313483cf6c00c1ffbd8bb6a9ca71b99d0478916d9320",
+  model: "a429568caa06cd79ff384317395e0a822ccae8a130cfdd36d6d4f7bb2ddc8e95",
+  effort: "0650e58d817b709fe417ff5d82232f1520e242c7fdf36b4a1dc2dbb66d948ed4",
+  both: "394537a8cc69697ea8b9c98d3db1c04acc0269e35cc7ca50c9ffe99cb072d8dd",
+  multi: "e24670ecdbf219c05329ab0c197cd32d689c6cd10e024696845f574bee98e423",
 };
 
 type DrySlot = Awaited<ReturnType<typeof preview>>["slots"][number];

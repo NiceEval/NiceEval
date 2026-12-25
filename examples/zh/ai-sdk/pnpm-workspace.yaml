@@ -9,4 +9,4 @@ minimumReleaseAgeExclude:
   - zod@4.6.6
 overrides:
   shell-quote: 1.11.0
-  niceeval: link:../../..
+  niceeval: link:../../../packages/niceeval

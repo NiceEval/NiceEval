@@ -2,8 +2,6 @@ import { RecordSha256 } from "../../definition/digest.ts";
 
 export const AdapterCallPriceBuckets = Object.freeze(["input", "output", "cache-read", "cache-write"] as const);
 
-export type AdapterCallPriceBucket = (typeof AdapterCallPriceBuckets)[number];
-
 interface DecimalParts {
   readonly digits: bigint;
   readonly scale: number;

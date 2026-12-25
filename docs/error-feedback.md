@@ -24,7 +24,7 @@ Run Host 的公开失败由 [Record Library](feature/run/library.md) 定义。
 
 | code | 用户可见含义 | 下一步 |
 |---|---|---|
-| `record-schema-unsupported` | 存储格式不受当前安装支持。 | 保留精确路径中的原数据；停止使用它的进程后，显式归档或移除该存储，再重跑。程序不自动删除。 |
+| `record-schema-unsupported` | 存储格式不受当前安装支持。 | 项目只有旧格式的结果库时执行 `niceeval run upgrade`。外部文件用写出它的版本读取。程序不改动原文件。 |
 | `record-write-busy` | 写入或维护操作与其它持有者冲突。 | 等操作结束或关闭对应进程后重试。 |
 | `record-resource-limit-exceeded` | 本次打开或读取超过可支持的资源限制。 | 按具名限制调整读取范围，或报告当前安装无法完成的任务。 |
 | `active` Run | Run 仍开放，已发布 Attempt 可以读取。 | 原进程结束且无法继续时，使用 `niceeval run recover <run-id> --yes`。 |

@@ -6,10 +6,10 @@ import {
   OpenRouterProvider,
   TypesafeProvider,
   VercelProvider,
-  binaryJudge,
+  defineJudge,
   createJudgeProject,
   defineJudgeAgent,
-  defineJudge,
+  defineGrade,
   factuality,
   faithfulness,
   HOST_SANDBOX_SOURCE,
@@ -123,9 +123,9 @@ describe("Judge admission and validation", () => {
       expect(() => TypesafeProvider({ model: "system-one", maxOutputTokens: 128 } as never)).toThrow();
 
       // Definition factories
-      expect(() => defineJudge({ rubric: "   " })).toThrow();
+      expect(() => defineGrade({ rubric: "   " })).toThrow();
       expect(() =>
-        defineJudge({
+        defineGrade({
           rubric: "r",
           anchors: [
             { measurement: 0.2, description: "a" },
@@ -134,7 +134,7 @@ describe("Judge admission and validation", () => {
         }),
       ).toThrow();
       expect(() =>
-        defineJudge({
+        defineGrade({
           rubric: "r",
           anchors: [
             { measurement: 0, description: "a" },
@@ -144,7 +144,7 @@ describe("Judge admission and validation", () => {
           ],
         }),
       ).toThrow();
-      expect(() => binaryJudge({ rubric: "r", anchors: [] } as never)).toThrow();
+      expect(() => defineJudge({ rubric: "r", anchors: [] } as never)).toThrow();
       expect(() => factuality({ maxCalls: 0 })).toThrow();
       expect(() => factuality({ extra: true } as never)).toThrow();
       expect(() => faithfulness({ maxMaterialBytes: "bad" as never })).toThrow();
@@ -251,8 +251,8 @@ describe("Judge runtime admission and zero-network rejections", () => {
         evals: {
           "admission.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineJudge, equals, factuality } from "niceeval/expect";
-            const rubric = defineJudge({ rubric: "Valid rubric" });
+            import { defineGrade, equals, factuality } from "niceeval/expect";
+            const rubric = defineGrade({ rubric: "Valid rubric" });
             const cases = ${JSON.stringify(invalidMaterialCases)};
             export default defineScoreEval({
               async test(t) {
@@ -265,28 +265,28 @@ describe("Judge runtime admission and zero-network rejections", () => {
                         enumerable: true,
                         get() { getterCalls++; return "should-not-read"; },
                       });
-                      t.judge(obj, rubric);
+                      t.check(obj, rubric);
                     } else if (kind === "bigint") {
-                      t.judge({ n: 1n } as never, rubric);
+                      t.check({ n: 1n } as never, rubric);
                     } else if (kind === "symbol") {
-                      t.judge({ s: Symbol("x") } as never, rubric);
+                      t.check({ s: Symbol("x") } as never, rubric);
                     } else if (kind === "hole") {
                       const arr: unknown[] = [];
                       arr[1] = "x";
-                      t.judge(arr as never, rubric);
+                      t.check(arr as never, rubric);
                     } else if (kind === "nan") {
-                      t.judge({ n: Number.NaN }, rubric);
+                      t.check({ n: Number.NaN }, rubric);
                     } else if (kind === "cycle") {
                       const cyc: Record<string, unknown> = {};
                       cyc.self = cyc;
-                      t.judge(cyc as never, rubric);
+                      t.check(cyc as never, rubric);
                     } else if (kind === "forged-match") {
                       t.check("ok", { kind: "score", name: "forged" } as never);
                     }
                   } catch {}
                 }
                 t.check(getterCalls, equals(0)).label("Getter never invoked");
-                t.judge({ input: " ", output: "a", expected: "b" }, factuality()).label("Blank preset rejected before transport");
+                t.check({ input: " ", output: "a", expected: "b" }, factuality()).gate(1).label("Blank preset rejected before transport");
               },
             });
           `,
@@ -337,17 +337,17 @@ describe("Judge runtime admission and zero-network rejections", () => {
         evals: {
           "ordinary-and-unresolved.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineJudge, equals } from "niceeval/expect";
+            import { defineGrade, equals } from "niceeval/expect";
             export default defineScoreEval({
               async test(t) {
                 t.check(1, equals(1)).score(1).label("Ordinary check");
-                t.judge({ text: "hello" }, defineJudge({ rubric: "Check" })).score(1).label("Unresolved provider");
+                t.check({ text: "hello" }, defineGrade({ rubric: "Check" })).score(1).label("Unresolved provider");
               },
             });
           `,
           "typesafe-rejections.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineJudgeAgent, defineJudge, faithfulness } from "niceeval/expect";
+            import { defineJudgeAgent, defineGrade, faithfulness } from "niceeval/expect";
             import { judgeImage } from "niceeval/judge";
             const png = new Uint8Array(${JSON.stringify([...validPngBytes()])});
             const elevenAnchors = Array.from({ length: 11 }, (_, i) => ({
@@ -357,23 +357,23 @@ describe("Judge runtime admission and zero-network rejections", () => {
             export default defineScoreEval({
               async test(t) {
                 await t.send("run");
-                t.judge({ input: "q", output: "a", context: "c" }, faithfulness()).score(1).label("TypeSafe extract");
-                t.judge("text", defineJudge({ rubric: "11 anchors", anchors: elevenAnchors })).score(1).label("TypeSafe 11 anchors");
-                t.judge({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineJudge({ rubric: "img" })).score(1).label("TypeSafe image");
+                t.check({ input: "q", output: "a", context: "c" }, faithfulness()).score(1).label("TypeSafe extract");
+                t.check("text", defineGrade({ rubric: "11 anchors", anchors: elevenAnchors })).score(1).label("TypeSafe 11 anchors");
+                t.check({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineGrade({ rubric: "img" })).score(1).label("TypeSafe image");
                 defineJudgeAgent({})(t).judge("Agent Judge on TypeSafe").score(1).label("TypeSafe agent");
               },
             });
           `,
           "chat-capabilities-and-budget.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineJudgeAgent, defineJudge } from "niceeval/expect";
+            import { defineJudgeAgent, defineGrade } from "niceeval/expect";
             import { judgeImage } from "niceeval/judge";
             const png = new Uint8Array(${JSON.stringify([...validPngBytes()])});
             export default defineScoreEval({
               async test(t) {
                 await t.send("run");
-                t.judge({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineJudge({ rubric: "img" })).score(1).label("Images disabled");
-                t.judge({ huge: "x".repeat(500) }, defineJudge({ rubric: "budget", maxMaterialBytes: 16 })).score(1).label("Ordinary budget");
+                t.check({ img: judgeImage({ body: png, mediaType: "image/png" }) }, defineGrade({ rubric: "img" })).score(1).label("Images disabled");
+                t.check({ huge: "x".repeat(500) }, defineGrade({ rubric: "budget", maxMaterialBytes: 16 })).score(1).label("Ordinary budget");
                 defineJudgeAgent({ maxMaterialBytes: 16 })(t, { context: { huge: "x".repeat(500) } }).judge("Agent budget").score(1).label("Agent budget");
                 defineJudgeAgent({})(t, { context: { evidence: "Large opening. ".repeat(4000) } }).judge("Context budget").score(1).label("Agent context budget");
                 const chatOnly = defineJudgeAgent({})(t, { context: { ok: true } });
@@ -468,7 +468,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
             export default defineScoreEval({
               async test(t) {
                 await t.send("hi");
-                defineJudgeAgent({})(t).judge("No stop").gate(0.5).score(4).orStop();
+                defineJudgeAgent({})(t).judge("No stop").gate(0.5).score(4).require();
               },
             });
           `,
@@ -481,7 +481,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
                 const review = defineJudgeAgent({})(t);
                 review.judge("Valid question Q1").score(2).label("Q1");
                 try {
-                  review.judge("Caught stop Q2").score(3).gate(0.5).label("Q2").orStop();
+                  review.judge("Caught stop Q2").score(3).gate(0.5).label("Q2").require();
                 } catch {}
               },
             });
@@ -641,11 +641,11 @@ describe("Judge runtime admission and zero-network rejections", () => {
       expect(calls.filter((c) => callMessagesText(c).includes("Needs sandbox"))).toEqual([]);
     });
 
-    // Regression counterexample: calling .orStop() on Agent Judge throws judge.agent-stop-unsupported
+    // Regression counterexample: calling .require() on Agent Judge throws judge.agent-stop-unsupported
     // at registration time; entry stays with errored/evaluation-errored without audit or Judge HTTP requests,
     // and valid sibling questions in the same session still execute normally.
     // @feature docs/feature/judge/README.md#material-admission
-    test("Agent Judge .orStop() rejects at registration without sending Judge requests", async () => {
+    test("Agent Judge .require() rejects at registration without sending Judge requests", async () => {
       const stopSlot = stopRes.run?.slots[0];
       if (stopSlot?.publication.state !== "published") throw new Error("Expected stop slot");
       const [stopExecDoc] = await showJsonDocuments(authoringCwd, [stopSlot.publication.attemptLocator, "execution"]);

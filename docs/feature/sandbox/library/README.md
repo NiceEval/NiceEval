@@ -20,9 +20,7 @@
 | provider | workdir |
 | --- | --- |
 | docker | `/home/sandbox/workspace` |
-| incus | `/home/sandbox/workspace` |
 | E2B | `/home/user/workspace` |
-| Vercel Sandbox | `/vercel/sandbox` |
 | OpenSandbox | `/home/sandbox/workspace` |
 
 契约一句话:**API 里任何沙箱侧相对路径,一律定位到 `workdir`;省略的 `targetDir` / `cwd` 默认就是 `workdir`;绝对路径原样使用。**
@@ -60,7 +58,7 @@ export default defineEval({
 有坐标系后,同一条 eval:
 
 ```typescript
-// ✅ after:全程零绝对路径,换 dockerSandbox() / e2bSandbox() / vercelSandbox() 零改动切换
+// ✅ after:全程零绝对路径,换 dockerSandbox() / e2bSandbox() / instaboxSandbox() 零改动切换
 export default defineEval({
   description: "实现 Button 组件",
   async test(t) {
@@ -91,7 +89,7 @@ await t.send(`参考 ${t.sandbox.workdir}/docs/CONVENTIONS.md 里的约定实现
 ### 为什么不伪造一个统一的 `/workspace`
 
 另一条路是让所有 provider 都真的提供 `/workspace`(mkdir + symlink 到真实 workdir)。
-不走这条:`/workspace` 不是 agent 实际的 cwd,agent 的日志、工具输出、报错里出现的全是真实路径,伪造的统一路径会让用户在对照时更糊涂;云 provider(vercel/e2b)对用户目录之外的文件系统权限也未必允许。
+不走这条:`/workspace` 不是 agent 实际的 cwd,agent 的日志、工具输出、报错里出现的全是真实路径,伪造的统一路径会让用户在对照时更糊涂;云 provider(e2b/instabox)对用户目录之外的文件系统权限也未必允许。
 这与「执行身份」一节是同一处理哲学:**语义跨 provider 一致(相对路径→workdir),物理值诚实暴露差异(`workdir` 属性)**,不假装统一。
 
 实现细节(路径定位规则收敛在哪个文件、一份实现如何跨 provider 共用)见 [Architecture · 实现纪律](../architecture/README.md#实现纪律)。
@@ -123,9 +121,7 @@ await sandbox.runCommand("npm", ["install"]);   // 默认身份,cwd 默认 workd
 | provider | 省略时的默认身份 | `user` 映射 |
 | --- | --- | --- |
 | docker(image / Dockerfile / Compose) | 镜像 `USER` 或 Compose service `user:`;未声明按 Docker 语义是 root | factory 与命令都支持任意用户(`exec --user`) |
-| incus | `node` uid 1000 | factory 不收 `user`；命令级 `{ user }` 映射 guest `exec --user` |
 | E2B | template 的默认用户(`user`) | factory 与命令都支持(`commands.run` 的同名参数) |
-| Vercel Sandbox | `vercel-sandbox` | 只支持命令级 `{ user: "root" }`(映射 `sudo: true`);其它值报错,factory 不收 `user` |
 
 **非 root 是预制实例的义务,不是 runner 的强加。**
 Claude Code 等 agent 在 root 下拒绝 `--dangerously-skip-permissions`,所以官方 coding agent 镜像与模板都自带非 root 用户并在配方里声明(见[预制实例](prebuilt-environments.md));自己写预制实例时同样在 Dockerfile / template 里声明 `USER`。
@@ -166,11 +162,10 @@ sandbox: dockerSandbox({ source: { type: "image", image: "niceeval-agents:node24
 - 属于 Sandbox 配置,进 template identity;改值会让携带的历史结果失效,与改 `image` / `user` 同一类。
   **省略与显式传空数组是同一份 identity**(absent ≡ default):身份序列化只在非空时带上这个键,作者不声明 `pathPrepend` 和显式写 `pathPrepend: []` 不会因为写法不同分裂出两份 digest。
   这是可选配置字段的通用规则,不是 `pathPrepend` 专属。任何新增的可选 factory 字段,值等于默认值时都不进身份序列化,只有偏离默认值才计入摘要;`pathPrepend` 是这条规则唯一落地的字段。
-- 各内置 provider(docker / e2b / vercel)一致支持;`defineSandbox` 自定义 provider 里,PATH 完全是 `create()` 返回的实例自己的事,niceeval 不替它管。
+- 各内置 provider(docker / e2b / opensandbox / instabox)一致支持;`defineSandbox` 自定义 provider 里,PATH 完全是 `create()` 返回的实例自己的事,niceeval 不替它管。
 
 ```typescript
 e2bSandbox({ template: "niceeval-agents", pathPrepend: ["/opt/toolchain/bin"] })
-vercelSandbox({ snapshotId: "snap_xxx", pathPrepend: ["/opt/toolchain/bin"] })
 ```
 
 ## Provider 选择:template 带出,没有默认值
@@ -222,7 +217,7 @@ export default defineConfig({
 
 `bypass` 禁止 Before cache lookup 与 publication，但仍按同一 DAG 真实执行 before action。BuildKey cache 仍正常使用。该选择不进入 BuildKey、BeforeCacheKey、CaseKey、Attempt fingerprint、result identity 或携带资格；同一声明只因 cache 冷热或排障开关不同，结果仍可比较。
 
-`niceeval debug` 会显示求值后的 `setupCache: use | bypass`，但仍固定显示 `cacheLookup: "not-probed"`。运行时 bypass 使用 `replay` 反馈并带 `reason: "bypass"`。
+`niceeval exp --dry=steps` 会显示求值后的 `setupCache: use | bypass`，但仍固定显示 `cacheLookup: "not-probed"`。运行时 bypass 使用 `replay` 反馈并带 `reason: "bypass"`。
 
 `maxBeforeCacheConcurrency` 只限制一个 Run 中[准备图](../../../concepts.md#before-cache-preparation-graph)的同时 prepare 节点数；它必须是正整数，省略时沿用 `maxConcurrency`。`niceeval exp` 的 `--max-before-cache-concurrency <n>` 只临时替代本次 Invocation 的该值。它既不改变 `BeforeCacheKey`、BuildKey、CaseKey、Attempt/result identity，也不替代 `maxConcurrency`：前者限制派发前的共享准备，后者限制已派发的 Attempt。实际同时 prepare 数还受 provider `scheduling.lane.limit` 约束，取两者交集。
 
@@ -257,9 +252,6 @@ import {
   dockerComposeSandbox,
   dockerSandbox,
   e2bSandbox,
-  incusSandbox,
-  sandboxRequirements,
-  vercelSandbox,
 } from "niceeval/sandbox";
 
 dockerSandbox({ source: { type: "image", image: "niceeval-agents:node24" } })
@@ -269,20 +261,6 @@ dockerComposeSandbox({                                   // Docker Compose:完�
   workspaceService: "client",
 })
 e2bSandbox({ template: "niceeval-agents" })              // E2B:指定模板
-vercelSandbox({ snapshotId: "snap_xxx" })                // Vercel:从 snapshot 起
-incusSandbox({                                           // Experiment:一次性 Incus VM
-  image: "niceeval/docker-execution-v1@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  project: "niceeval-eval",
-  storagePool: "niceeval-evals",
-})
-sandboxRequirements({                                    // Eval:nested Docker requirement
-  docker: {
-    api: "docker/v1",
-    compose: "v2",
-    isolation: "dedicated-kernel/v1",
-    minimumDataBytes: 4 * 1024 ** 3,
-  },
-})
 ```
 
 云 Provider 和 Docker 还接受 `lifetimeMs`，它声明一个 Sandbox 最长需要存活多久：
@@ -304,15 +282,11 @@ e2bSandbox({
 
 参数的典型用途是**预制实例**:把 agent CLI 烘焙进镜像/模板,让后续 eval 跳过安装直接开跑。
 
-### Nested Docker
-
-Agent 要在 Sandbox 内运行 Docker 或 Compose 时，Eval 用 `sandboxRequirements()` 声明 provider-neutral 的 `docker/v1`、Compose、专用 kernel 与最低 data capacity，Experiment 选择能兑现该 requirement 的 Provider。完整公开形状、资源字段、capability receipt 与错误码见 [Nested Docker Library](../../sandbox-nested-docker/library.md)，推荐路径见 [Incus](providers/incus/README.md)。
-
 ### 可发布预制实例
 
 稳定、体积大、每个 attempt 都相同的内容(系统包、agent CLI、编译好的二进制、模型 cache、固定工具链)应在跑 eval 之前做进 provider 的可发布构建结果。
 
-Attempt 直接使用 Docker image、E2B template、Vercel snapshot，或 Incus 的 digest-pinned trusted base 与 immutable prepared artifact 作为起点。
+Attempt 直接使用 Docker image、E2B template 或 Instabox snapshot 作为起点。
 
 构建归 provider 原生工具,NiceEval 只消费 factory 参数里的构建结果 ID。
 
@@ -328,7 +302,7 @@ layer 的 `before()` 只处理必须按 Experiment / Eval Group / Eval / Agent �
 这一层解决的是一类特定问题:**Sandbox 内容必须按实验或题目变化,不能在构建期固定**。
 稳定的大依赖先做进 image / template / snapshot;before 是运行时的薄层,昂贵动作可以命中 before 缓存,不是每 Attempt 重装工具链和下载大模型的默认位置。
 
-Action 默认声明 `cache.state = sandboxState.all`，表示命中必须恢复它的全部可观察副作用。nested Docker 不提供 `sandboxState.dockerData` 特殊缓存；Incus Provider 只对完整、可验证的 prepared Sandbox artifact 报告 coverage，每个 Attempt 从 artifact clone 私有 writable state。
+Action 默认声明 `cache.state = sandboxState.all`，表示命中必须恢复它的全部可观察副作用。
 
 ```typescript
 export default defineExperiment({
@@ -443,7 +417,7 @@ provider 的 retry/backoff 与 SDK 原始日志也走这条反馈管线,不能�
 | 要准备的东西 | 放哪 | 怎么收尾 |
 |---|---|---|
 | 所有 attempt 都相同、无需运行中 daemon 的重依赖(系统包、CLI、二进制、大模型 cache) | provider 原生 image/template/snapshot 构建脚本;template factory 只引用构建结果 | provider 的 image/template/snapshot 生命周期管理 |
-| 必须等 Provider ready 后生成的确定性状态 | [可缓存 before](../architecture/before-cache.md#身份与验证边界)；typed inputs、执行内容与前缀顺序决定 BeforeCacheKey；声明 owner 只负责归属 | 普通 Docker 恢复 exact image；Incus、E2B、OpenSandbox 与 Instabox 恢复完整 verified Provider artifact；其它 Provider 如实 replay |
+| 必须等 Provider ready 后生成的确定性状态 | [可缓存 before](../architecture/before-cache.md#身份与验证边界)；typed inputs、执行内容与前缀顺序决定 BeforeCacheKey；声明 owner 只负责归属 | 普通 Docker、E2B、OpenSandbox 与 Instabox 恢复完整 verified Provider artifact；其它 Provider 如实 replay |
 | **这个实验**整场一份、宿主机侧的共享服务(隧道、每实验专用 mock server、license 租约) | [`ExperimentDefinition.setup`](../../experiments/library/README.md#实验级共享服务setup-与-teardown):整场一次,第一个要派发的 attempt 前跑 | `ExperimentDefinition.teardown`,全部 attempt 收尾后执行(中断也执行;setup 时点走到过才触发) |
 | **这次实验**才知道的沙箱内内容(工具检查与安装、小配置、预检) | Experiment layer 的 [`before()`](layers.md);每次 occurrence 可以 restore 或 replay | 成功取得的外部资源用 `context.onCleanup()` 登记释放;沙箱内文件随销毁自动没了 |
 | **这条 eval** 的题目准备(checkout、依赖)与任务 Fixture | Eval layer 的 [`before()`](layers.md),或 `test(t)` 里的普通代码(`t.sandbox.writeText` / `writeBytes` / `runCommand`) | 随沙箱销毁或题间 reset;无条件收尾用 `after()`,条件释放用 `context.onCleanup()` |
@@ -496,13 +470,13 @@ Scope release 统一执行 stop 或已经提交的 keep disposition。
 
 自定义 provider 实例的销毁通常依赖特定宿主运行条件，若未接入标准化生命周期，组合使用会在调用 `create()` 前明确报错，避免产生不可控的悬空资源。
 
-要贡献进 niceeval 本体(像 docker/vercel/e2b 那样内置)走另一条路,见 [Architecture · 再接一个 provider](../architecture/README.md#再接一个-provider)。
+要贡献进 niceeval 本体(像 docker/e2b/instabox 那样内置)走另一条路,见 [Architecture · 再接一个 provider](../architecture/README.md#再接一个-provider)。
 
 ## 相关阅读
 
 - [README](../README.md) ——为什么需要沙箱、provider 统一接口。
 - [Sandbox Layer](layers.md) —— `sandbox` 声明:template 配对、准备命令与顺序。
-- [Nested Docker](../../sandbox-nested-docker/README.md) —— `sandboxRequirements()` 与 `incusSandbox()`。
+- [在 Sandbox 内使用 Docker](../README.md#docker-inside-sandbox) —— 当前的公开边界。
 - [三方准备时序](../architecture/lifecycle.md) —— link 规划、action schedule 与 fresh / reuse 次数。
 - [预制实例](prebuilt-environments.md) ——各 provider 的构建工作流、官方 agent 起点与运行时 checkpoint。
 - [CLI](../cli.md) —— `--keep-sandbox`、`--pause-on-failure` 与原生 CLI 现场接入与资源管理。

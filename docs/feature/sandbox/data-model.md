@@ -53,7 +53,7 @@
 | expires_at | INTEGER NULL | `run` 必填，随 Run 心跳延后；`sandbox` 恒为 NULL |
 | created_at | INTEGER NOT NULL | 写入时间，Unix 毫秒 |
 
-按 `artifact_id` 建索引。`sandbox` hold 在创建实例之前插入，Provider 确认该实例删除后才删除，不凭时钟过期。`run` hold 过期后无效，任何进程都可以删除该行。
+按 `artifact_id` 建索引。`sandbox` hold 在创建实例之前插入，Provider 确认该实例删除后才删除，不凭时钟过期；进程被强杀后的释放条件见[失联的 `sandbox` hold](architecture/remote-snapshot-cache.md#回收)。`run` hold 过期后无效，任何进程都可以删除该行。
 
 ### 事务边界
 
@@ -67,6 +67,7 @@
 | 请求结果不确定 | 以当前 lease 把 `preparing` 改为 `deleting`，`snapshot_id` 留空，清空 lease |
 | 交接 | 插入 `sandbox` hold；依赖该 artifact 的 Planned attempts 都已交接时删除对应 `run` hold |
 | 列出库存 | 只读查询账本行及每个 artifact 当前存活的 `sandbox` hold 与未过期 `run` hold 计数 |
+| 列出 `sandbox` hold | 只读查询本 domain 有 `snapshot_id` 的 artifact 上的 `sandbox` hold，供核对实例是否存在 |
 | 退休就绪项 | 清理已过期 `run` hold；对目标 `ready` 行在确认无 `sandbox` hold 且无未过期 `run` hold 后原子改为 `deleting`（清空 lease） |
 | 删除领取 | `state = 'deleting'`，lease 为空或已过期，且没有 `sandbox` hold 与未过期的 `run` hold，写入新 token 与 lease |
 | 删除结算 | 以领取 token 改为 `deleted` 并清空 lease；失败、`Pending`，或没有 `snapshot_id` 且未过 `requested_at + snapshotSettleMs` 时只清空 lease |
@@ -79,8 +80,11 @@ UserDatabase 只有一个格式标记。新库在私有临时文件中原子建�
 清理用户库不授权删除 Provider 资源。租约、generation 与 hold 仍表达资源归属，不能因格式变化而跳过核对。
 
 格式不符时保留原库与 Provider 资源，不把原登记解释为当前格式。
-用户清理前先停止全部消费者，并在 Provider 控制台核对远端 snapshot，或通过 Docker、Incus CLI 核对 image、VM 与 disk。
+用户清理前先停止全部消费者，并在 Provider 控制台核对远端 snapshot，或通过 Docker CLI 核对 image 与容器。
 只有确认没有消费者与 hold 后，才显式清理对应资源和用户库。下一次运行从空库按当前 key 重新准备并发布。
+
+格式中保留 7 张 `incus_` 前缀的表，来自已删除的 Incus Provider。当前版本只在建库时创建、打开时核对它们，不读写其中内容。
+保留的原因是表结构属于格式的一部分：去掉它们会让已有用户库被当作旧格式拒绝，其中的远端 snapshot 登记随之失去认领。
 
 ### Invocation 预检 {#user-database-preflight}
 
@@ -93,7 +97,7 @@ UserDatabase 只有一个格式标记。新库在私有临时文件中原子建�
 
 ## 缓存格式
 
-Docker、Incus 与远端 snapshot 的缓存声明各带一个 `cacheFormat`，同时约束存储解释与 artifact 读取。
+Docker 与远端 snapshot 的缓存声明各带一个 `cacheFormat`，同时约束存储解释与 artifact 读取。
 该标记与实际 Base、准备内容及 Provider 的语义身份共同参与缓存键。格式不符时拒绝沿用，提示清理对应 artifact 并重新准备。
-Docker 与 Incus 的内部登记表由 UserDatabase 的格式标记统一保护，不另设 schema 或 admin protocol 版本。
+Docker 的内部登记表由 UserDatabase 的格式标记统一保护，不另设 schema 或 admin protocol 版本。
 第三方 Provider 的 opaque artifact 能力标识仍由其 owner 提供。

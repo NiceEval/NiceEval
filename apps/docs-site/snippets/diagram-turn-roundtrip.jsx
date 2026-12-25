@@ -51,7 +51,7 @@ export const TurnRoundtrip = ({ locale = "zh" }) => (
         </span>
 
         <div className="ne-rt-cell ne-lit" style={{ gridColumn: 1, gridRow: 3, animationDelay: "3.45s" }}>
-          t.reply
+          t.main.reply
         </div>
         <span className="ne-rt-arrow ne-rt-back ne-lit" style={{ gridColumn: 2, gridRow: 3, animationDelay: "3.2s" }}>
           ◂
@@ -73,7 +73,7 @@ export const TurnRoundtrip = ({ locale = "zh" }) => (
           t.calledTool()...
         </div>
         <div className="ne-rt-cell ne-lit" style={{ gridColumn: 3, gridRow: 4, animationDelay: "4.1s" }}>
-          {locale === "en" ? "Update t.reply and usage" : "更新 t.reply 与用量"}
+          {locale === "en" ? "Update t.main.reply and usage" : "更新 t.main.reply 与用量"}
         </div>
         <div className="ne-rt-cell ne-lit" style={{ gridColumn: 5, gridRow: 4, animationDelay: "4.3s" }}>
           return Turn

@@ -1,18 +1,21 @@
-import { queryOptions } from "@tanstack/react-query";
+import type { InspectionOperationFor, InspectionOperationId } from "@niceeval/inspection/public.ts";
 import { inspectionQueryOptions, type ViewGenerationBinding } from "../../data/index.ts";
-import { attemptOperations } from "../../data/operations.ts";
-import { closeAttemptPage, type AttemptPageModel } from "../model/page.ts";
+import { attemptOperation } from "../../data/operations.ts";
 
 export function attemptQueryOptions(generation: ViewGenerationBinding, locator: string) {
-  const [attemptOperation, traceOperation] = attemptOperations(locator);
-  return queryOptions({
-    queryKey: ["insight-attempt", generation.identity, locator] as const,
-    queryFn: async (): Promise<AttemptPageModel> => {
-      const [attempt, trace] = await Promise.all([
-        generation.queryClient.fetchQuery(inspectionQueryOptions(generation, attemptOperation)),
-        generation.queryClient.fetchQuery(inspectionQueryOptions(generation, traceOperation)),
-      ]);
-      return closeAttemptPage(attempt, trace);
-    },
-  });
+  return inspectionQueryOptions(generation, attemptOperation("attempt.get", locator));
+}
+
+/** The page needs only the Attempt itself; every other section reports its own failure. */
+export async function prepareAttempt(generation: ViewGenerationBinding, locator: string): Promise<void> {
+  const section = <Kind extends InspectionOperationId>(operation: InspectionOperationFor<Kind>) =>
+    generation.queryClient.prefetchQuery(inspectionQueryOptions(generation, operation));
+  await Promise.all([
+    generation.queryClient.fetchQuery(attemptQueryOptions(generation, locator)),
+    section(attemptOperation("attempt.assertions", locator, { projection: "compact" })),
+    section(attemptOperation("attempt.trace", locator)),
+    section(attemptOperation("attempt.sources", locator)),
+    section(attemptOperation("attempt.timing", locator)),
+    section(attemptOperation("attempt.usage", locator)),
+  ]);
 }

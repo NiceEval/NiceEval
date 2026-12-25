@@ -7,7 +7,12 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { InvocationSummary, Reporter } from "../../types.ts";
+import { compactAssertionSummary, stripControl } from "../../assertions/display.ts";
+import type { FailedAssertion } from "../../assertions/types.ts";
+import type { SourceLoc } from "../../shared/types.ts";
+import { encodeAttemptLocator } from "../../attempt-locator.ts";
+import type { EvalResult, InvocationSummary, Reporter } from "../../types.ts";
+import type { ReusedAttemptResult } from "../types.ts";
 import { attemptTerminalOf, scoreOutcomeOf, verdictForTerminal } from "../../record/fact-record.ts";
 
 /**
@@ -38,90 +43,133 @@ async function atomicWriteFile(path: string, content: string): Promise<void> {
 export function Json(path: string): Reporter {
   return {
     async onInvocationComplete(summary: InvocationSummary) {
-      // Include the current evaluation fields even when the Runner keeps them non-enumerable.
-      await atomicWriteFile(
-        path,
-        JSON.stringify(
-          {
-            ...summary,
-            results: summary.results.map((result) => ({
-              ...result,
-              factResults: result.factResults,
-              factUses: result.factUses,
-              scoreResult: result.scoreResult,
-            })),
-          },
-          null,
-          2,
-        ),
-      );
+      await atomicWriteFile(path, JSON.stringify(summary, null, 2));
     },
   };
 }
 
-/** Creates a Reporter that atomically writes JUnit XML on Invocation completion. Testcase time is reported in seconds, while NiceEval durations are milliseconds. */
+/** Creates a Reporter that atomically writes JUnit XML on Invocation completion, covering executed and reused Attempts. Testcase time is reported in seconds, while NiceEval durations are milliseconds. */
 export function JUnit(path: string): Reporter {
   return {
     async onInvocationComplete(summary: InvocationSummary) {
-      const mapped = summary.results.map((r) => {
-        const name = xmlAttr(`${r.id} [${r.adapter?.name ?? ""}${r.model ? "/" + r.model : ""}]`);
-        const time = (r.durationMs / 1000).toFixed(3);
-        const terminal = attemptTerminalOf(r);
-        const verdict = verdictForTerminal(r);
-        if (terminal === "unavailable" || terminal === "errored" || verdict === "errored") {
-          return {
-            verdict: "errored" as const,
-            xml: `    <testcase name="${name}" time="${time}"><error message="${xmlAttr(errorMessage(r, terminal))}"/></testcase>`,
-          };
-        }
-        if (terminal === "invalid" || verdict === "failed") {
-          return {
-            verdict: "failed" as const,
-            xml: `    <testcase name="${name}" time="${time}"><failure message="${xmlAttr(failureMessage(r, terminal))}"/></testcase>`,
-          };
-        }
-        if (terminal === "skipped") {
-          const score = scoreOutcomeOf(r);
-          return {
-            verdict: "skipped" as const,
-            xml: `    <testcase name="${name}" time="${time}"><skipped message="${xmlAttr(r.skipReason ?? (score?.status === "skipped" ? score.reason : ""))}"/></testcase>`,
-          };
-        }
-        return { verdict: "passed" as const, xml: `    <testcase name="${name}" time="${time}"/>` };
-      });
-      const cases = mapped.map((item) => item.xml).join("\n");
-      const failures = mapped.filter((item) => item.verdict === "failed").length;
-      const errors = mapped.filter((item) => item.verdict === "errored").length;
-      const skipped = mapped.filter((item) => item.verdict === "skipped").length;
+      const cases = [...summary.results.map(freshCase), ...summary.reusedAttempts.map(reusedCase)];
+      const count = (verdict: JUnitCase["verdict"]) => cases.filter((item) => item.verdict === verdict).length;
       const xml =
         `<?xml version="1.0" encoding="UTF-8"?>\n` +
-        `<testsuite name="niceeval" tests="${summary.results.length}" failures="${failures}" errors="${errors}" skipped="${skipped}" time="${(summary.durationMs / 1000).toFixed(3)}">\n` +
-        `${cases}\n</testsuite>\n`;
+        `<testsuite name="niceeval" tests="${cases.length}" failures="${count("failed")}" errors="${count("errored")}" skipped="${count("skipped")}" time="${seconds(summary.durationMs)}">\n` +
+        `${cases.map(caseXml).join("\n")}\n</testsuite>\n`;
       await atomicWriteFile(path, xml);
     },
   };
 }
 
-function failureMessage(
-  result: InvocationSummary["results"][number],
-  terminal: ReturnType<typeof attemptTerminalOf>,
-): string {
+interface JUnitCase {
+  readonly name: string;
+  readonly durationMs: number;
+  readonly verdict: "passed" | "failed" | "errored" | "skipped";
+  readonly content: string;
+}
+
+function freshCase(result: EvalResult): JUnitCase {
+  const base = {
+    name: caseName(result.id, result.adapter, result.model),
+    durationMs: result.durationMs,
+  };
+  const terminal = attemptTerminalOf(result);
+  const verdict = verdictForTerminal(result);
+  if (terminal === "unavailable" || terminal === "errored" || verdict === "errored") {
+    const content = problem("error", errorMessage(result, terminal), result.failedAssertions);
+    return { ...base, verdict: "errored", content };
+  }
+  if (terminal === "invalid" || verdict === "failed") {
+    const content = problem("failure", failureMessage(result, terminal), result.failedAssertions);
+    return { ...base, verdict: "failed", content };
+  }
+  if (terminal === "skipped") {
+    const score = scoreOutcomeOf(result);
+    const reason = result.skipReason ?? (score?.status === "skipped" ? score.reason : "");
+    return { ...base, verdict: "skipped", content: `<skipped message="${xmlText(reason)}"/>` };
+  }
+  return { ...base, verdict: "passed", content: "" };
+}
+
+/** A reused Attempt counts like a fresh one, but took no time here and names where its result came from. */
+function reusedCase(reused: ReusedAttemptResult): JUnitCase {
+  const failed = reused.verdict === "failed";
+  const locator = encodeAttemptLocator(reused.source.attemptId);
+  return {
+    name: caseName(reused.target.evalId, reused.adapter, reused.model),
+    durationMs: 0,
+    verdict: failed ? "failed" : "passed",
+    content:
+      `<properties><property name="reused" value="true"/><property name="source-locator" value="${xmlText(locator)}"/></properties>` +
+      (failed ? problem("failure", assertionsMessage(reused.failedAssertions), reused.failedAssertions) : ""),
+  };
+}
+
+function caseName(evalId: string, adapter: EvalResult["adapter"], model: string | undefined): string {
+  return `${evalId} [${adapter?.name ?? ""}${model ? "/" + model : ""}]`;
+}
+
+function caseXml({ name, durationMs, content }: JUnitCase): string {
+  const open = `    <testcase name="${xmlText(name)}" time="${seconds(durationMs)}"`;
+  return content === "" ? `${open}/>` : `${open}>${content}</testcase>`;
+}
+
+function seconds(durationMs: number): string {
+  return (durationMs / 1000).toFixed(3);
+}
+
+function failureMessage(result: EvalResult, terminal: ReturnType<typeof attemptTerminalOf>): string {
   const outcome = scoreOutcomeOf(result);
   if (terminal === "invalid" && outcome?.status === "invalid") {
     return `invalid · raw ${outcome.rawScore}`;
   }
-  const failures =
-    result.factUses.flatMap((use) =>
-      use.useKind === "verdict" && use.outcome === "failed" ? [use.label ?? use.key ?? use.method] : [],
-    ) ?? [];
-  if (failures.length > 0) return failures.join("; ");
-  return result.error?.message ?? "assertion failure";
+  return assertionsMessage(result.failedAssertions, result.error?.message);
 }
 
-function errorMessage(
-  result: InvocationSummary["results"][number],
-  terminal: ReturnType<typeof attemptTerminalOf>,
-): string {
+function assertionsMessage(failed: readonly FailedAssertion[], fallback = "assertion failure"): string {
+  return failed.map(assertionLine).join("; ") || fallback;
+}
+
+/** One element per testcase, as CI parsers expect; its body describes every failing Assertion. */
+function problem(element: "error" | "failure", message: string, failed: readonly FailedAssertion[]): string {
+  const body = failed.map(assertionDetails).join("\n\n");
+  const open = `<${element} message="${xmlText(message)}"`;
+  return body === "" ? `${open}/>` : `${open}>${xmlText(body)}</${element}>`;
+}
+
+function assertionLine(assertion: FailedAssertion): string {
+  const { title, expected, received } = assertion;
+  return compactAssertionSummary({
+    title,
+    matcher: undefined,
+    expected,
+    received,
+    reason: undefined,
+    additionalFailures: 0,
+  });
+}
+
+function assertionDetails(assertion: FailedAssertion): string {
+  const { title, matcher, expected, received, reason, location } = assertion;
+  return [
+    title,
+    ...(matcher === undefined ? [] : [matcher]),
+    ...(expected === undefined ? [] : [`expected: ${expected}`]),
+    ...(received === undefined ? [] : [`received: ${received}`]),
+    ...(reason === undefined ? [] : [`reason: ${reason}`]),
+    ...(location === undefined ? [] : sourceLines(location)),
+  ].join("\n");
+}
+
+/** Innermost first, like a stack trace: a shared helper, then the Eval line that called it. */
+function sourceLines(location: SourceLoc): string[] {
+  const callers = (location.callers ?? []).flatMap((frame) => (frame.kind === "project" ? [frame] : []));
+  return [location, ...callers.toReversed()].map((frame) => `at ${frame.file}:${frame.line}`);
+}
+
+function errorMessage(result: EvalResult, terminal: ReturnType<typeof attemptTerminalOf>): string {
   const outcome = scoreOutcomeOf(result);
   if (terminal === "unavailable" && outcome?.status === "unavailable") {
     return `unavailable · ${outcome.issues.map((issue) => issue.reason).join("; ")}`;
@@ -129,9 +177,22 @@ function errorMessage(
   if (terminal === "errored" && outcome?.status === "errored") {
     return `errored · ${outcome.errors.map((issue) => issue.error.message).join("; ")}`;
   }
-  return result.error?.message ?? "execution error";
+  return result.error?.message ?? assertionsMessage(result.failedAssertions, "execution error");
 }
 
-function xmlAttr(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// XML 1.0 has no way to write these, not even as a character reference.
+// eslint-disable-next-line no-control-regex
+const XML_FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|\p{Surrogate}/gu;
+
+/** Escapes text for an element body or a double-quoted attribute; line breaks survive both. */
+function xmlText(value: string): string {
+  return stripControl(value)
+    .replace(XML_FORBIDDEN, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/\r/g, "&#13;")
+    .replace(/\n/g, "&#10;")
+    .replace(/\t/g, "&#9;");
 }

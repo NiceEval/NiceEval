@@ -1,6 +1,5 @@
 // niceeval/adapter 公开导出:「连到哪个 AI」相关的类型 + 内置 adapter + 自定义 adapter 的入口。
 
-export { defineAdapter, defineAdapterContract } from "../adapter.ts";
 export type {
   AssertionCheck,
   PolymorphicBooleanAssertionHandle,
@@ -48,7 +47,17 @@ export type {
   ExecutionTraceTime,
   TraceJson,
 } from "../adapter-execution-trace.ts";
+export type { AdapterUsageInput, AdapterUsageSeal } from "../adapter-usage.ts";
+export type { AdapterAttachmentInput, AdapterAttachmentReceipt } from "../adapter-attachments.ts";
 export { defineAgent, defineSandboxAgent } from "../define.ts";
+export {
+  createNiceEvalCredentials,
+  resolveEnvCredential,
+  resolveEnvMap,
+  type NiceEvalCredentialsHandle,
+  type ResolveEnvCredentialOptions,
+  type ResolveEnvMapOptions,
+} from "../credentials/index.ts";
 export { createSessionKey } from "./session-key.ts";
 export { shared } from "./shared.ts";
 export type { Shared } from "./shared.ts";
@@ -85,13 +94,12 @@ export type {
   OriginalCommandOpaqueReason,
 } from "../o11y/types.ts";
 
-// 执行失败分类:`Agent.classifySendFailure` 认的结构化 envelope 与同源摘要。两轴词表
-// (FailureClass / FailureScope)与包根导出的是同一个形状——adapter
-// 作者与 eval 作者各自的入口拿到同一份类型。判据、分类链与重试执行体见
+// 执行失败分类:`Agent.classifySendFailure` 认的结构化 envelope、同源摘要、两轴词表与结构守卫。
+// 抛出点使用的 fatal 错误类在包根。判据、分类链与重试执行体见
 // docs/feature/error-classification/architecture.md。
 export { makeSendFailure, sendFailureText } from "../context/send-failures.ts";
 export type { SendFailure, SendFailureClassifier } from "../context/send-failures.ts";
-export type { FailureClass, FailureScope } from "../shared/failure-class.ts";
+export { failureClassOf, type FailureClass, type FailureScope } from "../shared/failure-class.ts";
 export { externalCauseMessageChain, externalCauseText, normalizeExternalCause } from "../shared/external-cause.ts";
 export type { ExternalCause, ExternalCauseFact, ExternalCauseLink } from "../shared/external-cause.ts";
 
@@ -101,6 +109,7 @@ export type { ExternalCause, ExternalCauseFact, ExternalCauseLink } from "../sha
 // 映射目标(什么属性亮起瀑布图的什么)见 apps/docs-site/zh/tutorials/connect-otel.mdx「瀑布图画得准不准」。
 export { tagSpan, heuristicTag } from "../o11y/otlp/canonical.ts";
 export type { SpanTag } from "../o11y/otlp/canonical.ts";
+export type { SpanKind, TraceSpan } from "../types.ts";
 export { mapCodexSpans } from "../o11y/otlp/mappers/codex.ts";
 
 export { uiMessageStreamAgent } from "./ui-message-stream.ts";

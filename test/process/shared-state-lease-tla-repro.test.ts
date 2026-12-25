@@ -65,7 +65,7 @@ test.each(["owner", "recovery"] as const)("retry after %s committed teardown ret
     const ownerToken = inspection.evidence.ownerToken;
     if (actor === "recovery") {
       const stopped = await start([
-        "exp", "runs", "--after", "--recover-shared-state", key, "--owner-token", ownerToken,
+        "exp", "recover", "runs", "--recover-shared-state", key, "--owner-token", ownerToken,
         "--confirm-owner-terminated", "--confirm-remote-quiesced",
       ], fault);
       expect(stopped.signal, stopped.stderr).toBe("SIGKILL");

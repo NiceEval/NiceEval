@@ -80,6 +80,12 @@ The main part of the output looks like this:
 
 ```text
 Attempt @1K1P0VJAPVJ12 · failed
+  Failed because 1 gates did not pass
+  Gate      Called the weather tool
+  Expected  "get_weather"
+  Actual    "search"
+  niceeval show @1K1P0VJAPVJ12 ae_5c8e2a0f7d3b1e6c9a4f --full
+
   Experiment  my-agent
   Eval        refund-policy
   Outcome     completed
@@ -105,6 +111,8 @@ Next
   niceeval show @1K1P0VJAPVJ12 usage
   niceeval show @1K1P0VJAPVJ12 diff
 ```
+
+The output starts with the assertions that did not pass, what they expected and received, and the command that reads the full evidence. An assertion that recorded no expected or actual value shows `not recorded`.
 
 `Next` lists the aspects you can keep looking at. Choose by the question you want to answer:
 
@@ -208,16 +216,16 @@ View two Runs side by side in the browser:
 pnpm exec niceeval view run:<baseline-run-id> run:<candidate-run-id>
 ```
 
-For structured paired comparisons in scripts or CI, run `compare --json`:
+For a structured per-eval comparison in scripts or CI, run `compare --json`:
 
 ```sh
-pnpm --silent exec niceeval compare <baseline-run-id> -- <candidate-run-id> --mode paired --json
+pnpm --silent exec niceeval compare <baseline-run-id> -- <candidate-run-id> --json
 ```
 
-| `--mode` | When to use |
-| --- | --- |
-| `paired` (default) | Pairs identical evals to show which tasks improved or regressed |
-| `exact` | Requires identical eval sets on both sides and errors on mismatch (best for release gates) |
-| `side-by-side` | Shows both sides without computing deltas when eval sets differ |
+Start with `Difference across Evals` in the text output. It computes the difference and a 95% interval across evals, then says whether the candidate is better, worse, or undecided. The table at the end lists the evals that changed, largest drop first.
+Rerunning the same Agent can also turn a few passes into failures. When the conclusion is `inconclusive`, add evals or raise the number of Attempts per eval first.
+
+For a release gate, state the allowed drop with `--max-drop <n>`. Exit code `0` means the candidate can ship, `1` means it regressed, and `3` means there is not enough evidence.
+A candidate with errored, skipped, or missing Attempts never passes. One Attempt per eval usually ends in `3`, so raise `attempts` first.
 
 Comparisons preserve each side's denominator, unpaired items, and missing cells without treating missing results as zero or failed. To display badges and comparison tables in your repository README, see [Add Badges and Eval Results to Your GitHub README](/tutorials/readme-badges).

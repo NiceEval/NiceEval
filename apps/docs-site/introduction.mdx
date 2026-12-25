@@ -27,15 +27,10 @@ This eval checks that a weather assistant actually calls `get_weather` when aske
 ```ts
 // evals/weather-tool.eval.ts
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
 import { includes } from "niceeval/expect";
-
-const groundedAnswer = defineJudge({ rubric: "Assess whether the answer gives specific weather information based on the question instead of refusing or answering vaguely.",
-});
 
 export default defineEval({
   description: "Call the weather tool and answer based on its result",
-  judge: groundedAnswer,
 
   async test(t) {
     const turn = await t.send("What's the weather like in Beijing today?");
@@ -47,13 +42,12 @@ export default defineEval({
     const second = await t.send("And Shanghai tomorrow?");
     t.check(second.reply, includes("Shanghai")).label("Second turn follows the context");
 
-    t.judge({ question: turn.input, answer: turn.reply }, groundedAnswer).gate(0.7)
-      .label("Answer is grounded");
+    turn.judge("The answer gives specific weather information and does not refuse or answer vaguely.").gate(1).label("Answer is grounded");
   },
 });
 ```
 
-Use deterministic rules for facts such as which tool was called or whether a reply contains a word. For open-ended quality, such as whether an answer is grounded, use a Judge model to score it. A score below 0.7 fails this check.
+Use deterministic rules for facts such as which tool was called or whether a reply contains a word. For open-ended quality, such as whether an answer is grounded, let a Judge model decide whether it is met.
 
 The Agent and model to run belong in an Experiment, separate from the eval. You can therefore use the same evals to compare two models or two prompt versions.
 

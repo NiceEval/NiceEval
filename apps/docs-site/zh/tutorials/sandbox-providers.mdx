@@ -6,7 +6,7 @@ description: "为 Coding Agent 选择、准备和缓存隔离环境，并用 sta
 
 Coding Agent 要在一个能随意改文件、跑命令的环境里工作，而且不能碰到你的机器。这个隔离环境就是 Sandbox，由 Provider 负责创建和销毁。
 
-本地调试可以用 Docker；Agent 需要自己运行 Docker 时用 Incus VM。需要云端环境时可以用 Vercel 或 E2B；已有 OpenSandbox 服务时可以直接连接服务 API。
+本地调试可以用 Docker。需要云端环境时可以用 E2B 或 Instabox；已有 OpenSandbox 服务时可以直接连接服务 API。
 
 不管用哪种 Provider，评估用例和 Adapter 看到的都是同一个 `Sandbox` 接口。换 Provider 只改 Experiment 里的一行，评估用例不用动。
 
@@ -17,8 +17,6 @@ Coding Agent 要在一个能随意改文件、跑命令的环境里工作，而�
 | Provider | 适合 | 需要准备 |
 | --- | --- | --- |
 | Docker | 本地开发和标准 CI。简单、可控，不依赖云端 | 本机 Docker。机器资源有限，冷启动和装依赖可能较慢 |
-| Incus VM | Agent 需要运行 Docker 或 Compose，并拥有独立内核 | 管理员部署的 Incus 环境、可信镜像与 Provider 描述文件 |
-| Vercel Sandbox | 需要云端隔离、更多资源或更稳定的环境 | Vercel token 或 OIDC 配置 |
 | E2B | 需要大量并行，或者想直接用现成的 Agent template | E2B 账号和 `e2b auth login` |
 | Instabox | 从固定 snapshot 启动独立云端 Linux 机器 | Instabox API key、允许关闭自动暂停的计划和已准备的 snapshot |
 | OpenSandbox | 通过已有服务管理远端容器 | OpenSandbox 服务入口、API key 和镜像 |
@@ -33,30 +31,44 @@ import { dockerSandbox } from "niceeval/sandbox";
 export default defineExperiment({
   adapter: myCodingAgent,
   model: "claude-sonnet-4-6",
-  sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }), // 或 vercelSandbox({ snapshotId }) / e2bSandbox({ template })
+  sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }), // 或 e2bSandbox({ template }) / instaboxSandbox({ snapshotId })
 });
 ```
 
 评估用例和 Experiment 都没有选择 Sandbox 时，运行会在创建任何 Sandbox 之前报错，NiceEval 不会替你猜一个 Provider。
+
+使用 `dockerSandbox()` 或 `dockerComposeSandbox()` 时，运行实验和用 `niceeval show` 查看结果都要知道 Docker 的目标平台，因为它决定已有结果是否仍然适用。Docker 没有应答时，运行实验会说明原因并退出；`niceeval show` 仍列出已有结果，并把受影响的结果标为无法判断是否仍然适用，不计入当前通过率。启动 Docker，或把 `DOCKER_DEFAULT_PLATFORM` 设为结果对应的平台（例如 `linux/amd64`）后再执行。
 
 Provider 的 SDK 不随 NiceEval 一起安装。用哪个就装哪个，用不到的依赖（以及它们的原生构建脚本）不会进入你的项目：
 
 | Provider | 安装命令 |
 |---|---|
 | `dockerSandbox({ source: { type: "image", image: "node:24-slim" } })` | `pnpm add dockerode @types/dockerode` |
-| `incusSandbox({ image, project, storagePool })` | 无额外 npm SDK；宿主需部署 Incus CLI 与 Provider 环境 |
-| `vercelSandbox({ snapshotId })` | `pnpm add @vercel/sandbox` |
 | `e2bSandbox({ template })` | `pnpm add e2b` |
 | `openSandbox({ image, targetPlatform, lifetimeMs })` | `pnpm add @alibaba-group/opensandbox@1.1.1` |
 | `instaboxSandbox({ snapshotId, lifetimeMs })` | `pnpm add ssh2@1.17.0` |
 
 漏装时，创建 Sandbox 的那一刻会报错并给出安装命令，例如 `Docker sandbox requires 'dockerode'. Install it with: pnpm add dockerode @types/dockerode`。照着装好再运行即可。
 
-### 使用 Incus VM
+### Docker 的准备缓存
 
-在评估用例里用 `sandboxRequirements()` 声明 Docker、Compose 和最低数据容量，在 Experiment 里用 `incusSandbox()` 选择环境。每个 Attempt 使用独立 VM，结束后销毁；不支持 `--keep-sandbox` 或 `sandboxReuse`。
+`before` 里的声明式准备步骤在派发 Attempt 之前执行一次，结果保存成本机镜像。同一批 Attempt 和之后的运行都从这个镜像启动；改动某一步后，只重新执行这一步及之后的步骤。本机没有起点镜像时会先拉取，进度会写明正在做什么、有多少个 Attempt 在等。
 
-运行前先执行 `pnpm exec niceeval sandbox provider doctor incus`。开发环境使用单独的 `--development` 检查，并在 Experiment 显式设置 `acceptDevelopmentDomain: true`。完整配置和缓存维护命令见[让 Agent 在 Sandbox 中运行 Docker](/zh/tutorials/docker-in-docker)。
+镜像只保存磁盘内容，不保存进程。如果准备步骤启动了后台服务，恢复后的容器里没有这个进程，但可能留有它的锁文件或 PID 文件。请在同一步里正常停止服务，再把启动命令写进传给 `before` 的回调函数；回调不缓存，在每个 Attempt 内执行。镜像声明了 `VOLUME`、使用只读 rootfs 或 tmpfs 时不缓存，准备步骤在每个 Attempt 内执行。
+
+查看和清理这些镜像：
+
+```sh
+pnpm exec niceeval sandbox cache ls --provider docker
+pnpm exec niceeval sandbox cache prune --provider docker --older-than 7d --dry
+```
+
+从旧版本升级后，第一次运行会重新准备。旧版本留下的准备镜像不会自动删除，可以先列出，确认后再用 `docker image rm` 删除：
+
+```sh
+docker image ls --filter label=io.niceeval.cache.kind=sandbox-before-cache
+docker image ls niceeval-agent
+```
 
 ### 连接 OpenSandbox
 
@@ -109,7 +121,7 @@ Snapshot 需要 Linux x64 GNU 环境、Bash、Git、Node.js 24 或更新版本�
 
 每条 Attempt 创建独立 Machine，完成后删除；基础 snapshot 保留。`lifetimeMs` 是 60 秒至 24 小时的整秒毫秒数，至少覆盖 Attempt 剩余时限加 30 秒。它控制失联后的自动删除，正常收尾会提前删除。命令取消或超时也会删除整台机器。
 
-此 Provider 不支持保留现场、跨 Attempt 复用或 before 快照缓存。SSH 连接需要宿主能够访问 Instabox gateway，HTTP API key 和 SSH token 都不会写入机器。创建会关闭 Vault 和 Org Secrets 自动注入。
+此 Provider 不支持保留现场或跨 Attempt 复用。没变的 `.before()` 准备步骤可以从快照沿用。SSH 连接需要宿主能够访问 Instabox gateway，HTTP API key 和 SSH token 都不会写入机器。创建会关闭 Vault 和 Org Secrets 自动注入。
 
 Snapshot 构建步骤见[预制 Sandbox](/zh/tutorials/prebuilt-sandbox)。
 
@@ -132,7 +144,11 @@ sandbox: dockerComposeSandbox({
 
 ### 让 Agent 自己运行 Docker
 
-Agent 需要执行 `docker build`、`docker run` 或 `docker compose` 时，用 Incus VM 提供独立内核和 VM 内的 Docker daemon。配置步骤见[让 Agent 在 Sandbox 中运行 Docker](/zh/tutorials/docker-in-docker)。OpenSandbox 的服务端使用 Docker，并不代表 Agent 可以在容器里运行 Docker。
+NiceEval 没有公开的配置来声明“这道题需要在 Sandbox 里运行 Docker”，运行前也不会检查 Sandbox 是否具备这个能力。
+
+需要 `docker build`、`docker run` 或 `docker compose` 时，可以使用 Instabox：每个 Attempt 是一台独立的 Linux 机器，可以在里面自行安装和运行 Docker。把 Docker 和 Compose 装进 snapshot，再用动态 `.before()` 启动 daemon，并等到 `docker info` 成功。快照只保存磁盘，不保存运行中的 daemon 和容器。启动失败时让回调抛错，这个 Attempt 会记为环境错误，不会算成 Agent 答错。
+
+不要把宿主的 Docker socket 挂进 Sandbox，那会让 Agent 控制宿主上的全部容器。OpenSandbox 的服务端使用 Docker，并不代表 Agent 可以在容器里运行 Docker。
 
 ## 在 Adapter 和评估用例里操作 Sandbox
 
@@ -232,7 +248,7 @@ shell({
 
 NiceEval 在规划时读一次脚本，冻结原始内容，执行时不重读。脚本内容和 `env` 的值进入指纹；文件路径、文件名和 `label` 不进入。改一个字节会使这一步及后缀重新执行。
 
-运行进度只显示 `label`，省略时显示 `id`。`label` 必须非空、不含控制字符，最多 256 Unicode code points。内置 action 和自定义 family 都遵守这条规则。用 `niceeval debug <experiment> <eval>` 查看完整脚本、相对路径与摘要；用 `niceeval show @<locator> execution` 查看实际执行命令。
+运行进度只显示 `label`，省略时显示 `id`。`label` 必须非空、不含控制字符，最多 256 Unicode code points。内置 action 和自定义 family 都遵守这条规则。用 `niceeval exp <experiment> <eval> --dry=steps` 查看完整脚本、相对路径与摘要；用 `niceeval show @<locator> execution` 查看实际执行命令。
 
 很短的进度更新可能被合并显示。需要分步观察时，把长脚本拆成几个有名字的 action。NiceEval 不追踪 shell 脚本内部的步骤。动态回调的进度由 `context.progress()` 自己报告。
 
@@ -241,7 +257,6 @@ NiceEval 在规划时读一次脚本，冻结原始内容，执行时不重读�
 在支持的 Provider 上，没变的准备步骤下次运行可以直接沿用，不重新执行。为此，每个 `.before(action)` 都要如实说明它会改动 Sandbox 的哪些部分：
 
 - 不写 `cache.state` 等于 `sandboxState.all`：这个步骤的全部改动都要能被保存和恢复。它不是让 Provider 自己挑一部分目录缓存的开关。
-- Incus 使用 `sandboxState.all` 保存完整准备状态，包括 VM 根盘与 Docker 数据盘。无需单独声明 Docker 数据目录。
 
 `cache.state` 写在步骤定义处或单次调用处都可以，但只能写一处，调用处也不能覆盖定义处。
 
@@ -252,15 +267,16 @@ NiceEval 在规划时读一次脚本，冻结原始内容，执行时不重读�
 | Provider 情况 | 能保存的范围 | 结果 |
 | --- | --- | --- |
 | 本地单容器 Docker，所有改动都在外层容器的可写文件系统里 | `all` | 从头开始最长的一段没变的步骤直接沿用 |
-| Incus VM，完整准备状态通过核对 | `all` | 从头开始最长的一段没变的步骤直接沿用，包含根盘和 Docker 数据盘 |
+| E2B | `all` | 从头开始最长的一段没变的步骤从快照沿用 |
+| Instabox，准备内容写在系统盘或 `/data` | `all`（磁盘内容） | 沿用从头开始没变的步骤，每个 Attempt 从快照创建独立机器；进程不保存 |
 | 启用 rootfs 快照的 OpenSandbox，镜像固定到 digest，准备内容不依赖卷或 tmpfs | `all`（rootfs 文件内容） | 沿用从头开始没变的步骤，每个 Attempt 创建独立实例；进程不保存 |
-| Docker Compose、E2B、Vercel 或自定义 Provider | 无 | 显示 `Unsupported`，步骤真实执行 |
+| Docker Compose 或自定义 Provider | 无 | 显示 `Unsupported`，步骤真实执行 |
 
 沿用只能从第一步开始连续往下。遇到第一个无法保存的步骤，比如默认 `all` 但 Provider 不支持、写了 `opaque` 的回调，或者 Provider 不支持的范围，这一步和它后面的所有步骤都会真实执行。后面的步骤也不能跳过，因为它依赖的前面状态没有被保存。
 
 在本地单容器 Docker 上，只改了最后的 `.env` 步骤时，前面固定的 Git checkout、目录上传和工具安装都不会重跑。每个 Attempt 都从缓存结果的一份独立副本启动，不会继承上一个 Agent 留下的改动。
 
-想确认哪些步骤会沿用，运行 `pnpm exec niceeval debug <experiment> <eval>` 查看计划，见[运行前预览 Sandbox 准备计划](/zh/troubleshooting/debug-sandbox#运行前预览-sandbox-准备计划)。
+想确认哪些步骤会沿用，运行 `pnpm exec niceeval exp <experiment> <eval> --dry=steps` 查看计划，见[运行前预览 Sandbox 准备计划](/zh/troubleshooting/debug-sandbox#运行前预览-sandbox-准备计划)。
 
 ### 定义可复用的准备步骤
 
@@ -358,15 +374,15 @@ const sandbox = dockerSandbox({
 
 ```ts
 dockerSandbox({ source: { type: "image", image: "my-evals:node24" } })
-vercelSandbox({ snapshotId: "snap_abc123" })
 e2bSandbox({ template: "my-evals" })
+instaboxSandbox({ snapshotId: "sn_your_snapshot_id", lifetimeMs: 60 * 60_000 })
 ```
 
 怎样从官方基线派生镜像、快照和 template，以及怎样用运行时 checkpoint 在 Attempt 之间延续缓存，见[预制 Sandbox 环境](/zh/tutorials/prebuilt-sandbox)。
 
 ## 瞬时错误重试
 
-OpenSandbox 创建请求不自动重试，因为连接中断时，服务可能已经分配了实例。以下创建重试适用于 Docker、Vercel 和 E2B。
+OpenSandbox 创建请求不自动重试，因为连接中断时，服务可能已经分配了实例。以下创建重试适用于 Docker 和 E2B。
 
 内置 Provider 创建 Sandbox 时，遇到限流、`fetch failed`、连接重置、5xx、临时网络不可达这类临时失败，会自动按指数退避重试。模板不存在、凭据缺失这类配置错误第一次就报错。重试用完后，这个 Attempt 记为 `errored`。`defineSandbox` 自定义 Provider 的 `create` 是你自己的函数，NiceEval 不替它重试。
 
@@ -381,30 +397,41 @@ OpenSandbox 创建请求不自动重试，因为连接中断时，服务可能�
 `create` 拿到的 `feedback` 用来报告创建阶段的状态，比如分配实例、拉镜像或恢复快照：
 
 ```ts
-import { defineSandbox } from "niceeval/sandbox";
+import { Effect } from "effect";
+import { CustomSandboxMaterializationError, defineSandbox } from "niceeval/sandbox";
 
 export default defineSandbox({
   name: "modal",
+  targetPlatform: { _tag: "Linux", os: "linux", arch: "x64", libc: "gnu" },
   recommendedConcurrency: 8,
-  async create({ timeout, runtime, feedback }) {
-    feedback.progress({ message: "分配 Modal Sandbox" });
-    const instance = await allocateModal({ timeout, runtime });
+  create: ({ deadline, runtime, feedback }) =>
+    Effect.tryPromise({
+      try: async () => {
+        feedback.progress({ message: "分配 Modal Sandbox" });
+        const instance = await allocateModal({ deadline, runtime });
 
-    if (instance.usedFallbackRegion) {
-      feedback.diagnostic({
-        code: "modal-fallback-region",
-        level: "warning",
-        message: `主区域不可用，使用 ${instance.region}`,
-        data: { region: instance.region },
-      });
-    }
+        if (instance.usedFallbackRegion) {
+          feedback.diagnostic({
+            code: "modal-fallback-region",
+            level: "warning",
+            message: `主区域不可用，使用 ${instance.region}`,
+            data: { region: instance.region },
+          });
+        }
 
-    return new ModalSandbox(instance);
-  },
+        return new ModalSandbox(instance);
+      },
+      catch: (cause) =>
+        new CustomSandboxMaterializationError({
+          code: "modal-allocation-failed",
+          message: "Modal Sandbox 分配失败",
+          cause: cause instanceof Error ? cause : new Error(String(cause)),
+        }),
+    }),
 });
 ```
 
-返回值实现 `Sandbox` 接口即可。`recommendedConcurrency` 是没有其它设置时的默认并发数。
+`create` 返回一个 Effect：成功时给出你的实例，失败时给出 `CustomSandboxMaterializationError`。实例实现 `CustomProviderSandbox`，包括命令、文件传输和 `stop()`；`upload`、`runCommandOrThrow`、`runShellOrThrow` 和后台命令由 NiceEval 补上。`targetPlatform` 写明实例的操作系统和架构。`recommendedConcurrency` 是没有其它设置时的默认并发数。
 
 不要把 Provider SDK 的原始日志直接写到宿主进程的 `stdout` / `stderr`：临时状态用 `feedback.progress`，需要保留的问题用 `feedback.diagnostic`，无法创建环境时抛错。这样终端的进度面板不会被日志打乱，CI 里也只有一份有序的输出。
 
@@ -422,7 +449,7 @@ export default defineSandbox({
 
 ### 在 Attempt 之间复用 Provider 启动
 
-在支持复用的 Provider 上，Sandbox 启动时间占了大头时，可以在 Experiment 里声明 `sandboxReuse: true`。Incus 和 OpenSandbox 不支持这项配置。多个 Attempt 会依次共用一台 Sandbox：每台只创建一次，每个 Attempt 仍然执行自己的 `.before()` / `.after()`，题与题之间工作目录会被重置。Docker 上没变的准备步骤还可以直接沿用。
+在支持复用的 Provider 上，Sandbox 启动时间占了大头时，可以在 Experiment 里声明 `sandboxReuse: true`。Instabox 和 OpenSandbox 不支持这项配置。多个 Attempt 会依次共用一台 Sandbox：每台只创建一次，每个 Attempt 仍然执行自己的 `.before()` / `.after()`，题与题之间工作目录会被重置。Docker 上没变的准备步骤还可以直接沿用。
 
 ```ts
 export default defineExperiment({

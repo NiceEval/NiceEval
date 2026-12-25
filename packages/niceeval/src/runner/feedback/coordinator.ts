@@ -26,7 +26,6 @@ import {
   type DiagnosticInput,
   type ExperimentHookInput,
   type ExperimentProgressInput,
-  type PrecheckInput,
   type LockWaitInput,
   type RunActivityInput,
   type FailureInput,
@@ -270,7 +269,6 @@ export function createFeedbackCoordinator(options: FeedbackCoordinatorOptions): 
       sandboxId: input.sandboxId,
       nativeCommand: input.nativeCommand,
       cleanCommand: input.cleanCommand,
-      expiresAt: input.expiresAt,
     });
   }
 
@@ -298,15 +296,6 @@ export function createFeedbackCoordinator(options: FeedbackCoordinatorOptions): 
 
   function experimentProgress(input: ExperimentProgressInput): void {
     emit({ type: "experiment:progress", at: io.clock.now(), experimentId: input.experimentId, detail: input.detail });
-  }
-
-  function precheck(input: PrecheckInput): void {
-    emit({
-      type: "precheck",
-      at: io.clock.now(),
-      status: input.status,
-      durationMs: input.durationMs,
-    });
   }
 
   function lockWait(input: LockWaitInput): void {
@@ -381,7 +370,6 @@ export function createFeedbackCoordinator(options: FeedbackCoordinatorOptions): 
         kept,
         experimentHook,
         experimentProgress,
-        precheck,
         lockWait,
         runActivity,
         lifecycle,
@@ -469,7 +457,6 @@ export function createFeedbackCoordinator(options: FeedbackCoordinatorOptions): 
     kept,
     experimentHook,
     experimentProgress,
-    precheck,
     lockWait,
     runActivity,
     lifecycle,
@@ -497,11 +484,10 @@ function fallbackTextFor(event: DurableFeedbackEvent): string | undefined {
     case "summary":
     case "receipt":
     case "experiment-hook":
-    case "precheck":
     case "lock-wait":
     case "kept":
     case "run-activity":
-      // 钩子/预检/锁等待起止都不是失败证据:setup 失败与预检失败的每条 attempt 都另有
+      // 钩子/锁等待起止都不是失败证据:setup 失败的每条 attempt 都另有
       // "failure" 事件兜底,锁等待解决与否不改变任何 verdict——
       // renderer 崩溃不改变实例标签与 Run activity timing 事实。
       return undefined;

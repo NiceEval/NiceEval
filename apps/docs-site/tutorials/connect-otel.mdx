@@ -180,7 +180,7 @@ A waterfall full of gray `other` usually means the application uses its own span
 
 ```ts
 import { completeEvidenceCoverage, defineAgent, tagSpan, heuristicTag } from "niceeval/adapter";
-import type { TraceSpan } from "niceeval";
+import type { TraceSpan } from "niceeval/adapter";
 
 function mapMySpans(spans: TraceSpan[]): TraceSpan[] {
   return spans.map((span) => {
@@ -199,7 +199,7 @@ export default defineAgent({
   name: "my-agent",
   evidenceCoverage: completeEvidenceCoverage,
   spanMapper: mapMySpans,
-  async send(input, ctx) { /* Same as the integration above */ },
+  send: sendToMyAgent,   // The send function from the integration above
 });
 ```
 

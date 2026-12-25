@@ -55,13 +55,13 @@ const common = {
 export default defineExperiments({
   baseline: {
     ...common,
-    agent: codexAgent(),
+    adapter: codexAgent(),
     model: "gpt-5.6",
     labels: { ...common.labels, memory: "baseline" },
   },
   mempal: {
     ...common,
-    agent: codexAgent(),
+    adapter: codexAgent(),
     model: "gpt-5.6",
     flags: { memory: "mempal" },
     labels: { ...common.labels, memory: "mempal" },

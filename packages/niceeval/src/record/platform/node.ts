@@ -124,7 +124,7 @@ function limitExceeded(
 type PathResolutionError = RecordRootInvalid | RecordPathInvalid;
 
 /**
- * `recordPortablePath` is convenience data only. Every live call reaches this
+ * `RecordPortablePath` is convenience data only. Every live call reaches this
  * function, so a copied or forged JS object cannot skip portable-segment
  * validation or escape the issued root.
  */

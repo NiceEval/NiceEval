@@ -1,10 +1,10 @@
-import type { E2ECaseContext } from "@niceeval/testkit";
+import type { Argv, E2ECaseContext } from "@niceeval/testkit";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 
 /** Owns only the fake Provider's Docker image, label and cleanup. */
 export async function withSnapshotInfrastructure(
-  { run, paths }: E2ECaseContext<{ niceeval: readonly string[] }>,
+  { run, paths }: E2ECaseContext<{ niceeval: Argv }>,
   use: (fixture: { readonly image: string; readonly filter: string; readonly env: Record<string, string> }) => Promise<void>,
 ) {
   const id = randomUUID();

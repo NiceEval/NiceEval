@@ -64,7 +64,7 @@ test.each(["run", "locator"])("source review binds the selected %s and survives 
     const locator = origin.attemptLocator;
     const selection = scope === "run" ? ["--run", runId] : [locator];
     const preview = async () => {
-      const result = await runCli(cwd, ["accept", ...selection, "--dry"]);
+      const result = await runCli(cwd, ["exp", "accept", ...selection, "--dry"]);
       expect(result.exitCode, result.stderr).toBe(0);
       expect(result.stdout).toContain("support.ts");
       const key = /--confirm-source ([a-f0-9]{64})/u.exec(result.stdout)?.[1];
@@ -91,7 +91,7 @@ test.each(["run", "locator"])("source review binds the selected %s and survives 
     const apply = (confirmSource?: string) => scope === "run" ? experimentHost.acceptRun.apply({...request, confirmSource}) : experimentHost.accept({...locators, confirmSource});
     expect(Result.isFailure(await Effect.runPromise(Effect.result(apply())))).toBe(true);
     await writeFile(helper, "const score = 7; export { score as points };");
-    expect((await runCli(cwd, ["accept", ...selection, "--confirm-source", key])).exitCode).not.toBe(0);
+    expect((await runCli(cwd, ["exp", "accept", ...selection, "--confirm-source", key])).exitCode).not.toBe(0);
     const reviewed = (await Effect.runPromise(preflight())).sourceConfirmation!;
     expect(reviewed).toMatch(/^[a-f0-9]{64}$/u);
     expect(reviewed).not.toBe(key);
@@ -100,7 +100,7 @@ test.each(["run", "locator"])("source review binds the selected %s and survives 
     await writeFile(exp, declaration);
     const list = await Effect.runPromise(runHost.list({ cwd }));
     expect(list.runs).toMatchObject([{ runId }]);
-    const result = await runCli(cwd, ["accept", ...selection, "--confirm-source", reviewed]);
+    const result = await runCli(cwd, ["exp", "accept", ...selection, "--confirm-source", reviewed]);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(await current()).toMatchObject({ state: "reuse", source: { action: "accepted", attemptLocator: locator } });
     const shownAfterAccept = await runShowInProcess(cwd);

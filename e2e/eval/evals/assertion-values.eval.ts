@@ -39,7 +39,7 @@ export default defineEval({
   description: "确定性回复上的值 Match 与已登记 Assertion",
   async test(t) {
     const turn = await t.send("assertion/values");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     if ("message" in turn || "o11y" in t) throw new Error("Retired author aliases must be absent");
     if (t.observability === undefined) throw new Error("Observability summary must be available");
 
@@ -77,7 +77,7 @@ export default defineEval({
           score: (value) => (value === 4 ? 1 : 0),
         }),
       ).gate(1);
-      await t.check(turn.data, isDefined("required fixture data")).orStop();
+      await t.check(turn.data, isDefined("required fixture data")).require();
     });
   },
 });

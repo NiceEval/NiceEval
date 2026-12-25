@@ -5,6 +5,28 @@ import {
   viewManifest,
 } from "../../packages/niceeval/src/view/app/features/insight/shell/manifest.ts";
 
+describe("View opening route", () => {
+  const catalog = {
+    experiments: ["alpha", "beta"],
+    runExperiments: [{ runId: "run-a", experimentId: "alpha", displayName: "alpha" }],
+    attemptExperiments: [{ locator: "@A1", experimentId: "alpha" }],
+  };
+
+  // @feature docs/feature/insight/README.md#first-party-review
+  test("opens on the group with failures unless a Run was requested", () => {
+    expect(viewManifest(catalog).defaultRoute).toBe("/group/singleton/alpha");
+    expect(viewManifest(catalog, [], ["beta"]).defaultRoute).toBe("/group/singleton/beta");
+    expect(viewManifest(catalog, ["run-a"], ["beta"]).defaultRoute).toBe("/group/singleton/alpha");
+  });
+
+  // @feature docs/feature/insight/README.md#first-party-review
+  test("an Attempt opened by address keeps its own results behind it", () => {
+    const plan = resolveSurfacePlan(viewManifest(catalog, [], ["beta"]), { pathname: "/attempt/A1", search: "" });
+    expect(plan.background.location.pathname).toBe("/group/singleton/alpha");
+    expect(plan.foreground?.close).toEqual({ kind: "replace", route: "/group/singleton/alpha" });
+  });
+});
+
 describe("View dialog close navigation safety", () => {
   const manifest = viewManifest({
     experiments: ["pilot"],

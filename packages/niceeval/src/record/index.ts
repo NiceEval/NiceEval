@@ -36,13 +36,11 @@ export type { RecordReaderReadError } from "./reader/errors.ts";
 export {
   defineRecordAttachment,
   makeRecordAttachmentCatalog,
-  defineRecordAttachmentPersistence,
   RecordAttachmentReference,
   recordAttachmentIssue,
   RecordAttachmentSpiDefinitionError,
   RecordTextContentSchema,
   RecordBytesContentSchema,
-  recordContent,
   RecordOwner,
 } from "./attachment/index.ts";
 export type {
@@ -60,17 +58,6 @@ export type {
   RecordTextContentHandle,
   RecordBytesContentHandle,
 } from "./attachment/index.ts";
-
-export {
-  cleanIncompleteRuns,
-  incompleteRunWarnings,
-  inspectIncompleteRuns,
-  inspectIncompleteRunWarnings,
-} from "./maintenance/index.ts";
-export type {
-  RecordCleanReceipt,
-  RecordIncompleteRun,
-} from "./maintenance/index.ts";
 
 export { RunIdSchema } from "./codec/identifiers.ts";
 export type { AttemptId } from "./model/identifiers.ts";

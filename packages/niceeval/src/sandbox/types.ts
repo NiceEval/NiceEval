@@ -20,7 +20,7 @@ export interface CommandResult {
 }
 
 /** 内置 provider 名；ProviderModule 的完成态计划使用普通 string 兼容自定义 provider。 */
-export type SandboxProvider = "docker" | "vercel" | "e2b" | "incus" | "opensandbox" | "instabox";
+export type SandboxProvider = "docker" | "e2b" | "opensandbox" | "instabox";
 
 /** 镜像/模板里的 Node 运行时版本。 */
 export type SandboxRuntime = "node20" | "node24";
@@ -88,7 +88,7 @@ export interface CommandOptions {
    * docs/feature/sandbox/library/README.md「执行身份」)。
    *
    * 语义跨 provider 一致,各 provider 映射到自己的原生机制(docker:`exec --user`;E2B:
-   * `{ user }`;Vercel:只认 `"root"`,映射 `{ sudo: true }`,其它值报错)。
+   * `{ user }`)。
    * 本就全程 root 的 provider 视作 no-op；完全无法换身份的 provider 可不支持（抛错）——但**省略与
    * 显式值的语义保持一致**,不因 provider 而变。
    */

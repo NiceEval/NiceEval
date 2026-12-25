@@ -30,7 +30,7 @@ declare function uploadDirectory(input: UploadActionInput): SandboxAction;
 
 ```ts
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   sandbox: e2bSandbox({ template: "niceeval-agents" }).before(uploadFile({
     id: "mempal-config",
     source: new URL("./fixtures/mempal.json", import.meta.url),

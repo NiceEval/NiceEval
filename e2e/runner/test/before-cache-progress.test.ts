@@ -46,18 +46,13 @@ export default defineExperiment({ adapter: snapshotAgent, evals: ["snapshot-shar
               timeoutMs: 1000,
               label: "JSON preparation events",
             });
-            const list = await context.commands.niceeval.run(["invocation", "list", "--json"]);
+            const list = await context.commands.niceeval.run(["exp", "status", "--json"]);
             const invocation = decodeSessionListDocument(list.json<unknown>()).sessions.find(
               (s) => s.status === "active",
             )!;
             const observed = await pollUntil(
               async () => {
-                const shown = await context.commands.niceeval.run([
-                  "invocation",
-                  "show",
-                  invocation.sessionId,
-                  "--json",
-                ]);
+                const shown = await context.commands.niceeval.run(["exp", "status", invocation.sessionId, "--json"]);
                 const session = decodeSessionShowDocument(shown.json<unknown>()).session;
                 if (!("experiments" in session)) return undefined;
                 const experiment = session.experiments.find((e) => e.experimentId === "snapshot-first");
@@ -76,7 +71,7 @@ export default defineExperiment({ adapter: snapshotAgent, evals: ["snapshot-shar
                 }),
               ],
             });
-            const human = await context.commands.niceeval.run(["invocation", "show", invocation.sessionId]);
+            const human = await context.commands.niceeval.run(["exp", "status", invocation.sessionId]);
             expect(human.stdout).toContain("observable-suffix");
             expect(human.stdout).toContain(container);
             await waitForOutput(running, "stdout", /"event":"progress"[^\n]*"preparing":1/u, {

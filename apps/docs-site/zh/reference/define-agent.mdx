@@ -153,7 +153,9 @@ Frozen application model selections for this Attempt.
 
 ```ts
 recordUsage(
-  input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & { readonly modelRole?: Roles | null },
+  input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & {
+    readonly modelRole?: Roles | null | undefined;
+  },
 ): void;
 ```
 
@@ -291,10 +293,11 @@ agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 k
 #### `evidenceCoverage`
 
 ```ts
-evidenceCoverage: EvidenceCoverage;
+evidenceCoverage?: EvidenceCoverage | undefined;
 ```
 
-该 Adapter 的常态证据覆盖声明；完整采集可用 `completeEvidenceCoverage`。
+该 Adapter 能提供哪些证据。省略时只承诺 messages 与 status 完整，其余通道不可用；
+依赖工具、事件、用量或 `turn.data` 的断言需要在这里声明。声明时写全六个通道。
 
 #### `before`
 
@@ -367,10 +370,11 @@ agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 k
 #### `evidenceCoverage`
 
 ```ts
-evidenceCoverage: EvidenceCoverage;
+evidenceCoverage?: EvidenceCoverage | undefined;
 ```
 
-该 Adapter 的常态证据覆盖声明；完整采集可用 `completeEvidenceCoverage`。
+该 Adapter 能提供哪些证据。省略时只承诺 messages 与 status 完整，其余通道不可用；
+依赖工具、事件、用量或 `turn.data` 的断言需要在这里声明。声明时写全六个通道。
 
 #### `sandbox`
 
@@ -917,7 +921,7 @@ Compose service `user:`、E2B template 默认用户,见
 docs/feature/sandbox/library/README.md「执行身份」)。
 
 语义跨 provider 一致,各 provider 映射到自己的原生机制(docker:`exec --user`;E2B:
-`{ user }`;Vercel:只认 `"root"`,映射 `{ sudo: true }`,其它值报错)。
+`{ user }`)。
 本就全程 root 的 provider 视作 no-op；完全无法换身份的 provider 可不支持（抛错）——但**省略与
 显式值的语义保持一致**,不因 provider 而变。
 

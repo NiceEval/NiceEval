@@ -176,9 +176,15 @@ test("a group accumulates across attempts and resumes from the last committed ch
     const offlineRun = await invokeCli(cwd, ["show", `run:${runId}`, "--record", portable, "--json"]);
     expect(offlineRun.code, offlineRun.stderr).toBe(0);
     expect(JSON.parse(offlineRun.stdout).run.value.sandboxState).toEqual(run.sandboxState);
-    const accepted = await invokeCli(cwd, ["accept", published[0]!, "--dry"]);
+    const accepted = await invokeCli(cwd, ["exp", "accept", published[0]!, "--dry"]);
     expect(accepted.code).not.toBe(0);
     expect(accepted.stderr).toContain("state-adoption-unsupported");
+    const current = await runCli(cwd, ["show", "--json"]);
+    expect(current.exitCode, current.stderr).toBe(0);
+    expect(JSON.parse(current.stdout.trim().split("\n")[0]!).project.plannedAttempts).toMatchObject([
+      { state: "gap", reason: "stateful-input", latestAttempt: null },
+      { state: "gap", reason: "stateful-input", latestAttempt: null },
+    ]);
     expect(first[1].checkpoint.digest).toBe("sha256:d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35");
     const next = await execute(cwd, "runs");
     expect(next.map(({ event }) => event)).toEqual(["restored", "saved"]);
@@ -304,7 +310,7 @@ test.each(["before", "after"] as const)("exact CLI recovery around the checkpoin
     const recoveryKey = "state/" + createHash("sha256").update(canonical).digest("hex");
     const evidence = await Effect.runPromise(experimentHost.after.inspect({ cwd, currentHost: hostname(), recoveryKey, experimentSelector: "runs" }));
     if (evidence.status !== "ready" || evidence.evidence === undefined) throw new Error(JSON.stringify(evidence));
-    const recovered = await invokeCli(cwd, ["exp", "runs", "--after", "--recover-shared-state", recoveryKey,
+    const recovered = await invokeCli(cwd, ["exp", "recover", "runs", "--recover-shared-state", recoveryKey,
       "--owner-token", evidence.evidence.ownerToken, "--confirm-owner-terminated", "--confirm-remote-quiesced"]);
     expect(recovered.code, recovered.stderr + recovered.stdout).toBe(0);
     const { run } = await Effect.runPromise(runHost.get({ cwd, runId }));

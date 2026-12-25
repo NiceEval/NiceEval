@@ -1,14 +1,14 @@
 ---
 title: "确认旧结果仍然成立，免去重跑"
 sidebarTitle: "采用历史 Attempt"
-description: "配置变了、NiceEval 不敢沿用旧结果，而你确认它不受影响时，用 niceeval accept 明确接受它，省下一次付费重跑。"
+description: "配置变了、NiceEval 不敢沿用旧结果，而你确认它不受影响时，用 niceeval exp accept 明确接受它，省下一次付费重跑。"
 ---
 
 你把公司的基础镜像从旧仓库迁到了新仓库，镜像内容一字节没变，只是 Experiment 里的镜像地址换了。NiceEval 看到配置变了，不会自动沿用上次的结果，`--dry` 显示整批都要重跑。可你知道这次改动不影响任何一道题，整批重跑却要花真钱。
 
-用 `niceeval accept` 可以为以下变化预检旧结果。
+用 `niceeval exp accept` 可以为以下变化预检旧结果。
 
-- Experiment 改了名，其它都没变。改名还可以直接用 `niceeval exp rename`，见 [CLI 参考](/zh/reference/cli)。
+- Experiment 改了名，其它都没变。改名时加 `--to <new-id>`，见 [CLI 参考](/zh/reference/cli)。
 - 官方 `dockerSandbox` 的镜像引用换了地址，但新旧两个引用都写明了同一个 `@sha256:` digest 和完整的 platform。只写 tag 的镜像不行，因为 tag 指向的内容可能已经变了。
 - 同一个实验、评估用例和 Attempt 序号只有源码差异。你需要亲自审阅代码并确认行为等价。
 
@@ -26,7 +26,7 @@ pnpm exec niceeval exp checkout --dry
 
 因为配置变化而不能自动沿用的旧结果，会显示完整的 Attempt locator 和具体哪一项变了。只有能通过上面验证的旧结果，才附一条可以直接复制的 `accept` 命令；不能接受的只显示原因。你写进命令的 locator 就是这次接受的全部范围；NiceEval 不会顺带接受同一个 Run 或同一个 Experiment 的其它结果。
 
-如果整批旧结果都来自同一个 Run、都能被接受，`--dry` 会改为建议 `niceeval accept --run <run-id> --dry`，一次预览整个 Run。
+如果整批旧结果都来自同一个 Run、都能被接受，`--dry` 会改为建议 `niceeval exp accept --run <run-id> --dry`，一次预览整个 Run。
 
 ## 接受前先核对旧结果
 
@@ -48,7 +48,7 @@ pnpm exec niceeval view run:<source-run-id>
 先预览一个完整 Run，或把 `--run <run-id>` 换成需要采用的 locator 列表。
 
 ```sh
-pnpm exec niceeval accept --run <run-id> --dry
+pnpm exec niceeval exp accept --run <run-id> --dry
 ```
 
 看到 `requires source review` 时，逐项核对列出的文件与原始版本。实验入口的摘要也包括它导入的模块。
@@ -57,26 +57,26 @@ pnpm exec niceeval accept --run <run-id> --dry
 只有确定输入、执行行为和判分都相同时，才用预览给出的摘要确认。选择范围或目标变化后需要重新预览。
 
 ```sh
-pnpm exec niceeval accept --run <run-id> --confirm-source <digest>
+pnpm exec niceeval exp accept --run <run-id> --confirm-source <digest>
 ```
 
 ## 接受需要的结果
 
 ```sh
-pnpm exec niceeval accept @1K1P0VJAPVJ12
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12
 ```
 
 同一个 Experiment 有多个结果要接受时，把所有 locator 写进同一条命令：
 
 ```sh
-pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13
 ```
 
-如果 Experiment 同时改了名，而且其中只有部分评估用例没受源码改动影响（整批 `niceeval exp rename` 因此被拒），用 `--to <new-experiment-id>` 只采用未变更的 locator：
+如果 Experiment 同时改了名，而且其中只有部分评估用例没受源码改动影响（用 `--run` 整批采用因此被拒），改为逐条写出 locator，并用 `--to <new-experiment-id>` 只采用未变更的 locator：
 
 ```sh
-pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing --dry
-pnpm exec niceeval accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing --dry
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12 @1K1P0VJAPVJ13 --to billing
 ```
 
 想先看会发生什么、不真正写入时，加 `--dry`。
@@ -105,6 +105,6 @@ pnpm exec niceeval show run:<accepted-run-id>
 | `locator-not-found` | 确认在产生这个 locator 的同一个项目里运行命令，并从 `--dry` 或 `show` 的输出原样复制。 |
 | `accept-ineligible` | 按提示检查判定、timeout、配置变化或耗时记录。不能证明旧结果仍然成立时，重新运行。 |
 | `duplicate-accept-member` | 同一个位置只保留一个 locator，去掉重复或冲突的输入。 |
-| `adoption-target-experiment-not-found` | 原 Experiment 已改名或删除；若已改名，传入 `--to <new-experiment-id>` 选择性采用未变更的 locator，或用 `niceeval exp rename <new-id> --run <source-run-id>` 整批采用。 |
+| `adoption-target-experiment-not-found` | 原 Experiment 已改名或删除；若已改名，传入 `--to <new-experiment-id>` 选择性采用未变更的 locator，或用 `niceeval exp accept --run <source-run-id> --to <new-id>` 整批采用。 |
 
 自动沿用和强制重跑怎样选择，见[修改后只重跑受影响的评估](/zh/tutorials/rerun-and-cache)。

@@ -72,7 +72,3 @@ export function makeRecordAttachmentCatalog(
   catalogs.add(catalog);
   return Result.succeed(catalog);
 }
-
-export function isRecordAttachmentCatalog(value: unknown): value is RecordAttachmentCatalog {
-  return typeof value === "object" && value !== null && catalogs.has(value);
-}

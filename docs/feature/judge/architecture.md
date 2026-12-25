@@ -2,7 +2,7 @@
 
 ## 一个 Match 执行协议
 
-`defineJudge` 和现成裁判调用公开 `defineScoreMatch`，返回真实 `ScoreMatch`。
+`defineJudge`、`defineGrade` 和现成裁判调用公开 `defineScoreMatch`，返回真实 `ScoreMatch`。
 `t.check` 统一准备、登记、执行和封口；`t.judge` 校验受管 LLM Match 后转交同一入口。
 Context 不按 Judge 名称或预设名称选择另一条登记路径。
 普通数值和 Promise callback 在边界适配为 Effect；高级 callback 直接组合 Effect 与受管 LLM 原语。
@@ -205,7 +205,7 @@ batchClassify 必须恰好包含请求的全部唯一 ID，结果顺序可不同
 complete=false 是合法提取响应，表示还有未提取的项：下一次 extract 带上已提取项继续，直到 complete=true；每次续提取计入 `maxCalls`，审计保留每次原始响应。
 
 分类的合法标签和标签到分数的映射进入冻结配置。
-`binaryJudge` 使用 `classify` 的 `satisfied` / `not-satisfied`，由代码映射为 1 / 0。它与 `defineJudge` 共享 `defineScoreMatch` 的登记、材料冻结、预算、取消、Provider 和审计；实际 rubric、choices 与分数映射进入 recipe identity。
+`defineJudge` 使用 `classify` 的 `satisfied` / `not-satisfied`，由代码映射为 1 / 0。它与 `defineGrade` 共享 `defineScoreMatch` 的登记、材料冻结、预算、取消、Provider 和审计；实际 rubric、choices 与分数映射进入 recipe identity。
 二值保证来自 exact choice 解码与代码映射，不来自两个 score anchor。无效 choice 沿用原语解码错误，不通过四舍五入产生合法分数。
 
 两答案比较以候选答案为计分方向：候选优于参考为 1，平局为 0.5，参考更优为 0。
@@ -239,7 +239,7 @@ entry identity、展示顺序和账本 entryIndex 仍按原登记顺序。
 已求值 entry 复用 settlement，不重复执行。无 Agent Judge 时维持既有调度语义。
 普通断言的 stop 屏障只结算普通组，不触发 Agent Judge；Agent Judge 自身挂 `.stop()` 是登记错误。
 
-`.judge(...)` 已经登记 entry，随后的 `.stop()`／`.orStop()` 同步抛出 `judge.agent-stop-unsupported`；entry 不撤回，entryId 与 entryIndex 保持登记时的值。
+`.judge(...)` 已经登记 entry，随后的 `.require()` 同步抛出 `judge.agent-stop-unsupported`；entry 不撤回，entryId 与 entryIndex 保持登记时的值。
 该题直接结算为 errored，判定与分值走既有的 `evaluation-errored`，不向评审会话提交，也不发出任何 Judge 请求；它没有评审审计，不借用 `agent-judge-defect` 等运行期错误码。
 同一会话的其它题与其它 entry 照常调度：违规只取消这一题自己的评审，不因作者捕获了异常或 Attempt 已经 errored 而连带取消别的 Judge。
 会话里只剩违规题时不启动评审会话。
@@ -341,8 +341,8 @@ pi 依赖的可达版本由既有依赖闭包身份追踪；影响执行的适�
 评审中读到的文件与模型输出是结果事实，不追加入执行前 identity。
 
 新增 ScoreMatch 类型不能仅靠运行时登记的 digest 声称 Eval 已正确重规划；规划端须从既有源码闭包和声明配置捕获定义输入。
-Agent Judge、普通 Judge 与模拟用户各保留一个不能由文本表达的行为计数，只进入依赖该能力的 Eval 身份。
-系统提示、工具说明、提交 Schema 与内置判据按实际内容求摘要；变更后的受影响 Eval 重新执行。
+Agent Judge、普通 Judge 与模拟用户各保留一个不能由文本表达的行为计数，只进入依赖该能力的 Eval 身份。前两者进入判分身份，模拟用户进入执行身份。
+系统提示、工具说明、提交 Schema 与内置判据按实际内容求摘要；变更后的受影响 Eval 按[处理选择](../replayable-grading/architecture.md#处理选择)重判或重跑。
 NiceEval 组件变化由 [身份 manifest](../experiments/architecture/cache.md#niceeval-身份域变更)解释，不要求历史身份重建。
 
 历史结果保持原解释，不能因新 reader 支持 Agent Judge 就重写历史 measurement 或材料。
@@ -508,7 +508,7 @@ fingerprint 与字段差异。字符串模型 override 继承声明，作者负�
 
 ## 匹配材料的整组问答
 
-`closeQA(materialMatch, question)` 在登记处注入当前 receiver ctx，同步捕获 reader 事实，并用既有 Boolean Match 对同一候选求值。
+`judge(question, { evidence })` 在登记处注入当前 receiver ctx，同步捕获 reader 事实，并用既有 Boolean Match 对同一候选求值。
 匹配与发送快照、私有 owner 校验和无模型终态收据由 [Assertions Evidence](../assertions/architecture/evidence.md#上下文材料的两类快照) 拥有。
 receiver 的开放事务与取消顺序见 [Run 生命周期](../run/architecture/lifecycle.md#材料-receiver-与-judge-封存)，不建立 source binder 或全局 callback registry。
 
@@ -556,8 +556,8 @@ Query call 保留 entryId，客户端通过当前 Attempt locator 与 entryId �
 
 ### 持久形状
 
-Attempt family `niceeval.judge-usage` 使用当前 exact payload，沿用 Record family 存储，不改写历史应用 usage family。
-附件通过现有 attachment manifest/body 事务随 Attempt 发布；官方 family 的格式准入由 Record 统一拥有。
+判分 family `niceeval.judge-usage` 使用当前 exact payload，沿用 Record family 存储，不改写应用 usage family。
+每份判分只登记自己发起的调用；重判引用旧 Judge 结果时不重复计费。附件随[判分](../replayable-grading/architecture.md#判分)发布；官方 family 的格式准入由 Record 统一拥有。
 
 ```ts
 interface JudgeUsageCall {

@@ -23,7 +23,7 @@ export default defineExperiment({
         archiveMempalFromThisPhysicalSandbox(sandbox, checkpoint),
       );
     }),
-  agent: codexAgent(),
+  adapter: codexAgent(),
   sandboxReuse: true,
   maxConcurrency: 1,
   sharedState: { key: "mempal/codex/cohort-a" },

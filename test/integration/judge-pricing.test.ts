@@ -76,9 +76,9 @@ beforeAll(async () => {
         `${id}.eval.ts`,
         `
       import { defineScoreEval } from "niceeval";
-      import { defineJudge } from "niceeval/expect";
+      import { defineGrade } from "niceeval/expect";
       export default defineScoreEval({ judge: ${JSON.stringify(model)}, async test(t) {
-        t.judge({ answer: "Paris" }, defineJudge({
+        t.check({ answer: "Paris" }, defineGrade({
           rubric: "Score the answer.",
           anchors: [{ measurement: 0, description: "Incorrect" }, { measurement: 1, description: "Correct" }],
         })).score(1);
@@ -256,10 +256,10 @@ describe("OpenAI Chat cache buckets and read-side price ranges", () => {
           `${id}.eval.ts`,
           `
         import { defineScoreEval } from "niceeval";
-        import { defineJudge } from "niceeval/expect";
+        import { defineGrade } from "niceeval/expect";
         export default defineScoreEval({ judge: ${JSON.stringify(`fixture/${id === multiple ? "totals-only" : id}`)}, async test(t) {
           for (let index = 0; index < ${count}; index++) {
-            t.judge({ answer: "Paris" }, defineJudge({
+            t.check({ answer: "Paris" }, defineGrade({
               rubric: "Score the answer.",
               anchors: [{ measurement: 0, description: "Incorrect" }, { measurement: 1, description: "Correct" }],
             })).score(1);

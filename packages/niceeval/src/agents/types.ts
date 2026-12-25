@@ -138,8 +138,8 @@ export type EvidenceCoverageEntry =
 /**
  * 覆盖声明(EvidenceCoverage):完整性不是口头承诺,是随数据走的声明
  * (见 docs/feature/adapters/architecture/evidence.md)。两层:
- * - Agent 级默认(`defineAgent` / `defineSandboxAgent` 的 `evidenceCoverage`)必须逐一声明
- *   六个通道；官方 SDK 适配器可使用 `completeEvidenceCoverage`。
+ * - Agent 级默认(`defineAgent` / `defineSandboxAgent` 的 `evidenceCoverage`)可以省略，省略时只有
+ *   messages 与 status 为 complete；声明时写全六个通道，官方 SDK 适配器可使用 `completeEvidenceCoverage`。
  * - Turn 级降级(`Turn.evidenceCoverage`)只用于相对 Agent 默认值降级。
  */
 export interface EvidenceCoverage {
@@ -495,7 +495,7 @@ interface AgentBase {
   /** Agent-specialized Adapter Eval factories bound to the session context contract. */
   readonly defineEval: typeof import("../define.ts").defineEval;
   readonly defineScoreEval: typeof import("../define.ts").defineScoreEval;
-  /** 该 Adapter 的常态证据覆盖声明；六通道必填。 */
+  /** 该 Adapter 的常态证据覆盖；作者省略时已补成默认值。 */
   readonly evidenceCoverage: EvidenceCoverage;
   /** 原生 span → canonical 的薄 mapper;省略走通用 heuristic。只影响瀑布图。 */
   spanMapper?: SpanMapper | undefined;
@@ -707,8 +707,11 @@ export type Agent = SandboxAgent | DirectAgentRuntime;
 interface SandboxAgentDefinition {
   /** agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 key,只用于展示、结果归属与去重指纹。 */
   name: string;
-  /** 该 Adapter 的常态证据覆盖声明；完整采集可用 `completeEvidenceCoverage`。 */
-  evidenceCoverage: EvidenceCoverage;
+  /**
+   * 该 Adapter 能提供哪些证据。省略时只承诺 messages 与 status 完整，其余通道不可用；
+   * 依赖工具、事件、用量或 `turn.data` 的断言需要在这里声明。声明时写全六个通道。
+   */
+  evidenceCoverage?: EvidenceCoverage | undefined;
   /** Adapter 自有的 Sandbox action；Agent 不能选择或贡献 template。 */
   sandbox?: SandboxLayer<"command-only"> | undefined;
   /** 单条或数组都按声明顺序规范化为 Agent layer。 */
@@ -750,8 +753,11 @@ export type SandboxAgentDef =
 export interface DirectAgentDefWithCreate<App extends object> {
   /** agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 key,只用于展示、结果归属与去重指纹。 */
   name: string;
-  /** 该 Adapter 的常态证据覆盖声明；完整采集可用 `completeEvidenceCoverage`。 */
-  evidenceCoverage: EvidenceCoverage;
+  /**
+   * 该 Adapter 能提供哪些证据。省略时只承诺 messages 与 status 完整，其余通道不可用；
+   * 依赖工具、事件、用量或 `turn.data` 的断言需要在这里声明。声明时写全六个通道。
+   */
+  evidenceCoverage?: EvidenceCoverage | undefined;
   /** 每个 attempt 一次，在 `create(ctx)` 之前执行（常用于确保共享后端就绪）。 */
   before?: DirectAgentBefore | undefined;
   /**
@@ -776,8 +782,11 @@ export interface DirectAgentDefWithCreate<App extends object> {
 export interface DirectAgentDef {
   /** agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 key,只用于展示、结果归属与去重指纹。 */
   name: string;
-  /** 该 Adapter 的常态证据覆盖声明；完整采集可用 `completeEvidenceCoverage`。 */
-  evidenceCoverage: EvidenceCoverage;
+  /**
+   * 该 Adapter 能提供哪些证据。省略时只承诺 messages 与 status 完整，其余通道不可用；
+   * 依赖工具、事件、用量或 `turn.data` 的断言需要在这里声明。声明时写全六个通道。
+   */
+  evidenceCoverage?: EvidenceCoverage | undefined;
   /**
    * 每个 attempt 一次。Direct Agent 不接收 Sandbox；常用于建立连接、鉴权等一次性准备。
    */

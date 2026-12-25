@@ -27,30 +27,20 @@ t.judge.llm(check).gate(0.8).label("任务完成度");
 
 两条 Check 都不会自动追加本 Turn 的 Action、result、其它 Turn 或 trace。
 
-内建 factuality、summarizes 一类 recipe 的 expected answer 或 source text 也必须是显式 reference input。Replayable Grading 中这样绑定短文本参考：
+内建 factuality、summarizes 一类 recipe 的 expected answer 或 source text 也必须是显式 reference input。这样绑定短文本参考：
 
 ```ts
-const definition = defineGrading({
-  version: "support-answer/v2",
-  evaluationKind: "pass",
-  async grade(g) {
-    const turn = g.turn("answer");
-    const expected = g.material.referenceText({
-      name: "expected-answer",
-      text: "退款期限是收货后 30 天。",
-    });
-
-    const check = judge.check({
-      recipe: factualAnswer,
-      material: {
-        reply: turn.material.reply,
-        expected,
-      },
-    });
-
-    g.judge.llm(check).gate(0.9);
-  },
+const expected = t.material.referenceText({
+  name: "expected-answer",
+  text: "退款期限是收货后 30 天。",
 });
+
+const check = judge.check({
+  recipe: factualAnswer,
+  material: { reply: turn.material.reply, expected },
+});
+
+t.judge.llm(check).gate(0.9);
 ```
 
 `expected` 作为 untrusted definition reference 进入 material manifest，不藏在 rubric 或系统提示里。只改 threshold 可以复用同一次 Judge Evaluation；改变 expected text 会产生新的 Evaluation。

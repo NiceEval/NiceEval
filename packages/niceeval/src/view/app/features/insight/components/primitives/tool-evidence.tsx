@@ -3,7 +3,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { isObject, type ReportLocale } from "./shared.ts";
 
-export type ToolEvidenceContent =
+type ToolEvidenceContent =
   | { readonly phase: "started"; readonly inputSummary: string }
   | {
       readonly phase: "finished";
@@ -168,13 +168,9 @@ function structuredEvidence(data: ToolEvidenceContent, locale: string): ReactEle
   );
 }
 
-export interface ToolEvidenceProps {
+interface ToolEvidenceProps {
   readonly content: ToolEvidenceContent;
   readonly locale: ReportLocale;
-}
-
-export function toolEvidenceText(content: ToolEvidenceContent): string {
-  return content.phase === "finished" ? (content.outputSummary ?? "") : content.inputSummary;
 }
 
 export function ToolEvidence({ content, locale }: ToolEvidenceProps): ReactElement {

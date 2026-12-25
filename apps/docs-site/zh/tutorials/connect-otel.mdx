@@ -180,7 +180,7 @@ provider.register();
 
 ```ts
 import { completeEvidenceCoverage, defineAgent, tagSpan, heuristicTag } from "niceeval/adapter";
-import type { TraceSpan } from "niceeval";
+import type { TraceSpan } from "niceeval/adapter";
 
 function mapMySpans(spans: TraceSpan[]): TraceSpan[] {
   return spans.map((span) => {
@@ -199,7 +199,7 @@ export default defineAgent({
   name: "my-agent",
   evidenceCoverage: completeEvidenceCoverage,
   spanMapper: mapMySpans,
-  async send(input, ctx) { /* 同上文接法 */ },
+  send: sendToMyAgent,   // 上文接入里的 send 函数
 });
 ```
 

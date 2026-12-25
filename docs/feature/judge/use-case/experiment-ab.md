@@ -3,14 +3,14 @@
 Eval 保留 rubric、anchors、材料选择和 consumer threshold；Experiment 只选择模型或整个 Provider：
 
 ```ts
-const explainsRisk = defineJudge({ rubric: "评价 explanation 是否覆盖 compatibility、rollback 与 dataRisk。",
+const explainsRisk = defineGrade({ rubric: "评价 explanation 是否覆盖 compatibility、rollback 与 dataRisk。",
 });
 
 export default defineEval({
   async test(t) {
     const change = "修改持久化字段并提供回滚方案";
     const turn = await t.send(`解释这次修改的风险：${change}`);
-    t.judge({ change, explanation: turn.reply }, explainsRisk).gate(0.75);
+    t.check({ change, explanation: turn.reply }, explainsRisk).gate(0.75);
   },
 });
 ```
@@ -20,7 +20,7 @@ import { defineExperiment } from "niceeval";
 import { OpenAIProvider } from "niceeval/judge";
 
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   evals: ["explanations/"],
   judge: OpenAIProvider({ model: "judge-model-a", timeoutMs: 30_000 }),
   labels: { judge: "openai-a" },

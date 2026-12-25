@@ -562,6 +562,7 @@ function dryPlan(
       experimentId: slot.experimentId,
       evalId: slot.evalId,
       executionIdentityDigest: slot.executionIdentityDigest,
+      identity: slot.identity,
       evalGroup,
       attempt: slot.attempt,
     };
@@ -709,6 +710,7 @@ export function planInvocation(
         config: { timeoutMs: config.timeoutMs },
         plannedFingerprints: target.plannedFingerprints,
         renameFingerprintsByKey: target.renameFingerprintsByKey,
+        attemptIdentitiesByKey: target.attemptIdentitiesByKey,
         plannedConfigHashes: target.plannedConfigHashes,
         rerun: overrides.rerun,
         keepSandbox: overrides.keepSandbox,
@@ -850,7 +852,6 @@ function multiplexFeedbackSink(
       session?.onInvocationEvent({ type: "experiment-hook", ...input });
       forward((sink, value) => sink.experimentHook(value), input);
     },
-    precheck: (input) => forward((sink, value) => sink.precheck(value), input),
     lockWait: (input) => {
       session?.onInvocationEvent({ type: "lock-wait", ...input });
       forward((sink, value) => sink.lockWait(value), input);

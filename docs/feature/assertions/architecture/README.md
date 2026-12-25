@@ -372,12 +372,12 @@ type ExplanationRetention =
 
 执行错误或必要 score source 不可用时，已知 contribution 必须保留为可审计下界；读侧标明 partial 或 unavailable，绝不补 `0`。详见 [Score Eval](../library/score-points.md) 与 [Verdict architecture](../../verdict/architecture.md)。
 
-current writer 明确形成 requirement。Pass Boolean 默认 required，既有 optional 例外仍写 optional；Pass／Score 未配置 modifier 的 measurement 与 Score 未配置 modifier 的 Boolean 写 record-only optional。显式 gate、score（包括零 points）或 stop dependency 都写 required。
+current writer 明确形成 requirement。Pass Boolean 默认 required，既有 optional 例外仍写 optional；`.recordOnly()` 的 entry 写 record-only optional；作者函数在配置完成前停止时，未配置用途的 entry 也这样写。显式 gate、score（包括零 points）或 stop dependency 都写 required。
 
 stop 不能被 optional 豁免；它的 unavailable／errored 会让 Attempt errored。
 
-每个 entry 的 `control` 记录这条检查对后续步骤的实际影响：没有 `.orStop()` 为 `none`，有 `.orStop()` 且 condition 满足为 `continued`，condition 不满足、当前 continuation 因此停止为 `stopped`。
-它是运行时发生的事实，writer 在 `.orStop()` 结算时写入，reader 不从 policy、decision 或 source site 反推。
+每个 entry 的 `control` 记录这条检查对后续步骤的实际影响：没有 `.require()` 为 `none`，有 `.require()` 且 condition 满足为 `continued`，condition 不满足、当前 continuation 因此停止为 `stopped`。
+它是运行时发生的事实，writer 在 `.require()` 结算时写入，reader 不从 policy、decision 或 source site 反推。
 `stopped` 不改变 Verdict 或归零规则：只停不 gate 的检查未满足时，Pass Eval 不因 stop 变为 `failed`，Score Eval 也不因 stop 归零。Score 的 gate condition 不改变单条 entry 自身的 contribution，因而允许同一 entry 同时保存未满足的 gate disposition 与连续 contribution（进入 `rawScore`），再在 Attempt 读侧将最终 `score` 归 `0`。
 
 旧 sealed Assertions 只按已经保存的 `policy.requirement`、`policy.condition`、decision 与 contribution 折叠。reader 不按新的作者面默认值重猜旧事实，不重写旧 Record，不改写格式标记。

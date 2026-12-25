@@ -58,23 +58,6 @@ function contentDeclaration<Handle extends RecordContentHandle>(
 export const RecordTextContentSchema = contentDeclaration<RecordTextContentHandle>("text", undefined);
 export const RecordBytesContentSchema = contentDeclaration<RecordBytesContentHandle>("bytes", undefined);
 
-/** Attach an explicit package-owned capture bound; the compiler never guesses this from arbitrary AST. */
-export const recordContent = Object.freeze({
-  /** Zero permits only empty content; negative and unsafe bounds are invalid. */
-  maximumBytes(maximumBytes: number) {
-    if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 0)
-      throw new TypeError("Record content maximumBytes must be a non-negative safe integer");
-    return <Handle extends RecordContentHandle>(
-      schema: Schema.Codec<Handle, Handle, never>,
-    ): Schema.Codec<Handle, Handle, never> => {
-      const metadata = contentDeclarations.get(schema);
-      if (metadata === undefined)
-        throw new TypeError("Record content maximumBytes requires a package-owned content declaration");
-      return contentDeclaration<Handle>(metadata.kind, maximumBytes);
-    };
-  },
-});
-
 /** @internal Compiler/Session metadata; source and logical handle remain separate capabilities. */
 export function recordContentDeclarationMetadata(
   schema: object,

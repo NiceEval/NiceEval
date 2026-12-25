@@ -72,7 +72,7 @@ export default defineExperiment({ adapter: social, evals: ["publish"], attempts:
 ```
 
 ```sh
-pnpm exec niceeval check
+pnpm exec niceeval exp --dry=check
 pnpm exec niceeval exp local
 pnpm exec niceeval view
 ```

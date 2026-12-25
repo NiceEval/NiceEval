@@ -191,8 +191,8 @@ test.concurrent("复用 Sandbox 的 Attempt after 失败也会保留 sharedState
           // the public CLI; this test never reads coordination files.
           const inspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-pool-retire-fails",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-pool-retire",
           ]);
@@ -202,8 +202,8 @@ test.concurrent("复用 Sandbox 的 Attempt after 失败也会保留 sharedState
           const recovered = await niceeval.run(
             [
               "exp",
+              "recover",
               "shared-state-pool-retire-fails",
-              "--after",
               "--recover-shared-state",
               "runner/shared-state-pool-retire",
               "--owner-token",
@@ -260,8 +260,8 @@ test.concurrent("fresh Sandbox 的 Attempt after 失败也保留 sharedState，�
 
           const inspection = await niceeval.run([
             "exp",
+            "recover",
             "shared-state-fresh-cleanup-fails",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-fresh-cleanup",
           ]);
@@ -271,8 +271,8 @@ test.concurrent("fresh Sandbox 的 Attempt after 失败也保留 sharedState，�
           const recovered = await niceeval.run(
             [
               "exp",
+              "recover",
               "shared-state-fresh-cleanup-fails",
-              "--after",
               "--recover-shared-state",
               "runner/shared-state-fresh-cleanup",
               "--owner-token",

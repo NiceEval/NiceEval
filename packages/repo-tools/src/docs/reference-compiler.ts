@@ -604,7 +604,6 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   "keep-sandbox": "保留 failed 或全部已结束 Attempt 的 Sandbox。",
   "early-exit": "某次结果通过后停止该评估用例余下的 Attempt。",
   record: "使用指定的 NiceEval Record root。",
-  after: "运行显式的 Experiment after 恢复。",
   "recover-shared-state": "指定要显式恢复的共享状态 key。",
   "owner-token": "提供准确的共享状态 owner token。",
   "confirm-owner-terminated": "确认记录的 owner 已终止。",
@@ -615,7 +614,6 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   port: "监听指定端口；默认选择可用端口。",
   help: "打印该命令的帮助。",
   version: "打印当前安装的 NiceEval 版本。",
-  yes: "确认计划中的 Record maintenance 操作。",
   domain: "选择一个由 NiceEval 管理的 Docker 缓存域。",
   apply: "应用先前签发的 Docker 缓存回收计划。",
   window: "选择一个已记录的改动窗口。",
@@ -624,32 +622,33 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   orphans: "检查已终止运行遗留的未登记 Sandbox 实例。",
   force: "同时清理未验证的孤儿候选项。",
   "src/cli/program.ts#APPLICATION_CLI_OPTIONS#help": "打印根命令索引。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#all": "清理当前账号域下全部无活跃 hold 的 ready 远端 snapshot。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#json": "以 JSON 输出 Sandbox 维护与缓存结果。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#apply": "按计划 ID 执行已预览的 Incus artifact 回收。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#unused-for":
-    "预览超过指定时长未使用的 Incus artifact，例如 30d。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#all": "清理当前账号域下全部无活跃 hold 的 ready snapshot。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#json": "以 JSON 输出 Sandbox 缓存结果。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#provider":
-    "按远端 snapshot Provider 筛选（instabox、e2b、opensandbox）。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#project": "按项目名筛选远端 snapshot 缓存条目。",
+    "按 snapshot Provider 筛选（docker、instabox、e2b、opensandbox）。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#project": "按项目名筛选 snapshot 缓存条目。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#state":
-    "按账本状态筛选远端 snapshot 库存（ready、deleting、preparing、deleted、all）。",
+    "按账本状态筛选 snapshot 库存（ready、deleting、preparing、deleted、all）。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#older-than":
-    "清理时纳入早于指定时长的 ready 远端 snapshot，例如 7d 或 24h。",
+    "清理时纳入早于指定时长的 ready snapshot，例如 7d 或 24h。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#remote": "同时只读核对 Instabox 账号中的 niceeval-* 快照。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#untracked":
     "清理当前账本未登记的远端 niceeval-* 快照（须配合 --older-than 或 --all）。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#dry":
-    "仅预览远端 snapshot 清理候选与跳过原因，不修改账本或远端资源。",
-  "src/experiment/host/cli/contribution.ts#EXP_RENAME_CLI_OPTIONS#run":
-    "选择要采用到目标 Experiment 的一个精确 Run；重复传入会被拒绝。",
-  "src/experiment/host/cli/contribution.ts#EXP_RENAME_CLI_OPTIONS#dry": "预览显式 Experiment 重命名。",
-  "src/experiment/host/cli/contribution.ts#ACCEPT_CLI_OPTIONS#run": "采用一个已发布的精确 Run；重复传入会被拒绝。",
-  "src/experiment/host/cli/contribution.ts#ACCEPT_CLI_OPTIONS#to":
-    "按 experiment-rename/v1 将未变更的 locator 选择性采用到改名后的目标 Experiment。",
-  "src/experiment/host/cli/contribution.ts#ACCEPT_CLI_OPTIONS#confirm-source":
+    "仅预览 snapshot 清理候选与跳过原因，不修改账本或远端资源。",
+  "src/experiment/host/cli/contribution.ts#EXP_NORMAL_CLI_OPTIONS#dry":
+    "只预览，不运行：`check` 检查选择与 Sandbox 连接，`plan` 列出沿用与重跑，`steps` 列出准备步骤。",
+  "src/experiment/host/cli/contribution.ts#EXP_LIST_CLI_OPTIONS#evals": "列出 Eval，而不是 Experiment。",
+  "src/experiment/host/cli/contribution.ts#EXP_STATUS_CLI_OPTIONS#experiment":
+    "只列出该路径前缀下 Experiment 的 Invocation。",
+  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#run": "采用一个已发布的精确 Run；重复传入会被拒绝。",
+  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#to":
+    "采用到改名后的目标 Experiment；要求执行行为未变。",
+  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#confirm-source":
     "审阅源码差异后，用预览摘要确认本批行为等价。",
-  "src/experiment/host/cli/contribution.ts#ACCEPT_CLI_OPTIONS#dry": "完成采用预检，但不发布新 Run。",
+  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#dry": "完成采用预检，但不发布新 Run。",
+  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#json":
+    "输出整 Run 改名采用的机器文档；仅用于 `--run` 与 `--to` 同时给出时。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#help": "打印 Run 命令的帮助。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#json": "以 JSON 输出 Run 结果。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#yes": "确认 Run 恢复或删除。",
@@ -688,14 +687,11 @@ interface CliOptionSchemaSource {
 /** Static composition descriptors: generator never imports or executes the CLI. */
 const CLI_OPTION_SCHEMA_SOURCES = [
   { source: "src/cli/program.ts", schema: "APPLICATION_CLI_OPTIONS", commands: [""] },
-  { source: "src/experiment/host/cli/contribution.ts", schema: "CHECK_CLI_OPTIONS", commands: ["check"] },
   { source: "src/experiment/host/cli/contribution.ts", schema: "EXP_NORMAL_CLI_OPTIONS", commands: ["exp"] },
   { source: "src/experiment/host/cli/contribution.ts", schema: "EXP_LIST_CLI_OPTIONS", commands: ["exp list"] },
-  { source: "src/experiment/host/cli/contribution.ts", schema: "EXP_RENAME_CLI_OPTIONS", commands: ["exp rename"] },
-  { source: "src/experiment/host/cli/contribution.ts", schema: "EXP_TEARDOWN_CLI_OPTIONS", commands: ["exp --after"] },
-  { source: "src/experiment/host/cli/contribution.ts", schema: "DEBUG_CLI_OPTIONS", commands: ["debug"] },
-  { source: "src/experiment/host/cli/contribution.ts", schema: "ACCEPT_CLI_OPTIONS", commands: ["accept"] },
-  { source: "src/experiment/host/cli/contribution.ts", schema: "INVOCATION_CLI_OPTIONS", commands: ["invocation"] },
+  { source: "src/experiment/host/cli/contribution.ts", schema: "EXP_STATUS_CLI_OPTIONS", commands: ["exp status"] },
+  { source: "src/experiment/host/cli/contribution.ts", schema: "EXP_ACCEPT_CLI_OPTIONS", commands: ["exp accept"] },
+  { source: "src/experiment/host/cli/contribution.ts", schema: "EXP_RECOVER_CLI_OPTIONS", commands: ["exp recover"] },
   {
     source: "src/run/cli/contribution.ts",
     schema: "RUN_CLI_OPTIONS",
@@ -707,7 +703,6 @@ const CLI_OPTION_SCHEMA_SOURCES = [
   { source: "src/project/cli/contribution.ts", schema: "PROJECT_INIT_CLI_OPTIONS", commands: ["init"] },
   { source: "src/docker/cli/contribution.ts", schema: "DOCKER_OPTIONS", commands: ["docker"] },
   { source: "src/sandbox/cli/contribution.ts", schema: "SANDBOX_CLI_OPTIONS", commands: ["sandbox"] },
-  { source: "src/eval/cli/contribution.ts", schema: "EVAL_CATALOG_OPTIONS", commands: ["list"] },
 ] as const satisfies readonly CliOptionSchemaSource[];
 
 /**
@@ -990,11 +985,9 @@ export const SOURCE_FILES = [
   "src/run/cli/contribution.ts",
   "src/show/contribution.ts",
   "src/view/cli/contribution.ts",
-  "src/record/host/cli/contribution.ts",
   "src/project/cli/contribution.ts",
   "src/docker/cli/contribution.ts",
   "src/sandbox/cli/contribution.ts",
-  "src/eval/cli/contribution.ts",
   "src/agents/claude-code.ts",
   "src/agents/codex.ts",
   "src/agents/bub.ts",
@@ -1146,15 +1139,7 @@ function computeRegionBody(regionId: string, sources: SourceMap, translate?: Ref
             sources[ASSERT_FIRST_REFERENCE.source],
             ASSERT_FIRST_REFERENCE.source,
             ASSERT_FIRST_REFERENCE.testContext,
-          )
-            .filter((member) => !ASSERTION_SCOPE_METHODS.has(member.name))
-            .concat(
-              extractInterfaceMembers(
-                sources[ASSERT_FIRST_REFERENCE.source],
-                ASSERT_FIRST_REFERENCE.source,
-                "AgentJudgePresetMethods",
-              ).filter((member) => member.name === "closeQA"),
-            ),
+          ).filter((member) => !ASSERTION_SCOPE_METHODS.has(member.name)),
         ),
       );
     case "turn-handle":
@@ -1164,15 +1149,7 @@ function computeRegionBody(regionId: string, sources: SourceMap, translate?: Ref
             sources[ASSERT_FIRST_REFERENCE.source],
             ASSERT_FIRST_REFERENCE.source,
             ASSERT_FIRST_REFERENCE.turnHandle,
-          )
-            .filter((member) => !ASSERTION_SCOPE_METHODS.has(member.name))
-            .concat(
-              extractInterfaceMembers(
-                sources[ASSERT_FIRST_REFERENCE.source],
-                ASSERT_FIRST_REFERENCE.source,
-                "AgentJudgePresetMethods",
-              ).filter((member) => member.name === "closeQA"),
-            ),
+          ).filter((member) => !ASSERTION_SCOPE_METHODS.has(member.name)),
         ),
       );
     case "experiment-fields":

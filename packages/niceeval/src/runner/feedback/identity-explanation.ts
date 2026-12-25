@@ -1,7 +1,7 @@
 import type { IdentityExplanation, IdentityDiagnostic } from "../manifest.ts";
 import { stripControl } from "../../assertions/display.ts";
 import { createHash } from "node:crypto";
-import { structuredIdentityPaths } from "../identity-summary.ts";
+import { isFileIdentityDelta, structuredIdentityPaths } from "../identity-summary.ts";
 
 const DELTA_COMMON_PREFIX_CAP = 24;
 const DELTA_DIFF_WINDOW = 56;
@@ -54,7 +54,9 @@ export function formatDryDelta(delta: {
         return undefined;
     }
   }
-  switch (deltaKind()) {
+  const kind = deltaKind();
+  if (isFileIdentityDelta(delta)) return `${delta.selector} ${kind ?? "changed"}`;
+  switch (kind) {
     case "added":
       return `${delta.selector} added (${boundedSingleSide(delta.to ?? "")})`;
     case "removed":

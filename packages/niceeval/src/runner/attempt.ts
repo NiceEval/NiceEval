@@ -71,7 +71,7 @@ import { resolveAttemptTimeout, type TimeoutSource } from "./timeout.ts";
 import { applyCommandDeadline, SandboxCommandTimeoutError } from "../sandbox/deadline.ts";
 import { ExperimentFatalError } from "../shared/failure-class.ts";
 import type { ExternalCause } from "../shared/external-cause.ts";
-import { computeExpiresAt, nativeEnterCommand, retainedSandboxCommands, suspendSandbox } from "../sandbox/keep.ts";
+import { nativeEnterCommand, retainedSandboxCommands, suspendSandbox } from "../sandbox/keep.ts";
 import {
   AgentInstallError,
   SandboxTargetVerificationError,
@@ -92,7 +92,11 @@ import {
   type AssertFirstCoreContextState,
 } from "../context/assert-first.ts";
 import { AssertionAuthoringClosedError } from "../assertions/api.ts";
-import { createAssertionsRuntime, attachAssertionsAgentJudgeSandbox } from "../assertions/runtime.ts";
+import {
+  createAssertionsRuntime,
+  attachAssertionsAgentJudgeSandbox,
+  unusedAssertionsError,
+} from "../assertions/runtime.ts";
 import type { AssertionStopError, AssertionsRuntime, SealedAttemptAssertions } from "../assertions/api.ts";
 import type { AgentWorkspaceDiff } from "../assertions/workspace-diff.ts";
 import { assertionEvaluationFacts, sealAttemptAssertions } from "./assertions.ts";
@@ -171,6 +175,7 @@ import {
   retainRunnerAttemptSourceCapture,
   type RunnerAttemptSourceCapture,
 } from "./source-producer.ts";
+import { retainAssertionLocations } from "./failed-assertions.ts";
 import { retainRunnerAttemptFileChangesCapture } from "./sandbox-record-producer.ts";
 import {
   bindRunnerAttemptObservabilityCapture,
@@ -487,8 +492,7 @@ export function runAttemptEffect<SealRequirements, AttachmentError, AttachmentRe
         attempt,
         startedAt: new Date(t0).toISOString(),
         durationMs: 0,
-        factResults: [],
-        factUses: [],
+        failedAssertions: [],
         evidenceCoverage: agent?.evidenceCoverage ?? adapterEvidenceUnavailable,
         evaluationKind: evalDef.evaluationKind ?? "pass",
       };
@@ -1393,6 +1397,8 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                                 );
                               }
                               yield* retainScene;
+                              // The Scope that created this instance closes later and must not delete the scene.
+                              owned.group.retain();
                             }),
                         },
                       };
@@ -1953,7 +1959,10 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
               });
               const authorExit = yield* Effect.exit(author.pipe(Effect.ensuring(Effect.sync(testCleanup.close))));
               if (Exit.isSuccess(authorExit)) {
-                yield* assertFirst.completeAuthor({ _tag: "succeeded" });
+                const unused = unusedAssertionsError(liveAssertionState?.assertions);
+                yield* assertFirst.completeAuthor(
+                  unused === undefined ? { _tag: "succeeded" } : { _tag: "failed", error: unused },
+                );
               } else {
                 if (Cause.hasInterruptsOnly(authorExit.cause)) return yield* Effect.interrupt;
                 const failure = Cause.findErrorOption(authorExit.cause);
@@ -2059,7 +2068,6 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                       provider: providerName,
                       sandboxId: sandbox.sandboxId,
                       ...commands,
-                      expiresAt: computeExpiresAt(providerName, new Date().toISOString()),
                     });
                   });
                 }
@@ -2221,6 +2229,7 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
               ),
               sourceCapture.snapshot(),
             );
+            retainAssertionLocations(finalResult, sourceCapture.snapshot());
             const capture = timedOut ? (timeoutFileChangesCapture ?? fileChangesCapture) : fileChangesCapture;
             if (capture !== undefined) {
               retainRunnerAttemptFileChangesCapture(finalResult, capture);
@@ -2412,11 +2421,17 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
         if (cause instanceof EvalSkipped) {
           skipReason = cause.reason;
         } else if (isAssertionStopError(cause)) {
-          // orStop() is ordinary author control flow; the sealed entry owns
+          // require() is ordinary author control flow; the sealed entry owns
           // the failed/unavailable terminal result.
         } else {
           declareFailure("eval.run", cause);
           error = errorFromThrown(cause, "eval.run");
+        }
+      } else {
+        const unused = unusedAssertionsError(state.assertions);
+        if (unused !== undefined) {
+          declareFailure("eval.run", unused);
+          error = errorFromThrown(unused, "eval.run");
         }
       }
     }
@@ -2451,7 +2466,7 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
       ...base,
       verdict: sealed.verdict.state,
       durationMs,
-      ...legacyResultProjectionFromSealedAssertions(sealed, error, skipReason),
+      ...scoreResultFromSealedAssertions(sealed, error, skipReason),
       ...(error === undefined ? {} : { error }),
       ...(skipReason === undefined ? {} : { skipReason }),
       sources,
@@ -2531,23 +2546,13 @@ function cleanupAdapterResources(
   );
 }
 
-/**
- * `EvalResult` still has historical renderer fields while its replacement
- * invocation coordinator is being completed. This is the only Runner-side
- * compatibility projection: it derives empty legacy graph arrays and a score
- * completeness view from the one sealed Assert-first result. No Fact collector or
- * Fact/use graph participates in authoring, evaluation, or sealing.
- */
-function legacyResultProjectionFromSealedAssertions(
+/** Projects the sealed Score onto the Attempt's Score outcome; a Pass Eval has none. */
+function scoreResultFromSealedAssertions(
   sealed: SealedAttemptAssertions,
   error?: AttemptError,
   skipReason?: string,
-): Pick<EvalResult, "factResults" | "factUses" | "scoreResult"> {
-  const empty = {
-    factResults: [],
-    factUses: [],
-  };
-  if (sealed.score === undefined) return empty;
+): Pick<EvalResult, "scoreResult"> {
+  if (sealed.score === undefined) return {};
   const score = sealed.score;
   const rawScore =
     score.state === "complete" ? (score.rawEarned ?? score.earned) : score.state === "partial" ? score.earned : 0;
@@ -2577,13 +2582,11 @@ function legacyResultProjectionFromSealedAssertions(
       })),
     };
     return {
-      ...empty,
       scoreResult,
     };
   }
   if (sealed.verdict.state === "skipped") {
     return {
-      ...empty,
       scoreResult: {
         status: "skipped" as const,
         rawScore,
@@ -2593,7 +2596,6 @@ function legacyResultProjectionFromSealedAssertions(
   }
   if (score.state === "complete") {
     return {
-      ...empty,
       scoreResult: {
         status: "scored" as const,
         score: score.earned,
@@ -2623,7 +2625,6 @@ function legacyResultProjectionFromSealedAssertions(
     issues,
   };
   return {
-    ...empty,
     scoreResult,
   };
 }
@@ -2632,7 +2633,7 @@ function withSealedAssertions(result: EvalResult, sealed: SealedAttemptAssertion
   return {
     ...result,
     verdict: sealed.verdict.state,
-    ...legacyResultProjectionFromSealedAssertions(sealed, result.error, result.skipReason),
+    ...scoreResultFromSealedAssertions(sealed, result.error, result.skipReason),
   };
 }
 
@@ -4598,7 +4599,7 @@ async function runAttemptBody(
     // Assert-first entries carry no legacy source graph. Session events and the
     // captured entry module still provide the stable source artifact surface.
     const sources = await collectSources(evalDef.source, sourceRegistry);
-    const legacyProjection = legacyResultProjectionFromSealedAssertions(sealedAssertions, error, skipReason);
+    const scoreProjection = scoreResultFromSealedAssertions(sealedAssertions, error, skipReason);
 
     const experiment = experimentRunInfo(run, a.plan, a.sandboxPlansByEval, config, a.judge);
     const value: EvalResult = bindPricingEstimateReceipt(
@@ -4616,7 +4617,8 @@ async function runAttemptBody(
         attempt,
         startedAt: new Date(t0).toISOString(),
         durationMs,
-        ...legacyProjection,
+        failedAssertions: [],
+        ...scoreProjection,
         evaluationKind: evalDef.evaluationKind ?? "pass",
         ...(state.manager.retryAttempts.length > 0 ? { retryAttempts: state.manager.retryAttempts } : {}),
         ...(usage === undefined ? {} : { usage }),
@@ -4677,7 +4679,7 @@ async function runAttemptBody(
       }
     }
     function failedResultProjection() {
-      if (sealed !== undefined) return legacyResultProjectionFromSealedAssertions(sealed, error);
+      if (sealed !== undefined) return scoreResultFromSealedAssertions(sealed, error);
       if (evalDef.evaluationKind === "score") return { scoreResult: scoreFactOutcomeForAttemptError(error) };
       return {};
     }
@@ -4864,8 +4866,7 @@ const EVAL_RESULT_REDACTION_EXEMPT_KEYS = [
 ] as const satisfies readonly (keyof EvalResult)[];
 
 const EVAL_RESULT_REDACTED_EVIDENCE_KEYS = [
-  "factResults",
-  "factUses",
+  "failedAssertions",
   "scoreResult",
   "retryAttempts",
   "error",

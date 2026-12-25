@@ -6,7 +6,7 @@ description: "Choose, prepare, and cache an isolated environment for a Coding Ag
 
 A Coding Agent needs an environment where it can freely change files and run commands without touching your machine. That isolated environment is the Sandbox, created and destroyed by a Provider.
 
-Use Docker for local debugging, or an Incus VM when the Agent needs to run Docker itself. Use Vercel or E2B for cloud environments. If you already have an OpenSandbox service, connect directly to its API.
+Use Docker for local debugging, and E2B or Instabox for cloud environments. If you already have an OpenSandbox service, connect directly to its API.
 
 Whichever Provider you use, evals and Adapters see the same `Sandbox` interface. Switching Providers changes one line in the Experiment, and the evals stay unchanged.
 
@@ -17,8 +17,6 @@ Start by choosing based on where you run evals:
 | Provider | Suits | What you need |
 | --- | --- | --- |
 | Docker | Local development and standard CI. Simple, controllable, no cloud dependency | Local Docker. Machine resources are limited, and cold starts and dependency installs can be slow |
-| Incus VM | Agents that need Docker or Compose with a dedicated kernel | An administrator-provisioned Incus environment, trusted image, and Provider descriptor |
-| Vercel Sandbox | When you need cloud isolation, more resources, or a more stable environment | A Vercel token or OIDC configuration |
 | E2B | When you need heavy parallelism, or want to use a ready-made Agent template directly | An E2B account and `e2b auth login` |
 | Instabox | Independent cloud Linux machines started from a fixed snapshot | An Instabox API key, a plan that allows disabling auto-pause, and a prepared snapshot |
 | OpenSandbox | Remote containers managed by an existing service | An OpenSandbox endpoint, API key, and image |
@@ -33,7 +31,7 @@ import { dockerSandbox } from "niceeval/sandbox";
 export default defineExperiment({
   adapter: myCodingAgent,
   model: "claude-sonnet-4-6",
-  sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }), // or vercelSandbox({ snapshotId }) / e2bSandbox({ template })
+  sandbox: dockerSandbox({ source: { type: "image", image: "node:24-slim" } }), // or e2bSandbox({ template }) / instaboxSandbox({ snapshotId })
 });
 ```
 
@@ -44,19 +42,31 @@ Provider SDKs are not installed with NiceEval. Install only the one you use, so 
 | Provider | Install command |
 |---|---|
 | `dockerSandbox({ source: { type: "image", image: "node:24-slim" } })` | `pnpm add dockerode @types/dockerode` |
-| `incusSandbox({ image, project, storagePool })` | No additional npm SDK; provision the Incus CLI and Provider environment on the host |
-| `vercelSandbox({ snapshotId })` | `pnpm add @vercel/sandbox` |
 | `e2bSandbox({ template })` | `pnpm add e2b` |
 | `openSandbox({ image, targetPlatform, lifetimeMs })` | `pnpm add @alibaba-group/opensandbox@1.1.1` |
 | `instaboxSandbox({ snapshotId, lifetimeMs })` | `pnpm add ssh2@1.17.0` |
 
 If it is missing, creating the Sandbox reports an error with the install command, for example `Docker sandbox requires 'dockerode'. Install it with: pnpm add dockerode @types/dockerode`. Install it as shown and run again.
 
-### Use an Incus VM
+### Preparation cache for Docker
 
-Declare Docker, Compose, and minimum data capacity with `sandboxRequirements()` in the eval, and select the environment with `incusSandbox()` in the Experiment. Each Attempt gets its own VM, which is destroyed when it finishes. Incus does not support `--keep-sandbox` or `sandboxReuse`.
+Declarative preparation steps in `before` run once, before any Attempt is dispatched, and the result is saved as a local image. Every Attempt in the batch, and every later run, starts from that image. After you change a step, only that step and the ones after it run again. A starting image that is missing locally is pulled first, and progress shows what is happening and how many Attempts are waiting.
 
-Run `pnpm exec niceeval sandbox provider doctor incus` before starting. Development environments use a separate `--development` check and require `acceptDevelopmentDomain: true` in the Experiment. For configuration and cache maintenance, see [Run Docker Inside a Sandbox](/tutorials/docker-in-docker).
+The image saves disk contents, not processes. If a preparation step starts a background service, the restored container does not have that process but may still have its lock or PID file. Stop the service cleanly in the same step, then start it from a callback passed to `before`, which is never cached and runs inside each Attempt. Images that declare `VOLUME`, and containers with a read-only rootfs or tmpfs, are not cached; their preparation runs inside each Attempt.
+
+List and clean up these images:
+
+```sh
+pnpm exec niceeval sandbox cache ls --provider docker
+pnpm exec niceeval sandbox cache prune --provider docker --older-than 7d --dry
+```
+
+After upgrading from an earlier version, the first run prepares everything again. Images saved by the earlier version are not deleted automatically. List them first, then remove the ones you no longer need with `docker image rm`:
+
+```sh
+docker image ls --filter label=io.niceeval.cache.kind=sandbox-before-cache
+docker image ls niceeval-agent
+```
 
 ### Connect to OpenSandbox
 
@@ -109,7 +119,7 @@ The snapshot needs a Linux x64 GNU environment, Bash, Git, Node.js 24 or later, 
 
 Each Attempt creates its own Machine and deletes it on completion; the base snapshot is kept. `lifetimeMs` is a whole-second duration in milliseconds, from 60 seconds to 24 hours, and must cover the remaining Attempt deadline plus 30 seconds. It controls automatic deletion after a lost connection; normal cleanup deletes the Machine sooner. Cancelling or timing out a command also deletes the entire Machine.
 
-This Provider does not support retention, reuse across Attempts, or before snapshot caching. The host must be able to reach the Instabox gateway over SSH. Neither the HTTP API key nor the SSH token is written into the Machine. Creation disables automatic Vault and Org Secrets injection.
+This Provider does not support retention or reuse across Attempts. Unchanged `.before()` preparation steps can be reused from a snapshot. The host must be able to reach the Instabox gateway over SSH. Neither the HTTP API key nor the SSH token is written into the Machine. Creation disables automatic Vault and Org Secrets injection.
 
 For snapshot build steps, see [Prebuilt Sandbox Environments](/tutorials/prebuilt-sandbox).
 
@@ -132,7 +142,11 @@ Other services (databases, mock servers, and so on) are only supporting resource
 
 ### Let the Agent run Docker itself
 
-When the Agent needs to run `docker build`, `docker run`, or `docker compose`, use an Incus VM with a dedicated kernel and a Docker daemon inside the VM. See [Run Docker Inside a Sandbox](/tutorials/docker-in-docker). An OpenSandbox service running on Docker does not mean the Agent can run Docker inside its container.
+NiceEval has no public setting for declaring that an eval needs Docker inside the Sandbox, and it does not check for that capability before a run.
+
+When you need `docker build`, `docker run`, or `docker compose`, you can use Instabox: each Attempt is an independent Linux machine where you can install and run Docker yourself. Install Docker and Compose in the snapshot, then start the daemon in a dynamic `.before()` and wait until `docker info` succeeds. Snapshots save disks only, not a running daemon or its containers. If startup fails, throw from the callback; the Attempt is then recorded as an environment error rather than a wrong answer from the Agent.
+
+Do not mount the host's Docker socket into a Sandbox: it lets the Agent control every container on the host. An OpenSandbox service running on Docker does not mean the Agent can run Docker inside its container.
 
 ## Work with the Sandbox in Adapters and evals
 
@@ -232,7 +246,7 @@ shell({
 
 NiceEval reads the script once during planning and freezes its original contents; execution does not read it again. The script contents and `env` values enter the fingerprint; the file path, file name, and `label` do not. Changing one byte reruns this step and every step after it.
 
-Run progress shows only `label`, or `id` when the label is omitted. A `label` must be non-empty, contain no control characters, and be at most 256 Unicode code points. Built-in actions and custom families follow the same rule. Use `niceeval debug <experiment> <eval>` to see the full script, relative path, and digest; use `niceeval show @<locator> execution` to see the commands actually executed.
+Run progress shows only `label`, or `id` when the label is omitted. A `label` must be non-empty, contain no control characters, and be at most 256 Unicode code points. Built-in actions and custom families follow the same rule. Use `niceeval exp <experiment> <eval> --dry=steps` to see the full script, relative path, and digest; use `niceeval show @<locator> execution` to see the commands actually executed.
 
 Very short progress updates may be merged in the display. To observe progress step by step, split a long script into several named actions. NiceEval does not track steps inside shell scripts. Dynamic callbacks report their own progress with `context.progress()`.
 
@@ -241,7 +255,6 @@ Very short progress updates may be merged in the display. To observe progress st
 On supported Providers, unchanged preparation steps can be reused on the next run without executing again. For this, each `.before(action)` must truthfully state which parts of the Sandbox it changes:
 
 - Omitting `cache.state` equals `sandboxState.all`: all of this step's changes must be saveable and restorable. It is not a switch that lets the Provider pick some directories to cache.
-- Incus uses `sandboxState.all` to save the complete preparation state, including the VM root disk and Docker data disk. There is no need to declare the Docker data directory separately.
 
 `cache.state` can be written at the step definition or at a single call site, but only in one place, and a call site cannot override the definition.
 
@@ -252,15 +265,16 @@ Providers can save different scopes:
 | Provider situation | Scope it can save | Result |
 | --- | --- | --- |
 | Local single-container Docker, with all changes in the outer container's writable filesystem | `all` | The longest unchanged run of steps from the start is reused directly |
-| Incus VM with verified complete preparation state | `all` | Reuses the longest unchanged prefix, including the root disk and Docker data disk |
+| E2B | `all` | The longest unchanged run of steps from the start is reused from a snapshot |
+| Instabox, with preparation written to the system disk or `/data` | `all` (disk contents) | Reuses unchanged steps from the start and creates an independent machine from the snapshot for each Attempt; processes are not saved |
 | OpenSandbox with rootfs snapshots enabled, an image pinned to a digest, and preparation that does not depend on volumes or tmpfs | `all` (rootfs file contents) | Reuses unchanged steps from the start and creates an independent instance for each Attempt; processes are not saved |
-| Docker Compose, E2B, Vercel, or a custom Provider | None | Shows `Unsupported`; steps really execute |
+| Docker Compose or a custom Provider | None | Shows `Unsupported`; steps really execute |
 
 Reuse can only continue consecutively from the first step. At the first step that cannot be saved, such as a default `all` the Provider does not support, an `opaque` callback, or a scope the Provider does not support, this step and every step after it really execute. Later steps cannot be skipped because the earlier state they depend on was not saved.
 
 On local single-container Docker, when only the final `.env` step changes, the fixed Git checkout, directory upload, and tool installation before it do not rerun. Each Attempt starts from its own independent copy of the cached result and does not inherit changes left by the previous Agent.
 
-To confirm which steps will be reused, run `pnpm exec niceeval debug <experiment> <eval>` to see the plan; see [Preview the Sandbox preparation plan](/troubleshooting/debug-sandbox#preview-the-sandbox-preparation-plan).
+To confirm which steps will be reused, run `pnpm exec niceeval exp <experiment> <eval> --dry=steps` to see the plan; see [Preview the Sandbox preparation plan](/troubleshooting/debug-sandbox#preview-the-sandbox-preparation-plan).
 
 ### Define reusable preparation steps
 
@@ -358,15 +372,15 @@ When the same content is downloaded or installed for every Attempt, and it is st
 
 ```ts
 dockerSandbox({ source: { type: "image", image: "my-evals:node24" } })
-vercelSandbox({ snapshotId: "snap_abc123" })
 e2bSandbox({ template: "my-evals" })
+instaboxSandbox({ snapshotId: "sn_your_snapshot_id", lifetimeMs: 60 * 60_000 })
 ```
 
 For how to derive images, snapshots, and templates from official baselines, and how to carry caches between Attempts with run-time checkpoints, see [Prebuilt Sandbox Environments](/tutorials/prebuilt-sandbox).
 
 ## Retries for transient errors
 
-OpenSandbox creation requests are not retried automatically: a connection failure may occur after the service has allocated an instance. The creation retries below apply to Docker, Vercel, and E2B.
+OpenSandbox creation requests are not retried automatically: a connection failure may occur after the service has allocated an instance. The creation retries below apply to Docker and E2B.
 
 When the built-in Providers create a Sandbox and hit transient failures such as rate limits, `fetch failed`, connection resets, 5xx, or temporary network unreachability, they retry automatically with exponential backoff. Configuration errors such as a missing template or missing credentials fail on the first try. When retries run out, the Attempt is recorded as `errored`. The `create` of a custom `defineSandbox` Provider is your own function, and NiceEval does not retry it for you.
 
@@ -381,30 +395,41 @@ To connect another service, use `defineSandbox`. You are responsible for isolati
 The `feedback` that `create` receives reports status during creation, such as allocating an instance, pulling an image, or restoring a snapshot:
 
 ```ts
-import { defineSandbox } from "niceeval/sandbox";
+import { Effect } from "effect";
+import { CustomSandboxMaterializationError, defineSandbox } from "niceeval/sandbox";
 
 export default defineSandbox({
   name: "modal",
+  targetPlatform: { _tag: "Linux", os: "linux", arch: "x64", libc: "gnu" },
   recommendedConcurrency: 8,
-  async create({ timeout, runtime, feedback }) {
-    feedback.progress({ message: "Allocating Modal Sandbox" });
-    const instance = await allocateModal({ timeout, runtime });
+  create: ({ deadline, runtime, feedback }) =>
+    Effect.tryPromise({
+      try: async () => {
+        feedback.progress({ message: "Allocating Modal Sandbox" });
+        const instance = await allocateModal({ deadline, runtime });
 
-    if (instance.usedFallbackRegion) {
-      feedback.diagnostic({
-        code: "modal-fallback-region",
-        level: "warning",
-        message: `Primary region unavailable, using ${instance.region}`,
-        data: { region: instance.region },
-      });
-    }
+        if (instance.usedFallbackRegion) {
+          feedback.diagnostic({
+            code: "modal-fallback-region",
+            level: "warning",
+            message: `Primary region unavailable, using ${instance.region}`,
+            data: { region: instance.region },
+          });
+        }
 
-    return new ModalSandbox(instance);
-  },
+        return new ModalSandbox(instance);
+      },
+      catch: (cause) =>
+        new CustomSandboxMaterializationError({
+          code: "modal-allocation-failed",
+          message: "Modal Sandbox allocation failed",
+          cause: cause instanceof Error ? cause : new Error(String(cause)),
+        }),
+    }),
 });
 ```
 
-The return value only needs to implement the `Sandbox` interface. `recommendedConcurrency` is the default concurrency when nothing else is set.
+`create` returns an Effect: it succeeds with your instance, or fails with `CustomSandboxMaterializationError`. The instance implements `CustomProviderSandbox`, which covers commands, file transfer, and `stop()`; NiceEval adds `upload`, `runCommandOrThrow`, `runShellOrThrow`, and background commands on top. `targetPlatform` states the operating system and architecture your instances run. `recommendedConcurrency` is the default concurrency when nothing else is set.
 
 Do not write a Provider SDK's raw logs directly to the host process's `stdout` / `stderr`: use `feedback.progress` for temporary status, `feedback.diagnostic` for problems that should be kept, and throw when the environment cannot be created. That way the terminal's progress panel is not scrambled by logs, and CI has only one ordered output.
 
@@ -422,7 +447,7 @@ Providers differ in their limits on the executing user, network, filesystem, and
 
 ### Reuse Provider startup across Attempts
 
-On Providers that support reuse, declare `sandboxReuse: true` in the Experiment when startup time dominates. Incus and OpenSandbox do not support this setting. Several Attempts share one Sandbox in turn: each Sandbox is created only once, each Attempt still runs its own `.before()` / `.after()`, and the working directory is reset between evals. On Docker, unchanged preparation steps can also be reused directly.
+On Providers that support reuse, declare `sandboxReuse: true` in the Experiment when startup time dominates. Instabox and OpenSandbox do not support this setting. Several Attempts share one Sandbox in turn: each Sandbox is created only once, each Attempt still runs its own `.before()` / `.after()`, and the working directory is reset between evals. On Docker, unchanged preparation steps can also be reused directly.
 
 ```ts
 export default defineExperiment({

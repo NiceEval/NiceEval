@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import fc from "fast-check";
-import type { InvocationSummary } from "niceeval";
+import type { InvocationSummary } from "niceeval/reporters";
 import { withInspectionReader } from "niceeval/inspection/host";
 import { Remote } from "niceeval/reporters";
 import { afterAll, beforeAll, expect, test } from "vitest";

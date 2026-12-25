@@ -39,7 +39,7 @@ const HEADER = {
  * 原料裁成行由 projectCells 做——列集外的原料丢掉,原料没覆盖的列显式填
  * notApplicable,不靠缺格回落成 "—"。
  */
-export type CellBag = Readonly<globalThis.Record<string, Cell>>;
+type CellBag = Readonly<globalThis.Record<string, Cell>>;
 
 function projectCells(bag: CellBag, columns: readonly ColumnSpec[]): globalThis.Record<string, Cell> {
   const cells: globalThis.Record<string, Cell> = {};
@@ -49,7 +49,7 @@ function projectCells(bag: CellBag, columns: readonly ColumnSpec[]): globalThis.
   return cells;
 }
 
-export function measureCell(value: MetricValue, showCoverage = value.state !== "available"): Cell {
+function measureCell(value: MetricValue, showCoverage = value.state !== "available"): Cell {
   return {
     kind: "metric",
     metric: value,
@@ -130,7 +130,7 @@ function resultCell(attempt: AttemptListItem): Cell {
  * attempt 行的格子原料。层级表取 entity / durationMs / tokens / costUSD,
  * 平铺表取 entity / verdict / result / durationMs / costUSD。
  */
-export function attemptCells(attempt: AttemptListItem): CellBag {
+function attemptCells(attempt: AttemptListItem): CellBag {
   return {
     entity: locatorCell(attempt),
     verdict: verdictCell(attempt),
@@ -160,14 +160,6 @@ function hierarchyColumns(): readonly ColumnSpec[] {
 }
 
 const COST_COLUMN: ColumnSpec = { key: "costUSD", better: "lower", header: HEADER.costUSD };
-
-/** Attempt 平铺表的列集(AttemptList / FailureList 同一份)。 */
-const FLAT_ENTITY_COLUMNS: readonly ColumnSpec[] = [
-  { key: "entity", header: HEADER.entity, better: undefined },
-  { key: "verdict", header: HEADER.verdict, better: undefined },
-  { key: "result", header: HEADER.result, better: undefined },
-  { key: "durationMs", better: "lower", header: HEADER.durationMs },
-];
 
 function columnsWithCost(columns: readonly ColumnSpec[], includeCost: boolean): readonly ColumnSpec[] {
   if (!includeCost) return columns;
@@ -215,7 +207,7 @@ function placeholderRow(
   };
 }
 
-export interface HierarchyView {
+interface HierarchyView {
   readonly columns: readonly ColumnSpec[];
   readonly item: ExperimentListItem;
   readonly labelPrefix: string;
@@ -230,7 +222,7 @@ function attemptRow(attempt: AttemptListItem, columns: readonly ColumnSpec[]): T
   };
 }
 
-export function evalRow(row: ExperimentListEvalRow, label: string, view: HierarchyView): TableContentRow {
+function evalRow(row: ExperimentListEvalRow, label: string, view: HierarchyView): TableContentRow {
   function evaluationSummary(): TableContentRow["cells"][string] {
     if (row.evaluationKind !== "pass")
       return stackCell(
@@ -279,7 +271,7 @@ function attemptsUnder(node: EvalLayoutNode, evalRows: readonly ExperimentListEv
   return evalRows.filter((row) => members.has(row.evalId)).flatMap((row) => row.attempts);
 }
 
-export function groupRow(
+function groupRow(
   node: Extract<EvalLayoutNode, { readonly kind: "group" }>,
   item: ExperimentListItem,
   view: HierarchyView,
@@ -346,7 +338,7 @@ function groupPrimaryValue(
   return (hasPoints ? metrics?.score : metrics?.passRate)?.value;
 }
 
-export function experimentRow(item: ExperimentListItem, view: HierarchyView): TableContentRow {
+function experimentRow(item: ExperimentListItem, view: HierarchyView): TableContentRow {
   const evalIds = new Set(item.evalRows.map((row) => row.evalId));
   const members: readonly EvalLayoutNode[] = experimentEvalLayout([...new Set([...evalIds, ...item.missingEvalIds])]);
   const attempts = item.evalRows.flatMap((row) => row.attempts);
@@ -396,8 +388,7 @@ function executionCell(value: ExperimentListItem["model"]): Cell {
 function adapterCell(value: ExperimentListItem["adapter"]): Cell {
   if (value.state === "mixed") return { kind: "missing", code: "mixedExecution", detail: undefined };
   if (value.state === "none") return { kind: "notApplicable" };
-  const identity = value.value;
-  return textCell(identity.name, `${identity.contract} · ${identity.behaviorRevision ?? "—"}`);
+  return textCell(value.value.name, value.value.behaviorRevision);
 }
 
 export function experimentListContent(items: readonly ExperimentListItem[]): TableContent {
@@ -408,17 +399,5 @@ export function experimentListContent(items: readonly ExperimentListItem[]): Tab
   return {
     columns,
     rows: items.map((item) => experimentRow(item, { columns, item, labelPrefix: "" })),
-  };
-}
-
-export function attemptListContent(items: readonly AttemptListItem[]): TableContent {
-  const columns = columnsWithCost(
-    FLAT_ENTITY_COLUMNS,
-    items.some((item) => item.costUSD !== undefined),
-  );
-  return {
-    columns,
-    // 与层级表里的 attempt 行同一份格子原料,只是裁到平铺列集。
-    rows: items.map((item) => attemptRow(item, columns)),
   };
 }

@@ -60,7 +60,7 @@ Eval 绑定品牌接口契约，Experiment 选择该接口的具体实现；同�
 ## 读取 Debug 计划
 
 `niceeval/experiment/host` 导出 `DebugPlanDocumentSchema`、`DebugPlanDocument` 与
-`decodeDebugPlanDocument(input: unknown)`。调用方可严格读取同一安装候选产生的 `niceeval debug --json` 输出：
+`decodeDebugPlanDocument(input: unknown)`。调用方可严格读取同一安装候选产生的 `niceeval exp --dry=steps --json` 输出：
 
 ```ts
 import { decodeDebugPlanDocument } from "niceeval/experiment/host";
@@ -76,7 +76,7 @@ console.log(plan.experimentId, plan.evalIds);
 
 同一 `niceeval/experiment/host` 入口导出 `decodeSessionListDocument()` 与 `decodeSessionShowDocument()`。
 对应的 Schema 是 `SessionListDocumentSchema` 与 `SessionShowDocumentSchema`。
-它们严格读取当前候选的 `niceeval invocation list --json` 与 `session show --json` 文档。
+它们严格读取当前候选的 `niceeval exp status --json` 与 `exp status <invocation-id> --json` 文档。
 命令决定文档形状；输出不带 `format` 或 `schemaVersion`，解码器拒绝额外字段。
 
 调用方沿 `session.experiments` 的 `experimentId` 定位 Experiment，再沿 `attempts` 的
@@ -101,7 +101,7 @@ export default defineExperiment({
 - 已求值配置形成带 `{ domain, value }` 的不透明 identity。只有相同 domain 的值才可比较；identity 只是 reuse planning 的输入，不认证或锁定 Record。
 
 `maxConcurrency`、同一 Experiment 的 dispatch claim（派发占用）与 execution deduplication（执行去重）由
-Coordination（协调）处理。它们与 case lock、Invocation Session 一同使用唯一 `.niceeval/record.sqlite` 内的 rows；
+Coordination（协调）处理。它们与 case lock、Invocation Session 一同使用唯一 `.niceeval/record-4.sqlite` 内的 rows；
 长期 authority 不持有长 SQLite transaction，每次短事务都重验精确 process identity 与 generation。
 
 ## Adapter 参数校验与规范化
@@ -148,7 +148,7 @@ export default defineExperiment({
 谓词也可读取 `e.origin?.package.name`；安装身份的完整形状见 [Eval](../../eval/library/sharing.md#安装身份)。
 挂载不会自动运行全部外部题，也不会装载上游 Experiment 或配置。
 
-一次实际选择只能包含一种 `evaluationKind`。同时命中 `defineEval()` 与 `defineScoreEval()` 时，`niceeval check`、
+一次实际选择只能包含一种 `evaluationKind`。同时命中 `defineEval()` 与 `defineScoreEval()` 时，`niceeval exp --dry=check`、
 `niceeval exp --dry` 与普通运行在 Agent、Sandbox、fingerprint 和 Record 写入前拒绝，并分别列出 Pass/Score Eval ID。
 两种题型需要复用同一 Agent 配置时仍写两个 Experiment 文件；CLI 前缀可以继续收窄一个本来更宽的选择，只要本次实际集合保持同型。
 

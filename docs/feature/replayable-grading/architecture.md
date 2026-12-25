@@ -1,0 +1,196 @@
+# 可重评分 Eval —— 架构
+
+Experiment Host 拥有两种身份的比较与处理选择。Runner 拥有交互记录与重放。Assertions 拥有判分事实。
+Run Core 拥有执行与判分的发布，表结构见[结果库](../result-retention/data-model.md)。
+
+## 为什么以重放为准
+
+`test(t)` 把消息与断言写在同一个函数中，后一轮消息可以取决于前一轮结果。静态分析无法把任意函数切成执行和判分两半。
+
+| 做法 | 结论 |
+| --- | --- |
+| 重放 `test(t)`，逐次核对交互 | 采用。现有写法不变，执行是否相同由事实核对 |
+| 作者把 Eval 拆成执行函数与判分函数 | 不采用。每个 Eval 都要改写，判分函数读取外部状态时仍会出错 |
+| 只重判能证明只读封存材料的断言 | 不采用。断言的输入由任意代码算出，新旧断言之间也没有可靠对应 |
+
+源码完全相同时不需要重放。此时只有 Judge 部分变化，直接用封存材料[重新求值 Judge](#只重新求值-judge)。
+
+## 两种身份
+
+每个目标位置有两份摘要，在同一次规划中算出：
+
+| 输入 | 执行身份 | 判分身份 |
+| --- | --- | --- |
+| Adapter、模型、reasoning effort、flags、Agent 安装 | 是 | |
+| Sandbox 计划、Fixture、Plugin、Experiment 模块图 | 是 | |
+| Eval ID、Eval Group，以及 Eval 定义中 `test` 以外会影响执行或采集的字段 | 是 | |
+| 模拟用户行为，以及使用模拟用户的 Eval 中生成其回复的 Judge 模型配置 | 是 | |
+| Eval 源码图、tags 与 metadata | | 是 |
+| Eval 的 loader 数据、criteria、private 文件 | | 是 |
+| Judge 模型、Provider、超时与普通 Judge、Agent Judge 行为 | | 是 |
+| 评估算法与 Faithfulness 行为 | | 是 |
+
+Eval 源码、loader 数据和上传文件也会影响执行。重放逐次核对消息、上传内容与命令，因此影响执行的变化会表现为交互不一致。
+
+源码图不再进入执行身份，所以 `diff` 与 workspaceAccess 等字段必须逐项写入执行身份。
+tags 与 metadata 只供 Experiment 的 `evals` 选题函数读取，Adapter、生命周期函数与 `t` 都得不到它们，因此按值写入判分身份。
+新增的 Eval 字段或行为计数没有声明归属时，默认进入执行身份。超时仍按现有规则单独判断。
+
+Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函数内部的变化。
+此时执行身份额外包含完整的 Eval 源码图，源码变化直接重跑。由受管 action 组成的 Sandbox layer 已有内容身份，不受此限。
+
+## 处理选择
+
+来源位置先按[现有规则](../experiments/architecture/cache.md#project-targetv2-的-source-barrier)选出，再依次判断：
+
+1. 执行身份不同、执行没有完成，或执行时长不合格：`run`。
+2. 两种身份都相同，判分完整：`reuse`。Verdict 为 `skipped` 的判分不算完整。
+3. 源码与数据相同，且当前 Verdict 为 `skipped`：`run`。
+4. 源码与数据相同，差异只在 Judge，或 Judge 没有给出结果：重新求值 Judge，标为 `regrade`。
+5. 源码、数据或评估算法不同：满足[能否重放](#能否重放)的条件时标为 `regrade`，否则 `run`。
+
+判分出错不影响执行是否合格。执行自身的 `errored`、`cancelled` 与 `interrupted` 不能重判。
+
+## 交互记录 {#interaction-log}
+
+`niceeval.interaction-log` 是 Attempt 的固定 family，与执行一起封存。它按开始次序保存每次交互的种类、参数、结果与起止次序。
+
+| 交互 | 种类 | 重放时的核对 |
+| --- | --- | --- |
+| `newSession`、`send`、`sendFile`、`respond`、`respondAll` | 推进 | Session、文本、附件摘要、回答与选项都相同 |
+| 模拟用户的一次回复 | 推进 | Session、所回复的 Turn、用户定义、模型配置、用户句柄与该句柄的第几次回复都相同 |
+| `runCommand`、`runShell` 及其 `OrThrow` 形式 | 推进 | 命令、参数、cwd、用户、环境变量与超时都相同 |
+| `writeText`、`writeBytes`、`upload*` | 推进 | 目标路径、文件树、权限与内容摘要都相同 |
+| `readText`、`readBytes`、`pathExists`、`workdir` | 读取 | 同一推进位置曾对同一路径做过同种读取 |
+| `elapsedMs` | 读取 | 同一推进位置的读取次数相同，按次序返回原值 |
+| Agent Judge 会话 | 读取；其后还有交互时为推进 | 定义、模型、材料与推进位置都相同，且结果完整 |
+| `startCommand`、`startShell`、`download*`；带输出回调或非 `t.signal` 信号的命令 | 不可重放 | 出现即重跑 |
+
+推进类交互必须与记录逐项相同，数量也相同。除 `elapsedMs` 外，读取类交互可以减少、重复或在同一推进位置内换序，不能新增。
+`elapsedMs` 取自调用时刻，增减读取会使其余读取得到别处的时间，因此次数必须相同。
+
+模拟用户的回复由模型生成，重放不再生成，所以核对产生回复的输入，不核对回复文本。同一用户句柄保留此前的对话，次序因此计入核对。
+用户定义是 `instructions` 与 `timeoutMs`。`maxReplies` 不影响回复内容，所以不核对；改变它使回复增多或减少时，重放会因交互缺少记录或没有消费而重跑。
+
+模拟用户使用 Judge 的模型配置，因此使用它的 Eval 把这份配置同时计入两种身份。它包括 Provider、端点、模型与生成限制，不含凭据和 Judge 超时。
+这类 Eval 更换 Judge 模型后直接重跑，因为只重新求值 Judge 不会运行 `test(t)`，发现不了对话本应不同。
+源码扫描漏掉这项使用时，以交互记录为准：记录中有模拟用户的回复，且其模型配置摘要与当前配置不同，也直接重跑。
+Agent Judge 可以写 Sandbox。它开始后还有任何其它交互时，删去它可能改变后续结果，所以按推进类核对；另一个 Agent Judge 也算其它交互。
+
+以下情形不能确定交互当时的状态，该 Attempt 不可重放：
+
+- 推进类交互与任何其它交互在时间上重叠；
+- 有轮次尚未返回时，`test(t)` 读取了会话事实或用量；
+- 同一推进位置的同一读取得到不同结果，`elapsedMs` 除外。
+
+记录在 `test(t)` 结束时关闭。`onCleanup` 回调中的操作不属于记录，也不影响能否重放。
+
+命令结果保存完整 stdout、stderr 与退出码；Turn 保存完整事件、`data`、状态、用量与证据覆盖。
+`niceeval.agent-turns` 只保存摘要，`niceeval.sandbox-commands` 会去除控制字符，两者都不能代替交互记录。
+
+环境变量只保存名称与值的摘要。其它内容按[现有规则](../run/architecture/observability-attachments.md)脱敏。
+命令的 `sensitiveValues` 不保存也不核对，因为短密文的摘要可以被猜出；重放仍用它们为新判分脱敏。
+
+交互抛出的错误中，只有 `SandboxCommandExitError` 可以由保存的命令结果重建。`test(t)` 捕获了其它交互错误时，记录视为不完整。
+任何一项因脱敏、采集失败或存储限制而与真实值不同时，整份记录标为不可重放。
+不可重放的记录只保存交互的种类、次序与原因，不保存参数和结果。模拟用户的回复另外保留模型配置的摘要，供不重放时判断是否必须重跑。
+
+## 能否重放
+
+以下条件必须全部成立。条件一与条件二在执行时和重放前各检查一次；执行时的结论随交互记录封存。
+
+1. **源码封闭。** Eval 可达的项目内模块只能使用纯 ECMAScript 内建对象。
+   可导入的外部模块限于 NiceEval 作者入口，以及 `node:assert`、`node:path`、`node:url`、`node:util`、`node:buffer`。
+   时间、随机数、网络、进程、定时器、`globalThis`、动态求值与其它 package 都使源码不封闭。
+2. **不与 Agent 共享可变状态。** Eval 与 Experiment 或 Adapter 共用的模块，顶层只能有函数、类型和原始字面量常量。
+   经 `agent.defineEval` 取得业务对象的 Eval 不可重放，因为业务对象随原执行结束。
+3. **交互记录完整。** 没有不可重放的交互与上述不确定情形，也没有在 `test(t)` 结束时仍未返回的交互。
+4. **重放一致。** 全部交互按上表核对通过，`test(t)` 正常结束或由断言停止。
+5. **材料足够。** 新断言或 `test(t)` 读取的用量、工作区变化或访问证据在原执行中已完整采集。
+
+封闭检查使用允许清单，不认识的名称视为不封闭。它防止无意读取外部状态，不防御刻意绕过检查的代码。
+作者没有豁免开关：错误的声明会产生错误分数，多跑一次只多花一次费用。
+
+## 重放
+
+执行与重判使用同一份判分实现：同一个 Assertions runtime、Judge 求值器、失败 Turn 规则与 Verdict 折叠。
+两者只在 Agent 与 Sandbox 端口不同，执行连接真实资源，重判连接交互记录。判分代码不能得知自己是否处于重判。
+因此源码与数据未变时，重放得到的断言与 Verdict 与原执行逐项相同。
+
+每次重放使用新的模块实例。`t.model`、`t.flags`、`t.main` 的只读会话成员与工作区变化都来自封存事实。
+`progress`、`log` 与 `diagnostic` 不产生输出；`onCleanup` 回调不执行，因为原执行已经收尾。
+
+断言停止使后续消息不再发送时，剩余的推进类交互没有被消费，结果是 `interaction-missing`，必须重跑。
+原执行因断言提前停止，而新判据允许继续时，新的消息没有记录，同样必须重跑。
+
+重放在得出不一致时立即停止，不发布判分。已发生的 Judge 用量计入本次 Invocation，并[保存在当前 Run](../result-retention/data-model.md#发布与-cutoff)，随后该位置按 `run` 处理。
+
+## 只重新求值 Judge
+
+源码与数据相同时，Host 从旧判分读取 Judge entry 的封存材料，不运行 `test(t)`。其余 entry 原样复制。
+它适用于不封闭的 Eval，所以 Judge 故障恢复不依赖重放条件。
+`defineJudge` 的 0 或 1 与 `defineGrade` 的连续刻度使用相同规则。
+
+以下 entry 改走重放；不能重放时重跑：
+
+- 作者代码等待过它的结果，结果可能影响了后续消息；
+- 它由作者自定义的评分回调求值；
+- 它的封存材料经过脱敏。
+
+Agent Judge 只能沿用相同定义的完整结果。定义变化或上次失败时需要原 Sandbox，因此重跑。
+
+## 判分
+
+一份判分包含全部 Assertion entry、Note、Judge 用量、Verdict 所需事实，以及下列来源：
+
+```ts
+interface GradingDocument {
+  readonly gradingId: string;
+  readonly attempt: { readonly originRunId: string; readonly attemptId: string };
+  readonly gradingIdentityDigest: string;
+  readonly cause: "executed" | "replayed" | "judge-only";
+  /** 重判时必有，指向被比较的上一份判分。 */
+  readonly baseGradingId?: string;
+  /** 本次判分中 `t.skip(reason)` 的脱敏原因。 */
+  readonly explicitSkipReason?: string;
+  /** 原因超过诊断文本预算而被裁剪时为 true。 */
+  readonly skipReasonTruncated?: true;
+}
+```
+
+重放时，Judge 的定义、模型、行为与材料摘要都和上一份判分相同，且上次结果完整，就复制原结果及其审计，并注明来自哪份判分。
+这样修改一条判据不会重新抽取其它 Judge 的随机结果，也不会重复付费。只改阈值或分值不调用 Judge。
+
+Verdict 折叠采用当前判分的显式 skip，不采用另一份判分的。
+
+原执行因 `t.skip()` 提前结束时按普通规则重放，以下三点共同防止错误分数：
+
+- 新源码需要 skip 之后的交互时，记录中没有它，因此重跑；新源码在更早处 skip 时，剩余交互没有被消费，同样重跑；
+- 工作区变化等材料在 skip 时不采集。新源码的断言或 `test(t)` 读取它们时，材料不足，因此重跑；
+- 工作区访问越界，或必需的访问证据不完整，本应使执行 `errored`，skip 会使这类收尾错误不生效。
+  执行仍要检查它们；存在任一项时，交互记录标为不可重放，原因是 `recording-incomplete`。
+
+重放后仍为 `skipped` 的判分照常发布，但不能沿用，下一次 `exp` 仍按缺口处理该位置。
+
+判分写入后不可修改。新判分不删除、不覆盖旧判分，也不改变旧 Run 中的 Verdict。
+
+## 当前判分的选择
+
+Planned attempt binding 同时引用 Attempt 与一份判分。历史 Run 永远显示它自己绑定的判分。
+重判由新的 Run 发布，新 binding 的 action 是 `regraded`，引用原 Attempt 和新判分。
+
+当前结果继续使用来源规则选出的 binding，不在多份判分中按时间或分数挑选。
+两种身份相同而 action 为 `regraded` 的结果，后续按 `reuse` 沿用。
+
+新判分与 binding 在同一事务发布，取得同一个 revision。事务前中断时，旧结果不变，未发布判分由恢复清除。
+
+## 调度
+
+`exp` 先完成重判，再派发 Agent。`earlyExit`、预算与缺口都以新判分计算。
+重判使用 Judge 并发限制，不占用 Agent 或 Sandbox 名额。
+
+重判的 Judge 费用计入该 Experiment 的 `--budget`，并在派发 Agent 前累计。到达上限后不再开始新的重判或执行，剩余位置记为 `budget-exhausted`。
+已经开始的重判完成后照常发布。Judge 调用没有价格时发出 `budget-unenforceable` 警告，与 Agent 用量的规则相同。
+
+Judge 仍不可用时，新判分如实保存 unavailable 或 errored，位置保持缺口。下次运行再次只求值失败的 Judge。
+同一 Invocation 不因此启动 Agent。

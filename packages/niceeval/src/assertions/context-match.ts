@@ -59,7 +59,7 @@ export type MatchFact<T> =
   | { readonly state: "unavailable"; readonly reason: string };
 const contextBrand: unique symbol = Symbol("niceeval.match.context");
 const valueBrand: unique symbol = Symbol("niceeval.match.fact");
-/** Selects matching items from context material for check or closeQA; check needs a witness while closeQA needs the complete selection. */
+/** Selects matching items from context material for check() or judge() evidence; check() needs one witness, judge() needs the complete selection. */
 export interface MaterialMatch<in C, out T> {
   readonly kind: "material";
   readonly [contextBrand]: (ctx: C) => void;

@@ -7,7 +7,7 @@ Sandbox Eval 的 `t.sandbox` 在作者阶段只提供下列 agent-attributed、p
 `PostRunBooleanAssertionHandle`。
 
 该 handle 只有 `key()`、`label()`、`group()`、`optional()` 与 `gate()` 等 Assertion
-配置，不能作为值、不能 `orStop()`，也不存在通用或延迟的 `t.sandbox.diff` subject。
+配置，不能作为值、不能 `require()`，也不存在通用或延迟的 `t.sandbox.diff` subject。
 
 ```ts
 t.sandbox.changedPaths(["src/index.ts", "src/legacy.ts"]);

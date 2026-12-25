@@ -1,20 +1,10 @@
 // rerun: pnpm e2e test --repo lifecycle -- --run test/sandbox-setup-prefix-cache.test.ts
 
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import type { ProcessReceipt, InspectionSuccessDocumentFor } from "@niceeval/testkit";
-import {
-  command,
-  only,
-  pollUntil,
-  waitForPathOrProcessExit,
-  withProcess,
-  withProjectCopy,
-  withTempDir,
-} from "@niceeval/testkit";
-import { decodeDockerCacheInventoryDocument } from "niceeval/sandbox";
+import { command, only, pollUntil, withProcess, withProjectCopy, withTempDir } from "@niceeval/testkit";
 import { expect, test } from "vitest";
 import { inspectAttempt } from "./inspection.ts";
 
@@ -31,17 +21,6 @@ interface BeforeCacheEvidence {
   readonly fixture: string;
   readonly demand: string;
   readonly sandboxId: string;
-}
-
-interface IncusJournalRecord {
-  readonly event: string;
-  readonly detail: {
-    readonly branch?: string;
-    readonly method?: string;
-    readonly path?: string;
-    readonly project?: string;
-    readonly argv?: readonly string[];
-  };
 }
 
 type BeforeCacheSummary = ReturnType<ProcessReceipt["expTerminal"]>["summary"]["beforeCaches"];
@@ -172,23 +151,6 @@ function evidenceLayerTokens(evidence: BeforeCacheEvidence): readonly string[] {
   return [evidence.fixtureToken, evidence.middleToken, evidence.envToken];
 }
 
-async function readIncusJournal(path: string): Promise<readonly IncusJournalRecord[]> {
-  try {
-    return (await readFile(path, "utf8"))
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as IncusJournalRecord);
-  } catch (cause) {
-    if (typeof cause === "object" && cause !== null && Reflect.get(cause, "code") === "ENOENT") return [];
-    throw cause;
-  }
-}
-
-function incusExecCount(records: readonly IncusJournalRecord[], marker: string): number {
-  return records.filter((record) => record.event === "exec" && record.detail.argv?.join(" ").includes(marker)).length;
-}
-
 interface InvokeOptions {
   readonly experimentId?: string;
   readonly image?: string;
@@ -256,91 +218,41 @@ async function invokeDetailed(
   return inspectCompletedInvocation(root, demand, publicEnv, options, invocationEnv, run);
 }
 
+/** The snapshots an ended Invocation leaves are listed, unused, present in Docker, and protect the image they start from. */
 async function assertBeforeCacheInventory(root: string, niceevalHome: string): Promise<void> {
   const env = { NICEEVAL_HOME: niceevalHome };
-  const inventory = await niceeval.run(["docker", "cache", "inventory", "--json"], { cwd: root, env });
-  expect(inventory.exitCode, inventory.diagnostic()).toBe(0);
-  const document = decodeDockerCacheInventoryDocument(inventory.json<unknown>());
-  const domain = only(
-    document.domains,
-    (candidate) => candidate.state === "verified-managed" && candidate.entryKinds.sandboxBeforeCache > 0,
-    inventory.diagnostic(),
-  );
-  const detail = await niceeval.run(["docker", "cache", "inventory", "--domain", domain.domainId, "--json"], {
-    cwd: root,
-    env,
-  });
-  expect(detail.exitCode, detail.diagnostic()).toBe(0);
-  const entries = (decodeDockerCacheInventoryDocument(detail.json<unknown>()).entries ?? []).filter(
-    (entry) => entry.kind === "sandbox-before-cache",
-  );
-  expect(entries.length, detail.diagnostic()).toBeGreaterThan(0);
+  const listed = await niceeval.run(["sandbox", "cache", "ls", "--provider", "docker", "--json"], { cwd: root, env });
+  expect(listed.exitCode, listed.diagnostic()).toBe(0);
+  const { entries } = listed.json<{
+    readonly entries: readonly {
+      readonly snapshotName: string;
+      readonly snapshotId: string;
+      readonly executionDomainId: string;
+    }[];
+  }>();
+  expect(entries.length, listed.diagnostic()).toBeGreaterThan(0);
   for (const entry of entries) {
     expect(entry).toMatchObject({
-      kind: "sandbox-before-cache",
-      state: "indexed",
-      identity: {
-        entryId: expect.any(String),
-        beforeCacheKey: expect.stringMatching(/^prefix:[a-f0-9]{64}$/u),
-        imageId: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
-        baseIdentity: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
-      },
-      leaseCount: 0,
-      holdCount: 0,
-      liveLeaseCount: 0,
-      unverifiedLeaseCount: 0,
-      liveHoldCount: 0,
-      unverifiedHoldCount: 0,
+      provider: "niceeval/dockerfile",
+      state: "ready",
+      snapshotId: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
+      baseIdentity: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
+      inUse: false,
     });
-    expect(Object.keys(entry).sort()).toEqual([
-      "createdAt",
-      "holdCount",
-      "identity",
-      "kind",
-      "lastSuccessfulUseAt",
-      "leaseCount",
-      "liveHoldCount",
-      "liveLeaseCount",
-      "protectedUntil",
-      "state",
-      "unverifiedHoldCount",
-      "unverifiedLeaseCount",
-    ]);
+    const image = await docker.run(["image", "inspect", `niceeval-before-cache:${entry.snapshotName}`], { cwd: root });
+    expect(image.exitCode, image.diagnostic()).toBe(0);
+    expect(JSON.parse(image.stdout)).toMatchObject([{ Id: entry.snapshotId }]);
   }
-  expect(detail.stdout).not.toMatch(/declaration|holder|operationId|manifestDigest/iu);
+  expect(listed.stdout).not.toMatch(/declaration|leaseToken|lease_token/iu);
 
-  const human = await niceeval.run(["docker", "cache", "inventory", "--domain", domain.domainId], { cwd: root, env });
+  const human = await niceeval.run(["sandbox", "cache", "ls", "--provider", "docker"], { cwd: root, env });
   expect(human.exitCode, human.diagnostic()).toBe(0);
-  for (const { identity } of entries) {
-    expect(human.stdout).toContain(`prepared Sandbox · ready · ${identity.entryId} · `);
-  }
-  expect(human.stdout).toContain("0 users (0 running, 0 unverified) · 0 protected uses (0 running, 0 unverified)");
-  const humanWithoutEntryIds = entries.reduce(
-    (output, { identity }) => output.replaceAll(identity.entryId, ""),
-    human.stdout,
-  );
-  expect(humanWithoutEntryIds).not.toMatch(
-    /sandbox-before-cache|task-build|active-leased|cold-reusable|indexed|leases|holds/,
-  );
-  expect(human.stdout).not.toMatch(/declaration|holder|operationId|manifestDigest/iu);
+  for (const { snapshotName } of entries) expect(human.stdout).toContain(snapshotName);
 
-  const preview = await niceeval.run(["docker", "cache", "gc", "--domain", domain.domainId, "--json"], {
-    cwd: root,
-    env,
-  });
+  const domainId = only([...new Set(entries.map((entry) => entry.executionDomainId))], () => true, listed.diagnostic());
+  const preview = await niceeval.run(["docker", "cache", "gc", "--domain", domainId, "--json"], { cwd: root, env });
   expect(preview.exitCode, preview.diagnostic()).toBe(0);
-  const plan = (
-    JSON.parse(preview.stdout) as {
-      readonly plan: { readonly planId: string; readonly candidates: readonly unknown[] };
-    }
-  ).plan;
-  expect(plan.candidates).toEqual([]);
-  const apply = await niceeval.run(
-    ["docker", "cache", "gc", "--domain", domain.domainId, "--apply", plan.planId, "--json"],
-    { cwd: root, env },
-  );
-  expect(apply.exitCode, apply.diagnostic()).toBe(0);
-  expect(JSON.parse(apply.stdout)).toMatchObject({ outcomes: [] });
+  expect(JSON.parse(preview.stdout)).toMatchObject({ plan: { candidates: [] } });
 }
 
 async function inspectCompletedInvocation(
@@ -547,8 +459,9 @@ test.concurrent("独立 Invocation 只重新执行变化的 Sandbox setup 后缀
         niceevalHome,
       });
       checkpoint("changed middle invocation inspected", changedMiddle.beforeCaches);
-      expect(changedMiddle.beforeCaches.hit).toBe(0);
-      expect(changedMiddle.beforeCaches.prepared).toBe(changedMiddle.beforeCaches.total);
+      // The changed step and the one after it are prepared again; everything before them is reused.
+      expect(changedMiddle.beforeCaches.prepared).toBe(2);
+      expect(changedMiddle.beforeCaches.hit).toBe(changedMiddle.beforeCaches.total - 2);
       expect(changedMiddle.beforeCaches.failed).toBe(0);
       expect(changedMiddle.evidence.buildToken).toBe(cold.buildToken);
       expect(changedMiddle.evidence.fixtureToken).toBe(cold.fixtureToken);
@@ -623,7 +536,7 @@ test.concurrent("浮动 Docker tag 改指后从新的 exact Base 建立准备前
 
 // @feature docs/feature/sandbox/README.md
 
-test.concurrent("危险名称 Action metadata 在 alpha 与 beta 间不碰撞且返回 alpha 时命中原前缀", async () => {
+test.concurrent("危险名称 Action metadata 内容相同则命中，alpha 与 beta 间不碰撞", async () => {
   await withTempDir("niceeval-e2e-before-cache-canonical-json-home-", async (niceevalHome) => {
     await withProjectCopy(projectCopy, async ({ root }) => {
       await writeFile(join(root, "fixtures/before-cache/image/build-seed.txt"), `${randomUUID()}\n`, "utf8");
@@ -632,26 +545,26 @@ test.concurrent("危险名称 Action metadata 在 alpha 与 beta 间不碰撞且
         canonicalVariant: "alpha",
         niceevalHome,
       });
-      const beta = await invokeDetailed(root, "v1", "PUBLIC_MODE=alpha\n", {
-        mode: "canonical-json",
-        canonicalVariant: "beta",
-        niceevalHome,
-      });
-      expect(beta.evidence.canonicalToken).not.toBe(alpha.evidence.canonicalToken);
-
       const alphaAgain = await invokeDetailed(root, "v1", "PUBLIC_MODE=alpha\n", {
         mode: "canonical-json",
         canonicalVariant: "alpha",
         niceevalHome,
       });
       expect(alphaAgain.evidence.canonicalToken).toBe(alpha.evidence.canonicalToken);
+
+      const beta = await invokeDetailed(root, "v1", "PUBLIC_MODE=alpha\n", {
+        mode: "canonical-json",
+        canonicalVariant: "beta",
+        niceevalHome,
+      });
+      expect(beta.evidence.canonicalToken).not.toBe(alpha.evidence.canonicalToken);
     });
   });
 });
 
 // @feature docs/feature/sandbox/README.md
 
-test.concurrent("动态安装 runner tools 的实例永久 Unsupported 并真实重放 before", async () => {
+test.concurrent("缺少 runner tools 的镜像在准备时安装一次，之后的 Invocation 直接复用", async () => {
   await withProjectCopy(projectCopy, async ({ root }) => {
     const image = `niceeval-e2e/before-cache-dynamic-tools:${randomUUID()}`;
     const context = join(root, "fixtures/before-cache/image");
@@ -672,8 +585,8 @@ test.concurrent("动态安装 runner tools 的实例永久 Unsupported 并真实
         mode: "dynamic-tools",
       });
       expect(second.buildToken).toBe(first.buildToken);
-      expect(second.fixtureToken).not.toBe(first.fixtureToken);
-      expect(second.envToken).not.toBe(first.envToken);
+      expect(second.fixtureToken).toBe(first.fixtureToken);
+      expect(second.envToken).toBe(first.envToken);
       expect(second.sandboxId).not.toBe(first.sandboxId);
     } finally {
       await docker.run(["image", "rm", image], { cwd: root });
@@ -697,7 +610,7 @@ test.concurrent("tmpfs 外置 mutable state 为 Unsupported 且每次都真实�
 
 // @feature docs/feature/sandbox/README.md
 
-test.concurrent("两个 Invocation 竞争同一前缀时 loser 保留私有 staging 并禁用后续 publication", async () => {
+test.concurrent("两个 Invocation 同时需要同一前缀时只准备一次，后到者等待并复用", async () => {
   await withTempDir("niceeval-e2e-before-cache-contention-home-", async (niceevalHome) => {
     await withProjectCopy(projectCopy, async ({ root: firstRoot }) => {
       await withProjectCopy(projectCopy, async ({ root: secondRoot }) => {
@@ -721,20 +634,11 @@ test.concurrent("两个 Invocation 竞争同一前缀时 loser 保留私有 stag
               niceevalHome,
             }),
           ]);
-          expect(first.evidence.fixtureToken).not.toBe(second.evidence.fixtureToken);
-          const competingDiagnostics = [first.diagnostic, second.diagnostic];
-          expect(
-            competingDiagnostics.some((value) => value.includes("before-cache cache=replay reason=contended")),
-            competingDiagnostics.join("\n\n--- competing invocation ---\n\n"),
-          ).toBe(true);
-
-          const follower = await invokeDetailed(firstRoot, "v1", "PUBLIC_MODE=alpha\n", {
-            image,
-            mode: "contention",
-            niceevalHome,
-          });
-          expect([first.evidence.fixtureToken, second.evidence.fixtureToken]).toContain(follower.evidence.fixtureToken);
-          expect([first.evidence.envToken, second.evidence.envToken]).toContain(follower.evidence.envToken);
+          const diagnostic = `${first.diagnostic}\n\n--- competing invocation ---\n\n${second.diagnostic}`;
+          expect(second.evidence.fixtureToken, diagnostic).toBe(first.evidence.fixtureToken);
+          expect(second.evidence.envToken, diagnostic).toBe(first.evidence.envToken);
+          expect(second.evidence.sandboxId).not.toBe(first.evidence.sandboxId);
+          expect(first.beforeCaches.prepared + second.beforeCaches.prepared, diagnostic).toBe(first.beforeCaches.total);
         } finally {
           await docker.run(["image", "rm", image], { cwd: firstRoot });
         }
@@ -745,7 +649,7 @@ test.concurrent("两个 Invocation 竞争同一前缀时 loser 保留私有 stag
 
 // @feature docs/feature/sandbox/README.md
 
-test.concurrent("SIGINT 在真实 Docker capture 中取消后不得 publish、adopt 或 rebase", async () => {
+test.concurrent("SIGINT 在真实 Docker commit 中取消后不留下容器，重试能正常准备", async () => {
   await withTempDir("niceeval-e2e-before-cache-cancellation-home-", async (niceevalHome) => {
     await withProjectCopy(projectCopy, async ({ root }) => {
       const image = `niceeval-e2e/before-cache-cancellation:${randomUUID()}`;
@@ -775,11 +679,11 @@ test.concurrent("SIGINT 在真实 Docker capture 中取消后不得 publish、ad
                 const ids = await containersForInvocation(pid!, root);
                 for (const id of ids) {
                   const status = await docker.run(["inspect", "--format", "{{.State.Status}}", id], { cwd: root });
-                  if (status.exitCode === 0 && status.stdout.trim() === "exited") return id;
+                  if (status.exitCode === 0 && status.stdout.trim() === "paused") return id;
                 }
                 return undefined;
               },
-              { timeoutMs: 60_000, intervalMs: 25, label: "outer Docker container stopped for before-cache capture" },
+              { timeoutMs: 60_000, intervalMs: 25, label: "Docker container paused for the before-cache commit" },
             );
             expect(controlled.signal("SIGINT")).toBe(true);
             const receipt = await controlled.done;
@@ -840,214 +744,113 @@ test.concurrent("SIGINT 在任一已发布 Docker setup 层后取消，重试从
   });
 }, 600_000);
 
-// @use-case docs/feature/sandbox/use-case/sandbox-shared-branch-preparation.md
-// @regression memory/incus-clone-volume-admission-race.md
+// @feature docs/feature/sandbox/README.md
 
-test.concurrent("共享准备前缀只发布一次，并在全局派发屏障前并行准备独立后缀", async () => {
-  await withProjectCopy(projectCopy, async ({ root }) => {
-    await withTempDir("niceeval-e2e-incus-prefix-dag-", async (runtimeRoot) => {
-      const binDir = join(runtimeRoot, "bin");
-      const descriptor = join(runtimeRoot, "incus-provider.json");
-      const state = join(runtimeRoot, "incus-state.json");
-      const journalPath = join(runtimeRoot, "incus-journal.ndjson");
-      const gateRoot = join(runtimeRoot, "gates");
-      const fakeIncus = resolve("fixtures/fake-incus.mjs");
-      const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-      await mkdir(binDir, { recursive: true });
-      await mkdir(gateRoot, { recursive: true });
-      const wrapper = join(binDir, "incus");
-      await writeFile(
-        wrapper,
-        `#!/usr/bin/env node\nawait import(${JSON.stringify(pathToFileURL(fakeIncus).href)});\n`,
-        "utf8",
-      );
-      await chmod(wrapper, 0o755);
-      await writeFile(
-        descriptor,
-        `${JSON.stringify({
-          schemaVersion: "niceeval.incus-provider/v2",
-          domains: [
-            {
-              name: "development",
-              status: "configured",
-              executionDomainId: "e2e-incus-prefix-dag",
-              project: "niceeval-eval-dev",
-              storagePool: "niceeval-sandbox-dev",
-              network: "niceeval-dev",
-              storage: "development-dir",
-              quota: "unattested",
-              maxInstances: 8,
-              artifactProject: "niceeval-artifacts-dev",
-              artifactMaxInstances: 8,
-              artifactStorageReserveBytes: 1024 ** 3,
-              artifactEstimatedBytes: 1024 ** 3,
-              dockerDataBytes: 1024 ** 3,
-              workdir: "/home/sandbox/workspace",
-              user: "node",
-              hostGateway: "10.0.0.1",
-              trustedBaseImages: [`niceeval/docker-execution-v1@sha256:${digest}`],
+test.concurrent("没有 Node.js 的镜像首次运行时，同批并发 Attempt 只准备一次，再次运行直接命中", async () => {
+  await withTempDir("niceeval-e2e-before-cache-no-node-home-", async (niceevalHome) => {
+    await withProjectCopy(projectCopy, async ({ root }) => {
+      const image = `niceeval-e2e/before-cache-no-node:${randomUUID()}`;
+      const context = join(root, "fixtures/before-cache/image");
+      try {
+        const built = await docker.run(
+          ["build", "--file", join(context, "Dockerfile.no-node"), "--tag", image, context],
+          { cwd: root, timeoutMs: 180_000 },
+        );
+        expect(built.exitCode, built.diagnostic()).toBe(0);
+        const run = async (journal: string) => {
+          const receipt = await niceeval.run(["exp", "no-node-image", "--rerun", "all", "--no-early-exit", "--json"], {
+            cwd: root,
+            env: {
+              NICEEVAL_HOME: niceevalHome,
+              NICEEVAL_E2E_BEFORE_CACHE_IMAGE: image,
+              NICEEVAL_E2E_NO_NODE_JOURNAL: join(root, journal),
             },
-          ],
-        })}\n`,
-        "utf8",
-      );
-      await writeFile(
-        join(root, "experiments/incus-prefix-dag.ts"),
-        `
-import { defineExperiment } from "niceeval";
-import { actionRef, incusSandbox, shell } from "niceeval/sandbox";
-import { quickAgent } from "../agents/deterministic.ts";
-const sandbox = incusSandbox({
-  image: "niceeval/docker-execution-v1@sha256:${digest}",
-  project: "niceeval-eval-dev",
-  storagePool: "niceeval-sandbox-dev",
-  acceptDevelopmentDomain: true,
-  resources: { dockerDataBytes: ${1024 ** 3} },
-}).before(shell({ id: "prefix-one", command: "true # niceeval-e2e-prefix-one", changeFrequency: 10 }))
-  .before(shell({ id: "prefix-two", command: "true # niceeval-e2e-prefix-two", changeFrequency: 20, dependsOn: [actionRef("prefix-one")] }));
-export default defineExperiment({
-  adapter: quickAgent,
-  sandbox,
-  evals: ["prefix-branch-three", "prefix-branch-four"],
-  attempts: 1,
-});
-`,
-        "utf8",
-      );
-      await writeFile(
-        join(root, "evals/prefix-branch-three.eval.ts"),
-        `
-import { defineEval } from "niceeval";
-import { actionRef, sandboxLayer, shell } from "niceeval/sandbox";
-export default defineEval({
-  sandbox: sandboxLayer().before(shell({ id: "prefix-three", command: "true # niceeval-e2e-prefix-branch-three", changeFrequency: 30, dependsOn: [actionRef("prefix-two")] })),
-  async test(t) { await (await t.send("three")).succeeded().orStop(); },
-});
-`,
-        "utf8",
-      );
-      await writeFile(
-        join(root, "evals/prefix-branch-four.eval.ts"),
-        `
-import { defineEval } from "niceeval";
-import { actionRef, sandboxLayer, shell } from "niceeval/sandbox";
-export default defineEval({
-  sandbox: sandboxLayer().before(shell({ id: "prefix-four", command: "true # niceeval-e2e-prefix-branch-four", changeFrequency: 40, dependsOn: [actionRef("prefix-two")] })),
-  async test(t) { await (await t.send("four")).succeeded().orStop(); },
-});
-`,
-        "utf8",
-      );
+            timeoutMs: 360_000,
+          });
+          expect(receipt.exitCode, receipt.diagnostic()).toBe(0);
+          const lines = (await readFile(join(root, journal), "utf8")).trim().split("\n");
+          const attempts = lines.map(
+            (line) => JSON.parse(line) as { readonly token: string; readonly container: string },
+          );
+          expect(attempts, receipt.diagnostic()).toHaveLength(3);
+          expect(new Set(attempts.map(({ container }) => container)).size).toBe(3);
+          return {
+            tokens: [...new Set(attempts.map(({ token }) => token))],
+            summary: beforeCacheSummary(receipt),
+            diagnostic: receipt.diagnostic(),
+          };
+        };
 
-      const baseEnv: NodeJS.ProcessEnv = {
-        ...process.env,
-        PATH: `${binDir}:${process.env.PATH ?? ""}`,
-        NICEEVAL_HOME: join(runtimeRoot, "user"),
-        XDG_STATE_HOME: join(runtimeRoot, "xdg-state"),
-        NICEEVAL_INCUS_DESCRIPTOR: descriptor,
-        NICEEVAL_E2E_FAKE_INCUS_STATE: state,
-        NICEEVAL_E2E_FAKE_INCUS_JOURNAL: journalPath,
-        NICEEVAL_E2E_FAKE_INCUS_GATE_ROOT: gateRoot,
-      };
-      const receipt = await withProcess(
-        [binary, "exp", "incus-prefix-dag", "--rerun", "all", "--max-concurrency", "2", "--json"],
-        { cwd: root, env: baseEnv, processGroup: true, timeoutMs: 270_000, graceMs: 10_000 },
-        async (controlled) => {
-          try {
-            try {
-              await waitForPathOrProcessExit(
-                join(gateRoot, "children-ready"),
-                controlled.done,
-                "Incus child rendezvous",
-              );
-            } catch (cause) {
-              const events = await readIncusJournal(journalPath);
-              const started = events
-                .filter((event) => event.event === "prefix-child-started")
-                .map((event) => event.detail.branch);
-              const ready = events.some((event) => event.event === "prefix-children-ready");
-              const recentQueries = events
-                .filter((event) => event.event === "query")
-                .slice(-12)
-                .map(({ detail }) => `${detail.method} ${detail.path}?project=${detail.project}`);
-              throw new Error(
-                `Incus rendezvous: children=${JSON.stringify(started)}, ready=${ready}, recentQueries=${JSON.stringify(recentQueries)}`,
-                { cause },
-              );
-            }
-            const atChildrenBarrier = await readIncusJournal(journalPath);
-
-            expect(
-              atChildrenBarrier.filter((event) => event.event === "clone-volume-inventory").length,
-              "parallel admission must observe the cloned disk before its allocation metadata PATCH",
-            ).toBeGreaterThanOrEqual(2);
-
-            expect(incusExecCount(atChildrenBarrier, "niceeval-e2e-prefix-one")).toBe(1);
-            expect(incusExecCount(atChildrenBarrier, "niceeval-e2e-prefix-two")).toBe(1);
-            expect(
-              incusExecCount(atChildrenBarrier, "node --version"),
-              "Attempt dispatch must wait for every final prefix",
-            ).toBe(0);
-            const commonPublishIndexes = atChildrenBarrier.flatMap((record, index) =>
-              record.event === "query" &&
-              record.detail.method === "POST" &&
-              record.detail.path === "/1.0/instances" &&
-              record.detail.project === "niceeval-artifacts-dev"
-                ? [index]
-                : [],
-            );
-            expect(commonPublishIndexes, "both shared ancestors must be committed exactly once").toHaveLength(2);
-            const parentCleanupIndexes = atChildrenBarrier.flatMap((record, index) =>
-              record.event === "query" &&
-              record.detail.method === "DELETE" &&
-              record.detail.project === "niceeval-eval-dev"
-                ? [index]
-                : [],
-            );
-            expect(
-              parentCleanupIndexes.length,
-              "both shared-prefix prepare scopes must be released",
-            ).toBeGreaterThanOrEqual(2);
-            const childStartIndexes = atChildrenBarrier.flatMap((record, index) =>
-              record.event === "prefix-child-started" ? [index] : [],
-            );
-            expect(
-              childStartIndexes,
-              "both independent suffixes must start before the fixture releases either one",
-            ).toHaveLength(2);
-            const barrierReadyIndex = atChildrenBarrier.findIndex((record) => record.event === "prefix-children-ready");
-            expect(
-              Math.max(...childStartIndexes),
-              "the rendezvous becomes ready only after both children start",
-            ).toBeLessThan(barrierReadyIndex);
-            expect(
-              Math.max(...commonPublishIndexes, ...parentCleanupIndexes),
-              "shared parent publication and scope cleanup must precede both children",
-            ).toBeLessThan(Math.min(...childStartIndexes));
-            expect(
-              atChildrenBarrier.some((record) => record.event === "prefix-child-released"),
-              "neither child may pass the rendezvous before explicit release",
-            ).toBe(false);
-          } finally {
-            await writeFile(join(gateRoot, "release-children"), "release\n", "utf8");
-          }
-          return controlled.done;
-        },
-      );
-      expect(
-        receipt.exitCode,
-        "the fake provider deliberately fails agent.install after pre-dispatch preparation",
-      ).not.toBe(0);
-      const completedJournal = await readIncusJournal(journalPath);
-      const barrierReadyIndex = completedJournal.findIndex((record) => record.event === "prefix-children-ready");
-      const childReleaseIndexes = completedJournal.flatMap((record, index) =>
-        record.event === "prefix-child-released" ? [index] : [],
-      );
-      expect(childReleaseIndexes, "explicit release must unblock both prepared suffixes").toHaveLength(2);
-      expect(
-        Math.min(...childReleaseIndexes),
-        "children can leave the rendezvous only after it becomes ready",
-      ).toBeGreaterThan(barrierReadyIndex);
+        const cold = await run("cold.ndjson");
+        expect(cold.tokens, cold.diagnostic).toHaveLength(1);
+        expect(cold.summary, cold.diagnostic).toMatchObject({ hit: 0, prepared: cold.summary.total });
+        expect(cold.summary.total).toBeGreaterThan(0);
+        const warm = await run("warm.ndjson");
+        expect(warm.tokens, warm.diagnostic).toEqual(cold.tokens);
+        expect(warm.summary, warm.diagnostic).toMatchObject({ hit: warm.summary.total, prepared: 0 });
+      } finally {
+        await docker.run(["image", "rm", image], { cwd: root });
+      }
     });
   });
-}, 360_000);
+});
+
+// @feature docs/feature/sandbox/README.md
+
+test.concurrent("进程被强杀后，它占用的 snapshot 在容器删除后由下一次 Invocation 释放", async () => {
+  await withTempDir("niceeval-e2e-before-cache-killed-home-", async (niceevalHome) => {
+    await withProjectCopy(projectCopy, async ({ root }) => {
+      const image = `niceeval-e2e/before-cache-killed:${randomUUID()}`;
+      const context = join(root, "fixtures/before-cache/image");
+      const sandboxHolds = async () => {
+        const listed = await niceeval.run(["sandbox", "cache", "ls", "--provider", "docker", "--json"], {
+          cwd: root,
+          env: { NICEEVAL_HOME: niceevalHome },
+        });
+        expect(listed.exitCode, listed.diagnostic()).toBe(0);
+        const { entries } = listed.json<{ readonly entries: readonly { readonly sandboxHolds: number }[] }>();
+        return entries.reduce((total, entry) => total + entry.sandboxHolds, 0);
+      };
+      try {
+        const built = await docker.run(["build", "--tag", image, context], { cwd: root, timeoutMs: 180_000 });
+        expect(built.exitCode, built.diagnostic()).toBe(0);
+        const first = await invokeDetailed(root, "v1", "PUBLIC_MODE=alpha\n", { image, niceevalHome });
+        expect(await sandboxHolds()).toBe(0);
+
+        // This Invocation starts from the first layer's snapshot and dies while it runs the next action.
+        const options: InvokeOptions = { image, niceevalHome, mode: "layer-resume", cancelAfter: 1 };
+        const orphan = await withProcess(
+          [binary, "exp", "before-cache", "--rerun", "all", "--json"],
+          {
+            cwd: root,
+            env: invocationEnvironment(root, "PUBLIC_MODE=alpha\n", options),
+            processGroup: true,
+            timeoutMs: 360_000,
+            graceMs: 10_000,
+          },
+          async (controlled) => {
+            const containerId = await waitForResumeGate(controlled.pid!, root, 1);
+            expect(await readPublishedLayerTokens(containerId, root, 1)).toEqual([first.evidence.fixtureToken]);
+            process.kill(-controlled.pid!, "SIGKILL");
+            await controlled.done;
+            return containerId;
+          },
+        );
+        expect(await sandboxHolds()).toBe(1);
+
+        // While the container exists, its snapshot stays protected.
+        const during = await invokeDetailed(root, "v1", "PUBLIC_MODE=alpha\n", { image, niceevalHome });
+        expect(during.evidence.fixtureToken, during.diagnostic).toBe(first.evidence.fixtureToken);
+        expect(await sandboxHolds()).toBe(1);
+
+        const removed = await docker.run(["rm", "--force", orphan], { cwd: root });
+        expect(removed.exitCode, removed.diagnostic()).toBe(0);
+        const after = await invokeDetailed(root, "v1", "PUBLIC_MODE=alpha\n", { image, niceevalHome });
+        expect(evidenceLayerTokens(after.evidence), after.diagnostic).toEqual(evidenceLayerTokens(first.evidence));
+        expect(await sandboxHolds()).toBe(0);
+      } finally {
+        await docker.run(["image", "rm", image], { cwd: root });
+      }
+    });
+  });
+}, 600_000);

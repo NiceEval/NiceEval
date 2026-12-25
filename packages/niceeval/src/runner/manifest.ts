@@ -6,6 +6,14 @@ import type { JsonValue } from "../types.ts";
 import type { RunContext } from "../record/model/run-context.ts";
 import { IdentityJsonSchema, type IdentityManifestEntry } from "../record/family/identity-manifests/schema.ts";
 import type { IdentityDelta, IdentityDiagnosticFact, IdentityExplanation } from "./identity-explanation-schema.ts";
+import {
+  behaviorOwner,
+  configOwner,
+  evalFieldOwner,
+  type AttemptIdentity,
+  type IdentityOwner,
+} from "./identity-ownership.ts";
+import { isReplyModelPath } from "./config-identity.ts";
 import { summarizeStructuredIdentityChange } from "./identity-summary.ts";
 
 export type { EvalManifest } from "../record/manifest.ts";
@@ -200,6 +208,56 @@ export function explainIdentityMismatch(input: {
     "NiceEval identity calculation changed. Rerun the affected experiments.",
     deltas,
   );
+}
+
+/** The identities a named difference belongs to. */
+function ownersOf({ selector }: IdentityDelta, sides: readonly IdentityManifestEntry[]): readonly IdentityOwner[] {
+  const split = selector.indexOf(":");
+  const face = selector.slice(0, split);
+  const key = selector.slice(split + 1);
+  if (face === "niceeval") return [behaviorOwner(key)];
+  if (face === "config") {
+    const owner = configOwner(key.split(".", 1)[0]!);
+    // The Judge model also writes simulated user replies.
+    const writesReplies =
+      isReplyModelPath(key) && sides.some(({ niceeval }) => Object.hasOwn(niceeval, "simulatedUser"));
+    return writesReplies ? ["execution", "grading"] : [owner];
+  }
+  if (face === "eval") return [evalFieldOwner(key)];
+  if (face !== "source" && face !== "data") return ["execution"];
+  const owners = sides.map((side) =>
+    Object.hasOwn(side.executionPaths ?? {}, key) ? side.executionPaths![key]! : "grading",
+  );
+  return (["execution", "grading"] as const).filter((owner) => owners.includes(owner) || owners.includes("both"));
+}
+
+export interface IdentifiedAttempt {
+  readonly identity: AttemptIdentity;
+  readonly identityManifest: IdentityManifestEntry | undefined;
+}
+
+/** Digests decide equality; manifests only name what differs under each identity. */
+export function compareAttemptIdentities(
+  historical: IdentifiedAttempt,
+  current: IdentifiedAttempt,
+): Readonly<Record<IdentityOwner, IdentityExplanation>> {
+  const from = historical.identityManifest;
+  const to = current.identityManifest;
+  // `eval` values also sit in the source graph, so only the split comparison names them.
+  const deltas =
+    from === undefined || to === undefined
+      ? undefined
+      : [...identityDeltas(from, to), ...faceDeltas("eval", from.eval ?? {}, to.eval ?? {})];
+  const compare = (owner: IdentityOwner): IdentityExplanation => {
+    if (historical.identity[owner] === current.identity[owner]) return { kind: "match", via: [`${owner}-identity`] };
+    if (from === undefined || to === undefined || deltas === undefined)
+      return unexplainedIdentity("identity-manifest-missing", "The recorded inputs are missing.");
+    const [first, ...rest] = deltas.filter((delta) => ownersOf(delta, [from, to]).includes(owner));
+    return first === undefined
+      ? unexplainedIdentity("niceeval-identity-changed", "NiceEval calculates this identity differently.")
+      : { kind: "changed", deltas: [first, ...rest] };
+  };
+  return { execution: compare("execution"), grading: compare("grading") };
 }
 
 /** Review is scoped to one logical position. Missing manifests yield an unexplained difference. */

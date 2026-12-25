@@ -46,31 +46,6 @@
   color: var(--text);
   margin: 1rem 0;
 }
-
-.niceeval-view-refresh {
-  align-items: center;
-  background: color-mix(in srgb, var(--niceeval-warning, #d6a84b) 12%, var(--niceeval-surface, #111));
-  border-bottom: 1px solid color-mix(in srgb, var(--niceeval-warning, #d6a84b) 45%, transparent);
-  display: flex;
-  font: 500 0.82rem/1.4 var(--niceeval-font-sans, ui-sans-serif, system-ui, sans-serif);
-  gap: 1rem;
-  justify-content: center;
-  padding: 0.65rem 1rem;
-}
-
-.niceeval-view-refresh button {
-  background: transparent;
-  border: 1px solid currentColor;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  padding: 0.25rem 0.65rem;
-}
-
-.niceeval-view-refresh button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
 /* 键盘 focus 环:1px 实线,贴边不外扩 */
 .niceeval-report :focus-visible { outline: 1px solid var(--focus); outline-offset: 0; }
 
@@ -88,14 +63,6 @@
 
 .niceeval-report .niceeval-missing-reason { color: var(--muted); }
 
-/* ---- 维度键上色:同一个 key 在任何块里同色(文字) ---- */
-.niceeval-report .niceeval-c0 { color: var(--c0); }
-.niceeval-report .niceeval-c1 { color: var(--c1); }
-.niceeval-report .niceeval-c2 { color: var(--c2); }
-.niceeval-report .niceeval-c3 { color: var(--c3); }
-.niceeval-report .niceeval-c4 { color: var(--c4); }
-.niceeval-report .niceeval-c5 { color: var(--c5); }
-
 /* ---- 系列上色(SVG 图形):niceeval-series-cN 设 --series,fill/stroke 走 var ---- */
 .niceeval-report .niceeval-series-c0 { --series: var(--c0); }
 .niceeval-report .niceeval-series-c1 { --series: var(--c1); }
@@ -103,42 +70,6 @@
 .niceeval-report .niceeval-series-c3 { --series: var(--c3); }
 .niceeval-report .niceeval-series-c4 { --series: var(--c4); }
 .niceeval-report .niceeval-series-c5 { --series: var(--c5); }
-.niceeval-report .niceeval-series-none { --series: var(--muted); }
-
-/*
- * HTML 横向柱的 variant 填充图案(CSS 等效 SVG <pattern>)。
- * variant 1 = 实心(默认 .niceeval-chart-bar-fill);2 对角斜线 / 3 水平条纹 / 4 点阵。
- * 颜色始终读 --series,换主题令牌自动换色,不写死 hex。
- */
-.niceeval-report .niceeval-series-fill-v2 {
-  background-color: transparent;
-  background-image: repeating-linear-gradient(
-    -45deg,
-    color-mix(in srgb, var(--series) 78%, var(--panel)),
-    color-mix(in srgb, var(--series) 78%, var(--panel)) 2px,
-    color-mix(in srgb, var(--series) 28%, var(--panel)) 2px,
-    color-mix(in srgb, var(--series) 28%, var(--panel)) 5px
-  );
-}
-.niceeval-report .niceeval-series-fill-v3 {
-  background-color: transparent;
-  background-image: repeating-linear-gradient(
-    0deg,
-    color-mix(in srgb, var(--series) 78%, var(--panel)),
-    color-mix(in srgb, var(--series) 78%, var(--panel)) 2px,
-    color-mix(in srgb, var(--series) 28%, var(--panel)) 2px,
-    color-mix(in srgb, var(--series) 28%, var(--panel)) 5px
-  );
-}
-.niceeval-report .niceeval-series-fill-v4 {
-  background-color: color-mix(in srgb, var(--series) 28%, var(--panel));
-  background-image: radial-gradient(
-    circle at 25% 25%,
-    color-mix(in srgb, var(--series) 88%, var(--panel)) 1.2px,
-    transparent 1.3px
-  );
-  background-size: 6px 6px;
-}
 
 /* ---- 表格通用:圆角 panel、细分隔线、tabular-nums 数字、uppercase 小标签 ---- */
 table.niceeval-report,
@@ -210,6 +141,8 @@ table.niceeval-report,
   font: inherit;
   outline: none;
 }
+.niceeval-table-scroll { overflow-x: auto; }
+.niceeval-run-table { min-width: 760px; }
 .niceeval-table-wrap > .niceeval-filter:focus { border-color: var(--line-strong); }
 .niceeval-table-wrap > .niceeval-filter::placeholder { color: var(--soft); }
 
@@ -355,6 +288,7 @@ table.niceeval-report,
 .niceeval-table--hierarchical tr.niceeval-row-group {
   font-weight: 600;
 }
+.niceeval-report .niceeval-verdict { white-space: nowrap; }
 .niceeval-report .niceeval-verdict-tally {
   display: inline-flex;
   flex-wrap: wrap;
@@ -453,230 +387,39 @@ table.niceeval-report,
 .niceeval-report .niceeval-verdict-pill.niceeval-verdict-failed { border-color: color-mix(in oklch, var(--bad), var(--line) 55%); }
 .niceeval-report .niceeval-verdict-pill.niceeval-verdict-errored { border-color: color-mix(in oklch, var(--warn), var(--line) 55%); }
 
-/* ---- SampleSummary:范围摘要卡的范围行 ---- */
-.niceeval-report .niceeval-sample-summary-range {
-  color: var(--soft);
-  font-size: 0.85em;
-  margin: 0.25rem 0 0;
-}
-
-/* ---- Hero / PoweredBy(站点标题区与品牌行) ---- */
-/* 居中大标题:hero 是页首的门面块,整块占满内容列宽、文本水平居中,标题随视口 clamp 放大,
-   meta 与品牌行居中跟随。不设 max-width——窄框居中在宽内容列里会读成左偏,占满列宽才真居中。 */
-.niceeval-hero {
-  text-align: center;
-  margin: 0 0 clamp(28px, 5vw, 44px);
-}
-.niceeval-hero .niceeval-hero-logo {
-  display: block;
-  width: clamp(64px, 8vw, 80px);
-  height: clamp(64px, 8vw, 80px);
-  object-fit: contain;
-  margin: 0 auto 22px;
-}
-.niceeval-hero .niceeval-hero-title {
-  margin: 0;
-  font-size: clamp(38px, 5vw, 60px);
-  line-height: 0.98;
-  font-weight: 760;
-  letter-spacing: -0.01em;
-}
-.niceeval-hero .niceeval-hero-description {
-  max-width: 720px;
-  margin: 18px auto 0;
-  color: var(--muted);
-  font-size: clamp(15px, 1.7vw, 17px);
-  line-height: 1.65;
-}
-.niceeval-hero .niceeval-hero-links {
+/* ---- Results 页首:标题与结果范围同一行,把首屏留给需要处理的结果 ---- */
+.niceeval-page-header {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin: 22px 0 0;
-}
-.niceeval-hero .niceeval-hero-link {
-  display: inline-flex;
   align-items: center;
-  min-height: 40px;
-  padding: 0 16px;
-  border: 1px solid color-mix(in oklch, var(--accent), var(--line) 55%);
-  border-radius: var(--radius);
-  background: color-mix(in oklch, var(--accent), transparent 90%);
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 650;
-  text-decoration: none;
+  justify-content: space-between;
+  gap: 8px 20px;
+  margin: 0 0 20px;
 }
-.niceeval-hero .niceeval-hero-link:hover {
-  border-color: var(--accent);
-  background: color-mix(in oklch, var(--accent), transparent 84%);
-}
-.niceeval-hero .niceeval-hero-meta {
-  margin: 14px 0 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-.niceeval-powered-by {
-  margin: 10px 0 0;
-  font-size: 12px;
-}
-.niceeval-powered-by a {
-  color: var(--soft);
-  text-decoration: none;
-}
-.niceeval-powered-by a:hover { color: var(--text); text-decoration: underline; }
-
-/* ---- Callouts(分级提示区:双层 details,不占框) ---- */
-.niceeval-callouts {
+.niceeval-page-header h1 { margin: 0; font-size: 22px; line-height: 1.2; }
+.niceeval-page-header p { margin: 0; color: var(--muted); font-size: 14px; }
+.niceeval-scope-switch {
+  display: flex;
+  gap: 16px;
+  min-width: 0;
   margin: 0;
-  font-size: 13px;
-}
-.niceeval-callouts-root > .niceeval-callouts-summary {
-  font-weight: 650;
-  cursor: pointer;
-}
-.niceeval-callouts-summary--error { color: var(--bad); }
-.niceeval-callouts-summary--warning { color: var(--warn); }
-.niceeval-callouts-summary--info { color: var(--soft); }
-.niceeval-callout-groups {
-  list-style: none;
-  margin: 8px 0 0;
+  border: 0;
   padding: 0;
+  font-size: 14px;
 }
-.niceeval-callout-group + .niceeval-callout-group {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.niceeval-callout-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-.niceeval-callout-head--error .niceeval-callout-title { color: var(--bad); }
-.niceeval-callout-head--warning .niceeval-callout-title { color: var(--warn); }
-.niceeval-callout-title { font-weight: 650; }
-.niceeval-callout-badge {
-  padding: 1px 8px;
-  border: 1px solid color-mix(in oklch, var(--warn), var(--line) 35%);
-  border-radius: var(--radius);
-  background: color-mix(in oklch, var(--warn), var(--panel) 84%);
-  font-size: 0.9em;
-  white-space: nowrap;
-}
-.niceeval-callout-details { margin: 4px 0 0; }
-.niceeval-callout-details > summary {
-  color: var(--soft);
-  font-size: 0.9em;
-  cursor: pointer;
-}
-.niceeval-callout-items {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-}
-.niceeval-callout-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-.niceeval-callout-item + .niceeval-callout-item { margin-top: 8px; }
-.niceeval-callout-item--error .niceeval-callout-message { color: var(--bad); }
-.niceeval-callout-item--warning .niceeval-callout-message { color: var(--warn); }
-.niceeval-callout-nested {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0 0 0 12px;
-}
-.niceeval-callout-command {
-  display: inline-block;
-  padding: 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  font-size: 0.92em;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-.niceeval-callout-command { cursor: copy; }
+.niceeval-scope-switch label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 
-/* ---- CopyBlock(可折叠复制块:text 面零输出) ---- */
-.niceeval-copy-block {
-  margin: 0 0 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  padding: 8px 12px;
-}
-.niceeval-copy-block > summary {
-  cursor: pointer;
-  font-weight: 620;
-  font-size: 13px;
-}
-.niceeval-copy-block .niceeval-copy-block-copy {
-  margin: 8px 0 0;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-}
-.niceeval-copy-block .niceeval-copy-block-copy { cursor: copy; }
-.niceeval-copy-block .niceeval-copy-block-text {
-  margin: 8px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--page);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-x: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* ---- CopyFixPrompt(批量修复 prompt:折叠块 + 增强层复制) ---- */
-.niceeval-copy-fix-prompt {
-  margin: 0 0 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  padding: 8px 12px;
-}
-.niceeval-copy-fix-prompt > summary {
-  cursor: pointer;
-  font-weight: 620;
-  font-size: 13px;
-}
-.niceeval-copy-fix-prompt .niceeval-copy-fix-prompt-copy {
-  margin: 8px 0 0;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-}
-.niceeval-copy-fix-prompt .niceeval-copy-fix-prompt-copy { cursor: copy; }
-.niceeval-copy-fix-prompt .niceeval-copy-fix-prompt-text {
-  margin: 8px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--page);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-x: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
+/* ---- 断言列表与记录详情 ---- */
+.niceeval-assertion-list > details,
+details.niceeval-assertion-list { margin: 0 0 8px; }
+.niceeval-assertion-list summary { cursor: pointer; overflow-wrap: anywhere; }
+.niceeval-assertion-facts { display: grid; gap: 6px; margin: 8px 0 12px; }
+.niceeval-assertion-facts > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; }
+.niceeval-assertion-facts dt { color: var(--muted); }
+.niceeval-assertion-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.niceeval-assertion-facts dd p,
+.niceeval-assertion-facts dd pre { box-sizing: border-box; max-width: 100%; margin: 0; }
+.niceeval-attempt-summary-kpis > .niceeval-kpi { padding: 10px 12px; }
 
 /* ---- Waterfall 原语(时间树与瀑布) ---- */
 .niceeval-waterfall .niceeval-waterfall-list {
@@ -790,324 +533,6 @@ table.niceeval-report,
 }
 .niceeval-waterfall .niceeval-waterfall-fold-summary { color: var(--muted); }
 .niceeval-waterfall .niceeval-waterfall-fold[open] > .niceeval-waterfall-fold-summary { margin-bottom: 2px; }
-
-/* ---- DiffView 原语(路径树与逐窗口 patch) ---- */
-.niceeval-diff-view {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.niceeval-diff-view .niceeval-diff-tree {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-/* 子树只留缩进与一条竖线:层级靠位置表达,不给每层再套一个面板。 */
-.niceeval-diff-view .niceeval-diff-tree .niceeval-diff-tree {
-  margin: 0 0 0 0.75em;
-  border: 0;
-  border-left: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  overflow: visible;
-}
-.niceeval-diff-view .niceeval-diff-dir { border-bottom: 1px solid var(--line); }
-.niceeval-diff-view .niceeval-diff-dir:last-child { border-bottom: 0; }
-.niceeval-diff-view .niceeval-diff-dir-summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  align-items: baseline;
-  gap: 10px;
-  padding: 8px 12px;
-  cursor: pointer;
-  list-style: none;
-  font-size: 12px;
-}
-.niceeval-diff-view .niceeval-diff-dir-summary::-webkit-details-marker { display: none; }
-.niceeval-diff-view .niceeval-diff-dir-name {
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.niceeval-diff-view .niceeval-diff-dir-count {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.niceeval-diff-view .niceeval-diff-file {
-  border-bottom: 1px solid var(--line);
-  font-size: 12px;
-}
-.niceeval-diff-view .niceeval-diff-file:last-child { border-bottom: 0; }
-.niceeval-diff-view .niceeval-diff-file-summary {
-  display: grid;
-  grid-template-columns: 1.25em minmax(0, 1fr) max-content;
-  align-items: baseline;
-  gap: 10px;
-  padding: 8px 12px;
-  cursor: pointer;
-  list-style: none;
-}
-.niceeval-diff-view .niceeval-diff-file-summary::-webkit-details-marker { display: none; }
-.niceeval-diff-view .niceeval-diff-change {
-  color: var(--soft);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.niceeval-diff-view .niceeval-diff-added .niceeval-diff-change { color: var(--good); }
-.niceeval-diff-view .niceeval-diff-modified .niceeval-diff-change { color: var(--warn); }
-.niceeval-diff-view .niceeval-diff-deleted .niceeval-diff-change { color: var(--bad); }
-.niceeval-diff-view .niceeval-diff-path {
-  min-width: 0;
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-.niceeval-diff-view .niceeval-diff-lines {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.niceeval-diff-view .niceeval-diff-lines-added { color: var(--good); }
-.niceeval-diff-view .niceeval-diff-lines-removed { color: var(--bad); }
-.niceeval-diff-view .niceeval-diff-patch {
-  margin: 0;
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-  background: color-mix(in oklch, var(--panel), black 4%);
-  font: 11px/1.45 var(--font-mono);
-  overflow-x: auto;
-}
-.niceeval-diff-view .niceeval-diff-patch-line {
-  display: grid;
-  grid-template-columns: 3.5em 3.5em minmax(0, 1fr);
-  gap: 0 8px;
-  padding: 0 12px;
-  white-space: pre;
-}
-.niceeval-diff-view .niceeval-diff-patch-ln {
-  color: var(--soft);
-  text-align: right;
-  user-select: none;
-}
-.niceeval-diff-view .niceeval-diff-patch-line--add { background: color-mix(in oklch, var(--good), transparent 88%); }
-.niceeval-diff-view .niceeval-diff-patch-line--add .niceeval-diff-patch-text { color: var(--good); }
-.niceeval-diff-view .niceeval-diff-patch-line--remove { background: color-mix(in oklch, var(--bad), transparent 88%); }
-.niceeval-diff-view .niceeval-diff-patch-line--remove .niceeval-diff-patch-text { color: var(--bad); }
-.niceeval-diff-view .niceeval-diff-patch-line--meta .niceeval-diff-patch-text { color: var(--muted); }
-.niceeval-diff-view .niceeval-diff-patch-missing,
-.niceeval-diff-view .niceeval-diff-patch-omitted {
-  margin: 0;
-  padding: 10px 12px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 12px;
-}
-.niceeval-diff-view .niceeval-diff-patch-omitted code {
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
-}
-.niceeval-diff-view .niceeval-diff-bytes {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* 窗口分段:段头点明轮次,patch 正文保持逐行可复制。 */
-.niceeval-diff-view .niceeval-diff-window-title {
-  margin: 0;
-  padding: 6px 12px;
-  border-top: 1px solid var(--line);
-  color: var(--soft);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-}
-.niceeval-diff-view .niceeval-diff-window .niceeval-diff-patch { border-top: 0; }
-
-/* ---- Conversation 原语(分轮事件流) ---- */
-.niceeval-conversation {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: color-mix(in oklch, var(--panel), black 4%);
-}
-.niceeval-conversation .niceeval-conversation-session-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  min-height: 42px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in oklch, var(--panel), white 2%);
-}
-.niceeval-conversation .niceeval-conversation-session-title {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 680;
-}
-.niceeval-conversation .niceeval-conversation-session-stats {
-  display: flex;
-  gap: 16px;
-  margin: 0;
-}
-.niceeval-conversation .niceeval-conversation-session-stats > div {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 5px;
-  align-items: baseline;
-}
-.niceeval-conversation .niceeval-conversation-session-stats dt {
-  color: var(--soft);
-  font-size: 10px;
-}
-.niceeval-conversation .niceeval-conversation-session-stats dd {
-  margin: 0;
-  color: var(--muted);
-  font: 11px/1.2 var(--font-mono);
-}
-.niceeval-conversation .niceeval-conversation-turn {
-  position: relative;
-  border: 0;
-  border-left: 3px solid transparent;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  padding: 12px 14px 12px 16px;
-}
-.niceeval-conversation .niceeval-conversation-turn:last-child { border-bottom: 0; }
-.niceeval-conversation .niceeval-conversation-turn--passed { border-left-color: var(--good); }
-.niceeval-conversation .niceeval-conversation-turn--failed { border-left-color: var(--bad); }
-.niceeval-conversation .niceeval-conversation-turn--errored { border-left-color: var(--bad); }
-.niceeval-conversation .niceeval-conversation-turn--skipped { border-left-color: var(--warn); }
-.niceeval-conversation .niceeval-conversation-turn-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5em 0.75em;
-  align-items: baseline;
-  margin-bottom: 8px;
-}
-.niceeval-conversation .niceeval-conversation-turn-label {
-  font-weight: 650;
-  font-size: 13px;
-}
-.niceeval-conversation .niceeval-conversation-turn-duration {
-  color: var(--muted);
-  font: 11px/1.2 var(--font-mono);
-}
-.niceeval-conversation .niceeval-conversation-turn-verdict {
-  color: var(--muted);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.niceeval-conversation .niceeval-conversation-entries {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  margin-left: 5px;
-  padding-left: 16px;
-}
-.niceeval-conversation .niceeval-conversation-entries::before {
-  content: "";
-  position: absolute;
-  inset: 8px auto 8px 4px;
-  width: 1px;
-  background: var(--line);
-}
-.niceeval-conversation .niceeval-conversation-entry,
-.niceeval-conversation .niceeval-conversation-entry > summary {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5em;
-  align-items: baseline;
-  font-size: 12px;
-  line-height: 1.45;
-}
-.niceeval-conversation .niceeval-conversation-entry {
-  min-height: 30px;
-  padding: 6px 0;
-}
-.niceeval-conversation .niceeval-conversation-entry::before {
-  content: "";
-  position: absolute;
-  top: 13px;
-  left: -16px;
-  width: 7px;
-  height: 7px;
-  border: 2px solid color-mix(in oklch, var(--panel), white 8%);
-  border-radius: 50%;
-  background: var(--soft);
-  box-sizing: border-box;
-}
-.niceeval-conversation .niceeval-conversation-entry--failed::before { background: var(--bad); }
-.niceeval-conversation .niceeval-conversation-entry--expandable > summary {
-  cursor: pointer;
-  list-style: none;
-}
-.niceeval-conversation .niceeval-conversation-entry--expandable > summary::-webkit-details-marker { display: none; }
-.niceeval-conversation .niceeval-conversation-entry-kind {
-  color: var(--soft);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.niceeval-conversation .niceeval-conversation-entry-preview {
-  min-width: 0;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-.niceeval-conversation .niceeval-conversation-entry--failed .niceeval-conversation-entry-preview { color: var(--bad); }
-.niceeval-conversation .niceeval-conversation-entry-detail {
-  width: 100%;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--line);
-}
-@media (max-width: 640px) {
-  .niceeval-conversation .niceeval-conversation-session-head {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .niceeval-conversation .niceeval-conversation-session-stats {
-    width: 100%;
-    justify-content: space-between;
-  }
-}
-.niceeval-conversation .niceeval-conversation-failed-command { border-left-color: var(--bad); }
-.niceeval-conversation .niceeval-conversation-failed-display {
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.niceeval-conversation .niceeval-conversation-io {
-  max-height: 220px;
-  overflow: auto;
-  margin: 6px 0 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: color-mix(in oklch, var(--panel), black 8%);
-  color: var(--muted);
-  font: 11px/1.45 var(--font-mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 
 /* ---- TurnTrace:紧凑 trajectory ledger + inline evidence accordion ----
    版式借鉴 ui-trajectory 的 toolbar / 50px 三 lane overview / 30px ledger
@@ -1290,9 +715,6 @@ table.niceeval-report,
   vector-effect: non-scaling-stroke;
   pointer-events: none;
 }
-.niceeval-turn-trace .niceeval-trace-timeline-projection--duration,
-.niceeval-turn-trace[data-duration-mode="duration"] .niceeval-trace-timeline-projection--sequence { display: none; }
-.niceeval-turn-trace[data-duration-mode="duration"] .niceeval-trace-timeline-projection--duration { display: inline; }
 .niceeval-turn-trace .niceeval-trace-timeline-span {
   cursor: pointer;
   opacity: .8;
@@ -1428,7 +850,7 @@ table.niceeval-report,
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-columns: 74px minmax(0, 1fr) 70px 68px;
+  grid-template-columns: 74px minmax(0, 1fr) 68px;
   width: 100%;
   min-height: 30px;
   align-items: center;
@@ -1474,7 +896,6 @@ table.niceeval-report,
   white-space: nowrap;
 }
 .niceeval-turn-trace .niceeval-trace-event-row--failed .niceeval-trace-event-summary { color: var(--bad); }
-.niceeval-turn-trace .niceeval-trace-event-meta,
 .niceeval-turn-trace .niceeval-trace-event-status {
   overflow: hidden;
   color: var(--soft);
@@ -1902,7 +1323,6 @@ table.niceeval-report,
   font: 9px/1.2 var(--font-mono);
   text-transform: uppercase;
 }
-.niceeval-filter-row-note { margin: 0; color: var(--soft); font: 10px/1.45 var(--font-mono); }
 .niceeval-filter-row-fields {
   display: grid;
   gap: 5px;
@@ -2267,6 +1687,7 @@ table.niceeval-report,
   .niceeval-turn-trace .niceeval-trace-timeline-plot { grid-template-columns: 54px minmax(0, 1fr); }
   .niceeval-turn-trace .niceeval-trace-timeline-note { padding-left: 54px; }
   .niceeval-turn-trace .niceeval-trace-timeline-labels { font-size: 8px; }
+  .niceeval-assertion-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .niceeval-turn-trace .niceeval-trace-event-select { grid-template-columns: 58px minmax(0, 1fr) 48px; gap: 6px; }
   .niceeval-turn-trace .niceeval-trace-event-status { display: none; }
   .niceeval-turn-trace .niceeval-trace-turn-facts span:not(:first-child) { display: none; }
@@ -2278,26 +1699,6 @@ table.niceeval-report,
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
-}
-.niceeval-command-evidence-summary {
-  cursor: pointer;
-  list-style: none;
-  padding: 10px 12px;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-.niceeval-command-evidence-summary::-webkit-details-marker { display: none; }
-.niceeval-command-evidence-summary::after {
-  content: "›";
-  float: right;
-  color: var(--soft);
-  font-size: 16px;
-  line-height: 1;
-  transition: transform 0.14s ease;
-}
-.niceeval-command-evidence-region[open] > .niceeval-command-evidence-summary::after {
-  transform: rotate(90deg);
 }
 .niceeval-command-evidence-cards {
   display: flex;
@@ -2377,146 +1778,7 @@ table.niceeval-report,
   font-weight: 650;
 }
 .niceeval-quality-cost-comparison:empty { display: none; }
-.niceeval-chart .niceeval-chart-svg {
-  max-width: 880px;
-  width: 100%;
-  height: auto;
-  margin-inline: auto;
-  display: block;
-  overflow: visible;
-}
-.niceeval-report .niceeval-chart-grid line { stroke: var(--line); stroke-width: 1; }
-.niceeval-report .niceeval-chart-tick { fill: var(--muted); font-size: 10px; }
-.niceeval-report .niceeval-chart-xlabel,
-.niceeval-report .niceeval-chart-ylabel { fill: var(--muted); font-size: 12px; }
-.niceeval-report .niceeval-chart-better-hint { fill: var(--soft); font-size: 11px; }
-.niceeval-report .niceeval-chart-line {
-  stroke: var(--series);
-  stroke-width: 1.5;
-  fill: none;
-}
-.niceeval-report .niceeval-chart-area {
-  fill: color-mix(in srgb, var(--series) 28%, transparent);
-  stroke: none;
-}
-.niceeval-report .niceeval-chart-bar {
-  fill: var(--series);
-}
-.niceeval-report .niceeval-chart-dot {
-  fill: var(--series);
-  stroke: var(--panel);
-  stroke-width: 2;
-}
-.niceeval-report .niceeval-chart-point-label { fill: var(--text); font-size: 11px; }
-.niceeval-chart--bars-horizontal {
-  padding: 14px 16px;
-}
-.niceeval-chart .niceeval-chart-bars-heading {
-  margin-bottom: 10px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.niceeval-chart .niceeval-chart-bars {
-  display: grid;
-  grid-template-columns: max-content minmax(80px, 1fr) max-content;
-  align-items: center;
-  gap: 7px 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.niceeval-chart .niceeval-chart-bar-row {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-}
-.niceeval-chart .niceeval-chart-bar-label {
-  min-width: 0;
-  max-width: 24ch;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.niceeval-chart .niceeval-chart-bar-track {
-  height: 24px;
-  overflow: hidden;
-  background: var(--panel-2);
-}
-.niceeval-chart .niceeval-chart-bar-fill {
-  display: block;
-  height: 100%;
-  min-width: 2px;
-}
-.niceeval-chart
-  .niceeval-chart-bar-fill:not(.niceeval-series-fill-v2):not(.niceeval-series-fill-v3):not(.niceeval-series-fill-v4) {
-  background: color-mix(in srgb, var(--series) 74%, var(--panel));
-}
-.niceeval-chart .niceeval-chart-bar-value {
-  display: inline-flex;
-  gap: 3px;
-  justify-content: flex-end;
-  min-width: 5ch;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  text-align: right;
-}
-.niceeval-chart .niceeval-chart-bar-value sup {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 400;
-}
-@media (max-width: 560px) {
-  .niceeval-chart .niceeval-chart-bars {
-    grid-template-columns: minmax(7ch, max-content) minmax(48px, 1fr) max-content;
-    gap: 6px 8px;
-  }
-  .niceeval-chart .niceeval-chart-bar-track { height: 20px; }
-}
-.niceeval-chart .niceeval-chart-legend {
-  display: flex;
-  max-width: 880px;
-  flex-wrap: wrap;
-  gap: 0.35rem 0.9rem;
-  color: var(--muted);
-  font-size: 0.85em;
-  margin: 0.5rem auto 0;
-  padding: 0;
-  list-style: none;
-}
-.niceeval-chart .niceeval-chart-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
 /* 图例色块由 renderer 显式输出(含 variant 图案 / 线型 / marker),不再用 ::before 单色方块。 */
-.niceeval-chart .niceeval-chart-legend-swatch {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  flex: 0 0 auto;
-  border-radius: var(--radius);
-}
-.niceeval-chart
-  .niceeval-chart-legend-swatch:not(.niceeval-series-fill-v2):not(.niceeval-series-fill-v3):not(.niceeval-series-fill-v4) {
-  background: color-mix(in srgb, var(--series) 74%, var(--panel));
-}
-.niceeval-chart .niceeval-chart-legend-swatch-svg {
-  display: block;
-  flex: 0 0 auto;
-  overflow: visible;
-}
-.niceeval-chart .niceeval-chart-missing {
-  max-width: 880px;
-  color: var(--warn);
-  font-size: 0.85em;
-  margin: 0.35rem auto 0;
-}
 .niceeval-chart .niceeval-chart-empty {
   color: var(--muted);
   padding: 1.5rem 0.5rem;
@@ -2558,7 +1820,6 @@ table.niceeval-report,
   .niceeval-scatter-canvas { height: 300px; }
   .niceeval-scatter-point-label { display: none; }
 }
-.niceeval-report .niceeval-line-point { fill: var(--series); }
 
 /* ---- Attempt 详情组件族 ---------------------------------------------------
    这些规则属于 report web face，不属于 view dialog chrome：同一份 AttemptDetails
@@ -2605,19 +1866,9 @@ table.niceeval-report,
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.niceeval-attempt-summary .niceeval-attempt-summary-caps {
-  margin: 0;
-  color: var(--soft);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-}
+.niceeval-kpi-note { color: var(--soft); font-size: 12px; }
 
 /* Error 与断言:中性底 + 失败左边条;可展开明细。 */
-/* 只有 gate failed(tone-bad)留左边色条;soft/passed/na 用 hairline */
-.niceeval-report .niceeval-tone-good { color: var(--good); }
-.niceeval-report .niceeval-tone-warn { color: var(--warn); }
-.niceeval-report .niceeval-tone-bad { color: var(--bad); }
-.niceeval-report .niceeval-tone-na { color: var(--soft); }
 
 /* SourceView 原语:GitHub diff 式带标注源码。整行浅染 + 2px 左缘 + 行号位标记,整块统一横向
    滚动;视觉规范单源见 docs/feature/reports/library.md
@@ -2631,8 +1882,7 @@ table.niceeval-report,
   /* 给 .niceeval-source-line-detail 提供 cqw:展开区按面板可视宽度换行,不跟代码横滚。 */
   container-type: inline-size;
 }
-.niceeval-source-view .niceeval-source-block + .niceeval-source-block,
-.niceeval-source-view .niceeval-source-block + .niceeval-source-unmapped {
+.niceeval-source-view .niceeval-source-block + .niceeval-source-block {
   border-top: 1px solid var(--line);
 }
 .niceeval-source-view .niceeval-source-block-path {
@@ -2644,10 +1894,6 @@ table.niceeval-report,
   font-weight: 600;
   overflow-wrap: anywhere;
   background: color-mix(in oklch, var(--panel-2), var(--line) 35%);
-}
-.niceeval-source-view .niceeval-source-block--nested > .niceeval-source-block-path {
-  font-size: 11px;
-  font-weight: 550;
 }
 .niceeval-source-view .niceeval-source-lines {
   overflow-x: auto;
@@ -2726,10 +1972,6 @@ table.niceeval-report,
   background: color-mix(in oklch, var(--text), transparent 90%);
   font-weight: 650;
 }
-.niceeval-source-view .niceeval-source-abort-mark {
-  color: var(--bad);
-  font-weight: 700;
-}
 /* 展开 chevron 是可点击行的纯呈现记号,由 CSS 提供,组件不为它发一个节点。 */
 .niceeval-source-view details.niceeval-source-line > summary .niceeval-source-meta::after {
   content: "›";
@@ -2769,7 +2011,6 @@ table.niceeval-report,
   color: var(--line-tone);
 }
 /* 中止行之后的源码行没跑到:整体降灰,行号照常。 */
-.niceeval-source-view .niceeval-source-line-unreached { opacity: 0.45; }
 .niceeval-source-view .niceeval-source-line-detail {
   border-top: 1px dashed var(--line);
   padding: 8px 12px 10px 44px;
@@ -2785,57 +2026,8 @@ table.niceeval-report,
 }
 /* 展开区内容:判定摘要一行、五段结构化证据、给分记录一行。同行重复 send
    复用 Conversation 的完整轮卡；轮头必须保留，才能区分 outcome 与 duration。 */
-.niceeval-source-view .niceeval-source-line-detail .niceeval-conversation-turn { border-left: 0; padding-left: 0; }
 .niceeval-source-view .niceeval-source-line-detail > * + * { margin-top: 6px; }
-.niceeval-source-view .niceeval-source-assertion {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 650;
-}
-.niceeval-source-view .niceeval-source-score-entry {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.niceeval-source-view .niceeval-source-unmapped .niceeval-source-assertion,
-.niceeval-source-view .niceeval-source-unmapped .niceeval-source-score-entry { margin-bottom: 4px; }
-
-/* 调用片段:每层一条左缘层级线,summary 自己就是计票 / 挣分摘要。展开区已经缩到代码列,
-   这里只加一层缩进,不再叠加行号列宽度。 */
-.niceeval-source-view .niceeval-source-calls {
-  padding-left: 10px;
-  border-left: 2px solid var(--line-strong);
-}
-/* opaque 帧下继续挂调用树时,层级线接着往里缩一层。 */
-.niceeval-source-view .niceeval-source-opaque > .niceeval-source-calls { margin-top: 2px; }
-.niceeval-source-view .niceeval-source-call > summary {
-  cursor: pointer;
-  list-style: none;
-  padding: 4px 12px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-}
-.niceeval-source-view .niceeval-source-call > summary::-webkit-details-marker { display: none; }
-.niceeval-source-view .niceeval-source-call--passed > summary { color: var(--good); }
-.niceeval-source-view .niceeval-source-call--gate-fail > summary { color: var(--bad); }
-.niceeval-source-view .niceeval-source-call--soft-fail > summary,
-.niceeval-source-view .niceeval-source-call--unavailable > summary { color: var(--warn); }
-.niceeval-source-view .niceeval-source-call .niceeval-source-block { border-top: 1px solid var(--line); }
-/* package 帧与缺正文的帧:不可展开的中间 label,更深的项目源码继续显示。 */
-.niceeval-source-view .niceeval-source-opaque-label {
-  padding: 4px 12px;
-  color: var(--muted);
-  font-size: 11px;
-  font-style: italic;
-}
 /* 兜底区:源码块之后、与源码块同宽。 */
-.niceeval-source-view .niceeval-source-unmapped {
-  padding: 8px 12px 10px;
-  background: color-mix(in oklch, var(--panel-2), var(--panel) 48%);
-}
 .niceeval-source-view .tok-comment { color: light-dark(#6e7781, #6a9955); font-style: italic; }
 .niceeval-source-view .tok-str { color: light-dark(#953800, #ce9178); }
 .niceeval-source-view .tok-kw { color: light-dark(#0b62d6, #569cd6); }
@@ -2854,16 +2046,6 @@ table.niceeval-report,
   gap: 1.25rem;
 }
 .niceeval-col > .niceeval-report { margin: 0; }
-.niceeval-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.5rem;
-  align-items: flex-start;
-}
-.niceeval-row > * {
-  flex: 1 1 20rem;
-  min-width: 0;
-}
 .niceeval-section .niceeval-section-title {
   font-size: 17px;
   font-weight: 700;
@@ -2874,25 +2056,6 @@ table.niceeval-report,
 .niceeval-text {
   color: var(--muted);
   margin: 0.25rem 0;
-}
-
-/* ---- Section header:标题行右侧短元信息(meta),同一行右对齐,空间不足自动换行
-        (docs/feature/reports/library.md「Grid 与 Stat」)。省略 meta 时 Section
-        渲染的是裸 <h2>(既有结构),不套这层 header——旧行为逐字节不变。 ---- */
-.niceeval-section-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 16px;
-  margin: 0 0 10px;
-}
-.niceeval-section-header .niceeval-section-title { margin: 0; }
-.niceeval-section-header .niceeval-section-meta {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-  white-space: nowrap;
 }
 
 /* ---- Grid:自由摘要面板的格子容器。列数只由可用宽度与 160px 最小格宽决定；样式留在
@@ -2931,85 +2094,6 @@ table.niceeval-report,
 .niceeval-grid-cell > .niceeval-report { margin: 0; }
 /* 一个 cell 里嵌套多个 Stat(Col 归拢):只有纵向留白,没有内部分隔线。 */
 .niceeval-grid-cell > .niceeval-col { gap: calc(var(--grid-cell-padding) * 0.75); }
-
-/* ---- Stat:label / 主值 / detail 三段;label 与 detail 弱化层级,value 用 tabular
-        numerals;tone 是主值的语义色,只染 value——positive 不会把 label 和 detail
-        一并染色。 ---- */
-.niceeval-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.niceeval-stat .niceeval-stat-label {
-  color: var(--soft);
-  font-size: 12px;
-  font-weight: 560;
-  overflow-wrap: anywhere;
-}
-.niceeval-stat .niceeval-stat-value {
-  font-size: var(--stat-value-size);
-  font-weight: 700;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
-  overflow-wrap: anywhere;
-}
-/* Generic table values stay on one line, but a Stat can carry an auditable
-   cost projection summary. Let that value wrap inside its Grid cell instead
-   of being clipped by the panel's border-overflow mask. */
-.niceeval-stat .niceeval-value { white-space: normal; }
-.niceeval-stat .niceeval-stat-detail {
-  color: var(--muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.niceeval-stat--positive .niceeval-stat-value { color: var(--good); }
-.niceeval-stat--negative .niceeval-stat-value { color: var(--bad); }
-.niceeval-stat--warning .niceeval-stat-value { color: var(--warn); }
-
-/* SampleOverview 把通用 Grid / Stat 组合成官方摘要条；数据与 Cell 仍走原语。摘要条上没有
-   第二层皮肤:一行摆几格、什么宽度换列、格内多密、边框长什么样全归 Grid 自己算,这里只剩
-   摘要条自己那行时间范围文案(docs/feature/reports/library.md
-   「摘要条的外观」)。 */
-.niceeval-sample-summary .niceeval-grid { margin: 0; }
-.niceeval-sample-summary .niceeval-sample-summary-range {
-  margin: -0.35rem 0 0;
-  color: var(--soft);
-  font-size: 13px;
-}
-
-/* ---- Native details tabs ---- */
-.niceeval-tabs > .niceeval-tab {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  margin-bottom: 8px;
-}
-.niceeval-tabs > .niceeval-tab > .niceeval-tab-title {
-  padding: 10px 14px;
-  cursor: pointer;
-  user-select: none;
-  font-weight: 620;
-  list-style: none;
-}
-.niceeval-tabs > .niceeval-tab > .niceeval-tab-title::-webkit-details-marker { display: none; }
-.niceeval-tabs > .niceeval-tab > .niceeval-tab-title::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 10px;
-  border-right: 1.5px solid var(--muted);
-  border-bottom: 1.5px solid var(--muted);
-  transform: rotate(-45deg);
-  transition: transform 0.15s;
-  vertical-align: 1px;
-}
-.niceeval-tabs > .niceeval-tab[open] > .niceeval-tab-title::before { transform: rotate(45deg); }
-.niceeval-tabs > .niceeval-tab > .niceeval-tab-body { padding: 2px 14px 12px; }
-.niceeval-tabs .niceeval-tab-body > .niceeval-report:first-child { margin-top: 0; }
-.niceeval-tabs .niceeval-tab-body > .niceeval-report:last-child { margin-bottom: 0; }
 
 /* ---- View document + Host shell -------------------------------------------------
  * This is intentionally the only shell stylesheet. The HTML Host emits structure
@@ -3068,12 +2152,6 @@ html.niceeval-view-document body {
   gap: 12px;
   font-size: 20px;
   font-weight: 690;
-}
-
-.niceeval-view-pages {
-  display: flex;
-  min-width: 0;
-  justify-self: center;
 }
 
 .niceeval-view-controls {
@@ -3167,7 +2245,7 @@ html.niceeval-view-document body {
 .niceeval-view-main {
   width: min(1120px, calc(100vw - 40px));
   margin: 0 auto;
-  padding: clamp(52px, 7vw, 82px) 0 72px;
+  padding: 28px 0 72px;
 }
 
 .niceeval-view-report-slot { margin: 0 auto 36px; }
@@ -3184,76 +2262,9 @@ html.niceeval-view-document body {
   border: 0;
 }
 
-.niceeval-view-skeleton {
-  --niceeval-skeleton-base: var(--niceeval-color-surface-subtle, #151515);
-  --niceeval-skeleton-shine: var(--niceeval-color-border-strong, #343434);
-  display: grid;
-  gap: 28px;
-  width: 100%;
-  min-height: 440px;
-}
-
-.niceeval-view-skeleton-line,
-.niceeval-view-skeleton-cards > span,
-.niceeval-view-skeleton-chart,
-.niceeval-view-skeleton-table,
-.niceeval-view-skeleton-table > i {
-  display: block;
-  border-radius: var(--niceeval-radius, 0);
-  background: linear-gradient(
-    100deg,
-    var(--niceeval-skeleton-base) 25%,
-    var(--niceeval-skeleton-shine) 44%,
-    var(--niceeval-skeleton-base) 63%
-  );
-  background-size: 300% 100%;
-  animation: niceeval-view-skeleton-shimmer 1.7s ease-in-out infinite;
-}
-
-.niceeval-view-skeleton-heading { display: grid; gap: 12px; }
-.niceeval-view-skeleton-eyebrow { width: 92px; height: 10px; }
-.niceeval-view-skeleton-title { width: min(440px, 68%); height: 32px; }
-.niceeval-view-skeleton-copy { width: min(620px, 86%); height: 14px; }
-
-.niceeval-view-skeleton-cards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.niceeval-view-skeleton-cards > span { height: 104px; }
-
-.niceeval-view-skeleton-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(240px, .65fr);
-  gap: 18px;
-}
-
-.niceeval-view-skeleton-chart { min-height: 230px; }
-.niceeval-view-skeleton-table { min-height: 230px; padding: 24px 20px; }
-.niceeval-view-skeleton-table > i { height: 12px; margin-bottom: 24px; }
-.niceeval-view-skeleton-table > i:nth-child(2) { width: 82%; }
-.niceeval-view-skeleton-table > i:nth-child(3) { width: 91%; }
-.niceeval-view-skeleton-table > i:nth-child(4) { width: 68%; }
-
-.niceeval-view-skeleton-overlay {
-  min-height: 360px;
-  padding-top: 12px;
-}
-
 @keyframes niceeval-view-skeleton-shimmer {
   from { background-position: 100% 0; }
   to { background-position: 0 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .niceeval-view-skeleton-line,
-  .niceeval-view-skeleton-cards > span,
-  .niceeval-view-skeleton-chart,
-  .niceeval-view-skeleton-table,
-  .niceeval-view-skeleton-table > i {
-    animation: none;
-  }
 }
 
 /* View shell owns only the modal chrome. The report body inside the dialog
@@ -3351,44 +2362,16 @@ html.niceeval-view-document:has(.niceeval-view-dialog) {
   overflow-y: auto;
 }
 
-.niceeval-view-problems {
-  margin: 24px 0 0;
-  padding: 10px;
-  border: 1px solid var(--niceeval-color-warning, #e8b84a);
-  color: var(--niceeval-color-warning, #e8b84a);
-  background: var(--niceeval-color-surface, #0b0b0b);
-}
-
-.niceeval-view-problems h2 { margin: 0 0 8px; font-size: 14px; }
-.niceeval-view-problems ul { margin: 0; padding-left: 20px; }
-.niceeval-view-js-required {
-  width: min(calc(100vw - 48px), 720px);
-  margin: 18vh auto 0;
-  padding: 28px;
-  border: 1px solid var(--niceeval-color-border, #262626);
-  color: var(--niceeval-color-text, #ededed);
-  background: var(--niceeval-color-surface, #0b0b0b);
-}
-.niceeval-view-js-required h1 { margin: 0 0 12px; font-size: 22px; }
-.niceeval-view-js-required p { margin: 0; color: var(--niceeval-color-text-secondary, #a1a1aa); }
-
 @media (max-width: 760px) {
   .niceeval-view-shell {
     grid-template-columns: auto minmax(0, 1fr);
     padding: 0 20px;
   }
-  .niceeval-view-pages { display: none; }
   .niceeval-view-controls { grid-column: 2; }
   .niceeval-view-experiment label > span { display: none; }
   .niceeval-view-experiment select { min-width: 108px; }
   .niceeval-view-language select { min-width: 68px; }
-  .niceeval-view-main { width: min(calc(100vw - 28px), 1120px); padding-top: 42px; }
-  .niceeval-view-skeleton { min-height: 380px; gap: 20px; }
-  .niceeval-view-skeleton-cards { grid-template-columns: 1fr; }
-  .niceeval-view-skeleton-cards > span:nth-child(n + 2) { display: none; }
-  .niceeval-view-skeleton-content { grid-template-columns: 1fr; }
-  .niceeval-view-skeleton-chart { min-height: 190px; }
-  .niceeval-view-skeleton-table { display: none; }
+  .niceeval-view-main { width: min(calc(100vw - 28px), 1120px); padding-top: 20px; }
 }
 
 @media print {

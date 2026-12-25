@@ -6,6 +6,7 @@ import {
   defineUser,
   SimulatedUserError,
   type ContinueUserOptions,
+  type DriveOptions,
   type UserDefinition,
   type UserHandle,
   type UserOptions,
@@ -18,6 +19,8 @@ export interface SimulatedUserSession<Kind extends "pass" | "score"> {
   assertCurrent(turn: TurnHandle<Kind>): { readonly sessionId: string; readonly turnId: string };
   acquire(): () => void;
   drive(answer: SimulatedUserAnswer): Promise<TurnHandle<Kind>>;
+  /** Applies the Session's failed-Turn rule to the last Turn of one public call. */
+  settle(turn: TurnHandle<Kind>, options: DriveOptions | undefined): Promise<TurnHandle<Kind>>;
 }
 
 /** The pi owner retains conversation history, but never drives an Agent Session. */
@@ -64,7 +67,8 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
     closed = true;
     await conversation?.close();
   });
-  const reply = async (turn: TurnHandle<Kind>): Promise<TurnHandle<Kind>> => {
+  // Neither audit nor Session release depends on the failed-Turn rule: callers settle afterwards.
+  const replyOnce = async (turn: TurnHandle<Kind>): Promise<TurnHandle<Kind>> => {
     try {
       deps.assertOpen();
     } catch {
@@ -177,20 +181,22 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
     get turns(): readonly TurnHandle<Kind>[] {
       return Object.freeze([...producedTurns]);
     },
-    reply,
+    async reply(turn: TurnHandle<Kind>, options?: DriveOptions): Promise<TurnHandle<Kind>> {
+      return await session.settle(await replyOnce(turn), options);
+    },
     async continue(initialTurn: TurnHandle<Kind>, loopOptions?: ContinueUserOptions): Promise<TurnHandle<Kind>> {
       const maxReplies = loopOptions?.maxReplies ?? 6;
       if (!Number.isSafeInteger(maxReplies) || maxReplies < 0) {
         throw new TypeError("user.continue() maxReplies must be a non-negative safe integer.");
       }
       if (maxReplies === 0) return initialTurn;
-      let current = await reply(initialTurn);
+      let current = await replyOnce(initialTurn);
       let count = 1;
       while (current.status === "waiting" && count < maxReplies) {
-        current = await reply(current);
+        current = await replyOnce(current);
         count += 1;
       }
-      return current;
+      return await session.settle(current, loopOptions);
     },
   });
   BOUND_USERS.add(handle);

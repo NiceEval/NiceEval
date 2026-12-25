@@ -14,13 +14,13 @@ const common = {
 export default defineExperiments({
   "codex-gpt-5.6-high": {
     ...common,
-    agent: codexAgent(),
+    adapter: codexAgent(),
     model: "gpt-5.6",
     reasoningEffort: "high",
   },
   "claude-opus-4.1": {
     ...common,
-    agent: claudeCodeAgent(),
+    adapter: claudeCodeAgent(),
     model: "claude-opus-4.1",
   },
 });
@@ -62,7 +62,7 @@ NiceEval 不采用数组位置或运行时 model catalog 当 Experiment identity
 
 ## 不做什么
 
-- 不接受 `model: string[]` 或 `agent: Agent[]`。
+- 不接受 `model: string[]` 或 `adapter: Agent[]`。
 - 不自动生成 key，也不把数组下标保存成身份。
 - 不提供通用 Cartesian product builder。
 - 不让 CLI 临时覆写 model 后假装是可签入 Experiment。

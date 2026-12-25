@@ -1,0 +1,22 @@
+{
+  "extends": "../packages/niceeval/tsconfig.json",
+  "compilerOptions": {
+    // The workspace NiceEval resolves to its source, so no package build is needed.
+    "customConditions": ["niceeval-source"],
+    // zh/llm-x uses extensionless imports and parameter properties in its application source.
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "erasableSyntaxOnly": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": [
+    "zh/**/niceeval.config.ts",
+    "zh/**/evals/**/*.ts",
+    "zh/**/experiments/**/*.ts",
+    "zh/**/agents/**/*.ts",
+    "zh/**/adapter/**/*.ts",
+    "zh/**/evaluation/**/*.ts"
+  ],
+  "exclude": ["**/node_modules"]
+}

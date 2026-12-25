@@ -68,7 +68,7 @@ report.tsx(24,32): error TS2820: Type '"passRat"' is not assignable to type 'Evi
 
 ```js
 // experiments/legacy.config.js
-export default defineExperiment({ id: "codex", agent: "codex" });
+export default defineExperiment({ id: "codex", adapter: "codex" });
 ```
 
 作者跑 `pnpm exec niceeval run weather --experiment legacy`，加载这个文件时中止：
@@ -99,7 +99,7 @@ parseEvidenceRow: row needs at least one MetricValue field, got only dimensions 
 作者给这道题写了 `dockerComposeSandbox(...)`，而实验里已经有 `e2bSandbox({ template: "mempal-codex-v3" })`。
 
 单个文件里两份声明都合法，冲突只在实际配对上成立。
-作者跑 `pnpm exec niceeval check memory/codex`：
+作者跑 `pnpm exec niceeval exp memory/codex --dry=check`：
 
 ```text
 sandbox.template-conflict: Experiment "memory/codex" and

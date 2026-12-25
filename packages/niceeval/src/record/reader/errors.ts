@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 import type { RecordCoordinationError } from "../../coordination/record-leases.ts";
 import type { RecordFileSystemError } from "../platform/errors.ts";
-import type { RecordWriteError } from "../writer/types.ts";
 import type { SqliteRecordError } from "../sqlite/errors.ts";
 import { RECORD_ATTACHMENT_OWNERS } from "../model/core.ts";
 
@@ -63,10 +62,6 @@ export type RecordReaderOpenError =
   | SqliteRecordError
   | RecordBootstrapInvalid
   | RecordFormatUnsupported;
-
-export type RecordMaintenanceOpenError = RecordReaderOpenError | RecordWriteError;
-
-export type RecordMaintenanceError = RecordMaintenanceOpenError | RecordFileSystemError | FamilyDefinitionRequired;
 
 export type RecordReaderReadError =
   | RecordFileSystemError

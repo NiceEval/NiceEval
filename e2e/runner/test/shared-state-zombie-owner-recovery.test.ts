@@ -116,8 +116,8 @@ test.skipIf(process.platform !== "linux")(
 
           const inspectionArgs = [
             "exp",
+            "recover",
             "shared-state-zombie-owner-recovery",
-            "--after",
             "--recover-shared-state",
             "runner/shared-state-zombie-owner",
           ];

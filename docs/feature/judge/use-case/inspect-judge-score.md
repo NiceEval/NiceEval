@@ -29,7 +29,7 @@ export default app.defineScoreEval({
 
 Factuality 先判定回答与参考答案的关系，再由代码把类别映射为分数。
 分数不是模型对自身判分结果的置信度。
-`factuality()` 是 `niceeval/expect` 导出的标准 `ScoreMatch`，可通过 `t.check(material, factuality())` 或 `t.judge(material, factuality())` 登记。
+`factuality()` 是 `niceeval/expect` 导出的标准 `ScoreMatch`，用 `t.check(material, factuality())` 登记。
 
 作者从公开 Assertion detail 读取输入、评价配置、受管模型步骤及最终测量值。
 低于质量门的有效测量得到 failed Verdict，同时保留 earned score。
@@ -41,4 +41,4 @@ Factuality 先判定回答与参考答案的关系，再由代码把类别映射
 由于 TypeSafe System One 不提供 `extract`，`faithfulness()` 在 `TypesafeProvider` 上得到 `unavailable`。
 它不会改为整体估分、截断陈述或调用另一个辅助模型。
 
-`closeQA(selector, question)` 根据全部匹配材料回答验收问题。满足条件为1，条件不成立为0，证据不足为 unavailable。完整空集为0且不调用模型。
+`judge(question, { evidence })` 根据全部匹配材料回答验收问题。满足条件为1，条件不成立为0，证据不足为 unavailable。完整空集为0且不调用模型。

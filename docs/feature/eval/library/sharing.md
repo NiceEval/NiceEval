@@ -123,8 +123,8 @@ NiceEval 受管路径以 Eval 所属 package root 为边界，包括相对 impor
 
 ## 检查与升级
 
-安装精确依赖并签入 lockfile 后，先用 `niceeval list --preflight` 查看将执行的安装身份，再发现与运行。
-普通 `list` 会导入 Eval 的顶层代码；它是可执行依赖检查，不是安全沙箱。
+安装精确依赖并签入 lockfile 后，先在 lockfile 核对精确版本、commit 或 integrity，再发现与运行。
+`niceeval exp list --evals` 会导入 Eval 的顶层代码；它是可执行依赖检查，不是安全沙箱。
 命令与错误见 [Eval CLI](../cli.md)。
 
 升级依赖后，`exp --dry` 解释逐 Eval 的输入变化。无关文档、上游配置或未引用文件改变不使整套题失效。

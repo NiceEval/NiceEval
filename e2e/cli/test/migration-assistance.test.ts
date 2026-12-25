@@ -44,7 +44,7 @@ test.concurrent("旧 Judge 配置在执行前给出源码位置与离线英文�
         ].join("\n"),
       );
     }
-    const result = await niceeval.run(["check", "normal"]);
+    const result = await niceeval.run(["exp", "normal", "--dry=check"]);
     expect(result.exitCode, result.diagnostic()).toBe(1);
     expect(result.stderr).toContain("old-a.eval.ts");
     expect(result.stderr).toContain("old-b.eval.ts");

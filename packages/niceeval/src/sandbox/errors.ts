@@ -1,8 +1,8 @@
 // 沙箱 provisioning 错误的中性分类:各 provider SDK 的限流错误形状互不相同(e2b 抛
-// RateLimitError,vercel 抛 APIError{ response.status: 429 },docker 是 dockerode 的
+// RateLimitError,docker 是 dockerode 的
 // 普通 Error,message 里带 "toomanyrequests")。runtime.ts 的 provider materializer 据此统一
 // 做退避重试,不需要认识任何 provider 专属的错误类型——分类逻辑留在各 provider 自己的
-// 文件里(见 e2b.ts / vercel.ts / docker.ts 的 classifyProvisionError)。
+// 文件里(见 e2b.ts / docker.ts 的 classifyProvisionError)。
 //
 // FailureScope / FailureClass 是 src/shared/failure-class.ts 落地的执行失败分类两轴词表
 // (见 docs/feature/error-classification/architecture.md);这里只 import 类型,不反向依赖
@@ -154,13 +154,13 @@ function numericStatus(record: globalThis.Record<string, unknown> | undefined): 
  */
 export type ProvisionConfigCause = "credentials" | "permission" | "template_not_found";
 
-// 凭据缺失:e2b `AuthenticationError`(.name,SDK 不挂 401 状态码)、vercel/其余 provider
+// 凭据缺失:e2b `AuthenticationError`(.name,SDK 不挂 401 状态码)、其余 provider
 // 的 401 响应、常见 SDK 文案("invalid api key" 等)。
 const CREDENTIALS_PATTERN =
   /unauthenticated|unauthoriz|authentication (?:failed|required)|invalid (?:api[_ ]?key|credentials|token)|missing (?:api[_ ]?key|credentials|token)/i;
 // 权限不足:403 响应、docker 私有仓库鉴权被拒的经典文案。
 const PERMISSION_PATTERN = /forbidden|permission denied|access denied|pull access denied|not authorized/i;
-// 模板 / 镜像 / 快照不存在:404/410 响应、vercel `snapshot_not_found` 错误码、docker 拉取
+// 模板 / 镜像 / 快照不存在:404/410 响应、docker 拉取
 // 未知镜像的 message 形态(dockerode 对拉取失败通常不带 statusCode,只能靠文案识别)。
 const TEMPLATE_NOT_FOUND_PATTERN =
   /(template|image|run).{0,40}(not found|does not exist|unknown|invalid)|no such image|manifest unknown|repository does not exist/i;
@@ -173,31 +173,15 @@ export function classifyProvisionConfigCause(error: unknown): ProvisionConfigCau
     const message = current instanceof Error ? current.message : String(current);
     const haystack = `${name} ${message}`;
     const status = numericStatus(record);
-    const jsonErrorCode = provisionJsonErrorCode(record);
 
     if (status === 401 || name === "AuthenticationError" || CREDENTIALS_PATTERN.test(haystack)) return "credentials";
     if (status === 403 || PERMISSION_PATTERN.test(haystack)) return "permission";
-    if (
-      status === 404 ||
-      status === 410 ||
-      jsonErrorCode === "snapshot_not_found" ||
-      TEMPLATE_NOT_FOUND_PATTERN.test(haystack)
-    ) {
+    if (status === 404 || status === 410 || TEMPLATE_NOT_FOUND_PATTERN.test(haystack)) {
       return "template_not_found";
     }
     current = record?.cause;
   }
   return undefined;
-}
-
-/** vercel `APIError` 的 `snapshot_not_found` 落在 `err.json.error.code`,不是顶层字段。 */
-function provisionJsonErrorCode(record: globalThis.Record<string, unknown> | undefined): string | undefined {
-  const json = record?.json;
-  if (!json || typeof json !== "object") return undefined;
-  const err = (json as globalThis.Record<string, unknown>).error;
-  if (!err || typeof err !== "object") return undefined;
-  const code = (err as globalThis.Record<string, unknown>).code;
-  return typeof code === "string" ? code : undefined;
 }
 
 /**

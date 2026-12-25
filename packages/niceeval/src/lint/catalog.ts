@@ -7,7 +7,6 @@ export type LintSeverity = "error" | "warning";
 export type LintRuleId =
   | "assertion/unawaited-control"
   | "assertion/awaited-non-control"
-  | "assertion/score-eval-ungated-or-stop"
   | "assertion/score-eval-dangling-check"
   | "assertion/score-in-pass-eval"
   | "assertion/constant-check"
@@ -19,7 +18,7 @@ export type LintRuleId =
   | "assertion/dynamic-label"
   | "assertion/dynamic-score-weight"
   | "assertion/dynamic-grade-criteria"
-  | "assertion/closeqa-partial-coverage"
+  | "assertion/judge-evidence-partial-coverage"
   | "eval/missing-default-export"
   | "eval/unchecked-sandbox-setup"
   | "config/judge-missing-context-window"
@@ -70,31 +69,25 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     id: "assertion/unawaited-control",
     defaultSeverity: "error",
     tasteRef: "T-23",
-    summary: "Require await on .require() and .orStop() control calls.",
+    summary: "Require await on .require() control calls.",
   }),
   Object.freeze({
     id: "assertion/awaited-non-control",
     defaultSeverity: "error",
     tasteRef: "T-23",
-    summary: "Disallow awaiting synchronous assertion chains that lack .require() or .orStop().",
-  }),
-  Object.freeze({
-    id: "assertion/score-eval-ungated-or-stop",
-    defaultSeverity: "error",
-    tasteRef: "T-23",
-    summary: "Disallow .orStop() without .gate() or .score() inside defineScoreEval.",
+    summary: "Disallow awaiting synchronous assertion chains that lack .require().",
   }),
   Object.freeze({
     id: "assertion/score-eval-dangling-check",
-    defaultSeverity: "warning",
+    defaultSeverity: "error",
     tasteRef: "T-23",
-    summary: "Flag standalone assertions in defineScoreEval without .score(), .gate(), or .require().",
+    summary: "Require .score(), .gate(), .require(), or .recordOnly() on every assertion in defineScoreEval.",
   }),
   Object.freeze({
     id: "assertion/score-in-pass-eval",
     defaultSeverity: "error",
     tasteRef: "T-23",
-    summary: "Disallow .score() inside non-Score defineEval() / defineDataset() definitions.",
+    summary: "Disallow .score() inside non-Score defineEval() definitions.",
   }),
   Object.freeze({
     id: "assertion/constant-check",
@@ -151,10 +144,11 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     summary: "Keep .judge() and .grade() criteria static instead of branching with ternaries.",
   }),
   Object.freeze({
-    id: "assertion/closeqa-partial-coverage",
+    id: "assertion/judge-evidence-partial-coverage",
     defaultSeverity: "error",
     tasteRef: "T-9",
-    summary: "Disallow closeQA() in an eval whose imported adapter declares partial or unavailable evidenceCoverage.",
+    summary:
+      "Disallow judge(..., { evidence }) in an eval whose imported adapter declares partial or unavailable evidenceCoverage.",
   }),
   Object.freeze({
     id: "eval/missing-default-export",
@@ -278,8 +272,7 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     id: "taste/judge-truncated-or-filtered-material",
     defaultSeverity: "warning",
     tasteRef: "T-9",
-    summary:
-      "Avoid .slice() or filtering speeches/messages/events before passing material to judge(), grade(), or closeQA().",
+    summary: "Avoid .slice() or filtering speeches/messages/events before passing material to judge() or grade().",
   }),
   Object.freeze({
     id: "taste/single-item-grade-checklist",
@@ -303,7 +296,7 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     id: "taste/hidden-assertion-helper",
     defaultSeverity: "warning",
     tasteRef: "T-26",
-    summary: "Keep .score(), .gate(), .judge(), .grade(), and .closeQA() in eval files rather than shared helpers.",
+    summary: "Keep .score(), .gate(), .judge(), and .grade() in eval files rather than shared helpers.",
   }),
   Object.freeze({
     id: "taste/private-store-access",

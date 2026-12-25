@@ -15,20 +15,24 @@ export interface UserOptions {
   readonly timeoutMs?: number | undefined;
 }
 
+/** Options shared by every method that drives a Session: `send`, `sendFile`, `respond`, `respondAll`, `reply` and `continue`. */
+export interface DriveOptions {
+  /** Keep running after a `status: "failed"` Turn instead of failing and stopping immediately (default false). */
+  readonly allowFailed?: boolean | undefined;
+}
+
 /** Options for `UserHandle.continue(turn, options)`. */
-export interface ContinueUserOptions {
+export interface ContinueUserOptions extends DriveOptions {
   /** Maximum replies sent during this `continue()` call (default 6). */
   readonly maxReplies?: number | undefined;
 }
 
 /** Options for `t.send(input, options)` / `session.send(input, options)`. */
-export interface SendOptions<Kind extends "pass" | "score" = "pass" | "score"> {
+export interface SendOptions<Kind extends "pass" | "score" = "pass" | "score"> extends DriveOptions {
   /** Simulated user that automatically answers whenever the agent enters `waiting` status. */
   readonly user?: string | UserDefinition | UserHandle<Kind> | undefined;
   /** Maximum automatic replies while `waiting` (default 6). Only used when `user` is provided. */
   readonly maxReplies?: number | undefined;
-  /** Keep running after a `status: "failed"` Turn instead of failing and stopping immediately (default false). */
-  readonly allowFailed?: boolean | undefined;
 }
 
 /** One Attempt-local simulated user bound to an Agent Session. */
@@ -38,7 +42,7 @@ export interface UserHandle<Kind extends "pass" | "score" = "pass" | "score"> {
   /** All turns produced by this simulated user's replies, in order. */
   readonly turns: readonly TurnHandle<Kind>[];
   /** Sends a single reply to `turn` (handling both `waiting` requests and plain text turns). */
-  reply(turn: TurnHandle<Kind>): Promise<TurnHandle<Kind>>;
+  reply(turn: TurnHandle<Kind>, options?: DriveOptions): Promise<TurnHandle<Kind>>;
   /** Replies to `turn` and keeps answering while subsequent turns stay in `waiting` status (default maxReplies: 6). */
   continue(turn: TurnHandle<Kind>, options?: ContinueUserOptions): Promise<TurnHandle<Kind>>;
 }

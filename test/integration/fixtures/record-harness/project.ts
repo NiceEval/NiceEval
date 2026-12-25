@@ -26,7 +26,7 @@ export async function createRecordProject(prefix: string, options: { readonly he
       writeFile(
         join(cwd, "adapter.ts"),
         `
-        import { defineAdapter } from "niceeval/adapter";
+        import { defineAdapter } from "niceeval";
         import { equals } from "niceeval/expect";
         export default defineAdapter({
           name: "record-property", behaviorRevision: "1", create: () => ({}),

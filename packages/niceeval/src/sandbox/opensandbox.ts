@@ -40,8 +40,6 @@ const providerModule: SandboxProviderModule<OpenSandboxProviderPlan> = {
     retention: { _tag: "DestroyOnly" },
     reuse: { _tag: "Unsupported", reason: "OpenSandbox instances belong to one Attempt." },
     sessionLimit: { _tag: "ProviderValidated", reason: "The OpenSandbox service validates instance lifetime." },
-
-    dockerExecution: undefined,
   },
   collectBuildPreparation: () => Effect.succeed(Option.none()),
   materialize: (plan, context) =>

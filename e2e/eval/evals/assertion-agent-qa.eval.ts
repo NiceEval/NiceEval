@@ -16,11 +16,15 @@ export default defineScoreEval({
   judge: "judge-eval-override",
   async test(t) {
     // No send has occurred: the complete empty history measures zero locally.
-    t.closeQA("ACCEPT: empty attempt history").label("Agent QA empty");
+    t.judge("ACCEPT: empty attempt history", { evidence: "history" }).recordOnly().label("Agent QA empty");
     const main = t.newSession();
     const firstTurn = await main.send("context/main-first");
-    firstTurn.closeQA("ACCEPT: first turn history").gate(1).score(1).label("Agent QA turn");
-    main.closeQA("ACCEPT: main session before second send").gate(1).score(1).label("Agent QA session snapshot");
+    firstTurn.judge("ACCEPT: first turn history", { evidence: "history" }).gate(1).score(1).label("Agent QA turn");
+    main
+      .judge("ACCEPT: main session before second send", { evidence: "history" })
+      .gate(1)
+      .score(1)
+      .label("Agent QA session snapshot");
 
     await main.send("context/main-second");
     const branch = t.newSession();
@@ -28,15 +32,18 @@ export default defineScoreEval({
     await branch.send("context/branch");
 
     // Extracting the method must retain the original turn receiver after later sends.
-    const { closeQA } = firstTurn;
-    closeQA("ACCEPT: detached first turn history").gate(1).score(1).label("Agent QA detached turn");
-    main.closeQA("ACCEPT: both main session turns").gate(1).score(1).label("Agent QA session");
-    t.closeQA("ACCEPT: all main and branch history").gate(1).score(1).label("Agent QA attempt");
-    t.closeQA(eventMatch("message", { role: "assistant" }), "ACCEPT: all assistant messages")
+    const { judge } = firstTurn;
+    judge("ACCEPT: detached first turn history", { evidence: "history" })
+      .gate(1)
+      .score(1)
+      .label("Agent QA detached turn");
+    main.judge("ACCEPT: both main session turns", { evidence: "history" }).gate(1).score(1).label("Agent QA session");
+    t.judge("ACCEPT: all main and branch history", { evidence: "history" }).gate(1).score(1).label("Agent QA attempt");
+    t.judge("ACCEPT: all assistant messages", { evidence: eventMatch("message", { role: "assistant" }) })
       .gate(1)
       .score(1)
       .label("Agent QA assistant events");
-    t.closeQA(toolMatch("context_branch"), "ACCEPT: all branch tool calls")
+    t.judge("ACCEPT: all branch tool calls", { evidence: toolMatch("context_branch") })
       .gate(1)
       .score(1)
       .label("Agent QA branch tools");

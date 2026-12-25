@@ -10,7 +10,7 @@ import {
   type InspectionSuccessDocumentFor,
 } from "@niceeval/inspection/public.ts";
 import { useCurrentGeneration, useInspectionQuery } from "../../data/index.ts";
-import { attemptOperations } from "../../data/operations.ts";
+import { attemptOperation } from "../../data/operations.ts";
 
 type Outline = InspectionSuccessDocumentFor<"attempt.trace">["trace"]["execution"];
 type Selector = InspectionOperationFor<"attempt.trace.detail">["selector"];
@@ -277,13 +277,12 @@ export function ExecutionTrace({
   );
   const [identity, setIdentity] = useState("");
   const page = useInspectionQuery<"attempt.trace">(
-    continuation === undefined ? undefined : { ...attemptOperations(locator)[1], continuation },
+    continuation === undefined ? undefined : attemptOperation("attempt.trace", locator, { continuation }),
   );
   const outline = continuation === undefined ? initial : page.data?.trace.execution;
   if (initial.state === "not-recorded") return null;
   return (
     <section aria-label={t("executionTrace.title")} className="niceeval-col">
-      <h3>{t("executionTrace.title")}</h3>
       <p>{initial.state}</p>
       {initial.limitations.length === 0 ? null : <pre>{JSON.stringify(initial.limitations, null, 2)}</pre>}
       {initial.traces.map((trace) => (

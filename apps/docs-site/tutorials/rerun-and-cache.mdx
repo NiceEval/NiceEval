@@ -85,7 +85,7 @@ A bare `--rerun` is the same as `--rerun failed`, and evals that already passed 
 Sometimes a change makes NiceEval decide that old results cannot be reused, but you know they are unaffected. For example, you moved the base image to a new registry: its contents are byte-for-byte identical, and only the address changed. NiceEval will not guess for you; accept the results explicitly, and it verifies that the change does not affect them:
 
 ```sh
-pnpm exec niceeval accept @1K1P0VJAPVJ12
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12
 ```
 
 `accept` creates a new Run that references this old Attempt, and the original Attempt stays unchanged. To accept several, put all the locators in one command; NiceEval checks every input first and never accepts only half of them.
@@ -124,6 +124,6 @@ pnpm exec niceeval show run:<run-id>
 
 Both reused and rerun evals appear in this Run, and the pass rate is computed over the complete batch.
 While the run is in progress, you can also use `show run:<run-id>` to read published Attempts. Unfinished slots appear as `pending`.
-To see each slot's current stage and Sandbox instance, use `niceeval invocation show <invocation-id>`.
+To see each slot's current stage and Sandbox instance, use `niceeval exp status <invocation-id>`.
 
 For the full ways to view results, see [View Run Results](/tutorials/viewing-results). For how reuse and rerun decisions work, see [Runner](/explanation/runner).

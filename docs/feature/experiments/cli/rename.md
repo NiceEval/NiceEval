@@ -1,19 +1,20 @@
 # 实验改名与明确采用
 
 Experiment ID 改变时，旧 Run 与 Attempt 仍可读取。移动文件且保留 ID 时走普通沿用；本命令用于把选定 Run 采用到不同 ID。
-`niceeval exp rename` 把明确选择的历史 Run 采用到一个当前 Experiment。命令建立新的 Run，以 `accepted` reference Member 引用原 Attempt；不移动实验文件，也不复制或改写执行事实。
+`niceeval exp accept --run <run-id> --to <new-id>` 把明确选择的历史 Run 采用到一个当前 Experiment。命令建立新的 Run，以 `accepted` reference Member 引用原 Attempt；不移动实验文件，也不复制或改写执行事实。
 
 ## 命令
 
 ```sh
-niceeval exp rename compare/new --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --dry
-niceeval exp rename compare/new --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706
-niceeval exp rename compare/new --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --json
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --to compare/new --dry
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --to compare/new
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --to compare/new --json
 ```
 
-唯一位置参数是当前目标 Experiment 的 exact ID；`--run` 必填且只接受一个 exact source Run ID。
+`--to` 是当前目标 Experiment 的 exact ID；`--run` 必填且只接受一个 exact source Run ID。两者同时给出时才执行整 Run 改名。
 旧 Experiment ID 从该 Run 读取，不由用户重复提供，也不要求旧实验定义仍在项目中。
-命令不推断最新 Run，不合并多轮结果，不接受逐 Attempt selector。source 与 target ID 相同时引导使用 `accept --run`。
+命令不推断最新 Run，不合并多轮结果，不接受逐 Attempt selector。source 与 target ID 相同时引导使用不带 `--to` 的 `exp accept --run`。`--confirm-source` 不适用：改名要求行为未变。
+`--json` 只在这种组合下可用。
 
 `--dry` 与正式调用使用同一预检。预览展示 source Run、旧名、目标名，以及每个 Eval、ordinal 和 exact source locator。
 正式调用重新求值一次当前目标，在同一冻结输入与 cutoff 下完成预检和发布；它不把之前的预览当成仍然有效的授权证明。
@@ -25,7 +26,7 @@ niceeval exp rename compare/new --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --jso
 每个 source Planned attempt 必须有唯一且合格的已发布 Attempt，且在目标中恰好对应一次。
 
 source 中存在已移除位置、重复、缺失、悬空或不合格成员时阻断整批，预检失败零业务写入。
-不会通过排除源 Run 中的坏成员或只取交集来成功完成采用。若只需将未变更的部分 Attempt 采用到改名后的 Experiment，可改用 `niceeval accept @<locator>... --to <new-id>` 按相同 `experiment-rename/v1` 规则逐个验证采用。
+不会通过排除源 Run 中的坏成员或只取交集来成功完成采用。若只需将未变更的部分 Attempt 采用到改名后的 Experiment，可改用 `niceeval exp accept @<locator>... --to <new-id>` 按相同 `experiment-rename/v1` 规则逐个验证采用。
 发布的新 Run 只包含本次采用的 source 位置，不为目标其余未涉及位置写入空白屏障，保留它们各自的当前结果。
 source Run 可以仍为 active，只要 cutoff 下所选成员已完整发布。
 
@@ -68,18 +69,18 @@ source Run 与 origin Run 分别校验：选中的 Member 可能引用更早的 
 
 | 情况 | 行为 |
 |---|---|
-| 缺少或重复 `--run`、位置参数不合法 | 用法错误，显示完整命令形状 |
+| 重复 `--run`、同时给出 locator | 用法错误，显示完整命令形状 |
 | exact source Run 不存在或不可读 | 拒绝，并保留 source Run ID |
 | 目标未发现、等于 source或求值失败 | 拒绝，说明目标条件 |
 | source 与 target 范围不闭合 | 拒绝整批，列明位置与原因 |
 | identity、质量或证据资格不合格 | 拒绝整批，保留阻断依据 |
 
-## 与 carry 和 accept 的边界
+## 与 carry 和逐项采用的边界
 
 | 动作 | Experiment identity | 采用条件 | Core relation / action |
 |---|---|---|---|
 | carry | 不变 | 当前 identity 与证据资格满足 | `reference / carried` |
-| accept | 不变，或加 `--to <new-id>` 改名 | 人明确选择合格 Attempt 或完整 Run；跨改名按 `experiment-rename/v1` 逐项验证 | `reference / accepted` |
-| rename | 改变 | 人明确选择完整或局部切片 source Run 与当前目标 | `reference / accepted` |
+| `accept` | 不变，或加 `--to <new-id>` 改名 | 人明确选择合格 Attempt 或完整 Run；跨改名按 `experiment-rename/v1` 逐项验证 | `reference / accepted` |
+| `accept --run --to` | 改变 | 人明确选择完整或局部切片 source Run 与当前目标 | `reference / accepted` |
 
 使用路径见[审阅后采用历史结果](../use-case/cache-adopt-migrated-config.md)。

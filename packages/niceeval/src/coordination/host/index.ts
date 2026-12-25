@@ -1,6 +1,6 @@
 /**
- * Public, supported Host composition boundary for named dispatch claims and
- * scoped Record leases. It is not a generic lock API or a Record writer.
+ * Public, supported Host composition boundary for named dispatch claims.
+ * It is not a generic lock API or a Record writer.
  */
 export { coordinationHost } from "./runtime.ts";
 export type {
@@ -8,13 +8,3 @@ export type {
   CoordinationHostSDK,
   ExecutionClaim,
 } from "./types.ts";
-export type {
-  RecordCoordinationCanceled,
-  RecordCoordinationDeadlineInvalid,
-  RecordCoordinationError,
-  RecordCoordinationStateInvalid,
-  RecordCoordinationTimedOut,
-  RecordCoordinationWaitRequest,
-  RecordWriteFreeze,
-  RecordWriteBatchAdmission,
-} from "../record-leases.ts";

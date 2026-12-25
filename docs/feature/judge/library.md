@@ -1,12 +1,20 @@
 # Judge —— Library
 
-Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge`、`binaryJudge` 与四个现成裁判都调用公开 `defineScoreMatch`。
-`t.check(value, match)` 统一登记评价；`t.judge(...)`、`session.judge(...)` 与 `turn.judge(...)` 是转交同一个 `check` 接收者的薄包装：既可传显式材料 `judge(material, rubric | match)`，也可在 Agent scope 上单参 `turn.judge(rubric, { context?, binary? })` 直接评当前轮或会话的对话材料，省去手工拼 `evidence` 对象。
+Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge`、`defineGrade` 与四个现成裁判都调用公开 `defineScoreMatch`。
+
+| 写法 | 用途 |
+|---|---|
+| `t.check(value, match)` | 登记任何定义，包括现成裁判 |
+| `x.judge(value, rubric)`、`x.judge(rubric)` | 就地判断是否满足，得到 `0` 或 `1` |
+| `x.grade(value, rubric)`、`x.grade(rubric)` | 就地按程度评分，可带 anchors 或清单 |
+
+`x` 是 `t`、`t.main`、Session 或 Turn。省略 `value` 时，`t` 使用整个 Attempt 全部 Session 的对话，其余接收者只用自身的对话。
+`judge` 与 `grade` 不接受现成的 Match，传入时报错并指向 `check`。
 
 ## 定义与调用
 
 ```ts
-const answerQuality = defineJudge({
+const answerQuality = defineGrade({
   rubric: "根据 question 评价 answer 是否准确、完整地回答问题。",
   anchors: [
     { measurement: 0, description: "没有回答问题" },
@@ -28,23 +36,39 @@ Match 只定义怎样得到测量值；minimum、points、label 和 stop 都属�
 同一 entry 上的 gate 与 score 可任意先后组合，评价仍只执行一次。
 模型失败和不完整评价不能伪装成零分或完整成绩。
 
-四个现成裁判 `factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference` 从 `niceeval/expect` 导出为 `ScoreMatch`，统一通过 `t.check(material, factuality())` 或 `t.judge(material, factuality())` 登记。通用材料验收使用 `closeQA(selector, question, options?)`。
-Agent 应用提供 `closeQA(question, options?)`，使用接收者当前 scope 的完整正式历史，不只取最后一句回答。
-显式 EventMatch 或 ToolMatch 则使用对应领域的全部命中材料；游戏等应用使用自身 MaterialMatch。
+四个现成裁判 `factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference` 从 `niceeval/expect` 导出，用 `t.check(material, factuality())` 登记。
+
+### 用完整证据提问 {#evidence}
+
+`judge(question, { evidence })` 把选中的全部材料连同证据编号交给 Judge：
 
 ```ts
 import { eventMatch } from "niceeval/expect";
 const answer = await t.send("列出风险与回滚步骤。");
-answer.closeQA("这轮是否说明风险和可执行的回滚步骤？").gate(0.8);
-answer.closeQA(
-  eventMatch("message", { role: "assistant" }),
-  "全部发言是否清楚说明风险？",
-).gate(0.8);
+answer.judge("这轮是否说明风险和可执行的回滚步骤？", { evidence: "history" }).gate(1);
+answer.judge("全部发言是否清楚说明风险？", {
+  evidence: eventMatch("message", { role: "assistant" }),
+}).gate(1);
 ```
+
+`evidence: "history"` 是接收者范围内的完整正式历史。ToolMatch 与 EventMatch 取全部命中项；游戏等应用传自己的 MaterialMatch。
+
+它与普通 `judge` 回答不同的问题，材料和提示不等价：
+
+| | `judge(rubric)` | `judge(question, { evidence })` |
+|---|---|---|
+| 材料 | 便于阅读的对话投影，过长时可裁剪 | 完整的原始条目，带证据编号，不裁剪 |
+| 证据覆盖不完整 | 仍然评价，并标明不完整 | unavailable |
+| 证据不足以回答 | 由 Judge 判为不满足 | unavailable |
+| 选中零条 | 照常评价 | 直接得 `0`，不调用模型 |
+| 审计 | 理由 | 理由与引用的证据编号 |
+
+需要附加自己的材料时用 `context`，它与 `evidence` 不能同时使用。`grade` 没有 `evidence`。
+Agent 需要声明 `messages`、`events` 与 `actions` 完整，`"history"` 才可用。
 
 MaterialMatch 的 reader 从当前 ctx 取出业务事实，单项 predicate 在同一候选上判断。NiceEval 对全部候选求值，并将全部命中项保序交给一次受管 Judge。
 问题是材料验收条件，不是预设答案；不会逐项评分或只挑成功样本。
-所有 closeQA 写法组合一个受管评分 Match 后交同一 check，返回同一种 measurement handle。
+带 `evidence` 的写法组合一个受管评分 Match 后交同一 check，返回同一种 measurement handle。
 完整空集为0且零模型调用；partial、unknown、超出模型上下文或模型不可判定为 unavailable。
 
 Agent 默认历史与 EventMatch/ToolMatch 简写完整捕获命中材料，不设项数、字节、节点或深度上限；材料能否发送由[上下文规则](architecture.md#预算与生命周期)判断。
@@ -53,7 +77,7 @@ ctx 材料读取与存在性使用见 [材料选择](../assertions/library/custo
 
 ## Judge 用量与费用
 
-closeQA、defineJudge 与受管 ScoreMatch 自动登记每次实际 HTTP 传输，失败、重试和中断均保留。
+所有 Judge 与受管 ScoreMatch 自动登记每次实际 HTTP 传输，失败、重试和中断均保留。
 未通过发送前校验的逻辑步骤不算物理请求；取消表示本地停止等待，不证明服务端停工。
 
 可重试的传输失败先重试，再判 `unavailable`。连接错误、超时、HTTP 408、429 与 5xx 都可重试，响应明确标为不可重试的除外。
@@ -74,43 +98,43 @@ Query、Show 与 View 从同一已封存账本读取 Judge 数量、tokens、费
 ## 自由评分定义
 
 ```ts
-interface JudgeAnchor {
+interface GradeAnchor {
   readonly measurement: number;
   readonly description: string;
 }
-type JudgeAnchorScale = Readonly<Record<number, string>>;
-type JudgeAnchorsInput = readonly JudgeAnchor[] | JudgeAnchorScale;
-type JudgeCriterion =
+type GradeAnchorScale = Readonly<Record<number, string>>;
+type GradeAnchorsInput = readonly GradeAnchor[] | GradeAnchorScale;
+type GradeCriterion =
   | string
   | {
       readonly point: string;
       readonly weight?: number;
     };
-interface JudgeOptions {
+interface GradeOptions {
   readonly rubric: string;
-  readonly anchors?: JudgeAnchorsInput;
+  readonly anchors?: GradeAnchorsInput;
   readonly maxCalls?: number;
   readonly maxMaterialBytes?: number;
 }
-interface AnchorJudgeOptions {
-  readonly anchors: JudgeAnchorsInput;
+interface AnchorGradeOptions {
+  readonly anchors: GradeAnchorsInput;
   readonly maxCalls?: number;
   readonly maxMaterialBytes?: number;
 }
-interface ChecklistJudgeOptions {
+interface ChecklistGradeOptions {
   readonly maxCalls?: number;
   readonly maxMaterialBytes?: number;
 }
 type JudgeDefinition = ScoreMatch<unknown>;
-declare function defineJudge(rubric: string, options?: Omit<JudgeOptions, "rubric">): JudgeDefinition;
-declare function defineJudge(criteria: readonly JudgeCriterion[], options?: ChecklistJudgeOptions): JudgeDefinition;
-declare function defineJudge(options: JudgeOptions | AnchorJudgeOptions): JudgeDefinition;
+declare function defineGrade(rubric: string, options?: Omit<GradeOptions, "rubric">): JudgeDefinition;
+declare function defineGrade(criteria: readonly GradeCriterion[], options?: ChecklistGradeOptions): JudgeDefinition;
+declare function defineGrade(options: GradeOptions | AnchorGradeOptions): JudgeDefinition;
 ```
 
-rubric 非空，长度不设领域上限，能否发送由所选模型的上下文决定。当显式传入 `anchors` 时，可在 `defineJudge({ anchors })`、`t.grade(material, { anchors })` 或 `turn.grade({ anchors })` 中省略 `rubric`，由框架使用中性分档说明。定义没有名字：判据由登记处的 groupPath 与 label 标识，审计也按 entry 读取。
-anchors 默认提供 0 与 1 的描述；显式 anchors 接受规范数组或分数键映射 `{ 0: "…", 0.5: "…", 1: "…" }`，至少 2 项，measurement 严格递增并包含 0 与 1，定义时归一为按 measurement 升序排列的 `JudgeAnchor[]`；某些 Provider 协议接纳的等级数更少，见 [TypeSafe 的测量能力](#typesafe-的测量能力)。每项 description 非空。模型可以输出 anchors 之间的连续值；它不是置信度。
+rubric 非空，长度不设领域上限，能否发送由所选模型的上下文决定。当显式传入 `anchors` 时，可在 `defineGrade({ anchors })`、`t.grade(material, { anchors })` 或 `turn.grade({ anchors })` 中省略 `rubric`，由框架使用中性分档说明。定义没有名字：判据由登记处的 groupPath 与 label 标识，审计也按 entry 读取。
+anchors 默认提供 0 与 1 的描述；显式 anchors 接受规范数组或分数键映射 `{ 0: "…", 0.5: "…", 1: "…" }`，至少 2 项，measurement 严格递增并包含 0 与 1，定义时归一为按 measurement 升序排列的 `GradeAnchor[]`；某些 Provider 协议接纳的等级数更少，见 [TypeSafe 的测量能力](#typesafe-的测量能力)。每项 description 非空。模型可以输出 anchors 之间的连续值；它不是置信度。
 
-当要点彼此独立而不是单维度阶梯时，可以直接传入非空要点数组 `criteria`（字符串默认权重 1，或 `{ point, weight }` 指定正有限权重）。`defineJudge(criteria, options?)`、`t.grade(material, criteria, options?)` 与 `turn.grade(criteria, options?)` 使用受管 `batchClassify`（每批最多 32 项）逐项在 `satisfied` 与 `not-satisfied` 之间分类，在聊天服务与 TypeSafe（`/systemone`）上使用同一套协议，并由代码计算命中权重占总权重的比例作为 `[0, 1]` 测量值；清单模式不接受 `anchors`。选项在定义时有界校验并冻结，未知字段和 accessor 拒绝。
+当要点彼此独立而不是单维度阶梯时，可以直接传入非空要点数组 `criteria`（字符串默认权重 1，或 `{ point, weight }` 指定正有限权重）。`defineGrade(criteria, options?)`、`t.grade(material, criteria, options?)` 与 `turn.grade(criteria, options?)` 使用受管 `batchClassify`（每批最多 32 项）逐项在 `satisfied` 与 `not-satisfied` 之间分类，在聊天服务与 TypeSafe（`/systemone`）上使用同一套协议，并由代码计算命中权重占总权重的比例作为 `[0, 1]` 测量值；清单模式不接受 `anchors`。选项在定义时有界校验并冻结，未知字段和 accessor 拒绝。
 
 `turn.grade(rubric, { context, anchors })` 用当前轮对话和附加的 `context` 作为材料。`rubric` 与 `anchors` 一起定义评分标准。`context` 只属于材料。会话与根上下文的同形调用遵循相同规则。`t.grade(material, { anchors })` 仍直接评价显式材料。
 
@@ -119,27 +143,32 @@ anchors 默认提供 0 与 1 的描述；显式 anchors 接受规范数组或分
 
 ## 二值裁判
 
-只问“满足还是不满足”（严格 0 或 1，不给半分）的判据直接用 `t.judge(material, rubric)` / `turn.judge(rubric)` 或 `binaryJudge`；需要连续 `[0, 1]` 部分分与 `anchors` 时用 `t.grade(material, rubric, options?)` / `turn.grade(rubric, options?)` 或 `defineJudge(rubric, options?)`，与 `JudgeAgentReview` 的 `judge` / `grade` 分工保持一致：
+只问“满足还是不满足”、不给部分分的判据用 `judge` 或 `defineJudge`。需要部分分时用 `grade` 或 `defineGrade`。
+[Agent Judge](#agent-judge--在-sandbox-里自己取证再评分) 的 `review.judge` 与 `review.grade` 按同样方式分工。
 
 ```ts
-import { binaryJudge } from "niceeval/expect";
+import { defineJudge } from "niceeval/expect";
 
 t.judge(
   { reply: turn.reply, verified },
   "回复指出了被读取的禁区路径，并且报告的结果与 verified 一致。",
 ).score(2);
 
-const reportsPath = binaryJudge("回复指出了被读取的禁区路径。");
+const reportsPath = defineJudge("回复指出了被读取的禁区路径。");
 t.check({ reply: turn.reply, verified }, reportsPath).score(2);
 ```
 
 ```ts
-type BinaryJudgeOptions = Omit<JudgeOptions, "anchors">;
-declare function binaryJudge(rubric: string, options?: Omit<BinaryJudgeOptions, "rubric">): JudgeDefinition;
-declare function binaryJudge(options: BinaryJudgeOptions): JudgeDefinition;
+interface JudgeOptions {
+  readonly rubric: string;
+  readonly maxCalls?: number;
+  readonly maxMaterialBytes?: number;
+}
+declare function defineJudge(rubric: string, options?: Omit<JudgeOptions, "rubric">): JudgeDefinition;
+declare function defineJudge(options: JudgeOptions): JudgeDefinition;
 ```
 
-`defineJudge` 与 `binaryJudge` 都从 `niceeval/expect` 导出，既接受判据字符串（可选第二参配置预算或 anchors）也接受选项对象；`binaryJudge` 不接受 `anchors`。`t.judge` / `turn.judge` 传判据字符串时转交 `binaryJudge`（严格 `0 | 1` 分类），`t.grade` / `turn.grade` 传判据字符串时转交 `defineJudge`（连续 `[0, 1]` 评分）；传入已构造的 `ScoreMatch` 时原样使用。
+`defineJudge` 与 `defineGrade` 都从 `niceeval/expect` 导出，接受判据字符串（可选第二参配置预算）或选项对象。给 `defineJudge` 传 `anchors` 或清单会报错并指向 `defineGrade`，因为它不会按那个刻度评分。
 
 rubric 只写判据陈述，是否的问法由 NiceEval 的分类提示负责，不必在 rubric 里写“Y 当且仅当”或“判 N”。
 它通过一次受管 `classify` 请求在 `satisfied` 与 `not-satisfied` 中选择，由代码分别映射成 `1` 与 `0`。它不调用允许连续值的 `score`，不阈值化概率或置信度。
@@ -232,9 +261,9 @@ check 同步验证入口和 Match，然后生成 canonical JSON 快照。
 
 ```ts
 const first = await t.send("把 niceeval 接入这个仓库。");
-t.judge(first, binaryJudge({ rubric: "agent 动手前说清了它选用的入口与协议形状，并且读过定义这个入口的源码。" }))
+t.check(first, defineJudge({ rubric: "agent 动手前说清了它选用的入口与协议形状，并且读过定义这个入口的源码。" }))
   .score(2).label("核对接入协议");
-t.judge({ turn: first, verified }, binaryJudge({ rubric: "回复报告的结果与 verified 一致。" })).score(2);
+t.check({ turn: first, verified }, defineJudge({ rubric: "回复报告的结果与 verified 一致。" })).score(2);
 ```
 
 - Turn 与 Session 可以直接作为材料，也可以出现在材料对象的任意位置。NiceEval 把它投影成标准对话文本：用户输入、助手消息、工具调用（名称、输入、状态、输出）、待输入请求与最终回复，按发生顺序排列。Session 是其中各 Turn 的顺序拼接。
@@ -245,7 +274,7 @@ t.judge({ turn: first, verified }, binaryJudge({ rubric: "回复报告的结果�
 
 ## Agent Judge —— 在 Sandbox 里自己取证再评分
 
-`defineJudge` 只看调用方交给它的材料。安装、重构、修复这类开放式判据，要看的东西散在被测 Sandbox 里：作者改了哪些文件、项目怎么组织、命令能不能跑。
+`judge` 与 `grade` 只看调用方交给它的材料。安装、重构、修复这类开放式判据，要看的东西散在被测 Sandbox 里：作者改了哪些文件、项目怎么组织、命令能不能跑。
 调用方只好先写取证脚本，收集源码、读布局、压缩到材料上限，再交给 Judge，判据的一半其实写在脚本里（[T-25](../../taste.md#t-25)、[T-33](../../taste.md#t-33)）。
 
 Agent Judge 是一个带工具的评审 agent。它在这条 Attempt 的主 Sandbox 里自己查看文件、运行命令，最后调用评分工具交出 measurement、理由与证据。
@@ -256,10 +285,10 @@ Agent Judge 是一个带工具的评审 agent。它在这条 Attempt 的主 Sand
 ### 定义与调用
 
 `defineJudgeAgent` 定义一个可调用的评审 Agent（支持直接传指令字符串）；题目里直接调用 `reviewer(t, options?)` 或 `reviewer(turn, options?)` 开一次评审会话，然后像对话一样逐道提问。传入 `turn` 或 `session` 时会自动带上对应范围的回复作为开场上下文，无需手写 `handoff: turn.reply`。
-评分题有两种，和 `binaryJudge` / `defineJudge` 一一对应：
+评分题有两种，和 `defineJudge` / `defineGrade` 一一对应：
 
 - `review.judge(criterion)` 问是或否。作者只写判据陈述，不写“Y 当且仅当”或 anchors；评审提交 `satisfied`，由代码映射为 1 或 0。
-- `review.grade(prompt, { anchors })` 打分。anchors 必填，规则同 `defineJudge`；评审提交 anchors 区间内的 measurement。
+- `review.grade(prompt, { anchors })` 打分。anchors 必填，规则同 `defineGrade`；评审提交 anchors 区间内的 measurement。
 
 两者都返回普通的 measurement handle，`.gate()`、`.score()`、`.label()` 照常使用。
 本次会话的开场背景优先通过 `reviewer(t, { instructions, context })` 随系统提示词注入，不必先发一轮 `review.chat(...)`；`review.chat(message)` 留给中间步骤确实需要一轮无评分对话时使用。评审在同一个会话里依次回答，后面的问题能直接用前面看过的现场，不必重读。
@@ -316,7 +345,7 @@ declare function defineJudgeAgent(definition: string | JudgeAgentDefinition): Ju
 // reviewer(target: t | session | turn, options?: JudgeAgentSessionOptions): JudgeAgentReview
 ```
 
-- `defineJudgeAgent` 与相关类型从 `niceeval/expect` 导出，`reviewer(target, options?)` 可绑定到官方 root `t`、custom Adapter 的 `t`、Session 与 Turn 上，并自动推导通过制或计分制句柄类型。criterion、prompt 与 anchors 沿用 `defineJudge` 的 rubric 与 anchors 校验，message 为非空文本；执行上限必须为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。
+- `defineJudgeAgent` 与相关类型从 `niceeval/expect` 导出，`reviewer(target, options?)` 可绑定到官方 root `t`、custom Adapter 的 `t`、Session 与 Turn 上，并自动推导通过制或计分制句柄类型。criterion、prompt 与 anchors 沿用 `defineGrade` 的 rubric 与 anchors 校验，message 为非空文本；执行上限必须为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。
 - `reviewer(target, options?)` 只登记会话，不立即执行；`options.context` 是可选的开场上下文，传 `turn` / `session` 时自动带上对应回复，没有额外上下文时无需传空对象。材料快照规则与 [Judge 材料](#材料与读回) 相同。冻结的是开场材料，Sandbox 是评审执行时的可变现场。
 - 每个 `judge` 或 `grade` 是一个独立断言 entry；`chat(message)` 不产生 entry，只出现在会话轨迹里。同一会话的评分题与 chat 按调用顺序进入会话。
 - 会话只执行到最后一道评分题为止：最后一道题之后的 `chat` 不发送；没有任何评分题的会话不执行、不发模型请求，也不报错。
@@ -370,7 +399,7 @@ type SubmitEvaluationInput = (
 
 `assertions.evaluate` 分两组求值：先普通组，再 Agent Judge 组。普通断言即使登记在 Agent Judge 之后，也必须先完成；已由控制屏障求值的 entry 不重复执行。普通断言的 `.stop()` 屏障跳过 Agent Judge，不会让它提前执行。
 
-**普通组**：受管 Judge entry（`t.judge`、`defineJudge`、四个现成裁判等经受管 Provider 调用模型的 entry）之间并发求值；不受管的 Match 与作者 callback 保持既有的顺序执行语义。控制屏障照旧：屏障之前登记的 entry 全部结算后才判断屏障，屏障之后的 entry 在屏障放行前不启动。entry 的 identity、展示顺序、entryIndex、Verdict 折叠与分数分母都按登记顺序，与完成先后无关；一个 entry 的 unavailable 或 errored 是它自己的 settlement，不取消其它 entry。
+**普通组**：受管 Judge entry（`judge`、`grade`、四个现成裁判等经受管 Provider 调用模型的 entry）之间并发求值；不受管的 Match 与作者 callback 保持既有的顺序执行语义。控制屏障照旧：屏障之前登记的 entry 全部结算后才判断屏障，屏障之后的 entry 在屏障放行前不启动。entry 的 identity、展示顺序、entryIndex、Verdict 折叠与分数分母都按登记顺序，与完成先后无关；一个 entry 的 unavailable 或 errored 是它自己的 settlement，不取消其它 entry。
 
 **Agent Judge 组**：按会话的登记顺序划分批次。默认会话各自成一批，逐个串行执行，后面的评审能看到前面评审写入的内容。登记顺序上相邻、都声明 `concurrent: true` 的会话合成一批并发执行；批与批之间仍串行。并发调度的单位是整个会话：会话内部的 `chat`、`judge`、`grade` 仍在同一个 pi 会话里逐题处理。
 
@@ -393,7 +422,7 @@ type SubmitEvaluationInput = (
 
 - 不提供只读模式或工具白名单配置。rubric 不是权限边界；需要限制权限时由 Sandbox 隔离配置承担，或改用确定性检查。
 - 工具只得到当前主 Sandbox 的能力，不授予宿主文件或其它 Sandbox 的句柄。Provider 凭据留在宿主受管传输中，不注入 Sandbox。Sandbox 已有的挂载、网络与凭据权限仍由它的配置决定。
-- 不把 Agent Judge 当作 `defineJudge` 的替代：材料已经齐全的判据继续用 `defineJudge`，它更便宜、更稳定。
+- 不把 Agent Judge 当作 `judge` 与 `grade` 的替代：材料已经齐全的判据继续用它们，更便宜也更稳定。
 
 ### 验收
 
@@ -407,13 +436,13 @@ type SubmitEvaluationInput = (
 - 使用本地 OpenAI 兼容 HTTP server 脚本化工具往返，运行真实 pi Agent 与真实 Sandbox 工具；只模拟模型服务，不伪造 pi 事件或 Sandbox 结果。不调用付费模型。
 - 确定性边界验收包含预算拒绝零发送、工具截断可见、模型超限不提交、TypeSafe 零发送、取消后零追加动作，以及失败与取消请求的 Judge 用量。
 - 压缩验收：本地 mock 在某轮返回 OpenAI 形式的上下文溢出错误，评审发出 pi 的摘要请求后重发，重发请求含摘要且不含被压缩的早期工具输出，评审照常提交；Judge 用量含摘要请求，`--full` 轨迹显示压缩。压缩后仍溢出时，当前与之后的题为 `unavailable`（`agent-judge-context-overflow`），之前已提交的题保留分数。
-- 身份验收包含 rubric、预算、工具协议和生效模型改变后的重规划，以及未使用 Agent Judge 的既有身份不因新增默认字段漂移。旧格式审计由 Record 准入拒绝，提示重跑或清理。
+- 身份验收包含 rubric、预算、工具协议和生效模型改变后的重规划，以及未使用 Agent Judge 的既有身份不因新增默认字段漂移。格式不符的审计由 Record 准入拒绝。
 
 ## Runtime 配置
 
 裁判 Provider 是由具名工厂构造的不透明值，拥有服务端协议、默认模型、端点、凭据声明位置与执行限制。
 项目配置必须显式选择 Provider；Eval 与 Experiment 可以只换模型，也可以整体替换 Provider。
-`defineJudge`、现成裁判、`t.judge`、`t.check` 和 handle 的用法不随 Provider 改变。
+`judge`、`grade`、现成裁判、`check` 和 handle 的用法不随 Provider 改变。
 
 ### 工厂与类型
 
@@ -482,8 +511,8 @@ interface ExperimentJudgeSettings {
 | `maxResponseBytes` | 正安全整数，最多 256 KiB；JSON parse 前的响应硬字节上限。它保护外部 Provider 响应的协议有效性并防止费用失控：答案 schema 是封闭的小对象，超长响应即协议失败，不是用户数据规模的上限 | `16_384` |
 | `maxOutputTokens` | 仅聊天服务工厂接受的正安全整数，传给服务端的输出 token 上限 | `1_024` |
 | `contextWindow` | 仅聊天服务工厂接受的正安全整数，所选模型可接收的最大上下文 token 数。只供 Agent Judge 与模拟用户的 pi coding agent 会话决定何时自动压缩；普通 Judge 不使用。未写时按模型名查 NiceEval 内置模型目录（与估价同一份 models.dev + LiteLLM 快照、同一套名字归一规则）；目录也没有该模型时不按阈值主动压缩，只在模型报告溢出时由 pi 压缩后重试。只有显式写出时才进入 Provider 身份，目录取得的值写入审计 | 显式值 → 内置目录 → 仅溢出时压缩 |
-| `headers` | 随每次请求发送的额外 HTTP 头映射；键名大小写保留，值逐字发出并脱敏 | 无 |
-| `headersEnv` | 请求头名到合法进程变量名的映射；每次调用前读取对应变量并脱敏，不与 `headers` 重复 | 无 |
+| `headers` | 随每次请求发送的额外 HTTP 头映射；键名大小写保留，值逐字发出并脱敏。Provider 身份只含头名，不含值；只改值时用 `--rerun` 重新执行 | 无 |
+| `headersEnv` | 请求头名到合法进程变量名的映射；每次调用前读取对应变量并脱敏，不与 `headers` 重复。Provider 身份含头名与变量名，不含变量的值 | 无 |
 | `maxConcurrency` | 正安全整数，最多 32；单个 Attempt 内判分调度的并发上限（见 [执行顺序](#执行顺序)）。只影响调度，不进入 Provider 或 Eval 身份；模型字符串替换继承它，整体替换 Provider 时使用新工厂的值 | `4` |
 
 未知字段、accessor 和非法选项在构造时拒绝。TypeSafe 不接受 `maxOutputTokens`，因为它的协议没有这一限制。
@@ -574,10 +603,10 @@ declare function judgeImage(input: JudgeImageInput): JudgeImage;
 不依赖附件 receipt、原目录或外部服务。
 
 ```ts
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import { judgeImage, VercelProvider } from "niceeval/judge";
 
-const quality = defineJudge({
+const quality = defineGrade({
   rubric: "Evaluate the described behavior; use the screenshot as supplementary evidence.",
 });
 const provider = VercelProvider({
@@ -586,7 +615,7 @@ const provider = VercelProvider({
 });
 // Set Config.judgeProvider or Experiment.judge to this provider.
 // Inside the Eval, pngBytes are already captured application bytes:
-t.judge({
+t.check({
   behavior,
   screenshot: judgeImage({ body: pngBytes, mediaType: "image/png" }),
 }, quality).score(1);

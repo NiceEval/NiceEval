@@ -339,24 +339,3 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
     }).pipe(Effect.mapError((cause) => recoverFailure(runId, cause))),
   );
 }
-
-export const unavailableRunLifecycleAdapter: RunLifecycleAdapter = Object.freeze({
-  delete: ({ runId }: { readonly cwd: string; readonly runId: string }) =>
-    Effect.fail(
-      new RunDeleteError({
-        operation: "delete",
-        code: "run-lifecycle-adapter-unavailable",
-        message: `Run ${runId} cannot be deleted because the Run lifecycle adapter is not installed.`,
-        cause: undefined,
-      }),
-    ),
-  recover: ({ runId }: { readonly cwd: string; readonly runId: string }) =>
-    Effect.fail(
-      new RunRecoverError({
-        operation: "recover",
-        code: "run-lifecycle-adapter-unavailable",
-        message: `Run ${runId} cannot be recovered because the Run lifecycle adapter is not installed.`,
-        cause: undefined,
-      }),
-    ),
-});

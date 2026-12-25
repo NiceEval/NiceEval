@@ -15,7 +15,7 @@ published Run and Attempt facts
 - `show` 以对象、方面与 ID 寻址，是唯一的检查入口，按需交付终端文本或 `--json` 机器 document；`compare` 比较两组 Run。CLI 不接受手写 JSON request。
 - [Insight](../insight/README.md) 只呈现闭合结果，不从 SQLite rows 或逐项结果重算业务语义。
 
-默认 source 是项目内唯一 canonical `.niceeval/record.sqlite`；Run 为 `active` 时它已经包含 Run create 和全部已发布
+默认 source 是项目内唯一 canonical `.niceeval/record-4.sqlite`；Run 为 `active` 时它已经包含 Run create 和全部已发布
 Attempt。schema、WAL、staging 和 private generation 都是内部细节；调用方只选择 Run、Attempt、Experiment 或比较对象，
 不选择内部 Record representation。
 
@@ -113,8 +113,42 @@ state、issues 与 refs。没有成本的 Attempt 不是零。
 
 token `MetricValue` 优先使用 Adapter 持久化的每次物理调用输入总量。输入总量缺席时汇总不含缓存的输入量与已知缓存分项，
 然后加上输出量。缺少必要分项时保留已知小计并标为 partial；没有 Adapter 用量与 Agent 用量事实时为 unavailable，不按零聚合。
-`experiment.get` 只交付 exact Experiment 的 aggregate 与 cells。`runs.compare` 固定提供 `side-by-side`、`exact`、
-`paired`，并交付 left/right/pair denominator、unmatched、excluded、missing、issues 与 Evidence。
+`experiment.get` 只交付 exact Experiment 的 aggregate 与 cells。`runs.compare` 交付两侧的成员、按题差值、
+excluded、issues 与 Evidence，请求带 `maxDrop` 时另有 `gate`。它不设比较模式：题目集合不同由 `evalsWithoutPair` 表示，逐次配对没有统计含义。
+选择对象是 Run ID 或 Experiment ID，后者的成员与 `experiment.get` 相同。
+
+### 按题比较的区间 {#paired-eval-difference}
+
+`runs.compare` 的 `evalDifference` 以题为独立单位估计候选减对照的平均差值。同一题的多次采样先取平均，每题权重相同。
+
+- 通过率：`passed` 计 100，`failed` 计 0，差值以百分点计。
+- 得分：使用 Attempt 得分，差值以分计。该题满分取两侧出现过的最高值，因为提前停止的 Attempt 记录的满分较小。
+- 同一题出现在一侧的多个 Experiment 时，只在两侧都有的 Experiment 内比较，再合成一题。
+
+区间是解析计算，没有随机抽样，同一输入总得到同一结果。计算上限时，在各题差值之外加入一道未见过的题，它向上变动一步。
+计算下限时，这道题向下变动一步。两端各取 95% Student t 界限，自由度等于题数，并截到每题平均满分的正负范围内。
+
+“一步”是各题 `1 / 较少一侧的采样数` 的平均值乘以最高满分，即一次采样改变结果时一道题的变动。通过率的满分是 100。
+得分没有固定步长：至少 6 题有变动且两侧采样数相同时，改用它与最大已观察变动中较小的一个，变动按该题满分折算。
+
+这道题解决小样本的虚假确定性。20 题各 1 次且差值全为零时，朴素 bootstrap 与普通 t 区间的宽度都是零，这里得到约 ±14.7 个百分点。
+下限大于零为 `better`，上限小于零为 `worse`，其余为 `inconclusive`。`inconclusive` 表示证据不足，不表示两侧相同。
+
+`errored`、`skipped`、缺失和无完整得分的 Attempt 不进入平均值，在 `excluded` 中按侧计数。因 early exit 没有运行的位置不计为缺失。
+`candidateGaps` 只统计对照可以比较的题上候选缺少的结果，供[下降门禁](cli.md#drop-gate)判断候选是否齐全。
+同一 Attempt 被两侧沿用时，它不能证明自己与自己有无差别，所以从两侧去掉并计入 `sharedAttempts`。
+
+方法假设题与题相互独立，同一题的采样也相互独立。使用结论时注意以下局限：
+
+- 题少时偏保守，区间宽于 95% 所需，较小的真实差距会得到 `inconclusive`。
+- 每题多次采样只能减少该题的随机误差。结论适用于已比较的题；罕见且结果相反的题没有被抽到时，区间不反映它。
+- 执行错误若与质量相关，排除后的差值会偏向错误较多的一侧。因此候选结果不齐全时，门禁不会判为通过。
+- early exit 在首次通过后停止，会使单题通过率偏高。两侧应使用相同的 early exit 设置。
+- 通过率与得分各有一个 95% 区间，没有做多重比较校正。
+- 各题满分相差很大时，满分高的题对平均分影响更大，区间也更宽。
+
+门禁用同一个区间判定，规则见[下降门禁](cli.md#drop-gate)。真实下降恰好等于门限时，误放行与误拦截的比例各约 2.5% 或更低。
+`needed` 假设新增结果与现有结果相似，由同一公式推算，最多推算到 1000；它是规划用的估计，不是保证。
 
 Attempt operation 都使用 canonical locator。`attempt.get` 交付身份、outcome、Verdict、score、Assertion 索引、Evidence
 coverage、limitations、section states、诊断条目与 `stoppedAt`。sources、trace、timing、usage、diff 和 artifacts 各自关闭一个固定 evidence

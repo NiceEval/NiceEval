@@ -55,22 +55,22 @@ describe("Judge precheck isolation and concurrency scheduling", () => {
         evals: {
           "missing-key.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineJudge, equals } from "niceeval/expect";
+            import { defineGrade, equals } from "niceeval/expect";
             export default defineScoreEval({
               test(t) {
                 t.check(1, equals(1)).score(1).label("Local check");
-                t.judge({ text: "hello" }, defineJudge({ rubric: "Check" })).score(2).label("Missing key judge");
+                t.check({ text: "hello" }, defineGrade({ rubric: "Check" })).score(2).label("Missing key judge");
               },
             });
           `,
           "inline-key.eval.ts": `
             import { defineScoreEval } from "niceeval";
-            import { defineJudge } from "niceeval/expect";
+            import { defineGrade } from "niceeval/expect";
             import { OpenAIProvider } from "niceeval/judge";
             export default defineScoreEval({
               judge: OpenAIProvider({ model: "inline-model", baseUrl: ${JSON.stringify(server.baseUrl)}, apiKey: "inline-ok" }),
               test(t) {
-                t.judge({ text: "hello" }, defineJudge({ rubric: "Check" })).score(2).label("Inline key judge");
+                t.check({ text: "hello" }, defineGrade({ rubric: "Check" })).score(2).label("Inline key judge");
               },
             });
           `,
@@ -208,12 +208,12 @@ describe("Judge precheck isolation and concurrency scheduling", () => {
             evals: {
               "conc.eval.ts": `
                 import { defineScoreEval } from "niceeval";
-                import { defineJudge } from "niceeval/expect";
+                import { defineGrade } from "niceeval/expect";
                 export default defineScoreEval({
                   async test(t) {
                     await t.send("go");
                     for (let i = 0; i < 4; i++) {
-                      t.judge(\`ordinary-\${i}\`, defineJudge({ rubric: \`ordinary-\${i}\` })).score(1).label(\`ordinary-\${i}\`);
+                      t.check(\`ordinary-\${i}\`, defineGrade({ rubric: \`ordinary-\${i}\` })).score(1).label(\`ordinary-\${i}\`);
                     }
                   },
                 });
@@ -489,12 +489,12 @@ describe("Judge precheck isolation and concurrency scheduling", () => {
             evals: {
               "sessions.eval.ts": `
                 import { defineScoreEval } from "niceeval";
-                import { defineJudgeAgent, defineJudge } from "niceeval/expect";
+                import { defineJudgeAgent, defineGrade } from "niceeval/expect";
                 export default defineScoreEval({
                   async test(t) {
                     await t.send("go");
                     for (let i = 0; i < 4; i++) {
-                      t.judge(\`ordinary-\${i}\`, defineJudge({ rubric: \`ordinary-\${i}\` })).score(1).label(\`ordinary-\${i}\`);
+                      t.check(\`ordinary-\${i}\`, defineGrade({ rubric: \`ordinary-\${i}\` })).score(1).label(\`ordinary-\${i}\`);
                     }
                     for (const name of ["alpha", "beta", "boundary", "gamma", "delta"]) {
                       const review = defineJudgeAgent({
@@ -645,10 +645,10 @@ describe("Judge retry policy, Retry-After bounds, and abort during backoff", () 
           evals: {
             "retry.eval.ts": `
               import { defineScoreEval } from "niceeval";
-              import { defineJudge } from "niceeval/expect";
+              import { defineGrade } from "niceeval/expect";
               export default defineScoreEval({
                 test(t) {
-                  t.judge({ text: "hello" }, defineJudge({ rubric: "Retry check" })).score(1).label("Retry policy");
+                  t.check({ text: "hello" }, defineGrade({ rubric: "Retry check" })).score(1).label("Retry policy");
                 },
               });
             `,
@@ -762,9 +762,9 @@ describe("Judge retry policy, Retry-After bounds, and abort during backoff", () 
       evals: {
         "rc.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           export default defineScoreEval({
-            test(t) { t.judge({ text: "hello" }, defineJudge({ rubric: "Check" })).score(1); },
+            test(t) { t.check({ text: "hello" }, defineGrade({ rubric: "Check" })).score(1); },
           });
         `,
       },
@@ -841,9 +841,9 @@ describe("Ordinary Judge HTTP 200 errors", () => {
       evals: Object.fromEntries(scenarios.map(({ name }) => [
         `${name}.eval.ts`,
         `import { defineScoreEval } from "niceeval";
-        import { defineJudge } from "niceeval/expect";
+        import { defineGrade } from "niceeval/expect";
         export default defineScoreEval({ judge: ${JSON.stringify(name)},
-          test(t) { t.judge("input", defineJudge({ rubric: "Check" })).score(1); } });`,
+          test(t) { t.check("input", defineGrade({ rubric: "Check" })).score(1); } });`,
       ])),
       experiments: { "retry.ts": `import { defineExperiment } from "niceeval";
         import agent from "../agent.ts";

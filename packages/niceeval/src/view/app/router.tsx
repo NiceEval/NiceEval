@@ -2,9 +2,9 @@ import { createHashRouter, replace, useRouteError, type LoaderFunctionArgs } fro
 import { useTranslation } from "react-i18next";
 import { ViewRuntime, InspectionRuntimeProvider, type GenerationLease } from "./features/insight/data/index.ts";
 import { overviewOperation, projectOperation, RouteInputError } from "./features/insight/data/operations.ts";
-import { attemptQueryOptions } from "./features/insight/attempt/data/load.ts";
-import { resultsQueryOptions, experimentQueryOptions } from "./features/insight/results/load.ts";
-import { closeOverview, type ClosedOverview } from "./features/insight/results/model.ts";
+import { prepareAttempt } from "./features/insight/attempt/data/load.ts";
+import { resultsQueryOptions } from "./features/insight/results/load.ts";
+import { closeOverview, currentFailingExperiments, type ClosedOverview } from "./features/insight/results/model.ts";
 import { runQueryOptions } from "./features/insight/run/load.ts";
 import {
   InsightApp,
@@ -32,7 +32,7 @@ export interface RefreshResult {
   readonly manifest: ViewManifest;
   readonly selectionChanged: boolean;
 }
-export class GenerationPrepareError extends Error {
+class GenerationPrepareError extends Error {
   readonly classification = "generation-prepare" as const;
   readonly translationKey = "report.unableToLoad" as const;
 }
@@ -62,7 +62,7 @@ export async function createViewRouter(unmountRoot: () => void) {
   let overview: ClosedOverview;
   try {
     overview = await loadOverview(prepared.lease, initialDescriptor.targetMode, selectedRunIds);
-    manifest = viewManifest(overview.catalog, selectedRunIds);
+    manifest = overviewManifest(overview, selectedRunIds);
     const initialLocation = decodeInitialHashLocation(manifest.defaultRoute);
     const preparedLocation =
       targetForRoute(manifest, initialLocation.pathname) === undefined
@@ -149,7 +149,7 @@ export async function createViewRouter(unmountRoot: () => void) {
                 if (descriptor.targetMode === "unavailable")
                   throw new GenerationPrepareError("Current project target is unavailable.");
                 const nextOverview = await loadOverview(candidate.lease, descriptor.targetMode, selectedRunIds);
-                const nextManifest = viewManifest(nextOverview.catalog, selectedRunIds);
+                const nextManifest = overviewManifest(nextOverview, selectedRunIds);
                 const selection = refreshSelection(
                   generations.current!.snapshot.overview,
                   nextOverview,
@@ -404,17 +404,17 @@ async function prepareTargetModel(
   target: InsightTarget,
 ): Promise<void> {
   const generation = lease.generation.binding;
-  if (target.kind === "attempt")
-    await generation.queryClient.fetchQuery(attemptQueryOptions(generation, target.locator));
+  if (target.kind === "attempt") await prepareAttempt(generation, target.locator);
   else if (target.kind === "run") await generation.queryClient.fetchQuery(runQueryOptions(generation, target.runId));
-  else if (target.kind === "experiment")
-    await generation.queryClient.fetchQuery(
-      experimentQueryOptions(generation, overview, targetMode, target.experimentId),
-    );
-  else
-    await generation.queryClient.fetchQuery(
-      resultsQueryOptions(generation, manifest, overview, targetMode, target.groupKind, target.key),
-    );
+  else await generation.queryClient.fetchQuery(resultsQueryOptions(generation, manifest, overview, targetMode, target));
+}
+
+function overviewManifest(overview: ClosedOverview, runIds: readonly string[]): ViewManifest {
+  return viewManifest(
+    overview.catalog,
+    runIds,
+    overview.failingExperiments.map(({ experimentId }) => experimentId),
+  );
 }
 
 function refreshSelection(
@@ -484,10 +484,11 @@ async function loadOverview(
 ): Promise<ClosedOverview> {
   if (mode === "current") {
     const { project, selection } = await lease.inspect(projectOperation());
-    if (runIds.length === 0) return closeOverview({ overview: project, selection });
+    const failingExperiments = currentFailingExperiments(project);
+    if (runIds.length === 0) return { ...closeOverview({ overview: project, selection }), failingExperiments };
     const requested = closeOverview(await lease.inspect(overviewOperation(runIds)));
     return withCurrentCatalog(
-      requested,
+      { ...requested, failingExperiments },
       project.experiments.map((entry) => entry.experimentId),
     );
   }

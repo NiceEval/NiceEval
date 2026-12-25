@@ -6,6 +6,7 @@ import { userDatabaseHost, type UserDatabase } from "../../user-database/index.t
 import { BeforeCacheLookupError, type BeforeCacheError, type BeforeCacheStep } from "../backend.ts";
 import type { MaterializedSandboxCase } from "../case-types.ts";
 import { beforeCacheFailureDetail, decodeSnapshotLocator } from "./failure.ts";
+import { releaseAbandonedSandboxHolds } from "./abandoned-holds.ts";
 import { buildRemoteSnapshotDescription, buildRemoteSnapshotName } from "./naming.ts";
 import { beforeCacheReplacementScope } from "../before-cache-replacement.ts";
 import type {
@@ -219,8 +220,10 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
           }
           if (snapshotId === state.target.baseIdentity || snapshotId === state.target.baseReference)
             return yield* Effect.fail("matched the declared Base");
-          yield* driver.deleteSnapshot(state.plan, snapshotId).pipe(Effect.mapError(() => "snapshot deletion failed"));
-          return true;
+          const deleted = yield* driver
+            .deleteSnapshot(state.plan, snapshotId)
+            .pipe(Effect.mapError(() => "snapshot deletion failed"));
+          return deleted !== "in-use";
         }),
       );
       const settled = yield* timedRequest(state, {
@@ -290,6 +293,12 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
           Effect.orDie,
         ),
       );
+      const { instanceExists } = driver;
+      if (instanceExists !== undefined)
+        yield* releaseAbandonedSandboxHolds(database, state.domain, (instance) => instanceExists(plan, instance)).pipe(
+          // A hold that could not be checked stays; the next Run checks it again.
+          Effect.catch(() => Effect.void),
+        );
       yield* Effect.forkScoped(
         Effect.gen(function* () {
           while (true) {
@@ -340,7 +349,7 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
     const known = targets.get(key)?.get(plan);
     const disabled = known === undefined ? undefined : disabledDomains.get(runKey(context, known));
     if (disabled !== undefined) return yield* disabled;
-    const target = yield* driver.resolveBase(plan).pipe(
+    const target = yield* driver.resolveBase(plan, context.buildLocators).pipe(
       Effect.mapError(
         () =>
           new BeforeCacheLookupError({
@@ -575,7 +584,8 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
       const closeInstance = yield* Effect.cached(Scope.close(child, Exit.void));
       let released = false;
       const release = Effect.fn("remoteSnapshot.releaseSandboxHold")(function* () {
-        if (released) return;
+        // A kept scene still runs from this snapshot, so its hold outlives the Attempt.
+        if (released || sandbox?.group.retained === true) return;
         yield* timedRequest(state, { operation: "release-sandbox", holdId });
         released = true;
       });
@@ -731,15 +741,17 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
       const values = step.knownSensitiveValues.filter((value) => value.length > 0);
       if (values.length > 0) {
         const scan = yield* Effect.result(
-          io((signal) =>
-            staging.authorBackend.runCommand(
-              "node",
-              ["-e", SensitiveScan, Buffer.from(JSON.stringify(values)).toString("base64")],
-              { user: "root", signal },
-            ),
-          ),
+          driver.containsSensitive?.(plan, staging, values).pipe(Effect.mapError(stagingError)) ??
+            io(async (signal) => {
+              const result = await staging.authorBackend.runCommand(
+                "node",
+                ["-e", SensitiveScan, Buffer.from(JSON.stringify(values)).toString("base64")],
+                { user: "root", signal },
+              );
+              return result.exitCode !== 0 || result.stdout !== "clean";
+            }),
         );
-        if (Result.isFailure(scan) || scan.success.exitCode !== 0 || scan.success.stdout !== "clean")
+        if (Result.isFailure(scan) || scan.success)
           return degraded("sensitive-state", "Known sensitive bytes could not be ruled out");
       }
       const artifactId = reservation.entry.artifact_id;
@@ -832,10 +844,11 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
 
   return {
     continuesStaging: driver.sourceUsableAfterSnapshot,
+    ...(driver.baseGroup === undefined ? {} : { baseGroup: driver.baseGroup }),
     requiresUserDatabase: true,
     supportsAgentDerived: true,
     eligibility: (plan, context) =>
-      driver.resolveBase(plan).pipe(
+      driver.resolveBase(plan, context.buildLocators).pipe(
         Effect.map((target) =>
           target._tag === "Ineligible"
             ? { _tag: "Unsupported" as const, code: target.code, reason: target.reason }

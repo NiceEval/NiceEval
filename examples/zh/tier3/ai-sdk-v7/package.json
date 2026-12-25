@@ -31,7 +31,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.2.0",
     "concurrently": "^9.2.5",
-    "niceeval": "link:../../../..",
+    "niceeval": "link:../../../../packages/niceeval",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",

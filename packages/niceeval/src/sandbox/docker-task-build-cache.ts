@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { constants as fsConstants, readFileSync } from "node:fs";
+import { constants as fsConstants } from "node:fs";
 import { access } from "node:fs/promises";
-import { homedir, hostname } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { decodeJsonRecord } from "../shared/json-value.ts";
 import type {
   DockerCapacityObservation as ProviderCapacityObservation,
@@ -13,11 +13,10 @@ import type {
   DockerCacheInventoryEntry,
   DockerCacheDomainDescriptor as CacheDomainDescriptor,
 } from "../docker/cache-administration.ts";
-import {
-  type DockerHolderIdentity,
-  type DockerImageGcLockRow,
-  type DockerTaskBuildEntryRow,
-} from "./docker-cache-repository.ts";
+import { type DockerImageGcLockRow, type DockerTaskBuildEntryRow } from "./docker-cache-repository.ts";
+import { currentDockerCacheHolder, dockerCacheHolderState } from "./docker-cache-holder.ts";
+import { userDatabaseHost } from "../user-database/client.ts";
+import { snapshotLedgerRequest } from "./remote-snapshot/ledger.ts";
 import { dockerCacheRepository, iterateDockerDeleteLocks } from "./docker-cache-repository-live.ts";
 
 const execFileAsync = promisify(execFile);
@@ -234,35 +233,6 @@ async function hasContainerReference(image: string, dockerSocketPath?: string): 
   return (await docker(["ps", "-a", "--filter", `ancestor=${image}`, "--quiet"], dockerSocketPath)).length > 0;
 }
 
-function holderIdentity(pid = process.pid): DockerHolderIdentity {
-  const bootId = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-  const stat = readFileSync(`/proc/${pid}/stat`, "utf8").trim();
-  const processStart = stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/u)[19];
-  if (bootId.length === 0 || processStart === undefined) throw new Error("cannot verify local process identity");
-  return { hostId: "local", bootId, pid, processStart };
-}
-
-function processIdentityIsLive(pid: number, bootId: string, processStart: string): boolean {
-  try {
-    const actual = holderIdentity(pid);
-    return actual.bootId === bootId && actual.processStart === processStart;
-  } catch {
-    return false;
-  }
-}
-
-function holderIsVerifiablyLive(holder: {
-  readonly holderPid: number;
-  readonly holderBootId: string;
-  readonly holderProcessStart: string;
-  readonly holderHostId?: string;
-}): boolean {
-  return (
-    (holder.holderHostId === undefined || holder.holderHostId === "local" || holder.holderHostId === hostname()) &&
-    processIdentityIsLive(holder.holderPid, holder.holderBootId, holder.holderProcessStart)
-  );
-}
-
 async function containerIsVerifiablyLive(containerId: string, dockerSocketPath?: string): Promise<boolean> {
   try {
     await docker(["container", "inspect", "--format", "{{.Id}}", containerId], dockerSocketPath);
@@ -344,12 +314,8 @@ async function pruneTaskOwners(domainId: string, buildKey?: string): Promise<num
     domainId,
     ...(buildKey === undefined ? {} : { buildKey }),
   });
-  const leaseIds = owners.leases
-    .filter((row) => !processIdentityIsLive(row.holderPid, row.holderBootId, row.holderProcessStart))
-    .map((row) => row.leaseId);
-  const rootIds = owners.roots
-    .filter((row) => !processIdentityIsLive(row.holderPid, row.holderBootId, row.holderProcessStart))
-    .map((row) => row.rootId);
+  const leaseIds = owners.leases.filter((row) => dockerCacheHolderState(row) === "dead").map((row) => row.leaseId);
+  const rootIds = owners.roots.filter((row) => dockerCacheHolderState(row) === "dead").map((row) => row.rootId);
   if (leaseIds.length > 0 || rootIds.length > 0) {
     await dockerCacheRepository.request({
       repository: "docker-cache",
@@ -362,15 +328,21 @@ async function pruneTaskOwners(domainId: string, buildKey?: string): Promise<num
   return owners.leases.length + owners.roots.length - leaseIds.length - rootIds.length;
 }
 
+/** A prefix whose Base is this image would have to be prepared again after the image is deleted and rebuilt. */
 async function beforeCacheClaimsImage(domainId: string, exactImageId: string): Promise<boolean> {
-  const claims = await dockerCacheRepository.request({
-    repository: "docker-cache",
-    operation: "before-cache-image-claims",
-    domainId,
-    imageId: exactImageId,
-    exceptEntryId: "",
-  });
-  return claims.siblingBeforeCacheClaim;
+  return Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const database = yield* userDatabaseHost.open();
+        const listed = yield* snapshotLedgerRequest(database, {
+          operation: "list",
+          executionDomainId: domainId,
+          now: yield* Clock.currentTimeMillis,
+        });
+        return listed._tag === "Listed" && listed.entries.some(({ entry }) => entry.base_identity === exactImageId);
+      }),
+    ),
+  );
 }
 
 const domainStartupReconciliations = new Map<string, Promise<void>>();
@@ -389,7 +361,7 @@ async function reconcileCrashedTaskBuildDeletes(
     allEntries.entries.filter((entry) => entry.state === "deleting").map((entry) => [entry.buildKey, entry]),
   );
   for await (const lock of iterateDockerDeleteLocks(domain.domainId, "task-build")) {
-    if (processIdentityIsLive(lock.holderPid, lock.holderBootId, lock.holderProcessStart)) continue;
+    if (dockerCacheHolderState(lock) !== "dead") continue;
     const buildKey = taskBuildKeyFromLock(lock);
     const row = buildKey === undefined ? undefined : deletingEntries.get(buildKey);
     const settle = async (state: "tombstoned" | "unverified"): Promise<void> => {
@@ -719,7 +691,7 @@ class LiveTaskBuildCacheSession implements TaskBuildCacheService {
       manifestDigest,
       leaseId,
       rootId,
-      holder: holderIdentity(),
+      holder: currentDockerCacheHolder(),
       now: new Date().toISOString(),
     });
     if (!reserved.reserved) throw new Error(`Docker task-build artifact ${buildKey.slice(0, 12)} changed before use`);
@@ -779,8 +751,8 @@ export async function inventoryTaskBuildDomain(dockerSocketPath?: string): Promi
   for (const row of listed.taskEntries) {
     const leases = listed.taskLeases.filter((lease) => lease.buildKey === row.buildKey);
     const roots = listed.taskRoots.filter((root) => root.buildKey === row.buildKey);
-    const leaseCounts = inventoryOwnerCounts(leases, holderIsVerifiablyLive);
-    const holdCounts = inventoryOwnerCounts(roots, holderIsVerifiablyLive);
+    const leaseCounts = inventoryOwnerCounts(leases, (lease) => dockerCacheHolderState(lease) === "alive");
+    const holdCounts = inventoryOwnerCounts(roots, (root) => dockerCacheHolderState(root) === "alive");
     const actual = await imageId(row.tag, dockerSocketPath);
     entries.push({
       kind: "task-build",
@@ -807,7 +779,7 @@ export async function inventoryTaskBuildDomain(dockerSocketPath?: string): Promi
     const holds = listed.beforeCacheHolds.filter((hold) => hold.entryId === row.entryId);
     const leaseCounts = inventoryOwnerCounts(
       leases,
-      (lease) => lease.state === "active" && holderIsVerifiablyLive(lease),
+      (lease) => lease.state === "active" && dockerCacheHolderState(lease) === "alive",
     );
     const liveHolds = await Promise.all(
       holds.map((hold) => containerIsVerifiablyLive(hold.sandboxId, dockerSocketPath)),
@@ -932,7 +904,7 @@ export async function applyTaskBuildGc(domainId: string, planId: string): Promis
   )
     throw new Error(`GC plan ${planId} authority changed`);
   const outcomes: TaskBuildGcOutcome["outcomes"][number][] = [];
-  const deleteHolder = holderIdentity();
+  const deleteHolder = currentDockerCacheHolder();
   for (const candidate of plan.candidates) {
     const listed = await dockerCacheRepository.request({
       repository: "docker-cache",

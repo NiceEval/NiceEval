@@ -6,13 +6,13 @@ export default defineEval({
   async test(t) {
     const main = t.newSession();
     const mainFirst = await main.send("context/main-first");
-    await mainFirst.succeeded().orStop();
+    await mainFirst.succeeded().require();
     const mainSecond = await main.send("context/main-second");
-    await mainSecond.succeeded().orStop();
+    await mainSecond.succeeded().require();
 
     const branch = t.newSession();
     const branchTurn = await branch.send("context/branch");
-    await branchTurn.succeeded().orStop();
+    await branchTurn.succeeded().require();
 
     await t.group("turn 输出只属于本轮", () => {
       t.check(mainFirst.data, equals({ fixture: "context-main-first", ok: true }));

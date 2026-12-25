@@ -9,6 +9,7 @@ import {
   CliInvocationFacts,
   CliOutput,
   type CliOptionDefinition,
+  type CliParsedTokens,
 } from "../../../cli/application.ts";
 import type { CliFeatureError, CliCommandContribution } from "../../../cli/contribution.ts";
 import { externalCliFailure } from "../../../cli/feature-failure.ts";
@@ -34,6 +35,7 @@ import type {
   ExperimentHostJsonValue,
   ExperimentHostSelectionProblem,
 } from "../types.ts";
+import { evalHost } from "../../../eval/host/index.ts";
 import { browsableExperimentPaths } from "../../../shared/aggregate.ts";
 import {
   type ExperimentHostRenamePlan,
@@ -45,6 +47,7 @@ import {
 import { ExperimentCliTerminal } from "./terminal.ts";
 import { experimentDisplayLabel, experimentOutputFields } from "../../presentation.ts";
 import { EXP_PLAN_FORMAT, EXP_PLAN_VERSION } from "./plan-protocol.ts";
+import { type EXP_SUBCOMMANDS, rerunCommand } from "./rerun-command.ts";
 export { decodeExpPlanDocument, ExpPlanDocumentSchema, type ExpPlanDocument } from "./plan-protocol.ts";
 
 type ExperimentCliRequirements =
@@ -81,11 +84,6 @@ const HELP_OPTION = Object.freeze({
   help: Object.freeze({ summary: "Show command help.", visibility: "public" as const }),
 });
 
-export const CHECK_CLI_OPTIONS = Object.freeze({
-  tag: option("string", "Select only Evals with this tag."),
-  help: HELP_OPTION,
-} satisfies Readonly<Record<string, CliOptionDefinition>>);
-
 export const EXP_NORMAL_CLI_OPTIONS = Object.freeze({
   experiment: option(
     "string",
@@ -107,7 +105,7 @@ export const EXP_NORMAL_CLI_OPTIONS = Object.freeze({
   tag: option("string", "Select only Evals with this tag."),
   junit: option("string", "Write a required JUnit report."),
   json: option("boolean", "Write the command's machine document or event stream."),
-  dry: option("boolean", "Plan without creating an Invocation."),
+  dry: optionalTier("Preview without running: check, plan (default) or steps.", "plan", ["plan", "check", "steps"]),
   rerun: optionalTier("Require failed or all targets to run again.", "failed", ["failed", "all"], true),
   "keep-sandbox": optionalTier("Keep failed or all finished Sandboxes.", "failed", ["failed", "all"]),
   "pause-on-failure": option("boolean", "Pause failed Attempts before cleanup for native debugging."),
@@ -118,21 +116,34 @@ export const EXP_NORMAL_CLI_OPTIONS = Object.freeze({
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 
 export const EXP_LIST_CLI_OPTIONS = Object.freeze({
+  evals: option("boolean", "List Evals instead of Experiments."),
   tag: option("string", "Select only Evals with this tag."),
   json: option("boolean", "Write the catalog machine document."),
   help: HELP_OPTION,
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 
-export const EXP_RENAME_CLI_OPTIONS = Object.freeze({
-  run: option("string", "Select the exact source Run to adopt into the target Experiment.", true),
-  dry: option("boolean", "Preview the explicit Experiment rename."),
-  json: option("boolean", "Write the rename machine document."),
+export const EXP_STATUS_CLI_OPTIONS = Object.freeze({
+  experiment: option("string", "List only Invocations of Experiments under this path prefix.", true),
+  all: option("boolean", "Include completed Invocation status entries."),
+  json: option("boolean", "Write the status machine document."),
   help: HELP_OPTION,
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 
-export const EXP_TEARDOWN_CLI_OPTIONS = Object.freeze({
-  after: option("boolean", "Run explicit Experiment after recovery."),
-  json: option("boolean", "Write machine output where the operation supports it."),
+export const EXP_ACCEPT_CLI_OPTIONS = Object.freeze({
+  run: option("string", "Accept every member of one exact source Run.", true),
+  to: option("string", "Accept into a renamed target Experiment."),
+  dry: option("boolean", "Preview acceptance without publishing a Run."),
+  "confirm-source": option("string", "Confirm the exact source-only changes reviewed in --dry."),
+  json: option("boolean", "Write the machine document of a whole-Run rename (--run with --to)."),
+  help: HELP_OPTION,
+} satisfies Readonly<Record<string, CliOptionDefinition>>);
+
+export const EXP_RECOVER_CLI_OPTIONS = Object.freeze({
+  // Declared only so the refusal can name it instead of calling it unknown.
+  json: Object.freeze({
+    type: "boolean",
+    help: Object.freeze({ summary: "Not supported; recovery is human-only.", visibility: "hidden" }),
+  }),
   "recover-shared-state": option("string", "Name a shared-state key for explicit recovery."),
   "owner-token": option("string", "Provide the exact shared-state owner token."),
   "confirm-owner-terminated": option("boolean", "Confirm the recorded owner has terminated."),
@@ -140,50 +151,24 @@ export const EXP_TEARDOWN_CLI_OPTIONS = Object.freeze({
   help: HELP_OPTION,
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 
-export const DEBUG_CLI_OPTIONS = Object.freeze({
-  json: option("boolean", "Write the command-plan machine document."),
-  help: HELP_OPTION,
-} satisfies Readonly<Record<string, CliOptionDefinition>>);
-
-export const ACCEPT_CLI_OPTIONS = Object.freeze({
-  run: option("string", "Accept every member of one exact source Run.", true),
-  to: option("string", "Adopt locators into a renamed target Experiment using experiment-rename/v1."),
-  dry: option("boolean", "Preview acceptance without publishing a Run."),
-  "confirm-source": option("string", "Confirm the exact source-only changes reviewed in --dry."),
-  help: HELP_OPTION,
-} satisfies Readonly<Record<string, CliOptionDefinition>>);
-
-export const INVOCATION_CLI_OPTIONS = Object.freeze({
-  all: option("boolean", "Include completed invocation status entries."),
-  json: option("boolean", "Write the status machine document."),
-  help: HELP_OPTION,
-} satisfies Readonly<Record<string, CliOptionDefinition>>);
-
 /** `exp` is a command family; its composition schema is its own frozen union. */
 const EXP_CLI_OPTIONS = Object.freeze({
-  ...EXP_NORMAL_CLI_OPTIONS,
   ...EXP_LIST_CLI_OPTIONS,
-  ...EXP_RENAME_CLI_OPTIONS,
-  ...EXP_TEARDOWN_CLI_OPTIONS,
+  ...EXP_STATUS_CLI_OPTIONS,
+  ...EXP_ACCEPT_CLI_OPTIONS,
+  ...EXP_RECOVER_CLI_OPTIONS,
+  // Last, because its --dry also accepts a level.
+  ...EXP_NORMAL_CLI_OPTIONS,
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
-
-const SHARED_STATE_RECOVERY_USAGE = `  niceeval exp <selector> --after --recover-shared-state <key>
-    --owner-token <token> --confirm-owner-terminated --confirm-remote-quiesced`;
-
-const CHECK_HELP = `Check Experiment selection:
-  niceeval check [<experiment-prefix> [<eval-prefix>...]] [--tag <tag>]
-
-Options:
-  --tag <tag>  select only Evals with this tag
-  -h, --help   show this help
-`;
 
 const EXP_HELP = `Run and maintain Experiments:
   niceeval exp [<experiment-prefix> [<eval-prefix>...]] [options]
   niceeval exp --experiment <id-or-dir/> [--experiment <id-or-dir/>...] [<eval-prefix>...] [options]
-  niceeval exp list [<experiment-prefix>] [--tag <tag>] [--json]
-  niceeval exp rename <new-id> --run <source-run-id> [--dry] [--json]
-${SHARED_STATE_RECOVERY_USAGE}
+  niceeval exp ... --dry[=plan|check|steps]
+  niceeval exp list [<experiment-prefix>] [--evals] [--tag <tag>] [--json]
+  niceeval exp status [<invocation-id>] [--all] [--json]
+  niceeval exp accept (@<locator>... | --run <run-id>) [--to <experiment-id>] [--dry]
+  After a crash: niceeval exp recover --help
 
 Run options:
   --experiment <id-or-dir/>      select an exact ID or physical directory prefix (repeatable)
@@ -202,52 +187,69 @@ Run options:
   --pause-on-failure            wait for Enter before cleaning up failed Attempts
   --no-pause                    disable configured failure pauses
   --early-exit / --no-early-exit
-  --dry                          plan without creating an Invocation
+  --dry[=plan]                   show which results are reused and which Evals would run
+  --dry=check                    check selection and Sandbox linking without reading results
+  --dry=steps                    show every preparation step of one Experiment
   --json                         write machine output or the Invocation event stream
   --junit <path>                 write a required JUnit report
 
-Recovery options:
-  --after                     run only explicit Experiment after recovery
-  --recover-shared-state <key>   inspect or recover this immutable shared-state owner
-  --owner-token <token>          provide the exact owner token shown by inspection
-  --confirm-owner-terminated     confirm the recorded owner has terminated
-  --confirm-remote-quiesced      confirm remote shared state is quiesced
   -h, --help                     show this help
+
+Use --experiment to select an Experiment named list, status, accept or recover.
 `;
 
-const DEBUG_HELP = `Inspect an Experiment lifecycle plan:
-  niceeval debug <experiment-selector> [eval-selector] [--json]
+const LIST_HELP = `List what can run:
+  niceeval exp list [<experiment-prefix>] [--evals] [--tag <tag>] [--json]
 
 Options:
-  --json       write the command-plan machine document
-  -h, --help  show this help
+  --evals      list Evals; with an Experiment, only those it selects
+  --tag <tag>  select only Evals with this tag
+  --json       write the Experiment catalog machine document
+  -h, --help   show this help
 `;
 
-const ACCEPT_HELP = `Accept exact historical Attempt locators:
-  niceeval accept @<locator>... [--to <experiment-id>] [--dry]
-  niceeval accept --run <exact-run-id> [--dry]
+const ACCEPT_HELP = `Accept exact historical results into a new Run:
+  niceeval exp accept @<locator>... [--to <experiment-id>] [--dry]
+  niceeval exp accept --run <run-id> [--dry]
+  niceeval exp accept --run <run-id> --to <experiment-id> [--dry] [--json]
 
 Options:
-  --to <experiment-id>  adopt unchanged locators into a renamed Experiment
   --run <run-id>        accept one exact source Run
+  --to <experiment-id>  accept into a renamed Experiment; its behavior must be unchanged
   --dry                 preview acceptance without writing
   --confirm-source <digest>  confirm equivalent behavior after reviewing source changes
+  --json                write the machine document; only for --run with --to
   -h, --help            show this help
 `;
 
-const INVOCATION_HELP = `Inspect project-local ephemeral Invocation status:
-  niceeval invocation list [--all] [<experiment-prefix>]
-  niceeval invocation show <invocation-id>
+const STATUS_HELP = `Show what is running in this project:
+  niceeval exp status [--experiment <prefix>] [--all] [--json]
+  niceeval exp status <invocation-id> [--json]
+
+With an Invocation ID, shows the phase, Sandbox name and latest action of every Attempt.
 
 Options:
-  --all        include completed Invocation status entries
-  --json       write the status machine document
-  -h, --help  show this help
+  --experiment <prefix>  list only Experiments under this path prefix
+  --all                  include completed Invocations
+  --json                 write the status machine document
+  -h, --help             show this help
 `;
 
-const EXP_COMMAND_SUMMARY = `list, plan, run, rename, or recover Experiments
-      explicit sharedState recovery:
-${SHARED_STATE_RECOVERY_USAGE}`;
+const RECOVER_USAGE = `niceeval exp recover <experiment> [--recover-shared-state <key>
+    --owner-token <token> --confirm-owner-terminated --confirm-remote-quiesced]`;
+
+const RECOVER_HELP = `Run the after hook of an Experiment whose Run was killed:
+  ${RECOVER_USAGE}
+
+Options:
+  --recover-shared-state <key>  inspect or recover this shared-state owner
+  --owner-token <token>         provide the exact owner token shown by inspection
+  --confirm-owner-terminated    confirm the recorded owner has terminated
+  --confirm-remote-quiesced     confirm remote shared state is quiesced
+  -h, --help                    show this help
+
+To recover a Run left active, use niceeval run recover --orphaned.
+`;
 
 function failure(operation: string, cause: unknown, exitCode = 1, display?: string): ExperimentCliError {
   return externalCliFailure(cause, {
@@ -497,7 +499,7 @@ function acceptRunPlanText(plan: {
 }): string {
   if (plan.sourceConfirmation)
     return `Accept source Run ${plan.sourceRunId}\n${acceptMembersText(plan.members)}${sourceReviewText(plan.sourceConfirmation)}`;
-  return `Accept source Run ${plan.sourceRunId}\n${acceptMembersText(plan.members)}${String(plan.members.length)} members eligible\nApply: niceeval accept --run ${plan.sourceRunId}\n`;
+  return `Accept source Run ${plan.sourceRunId}\n${acceptMembersText(plan.members)}${String(plan.members.length)} members eligible\nApply: niceeval exp accept --run ${plan.sourceRunId}\n`;
 }
 
 function acceptedRunText(
@@ -543,7 +545,7 @@ function teardownInspectionProblemText(inspection: ExperimentHostAfterResult): s
       return `error: sharedState recovery requires the selected Experiment ${inspection.experimentId} to declare after as a function. The active generation was left unchanged.
 `;
     case "recovery-confirmation-required":
-      return `sharedState recovery requires \`--after --recover-shared-state <key> --owner-token <token> --confirm-owner-terminated --confirm-remote-quiesced\`.
+      return `sharedState recovery requires \`--recover-shared-state <key> --owner-token <token> --confirm-owner-terminated --confirm-remote-quiesced\`.
 `;
     default:
       return undefined;
@@ -815,7 +817,7 @@ function renameText(result: ExperimentHostRenamePlan | ExperimentHostRenameResul
   if (result.status === "done")
     return `${heading}Accepted ${result.migrated.length} attempts into new Run ${result.runId}. Earlier Runs remain readable.${result.migrated[0] === undefined ? "" : `\n  source example: ${result.migrated[0].sourceLocator}`}\nNEXT\n  show: niceeval show run:${result.runId}\n  view: niceeval view run:${result.runId}\n`;
   if (result.blocked !== undefined) return `${heading}error: ${result.blocked.detail}\n`;
-  return `${heading}${result.migrations.map((entry) => `  ${entry.evalId}  Attempt #${entry.attempt + 1}  ${entry.sourceLocator}`).join("\n")}\n${result.migrations.length} attempts can be used. Applying publishes a new Run; earlier Runs remain readable.\nNEXT\n  niceeval exp rename ${result.newId} --run ${result.sourceRunId}\n`;
+  return `${heading}${result.migrations.map((entry) => `  ${entry.evalId}  Attempt #${entry.attempt + 1}  ${entry.sourceLocator}`).join("\n")}\n${result.migrations.length} attempts can be used. Applying publishes a new Run; earlier Runs remain readable.\nNEXT\n  niceeval exp accept --run ${result.sourceRunId} --to ${result.newId}\n`;
 }
 
 function renameJson(result: ExperimentHostRenamePlan | ExperimentHostRenameResult): string {
@@ -838,10 +840,15 @@ function parsed(argv: readonly string[], options: Readonly<Record<string, CliOpt
   );
 }
 
+function invocationFacts() {
+  return Effect.flatMap(CliInvocationFacts, ({ facts }) => facts).pipe(
+    Effect.mapError((cause) => failure("read invocation facts", cause)),
+  );
+}
+
 function factsAndConfig() {
   return Effect.gen(function* () {
-    const facts = yield* CliInvocationFacts;
-    const invocation = yield* facts.facts.pipe(Effect.mapError((cause) => failure("read invocation facts", cause)));
+    const invocation = yield* invocationFacts();
     const project = yield* ProjectConfiguration;
     const config = yield* project.load(invocation.cwd).pipe(Effect.mapError((cause) => failure("load config", cause)));
     return { invocation, config };
@@ -902,456 +909,527 @@ function overrides(values: Record<string, string | boolean | string[] | undefine
   }
 }
 
-const checkCommand: CliCommandContribution<ExperimentCliRequirements, ExperimentCliError> = Object.freeze({
-  name: "check",
-  summary: "check Experiment and Sandbox selection",
-  options: CHECK_CLI_OPTIONS,
-  run: (argv: readonly string[]) =>
-    Effect.gen(function* () {
-      const input = yield* parsed(argv, CHECK_CLI_OPTIONS);
-      if (input.values.help === true) return yield* write("stdout", CHECK_HELP).pipe(Effect.as(0));
-      const { invocation, config } = yield* factsAndConfig();
-      const result = yield* experimentHost
-        .check({ cwd: invocation.cwd, config, ...selection(input.positionals) })
-        .pipe(Effect.mapError((cause) => discoveryFailure("check", cause)));
-      if (result.status !== "linked") {
-        yield* write("stderr", selectionProblemText(result));
-        return 1;
-      }
-      yield* write("stdout", checkText(result));
-      return 0;
-    }),
-});
+/** Parsed options of one `exp` subcommand and its positionals without the subcommand word. */
+interface ExpInput {
+  readonly values: Record<string, string | boolean | string[] | undefined>;
+  readonly positionals: readonly string[];
+}
+
+const SUBCOMMANDS = {
+  list: { options: EXP_LIST_CLI_OPTIONS, help: LIST_HELP, run: listExperiments },
+  status: { options: EXP_STATUS_CLI_OPTIONS, help: STATUS_HELP, run: showStatus },
+  accept: { options: EXP_ACCEPT_CLI_OPTIONS, help: ACCEPT_HELP, run: acceptResults },
+  recover: { options: EXP_RECOVER_CLI_OPTIONS, help: RECOVER_HELP, run: recoverExperiment },
+} as const satisfies Record<Exclude<(typeof EXP_SUBCOMMANDS)[number], "help">, unknown>;
 
 const expCommand: CliCommandContribution<ExperimentCliRequirements, ExperimentCliError> = Object.freeze({
   name: "exp",
-  summary: EXP_COMMAND_SUMMARY,
+  summary: "run, preview, list, accept or recover Experiments, and show what is running",
   options: EXP_CLI_OPTIONS,
   run: (argv: readonly string[]) =>
     Effect.gen(function* () {
       // First parse only determines the family branch. The second, branch-owned
       // schema rejects irrelevant flags before facts, config, or .env are read.
-      if (argv.some((arg) => arg === "--teardown" || arg.startsWith("--teardown="))) {
-        return yield* write("stderr", "--teardown is no longer supported; use --after.\n").pipe(Effect.as(1));
-      }
       const preliminary = yield* parsed(argv, EXP_CLI_OPTIONS);
-      const teardownMode = preliminary.values.after === true;
-      const preliminaryVerb = preliminary.values.experiment === undefined ? preliminary.positionals[0] : undefined;
-      if (preliminaryVerb === "help" && preliminary.positionals.length === 1) {
+      const verb = subcommandWord(preliminary.tokens);
+      if (verb === "help" && preliminary.positionals.length === 1)
         return yield* write("stdout", EXP_HELP).pipe(Effect.as(0));
+      if (verb !== undefined && Object.hasOwn(SUBCOMMANDS, verb)) {
+        const subcommand = SUBCOMMANDS[verb as keyof typeof SUBCOMMANDS];
+        const { values, positionals } = yield* parsed(argv, subcommand.options);
+        if (values.help === true) return yield* write("stdout", subcommand.help).pipe(Effect.as(0));
+        return yield* subcommand.run({ values, positionals: positionals.slice(1) });
       }
-      function commandOptions() {
-        if (teardownMode) return EXP_TEARDOWN_CLI_OPTIONS;
-        if (preliminaryVerb === "list") return EXP_LIST_CLI_OPTIONS;
-        if (preliminaryVerb === "rename") return EXP_RENAME_CLI_OPTIONS;
-        return EXP_NORMAL_CLI_OPTIONS;
-      }
-      const input = yield* parsed(argv, commandOptions());
+      const input = yield* parsed(argv, EXP_NORMAL_CLI_OPTIONS);
       if (input.values.help === true) return yield* write("stdout", EXP_HELP).pipe(Effect.as(0));
-      const [positionalVerb, ...rest] = input.positionals;
-      const verb = input.values.experiment === undefined ? positionalVerb : undefined;
-      const facts = yield* CliInvocationFacts;
-      const invocation = yield* facts.facts.pipe(Effect.mapError((cause) => failure("read invocation facts", cause)));
-      if (teardownMode) {
-        const project = yield* ProjectConfiguration;
-        yield* project.load(invocation.cwd).pipe(Effect.mapError((cause) => failure("load config", cause)));
-        if (typeof input.values["recover-shared-state"] === "string" && input.values.json === true) {
-          yield* write(
-            "stderr",
-            `error: explicit sharedState recovery does not support --json. Retry without --json; this recovery flow has a human-only interface.
-`,
-          );
-          return 1;
-        }
-        if (input.positionals.length > 1) {
-          return yield* write("stderr", "niceeval exp --after accepts at most one Experiment selector.\n").pipe(
-            Effect.as(1),
-          );
-        }
-        const selector = input.positionals[0];
-        const recoveryKey =
-          typeof input.values["recover-shared-state"] === "string" ? input.values["recover-shared-state"] : undefined;
-        const inspection = yield* experimentHost.after
-          .inspect({
-            cwd: invocation.cwd,
-            currentHost: invocation.hostname,
-            experimentSelector: selector,
-            recoveryKey,
-          })
-          .pipe(Effect.mapError((cause) => failure("inspect teardown", cause)));
-        if (
-          inspection.status === "experiment-no-match" ||
-          inspection.status === "eval-no-match" ||
-          inspection.status === "empty-selection"
-        ) {
-          yield* write("stderr", selectionProblemText(inspection));
-          return 1;
-        }
-        const evidence = teardownInspectionEvidence(inspection);
-        if (evidence !== undefined) yield* write("stderr", sharedStateEvidenceText(evidence));
-        if (
-          inspection.status === "no-evidence" ||
-          inspection.status === "selection-not-unique" ||
-          inspection.status === "experiment-mismatch"
-        ) {
-          yield* write("stderr", teardownInspectionProblemText(inspection)!);
-          return 1;
-        }
-        // Recovery evidence is deliberately available before confirmations.  This
-        // preserves the after-kill operator flow while keeping the normal
-        // teardown path free of Record migration and Invocation construction.
-        if (
-          recoveryKey !== undefined &&
-          (typeof input.values["owner-token"] !== "string" ||
-            input.values["confirm-owner-terminated"] !== true ||
-            input.values["confirm-remote-quiesced"] !== true)
-        ) {
-          yield* write(
-            "stderr",
-            `sharedState recovery requires \`--after --recover-shared-state <key> --owner-token <token> --confirm-owner-terminated --confirm-remote-quiesced\`.
-`,
-          );
-          return 1;
-        }
-        if (inspection.status === "after-required") {
-          yield* write("stderr", teardownInspectionProblemText(inspection)!);
-          return 1;
-        }
-        const interruption = yield* CliInterruption;
-        const output = yield* CliOutput;
-        const result = yield* experimentHost.after
-          .run({
-            cwd: invocation.cwd,
-            currentHost: invocation.hostname,
-            experimentSelector: selector,
-            recoveryKey,
-            ...(typeof input.values["owner-token"] === "string" ? { ownerToken: input.values["owner-token"] } : {}),
-            ...(input.values["confirm-owner-terminated"] === true ? { confirmOwnerTerminated: true } : {}),
-            ...(input.values["confirm-remote-quiesced"] === true ? { confirmRemoteQuiesced: true } : {}),
-            signal: interruption.invocationSignal,
-            observer: {
-              observe(event: ExperimentHostAfterEvent) {
-                if (event.type === "diagnostic") output.writeStderrSync(`${event.message}\n`);
-              },
-            },
-          })
-          .pipe(Effect.mapError((cause) => teardownFailure("run teardown", cause, recoveryKey)));
-        if (result.status === "completed") {
-          for (const experiment of result.experiments) {
-            if (experiment.outcome === "succeeded") {
-              yield* write(
-                "stderr",
-                `teardown done: ${experiment.experimentId}
-`,
-              );
-            } else if (experiment.outcome === "failed") {
-              yield* write(
-                "stderr",
-                `teardown failed: ${experiment.experimentId}: ${experiment.error ?? "unknown"}
-`,
-              );
-            }
-          }
-        } else if (result.status === "recovered" || result.status === "already-released") {
-          if (result.status === "recovered") {
-            yield* write(
-              "stderr",
-              `teardown done: ${result.experimentId}
-`,
-            );
-          }
-          if (result.status === "already-released")
-            yield* write(
-              "stderr",
-              `sharedState key ${result.key} was already released after its cleanup; its immutable recovery generation is already complete.
-`,
-            );
-          yield* write(
-            "stderr",
-            `explicitly recovered sharedState key ${result.key} for experiment ${result.experimentId}.
-`,
-          );
-        } else if (result.status === "recovery-teardown-failed") {
-          yield* write(
-            "stderr",
-            `teardown failed: ${result.evidence.experimentId}: ${result.error}
-`,
-          );
-        } else {
-          const changedEvidence = teardownInspectionEvidence(result);
-          if (changedEvidence !== undefined) yield* write("stderr", sharedStateEvidenceText(changedEvidence));
-          const problem = teardownInspectionProblemText(result);
-          if (problem !== undefined) yield* write("stderr", problem);
-        }
-        return result.status === "completed" || result.status === "recovered" || result.status === "already-released"
-          ? 0
-          : 1;
-      }
-      if (verb === "list") {
-        if (rest.length > 1)
-          return yield* write("stderr", "niceeval exp list accepts at most one experiment prefix.\n").pipe(
-            Effect.as(1),
-          );
-        const project = yield* ProjectConfiguration;
-        yield* project.load(invocation.cwd).pipe(Effect.mapError((cause) => failure("load config", cause)));
-        const result = yield* experimentHost
-          .catalog({
-            cwd: invocation.cwd,
-            ...selection(rest),
-            ...(typeof input.values.tag === "string" ? { tag: input.values.tag } : {}),
-          })
-          .pipe(Effect.mapError((cause) => discoveryFailure("list", cause)));
-        if (result.experiments.length === 0 && rest[0] !== undefined) {
-          yield* write(
-            "stderr",
-            `No experiment matched: ${rest[0]}. Available IDs: ${[...result.experimentIds].sort().join(", ") || "(none)"}.
-Run \`niceeval exp --experiment <path> --dry\` to preview a plan.
-`,
-          );
-          return 2;
-        }
-        yield* write("stdout", input.values.json === true ? catalogJson(result) : catalogText(result));
-        return 0;
-      }
-      if (verb === "rename") {
-        const [newId] = rest;
-        const sourceRuns = input.values.run;
-        function renameSourceRun() {
-          if (Array.isArray(sourceRuns) && sourceRuns.length === 1) return sourceRuns[0];
-          if (typeof sourceRuns === "string") return sourceRuns;
-          return undefined;
-        }
-        const sourceRunId = renameSourceRun();
-        if (newId === undefined || rest.length !== 1 || typeof sourceRunId !== "string" || sourceRunId.length === 0) {
-          return yield* write(
-            "stderr",
-            "usage: niceeval exp rename <new-id> --run <source-run-id> [--dry] [--json]\n",
-          ).pipe(Effect.as(1));
-        }
-        const project = yield* ProjectConfiguration;
-        const config = yield* project
-          .load(invocation.cwd)
-          .pipe(Effect.mapError((cause) => failure("load config", cause)));
-        const renameInput = { cwd: invocation.cwd, sourceRunId, newId, config };
-        const result =
-          input.values.dry === true
-            ? yield* experimentHost.rename
-                .plan(renameInput)
-                .pipe(Effect.mapError((cause) => failure("plan rename", cause)))
-            : yield* experimentHost.rename
-                .apply(renameInput)
-                .pipe(Effect.mapError((cause) => failure("rename", cause)));
-        yield* write("stdout", input.values.json === true ? renameJson(result) : renameText(result));
-        return result.status === "rejected" || (result.status === "plan" && result.blocked !== undefined) ? 1 : 0;
-      }
-      const project = yield* ProjectConfiguration;
-      const config = yield* project
-        .load(invocation.cwd)
-        .pipe(Effect.mapError((cause) => failure("load config", cause)));
-      const experimentIds = Array.isArray(input.values.experiment) ? input.values.experiment : undefined;
-      const planned = yield* Effect.result(
-        experimentHost.invocation.plan({
-          cwd: invocation.cwd,
-          config,
-          ...selection(input.positionals, experimentIds),
-          ...(typeof input.values.tag === "string" ? { tag: input.values.tag } : {}),
-          overrides: overrides(input.values),
-          preview: input.values.dry === true,
-        }),
+      return yield* runExperiments(input);
+    }),
+});
+
+/** After --experiment, a word selects Evals, so an Experiment may share a subcommand's name. */
+function subcommandWord(tokens: CliParsedTokens["tokens"]): string | undefined {
+  const first = tokens.find(
+    (token) => token.kind === "positional" || (token.kind === "option" && token.name === "experiment"),
+  );
+  return first?.kind === "positional" ? first.value : undefined;
+}
+
+const DRY_LEVELS = {
+  check: {
+    options: ["dry", "experiment", "tag"],
+    scope: "it only checks selection and Sandbox linking. Use --dry for the full plan",
+  },
+  steps: {
+    options: ["dry", "experiment", "json"],
+    scope: "it only shows the preparation steps of one Experiment",
+  },
+} as const;
+
+function runExperiments(input: ExpInput) {
+  return Effect.gen(function* () {
+    const dry = enumFlag(input.values.dry, "--dry", ["plan", "check", "steps"]);
+    if (dry === "check" || dry === "steps") {
+      const level = DRY_LEVELS[dry];
+      const unsupported = Object.keys(input.values).find(
+        (name) => !(level.options as readonly string[]).includes(name),
       );
-      if (Result.isFailure(planned)) {
-        if (planned.failure.code === "user-database-unsupported")
-          return yield* userDatabaseStartupError(planned.failure, input.values.json === true);
-        return yield* Effect.fail(discoveryFailure("plan invocation", planned.failure));
-      }
-      const plan = planned.success;
-      if (plan.status !== "ready") {
-        yield* write("stderr", selectionProblemText(plan));
-        return plan.status === "experiment-no-match" ? 2 : 1;
-      }
-      if (input.values.dry === true) {
-        if (plan.dry === undefined)
-          return yield* Effect.fail(
-            failure("preview invocation", new Error("Experiment Host did not return the requested dry plan.")),
+      if (unsupported !== undefined)
+        return yield* write("stderr", `--dry=${dry} does not support --${unsupported}: ${level.scope}.\n`).pipe(
+          Effect.as(1),
+        );
+      return yield* dry === "check" ? checkSelection(input) : showSteps(input);
+    }
+    const { invocation, config } = yield* factsAndConfig();
+    const planned = yield* Effect.result(
+      experimentHost.invocation.plan({
+        cwd: invocation.cwd,
+        config,
+        ...selection(input.positionals, exactExperiments(input)),
+        ...(typeof input.values.tag === "string" ? { tag: input.values.tag } : {}),
+        overrides: overrides(input.values),
+        preview: dry !== undefined,
+      }),
+    );
+    if (Result.isFailure(planned)) {
+      if (planned.failure.code === "user-database-unsupported")
+        return yield* userDatabaseStartupError(planned.failure, input.values.json === true);
+      return yield* Effect.fail(discoveryFailure("plan invocation", planned.failure));
+    }
+    const plan = planned.success;
+    if (plan.status !== "ready") {
+      yield* write("stderr", selectionProblemText(plan));
+      return plan.status === "experiment-no-match" ? 2 : 1;
+    }
+    if (dry !== undefined) {
+      if (plan.dry === undefined)
+        return yield* Effect.fail(
+          failure("preview invocation", new Error("Experiment Host did not return the requested dry plan.")),
+        );
+      yield* write(
+        "stdout",
+        input.values.json === true
+          ? dryJson(plan.dry, plan.shape, plan.pluginAudit.occurrences)
+          : dryText(plan.dry, plan.shape, plan.pluginAudit.occurrences.length),
+      );
+      return 0;
+    }
+    const interruption = yield* CliInterruption;
+    if (!(yield* Effect.sync(interruption.enterGracefulDispatch))) return yield* Effect.interrupt;
+    const terminal = yield* ExperimentCliTerminal;
+    const profile = resolveOutputForm({
+      json: input.values.json === true,
+      isTTY: invocation.stderr.isTTY,
+    });
+    const renderer =
+      profile === "human"
+        ? createHumanRenderer({
+            io: terminal.feedback,
+            command: [
+              "niceeval",
+              "exp",
+              ...(Array.isArray(input.values.experiment)
+                ? input.values.experiment.flatMap((id) => ["--experiment", id])
+                : []),
+              ...input.positionals,
+            ]
+              .join(" ")
+              .trim(),
+            rerunCommand: rerunCommand(input.values, input.positionals),
+          })
+        : createJsonRenderer({ io: terminal.feedback });
+    const coordinator = createFeedbackCoordinator({
+      profile,
+      renderer,
+      io: terminal.feedback,
+      // Experiment Host installs one lossless multiplexing sink for feedback
+      // and the project-local Session observer.
+      activateSink: false,
+
+      tickIntervalMs: undefined,
+      onEvent: undefined,
+    });
+    const outcome = yield* Effect.result(
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              createInputGuard({
+                stdin: terminal.stdin,
+                stderrIsTTY: terminal.feedback.stderr.isTTY,
+                coordinator,
+                onInterrupt: interruption.requestInterrupt,
+
+                process: undefined,
+              }),
+            ),
+            (guard) => Effect.sync(guard.stop),
           );
+          return yield* experimentHost.invocation.run({
+            plan: plan.plan,
+            signal: interruption.invocationSignal,
+            feedback: {
+              coordinator,
+              observeState:
+                profile === "human"
+                  ? undefined
+                  : (event) => terminal.feedback.stdout.write(`${JSON.stringify(event)}\n`),
+            },
+            ...(typeof input.values.junit === "string" ? { junitPath: input.values.junit } : {}),
+          });
+        }),
+      ),
+    );
+    if (Result.isFailure(outcome)) {
+      if (outcome.failure.code === "user-database-unsupported")
+        return yield* userDatabaseStartupError(outcome.failure, input.values.json === true);
+      if (outcome.failure.code === "runner-record-assertions-invalid") {
+        yield* write("stderr", `error: ${outcome.failure.message}\n`);
+        return 1;
+      }
+      return yield* Effect.fail(failure("run invocation", outcome.failure));
+    }
+    const result = outcome.success;
+    if (result.feedback.kind === "not-requested") {
+      return yield* Effect.fail(
+        failure(
+          "finish invocation feedback",
+          new Error("Experiment Host returned without the requested presentation exit fold."),
+        ),
+      );
+    }
+    return result.feedback.exitCode;
+  });
+}
+
+function exactExperiments(input: ExpInput): readonly string[] | undefined {
+  return Array.isArray(input.values.experiment) ? input.values.experiment : undefined;
+}
+
+function checkSelection(input: ExpInput) {
+  return Effect.gen(function* () {
+    const { invocation, config } = yield* factsAndConfig();
+    const result = yield* experimentHost
+      .check({
+        cwd: invocation.cwd,
+        config,
+        ...selection(input.positionals, exactExperiments(input)),
+        ...(typeof input.values.tag === "string" ? { tag: input.values.tag } : {}),
+      })
+      .pipe(Effect.mapError((cause) => discoveryFailure("check", cause)));
+    if (result.status !== "linked") {
+      yield* write("stderr", selectionProblemText(result));
+      return result.status === "experiment-no-match" ? 2 : 1;
+    }
+    yield* write("stdout", checkText(result));
+    return 0;
+  });
+}
+
+function showSteps(input: ExpInput) {
+  return Effect.gen(function* () {
+    const experiments = exactExperiments(input) ?? input.positionals.slice(0, 1);
+    const evals = input.values.experiment === undefined ? input.positionals.slice(1) : input.positionals;
+    const [experimentSelector] = experiments;
+    const [evalSelector] = evals;
+    if (experimentSelector === undefined || experiments.length > 1 || evals.length > 1) {
+      return yield* write(
+        "stderr",
+        `error: --dry=steps expects one Experiment and an optional Eval
+  fix: niceeval exp <experiment> [<eval>] --dry=steps
+`,
+      ).pipe(Effect.as(1));
+    }
+    const { invocation, config } = yield* factsAndConfig();
+    const result = yield* experimentHost
+      .debug({
+        cwd: invocation.cwd,
+        config,
+        experimentSelector,
+        evalSelector,
+      })
+      .pipe(Effect.mapError((cause) => failure("debug", cause)));
+    switch (result.status) {
+      case "experiment-no-match":
+        yield* write(
+          "stderr",
+          `error: Experiment selector "${result.selector}" matched nothing
+  exact candidates: ${result.candidates.join(", ") || "(none)"}
+`,
+        );
+        return 1;
+      case "experiment-ambiguous":
+        yield* write(
+          "stderr",
+          `error: Experiment selector "${result.selector}" is ambiguous
+  exact candidates: ${result.candidates.join(", ")}
+`,
+        );
+        return 1;
+      case "eval-no-match":
+        yield* write(
+          "stderr",
+          `error: Eval selector "${result.selector}" matched nothing in Experiment "${result.experimentId}"
+  exact candidates: ${result.candidates.join(", ") || "(none)"}
+`,
+        );
+        return 1;
+      case "eval-ambiguous":
+        yield* write(
+          "stderr",
+          `error: Eval selector "${result.selector}" is ambiguous in Experiment "${result.experimentId}"
+  exact candidates: ${result.candidates.join(", ")}
+`,
+        );
+        return 1;
+      case "planned":
         yield* write(
           "stdout",
           input.values.json === true
-            ? dryJson(plan.dry, plan.shape, plan.pluginAudit.occurrences)
-            : dryText(plan.dry, plan.shape, plan.pluginAudit.occurrences.length),
+            ? jsonDocument({
+                experimentId: result.experimentId,
+                ...(result.evalId === undefined ? {} : { evalId: result.evalId }),
+                evalIds: result.evalIds,
+                beforeCachePlan: result.beforeCachePlan,
+                commandPlan: result.commandPlan,
+              })
+            : `Sandbox preparation: ${result.beforeCachePlan.nodes.length} reusable steps · cache lookup: not checked\n${renderHumanCommandPlan(
+                result.commandPlan,
+                {
+                  isTTY: invocation.stdout.isTTY,
+                  noColor: invocation.noColor,
+                  width: invocation.stdout.columns,
+                },
+              )}`,
         );
         return 0;
-      }
-      const interruption = yield* CliInterruption;
-      if (!(yield* Effect.sync(interruption.enterGracefulDispatch))) return yield* Effect.interrupt;
-      const terminal = yield* ExperimentCliTerminal;
-      const profile = resolveOutputForm({
-        json: input.values.json === true,
-        isTTY: invocation.stderr.isTTY,
-      });
-      const renderer =
-        profile === "human"
-          ? createHumanRenderer({
-              io: terminal.feedback,
-              command: [
-                "niceeval",
-                "exp",
-                ...(Array.isArray(input.values.experiment)
-                  ? input.values.experiment.flatMap((id) => ["--experiment", id])
-                  : []),
-                ...input.positionals,
-              ]
-                .join(" ")
-                .trim(),
-            })
-          : createJsonRenderer({ io: terminal.feedback });
-      const coordinator = createFeedbackCoordinator({
-        profile,
-        renderer,
-        io: terminal.feedback,
-        // Experiment Host installs one lossless multiplexing sink for feedback
-        // and the project-local Session observer.
-        activateSink: false,
+    }
+  });
+}
 
-        tickIntervalMs: undefined,
-        onEvent: undefined,
-      });
-      const outcome = yield* Effect.result(
-        Effect.scoped(
-          Effect.gen(function* () {
-            yield* Effect.acquireRelease(
-              Effect.sync(() =>
-                createInputGuard({
-                  stdin: terminal.stdin,
-                  stderrIsTTY: terminal.feedback.stderr.isTTY,
-                  coordinator,
-                  onInterrupt: interruption.requestInterrupt,
+function evalListText(entries: readonly { readonly id: string; readonly description?: string | undefined }[]): string {
+  const lines = entries.map(({ id, description }) => `  ${id}${description ? `  — ${description}` : ""}\n`);
+  return `Discovered ${entries.length} evals:\n${lines.join("")}`;
+}
 
-                  process: undefined,
-                }),
-              ),
-              (guard) => Effect.sync(guard.stop),
-            );
-            return yield* experimentHost.invocation.run({
-              plan: plan.plan,
-              signal: interruption.invocationSignal,
-              feedback: {
-                coordinator,
-                observeState:
-                  profile === "human"
-                    ? undefined
-                    : (event) => terminal.feedback.stdout.write(`${JSON.stringify(event)}\n`),
-              },
-              ...(typeof input.values.junit === "string" ? { junitPath: input.values.junit } : {}),
-            });
-          }),
-        ),
+function listExperiments({ values, positionals }: ExpInput) {
+  return Effect.gen(function* () {
+    const invocation = yield* invocationFacts();
+    if (positionals.length > 1)
+      return yield* write("stderr", "niceeval exp list accepts at most one experiment prefix.\n").pipe(Effect.as(1));
+    if (values.evals === true && values.json === true)
+      return yield* write("stderr", "niceeval exp list --evals does not support --json.\n").pipe(Effect.as(1));
+    const project = yield* ProjectConfiguration;
+    yield* project.load(invocation.cwd).pipe(Effect.mapError((cause) => failure("load config", cause)));
+    const tag = typeof values.tag === "string" ? { tag: values.tag } : {};
+    if (values.evals === true && positionals[0] === undefined) {
+      // Also serves a project that has no Experiment yet.
+      const evals = yield* evalHost
+        .catalog({ cwd: invocation.cwd, ...tag })
+        .pipe(Effect.mapError((cause) => failure("list Evals", cause)));
+      yield* write("stdout", evalListText(evals.entries));
+      return 0;
+    }
+    const result = yield* experimentHost
+      .catalog({
+        cwd: invocation.cwd,
+        ...selection(positionals),
+        ...tag,
+      })
+      .pipe(Effect.mapError((cause) => discoveryFailure("list", cause)));
+    if (result.experiments.length === 0 && positionals[0] !== undefined) {
+      yield* write(
+        "stderr",
+        `No experiment matched: ${positionals[0]}. Available IDs: ${[...result.experimentIds].sort().join(", ") || "(none)"}.
+Run \`niceeval exp --experiment <path> --dry\` to preview a plan.
+`,
       );
-      if (Result.isFailure(outcome)) {
-        if (outcome.failure.code === "user-database-unsupported")
-          return yield* userDatabaseStartupError(outcome.failure, input.values.json === true);
-        if (outcome.failure.code === "runner-record-assertions-invalid") {
-          yield* write("stderr", `error: ${outcome.failure.message}\n`);
-          return 1;
+      return 2;
+    }
+    if (values.evals === true) {
+      const selected = new Set(result.experiments.flatMap((experiment) => experiment.evalIds));
+      yield* write("stdout", evalListText(result.evals.filter(({ id }) => selected.has(id))));
+      return 0;
+    }
+    yield* write("stdout", values.json === true ? catalogJson(result) : catalogText(result));
+    return 0;
+  });
+}
+
+function showStatus({ values, positionals }: ExpInput) {
+  return Effect.gen(function* () {
+    const [invocationSelector, ...extra] = positionals;
+    const experiments = Array.isArray(values.experiment) ? values.experiment : [];
+    if (
+      extra.length > 0 ||
+      experiments.length > 1 ||
+      (invocationSelector !== undefined && (values.all === true || experiments.length > 0))
+    ) {
+      return yield* write(
+        "stderr",
+        "usage: niceeval exp status [--experiment <prefix>] [--all] | niceeval exp status <invocation-id>\n",
+      ).pipe(Effect.as(1));
+    }
+    const invocation = yield* invocationFacts();
+    if (invocationSelector !== undefined) {
+      const result = yield* experimentHost.invocationStatus
+        .show({ cwd: invocation.cwd, invocationSelector })
+        .pipe(Effect.mapError((cause) => failure("show invocation status", cause)));
+      yield* write(
+        "stdout",
+        values.json === true ? jsonDocument(sessionShowDocumentToJson(result)) : renderSessionShowText(result),
+      );
+      return 0;
+    }
+    const result = yield* experimentHost.invocationStatus
+      .list({
+        cwd: invocation.cwd,
+        ...(values.all === true ? { all: true } : {}),
+        experimentSelector: experiments[0],
+      })
+      .pipe(Effect.mapError((cause) => failure("list invocation status", cause)));
+    yield* write(
+      "stdout",
+      values.json === true
+        ? jsonDocument(sessionListDocumentToJson(result))
+        : renderSessionListText(result, Date.now(), values.all === true),
+    );
+    return 0;
+  });
+}
+
+function recoverExperiment({ values, positionals }: ExpInput) {
+  return Effect.gen(function* () {
+    if (values.json === true) {
+      return yield* write(
+        "stderr",
+        "error: niceeval exp recover does not support --json. Retry without --json; recovery has a human-only interface.\n",
+      ).pipe(Effect.as(1));
+    }
+    if (positionals.length !== 1) {
+      return yield* write("stderr", `usage: ${RECOVER_USAGE}\n`).pipe(Effect.as(1));
+    }
+    const invocation = yield* invocationFacts();
+    const project = yield* ProjectConfiguration;
+    yield* project.load(invocation.cwd).pipe(Effect.mapError((cause) => failure("load config", cause)));
+    const selector = positionals[0];
+    const recoveryKey = typeof values["recover-shared-state"] === "string" ? values["recover-shared-state"] : undefined;
+    const inspection = yield* experimentHost.after
+      .inspect({
+        cwd: invocation.cwd,
+        currentHost: invocation.hostname,
+        experimentSelector: selector,
+        recoveryKey,
+      })
+      .pipe(Effect.mapError((cause) => failure("inspect teardown", cause)));
+    if (
+      inspection.status === "experiment-no-match" ||
+      inspection.status === "eval-no-match" ||
+      inspection.status === "empty-selection"
+    ) {
+      yield* write("stderr", selectionProblemText(inspection));
+      return 1;
+    }
+    const evidence = teardownInspectionEvidence(inspection);
+    if (evidence !== undefined) yield* write("stderr", sharedStateEvidenceText(evidence));
+    if (
+      inspection.status === "no-evidence" ||
+      inspection.status === "selection-not-unique" ||
+      inspection.status === "experiment-mismatch"
+    ) {
+      yield* write("stderr", teardownInspectionProblemText(inspection)!);
+      return 1;
+    }
+    // Recovery evidence is deliberately available before confirmations.  This
+    // preserves the after-kill operator flow while keeping the normal
+    // teardown path free of Record migration and Invocation construction.
+    if (
+      recoveryKey !== undefined &&
+      (typeof values["owner-token"] !== "string" ||
+        values["confirm-owner-terminated"] !== true ||
+        values["confirm-remote-quiesced"] !== true)
+    ) {
+      yield* write(
+        "stderr",
+        `sharedState recovery requires \`--recover-shared-state <key> --owner-token <token> --confirm-owner-terminated --confirm-remote-quiesced\`.
+`,
+      );
+      return 1;
+    }
+    if (inspection.status === "after-required") {
+      yield* write("stderr", teardownInspectionProblemText(inspection)!);
+      return 1;
+    }
+    const interruption = yield* CliInterruption;
+    const output = yield* CliOutput;
+    const result = yield* experimentHost.after
+      .run({
+        cwd: invocation.cwd,
+        currentHost: invocation.hostname,
+        experimentSelector: selector,
+        recoveryKey,
+        ...(typeof values["owner-token"] === "string" ? { ownerToken: values["owner-token"] } : {}),
+        ...(values["confirm-owner-terminated"] === true ? { confirmOwnerTerminated: true } : {}),
+        ...(values["confirm-remote-quiesced"] === true ? { confirmRemoteQuiesced: true } : {}),
+        signal: interruption.invocationSignal,
+        observer: {
+          observe(event: ExperimentHostAfterEvent) {
+            if (event.type === "diagnostic") output.writeStderrSync(`${event.message}\n`);
+          },
+        },
+      })
+      .pipe(Effect.mapError((cause) => teardownFailure("run teardown", cause, recoveryKey)));
+    if (result.status === "completed") {
+      for (const experiment of result.experiments) {
+        if (experiment.outcome === "succeeded") {
+          yield* write(
+            "stderr",
+            `teardown done: ${experiment.experimentId}
+`,
+          );
+        } else if (experiment.outcome === "failed") {
+          yield* write(
+            "stderr",
+            `teardown failed: ${experiment.experimentId}: ${experiment.error ?? "unknown"}
+`,
+          );
         }
-        return yield* Effect.fail(failure("run invocation", outcome.failure));
       }
-      const result = outcome.success;
-      if (result.feedback.kind === "not-requested") {
-        return yield* Effect.fail(
-          failure(
-            "finish invocation feedback",
-            new Error("Experiment Host returned without the requested presentation exit fold."),
-          ),
+    } else if (result.status === "recovered" || result.status === "already-released") {
+      if (result.status === "recovered") {
+        yield* write(
+          "stderr",
+          `teardown done: ${result.experimentId}
+`,
         );
       }
-      return result.feedback.exitCode;
-    }),
-});
-
-const debugCommand: CliCommandContribution<ExperimentCliRequirements, ExperimentCliError> = Object.freeze({
-  name: "debug",
-  summary: "show one Experiment lifecycle plan",
-  options: DEBUG_CLI_OPTIONS,
-  run: (argv: readonly string[]) =>
-    Effect.gen(function* () {
-      const input = yield* parsed(argv, DEBUG_CLI_OPTIONS);
-      if (input.values.help === true) return yield* write("stdout", DEBUG_HELP).pipe(Effect.as(0));
-      const [experimentSelector, evalSelector] = input.positionals;
-      if (experimentSelector === undefined || input.positionals.length > 2) {
-        return yield* write(
+      if (result.status === "already-released")
+        yield* write(
           "stderr",
-          `error: niceeval debug expects one Experiment selector and an optional Eval selector
-  fix: niceeval debug <experiment> [eval] [--json]
+          `sharedState key ${result.key} was already released after its cleanup; its immutable recovery generation is already complete.
 `,
-        ).pipe(Effect.as(1));
-      }
-      const { invocation, config } = yield* factsAndConfig();
-      const result = yield* experimentHost
-        .debug({
-          cwd: invocation.cwd,
-          config,
-          experimentSelector,
-          evalSelector,
-        })
-        .pipe(Effect.mapError((cause) => failure("debug", cause)));
-      switch (result.status) {
-        case "experiment-no-match":
-          yield* write(
-            "stderr",
-            `error: Experiment selector "${result.selector}" matched nothing
-  exact candidates: ${result.candidates.join(", ") || "(none)"}
+        );
+      yield* write(
+        "stderr",
+        `explicitly recovered sharedState key ${result.key} for experiment ${result.experimentId}.
 `,
-          );
-          return 1;
-        case "experiment-ambiguous":
-          yield* write(
-            "stderr",
-            `error: Experiment selector "${result.selector}" is ambiguous
-  exact candidates: ${result.candidates.join(", ")}
+      );
+    } else if (result.status === "recovery-teardown-failed") {
+      yield* write(
+        "stderr",
+        `teardown failed: ${result.evidence.experimentId}: ${result.error}
 `,
-          );
-          return 1;
-        case "eval-no-match":
-          yield* write(
-            "stderr",
-            `error: Eval selector "${result.selector}" matched nothing in Experiment "${result.experimentId}"
-  exact candidates: ${result.candidates.join(", ") || "(none)"}
-`,
-          );
-          return 1;
-        case "eval-ambiguous":
-          yield* write(
-            "stderr",
-            `error: Eval selector "${result.selector}" is ambiguous in Experiment "${result.experimentId}"
-  exact candidates: ${result.candidates.join(", ")}
-`,
-          );
-          return 1;
-        case "planned":
-          yield* write(
-            "stdout",
-            input.values.json === true
-              ? jsonDocument({
-                  experimentId: result.experimentId,
-                  ...(result.evalId === undefined ? {} : { evalId: result.evalId }),
-                  evalIds: result.evalIds,
-                  beforeCachePlan: result.beforeCachePlan,
-                  commandPlan: result.commandPlan,
-                })
-              : `Sandbox preparation: ${result.beforeCachePlan.nodes.length} reusable steps · cache lookup: not checked\n${renderHumanCommandPlan(
-                  result.commandPlan,
-                  {
-                    isTTY: invocation.stdout.isTTY,
-                    noColor: invocation.noColor,
-                    width: invocation.stdout.columns,
-                  },
-                )}`,
-          );
-          return 0;
-      }
-    }),
-});
+      );
+    } else {
+      const changedEvidence = teardownInspectionEvidence(result);
+      if (changedEvidence !== undefined) yield* write("stderr", sharedStateEvidenceText(changedEvidence));
+      const problem = teardownInspectionProblemText(result);
+      if (problem !== undefined) yield* write("stderr", problem);
+    }
+    return result.status === "completed" || result.status === "recovered" || result.status === "already-released"
+      ? 0
+      : 1;
+  });
+}
 
 function acceptFailure(cause: ExperimentHostError): ExperimentCliError {
   const details = identityExplanationLines(cause.comparisons ?? []).map((line) => `  ${line}`);
@@ -1363,133 +1441,93 @@ function acceptFailure(cause: ExperimentHostError): ExperimentCliError {
   );
 }
 
-const acceptCommand: CliCommandContribution<ExperimentCliRequirements, ExperimentCliError> = Object.freeze({
-  name: "accept",
-  summary: "accept exact historical Attempt locators",
-  options: ACCEPT_CLI_OPTIONS,
-  run: (argv: readonly string[]) =>
-    Effect.gen(function* () {
-      const input = yield* parsed(argv, ACCEPT_CLI_OPTIONS);
-      if (input.values.help === true) return yield* write("stdout", ACCEPT_HELP).pipe(Effect.as(0));
-      const confirmSource =
-        typeof input.values["confirm-source"] === "string" ? input.values["confirm-source"] : undefined;
-      if (confirmSource !== undefined && input.values.dry === true)
-        return yield* write("stderr", "Use --confirm-source only when applying a reviewed preview.\n").pipe(
-          Effect.as(1),
-        );
-      const sourceRunIds = Array.isArray(input.values.run) ? input.values.run : [];
-      const sourceRunId = sourceRunIds.length === 1 ? sourceRunIds[0] : undefined;
-      const targetExperimentId =
-        typeof input.values.to === "string" && input.values.to.trim().length > 0 ? input.values.to.trim() : undefined;
-      if (input.values.to !== undefined && targetExperimentId === undefined)
-        return yield* write("stderr", "niceeval accept --to requires a non-empty Experiment ID.\n").pipe(Effect.as(1));
-      if (sourceRunIds.length > 1)
-        return yield* write("stderr", "niceeval accept --run requires one exact Run ID.\n").pipe(Effect.as(1));
-      if (sourceRunId !== undefined && targetExperimentId !== undefined)
-        return yield* write(
-          "stderr",
-          `Use niceeval exp rename ${targetExperimentId} --run ${sourceRunId} to adopt a whole Run into a renamed Experiment, or niceeval accept @<locator>... --to ${targetExperimentId} for specific locators.\n`,
-        ).pipe(Effect.as(1));
-      if (
-        (sourceRunId === undefined && input.positionals.length === 0) ||
-        (sourceRunId !== undefined && input.positionals.length > 0)
-      ) {
-        return yield* write(
-          "stderr",
-          "usage: niceeval accept @<locator>... [--to <experiment-id>] [--dry] | niceeval accept --run <exact-run-id> [--dry]\n",
-        ).pipe(Effect.as(1));
-      }
-      const { invocation, config } = yield* factsAndConfig();
-      if (sourceRunId !== undefined) {
-        if (input.values.dry === true) {
-          const plan = yield* experimentHost.acceptRun
-            .plan({ cwd: invocation.cwd, config, runId: sourceRunId })
-            .pipe(Effect.mapError(acceptFailure));
-          yield* write("stdout", acceptRunPlanText(plan));
-          return 0;
-        }
-        const accepted = yield* experimentHost.acceptRun
-          .apply({ cwd: invocation.cwd, config, runId: sourceRunId, confirmSource })
-          .pipe(Effect.mapError(acceptFailure));
-        yield* write("stdout", acceptedRunText(sourceRunId, accepted));
-        return 0;
-      }
-      if (input.values.dry === true) {
-        const { members, sourceConfirmation } = yield* planLocatorAccept({
-          cwd: invocation.cwd,
-          config,
-          locators: input.positionals,
-          ...(targetExperimentId !== undefined ? { targetExperimentId } : {}),
-        }).pipe(Effect.mapError(acceptFailure));
-        yield* write(
-          "stdout",
-          `Accept preview\n${acceptMembersText(members)}${sourceConfirmation ? sourceReviewText(sourceConfirmation) : ""}`,
-        );
-        return 0;
-      }
-      const result = yield* experimentHost
-        .accept({
-          confirmSource,
-          cwd: invocation.cwd,
-          config,
-          locators: input.positionals,
-          ...(targetExperimentId !== undefined ? { targetExperimentId } : {}),
-        })
-        .pipe(Effect.mapError(acceptFailure));
-      yield* write("stdout", acceptText(result));
-      return 0;
-    }),
-});
-
-const invocationCommand: CliCommandContribution<ExperimentCliRequirements, ExperimentCliError> = Object.freeze({
-  name: "invocation",
-  summary: "inspect project-local ephemeral Invocation status",
-  options: INVOCATION_CLI_OPTIONS,
-  run: (argv: readonly string[]) =>
-    Effect.gen(function* () {
-      const input = yield* parsed(argv, INVOCATION_CLI_OPTIONS);
-      if (input.values.help === true) return yield* write("stdout", INVOCATION_HELP).pipe(Effect.as(0));
-      const [verb = "list", value] = input.positionals;
-      const facts = yield* CliInvocationFacts;
-      const invocation = yield* facts.facts.pipe(Effect.mapError((cause) => failure("read invocation facts", cause)));
-      if (verb === "list") {
-        const result = yield* experimentHost.invocationStatus
-          .list({
-            cwd: invocation.cwd,
-            ...(input.values.all === true ? { all: true } : {}),
-            experimentSelector: value,
-          })
-          .pipe(Effect.mapError((cause) => failure("list invocation status", cause)));
-        yield* write(
-          "stdout",
-          input.values.json === true
-            ? jsonDocument(sessionListDocumentToJson(result))
-            : renderSessionListText(result, Date.now(), input.values.all === true),
-        );
-        return 0;
-      }
-      if (verb === "show" && value !== undefined && input.positionals.length === 2) {
-        const result = yield* experimentHost.invocationStatus
-          .show({ cwd: invocation.cwd, invocationSelector: value })
-          .pipe(Effect.mapError((cause) => failure("show invocation status", cause)));
-        yield* write(
-          "stdout",
-          input.values.json === true ? jsonDocument(sessionShowDocumentToJson(result)) : renderSessionShowText(result),
-        );
-        return 0;
-      }
+function acceptResults({ values, positionals }: ExpInput) {
+  return Effect.gen(function* () {
+    const confirmSource = typeof values["confirm-source"] === "string" ? values["confirm-source"] : undefined;
+    if (confirmSource !== undefined && values.dry === true)
+      return yield* write("stderr", "Use --confirm-source only when applying a reviewed preview.\n").pipe(Effect.as(1));
+    const sourceRunIds = Array.isArray(values.run) ? values.run : [];
+    const sourceRunId = sourceRunIds.length === 1 ? sourceRunIds[0] : undefined;
+    const targetExperimentId =
+      typeof values.to === "string" && values.to.trim().length > 0 ? values.to.trim() : undefined;
+    if (values.to !== undefined && targetExperimentId === undefined)
+      return yield* write("stderr", "niceeval exp accept --to requires a non-empty Experiment ID.\n").pipe(
+        Effect.as(1),
+      );
+    if (sourceRunIds.length > 1 || sourceRunId === "")
+      return yield* write("stderr", "niceeval exp accept --run requires one exact Run ID.\n").pipe(Effect.as(1));
+    if (
+      (sourceRunId === undefined && positionals.length === 0) ||
+      (sourceRunId !== undefined && positionals.length > 0)
+    ) {
       return yield* write(
         "stderr",
-        "usage: niceeval invocation [list [<experiment-prefix>] | show <invocation-id>]\n",
+        "usage: niceeval exp accept @<locator>... [--to <experiment-id>] [--dry] | niceeval exp accept --run <run-id> [--to <experiment-id>] [--dry]\n",
       ).pipe(Effect.as(1));
-    }),
-});
+    }
+    const renamesRun = sourceRunId !== undefined && targetExperimentId !== undefined;
+    if (values.json === true && !renamesRun)
+      return yield* write("stderr", "niceeval exp accept supports --json only for --run with --to.\n").pipe(
+        Effect.as(1),
+      );
+    if (confirmSource !== undefined && renamesRun)
+      return yield* write(
+        "stderr",
+        "--confirm-source does not apply to --run with --to: a rename requires unchanged behavior.\n",
+      ).pipe(Effect.as(1));
+    const { invocation, config } = yield* factsAndConfig();
+    if (renamesRun) {
+      // A whole-Run rename proves more than locator acceptance and records its own reason, so it keeps its own operation.
+      const renameInput = { cwd: invocation.cwd, sourceRunId, newId: targetExperimentId, config };
+      const result =
+        values.dry === true
+          ? yield* experimentHost.rename
+              .plan(renameInput)
+              .pipe(Effect.mapError((cause) => failure("plan rename", cause)))
+          : yield* experimentHost.rename.apply(renameInput).pipe(Effect.mapError((cause) => failure("rename", cause)));
+      yield* write("stdout", values.json === true ? renameJson(result) : renameText(result));
+      return result.status === "rejected" || (result.status === "plan" && result.blocked !== undefined) ? 1 : 0;
+    }
+    if (sourceRunId !== undefined) {
+      if (values.dry === true) {
+        const plan = yield* experimentHost.acceptRun
+          .plan({ cwd: invocation.cwd, config, runId: sourceRunId })
+          .pipe(Effect.mapError(acceptFailure));
+        yield* write("stdout", acceptRunPlanText(plan));
+        return 0;
+      }
+      const accepted = yield* experimentHost.acceptRun
+        .apply({ cwd: invocation.cwd, config, runId: sourceRunId, confirmSource })
+        .pipe(Effect.mapError(acceptFailure));
+      yield* write("stdout", acceptedRunText(sourceRunId, accepted));
+      return 0;
+    }
+    if (values.dry === true) {
+      const { members, sourceConfirmation } = yield* planLocatorAccept({
+        cwd: invocation.cwd,
+        config,
+        locators: positionals,
+        ...(targetExperimentId !== undefined ? { targetExperimentId } : {}),
+      }).pipe(Effect.mapError(acceptFailure));
+      yield* write(
+        "stdout",
+        `Accept preview\n${acceptMembersText(members)}${sourceConfirmation ? sourceReviewText(sourceConfirmation) : ""}`,
+      );
+      return 0;
+    }
+    const result = yield* experimentHost
+      .accept({
+        confirmSource,
+        cwd: invocation.cwd,
+        config,
+        locators: positionals,
+        ...(targetExperimentId !== undefined ? { targetExperimentId } : {}),
+      })
+      .pipe(Effect.mapError(acceptFailure));
+    yield* write("stdout", acceptText(result));
+    return 0;
+  });
+}
 
 /** The composition root receives frozen feature values; it never registers services. */
-export const experimentCliContributions = Object.freeze([
-  checkCommand,
-  expCommand,
-  debugCommand,
-  acceptCommand,
-  invocationCommand,
-] as const);
+export const experimentCliContributions = Object.freeze([expCommand] as const);

@@ -1,22 +1,30 @@
 # Judge
 
-Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge` 与五个现成裁判都走公开 `defineScoreMatch`；
-自定义高级 Match 使用同一组模型原语。所有 Match 经 `t.check(value, match)` 的统一准备、登记、执行与封口路径。
-`t.judge(value, match)` 是受管 LLM Match 的便利入口，root、Session 与 Turn 都要求显式材料。
+Judge 是使用受管模型能力的 `ScoreMatch`。`defineJudge` 判断是否满足标准，得到 `0` 或 `1`；`defineGrade` 按连续刻度、锚点或清单评分。
+两者与四个现成裁判都走公开 `defineScoreMatch`，自定义高级 Match 使用同一组模型原语。
 
-现成裁判包含事实一致性、上下文忠实度、指令遵循、两答案比较和基于给定材料的问答。
+| 要做的事 | 写法 |
+|---|---|
+| 就地写标准，判断是否满足 | `t.judge("rubric")`、`t.judge(value, "rubric")` |
+| 就地写标准，按程度评分 | `t.grade("rubric")`、`t.grade(value, { rubric, anchors })` |
+| 使用现成裁判或复用的定义 | `t.check(value, match)` |
+
+`t`、`t.main`、Session 与 Turn 都有 `judge` 和 `grade`。不写材料时读取接收者范围内的对话，见[默认材料](#default-material)。
+它们与 `t.check` 使用同一条准备、登记、执行与封口路径。
+
+现成裁判包含事实一致性、上下文忠实度、指令遵循与两答案比较。
 自由评分、分类映射与分解后聚合共享模型调用能力，分数含义由各算法明确声明。
 
 ```ts
 import { defineConfig } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import { OpenAIProvider } from "niceeval/judge";
 
 export default defineConfig({
   judgeProvider: OpenAIProvider({ model: "judge-model" }),
 });
 
-const followsIntent = defineJudge({
+const followsIntent = defineGrade({
   rubric: "根据 intent 评价 post 是否保留明确要求，没有编造未给出的时间。",
   anchors: [
     { measurement: 0, description: "偏离意图或编造关键信息" },
@@ -53,6 +61,11 @@ TypeSafe System One 使用自己的 `/systemone` 协议。它支持 `score`、`c
 ### 准入 {#material-admission}
 
 观察公开错误、Assertion 与请求。非法材料不读取 accessor 或创建 Assertion，仅配置 Judge 不发请求。动作包括变换材料、配置、模型覆盖与普通断言。
+
+### 默认材料 {#default-material}
+
+观察请求材料的来源范围。`t` 读取整个 Attempt 的全部 Session，`t.main` 只读主 Session，Session 与 Turn 只读自身。
+登记之后发生的对话不进入材料。动作包括跨会话发送、从不同接收者登记和解构方法。
 
 ### 失败与取消 {#failures-and-cancellation}
 

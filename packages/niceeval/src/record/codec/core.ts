@@ -17,53 +17,27 @@ import {
 } from "../errors/record-errors.ts";
 import {
   AttemptDocumentDefinition,
-  AttemptOutcomeSchema as CurrentAttemptOutcomeSchema,
   AttemptDocumentSchema as CurrentAttemptDocumentSchema,
   MemberDocumentDefinition,
   MemberDocumentSchema as CurrentMemberDocumentSchema,
-  RecordAttemptRefSchema as CurrentRecordAttemptRefSchema,
-  RecordCoreDefinition,
-  RecordCoreSchema as CurrentRecordCoreSchema,
   RecordDocumentDefinition,
-  RecordDocumentSchema as CurrentRecordDocumentSchema,
   RecordSlotIdentitySchema as CurrentRecordSlotIdentitySchema,
-  RunCoreSchema as CurrentRunCoreSchema,
   RunDocumentDefinition,
   RunDocumentSchema as CurrentRunDocumentSchema,
 } from "../model/definition.ts";
-import type {
-  AttemptDocument,
-  MemberDocument,
-  MembershipAction,
-  RecordCore,
-  RecordDocument,
-  RunDocument,
-} from "../model/core.ts";
-import { MEMBERSHIP_ACTIONS } from "../model/core.ts";
-import { RunContextSchema } from "../model/run-context.ts";
+import type { AttemptDocument, MemberDocument, RecordDocument, RunDocument } from "../model/core.ts";
 
 /** Kept as the one exact Schema options object for nearby non-Core codecs. */
 export const RecordExactParseOptions = RecordSchemaParseOptions;
 
 export type RecordDocumentEncoded = RecordJsonObject;
 export type RunDocumentEncoded = RecordJsonObject;
-export type RecordSlotIdentityEncoded = RecordJsonObject;
-export type RecordAttemptRefEncoded = RecordJsonObject;
 export type MemberDocumentEncoded = RecordJsonObject;
 export type AttemptDocumentEncoded = RecordJsonObject;
-export type RunCoreEncoded = RecordJsonObject;
-export type RecordCoreEncoded = RecordJsonObject;
-
-/** Keep each source Schema's exact encoded side (notably branded IDs -> string). */
-export const RecordAttemptRefSchema = CurrentRecordAttemptRefSchema;
-export const RecordDocumentSchema = CurrentRecordDocumentSchema;
 export const RecordSlotIdentitySchema = CurrentRecordSlotIdentitySchema;
 export const RunDocumentSchema = CurrentRunDocumentSchema;
 export const MemberDocumentSchema = CurrentMemberDocumentSchema;
 export const AttemptDocumentSchema = CurrentAttemptDocumentSchema;
-export const RunCoreSchema = CurrentRunCoreSchema;
-export const RecordCoreSchema = CurrentRecordCoreSchema;
-export const RunContextCurrentSchema = RunContextSchema;
 
 const CurrentAttemptPublicationClosureSchema = Schema.Struct({
   originRun: RunDocumentSchema,
@@ -85,10 +59,6 @@ export function attemptPublicationClosure(originRun: EncodedRunDocument): {
 export function decodeAttemptPublicationClosure(input: unknown): Result.Result<AttemptPublicationClosure, unknown> {
   return decodeClosure(input);
 }
-
-/** These small domain literals are composition helpers, not durable codec truth sources. */
-export const AttemptOutcomeSchema = CurrentAttemptOutcomeSchema;
-export const MembershipActionSchema: Schema.Schema<MembershipAction> = Schema.Literals(MEMBERSHIP_ACTIONS);
 
 function schemaFailure(document: RecordCodecDocument): RecordCodecError {
   return recordCodecError({
@@ -184,12 +154,4 @@ export function decodeAttemptDocument(input: unknown): Result.Result<AttemptDocu
 
 export function encodeAttemptDocument(value: AttemptDocument): Result.Result<AttemptDocumentEncoded, RecordCodecError> {
   return encodeDefinition("attempt", AttemptDocumentDefinition, value);
-}
-
-export function decodeRecordCore(input: unknown): Result.Result<RecordCore, RecordCodecError> {
-  return decodeDefinition("record-core", RecordCoreDefinition, input);
-}
-
-export function encodeRecordCore(value: RecordCore): Result.Result<RecordCoreEncoded, RecordCodecError> {
-  return encodeDefinition("record-core", RecordCoreDefinition, value);
 }

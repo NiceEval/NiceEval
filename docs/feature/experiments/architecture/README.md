@@ -23,7 +23,7 @@ Runner 在调用开始时取得 `invocationId`，并为每个选中的 Experimen
 立即可发现。reuse planning 在一个 `PublicationCutoff` 下只考察已发布 Attempt；不要求 origin Run 已经收口。
 
 Invocation receipt 以 `createdRunIds` 关联本次已提交创建的 Run。终态 Session 是 receipt 的 durable portable Invocation projection；
-它保留 completion 与 cutoff，供 `session list --all` / `session show` 读取，而不是重建 live 面板。Run/Member/Attempt 的身份、分母、
+它保留 completion 与 cutoff，供 `exp status --all` / `exp status <invocation-id>` 读取，而不是重建 live 面板。Run/Member/Attempt 的身份、分母、
 action、reference 与 outcome 由 Run Core 唯一保存。
 
 Assertions、五类 Observability source receipt、File Changes、Sources 与 Artifacts 按九项 Record catalog 的 owner 各自保存固定事实。source navigation 仅由 Turn Contexts、Runner Activities 与 Sources 在读侧形成。`points` 只在 Assertion 的 score facts 中出现，Inspection 只能从这些既有事实投影，不能另存 evaluation 或 verdict family。
@@ -71,7 +71,7 @@ Judge 的运行时 version/config 摘要只解释已经发生的评价，不能�
 
 Coordination 拥有 execution deduplication（执行去重）、同一 Experiment 的 dispatch claim（派发占用）、
 本 Invocation 的 `maxConcurrency`，以及 build / lease（构建 / 租约）。其 case-lock、Session、after obligation 与 recovery
-都是 `.niceeval/record.sqlite` 的 rows，不能从目录推断，也不另建 sidecar 或逐文件锁。长期 authority 不持有长 SQLite transaction；
+都是 `.niceeval/record-4.sqlite` 的 rows，不能从目录推断，也不另建 sidecar 或逐文件锁。长期 authority 不持有长 SQLite transaction；
 观察、续约、fence 与 release 都以短事务重验 identity/generation。
 
 Run Core 拥有预期位置、已发布 Attempt 与 Run 收口事实。多个 Invocation 可并发创建不同
@@ -105,7 +105,7 @@ Hook 通过 `ExperimentHookContext` 上报 Run 范围的 progress 与 diagnostic
 Runner 在触发 `before` 前，把 after 所需的稳定输入写入 ProjectDatabase 的 teardown-obligation row；它属于 Invocation Session，不建立 `.niceeval/teardowns/` 目录。
 
 正常退出时，Runner 执行 after 并以短事务完成对应 obligation。下一次启动先按旧 obligation 的持久归属决定恢复入口，不根据当前声明推断。
-通过集合的唯一 `after_registration_id` 关联到 State 集合时，启动自愈和普通 `exp --after` 都不能仅凭原宿主死亡执行或删除旧义务。
+通过集合的唯一 `after_registration_id` 关联到 State 集合时，启动自愈和普通 `exp recover` 都不能仅凭原宿主死亡执行或删除旧义务。
 active/recovering 集合必须走显式集合恢复：验证 exact token、原 owner 终止与远端静默，再依次执行 Run 对账、exact after 和整组释放。
 
 这也适用于纯 State，以及当前配置已删除或改变 State/sharedState 的情况；等待不占用新集合或执行资源。
@@ -113,7 +113,7 @@ active/recovering 集合必须走显式集合恢复：验证 exact token、原 o
 
 这项启动义务独立于 `ExperimentLifecycleCell`：即使本次所有结果都 carry、没有任何 Attempt，selected Experiment 也必须等到旧登记已在同 key authority 下完成，或等操作员显式恢复；它不会借零 Attempt 跳过安全边界。
 
-`niceeval exp <selector> --after` 只运行这条补偿路径。它不建立 Run、Member 或 Attempt。
+`niceeval exp recover <experiment>` 只运行这条补偿路径。它不建立 Run、Member 或 Attempt。
 
 ## 并发 Invocation
 
@@ -171,21 +171,21 @@ owner evidence，并更换 recovery id 与 actor。free 的 `previous` 必须与
 
 具名 reuse planning（`project-target/v2`）接收当前目标、固定 cutoff 的已发布事实与本次 policy。它按
 [Reuse planning](cache.md#project-targetv2-的-source-barrier) 选择 source barrier，先判定每个位置的适用性，
-再形成 `reuse | execute` 动作。只读计划不分配 Invocation、Run 或 Planned attempt ID。
+再形成 `reuse | regrade | execute` 动作。只读计划不分配 Invocation、Run 或 Planned attempt ID。
 
-invocation coordinator 持有完整的 `ExecutionReusePlan`。planner/scheduler 只接收 execute 子序列，不能访问
-Record 或重做资格判断。writer 最后接收 target、reuse intents 和 executed outcomes：reuse 与实际执行位置
+invocation coordinator 持有完整的 `ExecutionReusePlan`。Host 先完成 [regrade](../../replayable-grading/architecture.md#调度)。
+planner/scheduler 只接收 execute 子序列，不能访问 Record 或重做资格判断。writer 最后接收 target、reuse intents 和 executed outcomes：reuse 与实际执行位置
 都写相同的 Member 形状；前者成为 reference，后者连同新 Attempt 成为 origin。
 
 reference Member 的永久 Core 保存：
 
 - 当前 Run 与 Planned attempt identity；
-- 被采用的 `{ originRunId, attemptId }`；
-- `carried` 或 `accepted` action。
+- 被采用的 `{ originRunId, attemptId, gradingId }`；
+- `carried`、`accepted` 或 `regraded` action。
 
 没有已发布 Attempt 的 Planned attempt 不创建 Member。active Run 中它是 pending。Run close 时只能从以下闭集选择
 absence reason：`early-exit-satisfied | budget-exhausted | stopped-by-failure |
-interrupted-before-publication | dispatch-failed`。close 与全部 absence 在同一事务中提交。
+interrupted-before-publication | dispatch-failed | execution-not-requested`。close 与全部 absence 在同一事务中提交。
 
 新的 reuse planning 必须从 Core combined execution identity、Attempt outcome，以及固定 Assertions 和 Observability 重新校验，不能只信历史 action。
 跨 identity 还必须重验对应的有限规则与采用见证；它只为相同目标提供沿用依据，不改变 origin 的事实。

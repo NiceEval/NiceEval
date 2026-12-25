@@ -7,11 +7,8 @@ export { makeRecordHost, recordHost } from "./runtime.ts";
 export type {
   AttemptWriteSession,
   RecordAttachmentRead,
-  RecordCleanOperationPlan,
-  RecordCleanOperationReceipt,
   RecordCompleteView,
   RecordHostSDK,
-  RecordMaintenanceOperationFailure,
   RecordReadSession,
   ReferenceRunWriteSession,
   RunWriteSession,

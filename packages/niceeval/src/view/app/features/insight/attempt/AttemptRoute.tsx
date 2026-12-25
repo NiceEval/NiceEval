@@ -22,13 +22,13 @@ export function AttemptRoute({
   const aspect = selection.get("aspect") ?? undefined;
   const id = selection.get("id") ?? undefined;
   const generation = useCurrentGeneration();
-  const { data: model } = useSuspenseQuery(attemptQueryOptions(generation, locator));
+  const { data } = useSuspenseQuery(attemptQueryOptions(generation, locator));
   const { i18n, t } = useTranslation();
   const locale: Locale = i18n.resolvedLanguage === "zh-CN" ? "zh-CN" : "en";
   return (
     <AttemptDialog title={t("attempt.title")} onClose={onClose}>
       <MatcherTraceOverlay key={`${locator}:${aspect}:${id}`}>
-        <AttemptDetails model={model} locale={locale} aspect={aspect} selectedId={id} className="" />
+        <AttemptDetails attempt={data.attempt} locale={locale} aspect={aspect} selectedId={id} />
       </MatcherTraceOverlay>
     </AttemptDialog>
   );

@@ -104,6 +104,7 @@ test("pnpm 11 默认 CommonJS 项目无需补运行依赖即可完成安装后 C
   const rootCommonjs = publicRequire("niceeval");
   const expectCommonjs = publicRequire("niceeval/expect");
   for (const name of [
+    "defineGrade",
     "defineJudge",
     "defineScoreMatch",
     "defineMaterialMatch",
@@ -231,11 +232,11 @@ test("pnpm 11 默认 CommonJS 项目无需补运行依赖即可完成安装后 C
       writeFileSync(
         join(paths.projectRoot, `public-surface.${extension}`),
         `
-        import { defineScoreEval, type ScoreMatch } from "niceeval";
-        import { defineScoreMatch, defineJudge, defineMaterialMatch, defineContextMatch } from "niceeval/expect";
+        import { defineScoreEval } from "niceeval";
+        import { defineScoreMatch, defineGrade, defineJudge, defineMaterialMatch, defineContextMatch, type ScoreMatch } from "niceeval/expect";
         import { readScoreMatchAudit } from "niceeval/inspection";
         const score: ScoreMatch<number> = defineScoreMatch({ name: "fraction", score: (value: number) => value });
-        void [defineScoreEval, defineJudge, defineMaterialMatch, defineContextMatch, readScoreMatchAudit, score];
+        void [defineScoreEval, defineGrade, defineJudge, defineMaterialMatch, defineContextMatch, readScoreMatchAudit, score];
       `,
       );
     }
@@ -259,7 +260,7 @@ test("pnpm 11 默认 CommonJS 项目无需补运行依赖即可完成安装后 C
     expect(initialized.exitCode, initialized.diagnostic()).toBe(0);
     expect(existsSync(join(paths.projectRoot, "niceeval.config.ts"))).toBe(true);
 
-    const listed = await niceeval.run(["list"]);
+    const listed = await niceeval.run(["exp", "list", "--evals"]);
     expect(listed.exitCode, listed.diagnostic()).toBe(0);
     expect(listed.stdout).toMatch(/cjs-default/);
     expect(listed.stdout).toMatch(/tsx-default/);

@@ -27,6 +27,15 @@ export class CliFeatureError<Cause> extends Data.TaggedError("CliFeatureError")<
 const COMMAND_NAME = /^[a-z][a-z0-9-]*$/u;
 const OPTION_NAME = /^[a-z][a-z0-9-]*$/u;
 
+/** An inline-only optional value tokenizes a bare flag exactly like a boolean, so only its value rules differ. */
+function inlineLevelOption(option: CliOptionDefinition): boolean {
+  return option.optionalValue !== undefined && option.optionalValue.separated !== true;
+}
+
+function plainBooleanOption(option: CliOptionDefinition): boolean {
+  return option.type === "boolean" && option.optionalValue === undefined && option.multiple === undefined;
+}
+
 function sameOptionShape(left: CliOptionDefinition, right: CliOptionDefinition): boolean {
   const leftOptional = left.optionalValue;
   const rightOptional = right.optionalValue;
@@ -162,6 +171,20 @@ export function composeCliOptionSchema<R, E>(
     validateOptionSchema(contribution.name, contribution.options);
     for (const [name, option] of Object.entries(contribution.options)) {
       const existing = options[name];
+      if (
+        existing !== undefined &&
+        existing.short === option.short &&
+        ((inlineLevelOption(existing) && plainBooleanOption(option)) ||
+          (plainBooleanOption(existing) && inlineLevelOption(option)))
+      ) {
+        // The aggregate only locates the root word. Leave the value to the command's own parse.
+        options[name] = Object.freeze({
+          type: "boolean",
+          optionalValue: Object.freeze({ default: true }),
+          help: existing.help,
+        });
+        continue;
+      }
       if (existing !== undefined && !sameOptionShape(existing, option)) {
         throw new CliCommandCompositionError(
           `Conflicting CLI option --${name}: ${owners.get(name)} and ${contribution.name} declare different parser shapes`,
@@ -257,5 +280,5 @@ export function matchCliFeatureCommand<R, E>(
 
 export function renderFeatureCommandIndex<R, E>(contributions: readonly CliCommandContribution<R, E>[]): string {
   if (contributions.length === 0) return "";
-  return `\nFeature commands:\n${contributions.map(({ name, summary }) => `  niceeval ${name.padEnd(12)} ${summary}`).join("\n")}\n`;
+  return `\nCommands:\n${contributions.map(({ name, summary }) => `  niceeval ${name.padEnd(12)} ${summary}`).join("\n")}\n`;
 }

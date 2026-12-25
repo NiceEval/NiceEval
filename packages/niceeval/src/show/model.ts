@@ -154,6 +154,7 @@ export interface RunView {
 }
 export interface AttemptView {
   readonly verdictCauses: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["verdictCauses"] | undefined;
+  readonly failedGates: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["failedGates"] | undefined;
   readonly diagnostics: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["diagnostics"] | undefined;
   readonly stoppedAt: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["stoppedAt"] | undefined;
   readonly notes: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["notes"];
@@ -182,7 +183,7 @@ export interface AttemptView {
     readonly state: SourceState;
     readonly entries: readonly {
       readonly entryId: string;
-      readonly label: string | undefined;
+      readonly title: string;
       readonly groupPath: readonly string[];
     }[];
   };
@@ -394,6 +395,7 @@ export function projectAttempt(
     agentInstall: value.agentInstall,
     diagnostics: value.diagnostics,
     verdictCauses: value.verdictCauses,
+    failedGates: value.failedGates,
     stoppedAt: value.stoppedAt,
     totalCosts: usage?.usage.totalCosts,
     verdict: value.verdict ?? undefined,
@@ -419,7 +421,7 @@ export function projectAttempt(
       entries: value.assertions.entries.map((entry) => ({
         entryId: entry.entryId,
         groupPath: entry.display.groupPath,
-        label: entry.display.label,
+        title: entry.title,
       })),
     },
     evidenceCoverage: value.evidenceCoverage,

@@ -24,7 +24,7 @@ Adapter 按 request ID 处理 `input.responses`，并恢复同一会话。以下
        const waiting = await t.send("把当前分支部署到测试环境。");
        await t.check(waiting.status, equals("waiting"))
          .label("等待审批")
-         .orStop();
+         .require();
 
        const request = t.requireInputRequest({
          action: "deploy",
@@ -57,5 +57,5 @@ Adapter 按 request ID 处理 `input.responses`，并恢复同一会话。以下
 
 - [会话与 HITL](../library/sessions-and-hitl.md#返回待输入请求)：waiting、请求与按 ID 恢复。
 - [Eval 驱动 API](../../eval/library/context.md#驱动-api)：请求筛选与结构化回答。
-- [Assertion handle](../../assertions/library/README.md#handle-配置)：前提检查与 `.orStop()`。
+- [Assertion handle](../../assertions/library/README.md#handle-配置)：前提检查与 `.require()`。
 - [Experiment CLI](../../experiments/cli/README.md#命令)：运行入口。

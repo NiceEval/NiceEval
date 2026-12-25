@@ -31,10 +31,10 @@ export default defineEval({
     const main = t.newSession();
     const mainTurn = await main.send("assertion/scopes-main");
     const firstUsage = t.usage;
-    await mainTurn.succeeded().orStop();
+    await mainTurn.succeeded().require();
     const branch = t.newSession();
     const branchTurn = await branch.send("assertion/scopes-branch");
-    await branchTurn.succeeded().orStop();
+    await branchTurn.succeeded().require();
     const idle = t.newSession();
     const branchOrder = [toolMatch("scope_branch_tool"), toolMatch("scope_branch_tool")] as const;
     await t.group("turn scope", () => {
@@ -212,18 +212,21 @@ export default defineEval({
       t.check([...mainTurn.toolCalls], atMost(20_000)).label("spread cardinality still works");
       t.check(
         authoringRejected(() => {
+          // @ts-expect-error Occurrence Matches need the managed collection, not a spread copy.
           t.check([...mainTurn.toolCalls], toolMatch("scope_main_tool").exactly(1));
         }),
         equals(true),
       ).label("spread occurrence rejected");
       t.check(
         authoringRejected(() => {
+          // @ts-expect-error Order Matches need the managed collection, not a spread copy.
           t.check([...mainTurn.toolCalls], inOrder(branchOrder));
         }),
         equals(true),
       ).label("spread inOrder rejected");
       t.check(
         authoringRejected(() => {
+          // @ts-expect-error The whole Attempt has no single order across Sessions.
           t.check(t.toolCalls, inOrder(branchOrder));
         }),
         equals(true),
@@ -237,7 +240,7 @@ export default defineEval({
     });
     await t.group("session order", async () => {
       const laterTurn = await branch.send("assertion/scopes-branch");
-      await laterTurn.succeeded().orStop();
+      await laterTurn.succeeded().require();
       branch.check(branch.toolCalls, inOrder(branchOrder)).label("session explicit inOrder");
       branch.toolOrder(branchOrder).label("session toolOrder");
     });

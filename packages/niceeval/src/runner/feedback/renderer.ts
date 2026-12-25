@@ -45,8 +45,8 @@ export interface FeedbackRenderer {
   redrawDynamic?(state: RunFeedbackState): void | Promise<void>;
 
   /**
-   * 不进入 `RunFeedbackState`、不去重的瞬时活动文本(如 docker 镜像拉取进度、vercel session
-   * rotate 成功通知),详见 `sink.ts` 的 `reportActivity`。作用域明确、需要覆盖更新的长期步骤走
+   * 不进入 `RunFeedbackState`、不去重的瞬时活动文本(如 docker 镜像拉取进度),
+   * 详见 `sink.ts` 的 `reportActivity`。作用域明确、需要覆盖更新的长期步骤走
    * `ScopedFeedback.progress`;这条通道只承载无状态的一次性宿主活动文本。coordinator 仍按
    * clearDynamic → activity → redrawDynamic 的顺序调用;不实现就等价于「provisioning
    * retry/backoff 不逐次输出」——json 的目标行为

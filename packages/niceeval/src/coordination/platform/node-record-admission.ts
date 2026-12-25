@@ -6,7 +6,6 @@ import { recordRootPaths, type RecordRoot } from "../../record/platform/root.ts"
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import { currentProcessOwnerIdentity } from "./node-process-identity.ts";
 import {
-  issueRecordWriteFreeze,
   issueRecordWriteBatchAdmission,
   recordCoordinationCanceled,
   recordCoordinationDeadlineInvalid,
@@ -15,7 +14,6 @@ import {
   type RecordCoordinationError,
   type RecordCoordinationWaitKind,
   type RecordCoordinationWaitRequest,
-  type RecordWriteFreeze,
   type RecordWriteBatchAdmission,
 } from "../record-leases.ts";
 import type { AdmissionInput, EnqueueResult } from "./node-record-admission-protocol.ts";
@@ -212,97 +210,6 @@ export function enterRecordWriteBatchNode(
         ).pipe(Effect.orDie, Effect.asVoid);
       });
       return issueRecordWriteBatchAdmission();
-    }),
-  );
-}
-
-export function enterRecordWriteFreezeNode(
-  request: RecordCoordinationWaitRequest,
-): Effect.Effect<RecordWriteFreeze, RecordCoordinationError, Scope.Scope | ProjectStateDatabase> {
-  return Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      yield* validateWait("write-freeze", request);
-      const path = pathFor(request.root);
-      if (path === undefined) {
-        return yield* Effect.fail(new RecordRootInvalid({ code: "record-root-invalid" }));
-      }
-
-      const identity = currentProcessOwnerIdentity();
-      const owner = {
-        host: identity.host,
-        pid: identity.pid,
-        bootId: identity.bootId,
-        processStart: identity.processStart,
-      } as const;
-      const barrierId = randomUUID();
-      const nonce = randomUUID();
-      let requested = false;
-      const wait = Effect.gen(function* () {
-        while (!requested) {
-          yield* validateWait("write-freeze", request);
-          const acquired = decodeBoolean(
-            yield* rpc(
-              path,
-              {
-                operation: "request-barrier",
-                barrierId,
-                nonce,
-                ...owner,
-                deadline: request.deadlineEpochMs,
-                requestedAt: Date.now(),
-              },
-              "write-freeze",
-              request.deadlineEpochMs,
-            ),
-          );
-          if (acquired === undefined) return yield* Effect.fail(recordCoordinationStateInvalid());
-          requested = acquired;
-          if (!requested) yield* Effect.sleep(POLL_MILLISECONDS);
-        }
-
-        while (true) {
-          yield* validateWait("write-freeze", request);
-          const active = decodeBoolean(
-            yield* rpc(
-              path,
-              {
-                operation: "try-activate-barrier",
-                barrierId,
-                nonce,
-                ...owner,
-                deadline: request.deadlineEpochMs,
-                now: Date.now(),
-              },
-              "write-freeze",
-              request.deadlineEpochMs,
-            ),
-          );
-          if (active === undefined) return yield* Effect.fail(recordCoordinationStateInvalid());
-          if (active) return;
-          yield* Effect.sleep(POLL_MILLISECONDS);
-        }
-      });
-
-      const cancel = (): Effect.Effect<void, never, ProjectStateDatabase> => {
-        if (!requested) return Effect.void;
-        const deadline = cleanupDeadline();
-        return rpc(
-          path,
-          {
-            operation: "cancel-barrier",
-            barrierId,
-            nonce,
-            ...owner,
-            deadline,
-            now: Date.now(),
-          },
-          "write-freeze",
-          deadline,
-        ).pipe(Effect.orDie, Effect.asVoid);
-      };
-      yield* restore(wait).pipe(Effect.onError(cancel));
-      yield* Effect.addFinalizer(cancel);
-      return issueRecordWriteFreeze();
     }),
   );
 }

@@ -9,7 +9,7 @@
 
 ```ts
 export default defineExperiment({
-  agent: codexAgent({
+  adapter: codexAgent({
     plugins: [{
       marketplace: {
         name: "nowledge-community",

@@ -1,12 +1,16 @@
 import type { ReactElement } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
-import type { Cell, TableContent } from "../components/cell.tsx";
+import type { Cell, MetricValue, TableContent } from "../components/cell.tsx";
 import { canonicalAttemptHref, TableContentView } from "../components/TableContentView.tsx";
 import type { Locale } from "../shell/types.ts";
 import { AttemptDialog } from "../attempt/AttemptDialog.tsx";
-import type { RunPageModel } from "./model.ts";
+import { Kpi } from "../attempt/details/summary.tsx";
+import { Grid } from "../components/primitives/index.tsx";
+import { formatInstant } from "../components/primitives/shared.ts";
+import type { RunMemberModel, RunPageModel } from "./model.ts";
 import { useCurrentGeneration } from "../data/index.ts";
 import { runQueryOptions } from "./load.ts";
 import { localizedMessage } from "../components/locale.ts";
@@ -20,72 +24,98 @@ const runPhaseMessages = {
   "run.after": "run.phase.after",
 } as const;
 
+const VERDICTS = ["passed", "failed", "scored", "errored", "skipped"] as const;
+
+/** Attempts without a verdict are counted by why they have none. */
+function resultText(members: readonly RunMemberModel[], t: TFunction): string {
+  const verdicts = VERDICTS.map((verdict) => ({
+    text: t(`verdict.${verdict}`),
+    count: members.filter((member) => member.verdict === verdict).length,
+  }));
+  const unresolved = members.filter((member) => member.verdict === undefined);
+  const states = [...new Set(unresolved.map(({ state }) => state))].map((state) => ({
+    text: t(`run.source.${state}`),
+    count: unresolved.filter((member) => member.state === state).length,
+  }));
+  return [...verdicts, ...states]
+    .filter(({ count }) => count > 0)
+    .map(({ text, count }) => `${count} ${text}`)
+    .join("; ");
+}
+
+function verdictCell({ verdict, locator, score }: RunMemberModel): Cell {
+  if (locator === undefined) return { kind: "notApplicable" };
+  const link: Cell = { kind: "locator", locator, verdict: undefined };
+  if (verdict === undefined) return link;
+  const result: Cell = {
+    kind: "verdict",
+    mode: "single",
+    verdict,
+    label: verdict === "scored" ? localizedMessage("verdict.scored") : undefined,
+    bare: false,
+  };
+  return { kind: "stack", cells: verdict === "scored" ? [result, metricCell(score), link] : [result, link] };
+}
+
+/** Every value here belongs to one Attempt, whose link is already in the verdict column. */
+function metricCell(metric: MetricValue): Cell {
+  return metric.value === undefined
+    ? { kind: "notApplicable" }
+    : { kind: "metric", metric: { ...metric, refs: [] }, showCoverage: false };
+}
+
+function sourceCell({ state, sourceRunId }: RunMemberModel, t: TFunction): Cell {
+  const text = t(`run.source.${state}`);
+  if (sourceRunId === undefined) return { kind: "text", text, detail: undefined };
+  return {
+    kind: "link",
+    text: `${text} ${sourceRunId.slice(0, 8)}`,
+    href: `#/run/${encodeURIComponent(sourceRunId)}`,
+    title: sourceRunId,
+  };
+}
+
 export function RunPage({ model, locale }: { readonly model: RunPageModel; readonly locale: Locale }): ReactElement {
   const { t } = useTranslation();
   const experimentTitle = experimentDisplayLabel(model);
-  const rows = model.members.map((member) => {
-    const cells: Record<string, Cell> = {
-      experiment: { kind: "text", text: experimentTitle, detail: undefined },
-      adapter:
-        model.adapter === undefined
-          ? { kind: "notApplicable" }
-          : {
-              kind: "text",
-              text: model.adapter?.name ?? "—",
-              detail: `${model.adapter.contract} · ${model.adapter.behaviorRevision ?? "—"}`,
-            },
-      eval: { kind: "text", text: member.evalId, detail: undefined },
-      attempt: { kind: "text", text: String(member.attemptOrdinal + 1), detail: undefined },
-      membership: { kind: "text", text: member.state, detail: undefined },
-      outcome: textOrMissing(member.outcome),
-      verdict:
-        member.verdict === undefined
-          ? { kind: "notApplicable" }
-          : {
-              kind: "verdict",
-              mode: "single",
-              verdict: member.verdict,
-              label: member.verdict === "scored" ? localizedMessage("verdict.scored") : undefined,
-              bare: false,
-            },
-      locator:
-        member.locator === undefined
-          ? { kind: "notApplicable" }
-          : {
-              kind: "locator",
-              locator: member.locator,
-              verdict: member.verdict ?? undefined,
-            },
-      selectedRun: { kind: "text", text: model.runId, detail: undefined },
-      slot: { kind: "text", text: member.plannedAttemptId, detail: undefined },
-    };
-    return {
-      key: member.key,
-      cells,
-      subRows: [],
-      variant: "normal" as const,
-    };
-  });
+  const { members, adapter } = model;
+  const reused = members.filter(({ sourceRunId }) => sourceRunId !== undefined).length;
   const table: TableContent = {
     columns: [
-      { key: "experiment", header: { en: "Experiment", "zh-CN": "实验" } },
-      { key: "adapter", header: { en: "Adapter", "zh-CN": "应用" } },
-      { key: "eval", header: { en: "Eval", "zh-CN": "评估" } },
-      { key: "attempt", header: { en: "Attempt", "zh-CN": "尝试" } },
-      { key: "membership", header: { en: "Membership", "zh-CN": "成员关系" } },
-      { key: "outcome", header: { en: "Outcome", "zh-CN": "执行结果" } },
-      { key: "verdict", header: { en: "Verdict", "zh-CN": "判定" } },
-      { key: "locator", header: { en: "Attempt locator", "zh-CN": "Attempt 定位符" } },
-      { key: "selectedRun", header: { en: "Selected run", "zh-CN": "所选 Run" } },
-      { key: "slot", header: { en: "Planned attempt", "zh-CN": "计划 Attempt" } },
+      { key: "eval", header: t("current.eval") },
+      { key: "attempt", header: t("current.attempt") },
+      { key: "verdict", header: t("run.verdict") },
+      { key: "source", header: t("run.source") },
+      { key: "duration", header: t("attempt.duration") },
+      { key: "cost", header: t("run.cost") },
     ].map((column) => ({ ...column, better: undefined })),
-    rows,
+    rows: members.map((member) => ({
+      key: member.plannedAttemptId,
+      cells: {
+        eval: { kind: "text", text: member.evalId, detail: undefined },
+        attempt: { kind: "text", text: String(member.attemptNumber), detail: undefined },
+        verdict: verdictCell(member),
+        source: sourceCell(member, t),
+        duration: metricCell(member.durationMs),
+        cost: metricCell(member.costUSD),
+      },
+      subRows: [],
+      variant: "normal",
+    })),
   };
   return (
     <section className="niceeval-report niceeval-section">
       <h2 className="niceeval-section-title">
-        {locale === "zh-CN" ? "Run 成员" : "Run membership"} · {experimentTitle} · {model.runId}
+        {t("run.title")} · {experimentTitle}
       </h2>
+      <Grid className="niceeval-attempt-summary-kpis">
+        <Kpi label={t("run.results")} value={resultText(members, t)} />
+        {reused === 0 ? null : <Kpi label={t("run.reused")} value={`${reused}/${members.length}`} />}
+        <Kpi label={t("run.state")} value={t(`run.state.${model.state}`)} />
+        <Kpi label={t("attempt.started")} value={formatInstant(new Date(model.startedAt).toISOString(), locale)} />
+        {adapter === undefined ? null : <Kpi label={t("attempt.adapter")} value={adapter.name} />}
+        <Kpi label="Run ID" value={model.runId} />
+      </Grid>
       {model.diagnostics.length === 0 ? null : (
         <section aria-label={t("run.errors")}>
           <h3>{t("run.errors")}</h3>
@@ -117,8 +147,23 @@ export function RunPage({ model, locale }: { readonly model: RunPageModel; reado
         locale={locale}
         hrefForLocator={canonicalAttemptHref}
         sort={undefined}
-        className=""
+        className="niceeval-run-table"
       />
+      <details>
+        <summary>{t("attempt.recordingDetails")}</summary>
+        {adapter === undefined ? null : (
+          <p>
+            {adapter.name} · {adapter.contract} · {adapter.behaviorRevision ?? t("attempt.adapterRevisionNotDeclared")}
+          </p>
+        )}
+        <ul>
+          {members.map(({ plannedAttemptId, evalId, attemptNumber }) => (
+            <li key={plannedAttemptId}>
+              {evalId} · {attemptNumber} · <code>{plannedAttemptId}</code>
+            </li>
+          ))}
+        </ul>
+      </details>
     </section>
   );
 }
@@ -139,10 +184,4 @@ export function RunRoute(
       {page}
     </AttemptDialog>
   );
-}
-
-function textOrMissing(value: unknown): Cell {
-  return typeof value === "string" && value.length > 0
-    ? { kind: "text", text: value, detail: undefined }
-    : { kind: "notApplicable" };
 }

@@ -4,7 +4,7 @@
 
 ```ts
 export default defineExperiment({
-  agent: mempalAgent(),
+  adapter: mempalAgent(),
   labels: { memory: "mempal", line: "codex" },
   evals: ["memory/"],
   sandbox: e2bSandbox({ template: "niceeval-agents" }),

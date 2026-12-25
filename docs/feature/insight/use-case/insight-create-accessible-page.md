@@ -31,11 +31,11 @@ Run debugger。页面组件不另写 SQL，不重算成员、分母、成本或�
 
 默认 Results 回答“当前项目还缺哪些结果”，与默认 `niceeval show` 读取同一个 `project.get` result：
 
-- Summary cards 先显示 `Covered N/M` 与 `Gaps K`，再显示 Verdicts、通过率或分数；有缺口时通过率带 `partial` 标记。
-- Experiment 比较表在每个 Experiment 行显示 Covered 与 Gaps。
-- 层级 table 中的缺口行显示原因。勾选 `Show history` 后才读取历史位置与 `Previous result` 链接，可以打开对应的 Attempt debugger。关闭后隐藏参照，当前指标始终保持不变。
-- 有缺口的 Experiment 显示可复制的 `niceeval exp <experimentId> --dry`。
-- 已删除的 Experiment 只出现在 History 区域，不计入当前分母。
+- Summary cards 先显示 `Up to date N/M`、`Need a run K` 与 `Failed or errored F`，再显示最新结果的判定、通过率或分数；有缺口时通过率带 `partial` 标记。
+- `Needs attention` 按 Experiment 列出失败、错误与需要运行的位置及原因；页面含多个 Experiment 时，每组标题另写各自的计数。
+- 散点图之后是层级 table，每行显示判定或分数与 Attempt 链接。切换到 `Historical results` 后，同一页显示各 Experiment 最近一次 Run 的记录，可以打开对应的 Attempt debugger。切回后当前指标保持不变。
+- 有失败的 Experiment 显示可复制的 `niceeval exp <experimentId> --rerun`，有位置需要运行时显示 `--dry`。
+- 已删除的 Experiment 只在 `Historical results` 中列出最近一次 Run 的链接，不计入当前分母。
 
 当前目标求值失败时，Results 显示错误与固定历史入口，不把历史 Overview 冒充成当前结果。
 `run:` 预选和 Run、Attempt debugger 仍读取固定历史事实，不受当前目标影响。

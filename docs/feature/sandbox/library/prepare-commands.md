@@ -1,6 +1,6 @@
 # 内置 before action —— gitCheckout、shell 与命令计划
 
-本页定义最常见昂贵动作的官方写法：`gitCheckout()`、`shell()`，以及 `niceeval debug` 怎样在创建任何 Sandbox 前展示它们的 identity、依赖与缓存资格。
+本页定义最常见昂贵动作的官方写法：`gitCheckout()`、`shell()`，以及 `niceeval exp --dry=steps` 怎样在创建任何 Sandbox 前展示它们的 identity、依赖与缓存资格。
 
 这些内置 action 都实现普通 `SandboxAction` 协议，identity 由纯数据参数构成。Runner 不按 action 名称决定顺序；依赖 DAG 与 `changeFrequency` 统一决定执行位置。
 
@@ -74,7 +74,7 @@ export default defineExperiment({
       `,
       changeFrequency: changeFrequency.rare,
     })),
-  agent: codexAgent(),
+  adapter: codexAgent(),
 });
 ```
 
@@ -105,11 +105,11 @@ shell({
 - planning 根据 URL 定位文件并读取一次，严格按 UTF-8 解码，不改写换行。URL 不接受 query 或 fragment；不存在、不可读、非文本或 realpath 穿出项目根时 planning 失败并写出路径，symlink 不能绕过边界。
 - 原始文件 bytes 的 digest 进入自动指纹，执行消费同次读取后冻结的内容，不在执行时重读文件。改脚本一个字节就让这一步及其后缀重新执行（[T-30](../../../taste.md#t-30)）。主机绝对路径不进入指纹，项目相对路径只作声明位置诊断；同内容的文件改名不改变这部分身份。
 - 文件内容原样交给 shell，不做插值。需要传值时用 `env` 声明子进程变量，值进入指纹。
-- `niceeval debug` 同时显示项目相对路径、内容摘要与完整脚本，遵守下文命令计划的多行显示规则，不另设 `--full` 模式。
+- `niceeval exp --dry=steps` 同时显示项目相对路径、内容摘要与完整脚本，遵守下文命令计划的多行显示规则，不另设 `--full` 模式。
 
 Human 进度行只写 `label`，省略时写 `id`，不写命令文本。
 `label` 提供时须非空、不含控制字符，长度不设上限，人读进度行按终端宽度折叠；它只用于显示，不参与动作或结果身份。
-`shell()`、`gitCheckout()`、`uploadDirectory()` 与第三方 family 的实例都遵守这条规则；静态完整命令由 `niceeval debug` 提供，实际执行命令由 `show @<locator> execution` 提供。`timing` 只提供阶段归因与耗时。
+`shell()`、`gitCheckout()`、`uploadDirectory()` 与第三方 family 的实例都遵守这条规则；静态完整命令由 `niceeval exp --dry=steps` 提供，实际执行命令由 `show @<locator> execution` 提供。`timing` 只提供阶段归因与耗时。
 
 template 预装只是让版本检查首测即成功的一种手段。
 声明照常保留；预装缺失或漂移时命令现场补齐。
@@ -131,9 +131,9 @@ template 预装只是让版本检查首测即成功的一种手段。
 - opaque callback 之后的 action 仍可执行，但不能 publish 共享前缀。
 - lookup、restore、capture 或 publish 失败时使用统一 `degraded` 路径，从可信短前缀或 Base 最多干净 replay 一次。
 
-## `niceeval debug` 的可证明边界
+## `niceeval exp --dry=steps` 的可证明边界
 
-`niceeval debug <experiment> <eval>` 按配置的每条 Attempt 展示 before。复用 lane 另带每台实际实例各自套用的 physical lifecycle template；每个候选 dispatch Planned attempt 都列出自己的 before 与 agent.install。debug 不读取 carry 或 cache，固定显示 `cacheLookup: "not-probed"`。
+`niceeval exp <experiment> <eval> --dry=steps` 按配置的每条 Attempt 展示 before。复用 lane 另带每台实际实例各自套用的 physical lifecycle template；每个候选 dispatch Planned attempt 都列出自己的 before 与 agent.install。debug 不读取 carry 或 cache，固定显示 `cacheLookup: "not-probed"`。
 
 命令工厂把执行闭包已经消费的同一份规范化数据私绑到计划：
 

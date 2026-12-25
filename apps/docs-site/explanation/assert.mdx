@@ -4,21 +4,23 @@ sidebarTitle: "Assertions and Matches"
 description: "A Match describes how to compare a value. Calling a check method registers one Assertion immediately, and the methods chained after it only configure that one."
 ---
 
-NiceEval evaluates by Assertion, and one Assertion is one check. When you call `t.check(value, match)`, `t.judge(value, definition)`, `turn.succeeded()`, or `calledTool(...)`, NiceEval registers one Assertion immediately.
+NiceEval evaluates by Assertion, and one Assertion is one check. When you call `t.check(value, match)`, `t.judge(value, "criterion")`, `turn.succeeded()`, or `calledTool(...)`, NiceEval registers one Assertion immediately.
 
 There is no step where you first create a check object and then hand it to another API to run. The handle returned by the call only configures the Assertion just registered, for example to add a label, set a gate, or score it.
 
 ```ts
-import { includes } from "niceeval/expect";
+import { defineGrade, includes } from "niceeval/expect";
+
+const answerQuality = defineGrade({ rubric: "Rate how completely and correctly the answer addresses the question." });
 
 t.check(turn.reply, includes("Completed")).label("Reply says it completed");
 turn.succeeded().label("Turn completed");
 turn.calledTool("get_weather").label("Looks up weather");
-t.judge({ question, answer: turn.reply }, answerQuality)
+t.check({ question, answer: turn.reply }, answerQuality)
   .gate(0.8).label("Answer quality");
 ```
 
-Each Assertion's `key` and `label` can each be set at most once. Setting either again is an error, even when both writes use the same value.
+Each Assertion's `label` can be set at most once. Setting it again is an error, even when both writes use the same value.
 
 ## Matches only compare
 
@@ -32,7 +34,7 @@ import { equals, includes, matches, satisfies, toolMatch } from "niceeval/expect
 t.check(turn.reply, includes("Order confirmed"));
 t.check(turn.data, equals({ status: "refund", amount: 42 }));
 t.check(turn.data, matches(OrderSchema));
-t.check(turn.reply.length, satisfies("Reply is not empty", (length) => length > 0));
+t.check(turn.reply.length, satisfies("Reply is not empty", (length: number) => length > 0));
 ```
 
 ## Common Match Reference
@@ -46,7 +48,7 @@ Choose a Match based on your assertion target:
 | Deep equality (numbers, enums, objects) | `equals(expected)` | Exact deep equality |
 | Object conforms to Schema | `matches(Schema)` | Type/schema validation |
 | Tool calls and arguments | `calledTool(toolMatch(name, { input }))` | Process assertion |
-| Subjective quality or semantic grounding | `t.judge(material, definition)` | LLM-as-a-judge model |
+| Subjective quality or semantic grounding | `turn.judge("criterion")` / `turn.grade("criterion")` | A Judge model decides whether it is met, or scores how well |
 | Stepwise progress or scores | `measured(...)` / `.score(n)` | Score contributions |
 
 Whether the result is `matched` or `mismatched` only says whether the value satisfies this rule. It does not say whether the rule itself is written correctly. When a task allows several correct results, the rule must cover all of them.
@@ -68,61 +70,87 @@ turn.calledTool("shell").label("Uses shell");
 turn.calledTool(toolMatch("read_file").exactly(2)).label("Reads twice");
 ```
 
-`calledTool` does not take a count argument. Put the count on `toolMatch`, for example `.exactly(2)`. Conditions on `input`, `output`, and `status` also go in `toolMatch`: use `jsonMatch` for JSON structure and `commandMatch` for command arguments. `notCalledTool` accepts the same matcher, but without a count.
+`calledTool` does not take a count argument. Put the count on `toolMatch`, for example `.exactly(2)`. Conditions on `input`, `output`, and `status` also go in `toolMatch`: use `jsonMatch` for JSON structure. To match an executed command, pass `commandMatch("pnpm", { argsStart: ["test"] })` directly. `notCalledTool` accepts the same matcher, but without a count.
 
 ## Pass/fail and scored
 
 `defineEval` is pass/fail. Boolean checks directly affect the Attempt's verdict: one `mismatched` makes the final verdict `failed`, but later checks still run and register.
 
-Continuous-value checks and Judges give measurements between 0 and 1. By default, measurements do not affect the verdict. After you call `.gate(minimum)` on the handle, falling below the minimum gives `failed`.
+Continuous-value checks and Judges give measurements between 0 and 1. With `.gate(minimum)` on the handle, falling below the minimum gives `failed`.
 
 ```ts
-t.judge({ task, answer: turn.reply }, actionableQuality)
+import { defineGrade } from "niceeval/expect";
+
+const actionableQuality = defineGrade({ rubric: "Rate whether each step can be carried out as written." });
+
+t.check({ task, answer: turn.reply }, actionableQuality)
   .gate(0.8).label("Actionable steps");
 ```
 
 `defineScoreEval` is pure-score. Its terminal verdict is `scored`, `errored`, or `skipped` (never `passed` or `failed`). The score is the sum of each item's contribution, with no implied total or percentage.
 
-By default, an Assertion only records its result and does not score. Adding `.score(n)` makes it contribute. A satisfied Boolean adds `n` and an unsatisfied one adds 0; a measurement `m` contributes `m * n`. `t.score(n)` adds points directly, and its returned handle can only set `key` and `label`.
+Every Assertion must state its use, and only `.score(n)` makes it contribute points. A satisfied Boolean adds `n` and an unsatisfied one adds 0; a measurement `m` contributes `m * n`. `t.score(n)` adds points directly, and its returned handle can only set `label`.
 
 ```ts
-turn.calledTool("search");                       // Saves only the evaluation
 turn.calledTool("search").score(2);              // +2 when matched
+turn.calledTool("cache").recordOnly();           // Recorded only; does not affect the score
 t.check({ task, answer: turn.reply }, completeness).score(5); // +4 when the measurement is 0.8
 t.score(5);                                      // Directly +5
 ```
 
 In a scored eval, a measurement can score without a gate. When you need a hard floor, call `.gate()` or `.gate(minimum)`: if not met, the item's raw contribution is kept for inspection, and the Attempt's final score is zeroed to `0` (verdict remains `scored`).
 
-A check without `.score()` does not show `+0`. A scored eval with no scoring items normally gets `score: 0`.
+A scored eval with no scoring items normally gets `score: 0`.
+
+## Every check needs a use
+
+After the eval body finishes normally, NiceEval looks for ignored results. If there are any, the Attempt is `errored`, and the error names the file and line:
+
+```text
+Result ignored: evals/refund.eval.ts:12 "Explanation quality". A check in a Score Eval needs .score(points), .gate(), .require() or .recordOnly().
+```
+
+- In a scored eval, every check needs one of `.score(n)`, `.gate()`, `.require()`, or `.recordOnly()`.
+- In a pass/fail eval, Boolean checks are gates by default. A measurement between 0 and 1 needs `.gate(minimum)`, `.require(minimum)`, or `.recordOnly()`.
+
+`.recordOnly()` is for diagnostics. The result is saved and displayed, but an unmet condition, unavailable evidence, or an error never affects the verdict or the score. It cannot be combined with `.gate()`, `.score()`, `.require()`, or `.optional()`.
+Record a value you computed yourself with `t.note(label, value)`.
 
 ## Stop later steps
 
-`.orStop()` stops later steps when the check is not satisfied. It returns a Promise and must be awaited:
+`.require()` makes the check a gate and stops later steps when it is not satisfied. It returns a Promise and must be awaited:
 
-- A Boolean check uses its own condition.
-- For a measurement with no gate yet, use `.orStop(minimum)` to set the minimum for stopping.
-- If `.gate(minimum)` is already written, use `.orStop()` with no argument to reuse the same minimum.
+- A Boolean check uses its own condition: `await turn.calledTool("search").require()`.
+- For a measurement, give the minimum: `.require(0.8)`. If `.gate(minimum)` is already written, use `.require()` with no argument.
+- To check a value, you can write `await t.require(value, match)` directly.
 
 ```ts
 const turn = await t.send("Search for information and explain the conclusion.");
-await turn.succeeded().orStop();
-const search = await t.check(turn.reply, includes("conclusion")).orStop();
+await turn.calledTool("search").require();
+const conclusion = await t.require(turn.reply, includes("conclusion"));
 ```
 
 Stopping only affects code after the `await` that has not run yet, and that code produces no results. Ordinary JavaScript side effects that already happened are not undone, and concurrent tasks started earlier are not cancelled.
 
 The verdict after a stop depends on the reason:
 
-- Stopping because a gate was not met gives `failed` in pass/fail evals, and `scored` with final score zeroed to `0` in scored evals.
-- A measurement that uses only `.orStop(minimum)` without a gate and falls below the minimum only stops later steps. It does not give `failed` or zero the score.
-- Stopping because of `unavailable` or `errored` gives `errored`.
+- The gate was not met: `failed` in a pass/fail eval; `scored` with the final score zeroed to `0` in a scored eval.
+- The result is `unavailable` or `errored`: the verdict is `errored`.
 
-After the first stop, this Assertion's configuration can no longer change. Awaiting `.orStop()` with no argument again returns the same Promise.
+To end a scored eval early but keep the points already earned, use an ordinary `if`:
+
+```ts
+const install = await t.send("Install the dependencies.", { allowFailed: true });
+install.succeeded().score(3).label("Installation finished");
+if (install.status !== "completed") return;
+```
+
+After the first stop, this Assertion's configuration can no longer change. Awaiting `.require()` with no argument again returns the same Promise.
 
 ## Judge
 
-`defineJudge` defines a Judge. `t.judge(material, definition)` only accepts a Judge definition and is shorthand for `t.check(material, definition)`; both take the same execution path. Both pass/fail and scored evals can use `.gate(minimum)`, and scored evals can also use `.score(n)`. One Assertion calls the Judge only once. For material, configuration, and failure behavior, see [Judge](/explanation/judge).
+`judge` decides whether a criterion is met, and `grade` scores how well it is met. Write the criterion inline at the call. Register a predefined Judge or a built-in one with `t.check(material, match)`.
+Both pass/fail and scored evals can use `.gate(minimum)`, and scored evals can also use `.score(n)`. One Assertion calls the Judge only once. For material, configuration, and failure behavior, see [Judge](/explanation/judge).
 
 ## Missing evidence and saved results
 
@@ -134,7 +162,7 @@ Each Assertion's result is also more than "passed" or "did not pass". It saves t
 - Which rule was used: the identity and complete configuration of the Match or evaluation function.
 - The evaluation result, plus the information needed for gates, scoring, and display.
 
-With `t.check(a, b)` and `t.judge(material, definition)`, you provide the value being checked and the rule. Methods such as `calledTool` and `succeeded` get the value and build the Match for you, and save the same things.
+With `t.check(a, b)` and `t.judge(material, "criterion")`, you provide the value being checked and the rule. Methods such as `calledTool` and `succeeded` get the value and build the Match for you, and save the same things.
 
 Two examples:
 

@@ -71,7 +71,7 @@ import { Picker, Schedule } from '/snippets/widgets.jsx';
 | 实验并发上限 | 实验文件的 `maxConcurrency` | 这一个实验同时跑几个 | 各算各的，两个终端的值相加 |
 | 共享状态租约 | 实验文件的 `sharedState.key` | 同一份 checkpoint 从恢复、执行到回存的整段时间 | 同一个 key 的运行排队 |
 
-全局并发按这个顺序取值：`--max-concurrency`，其次是配置里的 `maxConcurrency`，最后是当前 Sandbox Provider 的推荐值（`docker` 10、`e2b` 20、`vercel` 1）。推荐值反映的是 Provider 那边的限制。你自己的 Agent 接口有限速时，用 `--max-concurrency` 压低：
+全局并发按这个顺序取值：`--max-concurrency`，其次是配置里的 `maxConcurrency`，最后是当前 Sandbox Provider 的推荐值（`docker` 10、`e2b` 20、`instabox` 10）。推荐值反映的是 Provider 那边的限制。你自己的 Agent 接口有限速时，用 `--max-concurrency` 压低：
 
 ```bash
 pnpm exec niceeval exp compare --max-concurrency 19
@@ -113,11 +113,11 @@ pnpm exec niceeval exp compare --max-concurrency 19
 
 从这张图里能读出三件事：
 
-- **`slow` 永远只占一条道。** 它的第二个 Attempt 要等第一个的 `teardown` 和 Sandbox 销毁完成才开始。同批其它实验不受影响，照常用剩下的位。
+- **`slow` 永远只占一条道。** 它的第二个 Attempt 要等第一个的 `after` 和 Sandbox 销毁完成才开始。同批其它实验不受影响，照常用剩下的位。
 - **名额优先给还要跑最多轮的实验。** 快慢实验放在一条命令里跑是安全的，不需要手工分批，也不需要给快任务预留名额。快的任务会自动补上空位。
 - **退避重试中的 Attempt 让出全局位，但不让出实验自己的位。** 所以撞上限流时，live 面板的 `running` 会超过上限，超出的数量正好是正在退避的数量。任一时刻真正在执行的仍然不超过上限，这不是并发失效。
 
-等待实验级 `setup`（起隧道、起共享服务）的 Attempt 不占并发名额，计数里显示为 `queued`。所以隧道启动慢时，面板长时间显示 “0 running、N queued”，问题在 `setup`，不在并发配置。
+等待实验级 `before`（起隧道、起共享服务）的 Attempt 不占并发名额，计数里显示为 `queued`。所以隧道启动慢时，面板长时间显示 “0 running、N queued”，问题在 `before`，不在并发配置。
 
 ## 在 live 面板确认并发生效
 
@@ -127,7 +127,7 @@ pnpm exec niceeval exp compare --max-concurrency 19
 │ 45 attempts · 9 evals × 5 configs · concurrency 19 (from flag) · slow ≤1 │
 ```
 
-`(from flag)` 表示 19 来自 `--max-concurrency`。没传 flag、配置里也没写时，这里会显示 `(from vercel default)` 这类 Provider 推荐值。只开 1 路不是调度出了问题，`vercel` 的推荐值就是 1。`slow ≤1` 表示这个实验受自己的上限限制，调大 `--max-concurrency` 也不会让它多开。
+`(from flag)` 表示 19 来自 `--max-concurrency`。没传 flag、配置里也没写时，这里会显示 `(from docker default)` 这类 Provider 推荐值。`slow ≤1` 表示这个实验受自己的上限限制，调大 `--max-concurrency` 也不会让它多开。
 
 运行中看首行计数：
 
@@ -136,7 +136,7 @@ pnpm exec niceeval exp compare --max-concurrency 19
 ```
 
 - `running` 一直顶在上限、`queued` 逐步减少：并发就是瓶颈，机器还有余量就往上调。
-- `running` 长期不满：瓶颈在别处，可能是实验自己的上限、Provider 容量，或者在等实验级 `setup`。等容量的 Attempt 在活动行显示 `waiting for provider capacity`。
+- `running` 长期不满：瓶颈在别处，可能是实验自己的上限、Provider 容量，或者在等实验级 `before`。等容量的 Attempt 在活动行显示 `waiting for provider capacity`。
 
 ## 跨 Attempt 共享状态时串行
 
@@ -154,7 +154,7 @@ export default defineExperiment({
 
 `maxConcurrency: 1` 只让这一次 `niceeval exp` 命令里的 Attempt 串行。另一个终端同时跑时，`sharedState.key` 保证两边不会同时改同一份 checkpoint：
 
-- 租约在 Experiment 和 Sandbox 的 `.before()` 之前取得，等 Sandbox 清理、Provider 收尾和 Experiment `teardown` 全部完成才释放。
+- 租约在 Experiment 和 Sandbox 的 `.before()` 之前取得，等 Sandbox 清理、Provider 收尾和 Experiment `after` 全部完成才释放。
 - 排队的一方不会提前创建 Sandbox。拿到租约后，它照自己的计划继续跑，不读取或沿用对方的结果。
 
 `sharedState` 只防止同时修改，不负责保存 checkpoint，也不负责原子提交、回滚或被强杀后半次写入的恢复。能原子回存就原子回存，做不到时换一个新 key，从干净状态重建。跨机器协调仍需外部编排。
@@ -165,7 +165,7 @@ NiceEval 不会因为超时、进程号或心跳就把租约交给别人。持�
 
 ### Hook 里的状态按 Sandbox 存
 
-并发时，同一个模块同时服务多个 Sandbox。`setup` 拿到的句柄不能存进普通模块变量，否则会被后一个并发 Attempt 覆盖。以 Sandbox 实例为键来存取：
+并发时，同一个模块同时服务多个 Sandbox。`before` 拿到的句柄不能存进普通模块变量，否则会被后一个并发 Attempt 覆盖。以 Sandbox 实例为键来存取：
 
 ```ts
 const fixtures = new WeakMap<Sandbox, { repoUrl: string; destroy(): Promise<void> }>();

@@ -10,7 +10,7 @@ export default defineEval({
 
   async test(t) {
     const turn = await t.send("1+1 等于几?用一句话回答就好,不用跑命令也不用建文件。");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     await t.group("正常收发", () => {
       t.succeeded();

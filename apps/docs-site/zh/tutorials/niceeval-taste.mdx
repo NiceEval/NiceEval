@@ -17,18 +17,18 @@ description: "让同事只读评估用例正文，就能说出它测什么、什
 
 ## 一切检查都是 `t.check`
 
-NiceEval 只有一种检查：`t.check(事实, Match)`。事实是被检查的值，Match 是比较规则。调用时立即登记一条检查，返回的 handle 只配置这一条，比如 `.gate()`、`.score()`、`.orStop()`、`.label()`。
+NiceEval 只有一种检查：`t.check(事实, Match)`。事实是被检查的值，Match 是比较规则。调用时立即登记一条检查，返回的 handle 只配置这一条，比如 `.gate()`、`.score()`、`.require()`、`.recordOnly()`、`.label()`。
 
 其它检查方法都是 `t.check` 的简写，读取的事实、比较规则和结果保存方式完全一样：
 
 | 简写 | 等价于 |
 | --- | --- |
 | `turn.calledTool(m)` | `turn.check(turn.toolCalls, m)`；直接传 `{ input, output, status }` 时匹配任意工具 |
-| `t.require(v, m)` | `t.check(v, m).gate().orStop()` |
+| `t.require(v, m)` | `t.check(v, m).require()` |
 | `t.maxTokens(n)`、`t.maxCost(usd)` | 检查 Adapter 上报的用量，用 `atMost(...)` 比较 |
-| `t.judge(material, rubric)` / `turn.judge(rubric)` | 二元满足/不满足检查（0 或 1）；`turn` / `session` / `t` 单参直接评当前对话 |
+| `t.judge(material, rubric)` / `turn.judge(rubric)` | 二元满足/不满足检查（0 或 1）；单参直接评对话：`turn` 是这一轮，`session` 是这个会话，`t` 是全部会话 |
 | `t.grade(material, rubric, opts?)` / `turn.grade(rubric, opts?)` | 连续 0–1 评分（支持 `anchors` 锚点档位），用于需要部分给分的开放式质量检查 |
-| `closeQA(问题)` | 把问题和当前范围的材料编成评分 Match，再交给 `check` |
+| `judge(问题, { evidence })` | 把选中的全部原始证据一次交给 Judge 回答验收问题（0 或 1）；证据不全时不可判定 |
 
 所以学会一套规则就够了：先选事实，再选 Match，最后在 handle 上决定它是门槛、计分还是停止条件。简写只是让常见的事实不用自己去取。
 
@@ -40,7 +40,7 @@ NiceEval 只有一种检查：`t.check(事实, Match)`。事实是被检查的�
 
 | 想表达什么 | 用这些 Match |
 | --- | --- |
-| 选中某类工具调用或事件 | `toolMatch`、`eventMatch`，输入输出用 `jsonMatch`、`commandMatch`、`jsonMentionsAnyPath` |
+| 选中某类工具调用或事件 | `toolMatch`、`eventMatch`，输入输出用 `jsonMatch`、`jsonMentionsAnyPath`；执行某条命令直接用 `commandMatch` |
 | 次数 | `toolMatch(...).exactly(n)`、`.atLeast(n)` |
 | 组合多个条件 | `and`、`or`、`not` |
 | 集合里有几项满足、只看满足的那些、逐项投影 | `countWhere`、`filterWhere`、`mapEach`、`mapValue` |
@@ -81,19 +81,20 @@ export default defineScoreEval({
   description: "查天气后给出有依据的出门建议",
   async test(t) {
     const weather = await t.send("查询台北当前天气，温度使用摄氏度。");
-    await weather.succeeded().gate().orStop();
+    await weather.succeeded().require();
 
     // 本轮必须完成正确查询，不能借用其它轮次的工具调用。
     await weather.calledTool(toolMatch("get_weather", {
       input: jsonMatch({ city: "Taipei", unit: "celsius" }),
       status: "completed",
-    }).exactly(1)).gate().score(20).label("正确查询").orStop();
+    }).exactly(1)).score(20).label("正确查询").require();
 
     const advice = await t.send("根据刚才查到的天气，说明是否需要带伞及理由。");
-    await advice.succeeded().gate().orStop();
+    await advice.succeeded().require();
 
     // 验收需要查询结果和后续建议，交给 Judge 的是完整交互历史。
-    t.closeQA("最后的带伞建议是否符合工具返回的天气，且理由没有编造天气事实？", {
+    t.judge("最后的带伞建议是否符合工具返回的天气，且理由没有编造天气事实？", {
+      evidence: "history",
       maxMaterialBytes: 256 * 1024,
     }).score(80).label("建议有依据");
 
@@ -107,9 +108,9 @@ export default defineScoreEval({
 
 - **分数怎么来。** 正确查询得 20 分，建议有依据得 80 分。用量和耗时只设门槛，不计分。
 - **为什么查询要用确定性检查。** 调了哪个工具、传了什么参数，是能直接读到的事实，不需要 Judge 猜。工具名、输入、状态和次数全写在一个 `toolMatch` 上，`calledTool` 只是把本轮的工具调用交给它比较。
-- **这些检查其实是同一种。** `succeeded`、`calledTool`、`closeQA`、`maxTokens` 和最后的 `t.check` 都登记一条检查，后面的 `.gate()`、`.score()`、`.orStop()` 用法也完全一样。
+- **这些检查其实是同一种。** `succeeded`、`calledTool`、`judge`、`maxTokens` 和最后的 `t.check` 都登记一条检查，后面的 `.gate()`、`.score()`、`.require()` 用法也完全一样。
 - **为什么建议要交给 Judge。** 回复里出现“雨”或“伞”，不能证明建议正确。工具返回下雨、Agent 也建议带伞时，还要 Judge 判断理由有没有编造天气。
-- **为什么用 `.orStop()`。** 查询成功是第二轮的前提，查询失败时再问带伞就没有意义。如果你的任务允许查询失败后说明原因，就要为这条路径另写判据，不能照搬这里的前提。
+- **为什么用 `.require()`。** 查询成功是第二轮的前提，查询失败时再问带伞就没有意义。如果你的任务允许查询失败后说明原因，就要为这条路径另写判据，不能照搬这里的前提。
 
 ### 先选范围，再选材料
 
@@ -118,32 +119,29 @@ export default defineScoreEval({
 | 想检查什么 | 怎么写 | 容易出错的写法 |
 | --- | --- | --- |
 | 这一轮有没有正确调用工具 | 在这一轮的 `turn` 上调用 `calledTool`，写明输入、状态和次数 | 整个 Attempt 里出现过一次同名调用，就判这一轮通过 |
-| 这一轮的回答本身好不好 | `turn.closeQA(问题)`，用这一轮的完整历史 | 只按关键词判断解释或拒绝是否合理 |
-| 后面的回答有没有遵守前文和工具结果 | 在覆盖这几轮的 Session 或整个评估上调用 `closeQA(问题)` | 只传最后一句回复，让 Judge 猜前文 |
-| 某类工具调用的整体表现 | `closeQA(toolMatch(...), 问题)`，传入全部命中的调用 | 只拿第一条或成功的那条代表全部 |
+| 这一轮的回答本身好不好 | `turn.judge(陈述)` 或 `turn.grade(标准)`，默认看这一轮的对话 | 只按关键词判断解释或拒绝是否合理 |
+| 后面的回答有没有遵守前文和工具结果 | 在覆盖这几轮的 Session 或整个评估上调用 `judge(问题, { evidence: "history" })` | 只传最后一句回复，让 Judge 猜前文 |
+| 某类工具调用的整体表现 | `judge(问题, { evidence: toolMatch(...) })`，传入全部命中的调用 | 只拿第一条或成功的那条代表全部 |
 
-给 Judge 的材料要够回答问题。传入 `toolMatch` 时只会选中工具调用；问题还涉及用户要求和回复时，就要传包含它们的完整历史。
+给 Judge 的材料要够回答问题。传入 `toolMatch` 时只会选中工具调用；问题还涉及用户要求和回复时，就要用 `evidence: "history"`。
 
 评质量时不要先筛掉失败的调用、拒绝或澄清，它们本身就是表现的一部分。
 
 完整历史有采集上限，所有 Adapter 都受此限制：单项消息、工具输入或工具输出的文本最多保留 16,384 字节。超限时，`show execution` 的 Conversation 显示 `partial`，限制原因包含 `text-truncated`。Adapter 声明事件、消息或工具调用不完整时，完整历史也会是 `partial`。
 
-这时 `closeQA(问题)` 的材料会显示 `partial / provider-limited`，检查为 `unavailable / source-unavailable`；这里的 `provider-limited` 不一定来自 Adapter。该检查若参与计分，计分制 Attempt 会是 `errored`。用 `show --json` 读取断言详情可查看原因，步骤见[查看结果](/zh/tutorials/viewing-results#看一条断言具体为什么得这个分)。
+这时 `judge(问题, { evidence: "history" })` 的材料会显示 `partial / provider-limited`，检查为 `unavailable / source-unavailable`；这里的 `provider-limited` 不一定来自 Adapter。该检查若参与计分，计分制 Attempt 会是 `errored`。不带 `evidence` 的 `judge(陈述)` 仍会评价，并向 Judge 标明记录不完整；只在不需要逐条核对原始记录时用它。用 `show --json` 读取断言详情可查看原因，步骤见[查看结果](/zh/tutorials/viewing-results#看一条断言具体为什么得这个分)。
 
 需要同时核对命令调用和回复内容时，确定性部分用工具 Match，语义部分直接交给 `turn.judge` 或 `turn.grade`，把补充背景放进 `context`。下面例子检查工具执行与完成说明，需要项目已配置 Judge：
 
 ```ts
 import { defineScoreEval } from "niceeval";
-import { commandMatch, toolMatch } from "niceeval/expect";
+import { commandMatch } from "niceeval/expect";
 
 export default defineScoreEval({
   description: "检查命令与完成说明",
   async test(t) {
     const turn = await t.send("运行 pwd，并说明当前目录。");
-    turn.calledTool(toolMatch("shell", {
-      input: commandMatch("pwd"),
-      status: "completed",
-    })).gate().label("执行了 pwd");
+    turn.calledTool(commandMatch("pwd", { status: "completed" })).gate().label("执行了 pwd");
 
     // 二元事实直接写陈述，无需在 rubric 里重复 Y/N 输出格式。
     turn.judge("回复准确说明了 pwd 返回的当前目录，未编造路径。")
@@ -187,7 +185,7 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 | 工厂函数包 `defineEval` / `defineExperiment` | 打开文件只见一次调用，要跳进工厂才知道场景与判据 | 每个文件直接展开 `defineEval` / `defineExperiment`，少量重复可以接受 |
 | 顶部 `[label, points, rubric]` 表格加 `for` 循环 | 读者要在数组和循环间来回对照才能看清扣分点 | 判据按执行顺序平铺在正文，问题、分值和 `label` 写在同一处 |
 | 给自明断言写复读标签，如 `turn.succeeded().label("Turn 成功")` | 噪音掩盖真正需要解释的业务标签 | 自明断言不加 `.label()`；只在计分项或业务规则处写业务含义 |
-| 在 `defineScoreEval` 里写悬空 `turn.succeeded()`、漏 `await` 或不带 `.gate()` 的 `.orStop()` | 本轮失败后不拦也不停，或提前停止后居然 0 分通过 | `t.send()` 默认对失败 Turn 自动失败即停（需续跑时传 `{ allowFailed: true }`）；前置门槛统一用 `await handle.require()` 或 `await t.require(...)`；硬底线设 `.gate()`，软质量只用 `.score()` |
+| 在 `defineScoreEval` 里写悬空 `turn.succeeded()`，或 `.require()` 漏了 `await` | 没写用途的检查让 Attempt `errored`；漏 `await` 时后续步骤不会停 | 所有驱动方法默认对失败 Turn 自动失败即停（需续跑时传 `{ allowFailed: true }`）；前置门槛统一用 `await handle.require()` 或 `await t.require(...)`；硬底线设 `.gate()`，软质量只用 `.score()`，诊断用 `.recordOnly()` |
 | 只用一次的 `PROMPT` 或单行 Match 抽常量/封装 | 增加跳转层，隐藏真实输入或匹配条件 | 直接内联在 `t.send("...")` 与 `t.notCalledTool({ input: jsonMentionsAnyPath([...]) })` 处 |
 | 在 `test(t)` 开头跑环境准备、种子脚本、手搓 `pid`/`try finally` 或改源码跑假探针 | 准备与交互混在同一阶段，失去缓存，清理脆弱且测不到真实对象 | 确定性准备进 `sandboxLayer` 声明式动作；后台进程走 `startCommand` + `t.onCleanup`；文件检查用 `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()` |
 | 手算 `.filter().length` 或手搬 `{ reply: turn.reply, commands }` 给 `t.judge` | 丢失不可判定诊断，重复搬运内部状态 | 集合计数用 `countWhere` / `hasLength`；评本轮直接 `turn.judge("...", { context })` |
@@ -209,15 +207,17 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 - `.gate()`：没满足就判不通过，但继续跑完后续计分项保留归因。
 - `.score(weight)`：满足时贡献分数。
 - `await handle.require()`（值检查也可写 `await t.require(v, m)`）：前置门槛，没满足就判不通过并立即停止后续步骤。
-- `.orStop()`：底层的纯停止控制（不自动设为门槛）；常规前置门槛直接用 `.require()`，避免在计分制里漏写 `.gate()`。
+- `.recordOnly()`：只记录和展示，不满足或不可用都不影响判定和分数。
 
-两种题型的默认值不同。计分制（`defineScoreEval`）里，普通检查默认只记录结果，加了 `.score()` 才计分、加了 `.gate()` 才成为门槛。通过制（`defineEval`）里，检查默认就影响通过与否。不要把两种题型的默认规则混用，详见[通过制与计分制](/zh/tutorials/evaluation-kinds)。
+每项检查都要有用途。`test` 正常返回后仍有没写用途的检查时，Attempt 是 `errored`，错误信息列出源码行。
+
+两种题型的默认值不同。计分制（`defineScoreEval`）里，每条检查都要从上面几种用途里选一种。通过制（`defineEval`）里，Boolean 检查默认就是门槛，Judge 这类测量值仍要写明用途。不要把两种题型的默认规则混用，详见[通过制与计分制](/zh/tutorials/evaluation-kinds)。
 
 “满足就得分”的项，直接在检查上接 `.score(n)`，不要先算出布尔值再换算成分数。比如“至少完成三项得 10 分”，写成 `t.check(items, countWhere(matches(DoneItem), atLeast(3))).score(10)`。
 
 只有业务本身定义了比例公式，组合器又表达不了时，才自己算出一个 0 到 1 之间的比例。这时用 `t.score(ratio, { weight: 50 })` 计分，贡献是 ratio × 50。只传一个数的 `t.score(points)` 表示直接加这么多分，两者含义不同。比例未知时，传入带不可用状态的值，这一项仍占 50 分的权重，不会被当成 0 分。
 
-Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，用 `.orStop(minimum)` 在低于最低分时停止。已经写了 `.gate(minimum)` 时，后面的 `.orStop()` 可以不传参数，沿用同一个最低分。证据不可用时保留不可用状态，不要先改成 `false` 或 `0` 再停止。
+Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，用 `.require(minimum)` 设最低分并在低于它时停止。已经写了 `.gate(minimum)` 时，后面的 `.require()` 可以不传参数，沿用同一个最低分。计分制里想停止但保留已得分数时，用普通 `if` 返回。证据不可用时保留不可用状态，不要先改成 `false` 或 `0` 再停止。
 
 改写时不要顺手改变业务标准。比如“参与就加 5 分”和“每个人都必须参与”是两个要求，把 `.score(5)` 换成 `.gate()` 看起来更短，但要求变了。低分和零分可以是正确的结果，不要为了报告变绿而降低门槛或删掉失败项。
 

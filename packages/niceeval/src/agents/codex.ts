@@ -109,7 +109,7 @@ export interface CodexConfig {
   baseUrl?: string | (() => string | undefined) | undefined;
   /**
    * 传给自定义 provider 的静态 HTTP 请求头（如 Cloudflare Access 的 Service Token 头），
-   * 支持对象或运行期懒求值函数（便于在无凭据环境下通过 `niceeval list` 与 `exp --dry`）。
+   * 支持对象或运行期懒求值函数（便于在无凭据环境下通过 `niceeval exp list --evals` 与 `exp --dry`）。
    * 当 base_url 存在时写入 [model_providers.s2a.http_headers] 并脱敏。
    */
   headers?:

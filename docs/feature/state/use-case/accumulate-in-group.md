@@ -24,7 +24,7 @@
 
    export default defineExperiment({
      evals: ["react-hook-form/"],
-     agent: codexAgent(),
+     adapter: codexAgent(),
      model: "gpt-5.6-luna",
      sandbox: dockerSandbox({ source: { type: "image", image: "memorybench-codex:1" } }),
      state: [mempal.bind({ cohort: "2026-11" })],

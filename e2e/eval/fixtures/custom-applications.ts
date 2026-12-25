@@ -1,9 +1,9 @@
 import { appendFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { defineAdapter, defineAdapterContract, type Reporter } from "niceeval";
-import { defineAdapter as defineHostAdapter } from "niceeval/adapter";
+import { defineAdapter, defineAdapterContract } from "niceeval";
 import { equals, defineScoreMatch } from "niceeval/expect";
+import type { Reporter } from "niceeval/reporters";
 
 export const customAdapterContract = "e2e/native-workflow/v1";
 export const customLifecycleContract = "e2e/custom-lifecycle/v1";
@@ -333,7 +333,7 @@ export const lateCreateCleanup = defineAdapter({
 // These resources belong to the consumer process, with a fresh loopback port
 // for each Attempt. The Host caller never supplies an AbortSignal.
 function hostLifecycleAdapter(mode: "success" | "interruption") {
-  return defineHostAdapter({
+  return defineAdapter({
     name: `custom-host-${mode}`,
     cleanupTimeoutMs: 1_000,
     async create(context) {

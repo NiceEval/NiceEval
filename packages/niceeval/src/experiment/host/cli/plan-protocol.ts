@@ -133,6 +133,7 @@ export const ExpPlanDocumentSchema = Schema.Struct({
           ...ExperimentOutputFields,
           evalId: Schema.String,
           executionIdentityDigest: Schema.String,
+          identity: Schema.Struct({ execution: Schema.String, grading: Schema.String }),
           attempt: Schema.Number,
           evalGroupId: Schema.optional(Schema.String),
           evalGroupIndex: Schema.optional(Schema.Number),

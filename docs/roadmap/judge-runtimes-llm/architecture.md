@@ -10,7 +10,7 @@ Rubric、anchors、Decision protocol 与 provider system channel 是可信 contr
 
 最终 Decision 包含有限 `[0,1]` measurement、公开 rationale 和 evidence refs。无模型、无 key、预算无法保守证明或 required 材料不可用时为 `unavailable`；无效响应、非有限数、区间外数或伪造 evidence ref 为 `errored`。它们不会变成普通 mismatch 或 `0`。
 
-Pass 或 Score 的差异只在 Grading Claim projection。Thresholded measurement 才能 `await .orStop()`。Record 保存 evaluator identity/version、manifest、rendering/security profile、batch provenance、Decision 与可见材料 digest，不保存 secret、隐藏思维链或 provider credential。
+Pass 或 Score 的差异只在判分的 projection。Thresholded measurement 才能 `await .require()`。Record 保存 evaluator identity/version、manifest、rendering/security profile、batch provenance、Decision 与可见材料 digest，不保存 secret、隐藏思维链或 provider credential。
 
 Batch 中 transport failure 可以使全批 unavailable；单项 response parse failure 只使该项 errored。Batch composition 和 protocol version 进入每项 Judge Evaluation identity；batch 不承诺 Decision 在统计上独立。
 

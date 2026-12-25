@@ -15,6 +15,7 @@ import {
   operationalInspectionSource,
   selectInspectionOperation,
 } from "../../packages/niceeval/src/inspection/index.ts";
+import { bindProjectInput, projectInput } from "../../packages/niceeval/src/inspection/project-input.ts";
 import { openCurrentProjectSource } from "../../packages/niceeval/src/inspection/project-source.ts";
 import { judgeUsageChatResponse, startJudgeUsageEmulator } from "./fixtures/inspection-core/judge-http.ts";
 import { startModelEmulator } from "./fixtures/model-emulator.ts";
@@ -173,7 +174,7 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
         `import { defineScoreEval } from "niceeval"; import { equals } from "niceeval/expect";
          export default defineScoreEval({ async test(t) {
            t.score(1).label("earned");
-           await t.check(false, equals(true)).label("stop only").orStop();
+           await t.check(false, equals(true)).label("stop only").require();
            t.check(false, equals(true)).gate().label("must not run");
          } });`,
       ),
@@ -333,43 +334,31 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-  test("runs.compare honors mode denominators, exactMemberSet, and missing Run issues across fast-check choices", async () => {
+  test("runs.compare keeps the members of each side and names missing Runs", async () => {
     await withOperational(cwd, (facts) => {
+      const known = [passRunId, scoreRunId, matrixBaseRunId, matrixNextRunId];
+      const missing = "run_missing0000000000000000" as RunId;
+      const side = fc.constantFrom(...known, missing);
       fc.assert(
-        fc.property(
-          fc.constantFrom("paired", "side-by-side", "exact"),
-          fc.constantFrom(
-            [passRunId, passRunId, true] as const,
-            [passRunId, scoreRunId, false] as const,
-            [matrixBaseRunId, matrixNextRunId, false] as const,
-            [passRunId, "run_missing0000000000000000" as RunId, false] as const,
-          ),
-          (mode, [leftRunId, rightRunId, expectedExact]) => {
-            const doc = selectInspectionOperation(facts, {
-              kind: "runs.compare",
-              mode,
-              leftRunIds: [leftRunId],
-              rightRunIds: [rightRunId],
-            });
-            expect(doc.comparison.mode).toBe(mode);
-            expect(doc.comparison.exactMemberSet).toBe(expectedExact);
-            if (mode === "side-by-side") {
-              expect(doc.comparison.pairs).toEqual([]);
-            } else if (expectedExact) {
-              expect(doc.comparison.pairs.length).toBe(doc.comparison.left.members.length);
-            }
-            if (mode === "exact" && !expectedExact) {
-              expect(doc.issues).toEqual(
-                expect.arrayContaining([expect.objectContaining({ code: "comparison-member-set-mismatch" })]),
-              );
-            }
-            if (rightRunId === "run_missing0000000000000000") {
-              expect(doc.issues).toEqual(
-                expect.arrayContaining([expect.objectContaining({ code: "selection-run-missing", side: "right" })]),
-              );
-            }
-          },
-        ),
+        fc.property(side, side, (leftRunId, rightRunId) => {
+          const doc = selectInspectionOperation(facts, {
+            kind: "runs.compare",
+            leftRunIds: [leftRunId],
+            rightRunIds: [rightRunId],
+          });
+          const { left, right } = doc.comparison;
+          for (const [members, runId] of [
+            [left.members, leftRunId],
+            [right.members, rightRunId],
+          ] as const) {
+            expect(members.every((member) => member.runId === runId)).toBe(true);
+            expect(members.length > 0).toBe(runId !== missing);
+          }
+          expect(doc.issues).toEqual([
+            ...(leftRunId === missing ? [{ code: "selection-run-missing", side: "left", runId: missing }] : []),
+            ...(rightRunId === missing ? [{ code: "selection-run-missing", side: "right", runId: missing }] : []),
+          ]);
+        }),
         { numRuns: 12, seed: 2040 },
       );
     });
@@ -395,6 +384,15 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
         ["matrix-next", 0],
       ]);
       expect(matrixEval.unlabeled).toEqual([1, 1, 1]);
+      const locator = matrixEval.columns[0]!.locator!;
+      const { attempt } = selectInspectionOperation(facts, { kind: "attempt.get", locator });
+      const unlabeled = attempt.assertions.entries.filter(({ display }) => display.label === undefined);
+      expect(unlabeled).toHaveLength(1);
+      expect(unlabeled[0]!.title).not.toMatch(/^(?:ae_|Assertion$)/u);
+      const { assertion } = selectInspectionOperation(facts, {
+        kind: "attempt.assertion.detail", locator, entryId: unlabeled[0]!.entryId as never,
+      });
+      expect(assertion).toMatchObject({ check: { label: unlabeled[0]!.title } });
       expect(matrixEval.rows.filter((row) => row.label === "Label identity")).toHaveLength(2);
       expect(matrixEval.rows.find((row) => row.label === "Changed criterion")?.distinct).toBe(true);
       expect(matrixEval.rows.find((row) => row.label === "Duplicate criterion")?.cells).toEqual(
@@ -787,7 +785,8 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
         writeFile(
           join(cwd, "adapters", "usage.ts"),
           `
-          import { defineAdapter, type AdapterUsageInput } from "niceeval";
+          import { defineAdapter } from "niceeval";
+          import { type AdapterUsageInput } from "niceeval/adapter";
           import { defineMaterialMatch, satisfies } from "niceeval/expect";
           export const rolesAdapter = defineAdapter({
             name: "model-roles",
@@ -978,7 +977,7 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
           `import { judgeAppAdapter, historyMatch } from "../adapters/usage.ts";
            export default judgeAppAdapter.defineEval({ test(t) {
              t.recordAppUsage();
-             t.closeQA(historyMatch, "Does the answer name the capital of France?").gate(1).label("Answer QA");
+             t.judge("Does the answer name the capital of France?", { evidence: historyMatch }).gate(1).label("Answer QA");
            } });`,
         ),
         writeFile(
@@ -986,15 +985,15 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
           `import { judgeAppAdapter, emptyHistoryMatch } from "../adapters/usage.ts";
            export default judgeAppAdapter.defineEval({ test(t) {
              t.recordAppUsage();
-             t.closeQA(emptyHistoryMatch, "Does the answer name the capital of France?").label("Empty QA");
+             t.judge("Does the answer name the capital of France?", { evidence: emptyHistoryMatch }).gate(0).label("Empty QA");
            } });`,
         ),
         writeFile(
           join(cwd, "evals", "judge-image.eval.ts"),
-          `import { defineJudge } from "niceeval/expect"; import { judgeImage } from "niceeval/judge"; import { judgeAppAdapter } from "../adapters/usage.ts";
-           const quality = defineJudge({ rubric: "Assess screenshot." });
+          `import { defineGrade } from "niceeval/expect"; import { judgeImage } from "niceeval/judge"; import { judgeAppAdapter } from "../adapters/usage.ts";
+           const quality = defineGrade({ rubric: "Assess screenshot." });
            export default judgeAppAdapter.defineScoreEval({ test(t) {
-             t.judge({ screenshot: judgeImage({
+             t.check({ screenshot: judgeImage({
                body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64"),
                mediaType: "image/png",
              }) }, quality).score(1).label("Screenshot");
@@ -1004,8 +1003,8 @@ describe("exact read and comparison: usage, judge usage, repricing, and experime
           join(cwd, "evals", "verdict-causes.eval.ts"),
           `import { judgeAppAdapter, historyMatch } from "../adapters/usage.ts";
            export default judgeAppAdapter.defineScoreEval({ test(t) {
-             t.closeQA(historyMatch, "First?").score(1).label("First required review");
-             t.closeQA(historyMatch, "Second?").score(1).label("Second required review");
+             t.judge("First?", { evidence: historyMatch }).score(1).label("First required review");
+             t.judge("Second?", { evidence: historyMatch }).score(1).label("Second required review");
            } });`,
         ),
         writeFile(
@@ -1638,6 +1637,12 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
           expect.objectContaining({ evalId: "score/partial", state: "gap", reason: "outcome-ineligible" }),
         ]),
       );
+      // The latest Attempt already matches the current identity, so its failure is reachable without history.
+      const partial = scoreProject.plannedAttempts.find((slot) => slot.evalId === "score/partial")!;
+      expect(partial).toMatchObject({
+        previous: null,
+        latestAttempt: { locator: expect.stringMatching(/^@/u), verdict: "errored" },
+      });
 
       const passProj = selectInspectionOperation(facts, {
         kind: "project.get",
@@ -1684,6 +1689,48 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
     });
 
     // @feature docs/feature/inspection/README.md#exact-read-and-comparison
+    test("project.get keeps positions whose Sandbox could not be planned readable but uncounted", async () => {
+      await withCurrentProject(cwd, (facts) => {
+        const input = projectInput(facts)!;
+        const blocker = { code: "docker-unavailable", summary: "Docker is not running.", actions: ["Start Docker."] };
+        const blocked = (slot: { experimentId: string; evalId: string }) =>
+          slot.experimentId === "current-pass" && slot.evalId === "first";
+        bindProjectInput(facts, {
+          ...input,
+          assessments: input.assessments.filter((slot) => !blocked(slot)),
+          target: {
+            ...input.target,
+            slots: input.target.slots.filter((slot) => !blocked(slot)),
+            unplanned: input.target.slots
+              .filter(blocked)
+              .map(({ experimentId, evalId, attempt, evaluationKind }) => ({
+                experimentId, evalId, attempt, evaluationKind, blocker,
+              })),
+          },
+        });
+        const experimentIds = ["current-pass" as ExperimentId];
+        const { project } = selectInspectionOperation(facts, { kind: "project.get", experimentIds });
+        expect(project.plannedAttempts.map((slot) => [slot.evalId, slot.attemptOrdinal])).toEqual([
+          ["changed", 0], ["changed", 1], ["first", 0], ["first", 1],
+        ]);
+        expect(project.coverage).toEqual({ expected: 4, covered: 2, gaps: 2 });
+        expect(project.totals.denominator).toMatchObject({ expected: 4 });
+        expect(project.totals.verdict.tally.passed).toBe(2);
+        expect(project.plannedAttempts[3]).toMatchObject({
+          state: "gap", reason: "applicability-unknown", blocker, previous: null,
+          sourceRunId: expect.any(String), latestAttempt: { locator: siblingLocator, verdict: "passed" },
+        });
+        expect(project.plannedAttempts[0]).not.toHaveProperty("blocker");
+
+        const withHistory = selectInspectionOperation(facts, {
+          kind: "project.get", experimentIds, includeHistory: true,
+        }).project;
+        expect(withHistory.plannedAttempts[3]).toMatchObject({ previous: { locator: siblingLocator } });
+        expect(withHistory.history.filter((slot) => slot.evalId === "first")).toEqual([]);
+      }, ["current-pass"]);
+    });
+
+    // @feature docs/feature/inspection/README.md#exact-read-and-comparison
     test("project.get reports an identity-mismatch gap after changing the Eval", async () => {
       const changedPath = join(cwd, "evals", "changed.eval.ts");
       await writeFile(changedPath, (await readFile(changedPath, "utf8")).replace("current", "modified-current"));
@@ -1693,7 +1740,9 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
           experimentIds: ["current-pass" as ExperimentId],
         }).project;
         const changedSlot = passProj.plannedAttempts.find((slot) => slot.evalId === "changed")!;
-        expect(changedSlot).toMatchObject({ state: "gap", reason: "identity-mismatch", previous: null });
+        expect(changedSlot).toMatchObject({
+          state: "gap", reason: "identity-mismatch", previous: null, latestAttempt: null,
+        });
         const reference = selectInspectionOperation(facts, {
           kind: "project.get",
           experimentIds: ["current-pass" as ExperimentId],

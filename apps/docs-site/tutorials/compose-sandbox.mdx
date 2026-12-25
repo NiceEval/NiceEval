@@ -112,4 +112,4 @@ export default defineEval({
 
 - **Port collisions**: remove host `ports:` mappings and communicate over Compose internal DNS.
 - **Startup failures**: run `niceeval exp <id> --keep-sandbox=failed` and inspect `docker compose ps` / `docker logs`; see [Keep the Sandbox to debug problems](/troubleshooting/debug-sandbox).
-- **Shared vs. per-Attempt services**: if multiple Attempts should share one expensive external service, use [Experiment services](/tutorials/experiment-services); if the Agent itself needs to run `docker build` / `docker compose`, use [Run Docker inside a Sandbox](/tutorials/docker-in-docker).
+- **Shared vs. per-Attempt services**: if multiple Attempts should share one expensive external service, use [Experiment services](/tutorials/experiment-services); if the Agent itself needs to run `docker build` / `docker compose`, see [Let the Agent run Docker itself](/tutorials/sandbox-providers#let-the-agent-run-docker-itself).

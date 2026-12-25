@@ -61,7 +61,7 @@ turn.calledTool(
 - `createX` 创建运行时实例，不冒充纯定义。
 - `openX` 建立到外部资源的读取面，错误必须能定位该资源。
 - `loadX` 把外部内容完整读入值，不暗示持续句柄。
-- canonical `.niceeval/record.sqlite` 由 Host publication 与 graceful portable gate 形成，不导出额外的 snapshot writer。
+- canonical `.niceeval/record-4.sqlite` 由 Host publication 与 graceful portable gate 形成，不导出额外的 snapshot writer。
 
 纯查询可以使用名词性结果名，但“纯”不自动推出“名词性”。
 结果名必须准确指向返回对象，并足以区分相邻查询；否则使用能说明计算或选择语义的准确动词。
@@ -133,7 +133,7 @@ niceeval show run:<run-id> --json
 niceeval view run:<run-id>
 ```
 
-`view` 只读取项目内 canonical `.niceeval/record.sqlite`，没有持久数据源参数；source 与 transport 规则见 [Insight CLI](feature/insight/cli.md)。
+`view` 只读取项目内 canonical `.niceeval/record-4.sqlite`，没有持久数据源参数；source 与 transport 规则见 [Insight CLI](feature/insight/cli.md)。
 
 深度应用组合使用 [公开 Host composition SDK](architecture.md#公开-host-composition-sdk)。
 `niceeval/inspection` 导出跨运行时的协议 registry、Schema、类型与完整 document decoder。
@@ -305,23 +305,20 @@ Matcher 工厂的名字优先让断言句子读起来自然。
 
 ### 通用评估与应用断言
 
-通用层拥有 Match、`check`、`closeQA`、Assertion handle、受管 Judge 与审计。
+通用层拥有 Match、`check`、`judge`、`grade`、Assertion handle、受管 Judge 与审计。
 应用层拥有业务操作、事实读取和领域断言。游戏的 `systemTwo`、`said`、`operations` 与 Agent 的 `usedNoTools`、`calledTool` 属于同一层；Agent 再适配各具体 Agent。
 
 所有领域断言都构造 Match 并交给同一 `check` 登记，不另建 evaluator。
 `check(value, match)` 检查显式事实；`check(contextualMatch)` 在调用时从当前接收者的只读 ctx 读取事实。
 集合材料 Match 选择符合条件的项；单个事实的上下文 Match 将聚合事实交给已有 BooleanMatch 或 ScoreMatch。
 
-`closeQA(selector, question)` 对全部命中材料提出验收问题。
-它将 selector 与 question 编译为受管评分 Match，再交给同一接收者的 `check`；handle 继续配置同一个 Assertion。
-游戏使用业务 ctx reader，例如 `t.closeQA(saidMatch(npcMatch({ id: "a" })), question)`。
-通用层不从任意应用 ctx 猜测默认材料。
-
-Agent 应用提供 `t.closeQA(question)`、`turn.closeQA(question)` 与 `session.closeQA(question)` 简写，默认读取当前 scope 的完整材料。
-作者也可用显式领域 Match 筛选全部命中项。两种调用都使用同一通用问答组合，完整性、预算、取消与审计规则相同。
+`judge(question, { evidence })` 对选中的全部材料提出验收问题。
+它将材料选择与问题编译为受管评分 Match，再交给同一接收者的 `check`；handle 继续配置同一个 Assertion。
+游戏使用业务 ctx reader，例如 `t.judge(question, { evidence: saidMatch(npcMatch({ id: "a" })) })`。
+Agent 用 `evidence: "history"` 取当前 scope 的完整材料，也可用显式领域 Match 筛选全部命中项。
 `usedNoTools()` 是零参数领域断言，不接额外 Match；它要求工具集合计数为 exact zero，未知集合不能证明没有发生。
 
-`defineJudge` 返回真实 ScoreMatch。`check(value, scoreMatch)` 与便利入口 `judge(value, scoreMatch)` 都接受 ScoreMatch，共享登记和受管评分路径。
+`judge` 判断是否满足，`grade` 按程度评分；`defineJudge` 与 `defineGrade` 是它们可复用的定义，返回真实 ScoreMatch，用 `check(value, match)` 登记。
 具体调用与材料规则见 [Judge Library](feature/judge/library.md) 和 [自定义 Match](feature/assertions/library/custom-assertions.md)。
 
 ## 哪些能力进公开 API
@@ -384,18 +381,22 @@ loader 收 `URL` 就是这条判据的结果——判据文件按 eval 相对路
 
 ## 公开入口的单一职责
 
-根入口提供作者定义与作者所需的错误值。本次只撤销下文列举的运行时导出，其余值与现有类型出口保留。
+一个符号只有一个公开入口。根入口只放作者写评估时会用到的三类内容：
 
-`defineModelRoles` 从根入口导出，命名理由与完整改名表见下文[模型用途统一称为 role](#模型用途统一称为-role)。
-`ExperimentFatalError`、`EvalFatalError`、`failureClassOf` 和 `MigrationRequiredError` 也保留在根入口。
+- 定义函数：`defineConfig`、`defineEval`、`defineScoreEval`、`defineEvalGroup`、`defineExperiment`、`defineAdapter`、`defineAdapterContract`、`defineModelRoles`、`defineState`、`defineUser`。
+- 致命错误类：`EvalFatalError`、`ExperimentFatalError`、`MigrationRequiredError`。
+- 作者会写进类型标注的名字：`TestContext`、`ScoreTestContext`、`SessionHandle`、`TurnHandle`、`Turn`、`Usage`，以及定义函数的输入类型。
 
-判据构造统一从 `/expect` 导入：
+其它内容在用到它的入口：
 
-- `defineJudge`、`defineScoreMatch`、`defineMaterialMatch`、`defineContextMatch`。
-- `factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference`。
+| 入口 | 内容 |
+|---|---|
+| `niceeval/expect` | Match、`defineJudge`、`defineGrade`、`defineScoreMatch`、`defineMaterialMatch`、`defineContextMatch`、现成裁判及其类型 |
+| `niceeval/adapter` | `defineAgent`、`defineSandboxAgent`、证据覆盖、凭据解析、`failureClassOf`、trace 与用量类型 |
+| `niceeval/reporters` | Reporter 及其事件和结果类型 |
+| `niceeval/inspection` | 结果读取协议与审计 reader `readScoreMatchAudit` |
 
-根入口不再重复导出这些运行时值；能力和执行语义不变。审计 reader `readScoreMatchAudit` 只从 `/inspection` 导出。
-现有类型导出保留，不要求作者为本次入口收敛重新组织纯类型依赖。
+`defineModelRoles` 的命名理由见下文[模型用途统一称为 role](#模型用途统一称为-role)。内部类型不导出；作者需要却找不到的类型，加到它所属的入口，不在根入口重复。
 
 通用工具 `requireEnv`、`getEnv` 与 `stripComments` 不属于评估 Library 的公开职责。
 移除其根导出，内部进程变量读取及文本 matcher 的 `stripComments` 选项不变。
@@ -410,7 +411,7 @@ Sandbox 的 profile 查找函数只保留 `resolveDockerProfile` 这个名称，
 
 安装发布包后的验收分别检查 ESM/CJS 中保留入口存在、撤销入口缺失，且 `/expect` 工厂维持同一函数身份。
 保留入口构造的普通与受管 ScoreMatch、MaterialMatch、ContextMatch 必须能被真实 Assertion 消费。
-混合模块消费与 `.mts`、`.cts` 类型检查需包含保留的根类型；审计 reader 比较两种模块的解码行为，
+混合模块消费与 `.mts`、`.cts` 类型检查需包含根入口的类型；审计 reader 比较两种模块的解码行为，
 不要求独立浏览器 ESM bundle 与 CJS reader 的函数身份相同。
 当前 Record 读取、迁移恢复、资源账本和第三方协议解码不因名称含 legacy 而删除。
 
@@ -623,7 +624,7 @@ agent: {
 
 `sandbox` 字段的元素加入 Action DAG，顺序服从现有规则：依赖优先，其次 changeFrequency，最后 owner 与声明序号。
 Plugin 元素的声明序号排在同一 owner 作者元素之后；数组顺序不构成依赖，需要先后关系时显式写 `dependsOn`。
-`niceeval debug <experiment> <eval>` 展示展开后的完整生命周期与实际 Action 顺序，每一步标出声明它的 Plugin 的 `name` 与 `key`。
+`niceeval exp <experiment> <eval> --dry=steps` 展示展开后的完整生命周期与实际 Action 顺序，每一步标出声明它的 Plugin 的 `name` 与 `key`。
 
 ### 身份
 
@@ -648,7 +649,7 @@ Eval 模块及其静态 import 仍按既有 sourceClosure 规则进入 fingerpri
 
 ### 验收
 
-全部经安装后候选的公开入口，通过 `show`、`debug` 观察，不读私有缓存目录。
+全部经安装后候选的公开入口，通过 `show`、`exp --dry=steps` 观察，不读私有缓存目录。
 
 - mempal 形态的 Plugin 挂在 Experiment 上，两个 Group 各两个 Eval：`group.before` 每条 lane 一次；`sandbox` 元素每条 Attempt 一次，replacement 后照常执行；workdir 内 marker 跨 Attempt 的可见性与作者 layer 相同。
 - 全部 carry 时零 Hook、零 Sandbox 创建；部分 carry、只选一个 Group 成员时只激活 fresh 的部分。
@@ -658,7 +659,7 @@ Eval 模块及其静态 import 仍按既有 sourceClosure 规则进入 fingerpri
 - `.mts` 与 `.cts`：声明 requires 的 Plugin 回调可直接读 `ctx.evalGroup.id`，未声明时直接读编译失败；挂载点不允许的字段编译失败，运行时同样拒绝。
 - Agent 扩展在 Codex 与 Claude Code 上都实际安装；重名、多个 configFile、Bub 的 `mcpServers`、缺目标 agent 子字段、`defineAdapter` 加 `agent` 扩展各自报出具名错误。
 - 身份反例：`identity` 固定时改 `writeText` 内容不再 carry；改 skill 内容不再 carry；只换 MCP header 凭据仍 carry；只改 Experiment 模块里回调函数体仍 carry；改 Eval 模块里的回调不再 carry。
-- 顺序反例：作者 Action frequency=100、Plugin Action frequency=10 且无依赖时，`debug` 显示 Plugin Action 先执行；加 `dependsOn` 后顺序反转。
+- 顺序反例：作者 Action frequency=100、Plugin Action frequency=10 且无依赖时，`exp --dry=steps` 显示 Plugin Action 先执行；加 `dependsOn` 后顺序反转。
 - 没有 Plugin 的 Experiment 在 0.18 与候选下 config identity 相同；Experiment `setup` 改写为 `before`、`postSetup` 改写为 `before` 后 identity 不变。
 
 ## 只展示的 Note：`t.note`
@@ -743,7 +744,7 @@ parser 不认识的事件不进入 `Turn.events`，也不静默丢弃：每条 A
 | `SandboxCommandContext.phase` 的 `agent.post-setup` / `agent.pre-teardown` | `agent.before` / `agent.after` |
 | timing 与 diagnostic activity 的 `*.setup` / `*.teardown` | `*.before` / `*.after` |
 | `experimentHost.teardown`、`hasSetup` / `hasTeardown`、`teardown-required` | `experimentHost.after`、`hasBefore` / `hasAfter`、`after-required` |
-| `niceeval exp --teardown` | `niceeval exp --after` |
+| `niceeval exp --teardown`、`niceeval exp --after` | `niceeval exp recover` |
 
 `ExperimentHook`、`SandboxHookContext` 等不含 setup 词根的类型保留。Agent 安装事实不是生命周期，改用 installation：
 
@@ -782,7 +783,7 @@ parser 不认识的事件不进入 `Turn.events`，也不静默丢弃：每条 A
 | `turn.message` | `turn.reply` | 与 `t.reply`、`session.reply` 同指 Agent 返回文字 |
 | `Experiment.judgeRuntime`、`Eval.judge` | 均为 `judge` | 同一 `JudgeSelection`，按 Experiment → Eval → Config 优先级合并 |
 | `Config.judgeRuntime` | `judgeProvider` | 类型是 JudgeProvider，不是选择 |
-| `niceeval session list/show` | `niceeval invocation list/show` | session 已指 Agent 会话 |
+| `niceeval session list/show`、`niceeval invocation list/show` | `niceeval exp status` | 日常问题是“现在在跑什么” |
 | `niceeval sandbox --record <record-root>` | `--record-root` | `--record` 在 query/show 指单个 Record 文件 |
 
 文档中的 `prepare()`、`SandboxAgent.setup` 等遗留词同步改为现行名字。

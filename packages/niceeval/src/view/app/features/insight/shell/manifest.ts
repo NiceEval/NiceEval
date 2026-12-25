@@ -1,8 +1,6 @@
 import { experimentGroupOf, type ExperimentGroupIdentityValue } from "../../../../../shared/aggregate.ts";
 import type {
   BackgroundLocation,
-  InsightManifest,
-  InsightPage,
   InsightRouteState,
   InsightSurface,
   InsightSurfacePlan,
@@ -19,18 +17,36 @@ export interface ViewCatalogSelection {
   readonly attemptExperiments: readonly { readonly locator: string; readonly experimentId: string }[];
 }
 
-export interface ViewExperimentGroup {
+interface ViewExperimentGroup {
   readonly identity: ExperimentGroupIdentityValue;
   readonly members: readonly string[];
   readonly route: string;
   readonly label: string;
 }
 
-export interface ViewManifest extends InsightManifest {
+export interface ViewManifest {
+  readonly defaultRoute: string;
   readonly groups: readonly ViewExperimentGroup[];
+  /** Results page of each known Attempt, shown behind an Attempt that was opened by address. */
+  readonly attemptRoutes: ReadonlyMap<string, string>;
 }
 
-export function viewManifest(catalog: ViewCatalogSelection, initialRunIds: readonly string[] = []): ViewManifest {
+export type ResultsScope = "current" | "recorded";
+
+export function resultsScope(search: string): ResultsScope {
+  return new URLSearchParams(search).get("scope") === "recorded" ? "recorded" : "current";
+}
+
+export function scopeSearch(scope: ResultsScope): string {
+  return scope === "recorded" ? "?scope=recorded" : "";
+}
+
+/** Opens on the requested Run's group, or else on the first group that needs attention. */
+export function viewManifest(
+  catalog: ViewCatalogSelection,
+  initialRunIds: readonly string[] = [],
+  failingExperimentIds: readonly string[] = [],
+): ViewManifest {
   const byKey = new Map<string, { readonly identity: ExperimentGroupIdentityValue; readonly members: string[] }>();
   for (const experimentId of [...new Set(catalog.experiments)].sort(compareCodeUnits)) {
     const identity = experimentGroupOf(experimentId);
@@ -49,80 +65,32 @@ export function viewManifest(catalog: ViewCatalogSelection, initialRunIds: reado
   const initialExperimentId = initialRunIds
     .map((runId) => catalog.runExperiments.find((candidate) => candidate.runId === runId)?.experimentId)
     .find((experimentId): experimentId is string => experimentId !== undefined);
+  const groupOf = (experimentId: string) => groups.find(({ members }) => members.includes(experimentId));
   const defaultGroup =
-    initialExperimentId === undefined
-      ? groups[0]
-      : (groups.find(({ members }) => members.includes(initialExperimentId)) ?? groups[0]);
-  const defaultRoute = defaultGroup?.route ?? "/";
-
-  const pages: InsightPage[] = groups.map((group) =>
-    page({
-      pageId: `group:${group.identity.key}`,
-      route: group.route,
-      title: { en: "NiceEval Insight", "zh-CN": "NiceEval Insight" },
-      navigation: false,
-      target:
-        group.identity.kind === "named"
-          ? { kind: "group", groupKind: "named", key: group.identity.groupId }
-          : { kind: "group", groupKind: "singleton", key: group.identity.experimentId },
-    }),
-  );
-  for (const { experimentId } of catalog.experiments.map((experimentId) => ({ experimentId }))) {
-    pages.push(
-      page({
-        pageId: `experiment:${experimentId}`,
-        route: `/experiment/${encodeURIComponent(experimentId)}`,
-        title: { en: "Experiment", "zh-CN": "实验" },
-        navigation: false,
-        target: { kind: "experiment", experimentId },
-      }),
-    );
-  }
-  for (const { runId } of uniqueBy(catalog.runExperiments, ({ runId }) => runId)) {
-    pages.push(
-      page({
-        pageId: `run:${runId}`,
-        route: `/run/${encodeURIComponent(runId)}`,
-        title: { en: "Run", "zh-CN": "运行" },
-        navigation: false,
-        target: { kind: "run", runId },
-      }),
-    );
-  }
-  for (const { locator } of uniqueBy(catalog.attemptExperiments, ({ locator }) => locator)) {
-    pages.push(
-      page({
-        pageId: `attempt:${locator}`,
-        route: `/attempt/${attemptRouteKey(locator)}`,
-        title: { en: "Attempt", "zh-CN": "尝试" },
-        navigation: false,
-        target: { kind: "attempt", locator },
-      }),
-    );
-  }
-  function overviewTarget(): InsightTarget {
-    if (defaultGroup === undefined) return { kind: "group", groupKind: "singleton", key: "" };
-    if (defaultGroup.identity.kind === "named")
-      return { kind: "group", groupKind: "named", key: defaultGroup.identity.groupId };
-    return { kind: "group", groupKind: "singleton", key: defaultGroup.identity.experimentId };
-  }
-  pages.unshift(
-    page({
-      pageId: "overview",
-      route: "/",
-      title: { en: "NiceEval Insight", "zh-CN": "NiceEval Insight" },
-      navigation: true,
-      target: overviewTarget(),
-    }),
-  );
-
+    (initialExperimentId === undefined ? undefined : groupOf(initialExperimentId)) ??
+    groups.find(({ members }) => members.some((experimentId) => failingExperimentIds.includes(experimentId))) ??
+    groups[0];
   return {
-    title: { en: "NiceEval Insight", "zh-CN": "NiceEval Insight" },
-    defaultRoute,
-    experimentSelection: { options: groups.map(({ route, label }) => ({ route, label })) },
-    pages,
+    defaultRoute: defaultGroup?.route ?? "/",
     groups,
+    attemptRoutes: new Map(
+      catalog.attemptExperiments.flatMap(({ locator, experimentId }) => {
+        const group = groupOf(experimentId);
+        return group === undefined ? [] : [[locator, group.route] as const];
+      }),
+    ),
   };
+}
+
+/** The group a Results page belongs to, for a group address or a single Experiment. */
+export function groupOfTarget(manifest: ViewManifest, target: InsightTarget): ViewExperimentGroup | undefined {
+  if (target.kind === "experiment") return manifest.groups.find(({ members }) => members.includes(target.experimentId));
+  if (target.kind !== "group") return undefined;
+  return manifest.groups.find(
+    ({ identity }) =>
+      identity.kind === target.groupKind &&
+      (identity.kind === "named" ? identity.groupId : identity.experimentId) === target.key,
+  );
 }
 
 function groupRoute(identity: ExperimentGroupIdentityValue): string {
@@ -136,7 +104,10 @@ export function attemptRouteKey(locator: string): string {
 }
 
 export function targetForRoute(manifest: ViewManifest, route: string): InsightTarget | undefined {
-  if (route === "/") return manifest.pages.find((candidate) => candidate.route === route)?.target;
+  if (route === "/")
+    return manifest.defaultRoute === "/"
+      ? { kind: "group", groupKind: "singleton", key: "" }
+      : targetForRoute(manifest, manifest.defaultRoute);
   if (!route.startsWith("/")) return undefined;
   const encoded = route.slice(1).replace(/\/$/u, "").split("/");
   try {
@@ -188,19 +159,21 @@ export function resolveSurfacePlan(
     };
   }
 
-  const defaultLocation = { pathname: manifest.defaultRoute, search: "" };
+  const defaultRoute =
+    (target.kind === "attempt" ? manifest.attemptRoutes.get(target.locator) : undefined) ?? manifest.defaultRoute;
+  const defaultLocation = { pathname: defaultRoute, search: "" };
   const defaultTarget = targetForRoute(manifest, defaultLocation.pathname);
   if (defaultTarget === undefined) throw new Error("Insight default route target is missing.");
   return {
     background: surface(defaultLocation, defaultTarget, "page"),
     foreground: {
       ...surface(location, target, "dialog"),
-      close: { kind: "replace", route: manifest.defaultRoute },
+      close: { kind: "replace", route: defaultRoute },
     },
   };
 }
 
-export interface DialogCloseHistorySnapshot {
+interface DialogCloseHistorySnapshot {
   readonly origin: string;
   readonly hash: string;
   readonly historyState: unknown;
@@ -244,6 +217,9 @@ export function shouldNavigateBackToCloseDialog(
 }
 
 export function surfaceKey(surface: InsightSurface): string {
+  // Results keep their controls mounted while the scope in the address changes.
+  if (surface.target.kind === "group" || surface.target.kind === "experiment")
+    return `${surface.target.kind}:${surface.location.pathname}`;
   return `${surface.target.kind}:${surface.location.pathname}:${surface.location.search ?? ""}`;
 }
 
@@ -281,16 +257,6 @@ function insightRouteState(value: unknown): InsightRouteState | undefined {
   }
   const search = "search" in background && typeof background.search === "string" ? background.search : "";
   return { background: { pathname: background.pathname, search } };
-}
-
-function uniqueBy<Value>(values: readonly Value[], keyOf: (value: Value) => string): readonly Value[] {
-  const byKey = new Map<string, Value>();
-  for (const value of values) byKey.set(keyOf(value), value);
-  return [...byKey.values()];
-}
-
-function page(definition: InsightPage): InsightPage {
-  return definition;
 }
 
 function compareCodeUnits(left: string, right: string): number {

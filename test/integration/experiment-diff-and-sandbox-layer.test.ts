@@ -1,6 +1,6 @@
 import { defineExperiment, defineUser } from "niceeval";
 import { codexAgent } from "niceeval/adapter";
-import { command, sandboxLayer, sandboxRequirements, writeText } from "niceeval/sandbox";
+import { command, sandboxLayer, writeText } from "niceeval/sandbox";
 import { describe, expect, test } from "vitest";
 import {
   type ConfigIdentity,
@@ -22,7 +22,6 @@ describe("sandboxLayer variadic shorthand, Experiment default diff, and User API
     expect(sandboxLayerStateOf(direct).before).toEqual(sandboxLayerStateOf(chained).before);
     expect(sandboxLayerStateOf(variadic).before).toEqual(sandboxLayerStateOf(chained).before);
     expect(sandboxLayerStateOf(sandboxLayer()).before).toEqual([]);
-    expect(sandboxLayerStateOf(sandboxRequirements()).requirements).toEqual([]);
   });
 
   test("defineExperiment normalizes diff and omits empty diff from identity", () => {
@@ -98,6 +97,7 @@ describe("sandboxLayer variadic shorthand, Experiment default diff, and User API
       {
         assertCurrent: () => ({ sessionId: "s1", turnId: `t-${turnIndex}` }),
         acquire: () => () => {},
+        settle: async (turn) => turn,
         async drive() {
           turnIndex += 1;
           current = makeTurn(turnIndex < 2 ? "waiting" : "completed");

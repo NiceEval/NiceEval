@@ -14,7 +14,7 @@ export default defineEval({
     const first = await t.send(
       `请记住哨兵 ${DIRECT_MARKER}，并且必须调用 remember_marker 工具，marker 参数必须逐字等于这个哨兵。`,
     );
-    await first.succeeded().orStop();
+    await first.succeeded().require();
     first
       .check(
         first.toolCalls,
@@ -26,10 +26,10 @@ export default defineEval({
       .label('"remember_marker" input');
     t.check(first.usage.inputTotalTokens, greaterThan(0));
     t.check(first.usage.outputTokens, greaterThan(0));
-    t.check(t.sessionId, isDefined<string | undefined>("aiSdkAgent 应捕获自己的会话 id"));
+    t.check(t.main.sessionId, isDefined<string | undefined>("aiSdkAgent 应捕获自己的会话 id"));
 
     const recall = await t.send("只回复我上一轮要求你记住的哨兵，不要调用任何工具。");
-    await recall.succeeded().orStop();
+    await recall.succeeded().require();
     t.check(recall.reply, includes(DIRECT_MARKER));
     t.check(recall.usage.inputTotalTokens, greaterThan(0));
     t.check(recall.usage.outputTokens, greaterThan(0));

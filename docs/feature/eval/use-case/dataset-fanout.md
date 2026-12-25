@@ -3,7 +3,7 @@
 ## 解决什么问题
 
 一批只有参数不同的 case（SQL 生成对照表、issue 清单、benchmark 行）共享同一套驱动与断言逻辑。
-为每行复制一个薄 `.eval.ts` wrapper 既难维护又容易漂移。从输入数组生成多条 eval的答案是普通代码：把数据行 map 成 eval **数组**或 **keyed record**，从同一文件默认导出。详情见（id 生成契约见 [Library · 测试集从输入数组生成多条 eval](../library/README.md#测试集从输入数组生成多条 eval)）。
+为每行复制一个薄 `.eval.ts` wrapper 既难维护又容易漂移。从输入数组生成多条 eval的答案是普通代码：把数据行 map 成 eval **数组**或 **keyed record**，从同一文件默认导出。ID 规则见 [Library · 测试集](../library/README.md#测试集从数组生成多条-eval)。
 
 ## 全流程
 
@@ -20,34 +20,7 @@
        sql: SELECT * FROM orders ORDER BY created_at DESC LIMIT 10;
    ```
 
-2. 使用 `defineDataset` 声明测试集：
-
-   ```typescript
-   // evals/sql.eval.ts
-   import { defineDataset } from "niceeval";
-   import { loadYaml } from "niceeval/loaders";
-   import { equals } from "niceeval/expect";
-   import { z } from "zod";
-
-   const SqlCases = z.object({
-     cases: z.array(z.object({ task: z.string(), prompt: z.string(), sql: z.string() })),
-   });
-
-   export default defineDataset({
-     data: async () => {
-       const doc = await loadYaml("evals/data/sql-cases.yaml", (value) => SqlCases.parse(value));
-       return doc.cases;
-     },
-     key: (row) => row.task,
-     async test(t, row) {
-       await t.send(row.prompt);
-       t.succeeded();
-       t.check(t.reply, equals(row.sql));
-     },
-   });
-   ```
-
-3. 行没有稳定业务标识时也可直接导出**数组**，位置就是身份，生成 `sql/0000`、`sql/0001`……：
+2. 数据源有稳定标识（case id、issue 号）时导出 **keyed record**。key 就是身份，下例生成 `sql/统计用户数`：
 
    ```typescript
    // evals/sql.eval.ts
@@ -59,36 +32,33 @@
    const SqlCases = z.object({
      cases: z.array(z.object({ task: z.string(), prompt: z.string(), sql: z.string() })),
    });
-   const doc = await loadYaml("evals/data/sql-cases.yaml", (value) => SqlCases.parse(value));
-   const rows = doc.cases;
+   const { cases } = await loadYaml("evals/data/sql-cases.yaml", (value) => SqlCases.parse(value));
 
-   export default rows.map((row) =>
-     defineEval({
-       description: row.task,
-       async test(t) {
-         await t.send(row.prompt);
-         t.succeeded();
-         t.check(t.reply, equals(row.sql));
-       },
-     }),
-   );
-   ```
-
-4. 数据源已有稳定 key（case id、issue 号、benchmark id）时导出 **keyed record**，key 就是身份，生成 `swelancer/15193`：
-
-   ```typescript
-   // evals/swelancer.eval.ts
    export default Object.fromEntries(
-     rows.map((row) => [
-       row.issue,
+     cases.map((row) => [
+       row.task,
        defineEval({
-         description: `SWE-Lancer ${row.issue}`,
+         description: row.task,
          async test(t) {
-           await t.send(row.prompt);
-           t.succeeded();
+           const turn = await t.send(row.prompt);
+           t.check(turn.reply, equals(row.sql));
          },
        }),
      ]),
+   );
+   ```
+
+3. 行没有稳定标识时导出**数组**，位置就是身份，生成 `sql/0000`、`sql/0001`……：
+
+   ```typescript
+   export default cases.map((row) =>
+     defineEval({
+       description: row.task,
+       async test(t) {
+         const turn = await t.send(row.prompt);
+         t.check(turn.reply, equals(row.sql));
+       },
+     }),
    );
    ```
 
@@ -116,5 +86,5 @@
 
 ## 相关阅读
 
-- [Library · 测试集从输入数组生成多条 eval](../library/README.md#测试集从输入数组生成多条 eval) —— 两种形状与 id 生成规则的单源契约。
+- [Library · 测试集](../library/README.md#测试集从数组生成多条-eval) —— 两种形状与 id 生成规则的单源契约。
 - [沙箱 coding 任务](sandbox-coding.md) —— 起始文件写入的完整流程。

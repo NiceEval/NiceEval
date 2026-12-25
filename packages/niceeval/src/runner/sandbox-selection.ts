@@ -438,10 +438,7 @@ export function prepareRunSandboxes(
         linkedPairs.map(({ pair, authorBaseDirs, run, evalDef }) => ({
           pair,
           authorBaseDirs,
-          requirements: [
-            ...physicalCapabilityRequirements(run, evalDef, options),
-            ...(pair.kind === "sandbox" ? pair.requirements.map(({ requirement }) => requirement) : []),
-          ],
+          requirements: physicalCapabilityRequirements(run, evalDef, options),
         })),
         services,
       ),

@@ -44,11 +44,11 @@ test.concurrent("实验结束聚合重复结果且下一步最多三行", async 
     const next = result.stdout.slice(result.stdout.lastIndexOf("NEXT")).split("\n").slice(1).filter(Boolean);
     expect.soft(next, result.diagnostic()).toHaveLength(3);
     expect.soft(next.join("\n")).toMatch(/\+\d+ more.*niceeval run list --invocation/u);
-    const sessions = await niceeval.run(["invocation", "list", "--all"]);
+    const sessions = await niceeval.run(["exp", "status", "--all"]);
     expect(sessions.exitCode, sessions.diagnostic()).toBe(0);
     const sessionId = /s_[0-9a-f-]+/u.exec(sessions.stdout)?.[0];
     expect(sessionId, sessions.diagnostic()).toBeTruthy();
-    const shown = await niceeval.run(["invocation", "show", sessionId!]);
+    const shown = await niceeval.run(["exp", "status", sessionId!]);
     expect(shown.exitCode, shown.diagnostic()).toBe(0);
     expect.soft(shown.stdout).not.toMatch(/\{\s*"/u);
   });
@@ -76,7 +76,7 @@ test.concurrent("非交互运行只汇总一次无法暂停的清理说明", asy
 // @feature docs/feature/experiments/cli/README.md
 test.concurrent("debug 用可复制命令和普通短语解释准备计划", async ({ expect }) => {
   await cliE2E.case("experiment-human-debug", async ({ commands: { niceeval } }) => {
-    const result = await niceeval.run(["debug", "sandbox-action-debug", "sandbox-action-debug/plan"]);
+    const result = await niceeval.run(["exp", "sandbox-action-debug", "sandbox-action-debug/plan", "--dry=steps"]);
     expect(result.exitCode, result.diagnostic()).toBe(0);
     expect
       .soft(result.stdout, result.diagnostic())

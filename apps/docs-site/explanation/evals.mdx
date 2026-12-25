@@ -17,12 +17,12 @@ import { includes, jsonMatch, toolMatch } from "niceeval/expect";
 export default defineEval({
   description: "Brooklyn weather query",
   async test(t) {
-    await t.send("What's the weather like in Brooklyn today?");
+    const turn = await t.send("What's the weather like in Brooklyn today?");
     t.succeeded();
     t.calledTool(
       toolMatch("get_weather", { input: jsonMatch({ city: "Brooklyn" }) }).exactly(1),
     );
-    t.check(t.reply, includes("sunny"));
+    t.check(turn.reply, includes("sunny"));
   },
 });
 ```
@@ -102,7 +102,7 @@ The `points` in `.score(points)` is the weight of that item, not the total score
 
 ## Verdicts and measurements
 
-In pass/fail evals, Boolean checks affect the verdict by default. In scored evals, Boolean checks are only recorded by default. Continuous measurements and Judge scores are numbers between 0 and 1. Both kinds of evals use `.gate(minimum)` to set a floor: falling below it gives `failed` in a pass/fail eval, and zeroes the Attempt's final score to `0` (while keeping raw points and diagnostics) in a scored eval. See [Assertion and Match](/explanation/assert) for the complete rules.
+In pass/fail evals, Boolean checks affect the verdict by default. In scored evals, every check must state its use: score it, gate on it, or keep it as a record with `.recordOnly()`. Continuous measurements and Judge scores are numbers between 0 and 1. Both kinds of evals use `.gate(minimum)` to set a floor: falling below it gives `failed` in a pass/fail eval, and zeroes the Attempt's final score to `0` (while keeping raw points and diagnostics) in a scored eval. See [Assertion and Match](/explanation/assert) for the complete rules.
 
 ## The `*.eval.ts` convention
 
@@ -123,8 +123,8 @@ export default rows.map((row) =>
   defineEval({
     description: row.task,
     async test(t) {
-      await t.send(row.prompt);
-      t.check(t.reply, equals(row.expected));
+      const turn = await t.send(row.prompt);
+      t.check(turn.reply, equals(row.expected));
     },
   }),
 );

@@ -5,7 +5,7 @@ export default defineEval({
     "Claude Agent SDK raw frames 经 converter 保留 tool_use_id、原生工具 canonical、usage/session 与 markRejected",
   async test(t) {
     const turn = await t.send("feed the locked Claude SDK protocol fixture");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes("claude-sdk-assistant-marker"));
     turn.check(
       turn.toolCalls,
@@ -72,7 +72,7 @@ export default defineEval({
         ),
       ),
     );
-    t.check(t.sessionId, equals("claude-sdk-converter-session"));
+    t.check(t.main.sessionId, equals("claude-sdk-converter-session"));
     t.check(turn.usage.inputTokens, atLeast(100));
     t.check(turn.usage.inputTokens, atMost(100));
     t.check(turn.usage.cacheReadTokens, atLeast(30));

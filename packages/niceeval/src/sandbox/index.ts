@@ -1,5 +1,5 @@
 // niceeval/sandbox 公开导出:「在哪里跑」相关的类型 + 工厂 + 扩展点。
-// 具体 provider 实现类(DockerSandbox / VercelSandbox / E2BSandbox)是内部实现细节,不在此导出——
+// 具体 provider 实现类(DockerSandbox / E2BSandbox)是内部实现细节,不在此导出——
 // 需要自定义 provider 时用 defineSandbox(),不需要直接 new 内置实现类。
 
 export { defineSandbox } from "../define.ts";
@@ -14,14 +14,11 @@ export {
 export {
   CustomSandboxMaterializationError,
   sandboxLayer,
-  sandboxRequirements,
   dockerSandbox,
   dockerComposeSandbox,
   e2bSandbox,
-  vercelSandbox,
   defineSandboxCase,
 } from "./layer.ts";
-export { incusSandbox } from "./incus.ts";
 export { openSandbox } from "./opensandbox.ts";
 export { instaboxSandbox, INSTABOX_MACHINE_SPECS } from "./instabox.ts";
 export type {
@@ -74,9 +71,6 @@ export {
 export type {
   SandboxLayer,
   SandboxLayerKind,
-  SandboxRequirementsOptions,
-  SandboxRequirement,
-  DockerExecutionRequirement,
   DockerImageSource,
   DockerfileSource,
   DockerSandboxSource,
@@ -87,7 +81,6 @@ export type {
   DockerSandboxResources,
   DockerSandboxTmpfsOptions,
   E2BSandboxOptions,
-  VercelSandboxOptions,
   CustomProviderSandboxOptions,
   CustomCaseSandboxOptions,
   CustomCaseServices,
@@ -96,7 +89,6 @@ export type {
   SandboxTargetPlatform,
   SandboxLeakGate,
 } from "./layer.ts";
-export type { IncusSandboxOptions, IncusSandboxResources } from "./incus.ts";
 
 export type {
   SandboxCommand,

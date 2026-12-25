@@ -116,13 +116,8 @@ Provider 无法承诺的选项不进公共类型:Docker 的 build args 与 targe
 | 预制单 Sandbox | provider 起点构建结果(image / template / snapshot) | 该实例 | 无 | 对应 provider |
 | 按需构建单 Sandbox | Dockerfile / OCI context | 构建结果实例 | 无 | 声明支持构建的 provider |
 | Docker Compose | Compose + overlay | `workspaceService` 容器 | 同项目 services / network | Docker provider |
-| Nested Docker | Eval `sandboxRequirements` + Experiment `incusSandbox` | guest 工作空间 | 私有 Docker data disk | Incus Provider |
 | 云端 Compose | Compose + provider 配置 | main 容器 | Pod 或原生组网 | 声明支持的云 provider |
 | 自定义 case | 用户纯数据身份 + Sandbox creator callback | 用户返回的 Sandbox | 用户句柄 | 自定义 provider |
-
-Nested Docker V1 是 DestroyOnly：没有 `retention` 句柄，也不参与 `--keep-sandbox` 或 `sandboxReuse`。
-guest 内普通 dockerd 不是 outer Compose sidecar，也不是 raw / managed DinD。
-完整契约见 [Nested Docker](../../sandbox-nested-docker/README.md)。
 
 「provider-specific」不是少做契约:每一种公开 case 都要给齐启动、就绪、Agent 可见面、判分、证据、指纹、收尾与留存故事,只是不把不同 image、template、snapshot 或 Compose 实现伪装成同一种实现。
 
@@ -145,6 +140,10 @@ target platform 是构建事实,不是一个写在代码里的默认值,并且**
 1. 服务的 Compose 声明最优先:service 级 `platform`,或单元素 `build.platforms`;
 2. 没有声明的服务用调用方显式指定值;
 3. 两者都没有才从构建执行侧探测(Docker 取 daemon 的 os / arch)。
+
+探测有时间上限。Docker 不应答、报错或不存在时,规划以 `sandbox.target-platform-unavailable` 失败,并提示启动 Docker 或设置 `DOCKER_DEFAULT_PLATFORM`。
+读取当前结果时，规划失败只影响自己的位置，见 [Inspection](../../inspection/cli.md#当前-results)。同一 Eval Group 的成员共用一个 Sandbox，其中一个规划失败时整组都无法比较。
+不用宿主架构代替:猜错的平台会算出另一个身份,把仍然适用的结果误判为需要重跑。`show`、`view` 与 `--dry` 判断结果是否适用时也计算这份身份,因此遵守同一规则。
 
 逐服务的有效平台进入该服务自己的 BuildKey,并同时传给构建执行,构出来的镜像架构与身份里写的架构永远同一个。
 声明了平台的服务因此在任何宿主上身份稳定;未声明的服务在 arm64 宿主与 amd64 宿主拿到不同 BuildKey,两台机器不会对同一道题互认不可比的结果。
@@ -180,17 +179,7 @@ Eval `test`、Assertion 与 Agent/test 阶段输入不进入未改变的 BeforeC
 作者不能用 `container_name` 固定任一 service 的容器名；这会绕开受管 project namespace,让并发 Case 争用同一个宿主资源。
 Agent 身份与 Sandbox 实例身份正交进入指纹(见 [Adapters · Agent Install](../../adapters/architecture/agent-install.md)),因此同一份任务构建结果可以被多个 Agent experiment 共用,不要求为每个「题目 × Agent」组合构建 image 或 template。
 
-Dockerfile provider 对内置 staged Agent 另有按需派生镜像缓存,但不改变上面的任务身份语义:
-
-- 任务 `BuildKey` / `niceeval-build` 永远不含 Agent;派生身份只在 DockerfileProviderPlan 的 Sandbox creation 阶段计算。
-- 只有内置 `createNpmCliInstaller()` 产生并明确标记为 cache-safe 的 staged installer 可以 opt in;其它 installer 走普通 task image 路径。
-- 派生 key 包含不可变 task image locator 或 digest、目标平台、install / installer 的稳定 identity 与安装 mode。它还包含派生 image builder revision，不读取 before action、credential value 或 Agent runtime setup。
-- 派生 key 命中时跨 Run 先做 Docker image inspect。同 key 在进程内 single-flight。
-- miss 时从干净 task image 创建临时 Docker sandbox。
-- 临时 sandbox 照常执行 Agent install、staged install 与复检。
-- 只提交临时 sandbox 为 `niceeval-agent:<derived-key 前 32 位>`，随后销毁它。attempt 容器绝不作为派生镜像提交对象。
-- attempt 从派生 locator 启动，但仍执行正常 `runAgentInstall` 并写入 探测 hit。
-- 其它 provider 或不满足 opt-in 条件时直接回落 task image。
+任务 `BuildKey` 与构建镜像不含 Agent。内置 Agent 的安装结果由准备图的[派生节点](remote-snapshot-cache.md#agent-派生节点)缓存，不改变上面的任务身份。
 
 身份计算发生在携带决策之前。
 这一步就是 Provider physical planning:
@@ -335,7 +324,6 @@ folder eval 的测试文件与构建输入共址时，Provider builder 与普通
 |---|---|---|---|
 | Docker | image | Dockerfile / context | 原生 Compose case |
 | E2B | template | 单 Dockerfile 构建成内容寻址 template | 不声明;兑现 DinD 或原生组网全部义务并通过真机契约测试后才开放 |
-| Vercel Sandbox | snapshot | 不声明 | 不声明 |
 
 云 provider 不因为「是完整 Linux VM」就自动支持云端 Compose；未通过契约测试就不声明。selector 应在运行前排除不支持的配对；若仍选中，physical planning 聚合报错并保持整个 Run 零资源，而不是把配置错误记成 `skipped`。
 没有声明 Compose 能力的 provider 仍完整支持单 Sandbox 实例；外部编排继续作为 provider 无对应实现时的用户侧退路(见 [Library · 沙箱预置放哪](../library/README.md#沙箱预置放哪))。

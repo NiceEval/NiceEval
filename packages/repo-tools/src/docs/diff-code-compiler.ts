@@ -67,7 +67,7 @@ const PAIRS: DiffPair[] = [
     out: "apps/docs-site/zh/examples/integrations/pi-sdk.mdx",
     frontmatter: {
       title: "pi-agent-core 如何非侵入式接入 NiceEval",
-      sidebarTitle: "pi-agent-core 如何接入",
+      sidebarTitle: "pi-agent-core",
       description:
         "一个 pi-agent-core(@earendil-works)助手后端，接入 NiceEval 前后的完整代码 diff：应用侧只加了一个 devDependency。",
     },
@@ -106,7 +106,7 @@ const PAIRS: DiffPair[] = [
     out: "apps/docs-site/zh/examples/integrations/claude-sdk.mdx",
     frontmatter: {
       title: "Claude Agent SDK 如何非侵入式接入 NiceEval",
-      sidebarTitle: "Claude Agent SDK 如何接入",
+      sidebarTitle: "Claude Agent SDK",
       description:
         "一个 Claude Agent SDK 助手后端，接入 NiceEval 前后的完整代码 diff：应用侧一行没改，全部新增在评估用例侧。",
     },
@@ -145,7 +145,7 @@ const PAIRS: DiffPair[] = [
     out: "apps/docs-site/zh/examples/integrations/codex-sdk.mdx",
     frontmatter: {
       title: "Codex SDK 如何非侵入式接入 NiceEval",
-      sidebarTitle: "Codex SDK 如何接入",
+      sidebarTitle: "Codex SDK",
       description: "一个 Codex SDK（目录里的编码 agent）后端，接入 NiceEval 前后的完整代码 diff：应用侧一行没改。",
     },
     intro: [
@@ -187,7 +187,7 @@ const PAIRS: DiffPair[] = [
     out: "apps/docs-site/zh/examples/integrations/langgraph.mdx",
     frontmatter: {
       title: "LangGraph 如何非侵入式接入 NiceEval",
-      sidebarTitle: "LangGraph 如何接入",
+      sidebarTitle: "LangGraph",
       description: "一个纯 Python LangGraph + LangSmith OTel 导出的应用，接入 NiceEval 前后的完整代码 diff。",
     },
     intro: [
@@ -234,7 +234,7 @@ const PAIRS: DiffPair[] = [
     out: "apps/docs-site/zh/examples/integrations/ai-sdk-v7.mdx",
     frontmatter: {
       title: "AI SDK v7 如何非侵入式接入 NiceEval",
-      sidebarTitle: "AI SDK v7 如何接入",
+      sidebarTitle: "AI SDK v7",
       description:
         "一个 AI SDK v7 聊天应用，对着它的 HTTP 接口无侵入接入 NiceEval 前后的完整代码 diff：应用侧一行没改。",
     },
@@ -297,7 +297,7 @@ const ENGLISH_PAIRS: DiffPair[] = [
     out: "apps/docs-site/examples/integrations/pi-sdk.mdx",
     frontmatter: {
       title: "Integrate pi-agent-core with NiceEval non-invasively",
-      sidebarTitle: "pi-agent-core integration",
+      sidebarTitle: "pi-agent-core",
       description:
         "The complete before/after diff for connecting a pi-agent-core (@earendil-works) assistant backend to NiceEval: the app side only adds one devDependency.",
     },
@@ -325,7 +325,7 @@ const ENGLISH_PAIRS: DiffPair[] = [
     out: "apps/docs-site/examples/integrations/claude-sdk.mdx",
     frontmatter: {
       title: "Integrate Claude Agent SDK with NiceEval non-invasively",
-      sidebarTitle: "Claude Agent SDK integration",
+      sidebarTitle: "Claude Agent SDK",
       description:
         "The complete before/after diff for connecting a Claude Agent SDK assistant backend to NiceEval: zero app-side code changes; everything is added on the eval side.",
     },
@@ -353,7 +353,7 @@ const ENGLISH_PAIRS: DiffPair[] = [
     out: "apps/docs-site/examples/integrations/codex-sdk.mdx",
     frontmatter: {
       title: "Integrate Codex SDK with NiceEval non-invasively",
-      sidebarTitle: "Codex SDK integration",
+      sidebarTitle: "Codex SDK",
       description:
         "The complete before/after diff for connecting a Codex SDK coding-agent backend to NiceEval: zero app-side code changes.",
     },
@@ -381,7 +381,7 @@ const ENGLISH_PAIRS: DiffPair[] = [
     out: "apps/docs-site/examples/integrations/langgraph.mdx",
     frontmatter: {
       title: "Integrate LangGraph with NiceEval non-invasively",
-      sidebarTitle: "LangGraph integration",
+      sidebarTitle: "LangGraph",
       description:
         "The complete before/after diff for connecting a pure Python LangGraph app with LangSmith OTel export to NiceEval.",
     },
@@ -415,7 +415,7 @@ const ENGLISH_PAIRS: DiffPair[] = [
     out: "apps/docs-site/examples/integrations/ai-sdk-v7.mdx",
     frontmatter: {
       title: "Integrate AI SDK v7 with NiceEval non-invasively",
-      sidebarTitle: "AI SDK v7 integration",
+      sidebarTitle: "AI SDK v7",
       description:
         "The complete before/after diff for connecting an AI SDK v7 chat app to NiceEval through its HTTP interface: zero app-side code changes.",
     },
@@ -425,7 +425,11 @@ const ENGLISH_PAIRS: DiffPair[] = [
       "- **before**: [origin/ai-sdk-v7](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/origin/ai-sdk-v7) -- a regular AI SDK v7 chat app (HTTP server + React chat UI), before any eval integration.",
       "- **after**: [tier1/ai-sdk-v7](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/tier1/ai-sdk-v7) -- the same app after integrating NiceEval.",
       "",
-      "**Integration path**: built-in **`uiMessageStreamAgent`** -- the official non-invasive adapter for the AI SDK UI Message Stream protocol (the standard SSE backend used by `useChat`). The adapter file only declares where the endpoint lives and how to pass `model` in the request body. Session replay, HITL approval (rewriting and resending `needsApproval` tool parts), and tool/message events built directly from protocol frames are all handled by the factory. The protocol frames do not include usage data, so this example does not assert usage. App-side `src/backend/*` files are byte-for-byte unchanged. Use `tier2/` for OTel waterfalls and `tier3/` for feature A/B.",
+      "**Integration path**: built-in **`uiMessageStreamAgent`** -- the official non-invasive adapter for the AI SDK UI Message Stream protocol (the standard SSE backend used by `useChat`). The adapter file only declares where the endpoint lives and how to pass `model` in the request body. Session replay, HITL approval (rewriting and resending `needsApproval` tool parts), and tool/message events built directly from protocol frames are all handled by the factory. Endpoints must terminate the response with `data: [DONE]`, matching the standard AI SDK implementation. If a custom compatible endpoint omits that marker, NiceEval treats the response as truncated and returns a send failure; add the closing record before upgrading.",
+      "",
+      "The protocol frames do not include usage data, so this example does not assert usage. App-side `src/backend/*` files are byte-for-byte unchanged.",
+      "",
+      "Use `tier2/` for OTel waterfalls and `tier3/` for feature A/B.",
     ].join("\n"),
     sections: [
       {

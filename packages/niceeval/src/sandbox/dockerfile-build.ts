@@ -1,11 +1,9 @@
-// 单 Dockerfile case 的 Run 级按需构建：Docker 产出内容寻址 image tag，E2B 产出
-// 内容寻址 template alias。构建只发生在 build coordinator；attempt 只消费 locator。
+// 单 Dockerfile case 的 Run 级按需构建：产出内容寻址的 Docker image tag。
+// 构建只发生在 build coordinator；attempt 只消费 locator。
 // 契约单源：docs/feature/sandbox/architecture/case.md「按需构建单 Sandbox」「Run 级构建协调」。
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { resolve as resolvePath } from "node:path";
 import { Data, Effect } from "effect";
 import {
   materializationScopeId,
@@ -27,7 +25,6 @@ import type { SandboxLocation } from "./layer.ts";
 export { DOCKERFILE_MATERIALIZER_REVISION } from "./dockerfile-identity.ts";
 
 export interface DockerfileBuildDetails {
-  readonly provider: "docker" | "e2b";
   readonly contextDir: string;
   readonly dockerfilePath: string;
   readonly dockerfile: string;
@@ -41,7 +38,6 @@ export interface DockerfileBuildCollection {
   readonly caseKey: CaseKey;
   readonly work: SandboxBuildWork;
   readonly details: DockerfileBuildDetails;
-  readonly providerIdentityMarker: import("../shared/types.ts").JsonValue | undefined;
 }
 
 export class DockerfileBuildCollectionError extends Data.TaggedError("DockerfileBuildCollectionError")<{
@@ -50,7 +46,6 @@ export class DockerfileBuildCollectionError extends Data.TaggedError("Dockerfile
 
 /** ProviderModule 的 typed Dockerfile 收集入口；不从作者输入逆向重建计划。 */
 export function collectDockerfileBuildFromIdentity(input: {
-  readonly provider: "docker" | "e2b";
   readonly profile: string;
   readonly context: SandboxLocation;
   readonly dockerfile: string;
@@ -62,7 +57,6 @@ export function collectDockerfileBuildFromIdentity(input: {
   return Effect.gen(function* () {
     const context = input.context._tag === "Url" ? new URL(input.context.value) : input.context.value;
     const identity = yield* resolveDockerfileBuildIdentity({
-      provider: input.provider,
       context,
       dockerfile: input.dockerfile,
       buildArgs: input.buildArgs,
@@ -78,25 +72,21 @@ export function collectDockerfileBuildFromIdentity(input: {
         }),
       );
     }
-    const authorityFingerprint =
-      input.provider === "docker"
-        ? yield* dockerTaskBuildAuthorityFingerprintEffect.pipe(
-            Effect.mapError(
-              (cause) =>
-                new DockerfileBuildCollectionError({ message: cause instanceof Error ? cause.message : String(cause) }),
-            ),
-          )
-        : JSON.stringify(identity.providerIdentityMarker ?? [input.provider, "default"]);
+    const authorityFingerprint = yield* dockerTaskBuildAuthorityFingerprintEffect.pipe(
+      Effect.mapError(
+        (cause) =>
+          new DockerfileBuildCollectionError({ message: cause instanceof Error ? cause.message : String(cause) }),
+      ),
+    );
     return yield* Effect.try({
       try: () => {
         const caseKey = computeCaseKey({
           caseKind: "on-demand-build",
           materializerRevision: DOCKERFILE_MATERIALIZER_REVISION,
           buildKeys: [identity.buildKey],
-          caseParams: { provider: input.provider, profile: input.profile, buildKey: identity.buildKey },
+          caseParams: { provider: "docker", profile: input.profile, buildKey: identity.buildKey },
         });
         const details: DockerfileBuildDetails = {
-          provider: input.provider,
           contextDir: identity.contextDir,
           dockerfilePath: identity.dockerfilePath,
           dockerfile: identity.dockerfile,
@@ -105,7 +95,7 @@ export function collectDockerfileBuildFromIdentity(input: {
           platform: input.platform,
         };
         const scopeId = materializationScopeId({
-          providerFamily: input.provider,
+          providerFamily: "docker",
           authorityFingerprint,
           materializationProtocolVersion: 1,
         });
@@ -113,13 +103,12 @@ export function collectDockerfileBuildFromIdentity(input: {
           buildKey: identity.buildKey,
           caseKey,
           details,
-          providerIdentityMarker: identity.providerIdentityMarker,
           work: {
             ref: sandboxBuildRef(scopeId, identity.buildKey),
             scopeId,
             buildKey: identity.buildKey,
-            provider: input.provider,
-            label: `${input.provider}:dockerfile:${input.profile}`,
+            provider: "docker",
+            label: `docker:dockerfile:${input.profile}`,
             inputs: {
               kind: "dockerfile",
               profile: input.profile,
@@ -140,50 +129,17 @@ export function collectDockerfileBuildFromIdentity(input: {
   });
 }
 
-interface DockerfileProviderHooks {
-  readonly dockerImageExists?: (tag: string) => Promise<boolean>;
-  readonly runDockerBuild?: (
-    details: DockerfileBuildDetails,
-    tag: string,
-    ctx: SandboxBuildExecutionContext,
-  ) => Promise<void>;
-  readonly e2bTemplateExists?: (name: string, signal: AbortSignal) => Promise<boolean>;
-  readonly buildE2BTemplate?: (
-    details: DockerfileBuildDetails,
-    name: string,
-    ctx: SandboxBuildExecutionContext,
-  ) => Promise<void>;
-}
-
 /** collection 同批创建 provider，避免从公开 JsonValue provenance 反解本地绝对路径。 */
-export function dockerfileBuildProvider(
-  collections: readonly DockerfileBuildCollection[],
-  hooks: DockerfileProviderHooks = {},
-): SandboxBuildProvider {
+export function dockerfileBuildProvider(collections: readonly DockerfileBuildCollection[]): SandboxBuildProvider {
   const details = new Map(collections.map((collection) => [collection.buildKey, collection.details]));
-  const imageExists = hooks.dockerImageExists ?? defaultDockerImageExists;
-  const runDockerBuild = hooks.runDockerBuild ?? defaultRunDockerBuild;
-  const templateExists = hooks.e2bTemplateExists ?? defaultE2BTemplateExists;
-  const buildE2BTemplate = hooks.buildE2BTemplate ?? defaultBuildE2BTemplate;
-  const managedDockerCache =
-    hooks.dockerImageExists === undefined && hooks.runDockerBuild === undefined
-      ? makeTaskBuildCacheService()
-      : undefined;
+  const cache = makeTaskBuildCacheService();
 
-  const source = (
-    work: SandboxBuildWork,
-    locator: string,
-    origin: "cache" | "build",
-    detail: DockerfileBuildDetails,
-  ): SandboxBuildArtifactSource => ({
-    locator,
+  const source = (work: SandboxBuildWork, tag: string, origin: "cache" | "build"): SandboxBuildArtifactSource => ({
+    locator: tag,
     source: origin,
     acquireUse: async () => {
-      const lease =
-        detail.provider === "docker" && managedDockerCache !== undefined
-          ? await managedDockerCache.acquireUse(work.buildKey, locator, buildManifestDigest(work))
-          : { release() {} };
-      return { locator, release: () => lease.release() };
+      const lease = await cache.acquireUse(work.buildKey, tag, buildManifestDigest(work));
+      return { locator: tag, release: () => lease.release() };
     },
     release() {},
   });
@@ -197,35 +153,18 @@ export function dockerfileBuildProvider(
   };
 
   return {
-    async lookup(work, signal) {
-      const detail = detailFor(work);
-      if (detail.provider === "docker") {
-        const tag = dockerBuildTag(work.buildKey);
-        if (managedDockerCache !== undefined) {
-          return (await managedDockerCache.lookup(work.buildKey, tag, buildManifestDigest(work)))
-            ? { _tag: "Hit", source: source(work, tag, "cache", detail) }
-            : { _tag: "Miss" };
-        }
-        return (await imageExists(tag))
-          ? { _tag: "Hit", source: source(work, tag, "cache", detail) }
-          : { _tag: "Miss" };
-      }
-      const name = e2bBuildName(work.buildKey);
-      return (await templateExists(name, signal))
-        ? { _tag: "Hit", source: source(work, name, "cache", detail) }
+    async lookup(work) {
+      detailFor(work);
+      const tag = dockerBuildTag(work.buildKey);
+      return (await cache.lookup(work.buildKey, tag, buildManifestDigest(work)))
+        ? { _tag: "Hit", source: source(work, tag, "cache") }
         : { _tag: "Miss" };
     },
     async build(work, ctx) {
-      const detail = detailFor(work);
-      if (detail.provider === "docker") {
-        const tag = dockerBuildTag(work.buildKey);
-        await runDockerBuild(detail, tag, ctx);
-        await managedDockerCache?.publish(work.buildKey, tag, buildManifestDigest(work), ctx.operationId);
-        return source(work, tag, "build", detail);
-      }
-      const name = e2bBuildName(work.buildKey);
-      await buildE2BTemplate(detail, name, ctx);
-      return source(work, name, "build", detail);
+      const tag = dockerBuildTag(work.buildKey);
+      await runDockerBuild(detailFor(work), tag, ctx);
+      await cache.publish(work.buildKey, tag, buildManifestDigest(work), ctx.operationId);
+      return source(work, tag, "build");
     },
   };
 }
@@ -265,15 +204,7 @@ export function dockerBuildTag(buildKey: BuildKey): string {
   return `niceeval-build:${buildKey.slice(0, 32)}`;
 }
 
-function e2bBuildName(buildKey: BuildKey): string {
-  return `niceeval-build-${buildKey.slice(0, 40)}`;
-}
-
-async function defaultDockerImageExists(tag: string): Promise<boolean> {
-  return await commandSucceeded("docker", ["image", "inspect", tag]);
-}
-
-async function defaultRunDockerBuild(
+async function runDockerBuild(
   details: DockerfileBuildDetails,
   tag: string,
   ctx: SandboxBuildExecutionContext,
@@ -290,50 +221,6 @@ async function defaultRunDockerBuild(
     details.contextDir,
   ];
   await runBuildCommand("docker", ["build", ...buildArgs], ctx.signal);
-}
-
-async function defaultE2BTemplateExists(name: string, signal: AbortSignal): Promise<boolean> {
-  // e2b 是 optional peer；仅 E2B Dockerfile 构建路径加载。
-  const { Template } = await import("e2b");
-  return await Template.exists(name, { signal });
-}
-
-async function defaultBuildE2BTemplate(
-  details: DockerfileBuildDetails,
-  name: string,
-  ctx: SandboxBuildExecutionContext,
-): Promise<void> {
-  if (details.buildArgs !== undefined && Object.keys(details.buildArgs).length > 0) {
-    throw new Error("E2B Dockerfile builds do not support build args; bake stable values into the Dockerfile");
-  }
-  if (details.target !== undefined) {
-    throw new Error("E2B Dockerfile builds do not support a target stage; make the desired stage the final stage");
-  }
-  // e2b 是 optional peer；仅 E2B Dockerfile 构建路径加载。
-  const { Template } = await import("e2b");
-  const ignore = await dockerIgnorePatterns(details.contextDir);
-  const template = Template({
-    fileContextPath: details.contextDir,
-    ...(ignore.length > 0 ? { fileIgnorePatterns: ignore } : {}),
-  }).fromDockerfile(details.dockerfile);
-  await Template.build(template, name, { signal: ctx.signal });
-}
-
-async function dockerIgnorePatterns(contextDir: string): Promise<string[]> {
-  const raw = await readFile(resolvePath(contextDir, ".dockerignore"), "utf8").catch(() => "");
-  return raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
-}
-
-async function commandSucceeded(command: string, args: readonly string[]): Promise<boolean> {
-  try {
-    await runBuildCommand(command, args, new AbortController().signal);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 const BUILD_STDERR_LIMIT = 64 * 1024;

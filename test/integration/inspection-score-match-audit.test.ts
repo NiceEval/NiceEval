@@ -72,11 +72,11 @@ describe("ScoreMatchAudit public reader", () => {
       evals: {
         "audit.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("check");
-              t.judge({ answer: "maybe" }, defineJudge({ rubric: "Assess the answer." })).score(1).label("rubric");
+              t.check({ answer: "maybe" }, defineGrade({ rubric: "Assess the answer." })).score(1).label("rubric");
             },
           });
         `,

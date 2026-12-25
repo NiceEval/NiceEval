@@ -47,7 +47,7 @@ Experiment 只提供运行配置；Runner 在一次 Invocation 中为每个选�
 每个 Attempt 在独立 publication transaction 中原子发布 immutable closure、publication identity 与 origin Planned attempt binding。Run 是 `active` 时已发布 Attempt 已经可查询，也可经当次 policy 复核后 carry 或 accept；Run close 只冻结终态与剩余 Planned attempt 的 absence reason，不决定 Attempt 可见性。
 
 Coordination（协调）拥有执行去重、`maxConcurrency`、同一 Experiment 的 dispatch claim（派发占用）以及 build / lease
-（构建 / 租约）。case lock、Invocation Session 与其 recovery 都是唯一 ProjectDatabase `.niceeval/record.sqlite` 的 rows；
+（构建 / 租约）。case lock、Invocation Session 与其 recovery 都是唯一 ProjectDatabase `.niceeval/record-4.sqlite` 的 rows；
 它们不另建本地文件、sidecar 或逐文件锁。Run 与 Session 都可查询，但 live feedback 仍只属于当前进程。
 
 当前 Project Target 与本次 policy 先进入 [reuse planning](architecture/cache.md)。当前可用性为 `reuse | gap`，本次执行计划为 `reuse | execute`。
@@ -63,7 +63,7 @@ Invocation 有 `invocationId`，用于关联瞬时进度与最终 receipt。rece
 ## Host composition boundary
 
 `niceeval/experiment/host` 导出公开、受支持的高级 Host composition SDK `experimentHost`。NiceEval CLI 的
-`exp` 经 `list()`、`plan()` 与 `run()` 组合，`accept` 经 `accept()` 组合；替代 CLI / Web host 或深度应用集成
+`exp` 经 `list()`、`plan()` 与 `run()` 组合，`exp accept` 经 `accept()` 组合；替代 CLI / Web host 或深度应用集成
 也使用同一窄操作面。
 
 dispatch claim 属于 `coordinationHost`。Run create、Attempt publication、reference binding 与 Run close 是 Runner 持有的 owner-scoped 内部能力。`defineExperiment` 作者不导入 Host entry，也不能借它重建 Runner、selector 或 adoption 内部状态。
@@ -155,7 +155,7 @@ Provider finalizer，最后执行 Experiment `after`。
 
 sharedState 没有 heartbeat 过期接管或 PID 自动接管。owner token、exact process identity 与 generation 都不可变。
 heartbeat 是同一 ProjectDatabase 中 exact token/generation 专属的观察值，只作诊断。它不能改变 authority，也不会让旧 owner 影响新 generation。
-确认原 owner 已终止且远端状态已静默后，操作员才可用公开的 `niceeval exp <selector> --after` recovery flow 运行
+确认原 owner 已终止且远端状态已静默后，操作员才可用公开的 `niceeval exp recover <experiment>` recovery flow 运行
 一次补偿 after；详见 [CLI · 协调等待与恢复](cli/README.md#协调等待与恢复)。这个字段只提供互斥，不代替 checkpoint
 存储、原子提交或强杀恢复。
 
@@ -267,7 +267,7 @@ key 是会进入 Run 条目的稳定非密字符串，必须匹配 `[a-z0-9][a-z
 
 ### Before 缓存预览 {#readonly-cache-preview}
 
-观察 `debug` 的 before 缓存前缀与消费者清单。同一前缀只列一次，每个所选 Eval 也只列一次。库存查询状态始终为 `not-probed`。动作包括选择不同数量的 Eval、声明共享准备与重复 Attempt。
+观察 `exp --dry=steps` 的 before 缓存前缀与消费者清单。同一前缀只列一次，每个所选 Eval 也只列一次。库存查询状态始终为 `not-probed`。动作包括选择不同数量的 Eval、声明共享准备与重复 Attempt。
 
 ### 发布失败 {#publication-failure}
 
@@ -289,7 +289,7 @@ Remote 收到保存回执后，向接收端报告回执中的 `completed`、`int
 
 ### CLI 失败 {#cli-failures}
 
-观察退出码、stderr、JUnit 和人读摘要。失败明确给出类别、原因与必要路径，首行有界，计划期拒绝不启动执行。动作包括生成空选择、错误声明、Provider 故障、执行错误或超时。
+观察退出码、stderr、JUnit 和人读摘要。子命令拼写错误与 `--dry` 的非法级别不启动执行。失败明确给出类别、原因与必要路径，首行有界，计划期拒绝不启动执行。动作包括生成空选择、错误声明、Provider 故障、执行错误或超时。
 
 ### 收尾截止与已采集事实 {#cleanup-deadline}
 

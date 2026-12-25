@@ -1,13 +1,13 @@
 # Judge Material
 
-Judge Material 定义一次 Judge 求值可以直接读取什么。它把 Turn、Action result、自定义内容与评分定义中的参考资料变成具名、已封口的 Judge Material View；LLM Judge 与 Agent Judge 只消费作者绑定到 Judge Check 的 View。
+Judge Material 定义一次 Judge 求值可以直接读取什么。它把 Turn、Action result、自定义内容与 Eval 定义中的参考资料变成具名、已封口的 Judge Material View；LLM Judge 与 Agent Judge 只消费作者绑定到 Judge Check 的 View。
 
 这条边界解决的不是“怎样把 trace 序列化给模型”，而是“怎样证明作者授权了哪些证据”。`t.judge` 不会自动附加完整 trace；同样，作者也不能再用 raw `events`、`toolCalls` 或任意对象绕过材料边界。
 
 ## 核心心智
 
 ```text
-Execution source / Grading definition source
+Execution source / Eval definition source
                   │
                   ▼
          branded Material View
@@ -27,7 +27,7 @@ Prompt injection 防护只保证材料不能变成 rubric、系统协议或工�
 
 ## 范围
 
-本方向拥有 Material View、selector、Judge Check、manifest、材料预算与直接可见性审计。LLM 的 provider/profile 与判分图归 [LLM Judge](../judge-runtimes-llm/README.md)；Agent 的独立 Session、workspace capability 与调查归 [Agent Judge](../judge-runtimes-agent/README.md)；历史 source ref 与重评复用归 [Replayable Grading](../replayable-grading/README.md)。
+本方向拥有 Material View、selector、Judge Check、manifest、材料预算与直接可见性审计。LLM 的 provider/profile 与判分图归 [LLM Judge](../judge-runtimes-llm/README.md)；Agent 的独立 Session、workspace capability 与调查归 [Agent Judge](../judge-runtimes-agent/README.md)；重判与旧 Judge 结果的引用归[可重评分 Eval](../../feature/replayable-grading/README.md)。
 
 ## 入口
 

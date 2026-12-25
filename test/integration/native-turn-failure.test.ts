@@ -288,7 +288,7 @@ async function publishAttempt(scenario: Scenario) {
           t.diagnostic({ code: "fixture-attempt-advisory", level: "warning", message: "Fixture Attempt advisory." });
           ${"replacesPriorTape" in scenario ? 'await t.send("Earlier turn.");' : ""}
           const turn = await t.send("Ask the fixture.");
-          await turn.succeeded().orStop();
+          await turn.succeeded().require();
         } });`,
       },
     });

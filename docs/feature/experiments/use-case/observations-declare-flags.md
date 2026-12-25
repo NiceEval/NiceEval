@@ -5,7 +5,7 @@
 
 ```ts
 export default defineExperiment({
-  agent: codex({ model: "gpt-5.4" }),
+  adapter: codex({ model: "gpt-5.4" }),
   flags: { webSearch: true },
   evals: "*",
   sandbox: e2bSandbox({ template: "niceeval-agents" }),

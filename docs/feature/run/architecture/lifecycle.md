@@ -11,13 +11,14 @@ Invocation starts
   → claim case locks at execution admission
   → publish origin/reference plannedAttempt bindings independently
   → close Run: terminal state + absence reasons
+  → write the Run archive
   → return InvocationReceipt at one PublicationCutoff
 ```
 
-Run create 与 active Invocation Session 一旦共同提交就分别进入 `run list` 与 `session list`。
+Run create 与 active Invocation Session 一旦共同提交就分别进入 `run list` 与 `exp status`。
 Attempt 可以分批进入内部 staging；只有 publication transaction 提交后才公开。
 
-staging aggregate 与已发布事实位于同一个 canonical `.niceeval/record.sqlite`。两者由状态、writer generation 与 publication
+staging aggregate 与已发布事实位于同一个 canonical `.niceeval/record-4.sqlite`。两者由状态、writer generation 与 publication
 revision 隔离，不得建立 per-Run、per-Attempt、Session 或 lock SQLite/sidecar。
 长期持有的 case-lock 或 Session authority 不持有长 SQLite transaction；每次观察或 mutation 都以短事务重验 exact identity 与 generation。
 Run close 不重新发布或撤销 Attempt，只冻结终态与剩余 absence reasons。
@@ -50,7 +51,7 @@ Judge collector 在应用 create 前创建；新的已执行 Attempt 即使 crea
 
 Attempt 终止先关闭所有 entry admission 与打开的传输 capability，再触发 abort。
 在既有有界释放期限内收拢 transport 资源后冻结账本；同次 Assertions 预发布结果将 entryIndex 绑定为正式 entryId。
-Assertions 与 Judge 附件在同一 Attempt publication closure 中提交；费用完整性不依赖 QA 判定或审计正文是否可读。
+Assertions 与 Judge 附件属于同一份判分，与 Attempt 在同一 publication 中提交；费用完整性不依赖 QA 判定或审计正文是否可读。
 传输的首次回执截止、entry 局部超时和释放上限由 [Judge 生命周期](../../judge/architecture.md#judge-传输生命周期) 拥有。
 
 ## 崩溃与 recovery
@@ -81,10 +82,10 @@ Linux 与 Darwin 是提供这种证据的平台，两者使用同一判定规则
 
 它以两阶段、可重试的 `active → recovering → interrupted` 收口。
 第一笔短事务 fence owner generation、写入精确 recovery actor，并清除仅属该 owner 的未发布 aggregate。
-遗留 aggregate 完成闭包校验与 seal 后，第二笔短事务重验 actor/generation、写 recovery receipt，并把 Run 与 pending-Planned attempt absence reasons 共同收口。
+第二笔短事务重验 actor/generation、写 recovery receipt，并把 Run 与 pending-Planned attempt absence reasons 共同收口。
 
 绑定 State 时，这笔事务先按 [State 事实终结](../../experiments/data-model.md#状态事实终结) 对账并终结全部 execution，再写同一 cutoff 的 Run 终态。
-集合 recovery 必须调用这个 Run recovery actor；Run recovery 不释放 State 租约，也不执行 Experiment after。
+除[损坏的 Run](#删除损坏的-run)外，集合 recovery 必须调用这个 Run recovery actor；Run recovery 不释放 State 租约，也不执行 Experiment after。
 
 exact Run recovery 只收口指定 Run，不替同一 Invocation 的其它 Run 收口。
 恢复该 Invocation 最后一个非终态 Run 时，第二笔事务重新验证 Session 的精确 owner 已终止，再 fence 并终结 Session，保存全部 Run 引用的终态 projection。
@@ -98,16 +99,17 @@ Session 与这个 Run 的终态共同提交；取证不足或事务失败时共�
 仍存活或无法证明已终止的 owner 保持原锁，不因另一个 Run 的恢复被接管。
 Session 终结不释放 State 租约；租约仍由既有的显式集合 recovery 完成 after 与整组释放。
 
-恢复先 fence writer generation，再清除未发布数据，并由既有的 metadata、closure verification、分批 Seal inventory 与 seal publication 路径封口遗留 aggregate。
-已发布 Attempt 的 closure 与 identity 保持不变；缺失 Planned attempt 只形成 absence Member，不补造 Attempt。Run 和 Session 终态只在 aggregate 已封口后提交。
+恢复先 fence writer generation，再清除未发布数据，然后从行数据计算封口摘要。步骤见[中断恢复](../../result-retention/data-model.md#中断恢复)。
+已发布 Attempt 的 closure 与 identity 保持不变；缺失 Planned attempt 只写 absence，不补造 Attempt。封口摘要与 Run、Session 终态在同一事务提交。
 
-终态 Run 的 exact recover 可以修复遗留 open aggregate 或活动 Session；没有残留时仍以 `run-terminal` 拒绝。
-这种修复保持原 Run state、completedAt、publication cutoff、absence 与 Attempt，返回原有终态；维护 actor 只取得遗留 aggregate 的封口权限，不重新开放 Attempt publication。
-所有 Run 都已终态且所属 aggregate 已封口时，才可在精确 owner 终止证明下终结 Session。
+终态 Run 的 exact recover 可以终结遗留的活动 Session；没有残留时仍以 `run-terminal` 拒绝。
+这种修复保持原 Run state、completedAt、publication cutoff、absence 与 Attempt，返回原有终态，不重新开放 Attempt publication。
+所有 Run 都已终态时，才可在精确 owner 终止证明下终结 Session。
 
 恢复保留已发布 Attempt 的完整传递引用闭包，以及已经持久化的 Run 附件。
 缺失历史附件时拒绝恢复，诊断列出 Run、Attempt 与缺失 family；不能从当前 worktree 重建历史。
-只有遗留 recovery receipt 与未被 recovery generation fence 的 open aggregate 共同证明旧恢复路径时，诊断才说明旧版本 recover 的数据丢失故障。
+这项检查同时覆盖已发布内容与已完成的 Run 附件：它们引用的 family 必须存在，Content 必须完整。检查在第一笔事务写入前完成。
+因此损坏的 Run 保持原状态，不会停在 `recovering`；每次恢复都返回 `run-damaged`，其它 Run 的恢复不受影响。用户可以[显式删除](#删除损坏的-run)它。
 
 任一步崩溃留下 `recovering`，只能由新的精确 recovery actor 重试，不能把它猜回 active 或 free。证据不足时 fail closed；没有 TTL、heartbeat expiry 或“看起来很久”接管。
 
@@ -116,7 +118,7 @@ Session 终结不释放 State 租约；租约仍由既有的显式集合 recover
 
 ## 删除与 retention
 
-`run delete` 只处理已收口 Run。
+`run delete` 处理已收口的 Run，以及下文所述的损坏 Run。
 若其租约集合仍为 active 或 recovering，以 `run-lease-recovery-required` 拒绝；先完成集合恢复，避免删除对账所需事实。它与 reference binding 串行化，事务内检查 incoming references 并发布 tombstone。
 存在依赖时零删除；用户需要先显式删除依赖 Run。
 
@@ -125,9 +127,27 @@ exact Run recovery 是终结遗留 Session 的唯一入口，删掉最后一个 
 owner 仍在运行时等它正常收口；owner 已终止时先对该 Run 执行 `run recover`，Session 终结后再删除。
 这项检查与 incoming references 在同一删除事务内完成。
 
-删除在 canonical `.niceeval/record.sqlite` 的一个事务中验证引用、删除可删 rows 并发布 tombstone。
+删除在 canonical `.niceeval/record-4.sqlite` 的一个事务中验证引用、移除该 Run 的 rows 并写入 tombstone，边界见[删除不变量](README.md#删除不变量)。
 事务前 crash 不改变事实；事务提交后，新的 PublicationCutoff 不再读取该 Run。删除不产生另一份 SQLite。
 
-Record open 只接受当前格式标记与精确 schema。旧格式明确拒绝，保留原件并提示重跑或删除存储。
+### 删除损坏的 Run {#删除损坏的-run}
+
+损坏的 Run 不能收口，它的 Session 也因此不能终结，项目库便无法进入 portable。所以用户可以显式删除它，不需要伪造终态。
+
+删除事务依次完成以下步骤，任一步不成立即零删除：
+
+1. 重新执行恢复前的附件核对。核对通过说明 Run 可以恢复，返回 `run-active`。
+2. 按 recovery 的规则证明 writer 已终止。仍存活或无法证明时拒绝，正在进行的恢复同样受此保护。
+3. 检查租约与 incoming references，规则与终态 Run 相同。
+4. 按 recovery 的规则释放该 Run 的 case lock。
+5. 写入 tombstone 并移除全部 rows，包括已发布与未发布的内容。
+6. 同一 Invocation 不再有未收口的 Run 时，验证 Session owner 已终止，并把 Session 终结为 `interrupted`。
+
+第 6 步取代 `run-session-recovery-required`，因为损坏的 Run 不能由恢复终结 Session。
+
+损坏的 Run 仍持有租约时，集合 recovery 不调用 Run 收口，只在证明 writer 终止后对账并终结它的 State execution。
+随后照常执行 after 并释放集合，Run 保持原状态，等待用户删除。
+
+Record open 只接受当前格式标记与精确 schema。格式不符时明确拒绝，保留原件并提示 [`run upgrade`](../../result-retention/cli.md#niceeval-run-upgrade)。
 未知格式、损坏数据或无法证明安全的旧 locks / sessions 均拒绝打开并保留原件，不尝试迁移或自动清空。
 checkpoint、空间回收、generation lease 与 staging GC 都由内部 adapter 管理，不形成 maintenance 命令。

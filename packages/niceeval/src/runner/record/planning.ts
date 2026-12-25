@@ -22,6 +22,7 @@ import {
   type TargetRun,
   type TargetSlot,
 } from "../reuse-plan.ts";
+import type { AttemptIdentity } from "../identity-ownership.ts";
 import type { AgentRun, Config, DiscoveredEval } from "../types.ts";
 import { stateBindingsFor } from "../../state/planning.ts";
 import {
@@ -41,6 +42,8 @@ import type { ExecutionIdentityDigest, ExperimentId, RunId, UtcMillis } from "..
 export interface RunnerRecordReuseSlotInput {
   readonly reuseEligibility: ModuleReuseEligibility | { readonly kind: "stateful-input" };
   readonly identityManifest: IdentityManifestEntry | undefined;
+  /** Not stored until Record 4; reuse still compares the combined digest. */
+  readonly identity: AttemptIdentity;
   readonly renameFingerprint: (experimentId: string) => string | undefined;
   readonly inputIdentity: ExecutionIdentity;
   readonly configIdentity: ExecutionIdentity;
@@ -61,6 +64,7 @@ export interface RunnerRecordReusePreparationInput {
   readonly preparedPairsByKey: ReadonlyMap<string, import("../sandbox-selection.ts").PreparedRunPair> | undefined;
   readonly renameFingerprintsByKey: ReadonlyMap<string, (experimentId: string) => string | undefined> | undefined;
   readonly plannedConfigHashes: ReadonlyMap<string, string>;
+  readonly attemptIdentitiesByKey: ReadonlyMap<string, AttemptIdentity>;
   readonly rerun: "failed" | "all" | undefined;
   readonly keepSandbox: "failed" | "all" | undefined;
 }
@@ -194,7 +198,8 @@ export function prepareRunnerRecordReuse(
         const key = cacheKey(run, evalDef.id);
         const fingerprint = input.plannedFingerprints.get(key);
         const configHash = input.plannedConfigHashes.get(key);
-        if (fingerprint === undefined || configHash === undefined) {
+        const identity = input.attemptIdentitiesByKey.get(key);
+        if (fingerprint === undefined || configHash === undefined || identity === undefined) {
           return Effect.fail({ code: "runner-record-target-input-missing" as const, key });
         }
         const timeout = resolveAttemptTimeout(run, evalDef, input.config);
@@ -206,6 +211,7 @@ export function prepareRunnerRecordReuse(
               ? { kind: "stateful-input" }
               : moduleReuseEligibility(evalDef, run.experimentExecutionSource?.unresolved),
           identityManifest: manifest === undefined ? undefined : identityManifestEntry(evalDef.id, manifest),
+          identity,
           renameFingerprint,
           inputIdentity: {
             domain: "niceeval.input/fingerprint",
@@ -337,6 +343,7 @@ export function targetForRunnerRecordRun(input: {
           evaluationKind: entry.evalDef.evaluationKind,
           executionIdentityDigest: entry.slot.executionIdentityDigest,
           identityManifest: entry.reuse.identityManifest,
+          identity: entry.reuse.identity,
           inputIdentity: entry.reuse.inputIdentity,
           configIdentity: entry.reuse.configIdentity,
           renameFingerprint: entry.reuse.renameFingerprint,

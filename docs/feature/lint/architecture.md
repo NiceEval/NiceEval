@@ -12,7 +12,7 @@
 | `src/lint/suppressions.ts` | 从 `oxc-parser` 返回的注释节点解析行级与文件级抑制指令 |
 | `src/lint/ast-rules.ts` | 纯函数单文件 AST 检查器，针对 Eval、Eval Group、Experiment、配置与本地适配器产出诊断 |
 | `src/lint/duplicates.ts` | 纯静态 AST 重复 Experiment 检测器，规范化相对导入与元数据后计算路径无关摘要 |
-| `src/lint/cross-file.ts` | 纯静态跨文件检查器，覆盖混型选择、超时截断与局部覆盖适配器下的 `closeQA()` |
+| `src/lint/cross-file.ts` | 纯静态跨文件检查器，覆盖混型选择、超时截断与局部覆盖适配器下的 `judge(..., { evidence })` |
 | `src/lint/compose.ts` | Docker Compose YAML 静态检查器，检验 `dockerComposeSandbox({ file })` 引用的编排文件 |
 | `src/lint/host/index.ts` | 闭合的 `lintHost.lint()` Effect 操作：定位评估根目录、一次解析源码并编排全部静态检查 |
 | `src/lint/cli/contribution.ts` | `niceeval lint` 命令 schema、帮助文本、人读与 JSON 呈现及退出码判定 |

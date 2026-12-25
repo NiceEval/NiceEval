@@ -9,7 +9,6 @@ export const EvalPresentationEntrySchema = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
   tags: Schema.Array(Schema.String),
 });
-export type EvalPresentationEntry = Schema.Schema.Type<typeof EvalPresentationEntrySchema>;
 
 export const EvalPresentationAttachmentSchema = Schema.Struct({
   entries: Schema.Array(EvalPresentationEntrySchema),

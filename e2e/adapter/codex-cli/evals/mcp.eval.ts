@@ -26,7 +26,7 @@ export default defineEval({
         "Do not answer until both tool calls have completed successfully. " +
         "Then report the returned sum followed by a comma-separated list of the returned top-level topic names.",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     await t.group("stdio MCP 工具调用且入参正确", () => {
       t.calledTool(

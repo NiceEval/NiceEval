@@ -47,13 +47,17 @@ const scored = defineScoreEval({
             throw new Error("Measurement unavailable in this fixture");
           },
         }),
-      ).label("unavailable measurement is only recorded");
+      )
+        .recordOnly()
+        .label("unavailable measurement is only recorded");
       t.check(
         0,
         satisfies("record-only condition", () => {
           throw new Error("Condition unavailable in this fixture");
         }),
-      ).label("unavailable condition is only recorded");
+      )
+        .recordOnly()
+        .label("unavailable condition is only recorded");
     });
   },
 });
@@ -64,10 +68,10 @@ const empty = defineScoreEval({
 });
 
 const stopped = defineScoreEval({
-  description: "orStop 只停止当前计分 continuation，并保留已得分",
+  description: "require 未达标时停止当前计分 continuation、总分归零，并保留各项已记录贡献",
   async test(t) {
     t.score(2).label("score before stop");
-    await t.check(0.25, completion).score(4).orStop(0.7);
+    await t.check(0.25, completion).score(4).require(0.7);
     t.score(100).label("unreachable score");
   },
 });
@@ -87,32 +91,32 @@ const gated = defineScoreEval({
     for (const args of [[undefined], [NaN], [0.7, 0.8]]) {
       let invalidStopRejected = false;
       try {
-        Reflect.apply(accepted.orStop, accepted, args);
+        Reflect.apply(accepted.require, accepted, args);
       } catch (error) {
         invalidStopRejected = error instanceof TypeError;
       }
       if (!invalidStopRejected) throw new Error("Invalid stop arguments must be rejected before configuring stop");
     }
-    const ready = accepted.orStop();
-    if (accepted.orStop() !== ready) throw new Error("Repeated waiting must reuse the same stop Promise");
+    const ready = accepted.require();
+    if (accepted.require() !== ready) throw new Error("Repeated waiting must reuse the same stop Promise");
     let lateLabelRejected = false;
     try {
       accepted.label("late label must not replace quality accepted");
     } catch {
       lateLabelRejected = true;
     }
-    if (!lateLabelRejected) throw new Error("orStop must synchronously close the entry configuration window");
+    if (!lateLabelRejected) throw new Error("require must synchronously close the entry configuration window");
     await ready;
     const fact = t.check("actual", equals("expected"));
     let booleanMinimumRejected = false;
     try {
-      Reflect.apply(fact.orStop, fact, [0.7]);
+      Reflect.apply(fact.require, fact, [0.7]);
     } catch (error) {
       booleanMinimumRejected = error instanceof TypeError;
     }
     if (!booleanMinimumRejected) throw new Error("Boolean stop must reject a measurement minimum");
     fact.gate().score(3).label("required fact failed");
-    await t.check(0.75, completion).gate(0.8).score(20).label("quality below minimum").orStop();
+    await t.check(0.75, completion).gate(0.8).score(20).label("quality below minimum").require();
     t.score(100).label("unreachable score");
   },
 });
@@ -124,7 +128,9 @@ const unavailableGate = defineScoreEval({
     t.score({ state: "unavailable", reason: "completion-boundary-missing" }, { weight: 50 }).label(
       "weighted unavailable",
     );
-    t.score({ state: "lower-bound", value: 0.2 }, { weight: 10 }).label("weighted incomplete");
+    t.score({ state: "lower-bound", value: 0.2, unit: undefined, provenance: undefined }, { weight: 10 }).label(
+      "weighted incomplete",
+    );
     t.check(
       0,
       satisfies("required condition", () => {
@@ -133,6 +139,17 @@ const unavailableGate = defineScoreEval({
     )
       .gate()
       .label("required condition unavailable");
+    t.check(
+      0,
+      defineScoreMatch({
+        name: "scored measurement",
+        score: () => {
+          throw new Error("Measurement cannot be evaluated");
+        },
+      }),
+    )
+      .score(6)
+      .label("scored measurement unavailable");
   },
 });
 

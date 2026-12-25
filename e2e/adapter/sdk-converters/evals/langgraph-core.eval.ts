@@ -4,7 +4,7 @@ export default defineEval({
   description: "LangGraph v3 real GraphRunStream envelope plus official message/tool protocol frames",
   async test(t) {
     const turn = await t.send("langgraph core fixture");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes("langgraph-runtime-methods:lifecycle"));
     turn.check(
       turn.toolCalls,
@@ -45,7 +45,7 @@ export default defineEval({
           ),
       ),
     );
-    t.check(t.sessionId, equals("langgraph-core-runtime-v3"));
+    t.check(t.main.sessionId, equals("langgraph-core-runtime-v3"));
     t.check(turn.usage.inputTokens, atLeast(8));
     t.check(turn.usage.inputTokens, atMost(8));
     t.check(turn.usage.cacheReadTokens, atLeast(3));

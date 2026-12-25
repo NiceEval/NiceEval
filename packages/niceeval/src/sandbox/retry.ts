@@ -79,7 +79,7 @@ export function withProvisionRetry<T>(
             )
               return yield* Effect.fail(error);
             // 「activity」而非「diagnostic」—— 这是正常的退避进度,不是需要去重/永久留痕的
-            // warning(与 docker.ts 的镜像拉取进度、vercel.ts 的 session rotate 通知同一个理由,
+            // warning(与 docker.ts 的镜像拉取进度同一个理由,
             // 见 sink.ts 的 reportActivity 说明)。让 human dashboard 的 active slot 在整个退避
             // 窗口里有可见更新,而不是冻结到重试成功或耗尽为止。
             const message =

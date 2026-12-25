@@ -67,15 +67,15 @@ test.concurrent("二值裁判只给零分或满分，非法输出与服务故障
       await writeFile(
         join(projectRoot, "fixtures/binary-types.mts"),
         `import { defineScoreEval } from "niceeval";
-import { binaryJudge, type BinaryJudgeOptions } from "niceeval/expect";
-const options: BinaryJudgeOptions = { rubric: "explicitly satisfied", maxCalls: 1, maxMaterialBytes: 1024,  };
-const rule = binaryJudge(options);
+import { defineJudge, type JudgeOptions } from "niceeval/expect";
+const options: JudgeOptions = { rubric: "explicitly satisfied", maxCalls: 1, maxMaterialBytes: 1024,  };
+const rule = defineJudge(options);
 defineScoreEval({ test(t) {
-  t.judge({ answer: "yes" }, rule).gate(1).score(2);
-  t.judge({ answer: "yes" }, rule).score(2).gate(1);
+  t.check({ answer: "yes" }, rule).gate(1).score(2);
+  t.check({ answer: "yes" }, rule).score(2).gate(1);
 } });
 // @ts-expect-error binary classification has no numeric anchors
-binaryJudge({ rubric: "satisfied", anchors: [] });
+defineJudge({ rubric: "satisfied", anchors: [] });
 `,
       );
       const types = await tsc.run([
@@ -95,16 +95,16 @@ binaryJudge({ rubric: "satisfied", anchors: [] });
         join(projectRoot, "evals/binary.eval.ts"),
         `
 import { defineScoreEval } from "niceeval";
-import { binaryJudge } from "niceeval/expect";
-const rule = binaryJudge({ rubric: "The requirement is met." });
+import { defineJudge } from "niceeval/expect";
+const rule = defineJudge({ rubric: "The requirement is met." });
 let anchorsRejected = false;
-try { binaryJudge({ rubric: "Reject anchors", anchors: [] }); } catch (error) { anchorsRejected = String(error).includes("anchors"); }
-if (!anchorsRejected) throw new Error("binaryJudge must reject anchors");
+try { defineJudge({ rubric: "Reject anchors", anchors: [] }); } catch (error) { anchorsRejected = String(error).includes("anchors"); }
+if (!anchorsRejected) throw new Error("defineJudge must reject anchors");
 export default defineScoreEval({ async test(t) {
-  t.judge({ result: "satisfied" }, rule).gate(1).score(2).label("Satisfied");
-  t.judge({ result: "not-satisfied" }, rule).score(3).gate(1).label("Not satisfied");
-  t.judge({ result: "invalid-choice" }, rule).score(5).label("Invalid output");
-  t.judge({ result: "provider-failure" }, rule).score(7).label("Provider failure");
+  t.check({ result: "satisfied" }, rule).gate(1).score(2).label("Satisfied");
+  t.check({ result: "not-satisfied" }, rule).score(3).gate(1).label("Not satisfied");
+  t.check({ result: "invalid-choice" }, rule).score(5).label("Invalid output");
+  t.check({ result: "provider-failure" }, rule).score(7).label("Provider failure");
 } });
 `,
       );

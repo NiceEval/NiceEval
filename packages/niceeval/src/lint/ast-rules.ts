@@ -47,23 +47,15 @@ export interface LintSourceInput {
   readonly parsed?: PreParsedSource | undefined;
 }
 
-const DIRECT_DEFINITION_CALLEES = new Set([
-  "defineEval",
-  "defineScoreEval",
-  "defineDataset",
-  "defineScoreDataset",
-  "defineExperiment",
-  "defineEvalGroup",
-]);
+const DIRECT_DEFINITION_CALLEES = new Set(["defineEval", "defineScoreEval", "defineExperiment", "defineEvalGroup"]);
 
-const SCORE_DEFINITION_CALLEES = new Set(["defineScoreEval", "defineScoreDataset"]);
-const EVAL_DEFINITION_CALLEES = new Set(["defineEval", "defineScoreEval", "defineDataset", "defineScoreDataset"]);
+const SCORE_DEFINITION_CALLEES = new Set(["defineScoreEval"]);
+const EVAL_DEFINITION_CALLEES = new Set(["defineEval", "defineScoreEval"]);
 
 const ASSERTION_ROOT_METHODS = new Set([
   "check",
   "judge",
   "grade",
-  "closeQA",
   "calledTool",
   "notCalledTool",
   "maxTokens",
@@ -79,11 +71,13 @@ const ASSERTION_ROOT_METHODS = new Set([
   "didNotAccessWorkspace",
 ]);
 
-const LOOP_ASSERTION_METHODS = new Set(["judge", "grade", "closeQA"]);
-const SANDBOX_EXEC_METHODS = new Set(["runShell", "runShellOrThrow", "runCommand", "runCommandOrThrow", "exec"]);
+/** A Score Eval assertion must end in one of these; otherwise its Attempt is errored. */
+const RESULT_USE_METHODS = new Set(["score", "gate", "require", "recordOnly"]);
+const LOOP_ASSERTION_METHODS = new Set(["judge", "grade"]);
+const SANDBOX_EXEC_METHODS = new Set(["runShell", "runShellOrThrow", "runCommand", "runCommandOrThrow"]);
 const SANDBOX_UNCHECKED_METHODS = new Set(["runShell", "runCommand"]);
-const JUDGE_MATERIAL_METHODS = new Set(["judge", "grade", "closeQA"]);
-const HIDDEN_HELPER_METHODS = new Set(["score", "gate", "judge", "grade", "closeQA"]);
+const JUDGE_MATERIAL_METHODS = new Set(["judge", "grade"]);
+const HIDDEN_HELPER_METHODS = new Set(["score", "gate", "judge", "grade"]);
 const BOOLEAN_COLLAPSE_CALL_METHODS = new Set(["some", "every", "includes", "startsWith", "endsWith", "test"]);
 const COMPARISON_OPERATORS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", ">=", "in", "instanceof"]);
 
@@ -714,7 +708,7 @@ function findTruncatedOrFilteredMaterial(
 }
 
 function extractJudgeRubricAndMaterial(
-  method: string,
+  _method: string,
   args: readonly SyntaxNode[],
 ): {
   readonly material: SyntaxNode | undefined;
@@ -722,18 +716,11 @@ function extractJudgeRubricAndMaterial(
   readonly options: SyntaxNode | undefined;
 } {
   if (args.length === 0) return { material: undefined, rubric: undefined, options: undefined };
-  if (method === "closeQA") {
-    return {
-      material: args.length >= 2 ? args[0] : undefined,
-      rubric: args.length >= 2 ? args[1] : args[0],
-      options: args.length >= 3 ? args[2] : undefined,
-    };
-  }
   if (args.length === 1) {
     return { material: undefined, rubric: args[0], options: undefined };
   }
   const second = unwrap(args[1]);
-  // 2-arg form on Turn/Review: turn.judge(rubric, options) or turn.grade(rubric, options)
+  // 2-arg form on Turn/Session/Context: judge(rubric, options) or grade(rubric, options)
   if (args.length === 2 && second?.type === "ObjectExpression") {
     return { material: undefined, rubric: args[0], options: second };
   }
@@ -1148,7 +1135,8 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
           isDefineExperiment = callee.name === "defineExperiment";
         } else if (callee?.type === "MemberExpression") {
           const prop = uncomputedMemberProperty(callee);
-          direct = prop !== undefined && (DIRECT_DEFINITION_CALLEES.has(prop) || prop === "map");
+          direct =
+            prop !== undefined && (DIRECT_DEFINITION_CALLEES.has(prop) || prop === "map" || prop === "fromEntries");
           isDefineExperiment = prop === "defineExperiment";
         }
         if (!direct && input.kind === "eval" && isObjectFromEntriesMap(resolvedDecl, topLevelConstInits)) {
@@ -1710,7 +1698,7 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
   };
 
   const walk = (node: SyntaxNode, ctx: WalkContext): void => {
-    // Track entering defineEval / defineScoreEval / defineDataset / defineScoreDataset test(t)
+    // Track entering defineEval / defineScoreEval test(t)
     if (node.type === "CallExpression") {
       const name = calleeName(node);
       if (name !== undefined && EVAL_DEFINITION_CALLEES.has(name)) {
@@ -1767,13 +1755,13 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
             ASSERTION_ROOT_METHODS.has(root.method) ||
             (root.method === "score" &&
               (identifierName(root.receiver) === ctx.contextParam || identifierName(root.receiver) === "t"));
-          const hasControl = chain.some((link) => link.method === "require" || link.method === "orStop");
+          const hasControl = chain.some((link) => link.method === "require");
           if (isAssertionRoot && !hasControl) {
             emit(
               "assertion/awaited-non-control",
               node.start,
-              `await on .${root.method}() has no effect because assertion handles are synchronous unless chained with .require() or .orStop().`,
-              "Remove await, or chain .require() / .orStop() if failure should stop execution immediately.",
+              `await on .${root.method}() has no effect because assertion handles are synchronous unless chained with .require().`,
+              "Remove await, or chain .require() if failure should stop execution immediately.",
             );
           }
         }
@@ -1805,35 +1793,24 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
         const chain = fluentMethodChain(expr);
         if (chain.length > 0) {
           const hasRequire = chain.some((link) => link.method === "require");
-          const hasOrStop = chain.some((link) => link.method === "orStop");
-          const hasGate = chain.some((link) => link.method === "gate");
-          const hasScore = chain.some((link) => link.method === "score");
 
-          if (!isAwaited && (hasRequire || hasOrStop)) {
-            const controlMethod = hasRequire ? ".require()" : ".orStop()";
+          if (!isAwaited && hasRequire) {
             emit(
               "assertion/unawaited-control",
               expr.start,
-              `${controlMethod} is not awaited.`,
+              ".require() is not awaited.",
               "Add await before this call so a failing prerequisite stops execution immediately.",
             );
           }
 
           if (ctx.inScoreEval && ctx.inTestFn) {
             const root = chain[0]!;
-            if (hasOrStop && !hasGate && !hasRequire && !hasScore && ASSERTION_ROOT_METHODS.has(root.method)) {
-              emit(
-                "assertion/score-eval-ungated-or-stop",
-                expr.start,
-                ".orStop() in defineScoreEval stops execution without gating or scoring the verdict.",
-                "Use await handle.require(), chain .gate().orStop(), or attach .score(points).orStop() so stop conditions have explicit scoring/gating semantics.",
-              );
-            } else if (ASSERTION_ROOT_METHODS.has(root.method) && !hasScore && !hasGate && !hasRequire && !hasOrStop) {
+            if (ASSERTION_ROOT_METHODS.has(root.method) && !chain.some((link) => RESULT_USE_METHODS.has(link.method))) {
               emit(
                 "assertion/score-eval-dangling-check",
                 expr.start,
-                `Assertion .${root.method}() in defineScoreEval has no .score(), .gate(), or .require().`,
-                "Attach .score(points), .gate(), or await ...require() so this assertion explicitly contributes to scoring or verdict gating.",
+                `Assertion .${root.method}() in defineScoreEval does not say how its result is used, so the Attempt will be errored.`,
+                "Attach .score(points), .gate(), or await ...require(), or .recordOnly() when it should not affect the result.",
               );
             }
           }
@@ -1983,8 +1960,8 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
               emit(
                 "assertion/score-in-pass-eval",
                 node.start,
-                ".score() is called inside a non-Score defineEval()/defineDataset().",
-                "Switch the definition to defineScoreEval() / defineScoreDataset(), or remove .score() in a pass/fail eval.",
+                ".score() is called inside a non-Score defineEval().",
+                "Switch the definition to defineScoreEval(), or remove .score() in a pass/fail eval.",
               );
             }
 

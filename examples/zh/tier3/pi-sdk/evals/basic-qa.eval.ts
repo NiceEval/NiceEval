@@ -1,8 +1,7 @@
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 
-const answerQuality = defineJudge({
-  name: "answer-quality",
+const answerQuality = defineGrade({
   rubric: "助手是否用一两句话正常介绍了自己,而不是报错或答非所问?",
 });
 
@@ -13,7 +12,7 @@ export default defineEval({
 
   async test(t) {
     const turn = await t.send("用一句话介绍一下你自己,这轮不用查天气也不用算数。");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
 
     await t.group("正常收发、没有多余工具调用", () => {
       t.succeeded();
@@ -23,6 +22,6 @@ export default defineEval({
     // usage 冒烟:拿不到就应该是 0,不该抛错;上限给得宽松,只为证明数字不是编的。
     t.maxTokens(20_000);
 
-    t.judge({ prompt: turn.input, answer: turn.reply }, answerQuality).gate(0.6);
+    t.check({ prompt: turn.input, answer: turn.reply }, answerQuality).gate(0.6);
   },
 });

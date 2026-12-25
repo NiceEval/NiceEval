@@ -36,13 +36,12 @@ import { TurnRoundtrip } from '/snippets/diagram-turn-roundtrip.jsx';
 
 ```ts
 // agents/chat-app.ts
-import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+import { defineAgent } from "niceeval/adapter";
 
 const BASE_URL = "http://localhost:8080";   // 要按 experiment 切换地址，改成工厂参数：见接入指南
 
 export default defineAgent({
   name: "chat-app",
-  evidenceCoverage: completeEvidenceCoverage,
   async send(input, ctx) {
     ctx.progress({ message: "等待 Chat API" });
     const res = await fetch(`${BASE_URL}/v1/chat/completions`, {  // ← 前端本来就在用的接口
@@ -77,7 +76,7 @@ if (!res.requestId) {
 
 `progress` 只在运行时显示，不保存。diagnostic 会随这个 Attempt 的结果一起保存，运行结束后在 Attempt 详情里能看到。HTTP 连接失败或响应无法解析时直接抛错。这个 Attempt 会被判为 `errored`，错误阶段显示为 `agent.run`，用 `pnpm exec niceeval show @<locator>` 可以看到完整错误正文。
 
-**这一步支持**：`t.reply` 的直接值检查（`t.check(t.reply, includes(...))` 或 `pattern(...)`）、Judge 的全部对话材料，以及 Experiment 侧的**模型对比**。`ctx.model` 来自 Experiment 的 `model`。运行器原样传递，Adapter 只负责转发。接入等级见 [Tier](/zh/explanation/tier)。
+**这一步支持**：`turn.reply` 的直接值检查（`t.check(turn.reply, includes(...))` 或 `pattern(...)`）、Judge 的全部对话材料，以及 Experiment 侧的**模型对比**。`ctx.model` 来自 Experiment 的 `model`。运行器原样传递，Adapter 只负责转发。接入等级见 [Tier](/zh/explanation/tier)。
 
 它有两个明显的局限：每轮都是一场全新对话（第二次 `t.send` 接不上第一次），工具调用完全看不见。后面两步各解决一个。
 
@@ -96,7 +95,7 @@ if (!res.requestId) {
 
 ```ts
 // agents/chat-app.ts
-import { completeEvidenceCoverage, createSessionKey, defineAgent } from "niceeval/adapter";
+import { createSessionKey, defineAgent } from "niceeval/adapter";
 
 const BASE_URL = "http://localhost:8080";
 
@@ -105,7 +104,6 @@ const historyKey = createSessionKey<Msg[]>("chat-app/history");
 
 export default defineAgent({
   name: "chat-app",
-  evidenceCoverage: completeEvidenceCoverage,
   async send(input, ctx) {
     const history = ctx.session.get(historyKey) ?? []; // ← 新会话线上还没有历史
     const messages = [...history, { role: "user" as const, content: input.text }];
@@ -163,6 +161,20 @@ export default defineAgent({
 预算和 `t.maxCost()` 用的是另一个数：运行器根据 `model`、上报的 token 用量和价格表，自己算出 `estimatedCostUSD`。即使你填了 `costUSD`，这个估算也照常计算。价格表配置见 [`defineConfig` 参考](/zh/reference/define-config)，预算用法见[控制运行成本](/zh/tutorials/control-run-cost)。
 
 价格表里找不到这个模型的价格时，运行器算不出估算，`t.maxCost()` 的结果是 `unavailable`，不会把缺失当成 `0`。你显式配置了零费率、算出 `estimatedCostUSD: 0` 时，`0` 是有效的估算，照常和上限比较。
+
+默认情况下，NiceEval 只把回复和状态当作完整证据。报了用量之后，在 `defineAgent` 里用 `evidenceCoverage` 说明，用量断言才能得出结论：
+
+```ts
+  name: "chat-app",
+  evidenceCoverage: {
+    messages: { status: "complete" },
+    status: { status: "complete" },
+    usage: { status: "complete" },                                        // ← 这一步新增
+    events: { status: "partial", reason: "还没有映射工具调用" },
+    actions: { status: "unavailable", reason: "还没有映射工具调用" },
+    data: { status: "unavailable", reason: "应用不返回结构化数据" },
+  },
+```
 
 **这一步支持**：`t.maxTokens()` / `t.maxCost()` 断言，以及 `niceeval show @<locator> usage` 和 `niceeval view` 里的用量。`show` 里用量为空时，先查接口响应里有没有用量字段、`send` 有没有把它放进返回值。
 
@@ -236,11 +248,13 @@ type StreamEvent =
 
 内置转换器只看响应形状，不关心应用的业务协议。只有接口是增量流、协议方又没有现成 reducer 时，才需要自己写映射。映射只说明每一帧对应什么动作，拼接、配对和何时形成完整事件由 `deltaStream` 处理。
 
+工具调用全部映射完之后，把 `evidenceCoverage` 里的 `events` 和 `actions` 改成 `{ status: "complete" }`。没有声明时，工具断言的结果是 `unavailable`。
+
 你返回哪种事件，评估用例就能写哪类断言：
 
 | 你返回的事件 | 能写的断言 |
 |---|---|
-| `message` | `t.reply`、`t.check(turn.reply, includes(...))` / `pattern(...)`、Judge 的对话材料 |
+| `message` | `turn.reply`、`t.check(turn.reply, includes(...))` / `pattern(...)`、Judge 的对话材料 |
 | tool `operation.started` / `operation.finished`（靠 `operationId` 配对） | `turn.calledTool()` / `turn.toolOrder()` / `turn.noFailedActions()` / `t.check(turn.toolCalls, atMost(n))`… |
 | `input.requested`（配合 status `"waiting"`） | `t.check(turn.status, equals("waiting"))`、`t.requireInputRequest()`、`t.respond()`（第五步） |
 | `thinking` / `compaction` / `error` | 报告与诊断；也可把原始 `events` 交给普通 `check(events, match)` |
@@ -424,7 +438,7 @@ export default defineExperiment({
 | `t.send(text)` | 一次 `send` | `input.text`。`ctx.session` 是这条会话线的自有状态 |
 | `t.sendFile(path, text?)` | 一次 `send` | 同上，外加 `input.files`（base64 的 `InputFile[]`）。按应用接口的方式放进请求体，不支持多模态就忽略 |
 | `t.newSession()` | 不直接触发 `send` | 开第二条会话线。这条线上的第一次 `send` 拿到**全空的**状态，和整个评估用例的第一次 `send` 一样 |
-| `t.respond(...answers)` | 一次**普通的** `send` | `input.text` = 回答文本。`input.responses` 逐请求一条 `{ requestId, optionId }`（自由文本回答则是 `{ requestId, text }`）。还是同一条线、同一份状态 |
+| `t.respond(answers)` | 一次**普通的** `send` | `input.text` = 回答文本。`input.responses` 逐请求一条 `{ requestId, optionId }`（自由文本回答则是 `{ requestId, text }`）。还是同一条线、同一份状态 |
 | `t.respondAll(optionId)` | 一次**普通的** `send` | 同上，每条待处理请求各一条回答。`optionId` 已在评估用例侧对每条请求校验过存在，写错直接抛，不会静默传给应用 |
 
 ## 相关阅读

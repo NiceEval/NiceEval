@@ -19,7 +19,7 @@ export default defineEval({
         `do not load ${DECOY_SKILL}. Then create ${relPath} as an incident report about ` +
         `"adapter evidence is complete", following the selected skill's convention exactly.`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     await t.group("匹配的原生 Skill 被选择,decoy 没有误用", () => {
       t.check(
         turn.events,

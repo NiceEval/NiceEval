@@ -11,7 +11,7 @@ Benchmark 维护者希望在本地迭代运行多组 Experiment，导出脱敏�
 
 ## 起始状态
 
-- 项目已签入 `evals/` 与 `experiments/`（例如 `harness/*` 与 `install/*`），本地 `.niceeval/record.sqlite` 已存有终态 Run。
+- 项目已签入 `evals/` 与 `experiments/`（例如 `harness/*` 与 `install/*`），本地 `.niceeval/record-4.sqlite` 已存有终态 Run。
 - 项目根目录的 `.env` 存有模型与工具密钥，不能进入公开文件或站点产物。
 - 站点构建脚本计划读取提交在仓库中的 `.niceeval/published.sqlite`。
 
@@ -131,7 +131,7 @@ Benchmark 维护者希望在本地迭代运行多组 Experiment，导出脱敏�
 | --- | --- |
 | `.niceeval/published.sqlite` 已存在且未传 `--overwrite` | 命令以 `record-command-conflict` 失败并保留原文件；追加 `--overwrite` 执行原子替换。 |
 | 导出时检测到未脱敏密钥，或显式 `--env-file` 不存在 | 命令 fail-closed 失败，原 `.niceeval/published.sqlite` 保持不变，临时目录自动清理。 |
-| `--out` 指向目录或项目正在使用的 `.niceeval/record.sqlite` | 即使带 `--overwrite` 也会被拒绝，避免破坏运行中的项目库。 |
+| `--out` 指向目录或项目 `.niceeval/` 中的结果库文件名 | 即使带 `--overwrite` 也会被拒绝，避免破坏运行中的项目库。 |
 | 最新 Run 是局部重跑且尚未执行完整运行 | 默认 `readExperimentSnapshot` 只含重跑子集；发布前执行 `niceeval exp <exp>` 复用缓存补全，或预览时传 `{ includeHistory: true }`。 |
 | 升级 `candidateVersion` 或 `model` 后只跑了部分题 | `{ includeHistory: true }` 在默认 `historyBoundary: "execution-context"` 下不会混入旧版本成绩，只呈现新版本已跑题目。 |
 | 本地项目库中某 Experiment 最新 Run 为 `active` | `listRuns({ states: ["completed", "interrupted", "failed"] })` 会跳过该 Experiment；传 `includeHistory: true` 或先等 Run 收口后再导出。 |

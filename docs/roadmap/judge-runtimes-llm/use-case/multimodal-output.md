@@ -3,7 +3,7 @@
 先用普通 Assertion 检查文件存在，再把文件和上下文作为显式 Judge Material：
 
 ```ts
-await t.sandbox.fileChanged("output/sales.png").orStop();
+await t.sandbox.fileChanged("output/sales.png").require();
 
 const image = t.material.customFile({
   name: "sales-chart",

@@ -160,7 +160,7 @@ test.concurrent("Judge 与 check 共用质量门、连续计分及完整请求�
       expect(retained?.state).toBe("available");
       if (retained?.state !== "available") throw new Error("Complete Judge material was not available");
       const call = retained.audit.calls[0]!;
-      if (call.state !== "admitted") throw new Error("Judge call was not admitted");
+      if (call.state !== "admitted" || !("request" in call)) throw new Error("Judge call did not retain its request");
       expect(JSON.parse(call.request)).toEqual(JSON.parse(deliveredRequests[0]!));
       expect(measurementCalls).toBe(2);
       expect(deliveredRequests.map((request) => JSON.parse(request).messages)).toEqual([

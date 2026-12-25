@@ -30,14 +30,14 @@ function cx(...parts: (string | undefined | false)[]): string {
 const MISSING_MARK = "—";
 
 /** 一列的定义:取哪个 cells 键、表头写什么、往哪边对齐。 */
-export interface TableColumn {
+interface TableColumn {
   readonly key: string;
   readonly header: LocalizedText;
   readonly align: "left" | "right";
   readonly better: "higher" | "lower" | undefined;
 }
 
-export interface TablePresentation {
+interface TablePresentation {
   readonly sort: string | undefined;
   readonly searchable: boolean;
   readonly locale: ReportLocale;
@@ -45,13 +45,13 @@ export interface TablePresentation {
 }
 
 /** 旧表的唯一普通 React props；不接受 Dataset、Sample 或 authoring context。 */
-export type TableContentViewProps = {
+type TableContentViewProps = {
   readonly data: TableContent;
   /** 省略时使用当前 Insight 的固定 hash route。 */
   readonly hrefForLocator: (locator: AttemptLocator) => string | undefined;
 } & TablePresentation;
 
-export interface TableWebContext {
+interface TableWebContext {
   readonly href: (locator: AttemptLocator) => string | undefined;
   readonly locale: ReportLocale;
   readonly showMeasureRefs: boolean;
@@ -133,7 +133,7 @@ function refLocatorsOf(cell: Extract<Cell, { readonly kind: "metric" }>["metric"
   return cell.refs.flatMap((ref) => (ref.identity.kind === "attempt" ? [ref.identity.locator] : []));
 }
 
-export interface MetricCellViewProps {
+interface MetricCellViewProps {
   readonly cell: Extract<Cell, { readonly kind: "metric" }>["metric"];
   readonly href: (locator: AttemptLocator) => string | undefined;
   readonly locale: ReportLocale;
@@ -141,7 +141,7 @@ export interface MetricCellViewProps {
   readonly coverageDetail: boolean;
 }
 
-export function MetricCellView({
+function MetricCellView({
   cell,
   href,
   locale,
@@ -268,6 +268,12 @@ function renderCellWeb(cell: Cell | undefined, ctx: TableWebContext, coverageDet
           {cell.detail ? <small className="niceeval-cell-detail">{cell.detail}</small> : null}
         </span>
       );
+    case "link":
+      return (
+        <a href={cell.href} title={cell.title}>
+          {cell.text}
+        </a>
+      );
     case "locator": {
       // 判定长在 locator 上:判定符与语义色同场,不靠颜色单独表意。
       const verdict = cell.verdict;
@@ -350,7 +356,7 @@ function cellSortValue(cell: Cell | undefined): string | number {
   return formatCellText(cell);
 }
 
-export function renderHierarchyRowsWeb(
+function renderHierarchyRowsWeb(
   rows: readonly TableContentRow[],
   columns: readonly TableColumn[],
   ctx: TableWebContext,
@@ -524,7 +530,7 @@ export function TableContentView(props: TableContentViewProps): ReactNode {
           columns[0].key === "entity" ? "experimentList.filterPlaceholder" : "table.filterPlaceholder",
         )}
       />
-      {table}
+      {hierarchical ? table : <div className="niceeval-table-scroll">{table}</div>}
     </div>
   );
 }

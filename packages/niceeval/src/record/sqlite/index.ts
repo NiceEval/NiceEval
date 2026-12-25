@@ -1,13 +1,5 @@
 import { Effect } from "effect";
-import {
-  closeRecordDatabase,
-  inspectProjectRecordDatabase,
-  openImmutableRecordReader,
-  reopenProjectDatabase,
-  recordSqlitePath,
-  validateExactSchema,
-  type ProjectRecordDatabaseInspection,
-} from "./database.ts";
+import { closeRecordDatabase, openImmutableRecordReader, recordSqlitePath } from "./database.ts";
 import { sqliteError } from "./errors.ts";
 import { readAttemptSandboxState } from "./state-repository.ts";
 import type { AttemptStateResult } from "../../state/protocol.ts";
@@ -20,10 +12,8 @@ import {
   readSealedRunSummaryPage as readSealedRunSummaryPageOnConnection,
   readCollectionItemPage as readCollectionItemPageOnConnection,
   readContentChunkPage as readContentChunkPageOnConnection,
-  readSealedRunDocument as readSealedRunDocumentOnConnection,
   readSealedRunCore as readSealedRunCoreOnConnection,
   readSealedRunSummary as readSealedRunSummaryOnConnection,
-  verifyAllSealedRuns,
 } from "./storage.ts";
 import {
   RECORD_SQLITE_VALIDATION_DEADLINE_MS,
@@ -32,7 +22,6 @@ import {
   type SourceBarrierCandidate,
   type CollectionItemPage,
   type ContentChunkPage,
-  type SealedRunDocument,
   type SealedRunCore,
   type SealedRunCutoff,
   type SealedRunSummary,
@@ -46,7 +35,7 @@ import {
 import { publicationCutoffIdentity } from "../../run/storage/cutoff.ts";
 import type { PublicationCutoff, ReadableRunResource } from "../../run/storage/types.ts";
 
-export { makeStorageWorkerClient, openStorageWorker, type StorageWorkerClient } from "./client.ts";
+export { makeStorageWorkerClient, type StorageWorkerClient } from "./client.ts";
 export {
   ProjectStateDatabase,
   ProjectStateDatabaseLive,
@@ -72,20 +61,16 @@ export {
   type AttemptLocatorCandidates,
   type CollectionItemPage,
   type ContentChunkPage,
-  type FinalizeRunInput,
   type FinalizedAttachmentMetadata,
   type FinalizedAttachmentClosure,
   type FenceRunFinalizationInput,
-  type PersistedAttachment,
   type PersistedAttachmentReference,
   type PersistedCollectionItem,
-  type PersistedContent,
   type PersistedContentMetadata,
   type PersistedContentChunk,
   type PersistedMember,
   type PersistedSlot,
   type PersistedAttempt,
-  type PersistSealedRunInput,
   type PrepareRunFinalizationInput,
   type PreparedRunFinalization,
   type RunFinalization,
@@ -93,12 +78,10 @@ export {
   type SealedAttachmentDocument,
   type SealedAttachmentMetadata,
   type SealedRunCore,
-  type SealedRunDocument,
   type SealedRunSummary,
   type SealedRunCutoff,
   type SealedRunSummaryPage,
   type SealRunInput,
-  type StageAttachmentInput,
   type StageAttachmentReferencesInput,
   type StageCollectionItemsInput,
   type StageSealEntriesInput,
@@ -106,7 +89,7 @@ export {
   type StageRunCoreInput,
 } from "./types.ts";
 
-export { inspectProjectRecordDatabase, recordSqlitePath, reopenProjectDatabase, type ProjectRecordDatabaseInspection };
+export { recordSqlitePath };
 
 /** Fixed Host-private read surface. The SQLite connection and SQL stay encapsulated. */
 export interface PinnedRecordReadSession {
@@ -136,7 +119,6 @@ export interface PinnedRecordReadSession {
     maximumCandidateRuns: number,
     includeTargets?: boolean,
   ) => AttemptLocatorCandidates;
-  readonly readSealedRunDocument: (runId: string) => SealedRunDocument | undefined;
   readonly readSealedRunCore: (runId: string, lazyAttachments?: boolean) => SealedRunCore | undefined;
   readonly readContentChunkPage: (contentId: string, afterOrdinal: number, pageSize: number) => ContentChunkPage;
   readonly readCollectionItemPage: (attachmentId: string, afterOrdinal: number, pageSize: number) => CollectionItemPage;
@@ -263,8 +245,6 @@ function openPinnedRecordReadSession(
         readBounded("find-attempt-locator", () =>
           findAttemptLocatorCandidatesOnConnection(connection, locator, maximumCandidateRuns, includeTargets),
         ),
-      readSealedRunDocument: (runId: string) =>
-        readBounded("read-sealed-run-document", () => readSealedRunDocumentOnConnection(connection, runId)),
       readSealedRunCore: (runId: string, lazyAttachments = false) =>
         readBounded("read-sealed-run-core", () =>
           readSealedRunCoreOnConnection(
@@ -323,94 +303,4 @@ export function openHostOwnedRecordReadSession(
   operationScoped = false,
 ): PinnedRecordReadSession {
   return openPinnedRecordReadSession(generationPath, "private-generation", deadlineEpochMs, operationScoped);
-}
-
-function withSession<A>(session: PinnedRecordReadSession, use: (session: PinnedRecordReadSession) => A): A {
-  try {
-    return use(session);
-  } finally {
-    session.close();
-  }
-}
-
-export function readSealedRunSummary(recordStorageRoot: string, runId: string): SealedRunSummary | undefined {
-  return withSession(openOperationalRecordReadSession(recordStorageRoot), (session) =>
-    session.readSealedRunSummary(runId),
-  );
-}
-
-export function listSealedRunSummaries(
-  recordStorageRoot: string,
-  afterRunId = "",
-  pageSize = 100,
-): readonly SealedRunSummary[] {
-  return withSession(
-    openOperationalRecordReadSession(recordStorageRoot),
-    (session) => session.readSealedRunSummaryPage(afterRunId, pageSize).summaries,
-  );
-}
-
-export function readSealedRunSummaryPage(
-  recordStorageRoot: string,
-  afterRunId = "",
-  pageSize = 100,
-  expectedCutoffIdentity?: string,
-): SealedRunSummaryPage {
-  return withSession(openOperationalRecordReadSession(recordStorageRoot), (session) =>
-    session.readSealedRunSummaryPage(afterRunId, pageSize, expectedCutoffIdentity),
-  );
-}
-
-export function findAttemptLocatorCandidates(
-  recordStorageRoot: string,
-  locator: string,
-  maximumCandidateRuns: number,
-): AttemptLocatorCandidates {
-  return withSession(openOperationalRecordReadSession(recordStorageRoot), (session) =>
-    session.findAttemptLocatorCandidates(locator, maximumCandidateRuns),
-  );
-}
-
-export function readCollectionItemPage(
-  recordStorageRoot: string,
-  attachmentId: string,
-  afterOrdinal: number,
-  pageSize: number,
-): CollectionItemPage {
-  return withSession(openOperationalRecordReadSession(recordStorageRoot), (session) =>
-    session.readCollectionItemPage(attachmentId, afterOrdinal, pageSize),
-  );
-}
-
-export function readSealedRunDocument(recordStorageRoot: string, runId: string): SealedRunDocument | undefined {
-  return withSession(openOperationalRecordReadSession(recordStorageRoot), (session) =>
-    session.readSealedRunDocument(runId),
-  );
-}
-
-export function readSealedRunCore(recordStorageRoot: string, runId: string): SealedRunCore | undefined {
-  return withSession(openOperationalRecordReadSession(recordStorageRoot), (session) =>
-    session.readSealedRunCore(runId),
-  );
-}
-
-export function readContentChunkPage(
-  recordStorageRoot: string,
-  contentId: string,
-  afterOrdinal: number,
-  pageSize: number,
-): ContentChunkPage {
-  return withSession(openOperationalRecordReadSession(recordStorageRoot), (session) =>
-    session.readContentChunkPage(contentId, afterOrdinal, pageSize),
-  );
-}
-
-export function validateRecordDatabase(recordStorageRoot: string, sealedOnly = false): number {
-  const connection = openImmutableRecordReader(recordSqlitePath(recordStorageRoot));
-  try {
-    validateExactSchema(connection);
-    return verifyAllSealedRuns(connection, sealedOnly);
-  } finally {
-    closeRecordDatabase(connection);
-  }
 }

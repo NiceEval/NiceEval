@@ -161,28 +161,28 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
       evals: {
         "presets.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { binaryJudge, defineJudge, factuality, faithfulness, instructionFollowing, pairwisePreference } from "niceeval/expect";
+          import { defineJudge, defineGrade, factuality, faithfulness, instructionFollowing, pairwisePreference } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("run");
               const mat: Record<string, string> = { marker: "ORIGINAL_SNAPSHOT" };
-              t.judge(mat, defineJudge({ rubric: "Check", anchors: [{ measurement: 0, description: "Bad" }, { measurement: 0.5, description: "Mid" }, { measurement: 1, description: "Good" }] })).score(4).label("rubric");
+              t.check(mat, defineGrade({ rubric: "Check", anchors: [{ measurement: 0, description: "Bad" }, { measurement: 0.5, description: "Mid" }, { measurement: 1, description: "Good" }] })).score(4).label("rubric");
               mat.marker = "MUTATED_AFTER_REGISTRATION";
-              t.judge({ ans: "ok" }, binaryJudge({ rubric: "Is satisfied" })).score(2).label("binary");
-              t.judge({ input: "q", output: "a", expected: "a" }, factuality()).score(2).label("factuality");
-              t.judge({ input: "q", output: "a", context: "ctx" }, faithfulness()).score(2).label("faithfulness");
-              t.judge({ instructions: ["i1", "i2"], output: "o" }, instructionFollowing()).score(2).label("instructions");
-              t.judge({ instructions: "i", output: "a", reference: "b" }, pairwisePreference()).score(2).label("pairwise");
+              t.check({ ans: "ok" }, defineJudge({ rubric: "Is satisfied" })).score(2).label("binary");
+              t.check({ input: "q", output: "a", expected: "a" }, factuality()).score(2).label("factuality");
+              t.check({ input: "q", output: "a", context: "ctx" }, faithfulness()).score(2).label("faithfulness");
+              t.check({ instructions: ["i1", "i2"], output: "o" }, instructionFollowing()).score(2).label("instructions");
+              t.check({ instructions: "i", output: "a", reference: "b" }, pairwisePreference()).score(2).label("pairwise");
             },
           });
         `,
         "typesafe-anchors.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("run");
-              t.judge({ text: "hello" }, defineJudge({
+              t.check({ text: "hello" }, defineGrade({
                 rubric: "Non-equidistant anchors",
                 anchors: [
                   { measurement: 0, description: "Zero" },
@@ -267,7 +267,7 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
           import { readFileSync } from "node:fs";
           import { fileURLToPath } from "node:url";
           import { defineScoreEval } from "niceeval";
-          import { defineJudge } from "niceeval/expect";
+          import { defineGrade } from "niceeval/expect";
           import { judgeImage } from "niceeval/judge";
           const _unused = ${pngArrayLiteral};
           const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL("../screenshot.png", import.meta.url))));
@@ -277,7 +277,7 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
               const img = judgeImage({ body: bytes, mediaType: "image/png" });
               bytes.fill(0); // Mutating source array after judgeImage() must not change sealed bytes
               const mat: Record<string, unknown> = { action: "original-action", screenshot: img };
-              t.judge(mat, defineJudge({ rubric: "Check screenshot" })).score(4).label("vision");
+              t.check(mat, defineGrade({ rubric: "Check screenshot" })).score(4).label("vision");
               mat.action = "MUTATED_AFTER_REGISTRATION";
             },
           });
@@ -379,11 +379,11 @@ describe("Judge score reconciliation, presets, headers, and image relocation", (
       evals: {
         "partial.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { binaryJudge } from "niceeval/expect";
+          import { defineJudge } from "niceeval/expect";
           export default defineScoreEval({
             async test(t) {
               await t.send("run");
-              t.judge({ ans: "ok" }, binaryJudge({ rubric: "Satisfied" })).score(1).label("partial-cf");
+              t.check({ ans: "ok" }, defineJudge({ rubric: "Satisfied" })).score(1).label("partial-cf");
             },
           });
         `,
@@ -662,12 +662,12 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
       evals: {
         "audit.eval.ts": `
           import { defineScoreEval } from "niceeval";
-          import { defineJudgeAgent, defineJudge, equals } from "niceeval/expect";
+          import { defineJudgeAgent, defineGrade, equals } from "niceeval/expect";
           const reviewer = defineJudgeAgent({ maxTurns: 8, timeoutMs: 20_000 });
           export default defineScoreEval({
             async test(t) {
               const turn = await t.send("Write evidence.");
-              t.judge("application evidence", defineJudge({ rubric: "Ordinary check" })).score(1).label("Ordinary review");
+              t.check("application evidence", defineGrade({ rubric: "Ordinary check" })).score(1).label("Ordinary review");
               const mat: Record<string, string> = { marker: "ORIGINAL_MATERIAL" };
               const first = reviewer(t, { context: mat });
               mat.marker = "MUTATED_MATERIAL";
@@ -683,7 +683,7 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
               const second = reviewer(turn, { context: { marker: "SECOND_SESSION" } });
               second.judge("Check the preceding review's file").score(1).label("Following session");
               // Ordinary assertion registered last still executes before Agent Judge
-              t.sandbox.unchangedWithin(["review.txt"]).label("Before review");
+              t.sandbox.unchangedWithin(["review.txt"]).gate().label("Before review");
             },
           });
         `,
@@ -695,7 +695,7 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
               await t.send("Write evidence.");
               const first = defineJudgeAgent({ maxTurns: 8 })(t, { context: { marker: "B" } });
               first.judge("First question").label("First review");
-              await t.check(false, equals(true)).orStop();
+              await t.check(false, equals(true)).require();
               first.judge("Skipped after stop").label("Skipped after stop");
             },
           });
@@ -820,7 +820,7 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
     const [execDoc] = await showJsonDocuments(cwd, [locator, "execution"]);
     expect(JSON.stringify(execDoc)).not.toContain("judge.request");
 
-    // Barrier stopped at ordinary .orStop() before Agent Judge ran
+    // Barrier stopped at ordinary .require() before Agent Judge ran
     const [barrierDoc] = await showJsonDocuments(cwd, [barrierLocator]);
     const barrierAttempt = narrowInspectionSuccess(barrierDoc!, "attempt.get");
     if (!barrierAttempt.success) throw new Error(barrierAttempt.reason);

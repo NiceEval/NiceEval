@@ -43,15 +43,15 @@ interface UserHandle {
   readonly replyCount: number;          // 本实例已完成的回答次数
   readonly turns: readonly Turn[];      // 本实例续答产生的全部 Turn
   /** 读 turn 的提问并回答一次，作为同一 session 的下一轮发送，返回新的 Turn。 */
-  reply(turn: Turn): Promise<Turn>;
+  reply(turn: Turn, options?: { readonly allowFailed?: boolean }): Promise<Turn>;
   /** 回复 turn，并在后续 Turn 仍为 waiting 时继续自动代答（默认最多 6 轮）。 */
-  continue(turn: Turn, options?: { readonly maxReplies?: number }): Promise<Turn>;
+  continue(turn: Turn, options?: { readonly maxReplies?: number; readonly allowFailed?: boolean }): Promise<Turn>;
 }
 
 declare function defineUser(definition: UserDefinition): UserDefinition;
 declare function defineUser(instructions: string, options?: { readonly timeoutMs?: number }): UserDefinition;
 // t.user(definitionOrInstructions, options?): UserHandle —— Agent 的 t 与 Session 上可用
-// t.send(input, { user?, maxReplies? }): Promise<Turn> —— waiting 期间自动由模拟用户代答
+// t.send(input, { user?, maxReplies?, allowFailed? }): Promise<Turn> —— waiting 期间自动由模拟用户代答
 ```
 
 - `defineUser` 从 `niceeval` 导出，同时支持对象与字符串简写 `defineUser("...")`。instructions 去空白后非空，长度不设领域上限，能否发送由模拟用户模型的上下文决定；timeoutMs 为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。定义没有名字。
@@ -65,6 +65,7 @@ declare function defineUser(instructions: string, options?: { readonly timeoutMs
 - 请求带非空 options 时只接受该请求的 option id；没有选项时只接受文本。提交按原请求顺序构造结构化 responses 与文本投影，不能仅把文字拼进 `send`。合法提交至多驱动一次下一轮。
 - 发出的内容就是这一轮的用户消息，出现在被测 agent 的 history 与 `show @<locator> execution` 里，和作者手写的消息一样计入这轮输入。
 - `t.send(input, { user, maxReplies })` 仅在 `status === "waiting"` 时自动续答；`user.continue(turn, { maxReplies })` 先对 `turn` 回复一轮，随后在 `waiting` 时继续续答。两者默认 `maxReplies` 均为 6，达到上限仍 `waiting` 时返回当前 Turn，不抛错。
+- `reply` 与 `continue` 得到失败 Turn 时，和 `t.send` 一样默认使 Eval 失败并停止，传 `allowFailed: true` 放行，见[失败 Turn](context.md#失败-turn)。检查发生在执行活动保存之后；`replyCount` 与 `turns` 照常计入这一轮。
 
 ## 模拟用户 agent
 

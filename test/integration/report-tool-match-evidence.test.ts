@@ -24,11 +24,6 @@ const viewModules = {
 };
 // Structural views of the loaded modules: the test project carries no React or View type sources.
 type ViewElement = { readonly type: unknown };
-interface AssertionView {
-  readonly evidence: unknown;
-  readonly display: { readonly name: string };
-  readonly decision: { readonly result: string };
-}
 const viewRequire = createRequire(new URL("../../packages/niceeval/package.json", import.meta.url));
 const { createElement } = (await import(viewRequire.resolve("react"))) as {
   createElement: (type: unknown, props: Record<string, unknown>) => ViewElement;
@@ -36,8 +31,8 @@ const { createElement } = (await import(viewRequire.resolve("react"))) as {
 const { renderToStaticMarkup } = (await import(viewRequire.resolve("react-dom/server"))) as {
   renderToStaticMarkup: (element: ViewElement) => string;
 };
-const { projectAssertion } = (await tsImport(`${insight}/attempt/model/assemble.ts`, viewModules)) as {
-  projectAssertion: (document: unknown, locator: string) => AssertionView;
+const { assertionEvidence } = (await tsImport(`${insight}/attempt/model/assertion-evidence.ts`, viewModules)) as {
+  assertionEvidence: (assertion: unknown, locator: string, generationId: string) => unknown;
 };
 const { AssertionEvidence } = (await tsImport(
   `${insight}/components/primitives/assertion-evidence.tsx`,
@@ -214,20 +209,20 @@ beforeAll(async () => {
     const toolCalls = trace.value.trace.conversation.items.filter((item) => item.kind === "tool-call");
     let commandLedger: readonly unknown[] = [];
     for (const item of await readAssertionsList(cwd, publication.attemptLocator)) {
-      const { detail } = await readFullAssertionEntry(cwd, publication.attemptLocator, item.entryId);
+      const { detail, entry } = await readFullAssertionEntry(cwd, publication.attemptLocator, item.entryId);
       if (item.display.label === "command") commandLedger = toolLedgerRows(detail);
-      const view = projectAssertion(detail, publication.attemptLocator);
+      const evidence = assertionEvidence(detail.assertion, publication.attemptLocator, "generation");
       for (const locale of locales) {
         rendered.push({
           sequence,
           label: String(item.display.label),
           locale,
-          decision: view.decision.result,
+          decision: entry.decision.result,
           html: renderToStaticMarkup(
             createElement(AssertionEvidence, {
-              content: view.evidence,
-              label: view.display.name,
-              state: view.decision.result === "matched" ? "matched" : "mismatched",
+              content: evidence,
+              label: String(item.display.label),
+              state: entry.decision.result === "matched" ? "matched" : "mismatched",
               locale,
             }),
           ),

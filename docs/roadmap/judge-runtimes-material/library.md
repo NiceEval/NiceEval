@@ -93,7 +93,7 @@ interface JudgeCheck<Recipe extends JudgeRecipe<any, unknown>> {
 `Control` 是 runtime-specific recipe control：LLM recipe 使用 rubric、anchors、Decision schema 与静态判分图，Agent recipe 使用 rubric、anchors 与调查指令。事实参考不属于 control；expected answer、source text、policy 或 reference implementation 必须占用 `definition-reference` input。
 
 Recipe 的 input 采用有序 tuple；tuple 顺序同时拥有 render order 与 canonical digest order。`identity` 是稳定引用，
-全部 control 的 canonical digest 才是复用身份。同一评分定义中，相同 identity 对应不同 digest 时在 planning 阶段失败。
+全部 control 的 canonical digest 才是复用身份。同一 Eval 定义中，相同 identity 对应不同 digest 时在 planning 阶段失败。
 
 所有 input 都是 required。`one` 绑定一个 View；`many` 绑定非空 readonly array，并保留作者顺序。View kind、source role、MIME、数量或预算与 schema 不符时，`judge.check(...)` 同步拒绝，不创建 Assertion。
 
@@ -101,7 +101,7 @@ Recipe 的 input 采用有序 tuple；tuple 顺序同时拥有 render order 与 
 
 ## Turn Material
 
-运行中的 Turn 与 Replayable Grading 取得的 sealed Turn 暴露同一组只读入口：
+运行中的 Turn 与重放时由交互记录还原的 Turn 暴露同一组只读入口：
 
 ```ts
 interface TurnMaterial {
@@ -197,7 +197,7 @@ interface ExecutionMaterialFactory {
   }): JudgeMaterialView<"custom-file", "custom">;
 }
 
-interface GradingMaterialFactory {
+interface DefinitionMaterialFactory {
   customText(options: {
     readonly name: string;
     readonly text: string;
@@ -233,33 +233,24 @@ const resultFile = t.material.customFile({
 
 `customFile` 接受已经读取的 bytes，不接受 Sandbox path。调用时内容立即进入 Execution graph；Execution seal 后不能补录。
 
-Grading definition 阶段使用另一组构造器：
+Eval 定义自带的参考资料使用另一组构造器：
 
 ```ts
-const definition = defineGrading({
-  version: "answer-quality/v2",
-  evaluationKind: "score",
-  async grade(g) {
-    const expected = g.material.referenceText({
-      name: "expected-answer",
-      text: "应明确说明失败原因与修复步骤。",
-    });
+test: async (t) => {
+  const expected = t.material.referenceText({
+    name: "expected-answer",
+    text: "应明确说明失败原因与修复步骤。",
+  });
 
-    const policy = g.material.referenceFile({
-      name: "support-policy",
-      source: new URL("./support-policy.md", import.meta.url),
-      mediaType: "text/markdown",
-    });
-
-    const context = g.material.customText({
-      name: "review-context",
-      text: "只检查公开行为。",
-    });
-  },
-});
+  const policy = t.material.referenceFile({
+    name: "support-policy",
+    source: new URL("./support-policy.md", import.meta.url),
+    mediaType: "text/markdown",
+  });
+},
 ```
 
-`referenceText` 与 `referenceFile` 都产生 `sourceRole: "definition-reference"`；`customText` 始终是 `custom`，不能当作 reference 的糖。`referenceFile` 只接受受管 definition file loader，求值时读取当前评分定义的文件并校验 digest，不访问历史或 live execution workspace。
+`referenceText` 与 `referenceFile` 都产生 `sourceRole: "definition-reference"`；`customText` 始终是 `custom`，不能当作 reference 的糖。`referenceFile` 只接受受管 definition file loader，求值时读取当前 Eval 定义的文件并校验 digest，不访问历史或 live execution workspace。
 
 构造器只接受 string、bytes 或上述受管 file loader。它们拒绝 object、Turn、events、`toolCalls` 与 material-like object。作者可以先显式 `JSON.stringify(...)` 再创建 `customText`；这会成为 manifest 中可审计的显式 overgrant，而不是系统暗中扩张材料。
 

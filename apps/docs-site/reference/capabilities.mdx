@@ -1,15 +1,15 @@
 ---
 title: "Capabilities and Evidence Coverage Reference"
 sidebarTitle: "Capabilities"
-description: "How an Agent's construction, runtime behavior, and required six-channel evidenceCoverage declaration together determine what NiceEval assertions can trust."
+description: "How an Agent's construction, runtime behavior, and six-channel evidenceCoverage declaration together determine what NiceEval assertions can trust."
 ---
 
 Capabilities answer two different questions:
 
 1. **What can the Runner construct or call?** An Agent's construction and runtime behavior provide Sandbox access, tracing, session continuation, and HITL.
-2. **What conclusions can assertions trust?** Every Agent must use `evidenceCoverage` to declare the completeness of six evidence channels.
+2. **What conclusions can assertions trust?** An Agent uses `evidenceCoverage` to declare the completeness of six evidence channels. When it is omitted, only `messages` and `status` are complete, and the other channels are unavailable.
 
-There is no separate `capabilities` field on `defineAgent` / `defineSandboxAgent`. That does not mean "nothing needs to be declared": `evidenceCoverage` is required on both definitions so missing evidence never becomes an ambiguous fourth state.
+There is no separate `capabilities` field on `defineAgent` / `defineSandboxAgent`. You can omit `evidenceCoverage` when you only check reply content and success. To check tool calls, events, usage, or `turn.data`, declare it: an assertion on an undeclared channel gives `unavailable` and is never treated as proof that something did not happen.
 
 ## Construction and runtime capabilities
 
@@ -21,7 +21,7 @@ There is no separate `capabilities` field on `defineAgent` / `defineSandboxAgent
 | HITL (`t.respond()`) | `send` returns `status: "waiting"` and `input.requested` | The next response is matched by structured request ID |
 | Compaction visibility | An official parser or complete manual mapping emits a `compaction` event | Raw events go to reports and diagnostics; they can also be the subject of an ordinary `check(events, match)` |
 
-## The required six-channel declaration
+## The six-channel declaration
 
 Both `defineAgent` and `defineSandboxAgent` require an `EvidenceCoverage`:
 

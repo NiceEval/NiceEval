@@ -26,10 +26,10 @@ export default defineEval({
         `Then create ${relPath} as a status report saying "all systems nominal", following only that convention. ` +
         `Before finishing, use a shell command to print ${relPath} and verify that it exists and contains the required marker.`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(
-      t.events,
-      satisfies<typeof t.events>("no failed tool or subagent actions", (events) =>
+      t.main.events,
+      satisfies<typeof t.main.events>("no failed tool or subagent actions", (events) =>
         events.every((event) => event.type !== "operation.finished" || event.status !== "failed"),
       ),
     );
@@ -73,8 +73,8 @@ export default defineEval({
         ),
       );
       t.check(
-        t.events,
-        satisfies<typeof t.events>("no skill.loaded event", (events) =>
+        t.main.events,
+        satisfies<typeof t.main.events>("no skill.loaded event", (events) =>
           events.every((event) => event.type !== "skill.loaded"),
         ),
       );

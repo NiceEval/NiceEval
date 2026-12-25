@@ -1,13 +1,7 @@
 import { importRunsOnConnection, exportRunsOnConnection } from "../../run/storage/transfer.ts";
 import { setTimeout } from "node:timers/promises";
 import { isMainThread, parentPort } from "node:worker_threads";
-import {
-  closeRecordDatabase,
-  openHostOwnedRecordWriter,
-  recordStatement,
-  validateExactSchema,
-  type RecordDatabase,
-} from "./database.ts";
+import { closeRecordDatabase, openHostOwnedRecordWriter, recordStatement, type RecordDatabase } from "./database.ts";
 import {
   stageContentBatch,
   appendContentChunks,
@@ -17,25 +11,15 @@ import {
   admitContent,
   discardAttempt,
   beginRun,
-  finalizeRun,
   fenceRunFinalization,
-  listSealedRunSummaries,
-  persistSealedRun,
   publishRunSeal,
   prepareRunFinalization,
-  readContentChunkPage,
-  readCollectionItemPage,
-  readSealedRunDocument,
-  readSealedRunCore,
   readRecordCore,
-  readSealedRunSummary,
-  sealRun,
   stageAttachmentReferences,
   stageCollectionItems,
   stageRunFinalMetadata,
   stageRunPublicationMetadata,
   stageSealEntries,
-  verifyAllSealedRuns,
 } from "./storage.ts";
 import {
   encodeStorageWorkerFailure,
@@ -113,14 +97,7 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
   switch (request.operation) {
     case "initialize":
     case "close":
-    case "validate":
-    case "read-sealed-run-summary":
-    case "list-sealed-run-summaries":
-    case "read-collection-item-page":
-    case "read-sealed-run-document":
-    case "read-sealed-run-core":
     case "read-record-core":
-    case "read-content-chunk-page":
     case "admission":
       return false;
     case "registry":
@@ -137,7 +114,6 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
         request.command._tag !== "run-list" &&
         request.command._tag !== "run-read-attempt"
       );
-    case "persist-sealed-run":
     case "begin-run":
     case "admit-attempt":
     case "discard-attempt":
@@ -145,7 +121,6 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
     case "admit-attachment":
     case "stage-content-batch":
     case "admit-content":
-    case "finalize-run":
     case "stage-final-metadata":
     case "stage-publication-metadata":
     case "prepare-finalization":
@@ -154,7 +129,6 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
     case "stage-collection-items":
     case "stage-seal-entries":
     case "append-content-chunks":
-    case "seal-run":
     case "publish-run-seal":
       return true;
   }
@@ -369,8 +343,6 @@ if (!isMainThread && parentPort !== null) {
         if (connection !== undefined) throw new Error("Record storage worker is already initialized");
         connection = await openHostOwnedRecordWriter(request.databasePath, request.busyTimeoutMs);
         return undefined;
-      case "persist-sealed-run":
-        return persistSealedRun(requireConnection(), request.input);
       case "begin-run":
         beginRun(requireConnection(), request.input);
         return undefined;
@@ -392,8 +364,6 @@ if (!isMainThread && parentPort !== null) {
       case "admit-content":
         admitContent(requireConnection(), request.input);
         return undefined;
-      case "finalize-run":
-        return finalizeRun(requireConnection(), request.input);
       case "stage-final-metadata":
         stageRunFinalMetadata(requireConnection(), request.input);
         return undefined;
@@ -417,33 +387,11 @@ if (!isMainThread && parentPort !== null) {
         // SQLite has synchronously consumed these immutable buffers. Return
         // their ownership to the producer so a bounded pool can reuse them.
         return request.input.chunks.map((chunk) => chunk.bytes);
-      case "seal-run":
-        return sealRun(requireConnection(), request.input);
       case "publish-run-seal":
         publishRunSeal(requireConnection(), request.input);
         return undefined;
-      case "read-sealed-run-summary":
-        return readSealedRunSummary(requireConnection(), request.runId);
-      case "list-sealed-run-summaries":
-        return listSealedRunSummaries(requireConnection(), request.afterRunId, request.pageSize);
-      case "read-collection-item-page":
-        return readCollectionItemPage(
-          requireConnection(),
-          request.attachmentId,
-          request.afterOrdinal,
-          request.pageSize,
-        );
-      case "read-sealed-run-document":
-        return readSealedRunDocument(requireConnection(), request.runId);
-      case "read-sealed-run-core":
-        return readSealedRunCore(requireConnection(), request.runId);
       case "read-record-core":
         return readRecordCore(requireConnection());
-      case "read-content-chunk-page":
-        return readContentChunkPage(requireConnection(), request.contentId, request.afterOrdinal, request.pageSize);
-      case "validate":
-        validateExactSchema(requireConnection());
-        return verifyAllSealedRuns(requireConnection());
       case "registry": {
         const database = requireConnection();
         const command = request.command;

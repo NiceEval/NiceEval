@@ -7,7 +7,7 @@ export default defineEval({
   description: "live-progress: TTY 在 UI Message Stream 完成前显示 user 与完整 tool input",
   async test(t) {
     const turn = await t.send(`${USER_SENTINEL}: send the deterministic live progress request`);
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes("local-live-progress-complete"));
   },
 });

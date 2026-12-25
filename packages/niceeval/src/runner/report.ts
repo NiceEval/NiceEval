@@ -145,7 +145,7 @@ function addTokens(total: number | undefined, value: number | undefined): number
 /** 全局汇总:verdict 计数 + token / cost 折叠。按 attempt 计(eval 级折叠见 shared/verdict.ts)。不接收 agent/model —— 一次 Invocation 可能横跨多个配置,身份从逐条 `EvalResult` 读取。 */
 export function summarize(
   results: EvalResult[],
-  reusedAttempts: readonly import("./reuse-readback.ts").CurrentReusedAttemptReadback[],
+  reusedAttempts: InvocationSummary["reusedAttempts"],
   startedAt: string,
   durationMs: number,
   name?: LocalizedText,

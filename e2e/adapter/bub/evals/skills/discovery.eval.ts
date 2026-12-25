@@ -10,7 +10,7 @@ export default defineEval({
         `从已发现的项目 Skill 里找到负责 review conventions 的 Skill。用原生 skill 工具加载它，` +
         `然后告诉我文件里记载的魔法词。`,
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes(MAGIC_WORD));
     turn.calledTool(toolMatch("skill", { input: jsonMatch({ name: "review" }), status: "completed" }));
   },

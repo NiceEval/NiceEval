@@ -1,11 +1,14 @@
 # 修改评测源码后只重跑受影响项
 
 修改某个 Eval 的任务或断言，只会改变该 Eval 的源码闭包指纹；同一 Experiment 中其它 Eval 继续沿用。
-修改项目根内被多个 Eval 导入的共享文件，则所有依赖它的 Eval 重跑。
+修改项目根内被多个 Eval 导入的共享文件，会影响所有依赖它的 Eval。
 
-修改后先运行 `niceeval show`：当前目标仍包含受影响的 Eval，但对应位置显示 `gap: identity-mismatch`，
+受影响的 Eval 先尝试[重判](../../replayable-grading/use-case/change-criteria.md)：发给 Agent 的消息与 Sandbox 操作都没有变化时，不重跑 Agent。
+下文的“重跑”适用于消息、上传内容或命令改变，以及不能证明重判正确的 Eval。
+
+修改后先运行 `niceeval show`：当前目标仍包含受影响的 Eval，但对应位置显示 `gap: grading-identity-mismatch`，
 并保留旧 Attempt 的查看入口。旧得分不进入当前成绩。再运行同一范围的 `niceeval exp --dry`，
-应只看到这些缺口执行，其它位置沿用。
+应只看到这些缺口重判或执行，其它位置沿用。
 
 如果只想整理目录或换个文件名，见[把评估或实验文件移到子目录](move-files.md)。
 
@@ -29,6 +32,6 @@ Eval 顶层调用共享模块里的函数读自己的 fixture 时，改这份 fi
 | 本地跑测试冒出 `__pycache__` 等生成物 | 同样作废——在 file source 的 `ignore` 中排除生成物 |
 | 重新 `git clone`、改权限位 | 一条不动，哈希只认内容与相对路径 |
 
-改了判据没有「强制沿用旧结果」的出口，这是有意的：判据变了，旧判定就不能再采信，宁可多烧一次。
-`niceeval accept @<旧 locator> --dry` 必须解释判据变化并拒绝采用；正式采用同样失败且不写入 Run。
+改了判据没有「强制沿用旧结果」的出口，这是有意的：判据变了，旧判定就不能再采信，必须重判或重跑。
+`niceeval exp accept @<旧 locator> --dry` 必须解释判据变化并拒绝采用；正式采用同样失败且不写入 Run。
 判据没变但要重跑的场景走 [`--rerun`](README.md#--rerun)。

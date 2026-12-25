@@ -207,7 +207,7 @@ Adapter 按 events、actions、messages、usage、status、data 六类声明采�
 
 ## minimum {#minimum}
 
-`gate(minimum)` 或 `orStop(minimum)` 把 measurement 与有限 `[0,1]` 下限比较，形成同一条局部 Boolean condition
+`gate(minimum)` 或 `require(minimum)` 把 measurement 与有限 `[0,1]` 下限比较，形成同一条局部 Boolean condition
 
 契约：[Assertions](./feature/assertions/README.md#pass-eval)
 
@@ -215,9 +215,9 @@ Adapter 按 events、actions、messages、usage、status、data 六类声明采�
 
 ## authoring stop latch {#authoring-stop-latch}
 
-`.orStop()` 触发后拒绝后续 NiceEval 作者 API 登记的 Attempt 内控制状态
+`.require()` 不满足后拒绝后续 NiceEval 作者 API 登记的 Attempt 内控制状态
 
-契约：[Assertions](./feature/assertions/README.md#orstop)
+契约：[Assertions](./feature/assertions/library/README.md#handle-配置)
 
 ## 自定义适配器 {#custom-adapter}
 
@@ -389,30 +389,6 @@ runner 私有的 git 分类账;只把参照点之后的改动放进 agent 归因
 
 其它写法：`Sandbox template`。
 
-## Sandbox 能力要求 {#sandbox-capability-requirement}
-
-Eval 对 Sandbox 必须兑现的 provider-neutral 约束；它不选择 Provider，也不创建第二个 Sandbox origin
-
-契约：[Nested Docker Architecture](feature/sandbox-nested-docker/architecture/README.md#requirement-与-capability)
-
-其它写法：`Sandbox capability requirement`。
-
-## DockerExecutionRequirement {#docker-execution-requirement}
-
-`docker/v1` 对私有 daemon、Compose、专用 kernel 与最低 Docker data 容量的穷尽要求
-
-契约：[Nested Docker Library](feature/sandbox-nested-docker/library.md#sandboxrequirements)
-
-其它写法：`Docker 执行要求`。
-
-## 专用 kernel {#dedicated-kernel-isolation}
-
-Agent 的 Docker 权限止于当前 guest kernel，不能到达宿主 daemon、kernel 或其它 Attempt
-
-契约：[Nested Docker Architecture](feature/sandbox-nested-docker/architecture/README.md#四个-owner)
-
-其它写法：`dedicated-kernel isolation`。
-
 ## Sandbox 实例 {#sandbox-instance}
 
 Provider 启动的主 Sandbox；存在 sidecar、网络或服务时，同时点名这些伴随资源
@@ -517,20 +493,6 @@ Provider 返回的独立能力句柄；主实例与伴随资源同时 suspend，
 
 其它写法：`Sandbox 留存能力`。
 
-## SandboxAllocation {#sandbox-allocation}
-
-一条 Attempt 对 Provider 实例、私有磁盘与网络的 durable ownership 事实；用 generation fencing 与期望终态支撑 detached recovery
-
-契约：[Nested Docker Architecture](feature/sandbox-nested-docker/architecture/README.md#sandboxallocation)
-
-其它写法：`Sandbox allocation`。
-
-## Docker data allocation {#docker-data-allocation}
-
-每条 Attempt 独占的 Docker data 磁盘；nested Docker 中是 guest 内独立 virtual disk，容量由 `dockerDataBytes` 声明，并绑定 SandboxAllocation 的 allocationId 与 generation
-
-契约：[Nested Docker Architecture](feature/sandbox-nested-docker/architecture/README.md#四个-owner)
-
 ## template owner {#template-owner}
 
 为当前配对提供 template 的 Eval 或 Experiment owner；它只决定 Provider 起点，不形成 action 排序墙
@@ -571,7 +533,7 @@ Provider 返回的独立能力句柄；主实例与伴随资源同时 suspend，
 
 ## Prebuilt environment {#prebuilt-environment}
 
-预装稳定依赖的 Docker image、E2B template 或 Vercel snapshot,供全新 Sandbox 直接使用
+预装稳定依赖的 Docker image、E2B template 或 Instabox snapshot,供全新 Sandbox 直接使用
 
 契约：[Prebuilt environments](feature/sandbox/library/prebuilt-environments.md)
 
@@ -915,7 +877,7 @@ producer 为 turn、item、call、command、usage、interval 与 diagnostic mint
 
 ## Canonical Record {#canonical-record}
 
-项目内唯一 `.niceeval/record.sqlite`；同时是即时可读事实源与通过 graceful portable gate 后可搬运的 artifact
+项目内唯一 `.niceeval/record-4.sqlite`；同时是即时可读事实源与通过 graceful portable gate 后可搬运的 artifact
 
 契约：[Run Architecture](feature/run/architecture/README.md#canonical-record-与-staging)
 
@@ -1083,45 +1045,45 @@ NiceEval 自己维护、供用户审阅 Run、Attempt 与证据的本机 SPA；�
 
 ## 可重评分 Eval {#replayable-eval}
 
-Roadmap 候选：用独立 execution 与 grading definition 保存完整多轮证据，并允许只对 sealed Execution graph 重新评分
+封存一次执行的全部交互，使判据、Judge 或评分故障变化后只重新判分、不重跑被测 Agent 的能力
 
-契约：[可重评分 Eval](roadmap/replayable-grading/README.md)
+契约：[可重评分 Eval](feature/replayable-grading/README.md)
 
 其它写法：`Replayable Eval`。
 
-## Execution graph {#execution-graph}
+## 交互记录 {#interaction-log}
 
-Roadmap 候选：保存一次 replayable Agent 执行的 Session、Turn、Action、显式材料、provenance 与 ExecutionOutcome 的 sealed semantic source graph
+Attempt 的 `niceeval.interaction-log` family：按开始次序封存 `test(t)` 对 Agent 与 Sandbox 的每次交互、参数和完整结果，供重判逐项核对
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#execution-source)
+契约：[可重评分 Eval 架构](feature/replayable-grading/architecture.md#interaction-log)
 
-## Grading {#grading}
+其它写法：`Interaction log`。
 
-Roadmap 候选：当前 GradingDefinition 对一份 sealed Execution graph 复用或产生 Judge Evaluation，再建立不可变 Grading Claim
+## 判分 {#grading}
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#judgeevaluation-与-gradingclaim)
+对一个 Attempt 的一次不可变评分，包含全部 Assertion entry、Note、Judge 用量与来源；同一 Attempt 可以有多份判分
 
-## GradingRun {#grading-run}
+契约：[可重评分 Eval 架构](feature/replayable-grading/architecture.md#判分)
 
-Roadmap 候选：对一个 Experiment Run 已写入 Record 的 SampleManifest 执行或复用全部 Grading 的持久批次
+其它写法：`Grading`。
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#gradingrun-与-gradedsample)
+## 判分身份 {#grading-identity}
 
-## GradingResult {#grading-result}
+决定已有判分能否沿用的输入摘要，包含 Eval 源码、数据、Judge 与评估算法；它与执行身份分开比较
 
-Roadmap 候选：单项 Grading 按 pass 或 score evaluation kind 判别的终态，与 ExecutionOutcome 分开保存
+契约：[可重评分 Eval 架构](feature/replayable-grading/architecture.md#两种身份)
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#gradingrun-与-gradedsample)
+其它写法：`gradingIdentityDigest`。
 
-## SampleManifest {#sample-manifest}
+## Run 归档 {#run-archive}
 
-Roadmap 候选：一个 Experiment Run 写入 Record 的候选分母、Execution graph 引用、carry provenance 与 coverage
+收口的 Run 在 `.niceeval/archive/` 中的稳定 JSON 目录，保存成绩、对话、身份与用量，供后续 NiceEval 版本查看、比较和沿用
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#gradingrun-与-gradedsample)
+契约：[结果保留](feature/result-retention/README.md)
 
 ## Judge Material View {#judge-material-view}
 
-Roadmap 候选：从受管 Execution 或 Grading definition source 创建、只能绑定到 recipe input 的私有品牌 Judge 输入句柄
+Roadmap 候选：从受管 Execution 或 Eval definition source 创建、只能绑定到 recipe input 的私有品牌 Judge 输入句柄
 
 契约：[Judge Material Library](roadmap/judge-runtimes-material/library.md)
 

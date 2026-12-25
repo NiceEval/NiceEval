@@ -1,15 +1,15 @@
 ---
 title: "能力与证据覆盖参考"
 sidebarTitle: "能力位"
-description: "Agent 的构造方式、运行时行为与必填的六通道 evidenceCoverage 声明，怎样共同决定 NiceEval 的断言能相信什么。"
+description: "Agent 的构造方式、运行时行为与六通道 evidenceCoverage 声明，怎样共同决定 NiceEval 的断言能相信什么。"
 ---
 
 能力要回答两个不同的问题：
 
 1. **Runner 能构造或调用什么？** Agent 的构造方式与运行时行为提供 Sandbox、tracing、会话续接和 HITL。
-2. **断言能相信什么结论？** 每个 Agent 都必须用 `evidenceCoverage` 声明六个证据通道的完整性。
+2. **断言能相信什么结论？** Agent 用 `evidenceCoverage` 声明六个证据通道的完整性。省略时只有 `messages` 和 `status` 完整，其余通道不可用。
 
-`defineAgent` / `defineSandboxAgent` 上没有另一个 `capabilities` 字段。这不表示「什么都不用声明」：两种定义的 `evidenceCoverage` 都是必填字段，避免缺失证据变成含糊的第四种状态。
+`defineAgent` / `defineSandboxAgent` 上没有另一个 `capabilities` 字段。只检查回复内容和是否成功时可以不写 `evidenceCoverage`。要检查工具调用、事件、用量或 `turn.data`，就要声明；没有声明的通道上，相关断言得到 `unavailable`，不会被当成没有发生。
 
 ## 构造与运行时能力
 
@@ -23,7 +23,7 @@ description: "Agent 的构造方式、运行时行为与必填的六通道 evide
 
 ## 必填的六通道声明
 
-`defineAgent` 与 `defineSandboxAgent` 都要求一个 `EvidenceCoverage`：
+`defineAgent` 与 `defineSandboxAgent` 都接受一个 `EvidenceCoverage`，声明时写全六个通道：
 
 ```ts
 interface EvidenceCoverage {

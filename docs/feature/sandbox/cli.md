@@ -31,7 +31,7 @@ niceeval exp <experiment> [eval...] --max-before-cache-concurrency 3
 
 `bypass` 禁止 Before cache lookup 与 publication，并真实 replay 全部 eligible before。BuildKey 的 lookup/build 仍照常执行；该选择不改变 BuildKey、BeforeCacheKey、CaseKey、Attempt fingerprint 或 result identity。该 flag 只用于冷路径验收、排障与绕开本机 cache，不是强制重跑历史结果的入口。
 
-`--dry` 无论取值都只计算计划和 identity，固定显示 `cacheLookup: "not-probed"`。运行反馈在 bypass 时显示 `replay · bypass`。Before cache 只管理 NiceEval 创建并登记的 Docker image、远端 snapshot（E2B、OpenSandbox、Instabox）与 Incus prepared artifact。它不接管用户声明的 image、template、snapshot 或 trusted base。
+`--dry` 无论取值都只计算计划和 identity，固定显示 `cacheLookup: "not-probed"`。运行反馈在 bypass 时显示 `replay · bypass`。Before cache 只管理 NiceEval 创建并登记的 Docker image 与远端 snapshot（E2B、OpenSandbox、Instabox）。它不接管用户声明的 image、template 或 snapshot。
 
 `--max-before-cache-concurrency <n>` 是正整数，只临时替代本次 Invocation 的[准备图](../../concepts.md#before-cache-preparation-graph)并发上限；省略时使用 Config 的 `maxBeforeCacheConcurrency`（未配置时沿用 `maxConcurrency`）。它不改变 Attempt 并发或任何身份；某 provider lane 另有 `scheduling.lane.limit` 时，prepare 的实际并发取两个上限的交集。
 
@@ -52,7 +52,7 @@ niceeval exp local onboarding/tool-first --keep-sandbox=all    # passed 也留,�
 - 符合 CLI 输入模型:位置参数选 experiment 路径与 eval,flag 说怎么跑。
 - 留存只跳过销毁这一步：Agent teardown 与已登记 cleanup 照常执行，留下的现场是收尾完成后的状态。
   对应地，timing decoding 的 `phases` 以 `sandbox.suspend` 结尾而没有 `sandbox.stop` 条目。
-  留存提交后现场转入 provider 的休眠形态（docker 停驻容器、e2b pause、vercel stop 后可恢复），不白烧资源。
+  留存提交后现场转入 provider 的休眠形态（docker 停驻容器、e2b pause），不白烧资源。
   suspend 失败时现场保持运行并写入诊断通道，仍按留存处理，不销毁。
   语义见 [Architecture · 各 provider 的留存语义](architecture/README.md#留存keep)。
 - 被中断的 Run 不留存:留存授予发生在 Verdict 与 receipt 收敛的收尾点,Ctrl+C 时还没有 Verdict 的 Attempt 走正常销毁;此前已完成并授予留存的 Sandbox 不被中断收回。
@@ -65,7 +65,6 @@ niceeval exp local onboarding/tool-first --keep-sandbox=all    # passed 也留,�
 - `--keep-sandbox` 与 Experiment 的 [`sandboxReuse: true`](library/reuse.md) 互斥。
   复用的 Sandbox 由多条 Attempt 共享，最终现场不只属于其中一条；组合在创建 Sandbox 前报错。
   Sandbox 预热行为不变,未领用的预创建实例照常销毁。
-- `incusSandbox()` 是 DestroyOnly，与 `--keep-sandbox` 组合在创建资源前报错。nested Docker 的只读诊断入口是 [`niceeval sandbox provider doctor incus`](../sandbox-nested-docker/cli.md)，默认检查 reference domain。
 
 ### run 收尾输出
 
@@ -81,7 +80,7 @@ Human 面板直接展示底层 Provider 的原生接入与销毁命令模板：
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
-`niceeval exp --json` 在事件流追加 `kept` 事件，直接包含底层 Provider 的原生直连命令字段 `nativeCommand` 与销毁命令 `cleanCommand`；Provider 声明保留期限时另带 `expiresAt`。同一安装候选的调用方用 `niceeval/experiment/host` 的 `decodeExpKeptEvent()` 严格解码：
+`niceeval exp --json` 在事件流追加 `kept` 事件，直接包含底层 Provider 的原生直连命令字段 `nativeCommand` 与销毁命令 `cleanCommand`。同一安装候选的调用方用 `niceeval/experiment/host` 的 `decodeExpKeptEvent()` 严格解码：
 
 ```json
 {"event":"kept","locator":"@1VE05BR7061YN","evalId":"onboarding/tool-first","attempt":1,"verdict":"errored","provider":"docker","sandboxId":"a3f9c2d1","nativeCommand":"docker start a3f9c2d1 && docker exec -it a3f9c2d1 /bin/bash","cleanCommand":"docker rm -f a3f9c2d1"}
@@ -97,7 +96,7 @@ NiceEval 保持 core 中立并恪守职责边界：**NiceEval 拥有沙箱的生
 
 NiceEval 不自建中间终端代理、伪终端（PTY）隧道或 WebShell 反代。开发者或 Coding Agent 依据收尾指引直接使用底层 Provider 经工业级验证的成熟 CLI：
 
-各 Provider 的进入与排查命令见对应 Provider 页：[Docker](library/providers/docker/README.md#现场接入与回收)、[Instabox](library/providers/instabox/README.md#现场接入与回收)、[E2B](library/providers/e2b/README.md#现场接入与回收) 与 [Vercel Sandbox](library/providers/vercel/README.md#现场接入与回收)。Kubernetes / 微 VM 等其它运行环境直接调用 `kubectl exec -it <pod> -- /bin/sh` 或对应 Provider 的原生客户端。
+各 Provider 的进入与排查命令见对应 Provider 页：[Docker](library/providers/docker/README.md#现场接入与回收)、[Instabox](library/providers/instabox/README.md#现场接入与回收) 与 [E2B](library/providers/e2b/README.md#现场接入与回收)。Kubernetes / 微 VM 等其它运行环境直接调用 `kubectl exec -it <pod> -- /bin/sh` 或对应 Provider 的原生客户端。
 
 ### 2. 现场变更回放与代码比对（用 Git 与 NiceEval 落盘事实）
 
@@ -154,14 +153,13 @@ NiceEval 不自建中间终端代理或伪终端转发服务，保持 core 中�
 ## 相关阅读
 
 - [CLI 用例](use-case/README.md) —— `--keep-sandbox` 三类问题各自的全流程展示。
-- [Nested Docker CLI](../sandbox-nested-docker/cli.md) —— `doctor incus`、`--development` 与 `--dry` identity。
 - [README](README.md) —— 为什么需要沙箱、provider 统一接口。
 - [Architecture](architecture/README.md) —— 留存决策在 attempt 收尾链里的位置与各 provider 的留存语义。
 - [CLI 内部架构](../../cli.md) —— 命令分派、中断路径与「不留无主沙箱」。
 
 ## Docker image cache inventory
 
-`niceeval docker cache inventory` 只读展示同一 `verified-managed` Docker images Domain 中由 NiceEval 登记的两类 entry：`task-build` 与 `sandbox-before-cache`。JSON 的 `entries` 是以 `kind` 判别的联合；每项稳定显示自身 identity、当前 state、lease 与 hold 数、创建时间、最后成功使用时间与保护截止时间。Domain 摘要另按两种 kind 给出计数。Human 输出逐项显示同一组安全字段，不输出声明正文、holder identity、operation id 或其它内部恢复资料。
+`niceeval docker cache inventory` 只读展示同一 `verified-managed` Docker images Domain 中由 NiceEval 登记的两类 entry：`task-build` 与 `sandbox-before-cache`。后者只包含旧版本保存的准备镜像；当前版本的 before 前缀见[下一节](#远端-snapshot-before-cache-库存与清理)。JSON 的 `entries` 是以 `kind` 判别的联合；每项稳定显示自身 identity、当前 state、lease 与 hold 数、创建时间、最后成功使用时间与保护截止时间。Domain 摘要另按两种 kind 给出计数。Human 输出逐项显示同一组安全字段，不输出声明正文、holder identity、operation id 或其它内部恢复资料。
 
 Human 使用普通英文：两类缓存写成 `build image` 与 `prepared Sandbox`，可复用状态写成 `ready`，
 正在使用写成 `in use`；lease 与 hold 数分别写成 `users` 与 `protected uses`。原始 kind 和 state 只留在 JSON。
@@ -173,14 +171,14 @@ Before cache 进入 inventory 只授予可见性，不把它纳入 `docker cache
 远端 snapshot（Instabox、E2B、OpenSandbox）在 Run 结束时会自动结算当前账号域中已进入 `deleting` 状态的快照（包括被新 generation 取代或发布结果不确定的条目），但不会在普通运行中按年龄或前缀猜测删除其它替换线的 `ready` 快照。要显式查看或回收这些快照，使用 `niceeval sandbox cache`：
 
 ```bash
-niceeval sandbox cache ls [--provider <instabox|e2b|opensandbox>] [--project <name>] [--state <ready|deleting|preparing|deleted|all>] [--remote] [--json]
-niceeval sandbox cache prune [--provider <instabox|e2b|opensandbox>] [--project <name>] [--older-than <duration>] [--all] [--untracked] [--dry] [--json]
+niceeval sandbox cache ls [--provider <docker|instabox|e2b|opensandbox>] [--project <name>] [--state <ready|deleting|preparing|deleted|all>] [--remote] [--json]
+niceeval sandbox cache prune [--provider <docker|instabox|e2b|opensandbox>] [--project <name>] [--older-than <duration>] [--all] [--untracked] [--dry] [--json]
 ```
 
 - `ls` 默认只读列出当前 `NICEEVAL_HOME` 账本中的活跃条目（`ready` / `preparing` / `deleting`），展示可读快照名、Provider、状态、远端 snapshot ID、活跃 hold 计数与创建时间。可传 `--project <name>` 按项目筛选，传 `--state all` 或 `--state deleted` 包含已删记录，传 `--remote` 只读核对 Instabox 账号域中已登记与未登记（`untracked`）的 `niceeval-*` 快照。
 - `prune` 始终尊重 OPS-7 安全边界：
   - 永不删除存在活跃 `sandbox` hold 或未过期 `run` hold 的条目；
-  - 永不删除非 `niceeval-*` 命名的用户自建或 Base 快照；
+  - 永不删除非 `niceeval-*` 命名的用户自建或 Base 快照；Docker 镜像还要核对 label，仍被任何容器使用的镜像标为 `deferred`，留到下次；
   - 默认只结算账本中已标记 `deleting` 且无 hold 的待删条目；传 `--older-than <duration>`（如 `7d`、`24h`）或 `--all` 时，把满足条件且无 hold 的 `ready` 条目原子转为 `deleting` 后再按当前账号凭据执行远端删除与结账；
   - 属于其它账号域（`execution_domain_id` 与当前凭据不匹配）的账本条目会被跳过并明确标注，不会误删；
   - `--untracked` 为显式 opt-in（须同时指定 `--older-than` 或 `--all`），用于在确认没有其它机器或其它 `NICEEVAL_HOME` 共享同一账号后，清理当前账本未登记的远端 `niceeval-*` 快照；

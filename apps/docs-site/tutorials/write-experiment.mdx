@@ -175,7 +175,7 @@ evals: (eval) => eval.id.startsWith("coding/") && eval.tags.includes("coding"),
 | `labels` | Annotations used only for report grouping; neither the Adapter nor evals can read them |
 | `sandbox` | The Sandbox used by Coding Agents; see [Sandbox](/tutorials/sandbox-providers) |
 | `plugins` | Reuse a complete set of run conditions; see [Plugin](/tutorials/plugins) |
-| `setup` / `teardown` | Start and stop services shared by the whole experiment; see [Start Shared Experiment Services](/tutorials/experiment-services) |
+| `before` / `after` | Start and stop services shared by the whole experiment; see [Start Shared Experiment Services](/tutorials/experiment-services) |
 | `sharedState` | An exclusive key for sharing state across runs; see [Start Shared Experiment Services](/tutorials/experiment-services#save-state-across-attempts) |
 
 For the full set of fields, see the [defineExperiment reference](/reference/define-experiment).
@@ -226,9 +226,9 @@ The Adapter reads this configuration from `ctx.models` and hands it to the appli
 
 After the run, use `niceeval show @<locator> usage` to see each model's usage and cost in one run. When Judge usage was not reported, it shows as unavailable, and the total cost gives only the known part.
 
-## Keep experiments importable without secrets (`list` and `--dry`)
+## Keep experiments importable without secrets (`exp list` and `--dry`)
 
-`niceeval list` and `niceeval exp --dry` import every `experiments/*.ts` without requiring runtime secrets. Never throw on missing credential env vars at module top level, or discovery fails with `discovery.import-failed`.
+`niceeval exp list --evals` and `niceeval exp --dry` import every `experiments/*.ts` without requiring runtime secrets. Never throw on missing credential env vars at module top level, or discovery fails with `discovery.import-failed`.
 
 When wiring built-in `codexAgent` or `claudeCodeAgent` to custom env var names, pass lazy getters so credentials resolve only at execution time:
 

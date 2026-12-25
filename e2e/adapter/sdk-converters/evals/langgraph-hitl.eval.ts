@@ -26,7 +26,7 @@ export default defineEval({
     t.requireInputRequest({ action: "approve_change" });
     t.check(draft.reply, includes("langgraph-hitl-runtime-initial:lifecycle"));
     const approved = await t.respond("accept");
-    await approved.succeeded().orStop();
+    await approved.succeeded().require();
     t.check(approved.reply, includes("langgraph-hitl-approved-marker"));
     t.check(
       approved.events,
@@ -50,7 +50,7 @@ export default defineEval({
     t.check(rejectedDraft.status, equals("waiting"));
     rejectedSession.requireInputRequest({ action: "approve_change" });
     const rejected = await rejectedSession.respond("ignore");
-    await rejected.succeeded().orStop();
+    await rejected.succeeded().require();
     t.check(rejected.reply, includes("langgraph-hitl-rejected-marker"));
     t.check(
       rejectedSession.events,

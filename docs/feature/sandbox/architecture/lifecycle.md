@@ -37,7 +37,7 @@ discovery
 矩阵允许出现多个 template,但不允许任一配对出现零份或两份。
 只要一条边非法,整个 Run 在 Provider 文件读取、网络、build 与 Sandbox create 前失败。
 
-`niceeval check <experiment>` 在 pure link 后停止。
+`niceeval exp <experiment> --dry=check` 在 pure link 后停止。
 `--dry` 与正常运行消费同一份 linked matrix,不重新选择 template。
 
 每个合法配对再把自己的 template 交给它绑定的 Provider planner:
@@ -47,12 +47,9 @@ linked pair
   -> 读取本地 Compose / Dockerfile 输入
   -> 确定目标平台与 provider locator
   -> 校验 Agent capability requirement
-  -> 比较 Eval sandboxRequirements 与 Provider capability receipt
   -> SandboxProviderPlan
   -> fingerprint
 ```
-
-nested Docker 的 requirement / capability 比较在 create、模型调用和 Attempt dispatch 之前完成。不满足时返回 `sandbox-capability-unsatisfied`；不回退宿主 socket、raw / managed DinD 或 privileged outer container。`incusSandbox()` 是 DestroyOnly：`--keep-sandbox` 与 `sandboxReuse` 在创建资源前失败。完整时序见 [Nested Docker Lifecycle](../../sandbox-nested-docker/architecture/lifecycle.md)。
 
 planner 只做只读文件与网络读取,不 build、不创建资源。
 不同配对的 template 可以由不同 Provider 承接;相同物理输入按 BuildKey 共享构建工作。
@@ -172,7 +169,7 @@ reset 语义、寿命确认与污染诊断见 [Sandbox 复用](../library/reuse.
 
 ## 命令计划怎样投影这条时序
 
-`niceeval debug <experiment> <eval>` 直接消费 link 与 physical planning 的完成态，把本页时序投影为 Experiment → lane → Planned attempt。它不读取 Record、reuse、carry 或 cache inventory。装配器拥有生命周期语义；human 的逐节点 `COMMAND PLAN` 区域框和 JSON 的 `commandPlan` 只投影同一棵树，不能各自重排节点。
+`niceeval exp <experiment> <eval> --dry=steps` 直接消费 link 与 physical planning 的完成态，把本页时序投影为 Experiment → lane → Planned attempt。它不读取 Record、reuse、carry 或 cache inventory。装配器拥有生命周期语义；human 的逐节点 `COMMAND PLAN` 区域框和 JSON 的 `commandPlan` 只投影同一棵树，不能各自重排节点。
 
 Provider capacity reservation 是 Provider 创建 Sandbox 的准入条件，不是已经开始创建 Sandbox 的事实。等待 reservation 的 Attempt 保持 queued，并携带 provider-capacity reason；reservation granted 后才进入 `sandbox.create`。等待者不占普通 sandbox semaphore；公平 admission 与可缓存 preparation 都服从本页同一条时序。
 
@@ -211,7 +208,7 @@ Attempt elapsed 只计算本次 queue、restore、action replay、Agent 与 Eval
 | 暖运行 | 相同 BuildKey 与 BeforeCacheKey 可命中；仍真实执行 barrier 之后的 action、Agent 与 Eval test |
 | 只改 Eval/test | BuildKey 与未改 before 的 BeforeCacheKey 保持相同并命中；Attempt/result identity 按 Eval 变化，secret overlay、Agent 与 test 仍真实执行 |
 
-验收从安装后的 `niceeval exp`、`niceeval debug` 与公开结果读取这些事实，不直接读取 Docker 私有 cache image。secret overlay 用非敏感 marker 证明执行次数；真实 secret 不进入 fixture 收据、命令计划或 Record。
+验收从安装后的 `niceeval exp`、`niceeval exp --dry=steps` 与公开结果读取这些事实，不直接读取 Docker 私有 cache image。secret overlay 用非敏感 marker 证明执行次数；真实 secret 不进入 fixture 收据、命令计划或 Record。
 
 ## 准备、lifecycle 与 baseline
 

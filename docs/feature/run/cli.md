@@ -10,8 +10,8 @@ niceeval run recover <run-id> [--yes] [--json]
 niceeval run recover --orphaned [--yes] [--json]
 niceeval run import <record-file> [--json]
 niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--overwrite] [--public] [--env-file <file>] [--json]
-niceeval invocation list [--all] [<experiment-prefix>] [--json]
-niceeval invocation show <invocation-id> [--json]
+niceeval exp status [--experiment <prefix>] [--all] [--json]
+niceeval exp status <invocation-id> [--json]
 ```
 
 凡显式传入 Run ID 都要求 exact identity，不接受前缀、`latest` 或隐式当前 Run。`recover --orphaned` 是显式的集合恢复入口，按下文冻结完整 ID 集合，不把 selector 当作 Run ID。
@@ -31,7 +31,7 @@ niceeval invocation show <invocation-id> [--json]
 
 不同选项之间是“且”。`--limit` 截断时，Human 输出末尾写出被省略的数量。
 
-`run list --json` 的 `run.list` document 相应增加两处，其余字段不变：
+`run list --json` 的 `run.list` document 相应增加三处，其余字段不变：
 
 ```ts
 interface RunSummary {
@@ -43,6 +43,8 @@ interface RunSummary {
     readonly reason?: "other-host" | "identity-not-recorded" | "portable-record" | "probe-failed";
     readonly observedAt: string;
   };
+  /** 只在读取项目自己的结果库且 Run 已终态时出现。 */
+  readonly archive?: "ready" | "pending";
 }
 
 interface RunListDocument {
@@ -52,7 +54,7 @@ interface RunListDocument {
 }
 ```
 
-`decodeRunDocument` 接受带这两处的 document；缺少 `omitted` 或出现表外取值时拒绝。Library 的 `runHost.list` 接受对应的过滤字段，结果带同样的两处；字段名见 [Run Library](library.md)。
+`decodeRunDocument` 接受带这三处的 document；缺少 `omitted` 或出现表外取值时拒绝。Library 的 `runHost.list` 接受对应的过滤字段，结果带同样的三处；字段名见 [Run Library](library.md)。
 
 每个 `active` Run 另带一项 owner 观察，人读短语如下：
 
@@ -72,13 +74,38 @@ Human 中 `owner unknown` 的原因写成普通短语：`owner on another host`�
 `show run:<run-id>` 消费唯一 canonical Run Inspection operation `run.get`，不拼接多份近义 operation，也不使用 Run Host 自己的投影。结果包含 Run identity、state、
 expected/published/missing、Planned attempt bindings、Attempt locators、absence、Verdict、score、Evidence、usage 与 limitations。
 
-`run delete` 只接受终态 Run。目标仍为 `active` 时提示先 recover；存在 incoming reference 时零删除，并列出依赖
+`run delete` 接受终态 Run 与[损坏而无法收口的 Run](#损坏的-run)。其它 `active` 或 `recovering` 的 Run 提示先 recover；存在 incoming reference 时零删除，并列出依赖
 Run 与 Attempt locator。命令没有 `--force`、cascade 或按 selector 批量删除。
+
+删除从结果库擦除该 Run 的内容，并删除它的归档目录。腾出的空间供后续写入使用，结果库文件不一定变小。
+归档目录不能移除时返回 `run-archive-delete-failed` 且零删除，处理方法见[删除 Run 的归档](../result-retention/cli.md#删除-run-的归档)。
+
 若关联租约集合仍为 active/recovering，返回 `run-lease-recovery-required`、零删除、非零退出；先按 [State 恢复](../state/cli.md#中断后恢复) 处理整个集合。
 目标是其 Invocation 最后一个未删除的 Run、而 Session 仍未终结时，返回 `run-session-recovery-required`、零删除、非零退出；owner 已终止时先 `run recover <run-id>` 终结 Session，见 [删除与 retention](architecture/lifecycle.md#删除与-retention)。
 
 `run recover` 只在 NiceEval 能证明旧 owner 已终止时 fence writer generation 并把 Run 收口为 `interrupted`。
 它先进入可检查、可重试的 `recovering`，再以匹配 generation 收口；证据不足时拒绝，且不删除任何已发布 Attempt。
+
+### 损坏的 Run {#损坏的-run}
+
+Run 缺少收口所需的附件时，`run recover` 以 `run-damaged` 拒绝并零写入，退出码为 1。`--orphaned` 把它记为 `failed`，继续处理其它 Run。
+
+```text
+error: run-damaged
+01JZ8Q4M cannot be closed because attachments it needs are missing:
+  @1K1P0VJAPVJ12: niceeval.sources
+Other Runs are unaffected and new experiments can start. Until this Run is deleted:
+  the project Record cannot be opened with --record;
+  Runs that use its results cannot be exported;
+  Runs whose results it uses cannot be deleted.
+Delete it with: niceeval run delete 01JZ8Q4M
+```
+
+缺失的附件属于 Run 自身时，该行以 `Run` 代替 Attempt locator。
+`--json` 的错误带 `runId` 与 `missing: [{ attemptLocator?, family }]`。
+
+`run delete` 仅在这次核对仍然失败，且旧 owner 已证明终止时接受它。确认提示写明该 Run 损坏，以及将一并删除的已发布 Attempt 数。
+可以正常恢复的 Run 仍要先 recover。被其它 Run 引用时照常返回依赖并零删除；NiceEval 从不自动删除损坏的 Run。
 
 exact `run recover` 也接受留有 open aggregate 或活动 Session 的终态 Run，只修复残留，保留原终态与已发布事实；没有残留时拒绝。
 成功的 `--json` 输出为 `{ operation: "run.recover", runId: string, state: "completed" | "interrupted" | "failed" }`，state 是实际终态。
@@ -109,10 +136,10 @@ interface RunRecoverOrphanedDocument {
 }
 ```
 
-`session list` 默认只列 active Invocation；`--all` 加入已收口的 durable Session。`session show` 以 exact invocation ID
+`exp status` 默认只列 active Invocation；`--all` 加入已收口的 durable Session。`exp status <invocation-id>` 以 exact invocation ID
 显示这次 Invocation 的 terminal projection、created Run IDs、completion 与 publication cutoff；它不会重新构建 live 面板，也不提供后台接管。
 
-对 active Invocation，`invocation show` 还列出每个已派发、尚未发布的 Planned attempt，让另一个终端里的人或 agent 不必解读运行日志：
+对 active Invocation，`exp status <invocation-id>` 还列出每个已派发、尚未发布的 Planned attempt，让另一个终端里的人或 agent 不必解读运行日志：
 
 - Experiment ID、Eval ID 与从 1 开始的 Attempt 序号；
 - 当前阶段及进入该阶段的时间。阶段取自 Runner 的 lifecycle，与 live 面板和 `show @<locator> timing` 使用同一组名称；
@@ -128,8 +155,53 @@ interface RunRecoverOrphanedDocument {
 活跃 Invocation 的每个 Experiment 条目在 `--json` 中总是带 `attempts` 与 `activeAttempts` 数组，没有条目时为空数组；已收口的 Invocation 不带这两个键。
 
 `run import` 将外部已交付、已验证的单文件 Record 中的已发布 Run、Attempt 闭包、family 事实与 Content chunk 汇入当前项目数据库。
-它只导入完整封口的已发布 Run。目标项目已存在相同 Run ID 且散列一致时幂等跳过；Run ID 冲突但内容不一致时完整拒绝且零写入。
+它只导入完整封口的已发布 Run，不能导入的 Run 逐项列为跳过：
+
+| `reason` | 含义 |
+| --- | --- |
+| `archived` | 源库中的这个 Run 由归档载入，没有完整证据 |
+| `active` | Run 尚未收口，包括 `recovering`。收口后重新导入即可补上 |
+| `references-skipped` | 它的 binding 引用了被跳过的 Run，`because` 列出直接引用的那些 Run |
+
+只有这三种情形可以跳过。目标项目已存在相同 Run ID 且散列一致时，该 Run 记入 `alreadyPresent`。
+源库损坏、待导入的 Run ID 内容冲突或已在目标项目中删除时，完整拒绝且零写入。
+
+源库有非空的 `-wal` 或 `-journal` 时，以 `import-source-in-use` 拒绝，退出码为 1：
+
+```text
+error: import-source-in-use
+/data/shard-2/.niceeval/record-4.sqlite has writes that are not merged into the file yet.
+Wait for its runs to finish, then import again.
+If a run there was killed, first run in that project: niceeval run recover --orphaned
+```
+
 导入成功后更新项目发布时钟，新汇入的 Run 立即对 Inspection 与后续沿用可见。
+
+```text
+Imported 2 Runs; already present 1; skipped 2.
+  01JZ8Q4M  archived
+  01JZ8Q9T  references-skipped (01JZ8Q4M)
+The skipped Runs were not copied. Keep the source Record.
+```
+
+`--json` 返回以下文档。`skipped` 不为空时，源库仍保存着没有导入的 Run：
+
+```ts
+interface RunImportDocument {
+  readonly operation: "run.import";
+  readonly outcome: "imported" | "already-present" | "nothing-imported";
+  readonly counts: { readonly imported: number; readonly alreadyPresent: number; readonly skipped: number };
+  readonly imported: readonly string[];
+  readonly alreadyPresent: readonly string[];
+  readonly skipped: readonly (
+    | { readonly runId: string; readonly reason: "archived" | "active" }
+    | { readonly runId: string; readonly reason: "references-skipped"; readonly because: readonly string[] }
+  )[];
+}
+```
+
+至少导入了一个 Run，或有 Run 已存在时，退出码为 0，跳过不算失败。
+两者都没有时，`outcome` 为 `nothing-imported`，人读输出写明 `No Runs were imported.`，退出码为 1。
 
 ## 导出可移植 Record {#run-export}
 
@@ -140,12 +212,12 @@ interface RunRecoverOrphanedDocument {
 导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。
 加上 `--public` 时，进一步裁剪重型内部附件族、原始断言大块 material 与锁文件或超大文件 diff。
 同时对保留载荷与源码正文做密钥与宿主机路径脱敏（默认采集 `.env`，可用 `--env-file <file>` 指定）并执行 fail-closed 泄漏检查；显式传入的 `--env-file` 不存在或为目录时直接拒绝。
-导出器重算全部 digest、inventory 与 Run seal；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 [Inspection SDK](../inspection/library.md#high-level-reader) 无差别打开。
+导出器重算全部 closure digest 与 Run seal digest；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 [Inspection SDK](../inspection/library.md#high-level-reader) 无差别打开。
 
 `--out <file>` 默认保护已有文件：目标路径已存在时立即返回 `record-command-conflict` 且零覆盖，交付时以原子无覆盖方式落盘。
 传入 `--overwrite` 后，导出器在同文件系统同级临时目录完成写入与只读完整性验证，再原子替换 `--out` 并清除陈旧的 `-wal` 与 `-shm` 伴随文件。
 导出、脱敏或验证任一环节失败时，已有目标文件保持不变；无论成功、失败或中断，临时目录都会自动清理。
-导出会自动创建缺失的父目录，但始终拒绝目录目标与项目正在使用的 `.niceeval/record.sqlite`（即使传入 `--overwrite`）。
+导出会自动创建缺失的父目录，但始终拒绝目录目标与项目 `.niceeval/` 中任何[结果库文件名](../result-retention/architecture.md#结果库文件)（即使传入 `--overwrite`）。
 
 `--overwrite` 仅适用于 `run export`，在其它 `run` 子命令上会报错。
 输出文件自动完成只读完整性验证，可直接用于离线审计交付、跨机汇合或公开站点构建；完整发布流程见 [导出可移植 Record 并构建公开 Benchmark 站点](../inspection/use-case/publish-benchmark-site.md)。
@@ -153,11 +225,12 @@ interface RunRecoverOrphanedDocument {
 
 ## 可移植 Record 与格式准入
 
-canonical Record 固定为项目内 `.niceeval/record.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建
+canonical Record 固定为项目内 `.niceeval/record-4.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建
 只读验证通过后才成功。portable gate 仅由正在收尾的 Invocation 发起，且任何 active work 都会完整拒绝；该文件本身即可直接复制或归档。
-跨机器分片汇合使用 `run import`，离线审计交付选定子集使用 `run export`；无需手工运行 `clean` 或 `migrate` 命令。
+跨机器分片汇合使用 `run import`，离线审计交付选定子集使用 `run export`；不需要手工清理或迁移。
 
 `show`、`compare`、`run list` 与 `view` 可以直接读取当前格式的 portable Record，无需先运行评估。
-旧格式拒绝打开，并提示重跑或清理存储；原件不被改写。
+项目只有旧格式的结果库时，只读命令改读归档，写命令提示 [`run upgrade`](../result-retention/cli.md#niceeval-run-upgrade)；原件不被改写。
+`--record <file>` 接受任意文件名，只核对文件内的格式标记；不符时拒绝，不改读归档。
 `show --record <file>` 的外部输入必须是已交付、无并发修改的单文件 Record。未知格式、非空 WAL、损坏文件或无法证明的 owner 状态明确拒绝。
 项目 operational 读取保留当前格式的实时事实；输入选择、原件保护与失败边界统一见 [格式准入](architecture/README.md#格式准入)。

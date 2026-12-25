@@ -3,6 +3,7 @@
 // @concord-implements docs/feature/inspection/use-case/inspection-check-completeness.md
 // @concord-implements docs/feature/inspection/use-case/inspection-compare-quality-cost.md
 // @concord-implements docs/feature/insight/README.md
+import { assertionTitle } from "../assertions/record/title.ts";
 import { assertionCursor } from "./assertion-page.ts";
 import { inspectionLinks } from "./links.ts";
 import { inspectRunPresentation } from "./experiment-presentation.ts";
@@ -15,6 +16,8 @@ import { readAttemptNotes, aggregateAttemptNotes } from "./notes.ts";
 import { Data, Result, Schema } from "effect";
 import { projectAttemptArtifact } from "./artifacts.ts";
 import { projectInput, type FrozenProjectInput } from "./project-input.ts";
+import { omitUndefined } from "../shared/omit-undefined.ts";
+import { compareEvals, dropGate } from "./compare-evals.ts";
 import { aggregateProjectPositions, selectInspectionProject } from "./project.ts";
 import { InspectionProjectResultSchema } from "./project-result.ts";
 import { projectArtifactsListing } from "./artifact-list.ts";
@@ -22,7 +25,7 @@ import { combineTotalUsageCosts, summarizeJudgeUsage } from "../o11y/judge-usage
 import { pageTotalUsageCosts } from "../o11y/cost-gaps.ts";
 
 import { encodeAttemptLocator } from "../attempt-locator.ts";
-import { attemptVerdict, attemptVerdictCauses } from "./verdict.ts";
+import { attemptFailedGates, attemptVerdict, attemptVerdictCauses } from "./verdict.ts";
 import type { AssertionCoverage, AssertionLimitation } from "../assertions/record/model.ts";
 import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../record/family/current.ts";
 import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
@@ -312,7 +315,13 @@ function experimentResults(source: InspectionFactSource, ids: readonly string[],
     );
     if (assessments.length !== positions.size || assessments.some(isSuperseded)) {
       const overview = aggregateProjectPositions(current, new Set(ids), assessments, matching);
-      const retained = new Set(assessments.filter((slot) => !isSuperseded(slot)).map((slot) => slot.experimentId));
+      // A position that could not be planned still belongs to the recorded plan.
+      const unplanned = current.target.unplanned.filter((slot) =>
+        positions.has(positionKey(slot.experimentId, slot.evalId, slot.attempt)),
+      );
+      const retained = new Set(
+        [...assessments.filter((slot) => !isSuperseded(slot)), ...unplanned].map((slot) => slot.experimentId),
+      );
       return { matching: matching.filter(({ run }) => retained.has(run.experimentId)), selected, overview };
     }
   }
@@ -794,7 +803,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
       const assertions = readInspectionAssertions(resolved);
       const labels = new Map(
         assertions.state === "available"
-          ? assertions.value.entries.map((entry) => [String(entry.entryId), entry.display.label] as const)
+          ? assertions.value.entries.map((entry) => [String(entry.entryId), assertionTitle(entry)] as const)
           : [],
       );
       const timing = {
@@ -1031,10 +1040,8 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         });
       return { ...metadata, artifacts: boundedJson(artifacts) };
     }
-    case "runs.compare": {
-      const selected = loadSelectedInspectionRuns(source, [...operation.leftRunIds, ...operation.rightRunIds]);
-      return comparisonDocument(source, loadReferencedOrigins(source, selected), operation);
-    }
+    case "runs.compare":
+      return comparisonDocument(source, operation);
   }
 }
 
@@ -1175,12 +1182,12 @@ function loadForOperation(
   }
   if (operation.kind === "run.list") return { selected: [], requestedRunIds: [], missingRunIds: [] };
   if (operation.kind === "runs.compare") {
-    const requested = [...operation.leftRunIds, ...operation.rightRunIds];
-    const selected = selectRuns(loadSelectedInspectionRuns(source, requested), requested);
+    const left = comparisonSide(source, operation.leftRunIds, operation.leftExperimentIds);
+    const right = comparisonSide(source, operation.rightRunIds, operation.rightExperimentIds);
     return {
-      selected: loadReferencedOrigins(source, selected.selected),
-      requestedRunIds: requested,
-      missingRunIds: selected.missing,
+      selected: uniqueRuns([...left.supporting, ...right.supporting]),
+      requestedRunIds: [...operation.leftRunIds, ...operation.rightRunIds],
+      missingRunIds: [...left.missing, ...right.missing],
     };
   }
   if ("runId" in operation) {
@@ -1405,6 +1412,8 @@ function traceAttachments(resolved: ResolvedInspectionAttempt): AttemptTraceAtta
 function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptResult {
   const assertions = readInspectionAssertions(resolved);
   const terminal = attemptTerminal(resolved.attempt);
+  const summary = summarizeAttempt(resolved, assertions);
+  const verdict = summary.verdict ?? undefined;
   const agentInstall = readCurrentAttachment(
     NiceEvalCurrentRecordAttachments.agentInstall,
     attemptAttachment(resolved, NiceEvalRecordAttachments.agentInstall.family),
@@ -1437,11 +1446,15 @@ function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptRe
     diagnostics: projectAttemptDiagnostics(
       attemptAttachment(resolved, NiceEvalRecordAttachments.runnerDiagnostics.attempt.family),
     ),
-    ...optionalVerdictCauses(attemptVerdictCauses(attemptVerdict(resolved, assertions), assertions)),
+    // The canonical codec rejects explicit undefined; keep only the causes that exist.
+    ...omitUndefined({
+      verdictCauses: attemptVerdictCauses(verdict, assertions),
+      failedGates: attemptFailedGates(verdict, assertions),
+    }),
     stoppedAt: stoppedAssertion(assertions),
     assertions: assertionIndex(assertions),
     sections: attemptSections(resolved),
-    ...summarizeAttempt(resolved, assertions),
+    ...summary,
     evidenceCoverage: attemptEvidenceCoverage(resolved),
     limitations: attemptLimitations(resolved, assertions.state === "available" ? assertions.value.entries : []),
   };
@@ -1472,6 +1485,7 @@ function assertionIndex(
     state: "available",
     entries: assertions.value.entries.map((entry) => ({
       entryId: entry.entryId,
+      title: assertionTitle(entry),
       display: {
         ...(entry.display.label === undefined ? {} : { label: entry.display.label }),
         groupPath: entry.display.groupPath,
@@ -1974,73 +1988,147 @@ function isAttemptCoverageChannel(
   );
 }
 
-function comparisonDocument(
-  source: InspectionFactSource,
-  all: readonly LoadedInspectionRun[],
-  operation: Extract<InspectionOperation, { readonly kind: "runs.compare" }>,
-): unknown {
-  const left = selectRuns(all, operation.leftRunIds);
-  const right = selectRuns(all, operation.rightRunIds);
-  const leftExperiments = new Set(left.selected.map(({ run }) => run.experimentId));
-  const rightExperiments = new Set(right.selected.map(({ run }) => run.experimentId));
+function comparisonDocument(source: InspectionFactSource, operation: InspectionOperationFor<"runs.compare">): unknown {
+  const left = comparisonSide(source, operation.leftRunIds, operation.leftExperimentIds);
+  const right = comparisonSide(source, operation.rightRunIds, operation.rightExperimentIds);
+  const leftExperiments = new Set(left.runs.map(({ run }) => run.experimentId));
+  const rightExperiments = new Set(right.runs.map(({ run }) => run.experimentId));
   const crossExperimentPair =
     leftExperiments.size === 1 && rightExperiments.size === 1 && [...leftExperiments][0] !== [...rightExperiments][0];
-  const leftMembers = comparisonMembers(all, left.selected);
-  const rightMembers = comparisonMembers(all, right.selected);
-  const pairKeyOf = (member: (typeof leftMembers)[number]) =>
-    crossExperimentPair ? `${member.evalId}\u0000${member.attemptOrdinal}` : member.key;
-  const leftKeys = leftMembers.map(pairKeyOf).sort();
-  const rightKeys = rightMembers.map(pairKeyOf).sort();
-  const exact = arraysEqual(leftKeys, rightKeys);
-  const rightByKey = new Map(rightMembers.map((member) => [pairKeyOf(member), member] as const));
-  const pairs = leftMembers.flatMap((member) => {
-    const key = pairKeyOf(member);
-    const paired = rightByKey.get(key);
-    return paired === undefined ? [] : [{ key, left: member, right: paired }];
-  });
+  const leftMembers = comparisonMembers(left.positions);
+  const rightMembers = comparisonMembers(right.positions);
   const issues: InspectionJson[] = [
     ...left.missing.map((runId) => closeJson({ code: "selection-run-missing", side: "left", runId })),
     ...right.missing.map((runId) => closeJson({ code: "selection-run-missing", side: "right", runId })),
-    ...(operation.mode === "exact" && !exact ? [closeJson({ code: "comparison-member-set-mismatch" })] : []),
   ];
+  const outcomes = (positions: readonly ComparisonPosition[]) =>
+    positions.map(({ run, slot, resolved }) => ({
+      stoppedEarly: run.members.some(
+        (member) =>
+          member.slotId === slot.slotId && member.attempt === null && member.absenceReason === "early-exit-satisfied",
+      ),
+      stratum: crossExperimentPair ? "" : run.run.experimentId,
+      evalId: slot.evalId,
+      attempt:
+        resolved === undefined
+          ? undefined
+          : { locator: resolved.locator, ...summarizeAttempt(resolved, readInspectionAssertions(resolved)) },
+    }));
+  const evalDifference = compareEvals(outcomes(left.positions), outcomes(right.positions));
   return {
     ...baseDocument(
       source,
       operation.kind,
-      [...left.selected, ...right.selected],
+      [...left.runs, ...right.runs],
       [...operation.leftRunIds, ...operation.rightRunIds],
       [...left.missing, ...right.missing],
       [...leftMembers.map(({ locator }) => locator), ...rightMembers.map(({ locator }) => locator)],
       issues,
     ),
-    comparison: boundedJson({
-      mode: operation.mode,
-      left: { runs: left.selected.map(({ run }) => projectRunCore(run)), members: leftMembers },
-      right: { runs: right.selected.map(({ run }) => projectRunCore(run)), members: rightMembers },
-      exactMemberSet: exact,
-      pairs: operation.mode === "side-by-side" ? [] : pairs,
-    }),
+    comparison: boundedJson(
+      {
+        left: {
+          experimentIds: operation.leftExperimentIds ?? [],
+          runs: left.runs.map(({ run }) => projectRunCore(run)),
+          members: leftMembers,
+        },
+        right: {
+          experimentIds: operation.rightExperimentIds ?? [],
+          runs: right.runs.map(({ run }) => projectRunCore(run)),
+          members: rightMembers,
+        },
+        evalDifference,
+        gate: operation.maxDrop === undefined ? null : dropGate(evalDifference, operation.maxDrop),
+      },
+      INSPECTION_EXPERIMENT_PAGE_BYTES,
+    ),
   };
 }
 
-function comparisonMembers(all: readonly LoadedInspectionRun[], runs: readonly LoadedInspectionRun[]) {
-  return runs.flatMap((run) =>
-    run.members.flatMap((member) => {
-      if (member.attempt === null) return [];
-      const slot = run.run.expectedSlots.find(({ slotId }) => slotId === member.slotId);
-      const resolved = resolveInspectionMemberAttempt(all, run, member);
-      if (slot === undefined || resolved === undefined) return [];
-      return [
-        {
-          key: `${run.run.experimentId}\u0000${slot.evalId}\u0000${slot.attemptOrdinal}`,
-          runId: run.run.runId,
-          plannedAttemptId: slot.slotId,
-          evalId: slot.evalId,
-          attemptOrdinal: slot.attemptOrdinal,
-          locator: resolved.locator,
-        },
-      ];
-    }),
+interface ComparisonPosition {
+  readonly run: LoadedInspectionRun;
+  readonly slot: LoadedInspectionRun["run"]["expectedSlots"][number];
+  readonly resolved: ResolvedInspectionAttempt | undefined;
+}
+
+/** Exact Runs contribute every planned position. Experiments contribute what `experiment.get` selects. */
+function comparisonSide(
+  source: InspectionFactSource,
+  runIds: readonly string[],
+  experimentIds: readonly string[] = [],
+): {
+  readonly runs: readonly LoadedInspectionRun[];
+  readonly supporting: readonly LoadedInspectionRun[];
+  readonly missing: readonly string[];
+  readonly positions: readonly ComparisonPosition[];
+} {
+  const exact = loadReferencedOrigins(source, loadSelectedInspectionRuns(source, runIds));
+  const requested = selectRuns(exact, runIds);
+  const positions = requested.selected.flatMap((run) => comparisonPositions(exact, run));
+  if (experimentIds.length === 0)
+    return { runs: requested.selected, supporting: exact, missing: requested.missing, positions };
+
+  const { matching, selected, overview } = experimentResults(source, experimentIds);
+  const planned = new Set<string>();
+  const published = new Set<string>();
+  for (const { experimentId, evalId, members } of overview.cells)
+    for (const { attemptOrdinal, publication } of members) {
+      const key = positionKey(experimentId, evalId, attemptOrdinal);
+      planned.add(key);
+      if (publication.state === "published") published.add(key);
+    }
+  const explicit = new Set(requested.selected.map(({ run }) => run.runId));
+  const current = matching
+    .filter(({ run }) => !explicit.has(run.runId))
+    .flatMap((run) => comparisonPositions(selected, run))
+    .flatMap(({ run, slot, resolved }) => {
+      const key = positionKey(run.run.experimentId, slot.evalId, slot.attemptOrdinal);
+      return planned.has(key) ? [{ run, slot, resolved: published.has(key) ? resolved : undefined }] : [];
+    });
+  for (const experimentId of experimentIds) {
+    const usable = overview.cells.some(
+      (cell) =>
+        cell.experimentId === experimentId && cell.members.some(({ publication }) => publication.state === "published"),
+    );
+    if (!usable)
+      throw selectionMissing(
+        "runs.compare",
+        `exp:${experimentId} has no usable results. Run the Experiment, or select a recorded run:<id>.`,
+      );
+  }
+  return {
+    runs: uniqueRuns([...requested.selected, ...matching]),
+    supporting: uniqueRuns([...exact, ...selected]),
+    missing: requested.missing,
+    positions: [...positions, ...current],
+  };
+}
+
+function comparisonPositions(all: readonly LoadedInspectionRun[], run: LoadedInspectionRun): ComparisonPosition[] {
+  const members = new Map(run.members.map((member) => [member.slotId, member]));
+  return run.run.expectedSlots.map((slot) => {
+    const member = members.get(slot.slotId);
+    return {
+      run,
+      slot,
+      resolved: member === undefined ? undefined : resolveInspectionMemberAttempt(all, run, member),
+    };
+  });
+}
+
+function comparisonMembers(positions: readonly ComparisonPosition[]) {
+  return positions.flatMap(({ run, slot, resolved }) =>
+    resolved === undefined
+      ? []
+      : [
+          {
+            runId: run.run.runId,
+            plannedAttemptId: slot.slotId,
+            evalId: slot.evalId,
+            attemptOrdinal: slot.attemptOrdinal,
+            locator: resolved.locator,
+          },
+        ],
   );
 }
 
@@ -2221,10 +2309,6 @@ function boundedJson(value: unknown, byteLimit = INSPECTION_RESULT_PAGE_BYTES): 
   });
 }
 
-function arraysEqual(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((entry, index) => entry === right[index]);
-}
-
 function sourceProvenance(
   source: InspectionFactSource,
   cutoff: ReturnType<InspectionFactSource["cutoff"]>,
@@ -2363,9 +2447,4 @@ function integrityFailure(operation: InspectionOperationId, cause: RecordIntegri
     },
     { kind: "identity", identity: { runId: cause.runId } },
   );
-}
-
-// The canonical codec rejects explicit undefined; omit the field unless causes exist.
-function optionalVerdictCauses<A>(causes: A | undefined): { readonly verdictCauses?: A } {
-  return causes === undefined ? {} : { verdictCauses: causes };
 }

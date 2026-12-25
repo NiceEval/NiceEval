@@ -114,7 +114,7 @@ function memberPropertyName(node: SyntaxNode): string | undefined {
 /**
  * Inspects an Eval source file before any Sandbox or Agent is created:
  * - rejects calls to `*.sandbox.accessedWorkspace(...)` / `didNotAccessWorkspace(...)` when `workspaceAccess` is omitted;
- * - validates statically known match literal arguments early in `niceeval check`.
+ * - validates statically known match literal arguments early in `niceeval exp --dry=check`.
  */
 export function inspectEvalSourceWorkspaceAccess(input: {
   readonly file: string;

@@ -93,13 +93,18 @@ niceeval show @1K1P0VJAPVJ12
 需要判断两组 Run 是否可比时，以两个明确 Run 集调用固定的 `runs.compare`：
 
 ```sh
-niceeval compare <left-run-id> -- <right-run-id> --mode paired
+niceeval compare <left-run-id> -- <right-run-id>
+niceeval compare exp:harness/stable -- exp:harness/canary
 ```
 
-`side-by-side` 分别交付两组结果，不产生 delta。`exact` 要求 member domain 与 exact member set 相同。
-`paired` 使用第一方 pairing key，保留两侧和配对分母、unmatched、excluded、missing、issues 与 Evidence。
+第二种写法比较两个 Experiment 当前选中的结果，输出写明实际使用的 Run。需要可复现的结论时，改用这些 Run ID。
 
-消费者只读取 operation 的可比性与指标，不补配成员、不丢弃 unmatched，也不根据标量重新计算排名。
+先看 `Difference across Evals` 的结论，再看下降最多的题。`inconclusive` 时增加题数或每题采样数，不把它写成“没有差别”。
+
+两侧题目不同时，只比较两侧都有可用结果的题，其余计入 `evalsWithoutPair`。用 `excluded` 判断结论覆盖了多少结果。
+发布前需要明确的放行条件时，用[下降门禁](../cli.md#drop-gate)。
+
+消费者只读取 operation 给出的差值与计数，不自行配对或丢弃未配对的题，也不根据标量重新计算排名。
 `--rerun all` 只改变下一次执行动作；新 Run 实际创建后，其 pending 位置才成为当前读取的新屏障。
 当前可用结果不足也不等于 Invocation 未完成，early exit 与预算终态仍以固定 Run/receipt 为准。
 

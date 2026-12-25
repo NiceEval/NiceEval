@@ -20,8 +20,6 @@ export const ArtifactSchema = Schema.Struct({
   content: RecordBytesContentSchema,
 });
 
-export type Artifact = Schema.Schema.Type<typeof ArtifactSchema>;
-
 /** One owner-local, typed file collection. Owner may be an origin Run or Attempt. */
 export const ArtifactsAttachmentSchema = Schema.Struct({
   collection: Schema.toType(CollectionStateSchema),

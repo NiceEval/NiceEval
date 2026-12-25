@@ -122,7 +122,7 @@ export function preflightExperimentRename(input: {
       return yield* Effect.fail(
         explicitError(
           "adoption-source-run-mismatch",
-          "Source and target Experiment identities must differ; use niceeval accept --run for the same Experiment.",
+          "Source and target Experiment identities must differ; use niceeval exp accept --run without --to for the same Experiment.",
         ),
       );
     const target = yield* prepareCurrentAdoptionTarget({

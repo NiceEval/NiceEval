@@ -114,4 +114,4 @@ export default defineEval({
 
 - **避免写死宿主机端口**：`ports: ["5432:5432"]` 在并发大于 1 时会立即报端口冲突；服务间通信一律走 Compose 内部网络。
 - **定位启动失败**：用 `niceeval exp <id> --keep-sandbox=failed` 保留失败的容器栈，按[保留 Sandbox 现场排查问题](/zh/troubleshooting/debug-sandbox) 用 `docker compose ps` 与 `docker logs` 查看数据库启动日志。
-- **与实验共享服务区分**：若多个 Attempt 需要共用同一份昂贵的外部服务而非各自独立实例，改用[启动实验共享服务](/zh/tutorials/experiment-services)；若 Agent 本身需要在 Sandbox 里执行 `docker build` / `docker compose`，改用[让 Agent 在 Sandbox 中运行 Docker](/zh/tutorials/docker-in-docker)。
+- **与实验共享服务区分**：若多个 Attempt 需要共用同一份昂贵的外部服务而非各自独立实例，改用[启动实验共享服务](/zh/tutorials/experiment-services)；若 Agent 本身需要在 Sandbox 里执行 `docker build` / `docker compose`，见[让 Agent 自己运行 Docker](/zh/tutorials/sandbox-providers#让-agent-自己运行-docker)。

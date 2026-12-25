@@ -101,18 +101,3 @@ export class RecordCoreInvalid extends Schema.TaggedError<RecordCoreInvalid>()("
 export class RecordReferenceInvalid extends Schema.TaggedError<RecordReferenceInvalid>()("RecordReferenceInvalid", {
   code: Schema.Literal("record-reference-invalid"),
 }) {}
-
-/** Stable typed error used when a writer receives an invalid Attachment envelope. */
-export class RecordAttachmentEnvelopeInvalid extends Schema.TaggedError<RecordAttachmentEnvelopeInvalid>()(
-  "RecordAttachmentEnvelopeInvalid",
-  {
-    code: Schema.Literal("record-attachment-envelope-invalid"),
-    issues: NonEmptyRecordIssuesSchema,
-  },
-) {}
-
-export type RecordPureError =
-  | RecordCodecError
-  | RecordCoreInvalid
-  | RecordReferenceInvalid
-  | RecordAttachmentEnvelopeInvalid;

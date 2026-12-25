@@ -73,16 +73,16 @@ test.concurrent("Turn 和 Session 材料保留 partial 与回复，确定性裁�
         join(projectRoot, "evals/turn-material.eval.ts"),
         `
 import { defineScoreEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 import { OpenAIProvider } from "niceeval/judge";
-const rule = defineJudge({ rubric: "Check the retained final reply", maxMaterialBytes: 16000 });
+const rule = defineGrade({ rubric: "Check the retained final reply", maxMaterialBytes: 16000 });
 export default defineScoreEval({ judge: OpenAIProvider({ model: "explicit-context-model", contextWindow: 1800, maxOutputTokens: 128, baseUrl: process.env.NICEEVAL_E2E_JUDGE_BASE_URL, apiKeyEnv: "NICEEVAL_E2E_JUDGE_KEY" }), async test(t) {
   const session = t.newSession();
   const first = await session.send("FIRST_INPUT");
-  t.judge({ nested: [first] }, rule).score(1).label("First");
-  t.judge({ nested: [first] }, rule).score(1).label("Same");
+  t.check({ nested: [first] }, rule).score(1).label("First");
+  t.check({ nested: [first] }, rule).score(1).label("Same");
   await session.send("SECOND_INPUT");
-  t.judge(session, rule).score(1).label("Session");
+  t.check(session, rule).score(1).label("Session");
 } });
 `,
       );
@@ -141,12 +141,12 @@ export default defineExperiment({ evals: ["turn-material"], adapter: defineAgent
         `
 import { Effect } from "effect";
 import { defineScoreEval } from "niceeval";
-import { defineJudge, defineScoreMatch } from "niceeval/expect";
+import { defineGrade, defineScoreMatch } from "niceeval/expect";
 import { OpenAIProvider } from "niceeval/judge";
 const provider = (model: string, contextWindow?: number) => OpenAIProvider({ model, ...(contextWindow === undefined ? {} : { contextWindow }), maxOutputTokens: 128, baseUrl: process.env.NICEEVAL_E2E_JUDGE_BASE_URL, apiKeyEnv: "NICEEVAL_E2E_JUDGE_KEY" });
-const rule = defineJudge({ rubric: "Check the complete material" });
+const rule = defineGrade({ rubric: "Check the complete material" });
 const fits = defineScoreEval({ judge: provider("explicit-large-model", 1000000), test(t) {
-  t.judge({ text: "LARGE_HEAD" + "x".repeat(40000) + "LARGE_TAIL" }, rule).score(1).label("Fits");
+  t.check({ text: "LARGE_HEAD" + "x".repeat(40000) + "LARGE_TAIL" }, rule).score(1).label("Fits");
   const audit = defineScoreMatch<string>({ name: "complete-audit", version: "1", config: {}, llm: {}, score: (material, ctx) => Effect.gen(function* () {
     for (let call = 0; call < 4; call++) yield* ctx.llm.score({ rubric: "Read all material", anchors: [{ measurement: 0, description: "no" }, { measurement: 1, description: "yes" }], material });
     return 1;
@@ -154,15 +154,15 @@ const fits = defineScoreEval({ judge: provider("explicit-large-model", 1000000),
   t.check("AUDIT_HEAD" + "x".repeat(1800000) + "AUDIT_TAIL", audit).score(1).label("Large audit");
 } });
 const exceeds = defineScoreEval({ judge: provider("tiny-context-model", 1000), test(t) {
-  t.judge({ text: "UNSENT" + "x".repeat(40000) }, rule).score(1).label("Exceeds");
+  t.check({ text: "UNSENT" + "x".repeat(40000) }, rule).score(1).label("Exceeds");
 } });
 const authorLimit = defineScoreEval({ judge: provider("explicit-large-model", 1000000), test(t) {
-  t.judge("x".repeat(4000), defineJudge({ rubric: "Bounded", maxMaterialBytes: 1024 })).score(1).label("Author limit");
+  t.check("x".repeat(4000), defineGrade({ rubric: "Bounded", maxMaterialBytes: 1024 })).score(1).label("Author limit");
 } });
 const unknown = defineScoreEval({ judge: provider("unknown-overflow-model"), test(t) {
-  t.judge("UNKNOWN_SENTINEL" + "x".repeat(40000), rule).score(1).label("Overflow");
+  t.check("UNKNOWN_SENTINEL" + "x".repeat(40000), rule).score(1).label("Overflow");
 } });
-const catalog = defineScoreEval({ judge: provider("gpt-4o"), test(t) { t.judge("CATALOG_HEAD" + "x".repeat(40000) + "CATALOG_TAIL", rule).score(1).label("Catalog"); } });
+const catalog = defineScoreEval({ judge: provider("gpt-4o"), test(t) { t.check("CATALOG_HEAD" + "x".repeat(40000) + "CATALOG_TAIL", rule).score(1).label("Catalog"); } });
 export default { fits, exceeds, authorLimit, unknown, catalog };
 `,
       );

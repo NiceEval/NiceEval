@@ -53,7 +53,7 @@ Next
 
 要补齐缺口，运行最后一行建议的 `niceeval exp <id> --dry` 看看会跑哪些，再去掉 `--dry` 正式运行。
 
-要查看改动前的成绩，请运行 `niceeval show --reference`，或在 `niceeval view` 中勾选“显示历史结果”。旧成绩不参与当前指标。
+要查看改动前的成绩，请运行 `niceeval show --reference`，或在 `niceeval view` 页首切换到“历史结果”。旧成绩不参与当前指标。
 用 `niceeval show --all` 展开当前的 Attempt。
 不要把它与 `exp:<id>`、`run:<id>` 或 Attempt locator 组合；这些入口直接使用各自的选择参数。
 
@@ -80,6 +80,12 @@ pnpm exec niceeval show @1K1P0VJAPVJ12
 
 ```text
 Attempt @1K1P0VJAPVJ12 · failed
+  Failed because 1 gates did not pass
+  Gate      调用天气工具
+  Expected  "get_weather"
+  Actual    "search"
+  niceeval show @1K1P0VJAPVJ12 ae_5c8e2a0f7d3b1e6c9a4f --full
+
   Experiment  my-agent
   Eval        refund-policy
   Outcome     completed
@@ -105,6 +111,8 @@ Next
   niceeval show @1K1P0VJAPVJ12 usage
   niceeval show @1K1P0VJAPVJ12 diff
 ```
+
+开头先列出没有通过的断言、期望和实际，以及读取完整证据的命令。断言没有保存期望或实际时显示 `not recorded`。
 
 `Next` 列出了能继续看的方面，按你要回答的问题选：
 
@@ -208,16 +216,16 @@ pnpm --silent exec niceeval show exp:my-agent --json
 pnpm exec niceeval view run:<baseline-run-id> run:<candidate-run-id>
 ```
 
-脚本或 CI 需要逐题配对的结构化对比时，使用 `compare --json`：
+脚本或 CI 需要逐题的结构化对比时，使用 `compare --json`：
 
 ```sh
-pnpm --silent exec niceeval compare <baseline-run-id> -- <candidate-run-id> --mode paired --json
+pnpm --silent exec niceeval compare <baseline-run-id> -- <candidate-run-id> --json
 ```
 
-| `--mode` | 适用场景 |
-| --- | --- |
-| `paired`（默认） | 按同一道评估用例逐题配对，最适合看“这次改动让哪些题变好或变差” |
-| `exact` | 要求两边题目集合完全一致，不同即报错，适合发布门禁 |
-| `side-by-side` | 两边各自展示结果、不算差值，适合题目集合不同的并排查看 |
+先看输出中的 `Difference across Evals`。它按题计算差值和 95% 区间，再给出候选更好、更差或证据不足。末尾的表列出有变化的题，下降最多的排在最前。
+同一个 Agent 重跑一次，也可能有几道题由通过变成失败。结论是 `inconclusive` 时，先增加题数或每题的采样次数。
+
+发布门禁用 `--max-drop <n>` 写明允许下降多少。退出码 `0` 表示可以放行，`1` 表示退化，`3` 表示证据不足。
+候选有执行错误、跳过或缺失时不会放行。每题只采样 1 次通常得到 `3`，先提高 `attempts`。
 
 比较结果保留各自的分母、未配对项与缺失项，缺失不会被当成零分或失败。要在仓库首页展示徽章与成绩表，见[在 GitHub README 中添加徽章与评估结果](/zh/tutorials/readme-badges)。

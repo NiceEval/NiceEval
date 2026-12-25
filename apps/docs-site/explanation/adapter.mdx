@@ -30,7 +30,7 @@ import type { Agent } from "niceeval/adapter";
 
 interface WebAgentOptions {
   baseUrl: string;
-  apiKey?: string;
+  apiKey?: string | undefined;
 }
 
 export function webAgent(options: WebAgentOptions): Agent {
@@ -112,7 +112,7 @@ Whether the Adapter connects to an HTTP service or a CLI inside a Sandbox, the i
 interface Agent {
   readonly name: string;
   send(input: TurnInput, ctx: AgentContext): Promise<Turn>;
-  // Optional: setup / teardown (the lifecycle that runs once per Sandbox).
+  // Optional: before / after (run once per Attempt, around test(t)).
   // Optional observability members do not take part in send; see "OTel integration"
 }
 ```
@@ -122,7 +122,7 @@ interface Agent {
 `send` is the only function you need to implement. Its signature has only three types, covered separately below.
 
 <Note>
-  The `setup` / `teardown` here are the lifecycle of how the Agent sets up its own connection. A Sandbox Agent can also contribute command-only `.before()` actions through its own `sandbox` field, for example to write the Adapter's public `.env`. The Experiment or eval case selects the one Provider template. For ordering and caching, see [Sandbox · Prepare the Sandbox in a deterministic order](/tutorials/sandbox-providers#prepare-the-sandbox-in-order).
+  The `before` / `after` here prepare and clean up the Agent's own connection. A Sandbox Agent can also contribute command-only `.before()` actions through its own `sandbox` field, for example to write the Adapter's public `.env`. The Experiment or eval case selects the one Provider template. For ordering and caching, see [Sandbox · Prepare the Sandbox in a deterministic order](/tutorials/sandbox-providers#prepare-the-sandbox-in-order).
 </Note>
 
 ### Input: `TurnInput`
@@ -132,7 +132,6 @@ interface TurnInput {
   readonly text: string;                          // Present on every turn: the text sent. On a response turn = the answer text (multiple joined with newlines)
   readonly files?: readonly InputFile[];          // Only on t.sendFile turns: attached files (base64)
   readonly responses?: readonly InputResponse[];  // Only on response turns (t.respond / t.respondAll): one structured answer per request
-  readonly outputSchema?: JsonSchema;             // Only when this turn declared output: the structured-output requirement, lowered to JSON Schema
 }
 
 interface InputFile {
@@ -152,14 +151,13 @@ Whether the eval side calls `t.send()`, `t.sendFile()`, or `t.respond()`, the Ad
 
 If your application interface does not accept files, ignore `files`.
 
-| Eval side | `text` | `files` | `responses` | `outputSchema` |
-|---|---|---|---|---|
-| `t.send(text)` | The sent text | — | — | Present only when `output` was declared |
-| `t.sendFile(path, text?)` | A note (can be an empty string) | Present | — | Same as above |
-| `t.respond(...)` / `t.respondAll(...)` | Answer text | — | One per request | Same as above |
+| Eval side | `text` | `files` | `responses` |
+|---|---|---|---|
+| `t.send(text)` | The sent text | — | — |
+| `t.sendFile(path, text?)` | A note (can be an empty string) | Present | — |
+| `t.respond(...)` / `t.respondAll(...)` | Answer text | — | One per request |
 
 Ignore `files` if the interface does not accept files.
-Forward `outputSchema` if the application interface accepts a schema (Chat Completions `response_format`, Responses `text.format`). It is fine if it does not: validation happens in the Runner anyway (see the `Turn.data` rules below).
 
 #### Inputs for the different answers
 
@@ -233,9 +231,9 @@ interface AgentSession {
 }
 ```
 
-The Runner binds a separate lifecycle scope for the Agent's `setup`, each `send`, and `teardown`. The Adapter only reports progress/diagnostic from inside the current callback, and cannot pass a phase, color, or output stream. `progress` is not saved to disk. `diagnostic` is committed to Record as an Attempt-owned diagnostic-channel event. When it cannot continue, throw; the Runner saves a structured error and forms an `errored` verdict on the `niceeval.verdict` channel. The Attempt lifecycle state is only `active` / `completed` / `abandoned`; a verdict token is not an Attempt state.
+The Runner binds a separate lifecycle scope for the Agent's `before`, each `send`, and `after`. The Adapter only reports progress/diagnostic from inside the current callback, and cannot pass a phase, color, or output stream. `progress` is not saved to disk. `diagnostic` is committed to Record as an Attempt-owned diagnostic-channel event. When it cannot continue, throw; the Runner saves a structured error and forms an `errored` verdict on the `niceeval.verdict` channel. The Attempt lifecycle state is only `active` / `completed` / `abandoned`; a verdict token is not an Attempt state.
 
-`ctx` has no flags for you to check. The three tier fields are all pass-through: `model` and `flags` are declared by the Experiment and handed over unchanged by the Runner. The Adapter only forwards them to the application with the request and does not interpret their meaning. `telemetry` appears only when OTel integration is configured; in `send`, just spread `headers` into the request headers. The receiving endpoint is fixed in `defineConfig` and pointed to when the application starts, not passed from here. See [OTel integration](/tutorials/connect-otel). `experimentId` is the current Experiment ID. You can use it in dynamic Sandbox callbacks to isolate cross-Attempt state per experiment. See [Sandbox · Prepare the Sandbox in a deterministic order](/tutorials/sandbox-providers#prepare-the-sandbox-in-order).
+`ctx` has no flags for you to check. The three tier fields are all pass-through: `model` and `flags` are declared by the Experiment and handed over unchanged by the Runner. The Adapter only forwards them to the application with the request and does not interpret their meaning. `telemetry` appears only when OTel integration is configured; in `send`, just spread `headers` into the request headers. The receiving endpoint is fixed in `defineConfig` and pointed to when the application starts, not passed from here. See [OTel integration](/tutorials/connect-otel). `experimentId` is the current Experiment ID. You can use it in the Agent's callbacks to isolate cross-Attempt state per experiment.
 
 `session` is the state owned by this session line. [NiceEval](https://niceeval.com/) promises only one thing about it: **every `send` on the same session line gets the same `ctx.session`, and a new session line (the eval case's first turn, or after `t.newSession()`) gets a brand new one.** Continue server-side history with `id` / `capture`. For client-side history and paused HITL turns, the Adapter creates a typed key at module scope with `createSessionKey<T>(name)`, then reads and writes it with `get` / `set` / `take`. `take` clears the value as it reads it. Keys are isolated by symbol identity, so they never collide even with the same name.
 
@@ -244,7 +242,7 @@ The Runner binds a separate lifecycle scope for the Agent's `setup`, each `send`
 ```ts
 interface Turn {
   readonly events: StreamEvent[];          // ★ The standard event stream: every Adapter's core output
-  readonly data?: JsonValue;               // This turn's structured output. Fill it only when input.outputSchema is present; the Runner validates it against the declaration
+  readonly data?: JsonValue;               // This turn's structured output. Fill it only when the application's answer is itself a structured object
   readonly status: "completed" | "failed" | "waiting";  // waiting = the turn paused for a person (HITL)
   readonly usage?: Usage;
 }
@@ -262,19 +260,17 @@ interface Turn {
 ]
 ```
 
-There are ten object variants in total (`message`, `operation.*`, `input.requested`, and so on; see the [Event stream reference](/reference/events) for the full list). Assertions read exactly this array: `t.calledTool("get_weather")` counts started tool operations, and `t.reply` takes the last assistant `message`. Note that each `send` returns only **this turn's** array. Joining turns into a whole session line is the Runner's job; see the next section. Most of the time you do not write these objects by hand either: an official converter returns a complete `Turn` with `events`, `usage`, and `status` filled in. For choosing a converter, see [Write send](/tutorials/write-send).
+There are ten object variants in total (`message`, `operation.*`, `input.requested`, and so on; see the [Event stream reference](/reference/events) for the full list). Assertions read exactly this array: `t.calledTool("get_weather")` counts started tool operations, and `turn.reply` takes the last assistant `message`. Note that each `send` returns only **this turn's** array. Joining turns into a whole session line is the Runner's job; see the next section. Most of the time you do not write these objects by hand either: an official converter returns a complete `Turn` with `events`, `usage`, and `status` filled in. For choosing a converter, see [Write send](/tutorials/write-send).
 
-`data` is not a pocket for "whatever". It has only one rule: **the eval case declares what it wants with a schema on send. `data` exists only when declared, and it has the declared type when you get it.**
+`data` is for applications whose answer is itself a structured object, such as extraction, classification, or form filling. The Adapter puts the parsed object there, for example `JSON.parse(reply.content)`, and the eval case checks it:
 
 ```ts
-// Eval side: the output declaration is both a requirement for the application and the type source of turn.data
-const turn = await t.send("What is the total on this invoice?", {
-  output: z.object({ amount: z.number(), currency: z.string() }),
-});
-turn.data.amount;   // Type is number, not unknown; no manual narrowing
+const turn = await t.send("What is the total on this invoice?");
+t.check(turn.data, matches(z.object({ amount: z.number(), currency: z.string() })));
+t.check(turn.data, equals({ amount: 3200, currency: "USD" }));
 ```
 
-The declaration is lowered to JSON Schema and reaches the Adapter through `input.outputSchema`. After the Adapter gets the application's response, it puts the structured output in `data` (for example, `JSON.parse(reply.content)`). **The Runner enforces validation**: if `data` does not match the declaration, the turn is immediately `failed` and reports the difference. There is no path where a wrong object slips in and an assertion silently passes. Conversely, a turn that did not declare `output` has no `data`: an application that only returns text never touches this field. Do not copy the raw response body into it to fill space.
+The type of `turn.data` is `JsonValue | undefined`, and NiceEval does not check its shape on its own: the `matches` assertion does. An application that only returns text leaves `data` out. Do not copy the raw response body into it to fill space.
 
 ### After send returns: where the four Turn fields go
 
@@ -282,24 +278,24 @@ Once `send` returns, the Adapter's work is done; everything else is the Runner's
 
 | Turn field | What the Runner does with it | Where the eval author sees it |
 |---|---|---|
-| `events` | Appends it to this session line and normalizes it into messages and logical tool occurrences. The last assistant `message` also updates `t.reply` | Scoped assertions such as `turn.calledTool()` and `turn.event(...)`; `t.events` can be inspected directly |
+| `events` | Appends it to this session line and normalizes it into messages and logical tool occurrences. The last assistant `message` also updates that Session's `reply` | Scoped assertions such as `turn.calledTool()` and `turn.event(...)`; `t.main.events` can be inspected directly |
 | `status` | Records this turn's final state. On `"waiting"`, it collects this turn's `input.requested` into the pending list | `t.succeeded()` or `t.check(turn.status, equals("waiting"))`. After `"waiting"`, continue with `t.respond()` |
 | `usage` | Adds it up per turn for the session line and the whole run | `maxTokens` / `maxCost` assertions and usage in reports |
-| `data` | Validates it against the `output` schema declared on send; a mismatch makes the turn `failed` immediately. Saved only if it passes | `turn.data` (strongly typed by the declaration), `t.check(turn.data, equals(...))` or `matches(...)` |
+| `data` | Saves it with the turn, without validating it | `t.check(turn.data, equals(...))` or `matches(...)` |
 
 The handle you get from `await t.send()` is a view of this one Turn: turn-level assertions see only this turn's `events` and fields, and `t`-level assertions see what has accumulated on the whole session line. So the Adapter does not need to "cooperate" with any assertion. Fill these four fields correctly, and assertions, scoring, and reports all happen downstream automatically.
 
 ## Where capabilities come from: proof by construction, not a questionnaire
 
 `defineAgent` builds a Direct Agent: the Runner calls a function, SDK, or service endpoint directly, and the target can be local or remote.
-A Direct Agent's `setup`, `send`, and `teardown` never get a Sandbox. `defineSandboxAgent` builds a
+A Direct Agent's `before`, `send`, and `after` never get a Sandbox. `defineSandboxAgent` builds a
 Sandbox Agent, and only its callbacks get a `SandboxAgentContext` with a real `sandbox`.
 
 
 | What it unlocks on `t` | What proves it | What you write |
 |---|---|---|
 | `t.send`, `t.sendFile`, `t.check`… | Every Agent has them | Nothing |
-| Multiple `t.send()` calls, `t.reply`, `t.newSession()` | `send` uses the `ctx.session` continuation accessors (typed key or `id` + `capture()`); without them every turn is a new conversation | Nothing; the accessors are already on `ctx` |
+| Multiple `t.send()` calls, `t.main`, `t.newSession()` | `send` uses the `ctx.session` continuation accessors (typed key or `id` + `capture()`); without them every turn is a new conversation | Nothing; the accessors are already on `ctx` |
 | `t.respond()`, status checks, and other HITL | send has returned `"waiting"` + an `input.requested` event | Nothing; doing it means having it |
 | Positive assertions such as `turn.calledTool()` / `turn.toolOrder()` | events contain paired `operation.started` / `operation.finished` | Nothing; if the events exist, you can assert |
 | Negative assertions such as `t.notCalledTool()` / `t.usedNoTools()` being **trustworthy** | Events come from an official converter with a completeness proof | Nothing; the proof travels with the converter's return value |

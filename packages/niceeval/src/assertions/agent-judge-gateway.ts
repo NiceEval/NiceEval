@@ -25,7 +25,7 @@ import type { ResolvedJudgeConfig } from "./types.ts";
 import type { JudgeUsageEntry } from "../o11y/judge-usage.ts";
 import type { AssertionMaterial, MeasurementAssertionEvaluation, MeasurementAssertionRegistration } from "./api.ts";
 import { agentJudgeQuestion, type NormalizedAgentJudge } from "./agent-judge-definition.ts";
-import type { JudgeAnchor, JudgeAnchorsInput } from "./judge.ts";
+import type { GradeAnchor, GradeAnchorsInput } from "./judge.ts";
 import {
   AgentJudgeGradeSubmissionSchema,
   AgentJudgeBinarySubmissionSchema,
@@ -63,7 +63,7 @@ type Submitted = NonNullable<AgentJudgeAudit["submission"]>;
 type ReviewStep = { readonly message: string } & (
   | { readonly kind: "chat" }
   | { readonly kind: "judge"; readonly key: string }
-  | { readonly kind: "grade"; readonly key: string; readonly anchors: readonly JudgeAnchor[] }
+  | { readonly kind: "grade"; readonly key: string; readonly anchors: readonly GradeAnchor[] }
 );
 const stepPrompt = (step: ReviewStep) =>
   canonical({ kind: step.kind, message: step.message, ...(step.kind === "grade" ? { anchors: step.anchors } : {}) });
@@ -264,7 +264,7 @@ export class AgentJudgeSession {
     kind: "judge" | "grade",
     key: string,
     prompt: string,
-    options: { readonly anchors: JudgeAnchorsInput } | undefined,
+    options: { readonly anchors: GradeAnchorsInput } | undefined,
     entryIndex: number,
   ): MeasurementAssertionRegistration {
     const question = agentJudgeQuestion(kind, prompt, options);

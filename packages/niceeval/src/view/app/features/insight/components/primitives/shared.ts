@@ -26,14 +26,6 @@ export type ClosedAssertionFactValue =
     }
   | { readonly kind: "list"; readonly items: readonly ClosedAssertionFactValue[] };
 
-export type ClosedJsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly ClosedJsonValue[]
-  | { readonly [key: string]: ClosedJsonValue };
-
 export function resolveLocalizedText(value: LocalizedText, locale: ReportLocale): string {
   if (typeof value === "string") return value;
   return (
@@ -45,24 +37,8 @@ export function cx(...parts: (string | undefined | false)[]): string {
   return parts.filter(Boolean).join(" ");
 }
 
-export type ValueProps<Data, Presentation = object> = { readonly data: Data } & Presentation;
-
-export function isLocalizedText(value: unknown): value is LocalizedText {
-  if (typeof value === "string") return true;
-  return isObject(value) && Object.values(value).every((entry) => typeof entry === "string");
-}
-
-export function dataShapeError(component: string, dataName: string, shape: string, problem: string): Error {
-  return new Error(`<${component}> received invalid ${shape} from ${dataName}: ${problem}.`);
-}
-
 export function stripControl(value: string): string {
   return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
-}
-
-export function normalizeTurnLabel(value: string): string {
-  const match = /^turn[-_ ]?(\d+)$/i.exec(value);
-  return match === null ? value : `Turn ${match[1]}`;
 }
 
 export function formatDurationMs(value: number): string {

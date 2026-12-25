@@ -224,7 +224,7 @@ git add -A examples/zh && git commit -m "sync tiers"
 反过来，如果是在下游先调试出的修复，想让上游也拿到：同步方向是单向的，没有 backport 命令。
 得手工把改动誊回上游对应文件、提交、跑 `examples:sync apply` 让链条追平——不然下次同步会把这处改动误判成冲突。
 
-origin 给应用加依赖（动了 `package.json`）——三方合并把新依赖行合进 tier1 的 `package.json`（tier 自己的 `"niceeval": "file:../../../.."` 在另一行，不冲突）。随后自动 `pnpm install` 更新 lockfile，tier2/tier3 同样各自重装。
+origin 给应用加依赖（动了 `package.json`）——三方合并把新依赖行合进 tier1 的 `package.json`（tier 自己的 `"niceeval": "link:../../../../packages/niceeval"` 在另一行，不冲突）。随后自动 `pnpm install` 更新 lockfile，tier2/tier3 同样各自重装。
 
 忘了同步就提交？
 CI 的 `pnpm examples:sync check` 红：

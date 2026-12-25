@@ -17,8 +17,8 @@ import { createLifecycleProject } from "./fixtures/lifecycle-sandbox/harness.ts"
 
 function withCachedBranch(
   base: SandboxLayer<"template-bearing">,
-  warmLeaf: string,
-  onPublish: (id: string) => void,
+  warmLeaf: string | undefined,
+  onPublish: (id: string) => void | Promise<void>,
   lookupGate: () => Promise<void>,
 ) {
   const template = sandboxLayerStateOf(base).template;
@@ -39,7 +39,7 @@ function withCachedBranch(
       const step = steps[0]!;
       return Effect.promise(lookupGate).pipe(
         Effect.as(
-          step.positions.at(-1) === warmLeaf
+          warmLeaf !== undefined && step.positions.at(-1) === warmLeaf
             ? { _tag: "Hit", artifact: { ...step.declaration, locator: warmLeaf } }
             : { _tag: "Miss" },
         ),
@@ -50,8 +50,8 @@ function withCachedBranch(
         .materializeBase(runtime)
         .pipe(Effect.map((sandbox) => ({ _tag: "Materialized", sandbox, start: { _tag: "Restored" } }))),
     capture: (_, __, ___, step) =>
-      Effect.sync(() => {
-        onPublish(step.positions.at(-1)!);
+      Effect.promise(async () => {
+        await onPublish(step.positions.at(-1)!);
         return { _tag: "Published", artifact: { ...step.declaration, locator: [...step.positions] } };
       }),
   };
@@ -178,5 +178,85 @@ export default defineEval({sandbox:sandboxLayer().before(shell({id:"branch-${bra
       ]),
     ).resolves.toBeUndefined();
     expect([...published].sort()).toEqual([coldLeaf, "root"]);
+  });
+});
+
+// @feature docs/feature/sandbox/README.md#shared-builds
+// @use-case docs/feature/sandbox/use-case/sandbox-shared-branch-preparation.md
+describe("two suffixes behind one shared prefix", () => {
+  let project: Awaited<ReturnType<typeof createLifecycleProject>>;
+  const events: string[] = [];
+
+  beforeAll(async () => {
+    project = await createLifecycleProject({
+      attempts: 1,
+      maxConcurrency: 2,
+      failCreates: [],
+      scripts: ["a", "b"].map(() => ({ cleanups: 0, beforeFails: false, test: "pass" })),
+    });
+    const suffixesOverlap = Promise.withResolvers<void>();
+    const key = Symbol.for(project.cwd);
+    Reflect.set(process, key, {
+      dispatched: () => events.push("dispatched"),
+      wrap: (layer: SandboxLayer<"template-bearing">) =>
+        withCachedBranch(
+          layer,
+          undefined,
+          async (id) => {
+            events.push(`preparing ${id}`);
+            if (id !== "shared") {
+              // Neither suffix may finish until the other one has started.
+              if (events.filter((event) => event.startsWith("preparing suffix")).length === 2) suffixesOverlap.resolve();
+              await suffixesOverlap.promise;
+            }
+            events.push(`prepared ${id}`);
+          },
+          () => Promise.resolve(),
+        ),
+    });
+    await writeFile(
+      join(project.cwd, "experiments/lifecycle.ts"),
+      `
+import { defineExperiment } from "niceeval";
+import { shell } from "niceeval/sandbox";
+import base from "../sandbox.ts";
+import agent from "../agent.ts";
+export default defineExperiment({adapter:agent, sandbox:Reflect.get(process, Symbol.for(${JSON.stringify(project.cwd)})).wrap(base)
+  .before(shell({id:"shared",command:"true"})), evals:"*"});`,
+    );
+    for (const [i, branch] of ["a", "b"].entries()) {
+      await writeFile(
+        join(project.cwd, "evals", `e${i}.eval.ts`),
+        `
+import { defineEval } from "niceeval";
+import { sandboxLayer, shell } from "niceeval/sandbox";
+export default defineEval({sandbox:sandboxLayer().before(shell({id:"suffix-${branch}",command:"true"})),
+  async test() { Reflect.get(process, Symbol.for(${JSON.stringify(project.cwd)})).dispatched(); }});`,
+      );
+    }
+    const planned = await Effect.runPromise(
+      experimentHost.invocation.plan({
+        cwd: project.cwd,
+        experimentSelector: "lifecycle",
+        config: {},
+        overrides: { rerun: "all", maxBeforeCacheConcurrency: 2, earlyExit: false },
+      }),
+    );
+    if (planned.status !== "ready") throw new Error(JSON.stringify(planned));
+    await Effect.runPromise(experimentHost.invocation.run({ plan: planned.plan }));
+  }, 20_000);
+
+  afterAll(async () => {
+    if (project) {
+      Reflect.deleteProperty(process, Symbol.for(project.cwd));
+      await project.dispose();
+    }
+  });
+
+  test("prepare the prefix once, overlap the suffixes, then dispatch", () => {
+    expect(events.slice(0, 2)).toEqual(["preparing shared", "prepared shared"]);
+    expect(events.slice(2, 4).sort()).toEqual(["preparing suffix-a", "preparing suffix-b"]);
+    expect(events.slice(4, 6).sort()).toEqual(["prepared suffix-a", "prepared suffix-b"]);
+    expect(events.slice(6)).toEqual(["dispatched", "dispatched"]);
   });
 });

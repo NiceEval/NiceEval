@@ -1,10 +1,88 @@
 ---
 title: "Migration Guide"
 sidebarTitle: "Migration"
-description: "Reverse-chronological breaking changes and upgrade steps for NiceEval 0.20, 0.19, and 0.18."
+description: "Reverse-chronological breaking changes and upgrade steps for the converged commands and NiceEval 0.20, 0.19, and 0.18."
 ---
 
-This page summarizes breaking changes and migration steps from newest to oldest. After upgrading, run `niceeval check` and `niceeval exp <id> --dry` to verify configuration loading and result reuse.
+This page summarizes breaking changes and migration steps from newest to oldest. After upgrading, run `niceeval exp --dry=check` and `niceeval exp <id> --dry` to verify configuration loading and result reuse.
+
+## Unified author API
+
+The old forms have no aliases. After upgrading, run a type check first, then use `niceeval exp --dry` to see which results need to rerun.
+
+### `t` represents the whole Attempt
+
+| Previous form | New form |
+| --- | --- |
+| `t.reply`, `t.events`, `t.sessionId` | `t.main.reply`, `t.main.events`, `t.main.sessionId` |
+| `t.judge("criterion")`, `t.grade("criterion")` that should see only the main Session | `t.main.judge("criterion")`, `t.main.grade("criterion")` |
+
+`t.judge("criterion")` and `t.grade("criterion")` still work, but now read every Session of the Attempt. Evals with a single Session are unaffected.
+
+### Judge
+
+| Previous form | New form |
+| --- | --- |
+| `binaryJudge(...)` | `defineJudge(...)` |
+| `defineJudge(...)` for continuous scores, `anchors`, or a checklist | `defineGrade(...)` |
+| `t.judge(material, definition)`, `t.grade(material, definition)` | `t.check(material, definition)` |
+| `turn.judge(definition)` | `turn.check(turn, definition)` |
+| `turn.closeQA(question)` | `turn.judge(question, { evidence: "history" })` |
+| `turn.closeQA(match, question, options)` | `turn.judge(question, { evidence: match, ...options })` |
+
+`defineJudge` keeps its name but changes meaning: it now gives 0 or 1. Change any definition that scored by degree to `defineGrade`; otherwise a minimum such as `.gate(0.8)` gives different results.
+
+`GradeAnchor`, `GradeAnchorScale`, `GradeCriterion`, `AnchorGradeOptions`, and `ChecklistGradeOptions` replace the matching types that were named after `Judge`.
+
+### Stopping and result use
+
+| Previous form | New form |
+| --- | --- |
+| `await handle.orStop()` | `await handle.require()` |
+| `await handle.orStop(minimum)` | `await handle.require(minimum)` |
+| Stop a scored eval but keep its points | An ordinary `if (...) return;` |
+| Register a check without a use, only to record it | `.recordOnly()` |
+
+`.require()` is also a gate: when it is not met in a scored eval, the final score is zeroed.
+
+Every check in a scored eval, and every measurement between 0 and 1 in a pass/fail eval, must state its use. Otherwise the Attempt is `errored`, and the `Result ignored` error names the file and line.
+
+A plain `t.send()` stops automatically on a failed Turn, so `(await t.send("...")).succeeded().orStop()` can become just `await t.send("...")`.
+
+### Datasets, evidence coverage, and entry points
+
+- `defineDataset` and `defineScoreDataset` are removed. Export an array of `defineEval` results, or an object keyed by business ID; see [Data-driven tests](/tutorials/dataset-fanout).
+- `evidenceCoverage` is optional. By default only `messages` and `status` are promised. Adapters that already declare it need no change.
+- The root entry keeps only `define*`, common types such as `TestContext`, `TurnHandle`, and `Usage`, and the fatal error classes. Import other symbols as follows:
+
+| Symbol | Entry |
+| --- | --- |
+| Matches, `defineJudge`, `defineGrade` | `niceeval/expect` |
+| `defineAgent`, `completeEvidenceCoverage`, `resolveEnvCredential`, trace types | `niceeval/adapter` |
+| `EvalResult`, `InvocationSummary`, `Reporter` | `niceeval/reporters` |
+
+## Commands moved under `exp`
+
+`check`, `debug`, `list`, `accept`, and `invocation` are now part of `exp`. The old forms report an error with the matching new command. Update scripts and CI as follows:
+
+| Previous command | New command |
+| --- | --- |
+| `niceeval check [selection]` | `niceeval exp [selection] --dry=check` |
+| `niceeval debug <experiment> [<eval>]` | `niceeval exp <experiment> [<eval>] --dry=steps` |
+| `niceeval list` | `niceeval exp list --evals` |
+| `niceeval accept …` | `niceeval exp accept …` |
+| `niceeval exp rename <new-id> --run <run-id>` | `niceeval exp accept --run <run-id> --to <new-id>` |
+| `niceeval invocation list` | `niceeval exp status` |
+| `niceeval invocation list <experiment-prefix>` | `niceeval exp status --experiment <experiment-prefix>` |
+| `niceeval invocation show <id>` | `niceeval exp status <id>` |
+| `niceeval exp <experiment> --after …` | `niceeval exp recover <experiment> …` |
+
+Scripts that check configuration should also account for two changes:
+
+- When no Experiment matches, the exit code is `2` instead of `1`.
+- `check --tag` used to accept the flag without applying it. `--dry=check --tag` filters by tag.
+
+`status`, `accept`, `recover`, and `list` are subcommands of `exp`. If an Experiment has one of these names, select it with `--experiment <id>`.
 
 ## Upgrading to 0.20
 
@@ -92,10 +170,10 @@ Legacy names do not keep aliases:
 | `t.o11y`, `O11ySummary` | `t.observability`, `ObservabilitySummary` |
 | `turn.message` | `turn.reply` |
 | `Experiment.judgeRuntime`, `Config.judgeRuntime` | `Experiment.judge`, `Config.judgeProvider` |
-| `niceeval session list/show` | `niceeval invocation list/show` |
+| `niceeval session list/show` | `niceeval exp status [<invocation-id>]` |
 | `niceeval sandbox --record` | `niceeval sandbox --record-root` |
 
-Experiments, `defineAgent`, `defineSandboxAgent`, and built-in Agent factories use `before` / `after`. Manual CLI teardown uses `exp <selector> --after`. See [Plugins](/tutorials/plugins) for updated Plugin lifecycle fields.
+Experiments, `defineAgent`, `defineSandboxAgent`, and built-in Agent factories use `before` / `after`. Manual CLI teardown uses `niceeval exp recover <experiment>`. See [Plugins](/tutorials/plugins) for updated Plugin lifecycle fields.
 
 ## Upgrading to 0.18
 

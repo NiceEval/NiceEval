@@ -1,109 +1,50 @@
 import { queryOptions } from "@tanstack/react-query";
-import { Result } from "effect";
-import { decodeInspectionOperation } from "../../../../../inspection/public.ts";
 import { inspectionQueryOptions, type ViewGenerationBinding } from "../data/index.ts";
-import { RouteInputError, SelectionMissingError, projectOperation } from "../data/operations.ts";
-import type { ClosedOverview, ResultsPageModel } from "./model.ts";
-import type { ViewManifest } from "../shell/manifest.ts";
-import {
-  experimentDisplayLabel,
-  experimentOutputFields,
-  sharedExperimentDisplayNames,
-} from "../../../../../experiment/presentation.ts";
+import { SelectionMissingError, projectOperation } from "../data/operations.ts";
+import { groupOfTarget, type ViewManifest } from "../shell/manifest.ts";
+import type { InsightTarget } from "../shell/types.ts";
+import { closeOverview, type ClosedOverview, type ResultsPageModel, type TargetMode } from "./model.ts";
 
 export function resultsQueryOptions(
   generation: ViewGenerationBinding,
   manifest: ViewManifest,
   overview: ClosedOverview,
-  targetMode: ResultsPageModel["targetMode"],
-  groupKind: string | undefined,
-  key: string | undefined,
+  targetMode: TargetMode,
+  target: Extract<InsightTarget, { readonly kind: "group" | "experiment" }>,
 ) {
   return queryOptions({
-    queryKey: ["insight-results", generation.identity, targetMode, groupKind ?? null, key ?? null] as const,
+    queryKey: ["insight-results", generation.identity, targetMode, target] as const,
     queryFn: async (): Promise<ResultsPageModel> => {
-      const group = manifest.groups.find(
-        ({ identity }) =>
-          identity.kind === groupKind &&
-          (identity.kind === "named" ? identity.groupId === key : identity.experimentId === key),
+      const selectedExperiments = selectedExperimentIds(manifest, overview, target);
+      if (targetMode !== "current") return { targetMode, selectedExperiments };
+      const document = await generation.queryClient.fetchQuery(
+        inspectionQueryOptions(
+          generation,
+          projectOperation(selectedExperiments.length === 0 ? undefined : selectedExperiments),
+        ),
       );
-      if (group === undefined && manifest.groups.length > 0) {
-        throw new SelectionMissingError("Results selection is unavailable.");
-      }
-      const selectedExperiments = group?.members ?? [];
-      if (selectedExperiments.length === 1) {
-        return generation.queryClient.fetchQuery(
-          experimentQueryOptions(generation, overview, targetMode, selectedExperiments[0]!),
-        );
-      }
-      const base = {
-        overview,
+      return {
+        targetMode,
         selectedExperiments,
-        selectionTitle: group?.label ?? "Results",
+        project: document.project,
+        current: closeOverview({ overview: document.project, selection: document.selection }),
       };
-      if (targetMode === "current") {
-        const current = (
-          await generation.queryClient.fetchQuery(
-            inspectionQueryOptions(
-              generation,
-              selectedExperiments.length === 0 ? projectOperation() : projectOperation(selectedExperiments),
-            ),
-          )
-        ).project;
-        return { ...base, targetMode, current };
-      }
-      return targetMode === "history"
-        ? { ...base, targetMode, costSummary: { state: "not-requested" } }
-        : { ...base, targetMode };
     },
   });
 }
 
-export function experimentQueryOptions(
-  generation: ViewGenerationBinding,
+function selectedExperimentIds(
+  manifest: ViewManifest,
   overview: ClosedOverview,
-  targetMode: ResultsPageModel["targetMode"],
-  experimentId: string,
-) {
-  return queryOptions({
-    queryKey: ["insight-experiment", generation.identity, targetMode, experimentId] as const,
-    queryFn: async (): Promise<ResultsPageModel> => {
-      if (!overview.catalog.experiments.includes(experimentId)) {
-        throw new SelectionMissingError("Experiment selection is unavailable.");
-      }
-      const selectedExperiments = [experimentId];
-      if (targetMode === "current") {
-        const current = (
-          await generation.queryClient.fetchQuery(
-            inspectionQueryOptions(generation, projectOperation(selectedExperiments)),
-          )
-        ).project;
-        return {
-          overview,
-          selectedExperiments,
-          selectionTitle: experimentId,
-          current,
-          targetMode,
-        };
-      }
-      if (targetMode === "unavailable")
-        return { overview, selectedExperiments, selectionTitle: experimentId, targetMode };
-      const operation = decodeInspectionOperation({
-        kind: "experiment.get",
-        experimentId,
-      });
-      if (Result.isFailure(operation) || operation.success.kind !== "experiment.get") {
-        throw new RouteInputError("Invalid experiment route.");
-      }
-      const document = await generation.queryClient.fetchQuery(inspectionQueryOptions(generation, operation.success));
-      const displayNames = sharedExperimentDisplayNames(document.selection.selectedRuns ?? []);
-      return {
-        overview,
-        selectedExperiments,
-        selectionTitle: experimentDisplayLabel(experimentOutputFields(experimentId, displayNames)),
-        targetMode,
-        costSummary: { state: "available", value: document.experiment.costSummary },
-      };
-    },
-  });
+  target: Extract<InsightTarget, { readonly kind: "group" | "experiment" }>,
+): readonly string[] {
+  if (target.kind === "experiment") {
+    if (!overview.catalog.experiments.includes(target.experimentId))
+      throw new SelectionMissingError("Experiment selection is unavailable.");
+    return [target.experimentId];
+  }
+  if (manifest.groups.length === 0) return [];
+  const group = groupOfTarget(manifest, target);
+  if (group === undefined) throw new SelectionMissingError("Results selection is unavailable.");
+  return group.members;
 }

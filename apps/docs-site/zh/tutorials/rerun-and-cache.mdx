@@ -85,7 +85,7 @@ pnpm exec niceeval exp checkout --rerun all
 有时改动会让 NiceEval 判定旧结果不能沿用，但你知道它其实不受影响。例如你把基础镜像迁到了新仓库，镜像内容一字节没变，只是地址换了。NiceEval 不会替你猜，需要你明确接受，它再自己验证这次变化确实不影响结果：
 
 ```sh
-pnpm exec niceeval accept @1K1P0VJAPVJ12
+pnpm exec niceeval exp accept @1K1P0VJAPVJ12
 ```
 
 `accept` 会新建一个 Run 引用这个旧 Attempt，原 Attempt 保持不变。要接受多条时，把所有 locator 写进同一条命令，NiceEval 会先检查全部输入，不会只接受一半。
@@ -122,8 +122,10 @@ NiceEval 只读取当前存储格式。格式不符时，命令保留原文件�
 pnpm exec niceeval show run:<run-id>
 ```
 
+有失败时，`NEXT` 首行是重跑失败的命令，形如 `niceeval exp <实验> --rerun`。如果失败是沿用的，摘要会显示 `Reused failures: N (not run again)`，表示这次没有重新执行。
+
 沿用的题和重跑的题都会出现在这个 Run 里，通过率按完整的一批题计算。
 运行期间也可用 `show run:<run-id>` 读取已发布的 Attempt；尚未完成的位置显示为 `pending`。
-想看每格当前阶段与 Sandbox 实例时，用 `niceeval invocation show <invocation-id>`。
+想看每格当前阶段与 Sandbox 实例时，用 `niceeval exp status <invocation-id>`。
 
 查看结果的完整方式见[查看运行结果](/zh/tutorials/viewing-results)。沿用和重跑的判定原理见 [Runner](/zh/explanation/runner)。

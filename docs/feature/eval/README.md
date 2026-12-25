@@ -43,7 +43,7 @@ export default defineEval({
 模型字符串只替换已选 Provider 的模型；完整 Provider 替换服务、端点、凭据声明位置和执行限制。
 配置求值从 `Config.judgeProvider` 开始，再应用 `Eval.judge` 和 `Experiment.judge`。
 
-Eval 创建时冻结自己写下的配置。`defineJudge`、现成裁判与自定义受管 `ScoreMatch` 都能经 `t.check()` 登记，
+Eval 创建时冻结自己写下的配置。`defineJudge`、`defineGrade`、现成裁判与自定义受管 `ScoreMatch` 都能经 `t.check()` 登记，
 不需要先在 Eval 上登记实例。
 
 Pass 与 Score Eval 都可在同一 handle 调用 `.gate(minimum)`；Score Eval 还可调用 `.score(points)`。
@@ -155,8 +155,8 @@ Score 是同一份 sealed Assertions 的 `points`、earned contribution 与 rubr
 contribution 仍保留，结果为 partial 或 unavailable，而不是伪造 `0`。没有 contribution 的正常 Attempt
 得到 `earned: 0`。
 
-Verdict 同样在读侧折叠 Core `outcome`、sealed Assertions 与显式 skip。Score Eval 采用纯计分制，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。低分或未配置 gate 的 Boolean mismatch 保留所得分数；显式 gate 不满足时最终 `score` 归 `0`（仍为 `scored`），并保留 `rawScore` 与触发归零的 gate 诊断。execution error 为 `errored`，显式 skip 为 `skipped`。
-measurement handle 可用 `.orStop(minimum)` 建立 stop-only condition，或在 `.gate(minimum)` 后无参复用；`t.skip(reason)` 的 Attempt 不参加排名。Score 不声明 max、
+Verdict 同样在读侧折叠 Core `outcome`、sealed Assertions 与显式 skip。Score Eval 采用纯计分制，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。低分或没有 gate 的 Boolean mismatch 保留所得分数；显式 gate 不满足时最终 `score` 归 `0`（仍为 `scored`），并保留 `rawScore` 与触发归零的 gate 诊断。execution error 为 `errored`，显式 skip 为 `skipped`。
+measurement handle 可用 `.require(minimum)` 同时设置 gate 并停止，或在 `.gate(minimum)` 后无参复用；`t.skip(reason)` 的 Attempt 不参加排名。Score 不声明 max、
 百分比或隐式每项 `+1`。
 
 题型是定义期事实，进入 `EvalDescriptor.evaluationKind`（`"pass" | "score"`）供 Inspection
@@ -166,38 +166,40 @@ measurement handle 可用 `.orStop(minimum)` 建立 stop-only condition，或在
 完整 score 语义见 [Assertions · Score Eval](../assertions/library/score-points.md)，完整场景见
 [Score Eval 用例](use-case/rubric-points.md)。
 
-## defineDataset：数据驱动的测试集
+## 数据驱动的测试集
 
-`defineDataset` 与 `defineScoreDataset` 统一批量用例的声明。
-数据源支持数组或异步加载函数；每一行作为参数传入 `test(t, row)`。
-省略 `key` 时按四位数字索引生成唯一 id；提供 `key` 时使用行内的稳定业务标识。
+一个文件导出 Eval 数组或 keyed record，就生成多条 Eval。没有单独的数据集定义函数，循环就是普通 TypeScript：
 
 ```typescript
-import { defineDataset } from "niceeval";
+import { defineEval } from "niceeval";
 import { loadJson } from "niceeval/loaders";
-import { equals, faithfulness } from "niceeval/expect";
+import { equals } from "niceeval/expect";
 import { askRag } from "../src/rag";
+import { parseFaq } from "./faq-rows";
 
-export default defineDataset({
-  description: "企业知识库问答",
-  tags: ["rag", "faq"],
-  data: () => loadJson("evals/data/faq.json"),
-  key: (row) => row.id,
-  async test(t, row) {
-    const res = await askRag(row.question);
-    t.check(res.answer, faithfulness(res.contexts)).label("忠实度");
-    t.check(res.answer, equals(row.expected)).label("精确匹配");
-  },
-});
+const rows = await loadJson("evals/data/faq.json", parseFaq);
+
+export default Object.fromEntries(
+  rows.map((row) => [
+    row.id,
+    defineEval({
+      description: row.question,
+      tags: ["rag", "faq"],
+      async test(t) {
+        t.check(await askRag(row.question), equals(row.expected)).label("精确匹配");
+      },
+    }),
+  ]),
+);
 ```
 
-这避免了手写 `rows.map(...)` 展开的样板代码，并支持惰性加载与 CLI 采样参数。
-计分题型使用 `defineScoreDataset`，在 `test(t, row)` 中直接调用 `t.score(points)`。
+keyed record 用 key 生成稳定 ID；数组按位置生成 `0000`、`0001`。行会增删或重排时用 keyed record。
+计分题型把 `defineEval` 换成 `defineScoreEval`。完整步骤见[测试集用例](use-case/dataset-fanout.md)。
 
 ## 相关阅读
 
 - [跨项目复用 Eval](library/sharing.md) —— 安装依赖后挂载外部 Eval 根，使用消费项目的 Experiment 运行。
-- [发现 CLI](cli.md) —— list、安装身份 preflight 与外部根错误。
+- [发现 CLI](cli.md) —— Eval 列表与外部根错误。
 - [Library](library/README.md) —— API 全景、测试集从输入数组生成多条 eval契约与命名组织约定。
 - [用例目录](use-case/README.md) —— 单轮、多轮、HITL、过程断言、judge、测试集、沙箱、 Fixture,一篇一个场景。
 - [Eval Context](library/context.md) —— `t`、`session`、`turn` 怎样驱动会话和读取结果。
@@ -224,6 +226,10 @@ export default defineDataset({
 ### 发送受理 {#send-acceptance}
 
 观察发送次数、Turn 与公开错误。仅在可证实未受理且错误可重试时再次发送，失败 Turn 保留为领域终态。动作包括在受理前后制造故障并取消。
+
+### 失败 Turn {#failed-turn}
+
+观察 Verdict、断言列表与断言源码位置。任何驱动方法得到失败 Turn 时，总是只登记一条指向作者调用处的断言并停止，除非该次调用显式放行。动作包括切换驱动方法、主子会话与放行选项。
 
 ### Application 生命周期 {#application-lifecycle}
 

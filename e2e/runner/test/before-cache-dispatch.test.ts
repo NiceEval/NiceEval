@@ -53,7 +53,7 @@ export default defineExperiment({ adapter: snapshotAgent, evals: ["snapshot-shar
           try {
             await pollUntil(
               async () => {
-                const listed = await context.commands.niceeval.run(["invocation", "list", "--json"]);
+                const listed = await context.commands.niceeval.run(["exp", "status", "--json"]);
                 const session = decodeSessionListDocument(listed.json<unknown>()).sessions.find(
                   (s) => s.status === "active",
                 );

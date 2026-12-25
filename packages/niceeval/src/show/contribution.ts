@@ -34,10 +34,10 @@ import { ProjectConfiguration } from "../cli/project-configuration.ts";
 import { CurrentTargetUnavailable } from "../experiment/host/current.ts";
 import { normalizeExperimentHostCause } from "../experiment/host/types.ts";
 import { omitUndefined } from "../shared/omit-undefined.ts";
-import { openCurrentProjectSource } from "../inspection/project-source.ts";
+import { openCurrentProjectSource, openDeclaredRunsSource } from "../inspection/project-source.ts";
 import {
   renderComparison,
-  comparisonRegressions,
+  comparisonGateFailure,
   renderAttempt,
   renderAssertions,
   renderAssertionMatrix,
@@ -123,8 +123,10 @@ export const SHOW_CLI_OPTIONS = Object.freeze({
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 export const COMPARE_CLI_OPTIONS = Object.freeze({
   json: option({ type: "boolean", help: help("Print Inspection documents as JSON Lines.") }),
-  mode: option({ type: "string", help: help("Comparison mode: paired (default), side-by-side, or exact.") }),
-  "max-regressions": option({ type: "string", help: help("Maximum allowed regressions; paired or exact mode.") }),
+  "max-drop": option({
+    type: "string",
+    help: help("Allowed drop: percentage points for pass rates, points for scores. Exits 0, 1, or 3 if undecided."),
+  }),
   help: option({ type: "boolean", short: "h", help: help("Print compare help.") }),
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 const SHOW_HELP = `niceeval show — inspect results in the terminal
@@ -146,7 +148,12 @@ Execution: --trace <trace-id> [--from <eventId>], --actor <id>, --type <type>, -
 Execution keys: niceeval show @<locator> execution keys --trace <trace-id> [--key <key>]... [--continuation <token>].
 Usage: --reprice <file>. Assertions: --unmet. Assertion ID: --full. Run: --compact.
 `;
-const COMPARE_HELP = `niceeval compare <run>... -- <run>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]\n`;
+const COMPARE_HELP = `niceeval compare <object>... -- <object>... [--max-drop <n>] [--json]
+
+Objects: run:<id>, a bare Run ID, or exp:<id> for the results that show exp:<id> selects.
+--max-drop <n> allows the candidate to be n percentage points (pass rate) or n points (score) below the baseline.
+Exit codes with --max-drop: 0 the 95% interval stays within the allowed drop; 1 all of it is beyond; 3 insufficient evidence.
+`;
 type Requirements = CliArguments | CliInvocationFacts | CliOutput | ProjectConfiguration;
 type Error = CliFeatureError<InspectionCliCause>;
 const failure = (operation: string, cause: unknown, exitCode = 1): Error => {
@@ -216,13 +223,35 @@ const write = (channel: "stdout" | "stderr", value: string) =>
   ).pipe(Effect.mapError((cause) => failure(`write ${channel}`, cause)));
 const usage = (message: string) => write("stderr", `${message}\n`).pipe(Effect.as(1));
 
+/** Separates "cannot tell" from a regression (1) and from the crash (2) and interrupt (130) codes. */
+const INSUFFICIENT_EVIDENCE_EXIT_CODE = 3;
+
+interface ComparisonSelection {
+  readonly runIds: readonly Schema.Schema.Type<typeof RunIdSchema>[];
+  readonly experimentIds: readonly Schema.Schema.Type<typeof ExperimentIdSchema>[];
+}
+
+function comparisonAddress({ runIds, experimentIds }: ComparisonSelection): readonly string[] {
+  return [...runIds.map((id) => `run:${id}`), ...experimentIds.map((id) => `exp:${id}`)];
+}
+
+function parseComparisonSelection(positionals: readonly string[]): ComparisonSelection | string {
+  const experiments = positionals.filter((value) => value.startsWith("exp:"));
+  const runIds = parseRunIds(
+    positionals.filter((value) => !value.startsWith("exp:")).map((value) => value.replace(/^run:/, "")),
+  );
+  if (typeof runIds === "string") return runIds;
+  const experimentIds = parseExperimentIds(experiments.map((value) => value.slice("exp:".length)));
+  if (typeof experimentIds === "string") return experimentIds;
+  return { runIds, experimentIds };
+}
+
 function runShow(
   argv: readonly string[],
   comparison?: {
-    leftRunIds: readonly Schema.Schema.Type<typeof RunIdSchema>[];
-    rightRunIds: readonly Schema.Schema.Type<typeof RunIdSchema>[];
-    mode: "paired" | "exact" | "side-by-side";
-    maxRegressions: number | undefined;
+    left: ComparisonSelection;
+    right: ComparisonSelection;
+    maxDrop: number | undefined;
   },
 ): Effect.Effect<number, Error, Requirements> {
   return Effect.gen(function* () {
@@ -376,10 +405,6 @@ function runShow(
     )
       return yield* usage("--include-history requires runs, exp:<id>, or an external Record overview.");
     const compare = comparison !== undefined;
-    const leftRunIds = comparison?.leftRunIds ?? [];
-    const rightRunIds = comparison?.rightRunIds ?? [];
-    const mode = comparison?.mode ?? "paired";
-    const maxRegressions = comparison?.maxRegressions;
     const facts = yield* Effect.flatMap(CliInvocationFacts, ({ facts }) => facts).pipe(
       Effect.mapError((cause) => failure("read invocation facts", cause)),
     );
@@ -396,12 +421,16 @@ function runShow(
           runIds.length === 0 &&
           experimentIds.length === 0 &&
           typeof parsed.values.record !== "string";
+        const selectedExperimentIds =
+          comparison === undefined
+            ? experimentIds
+            : [...new Set([...comparison.left.experimentIds, ...comparison.right.experimentIds])];
         const localSelection =
-          (runs || experimentIds.length > 0) &&
+          (runs || selectedExperimentIds.length > 0) &&
           !includeHistory &&
           typeof parsed.values.record !== "string" &&
           existsSync(resolve(facts.cwd, "niceeval.config.ts"));
-        const currentExperimentRead = localSelection && experimentIds.length > 0;
+        const currentExperimentRead = localSelection && selectedExperimentIds.length > 0;
         const prepare =
           current || localSelection
             ? Effect.gen(function* () {
@@ -416,11 +445,11 @@ function runShow(
                       }),
                   ),
                 );
+                if (runs) return yield* openDeclaredRunsSource({ cwd: facts.cwd, config });
                 return yield* openCurrentProjectSource({
                   cwd: facts.cwd,
                   config,
-                  ...(currentExperimentRead ? { experimentIds } : {}),
-                  recordedExperimentsOnly: runs,
+                  ...(currentExperimentRead ? { experimentIds: selectedExperimentIds } : {}),
                 });
               })
             : openInspectionSource(inspectionSource);
@@ -504,7 +533,7 @@ function runShow(
             (document) => document.outcome === "success" && document.operation === "attempt.get",
           );
           if (homepage && attempt?.outcome === "success" && attempt.operation === "attempt.get") {
-            const cause = attempt.attempt.verdictCauses?.items[0];
+            const cause = attempt.attempt.verdictCauses?.items[0] ?? attempt.attempt.failedGates?.items[0];
             if (cause !== undefined) preferred.push(`niceeval show ${locator} ${cause.entryId} --full${recordFlag}`);
             preferred.push(
               `niceeval show ${locator} assertions${recordFlag}`,
@@ -538,15 +567,11 @@ function runShow(
           });
           for (const key of keys ?? []) flags.push("--key", key);
           if (full) flags.push("--full");
-          if (comparison !== undefined) flags.push("--mode", mode);
+          if (comparison?.maxDrop !== undefined) flags.push("--max-drop", String(comparison.maxDrop));
           const readAddress =
             comparison === undefined
               ? viewAddress
-              : [
-                  ...comparison.leftRunIds.map((id) => `run:${id}`),
-                  "--",
-                  ...comparison.rightRunIds.map((id) => `run:${id}`),
-                ];
+              : [...comparisonAddress(comparison.left), "--", ...comparisonAddress(comparison.right)];
           const current = `niceeval ${comparison === undefined ? "show" : "compare"}${readAddress.length === 0 ? "" : " " + readAddress.map(inspectionShellWord).join(" ")}${flags.length === 0 ? "" : " " + flags.map(inspectionShellWord).join(" ")}${recordFlag}`;
           const nextLines =
             commands.length <= 3
@@ -555,7 +580,7 @@ function runShow(
           const next =
             nextLines.length === 0 ? "" : `\nNext\n${nextLines.map((command) => `  ${command}`).join("\n")}\n`;
           const open =
-            comparison !== undefined || typeof parsed.values.record === "string"
+            comparison !== undefined || runs || typeof parsed.values.record === "string"
               ? ""
               : `\nOpen: niceeval view${viewAddress.length === 0 ? "" : " " + viewAddress.map(inspectionShellWord).join(" ")}\n`;
           return write("stdout", text + open + next);
@@ -942,37 +967,43 @@ function runShow(
           );
           return 0;
         }
-        if (compare) {
+        if (comparison !== undefined) {
+          const experiments = (side: ComparisonSelection) =>
+            side.experimentIds.length === 0 ? undefined : side.experimentIds;
           const document = yield* select("runs.compare", () =>
             selectInspectionOperation(opened, {
               kind: "runs.compare",
-              mode,
-              leftRunIds,
-              rightRunIds,
+              leftRunIds: comparison.left.runIds,
+              rightRunIds: comparison.right.runIds,
+              ...omitUndefined({
+                leftExperimentIds: experiments(comparison.left),
+                rightExperimentIds: experiments(comparison.right),
+                maxDrop: comparison.maxDrop,
+              }),
             }),
           );
           if (json) yield* writeJson(document);
-          if (json && maxRegressions === undefined) return 0;
+          if (json && comparison.maxDrop === undefined) return 0;
           if (document.issues.length > 0)
             return yield* usage(`Comparison incomplete: ${document.issues.map((issue) => issue.code).join(", ")}.`);
-          const attempts = new Map<string, ReturnType<typeof projectAttempt>>();
-          for (const member of [...document.comparison.left.members, ...document.comparison.right.members]) {
-            if (attempts.has(member.locator)) continue;
-            const attempt = yield* select("attempt.get", () =>
-              selectInspectionOperation(opened, { kind: "attempt.get", locator: member.locator }),
-            );
-            const usageDocument = yield* select("attempt.usage", () =>
-              selectInspectionOperation(opened, { kind: "attempt.usage", locator: member.locator }),
-            );
-            attempts.set(member.locator, yield* project("attempt.get", () => projectAttempt(attempt, usageDocument)));
+          if (!json) {
+            const attempts = new Map<string, ReturnType<typeof projectAttempt>>();
+            for (const { locator } of [...document.comparison.left.members, ...document.comparison.right.members]) {
+              if (attempts.has(locator)) continue;
+              const attempt = yield* select("attempt.get", () =>
+                selectInspectionOperation(opened, { kind: "attempt.get", locator }),
+              );
+              const usageDocument = yield* select("attempt.usage", () =>
+                selectInspectionOperation(opened, { kind: "attempt.usage", locator }),
+              );
+              attempts.set(locator, yield* project("attempt.get", () => projectAttempt(attempt, usageDocument)));
+            }
+            yield* writeText(renderComparison(document.comparison, attempts));
           }
-          if (!json) yield* writeText(renderComparison(document.comparison, attempts));
-          const regressed = comparisonRegressions(document.comparison, attempts);
-          if (comparisonGateExitCode(regressed, maxRegressions) === 1) {
-            yield* write("stderr", `Regression gate failed: ${regressed} regressed; maximum ${maxRegressions}.\n`);
-            return 1;
-          }
-          return 0;
+          const { gate } = document.comparison;
+          if (gate === null || gate.outcome === "passed") return 0;
+          yield* write("stderr", comparisonGateFailure(document.comparison));
+          return gate.outcome === "regressed" ? 1 : INSUFFICIENT_EVIDENCE_EXIT_CODE;
         }
         if (decodedLocator === undefined && runIds.length === 0 && experimentIds.length === 0) {
           if (current) {
@@ -1250,7 +1281,7 @@ export const showCliCommand: CliCommandContribution<Requirements, Error> = Objec
 
 export const compareCliCommand: CliCommandContribution<Requirements, Error> = Object.freeze({
   name: "compare",
-  summary: "compare two groups of Runs",
+  summary: "compare two groups of Runs or Experiments",
   options: COMPARE_CLI_OPTIONS,
   run: (argv: readonly string[]) =>
     Effect.gen(function* () {
@@ -1269,36 +1300,23 @@ export const compareCliCommand: CliCommandContribution<Requirements, Error> = Ob
         try: () => parser.parse(argv.slice(separator + 1), COMPARE_CLI_OPTIONS),
         catch: (cause) => failure("parse compare", cause),
       });
-      const leftRunIds = parseRunIds(left.positionals.map((id) => id.replace(/^run:/, "")));
-      const rightRunIds = parseRunIds(right.positionals.map((id) => id.replace(/^run:/, "")));
-      if (typeof leftRunIds === "string") return yield* usage(leftRunIds);
-      if (typeof rightRunIds === "string") return yield* usage(rightRunIds);
-      if (!leftRunIds.length || !rightRunIds.length) return yield* usage(COMPARE_HELP);
+      const leftSelection = parseComparisonSelection(left.positionals);
+      const rightSelection = parseComparisonSelection(right.positionals);
+      if (typeof leftSelection === "string") return yield* usage(leftSelection);
+      if (typeof rightSelection === "string") return yield* usage(rightSelection);
+      if (!left.positionals.length || !right.positionals.length) return yield* usage(COMPARE_HELP);
       const values = { ...left.values, ...right.values };
-      const mode = values.mode ?? "paired";
-      if (mode !== "paired" && mode !== "exact" && mode !== "side-by-side")
-        return yield* usage("--mode must be paired, exact, or side-by-side.");
-      const threshold = values["max-regressions"];
-      const maxRegressions = threshold === undefined ? undefined : Number(threshold);
-      if (
-        threshold !== undefined &&
-        (typeof threshold !== "string" || !/^[0-9]+$/.test(threshold) || !Number.isSafeInteger(maxRegressions))
-      )
-        return yield* usage("--max-regressions must be a non-negative safe integer.");
-      if (mode === "side-by-side" && maxRegressions !== undefined)
-        return yield* usage("--max-regressions requires paired or exact mode.");
+      const drop = values["max-drop"];
+      if (drop !== undefined && (typeof drop !== "string" || !/^[0-9]+(\.[0-9]+)?$/.test(drop)))
+        return yield* usage("--max-drop must be a non-negative number.");
+      const maxDrop = drop === undefined ? undefined : Number(drop);
       return yield* runShow(values.json === true ? ["--json"] : [], {
-        leftRunIds,
-        rightRunIds,
-        mode,
-        maxRegressions,
+        left: leftSelection,
+        right: rightSelection,
+        maxDrop,
       });
     }),
 });
-
-export function comparisonGateExitCode(regressed: number, maximum: number | undefined): 0 | 1 {
-  return maximum !== undefined && regressed > maximum ? 1 : 0;
-}
 
 export type ShowOperationsInput =
   | { readonly kind: "overview"; readonly current: boolean; readonly includeHistory?: boolean }

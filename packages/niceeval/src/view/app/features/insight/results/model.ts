@@ -1,13 +1,12 @@
 import type { InspectionSuccessDocumentFor } from "../../../../../inspection/public.ts";
 import { sharedExperimentDisplayNames } from "../../../../../experiment/presentation.ts";
-import {
-  type AttemptListItem,
-  type ExperimentListEvalRow,
-  type ExperimentListItem,
-  type ExperimentMetrics,
-  type MetricValue,
-  type Verdict,
-} from "../results/experiment-table/index.tsx";
+import type { MetricValue, Verdict } from "../components/cell.tsx";
+import type {
+  AttemptListItem,
+  ExperimentListEvalRow,
+  ExperimentListItem,
+  ExperimentMetrics,
+} from "./experiment-table/compute.ts";
 import type { ViewCatalogSelection } from "../shell/manifest.ts";
 import { closeAdapterIdentity } from "../data/adapter-identity.ts";
 
@@ -20,7 +19,6 @@ interface OverviewCell {
   readonly costUSD: MetricValue<number>;
   readonly durationMs: MetricValue<number>;
   readonly tokens: MetricValue<number>;
-  readonly tally: Readonly<Record<Verdict, number>>;
   readonly members: readonly OverviewMember[];
 }
 
@@ -33,6 +31,7 @@ interface OverviewMember {
     | {
         readonly state: "published";
         readonly locator: string;
+        readonly verdict: Verdict | undefined;
         readonly score: MetricValue<number>;
         readonly costUSD: MetricValue<number>;
         readonly durationMs: MetricValue<number>;
@@ -72,41 +71,121 @@ export interface ClosedOverview {
   readonly cells: readonly OverviewCell[];
   readonly experiments: readonly OverviewExperiment[];
   readonly catalog: ViewCatalogSelection;
+  /** Experiments of the current project whose latest usable Attempts failed or errored, in contract order. */
+  readonly failingExperiments: readonly { readonly experimentId: string; readonly failing: number }[];
 }
 
-interface ResultsPageBase {
-  readonly overview: ClosedOverview;
-  readonly selectedExperiments: readonly string[];
-  readonly selectionTitle: string;
-}
+export type TargetMode = "current" | "history" | "unavailable";
 
-export type ResultsPageModel = ResultsPageBase &
-  (
-    | {
-        readonly targetMode: "current";
-        readonly current: InspectionSuccessDocumentFor<"project.get">["project"];
-      }
-    | {
-        readonly targetMode: "history";
-        readonly costSummary:
-          | { readonly state: "not-requested" }
-          | {
-              readonly state: "available";
-              readonly value: InspectionSuccessDocumentFor<"experiment.get">["experiment"]["costSummary"];
-            };
-      }
-    | { readonly targetMode: "unavailable" }
-  );
+export type ResultsPageModel =
+  | {
+      readonly targetMode: "current";
+      readonly selectedExperiments: readonly string[];
+      readonly project: InspectionSuccessDocumentFor<"project.get">["project"];
+      /** The same results in the shape shared with recorded Runs. */
+      readonly current: ClosedOverview;
+    }
+  | { readonly targetMode: "history" | "unavailable"; readonly selectedExperiments: readonly string[] };
 
 type CurrentProject = InspectionSuccessDocumentFor<"project.get">["project"];
 
-/** Groups already closed project.get slots for presentation; no recorded member is reselected. */
+type CurrentSlot = CurrentProject["plannedAttempts"][number];
+
+export interface CurrentResultRow {
+  readonly slot: CurrentSlot;
+  readonly verdict: Verdict | null;
+  /** Present only for a scored Attempt that counts toward the current results. */
+  readonly score: CurrentProject["cells"][number]["score"] | undefined;
+  /** The Attempt that explains this row; null when the position has none under the current identity. */
+  readonly locator: string | null;
+}
+
+function isFailing({ verdict }: CurrentResultRow): boolean {
+  return verdict === "failed" || verdict === "errored";
+}
+
+function blockerOf(slot: CurrentSlot) {
+  return slot.state === "gap" ? slot.blocker : undefined;
+}
+
+/** One cause usually blocks many positions, so each distinct cause is listed once. */
+export function currentBlockers(project: CurrentProject) {
+  const blockers = project.plannedAttempts.flatMap((slot) => blockerOf(slot) ?? []);
+  return [...new Map(blockers.map((blocker) => [JSON.stringify(blocker), blocker])).values()];
+}
+
+/**
+ * Groups already closed project.get slots for presentation; no recorded member is reselected.
+ * Failures come first, and the contract order is otherwise preserved.
+ */
 export function currentExperimentRows(project: CurrentProject) {
-  return project.experiments.map((experiment) => {
-    const slots = project.plannedAttempts.filter((slot) => slot.experimentId === experiment.experimentId);
-    const covered = slots.filter((slot) => slot.state === "reuse").length;
-    return { experiment, slots, covered, gaps: slots.length - covered };
-  });
+  const members = new Map(
+    project.cells.flatMap((cell) =>
+      cell.members.flatMap((member) =>
+        member.publication.state === "published" ? [[member.publication.attemptLocator, member] as const] : [],
+      ),
+    ),
+  );
+  function closeRow(slot: CurrentSlot): CurrentResultRow {
+    if (slot.state === "gap")
+      return {
+        slot,
+        verdict: slot.latestAttempt?.verdict ?? null,
+        score: undefined,
+        locator: slot.latestAttempt?.locator ?? null,
+      };
+    const member = members.get(slot.locator);
+    return {
+      slot,
+      verdict: member?.verdict ?? null,
+      score: member?.verdict === "scored" ? member.score : undefined,
+      locator: slot.locator,
+    };
+  }
+  return project.experiments
+    .map((experiment) => {
+      const rows = project.plannedAttempts
+        .filter((slot) => slot.experimentId === experiment.experimentId)
+        .map(closeRow)
+        .sort((left, right) => Number(isFailing(right)) - Number(isFailing(left)));
+      const covered = rows.filter(({ slot }) => slot.state === "reuse").length;
+      const unknown = rows.filter(({ slot }) => blockerOf(slot) !== undefined).length;
+      return {
+        experiment,
+        rows,
+        /** Up-to-date results that passed need no action and stay in the comparison table. */
+        attention: rows.filter((row) => row.slot.state === "gap" || isFailing(row)),
+        covered,
+        gaps: rows.length - covered - unknown,
+        unknown,
+        failing: rows.filter(isFailing).length,
+      };
+    })
+    .sort((left, right) => Number(right.failing > 0) - Number(left.failing > 0));
+}
+
+type IdentityChange = Extract<
+  NonNullable<Extract<CurrentSlot, { readonly state: "gap" }>["explanation"]>,
+  { readonly kind: "changed" }
+>["deltas"][number];
+
+const INLINE_VALUE_LENGTH = 40;
+const DIGEST = /^(?:sha256:)?[0-9a-f]{12,}$/u;
+
+/** Keeps only values a reader can use; digests stay in the machine output. */
+export function describeChange({ selector, kind, from, to }: IdentityChange) {
+  const readable = (value: string | undefined): value is string =>
+    value !== undefined && value.length <= INLINE_VALUE_LENGTH && !DIGEST.test(value);
+  const file = /^(?:source|data):(.+)$/u.exec(selector)?.[1];
+  if (file === undefined && kind === "changed" && readable(from) && readable(to))
+    return { text: "values" as const, selector, from, to };
+  return { text: kind, selector: file ?? selector };
+}
+
+export function currentFailingExperiments(project: CurrentProject): ClosedOverview["failingExperiments"] {
+  return currentExperimentRows(project).flatMap(({ experiment: { experimentId }, failing }) =>
+    failing === 0 ? [] : [{ experimentId, failing }],
+  );
 }
 
 export function closeOverview(
@@ -116,12 +195,11 @@ export function closeOverview(
     experimentId: cell.experimentId,
     evalId: cell.evalId,
     evaluationKind: cell.evaluationKind,
-    passRate: projectMetric(cell.verdict.passRate),
+    passRate: passRateMetric(cell.verdict.passRate),
     score: projectMetric(cell.score),
     costUSD: projectMetric(cell.costUSD),
     durationMs: projectMetric(cell.durationMs),
     tokens: projectMetric(cell.tokens),
-    tally: cell.verdict.tally,
     members: cell.members.map((member) => ({
       runId: member.runId,
       attemptOrdinal: member.attemptOrdinal,
@@ -130,6 +208,7 @@ export function closeOverview(
           ? {
               state: "published" as const,
               locator: member.publication.attemptLocator,
+              verdict: member.verdict ?? undefined,
               score: projectMetric(member.score),
               costUSD: projectMetric(member.costUSD),
               durationMs: projectMetric(member.durationMs),
@@ -141,7 +220,7 @@ export function closeOverview(
   const experiments = document.overview.experiments.map((experiment) => ({
     experimentId: experiment.experimentId,
     evaluationKind: experiment.evaluationKind,
-    passRate: projectMetric(experiment.verdict.passRate),
+    passRate: passRateMetric(experiment.verdict.passRate),
     score: projectMetric(experiment.score),
     costUSD: projectMetric(experiment.costUSD),
     durationMs: projectMetric(experiment.durationMs),
@@ -152,7 +231,7 @@ export function closeOverview(
     groups: experiment.groups.map((group) => ({
       groupPath: group.groupPath,
       evaluationKind: group.evaluationKind,
-      passRate: projectMetric(group.verdict.passRate),
+      passRate: passRateMetric(group.verdict.passRate),
       score: projectMetric(group.score),
       costUSD: projectMetric(group.costUSD),
       durationMs: projectMetric(group.durationMs),
@@ -183,6 +262,7 @@ export function closeOverview(
     ({ locator }) => locator,
   );
   return {
+    failingExperiments: [],
     cells,
     experiments,
     catalog: {
@@ -203,7 +283,12 @@ function projectAdapter(
   return identity === undefined ? { state: "none" } : { state: "available", value: identity };
 }
 
-function projectMetric(metric: OverviewMetric): MetricValue<number> {
+/** Inspection reports the rate as a fraction; readers see a percentage. */
+function passRateMetric(metric: OverviewMetric): MetricValue<number> {
+  return { ...projectMetric(metric), unit: "%" };
+}
+
+export function projectMetric(metric: OverviewMetric): MetricValue<number> {
   return {
     value: metric.value ?? undefined,
     state: metric.state,
@@ -225,6 +310,7 @@ function projectMetric(metric: OverviewMetric): MetricValue<number> {
 export function overviewData(
   overview: ClosedOverview,
   selectedExperiments: readonly string[],
+  search = "",
 ): readonly ExperimentListItem[] {
   const selected = new Set(selectedExperiments);
   const displayNames = sharedExperimentDisplayNames(overview.catalog.runExperiments);
@@ -255,7 +341,7 @@ export function overviewData(
         missingEvalIds,
         groupMetrics: groupMetrics(experiment.groups),
         evalRows,
-        href: `#/experiment/${encodeURIComponent(experimentId)}`,
+        href: `#/experiment/${encodeURIComponent(experimentId)}${search}`,
       } satisfies ExperimentListItem,
     ];
   });
@@ -264,14 +350,13 @@ export function overviewData(
 function closeEvalRow(cell: OverviewCell): ExperimentListEvalRow {
   const attempts = cell.members.flatMap((member): readonly AttemptListItem[] => {
     if (member.publication.state !== "published") return [];
-    const verdict = cell.members.length === 1 ? onlyVerdict(cell.tally) : undefined;
     return [
       {
         locator: member.publication.locator,
         experimentId: cell.experimentId,
         evalId: cell.evalId,
         attemptOrdinal: member.attemptOrdinal,
-        verdict,
+        verdict: member.publication.verdict,
         failureSummary: undefined,
         evaluationKind: cell.evaluationKind === "pass" ? "pass" : "points",
         score: member.publication.score,
@@ -312,25 +397,6 @@ function groupMetrics(groups: readonly OverviewGroup[]): ReadonlyMap<string, Exp
         ] as const,
     ),
   );
-}
-
-function onlyVerdict(tally: Readonly<Record<Verdict, number>>): Verdict | undefined {
-  if (tally.passed === 1 && tally.failed === 0 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 0) {
-    return "passed";
-  }
-  if (tally.passed === 0 && tally.failed === 1 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 0) {
-    return "failed";
-  }
-  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 1 && tally.errored === 0 && tally.skipped === 0) {
-    return "scored";
-  }
-  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 0 && tally.errored === 1 && tally.skipped === 0) {
-    return "errored";
-  }
-  if (tally.passed === 0 && tally.failed === 0 && tally.scored === 0 && tally.errored === 0 && tally.skipped === 1) {
-    return "skipped";
-  }
-  return undefined;
 }
 
 function uniqueBy<Value>(values: readonly Value[], keyOf: (value: Value) => string): readonly Value[] {

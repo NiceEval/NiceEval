@@ -35,7 +35,7 @@ NiceEval 发了新版本。用户想让 agent 完成升级，并保证之后 age
 4. agent 核对选择与计划。 {#verify}
 
    ```sh
-   pnpm exec niceeval list
+   pnpm exec niceeval exp list --evals
    pnpm exec niceeval exp <experiment> --dry
    ```
 

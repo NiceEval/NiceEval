@@ -5,7 +5,7 @@ export default defineEval({
   description: "runner concurrent alpha",
   async test(t) {
     const turn = await t.send("concurrent alpha");
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     t.check(turn.reply, includes("runner-fixture-ok"));
   },
 });

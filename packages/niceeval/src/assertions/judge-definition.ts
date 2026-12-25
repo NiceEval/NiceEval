@@ -2,7 +2,7 @@
 // @concord-implements docs/feature/judge/architecture.md
 
 import * as Predicate from "effect/Predicate";
-import type { JudgeAnchor } from "./judge.ts";
+import type { GradeAnchor } from "./judge.ts";
 
 const DEFAULT_ANCHORS = [
   { measurement: 0, description: "Does not satisfy the rubric." },
@@ -58,7 +58,7 @@ function positiveFiniteNumber(value: unknown, label: string): number {
   return value;
 }
 
-function parseAnchorScale(rawAnchors: object): readonly JudgeAnchor[] {
+function parseAnchorScale(rawAnchors: object): readonly GradeAnchor[] {
   let ownKeys: readonly PropertyKey[];
   try {
     ownKeys = Reflect.ownKeys(rawAnchors);
@@ -67,7 +67,7 @@ function parseAnchorScale(rawAnchors: object): readonly JudgeAnchor[] {
   }
   if (ownKeys.length < 2) throw new TypeError("Judge anchors must contain at least 2 entries");
   const seen = new Set<number>();
-  const anchors: JudgeAnchor[] = [];
+  const anchors: GradeAnchor[] = [];
   for (const key of ownKeys) {
     if (typeof key !== "string" || key.trim() !== key || key.length === 0) {
       throw new TypeError("Judge anchors keys must be finite numbers in [0, 1]");
@@ -106,7 +106,7 @@ export function judgeRubricAndAnchors(
   anchorsValue?: unknown,
 ): {
   readonly rubric: string;
-  readonly anchors: readonly JudgeAnchor[];
+  readonly anchors: readonly GradeAnchor[];
 } {
   const rubric =
     rubricValue === undefined && anchorsValue !== undefined
@@ -121,7 +121,7 @@ export function judgeRubricAndAnchors(
   }
   if (rawAnchors.length < 2) throw new TypeError("Judge anchors must contain at least 2 entries");
   let previous = -1;
-  const anchors: JudgeAnchor[] = [];
+  const anchors: GradeAnchor[] = [];
   const anchorKeys = Reflect.ownKeys(rawAnchors);
   if (
     anchorKeys.some(

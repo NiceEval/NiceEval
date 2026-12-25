@@ -1,19 +1,4 @@
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { RecordExactParseOptions } from "../codec/core.ts";
-
-/** Shared current payload envelope; individual families tighten it only when their contract requires it. */
-export const FixedAttachmentValueLimits = Object.freeze({
-  maximumJsonBytes: 16 * 1024 * 1024,
-  maximumDepth: 32,
-  maximumNodes: 200_000,
-  maximumObjectKeys: 50_000,
-  maximumArrayItems: 100_000,
-  maximumKeyUtf8Bytes: 256,
-  maximumStringUtf8Bytes: 1024 * 1024,
-});
-
-export type FixedRecordAttachmentOwner = import("../model/core.ts").RecordAttachmentOwner;
 
 export const NonNegativeSafeIntegerSchema = Schema.Number.pipe(
   Schema.check(
@@ -108,8 +93,6 @@ export const CollectionStateSchema = Schema.Union([
   }),
 ]);
 
-export type CollectionState = Schema.Schema.Type<typeof CollectionStateSchema>;
-
 export function isCanonicalIdentitySequence(values: readonly string[]): boolean {
   let previous: string | undefined;
   const seen = new Set<string>();
@@ -119,14 +102,4 @@ export function isCanonicalIdentitySequence(values: readonly string[]): boolean 
     previous = value;
   }
   return true;
-}
-
-export function decodeFixedFamilyPayload<A, I>(
-  schema: Schema.Codec<A, I>,
-  input: unknown,
-): Result.Result<A, { readonly code: "record-family-payload-invalid" }> {
-  const decoded = Schema.decodeUnknownResult(schema, RecordExactParseOptions)(input);
-  return Result.isFailure(decoded)
-    ? Result.fail({ code: "record-family-payload-invalid" as const })
-    : Result.succeed(decoded.success);
 }

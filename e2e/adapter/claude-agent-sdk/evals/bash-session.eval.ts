@@ -28,7 +28,7 @@ export default defineEval({
         `完成后记住本轮会话哨兵 ${sentinel}，并用一句简短的话确认。`,
       ].join("\n"),
     );
-    await first.succeeded().orStop();
+    await first.succeeded().require();
     first
       .check(
         first.toolCalls,
@@ -41,18 +41,18 @@ export default defineEval({
     t.check(first.usage.inputTotalTokens, greaterThan(0));
     t.check(first.usage.outputTokens, greaterThan(0));
     t.check(
-      t.sessionId,
+      t.main.sessionId,
       isDefined<string | undefined>("Claude Agent SDK system/init session_id captured before the first result"),
     );
 
     const resumed = await t.send(`只回复上一轮要求你记住的会话哨兵。不要调用任何工具，不要读取或写入文件。`);
-    await resumed.succeeded().orStop();
+    await resumed.succeeded().require();
     t.check(resumed.reply, includes(sentinel));
     resumed.notCalledTool("shell");
     t.check(resumed.usage.inputTotalTokens, greaterThan(0));
     t.check(resumed.usage.outputTokens, greaterThan(0));
     t.check(
-      t.sessionId,
+      t.main.sessionId,
       isDefined<string | undefined>("Claude Agent SDK session_id remains captured at the resumed result terminal"),
     );
   },

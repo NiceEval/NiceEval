@@ -5,7 +5,7 @@ Run 是 NiceEval 管理的运行资源。Runner 为一次选中的 Experiment �
 `niceeval run list` 发现，不等待全部 Attempt 结束。
 
 每个 Attempt 是独立、不可变的运行事实。Attempt 完成自己的写入与验证后，通过一次原子 publication transaction
-同时发布 Attempt closure、publication identity 与 origin Planned attempt binding。事务提交后，该 Attempt 即可查询、比较、
+同时发布 Attempt closure、首份[判分](../replayable-grading/architecture.md#判分)、publication identity 与 origin Planned attempt binding。事务提交后，该 Attempt 即可查询、比较、
 沿用或显式采用；origin Run 仍为 `active`、之后中断或失败都不撤销这份事实。
 
 Run 状态是闭集：
@@ -20,18 +20,18 @@ Run 状态是闭集：
 与 reference binding。Run 不因“未完成”而被删除；没有 Attempt 的 Planned attempt 由 `pending` 或终态
 `absenceReason` 如实解释；这就是 Run absence，不代表遗失 Attempt。
 
-项目内的 `.niceeval/record.sqlite` 是唯一 ProjectDatabase。它在 Invocation 收尾的 portable gate 通过后可复制、归档和搬运。
+项目内的 `.niceeval/record-4.sqlite` 是唯一 ProjectDatabase。它在 Invocation 收尾的 portable gate 通过后可复制、归档和搬运。
 
 Run create、未发布 aggregate、已发布 Attempt、case lock、Invocation Session 与 recovery state 都是这一份 SQLite 的 rows。
 公开可见性只由 transaction、writer generation、publication revision 与 reader predicate 决定。
-不为 Run、Attempt、锁或 Session 建立 sidecar、逐文件锁或另一份数据库。SQLite 表、事务、WAL、row state 与 generation 是内部实现，不是受支持扩展面。
+不为 Run、Attempt、锁或 Session 建立 sidecar、逐文件锁或另一份数据库。收口的 Run 另有只供后续版本读取的[归档](../result-retention/README.md)，它不参与运行与恢复。SQLite 表、事务、WAL、row state 与 generation 是内部实现，不是受支持扩展面。
 
 受控 Invocation 收尾在交付成功前取得 project-wide portable gate；它完整拒绝仍在活动的工作，绝不替其它 Invocation 收口或清除其 rows。
 Host 关闭 writer、checkpoint、truncate WAL，再以内建只读路径重开 canonical Record，验证新 baseline 与领域不变量。
-新 baseline 强制 `secure_delete=ON`。只有物理删除与 hostile reopen 都通过，命令才交付同一个可移动文件。
+新 baseline 强制 `secure_delete=ON`。只有未发布数据的物理删除与 hostile reopen 都通过，命令才交付同一个可移动文件。
 
 Record 只有存储本身的一个格式标记。打开时先核对标记，再建立 reader 或 writer。
-旧版 NiceEval 写入的 Record 明确拒绝，提示重跑或删除该存储，原件保持不变。
+标记不符的 Record 明确拒绝，原件保持不变。项目只有旧格式的结果库时，只读命令改读[归档](../result-retention/architecture.md#读取优先级)。
 格式准入与安全条件见 [格式准入](architecture/README.md#格式准入)。
 
 ## 用户路径
@@ -63,7 +63,7 @@ Record 只有存储本身的一个格式标记。打开时先核对标记，再�
 
 ### 历史结果 {#historical-results}
 
-观察历史结果、新运行和公开 RunReadError。支持的历史结果仍可读，不安全或只读输入保留原件且所在目录不新增文件，不可读故障仍有明确分类。动作包括用真实旧版本生成结果、升级、读写及制造存储故障。
+观察历史结果、新运行和公开 RunReadError。有归档的历史结果在升级后仍可读，格式不符、不安全或只读输入保留原件且所在目录不新增文件，不可读故障仍有明确分类。动作包括用真实旧版本生成结果与归档、升级、读写及制造存储故障。
 
 ### 中断与超时的收尾 {#interrupted-teardown}
 

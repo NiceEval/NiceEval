@@ -20,7 +20,7 @@ export default defineEval({
     );
     t.check(frozen(turn.inputRequests), equals(true));
     t.check(t.requireInputRequest({ id: "second" }).prompt, equals("first in stream"));
-    const resumed = await t.respond(...turn.inputRequests.map((request) => ({ request, optionId: "approve" })));
+    const resumed = await t.respond(turn.inputRequests.map((request) => ({ request, optionId: "approve" })));
     t.check(resumed.reply, equals("second,first"));
     t.check(resumed.inputRequests, equals([]));
     t.check(

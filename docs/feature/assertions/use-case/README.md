@@ -2,7 +2,7 @@
 
 每篇只串联一个用户目标。契约单源始终在 [Library](../library/README.md) 及其子页与 [Architecture](../architecture/README.md)，用例不重新定义 API。
 
-## 显式值：`check` 与 `.orStop()`
+## 显式值：`check` 与 `.require()`
 
 - [检查输出并在前提失败时停止](check-values.md)：先确认 Turn 完成，再检查输出内容。
 
@@ -26,7 +26,7 @@
 
 | API 组 | 用户路径 |
 |---|---|
-| `check`、`equals`、`includes`、`.label`、`.orStop` | [值检查与停止](check-values.md) |
+| `check`、`equals`、`includes`、`.label`、`.require` | [值检查与停止](check-values.md) |
 | `calledTool`、`notCalledTool`、`usedNoTools`、`toolMatch` | [工具行为范围](check-tool-behavior.md) |
 | `jsonMentionsAnyPath`、`unchangedWithin`、`changedOnlyWithin` | [禁区与保护区](protect-paths.md) |
 | `defineScoreEval`、`defineScoreMatch`、`.score`、`.gate`、`t.score` | [计分与质量门](score-with-gate.md) |

@@ -43,7 +43,7 @@
 2. 运行前查看计划。 {#debug}
 
    ```sh
-   niceeval debug <experiment> <eval>
+   niceeval exp <experiment> <eval> --dry=steps
    ```
 
    预期结果：三步依次列出，后一步的依赖里有前一步，`schedulingReason` 写明来自同一 layer 的书写顺序。

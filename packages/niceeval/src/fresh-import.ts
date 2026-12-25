@@ -6,10 +6,11 @@
 import { Effect, Semaphore, type Scope } from "effect";
 import { createJiti, type Jiti } from "jiti";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, resolve, sep } from "node:path";
+import { dirname, isAbsolute, sep } from "node:path";
 import { ProjectModuleGraph, transformedImportSpecifiers } from "./runner/module-graph.ts";
 import { isCodeSource } from "./runner/source-normalization.ts";
 import { withSandboxScriptRoot } from "./sandbox/script.ts";
+import { canonicalProjectRoot } from "./shared/project-root.ts";
 
 const generationGate = Semaphore.makeUnsafe(1);
 const nativeRequire = createRequire(import.meta.url);
@@ -59,7 +60,7 @@ export function importProjectModule(absPath: string): Promise<{ default?: unknow
 }
 
 function clearProjectModules(loader: Jiti, projectRoot: string): void {
-  const root = resolve(projectRoot);
+  const root = canonicalProjectRoot(projectRoot);
   const prefix = `${root}${sep}`;
   for (const filename of Object.keys(loader.cache)) {
     if (

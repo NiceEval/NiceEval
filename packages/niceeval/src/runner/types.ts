@@ -33,13 +33,11 @@ import type { StateBinding } from "../state/definition.ts";
 import type { SandboxLayer } from "../sandbox/layer.ts";
 import type { LinkedRunPlan } from "../sandbox/plan.ts";
 import type {
-  EvaluationFactResult,
+  FailedAssertion,
   DiffArtifact,
   ResolvedJudgeConfig,
   PrimaryFactSummary,
   ScoreFactAttemptOutcome,
-  ScoreFactUseResult,
-  VerdictFactUseResult,
 } from "../assertions/types.ts";
 import type { JudgeProvider, JudgeProviderIdentity, JudgeSelection } from "../judge/provider.ts";
 import type { ScoreTestContext, TestContext } from "../context/types.ts";
@@ -364,7 +362,7 @@ export interface AcceptedDifference {
   to?: string;
 }
 
-/** `niceeval accept @<locator>` 写入新结果的来源与重锚审计记录。 */
+/** `niceeval exp accept @<locator>` 写入新结果的来源与重锚审计记录。 */
 export interface AcceptedResult {
   /** 被复制的历史 attempt locator。 */
   locator: string;
@@ -376,7 +374,7 @@ export interface AcceptedResult {
   differences: AcceptedDifference[];
 }
 
-/** `niceeval exp rename` 写入新结果的来源与身份审计记录。 */
+/** `niceeval exp accept --run --to` 写入新结果的来源与身份审计记录。 */
 export interface RenamedResult {
   /** 被重绑结果原属的 experimentId。 */
   experimentId: string;
@@ -441,9 +439,8 @@ export interface EvalResult {
   durationMs: number;
   /** 自 sandbox.create 起、排除并发排队和收尾的执行耗时；旧记录缺失时携带保守回退 durationMs。 */
   executionMs?: number;
-  /** The complete native Fact graph, persisted directly in result.json. */
-  factResults: readonly EvaluationFactResult[];
-  factUses: readonly (VerdictFactUseResult | ScoreFactUseResult)[];
+  /** Every Assertion that made this Attempt fail or error, in declaration order; empty for other verdicts. */
+  failedAssertions: readonly FailedAssertion[];
   /** Structured Score Fact outcome for score Eval terminal semantics. */
   scoreResult?: ScoreFactAttemptOutcome;
   /**
@@ -510,7 +507,7 @@ export interface EvalResult {
   carriedAccepting?: CarriedAcceptance[];
   /** 当前确定性指纹替换已知旧 opaque carryEpoch 指纹时保留的来源。 */
   /**
-   * 人工 `niceeval accept @<locator>` 产生的新结果：来源 locator、旧/新 fingerprint
+   * 人工 `niceeval exp accept @<locator>` 产生的新结果：来源 locator、旧/新 fingerprint
    * 与 manifest 差异摘要。与 `carriedAccepting`（旧版 --accept 携入痕迹）并列保留，
    * 读取旧记录时不做迁移。
    */
@@ -524,6 +521,12 @@ export interface EvalResult {
    * 本字段只服务「不 stat 磁盘就知道有什么」的消费方。
    */
   artifacts?: string[];
+}
+
+/** A reused Attempt together with the Adapter and model this Invocation selected for it. */
+export interface ReusedAttemptResult extends CurrentReusedAttemptReadback {
+  readonly adapter: import("../record/model/run-context.ts").AdapterIdentity;
+  readonly model: string | undefined;
 }
 
 /** 一次 Invocation 的纯运行时内存聚合(reporter 契约用);落盘格式契约在 niceeval/record 的 RunMeta / AttemptRecord,见 docs/feature/record/architecture.md。不携带顶层 `adapter`/`model`——一次 Invocation 可能横跨多个 `(adapter, model, flags)` 配置,塞一个顶层单值只能代表其中一份配置;需要时从 `results` 里逐条 `EvalResult.adapter`/`.model` 去重派生。 */
@@ -546,7 +549,7 @@ export interface InvocationSummary {
   /** 本次 Invocation fresh 结果的 `estimatedCostUSD` 累计(价目表估算口径,见 EvalResult.estimatedCostUSD);observed cost 不进入本字段。 */
   estimatedCostUSD: number | undefined;
   /** Current Record readbacks adopted by this invocation; these are never recreated EvalResults. */
-  reusedAttempts: readonly CurrentReusedAttemptReadback[];
+  reusedAttempts: readonly ReusedAttemptResult[];
   results: EvalResult[];
   /** Unique provider-native before-cache nodes settled before Attempt dispatch. */
   beforeCaches: BeforeCachePreparationSummary;
@@ -652,7 +655,7 @@ export type ReporterEvent =
       /** 该 Experiment 封口时刻,即它的 Run completedAt。 */
       completedAt: string;
       /** 当前 Record 读取出的精确复用 Attempt；不伪造成历史 EvalResult。 */
-      reusedAttempts: readonly CurrentReusedAttemptReadback[];
+      reusedAttempts: readonly ReusedAttemptResult[];
       /** 该 Experiment 域产生的全部诊断;空集合传空数组,不省略字段。 */
       diagnostics: readonly DiagnosticRecord[];
       /** Run 级共享工作时间树;与 completedAt 同批封口。省略 = 本 Run 没有共享 activity。 */
@@ -705,7 +708,7 @@ type ExperimentIdComesFromEntry = {
 
 /** Eval 作者自行选择的字段；不包含路径、factory 和规划期事实。 */
 export interface EvalAuthorFields {
-  /** 一句话描述,展示在 `niceeval list` 和 view 里;纯说明,不影响调度或打分。 */
+  /** 一句话描述,展示在 `niceeval exp list --evals` 和 view 里;纯说明,不影响调度或打分。 */
   description?: string | undefined;
   /** 标签,供 CLI `--tag` 过滤和 view 分类;与 id 前缀过滤是两套独立的筛选维度。 */
   tags?: string[] | undefined;
@@ -828,41 +831,6 @@ export function isEvalGroupDefinition(value: unknown): value is EvalGroupDefinit
     typeof value === "object" &&
     value !== null &&
     (value as { readonly [EVAL_GROUP_DEFINITION]?: unknown })[EVAL_GROUP_DEFINITION] === true
-  );
-}
-
-const DATASET_DEFINITION: unique symbol = Symbol("niceeval.datasetDefinition");
-
-/** Defines data rows and a test that runs for each row; evaluationKind selects Pass or Score semantics rather than being inferred from returned values. */
-export interface DatasetInput<TRow = unknown, Kind extends EvaluationKind = "pass"> {
-  readonly description?: string | undefined;
-  readonly tags?: readonly string[] | undefined;
-  readonly timeoutMs?: number | undefined;
-  readonly workspaceAccess?: WorkspaceAccessRequirement | undefined;
-  readonly evaluationKind?: Kind | undefined;
-  readonly data: readonly TRow[] | (() => Promise<readonly TRow[]> | readonly TRow[]);
-  readonly key?: ((row: TRow, index: number) => string) | undefined;
-  test(t: Kind extends "score" ? ScoreTestContext : TestContext, row: TRow): EvalTestReturn;
-}
-
-/** A dataset declaration created by defineDataset; use stable row keys to preserve identity when dataset order changes. */
-export interface DatasetDefinition<TRow = unknown, Kind extends EvaluationKind = "pass">
-  extends DatasetInput<TRow, Kind> {
-  readonly [DATASET_DEFINITION]: true;
-}
-
-export function brandDatasetDefinition<TRow, Kind extends EvaluationKind>(
-  value: DatasetInput<TRow, Kind>,
-): DatasetDefinition<TRow, Kind> {
-  Object.defineProperty(value, DATASET_DEFINITION, { value: true });
-  return Object.freeze(value) as DatasetDefinition<TRow, Kind>;
-}
-
-export function isDatasetDefinition(value: unknown): value is DatasetDefinition {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { readonly [DATASET_DEFINITION]?: unknown })[DATASET_DEFINITION] === true
   );
 }
 
@@ -1611,16 +1579,6 @@ export type ExperimentHookName = "setup" | "teardown";
  * attempt 保持 `queued`,这行就是「为什么它们还在排队」的解释。`detail` 来自实验级
  * `ctx.progress`,后一条覆盖前一条。
  */
-/**
- * dashboard 当前可见的 judge 预检运行级行(见 docs/feature/experiments/cli/README.md「judge 预检的显示」)。
- * 与 `ActiveExperimentHook` 分开建模:预检是 invocation 级、不挂任何 experimentId,只有一个在飞
- * 实例(整次运行至多一次预检)。`startedAt` 用于渲染运行级行持续增长的耗时,证明它还活着。
- */
-export interface ActivePrecheck {
-  /** 预检开始的墙钟时间(epoch ms),用于渲染运行级行的耗时。 */
-  startedAt: number;
-}
-
 export interface ActiveExperimentHook {
   experimentId: string;
   hook: ExperimentHookName;
@@ -1798,11 +1756,6 @@ export interface RunFeedbackState {
   active: ReadonlyMap<AttemptKey, ActiveAttempt>;
   /** Provider-capacity waiters remain queued but expose a stable reason and identity. */
   queuedAttempts: ReadonlyMap<AttemptKey, QueuedAttempt>;
-  /** 在飞的 judge 预检运行级行(见 `DurableFeedbackEvent` 的 "precheck" 变体):`started` 置位、
-   *  `done` 清空。预检发生在任何 attempt 派发之前、作用于整次 invocation,不属于任何 attempt,
-   *  也不参与五项恒等式计数——预检期间 attempt 保持 `queued`,
-   *  这行就是「为什么它们还在排队」的解释。undefined = 当前没有在飞的预检。 */
-  activePrecheck: ActivePrecheck | undefined;
   /** 在飞的实验级钩子(experimentId → 运行级行状态),由 "experiment-hook" 事件增删、
    *  "experiment:progress" 更新 detail(见 docs/feature/experiments/cli/README.md「实验级 Hook 的显示」)。 */
   experimentHooks: ReadonlyMap<string, ActiveExperimentHook>;
@@ -1831,7 +1784,6 @@ export interface KeptNotice {
   sandboxId: string;
   nativeCommand: string;
   cleanCommand: string;
-  expiresAt: string | undefined;
 }
 
 /** 一次 run 的初始计划。复用只暴露数量；失败明细仅用于静态初始化终局清单。 */
@@ -1958,7 +1910,6 @@ export type DurableFeedbackEvent =
       sandboxId: string;
       nativeCommand: string;
       cleanCommand: string;
-      expiresAt: string | undefined;
     }
   /**
    * 实验级钩子(`ExperimentDef.before` / 它返回的 after)的起止,由 runner 在钩子真正
@@ -1981,15 +1932,6 @@ export type DurableFeedbackEvent =
        */
       recovery: boolean | undefined;
     }
-  /**
-   * judge 配置预检的起止,由 runner 在探测真正开始/结束时各发一次(见 docs/feature/experiments/
-   * cli.md「judge 预检的显示」)。预检作用于整次 invocation、发生在任何 attempt 派发之前,不属于
-   * 任何单个 attempt,也不触碰五项恒等式计数不变量。human
-   * TTY 用它维护一条运行级 active 行(不写 scrollback),append-only profile 起止各追加一行。
-   * `failed` 只标记预检本身的结局(与 `done` 一样清掉运行级行);受影响 eval 每条 attempt 的
-   * `errored`(`judge-precheck-failed`)仍由 "failure" 事件逐条给出。
-   */
-  | { type: "precheck"; at: number; status: "started" | "done" | "failed"; durationMs: number | undefined }
   /**
    * 用例锁等待的起止(见 docs/feature/experiments/cli/README.md「等待并发 run 的显示」)。粒度是单个
    * `(experimentId, evalId)`——同一 eval 的全部 attempt 作为一个整体一起等、一起解决,不按

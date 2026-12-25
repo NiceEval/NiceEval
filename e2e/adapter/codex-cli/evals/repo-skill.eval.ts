@@ -18,7 +18,7 @@ export default defineEval({
       `Inspect the installed ${SKILL_PATH} guide, then tell me the exact one-line command that converts ` +
         "novel.epub to novel.azw3. Do not run the conversion or create files.",
     );
-    await turn.succeeded().orStop();
+    await turn.succeeded().require();
     turn.calledTool(
       toolMatch("shell", {
         input: satisfies(
@@ -56,8 +56,8 @@ export default defineEval({
     );
     t.check(turn.reply, includes(EXPECTED_COMMAND));
     t.check(
-      t.events,
-      satisfies<typeof t.events>("no failed tool or subagent actions", (events) =>
+      t.main.events,
+      satisfies<typeof t.main.events>("no failed tool or subagent actions", (events) =>
         events.every((event) => event.type !== "operation.finished" || event.status !== "failed"),
       ),
     );

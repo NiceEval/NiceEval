@@ -1,8 +1,7 @@
 import { measured } from "niceeval/expect";
-import { defineAdapter, defineExperiment, type JsonValue, defineEval, defineConfig, type JudgeDefinition, defineAdapterContract, type AdapterCleanupContext, type AdapterImplementationInput, type AdapterAssertionsFactoryContext } from "niceeval";
-import { defineJudge, factuality, faithfulness, ms } from "niceeval/expect";
-import type { AdapterCleanupContext as AdapterCleanupContextFromSubpath } from "niceeval/adapter";
-import type { AdapterAssertionsFactoryContext as AssertionsContextFromSubpath } from "niceeval/adapter";
+import { defineAdapter, defineExperiment, type JsonValue, defineEval, defineConfig, defineAdapterContract } from "niceeval";
+import { defineGrade, defineJudge, factuality, faithfulness, ms, type JudgeDefinition } from "niceeval/expect";
+import type { AdapterAssertionsFactoryContext, AdapterCleanupContext, AdapterImplementationInput } from "niceeval/adapter";
 import { satisfies, defineScoreMatch, defineMaterialMatch, defineContextMatch, type AgentMatchContext, type MaterialCollection, type CollectionValue, toolMatch, eventMatch, type BooleanMatch, countWhere, filterWhere, mapEach, mapValue, equals, not, inOrder, or, and } from "niceeval/expect";
 import { OpenAIProvider, OpenRouterProvider, TypesafeProvider, VercelProvider, type JudgeProvider } from "niceeval/judge";
 
@@ -31,8 +30,7 @@ const social = defineAdapter({
     const signal: AbortSignal = ctx.signal;
     ctx.onCleanup(() => undefined);
     ctx.onCleanup((cleanupContext) => {
-      const rootExport: AdapterCleanupContext = cleanupContext;
-      const adapterExport: AdapterCleanupContextFromSubpath = rootExport;
+      const adapterExport: AdapterCleanupContext = cleanupContext;
       const cleanupSignal: AbortSignal = adapterExport.signal;
       void cleanupSignal;
     });
@@ -93,8 +91,7 @@ social.defineScoreEval({ async test(t) {
 
 const textQuality = defineScoreMatch<Post>({ name: "text quality", score: () => 0.75 });
 declare const assertionsFactoryContext: AdapterAssertionsFactoryContext<{ readPost(): Post }>;
-const assertionsSubpathContext: AssertionsContextFromSubpath<{ readPost(): Post }> = assertionsFactoryContext;
-void assertionsSubpathContext;
+void assertionsFactoryContext;
 const assertedSocial = defineAdapter({
   name: "asserted-social",
   create: () => ({ readPost: (): Post => ({ id: "p", text: "hello" }) }),
@@ -106,10 +103,10 @@ const assertedSocial = defineAdapter({
 });
 assertedSocial.defineEval({
   async test(t) {
-    const post: Post = await t.hasText().orStop();
+    const post: Post = await t.hasText().require();
     t.hasText().gate();
     t.quality("quality").gate(0.5);
-    const measurement: number = await t.quality("quality").orStop(0.5);
+    const measurement: number = await t.quality("quality").require(0.5);
     // @ts-expect-error Pass sugar must not acquire Score capabilities.
     t.hasText().score(1);
     // @ts-expect-error Pass measurement sugar must not acquire Score capabilities.
@@ -128,7 +125,7 @@ assertedSocial.defineScoreEval({
     t.hasText().score(1).gate();
     t.requiredText().score(1);
     t.quality("quality").gate(0.5).score(2);
-    const post: Post = await t.hasText().orStop();
+    const post: Post = await t.hasText().require();
     // @ts-expect-error Boolean gates take no measurement threshold.
     t.hasText().gate(0.5);
     void post;
@@ -203,37 +200,44 @@ defineAdapter({ name: "kind-collision", create: () => ({ evaluationKind: "pass" 
 defineAdapter({ name: "prototype-collision", create: () => ({ toString: () => "adapter" }) });
 
 
-const quality = defineJudge({ rubric: "Post text is relevant to the task." });
+const quality = defineGrade({ rubric: "Post text is relevant to the task." });
 const qualityAlias: JudgeDefinition = quality;
 social.defineEval({ judge: "eval-judge", async test(t) {
   const post: Post = await t.post("hello");
   t.check({ task: "greet", post }, qualityAlias).gate(0.8);
 } });
 social.defineScoreEval({  async test(t) {
-  t.judge(await t.post("hello"), quality).score(25).gate(0.7).orStop();
+  t.check(await t.post("hello"), quality).score(25).gate(0.7).require();
 } });
 defineEval({  async test(t) {
   const turn = await t.send("hello");
   turn.check({ task: turn.input, reply: turn.reply }, quality).gate(0.8);
-  turn.judge({ task: turn.input, reply: turn.reply }, quality).gate(0.7);
-  t.judge(turn.reply, quality).gate(0.7).orStop();
+  turn.check({ task: turn.input, reply: turn.reply }, defineJudge("The reply greets the user.")).gate(1);
+  t.check(turn.reply, quality).gate(0.7).require();
   // @ts-expect-error Measurement gates require an explicit minimum.
   t.check(turn.reply, quality).gate();
   // @ts-expect-error A bare measurement has no stop condition.
-  t.judge(turn.reply, quality).orStop();
+  t.check(turn.reply, quality).require();
   // @ts-expect-error Judge sugar cannot evaluate an ordinary Match.
   t.judge({ id: "p", text: "hi" }, hasText);
-  // Scoped judge shorthand evaluates turn.reply directly with a JudgeDefinition or rubric string.
-  turn.judge(quality).gate(0.7);
+  // @ts-expect-error Judge sugar writes its rubric inline; a ready-made definition belongs to check().
+  t.judge(turn.reply, quality);
+  // @ts-expect-error Grade sugar writes its scale inline; a ready-made definition belongs to check().
+  t.grade(turn.reply, quality);
+  // Without explicit material, the inline rubric reads the receiver's conversation.
+  turn.judge("The reply greets the user.").gate(1);
+  turn.grade("Rate how friendly the reply is.").gate(0.7);
+  t.main.judge("The main Session greets the user.").gate(1);
+  t.main.check({ conversation: t.main, context: { language: "English" } }, quality).gate(0.7);
   // @ts-expect-error Thresholds belong to a check, not the reusable Judge.
   quality.atLeast(0.7);
   // @ts-expect-error A gate already declares the single measurement condition.
-  t.judge(turn.reply, quality).gate(0.7).orStop(0.8);
+  t.check(turn.reply, quality).gate(0.7).require(0.8);
   // @ts-expect-error A gate may only be configured once.
-  t.judge(turn.reply, quality).gate(0.7).gate(0.8);
+  t.check(turn.reply, quality).gate(0.7).gate(0.8);
 } });
-// @ts-expect-error Provider configuration belongs to judgeProvider, not defineJudge.
-defineJudge({ rubric: "quality", model: "provider-model" });
+// @ts-expect-error Provider configuration belongs to judgeProvider, not defineGrade.
+defineGrade({ rubric: "quality", model: "provider-model" });
 // @ts-expect-error A plain object cannot forge the managed Judge brand.
 const forgedJudge: JudgeDefinition = { kind: "judge-match", name: "forged", rubric: "quality", anchors: [], maxMaterialBytes: 1 };
 // @ts-expect-error Judge configuration cannot be a definition list.
@@ -245,27 +249,33 @@ defineAdapter({ name: "judge-collision", create: () => ({ judge: () => 1 }) });
 // @ts-expect-error Eval judge config cannot contain a Match definition.
 social.defineEval({ judge: quality, async test() {} });
 // @ts-expect-error Official Judge helpers are reserved evaluator operations.
-defineAdapter({ name: "closeqa-collision", create: () => ({ closeQA: () => 1 }) });
+defineAdapter({ name: "grade-collision", create: () => ({ grade: () => 1 }) });
 social.defineScoreEval({ test(t) {
-  t.closeQA(defineMaterialMatch<unknown, string>({ name: "answer", read: () => ({ state: "complete", items: [{ id: "p", value: "Paris" }] }), match: satisfies<string>("answer", () => true) }), "Is the capital named?").score(2).gate(0.8);
+  t.judge("Is the capital named?", { evidence: defineMaterialMatch<unknown, string>({ name: "answer", read: () => ({ state: "complete", items: [{ id: "p", value: "Paris" }] }), match: satisfies<string>("answer", () => true) }) }).score(2).gate(0.8);
   t.check({ input: "Capital?", output: "Paris", expected: "Paris" }, factuality()).score(1);
-  // @ts-expect-error closeQA requires a source-bound selector and a question.
-  t.closeQA({ input: "Capital?", output: "Paris" });
+  // @ts-expect-error A custom application has no conversation, so material needs a rubric.
+  t.judge({ input: "Capital?", output: "Paris" });
+  // @ts-expect-error A custom application has no Agent history to select as evidence.
+  t.judge("Is the capital named?", { evidence: "history" });
 } });
 defineEval({ async test(t) {
   const turn = await t.send("Capital?");
-  t.closeQA("Does the whole task satisfy the request?").gate(0.8);
-  turn.closeQA("Is this turn clear?").gate(0.8);
-  turn.closeQA(eventMatch("message", { role: "assistant" }), "Are all explanations clear?").gate(0.8);
-  t.closeQA(toolMatch("read"), "Do the inputs and outputs support completion?").gate(0.8);
-  const qa = turn.closeQA;
-  qa("Is this still the captured turn?").gate(0.8);
+  t.judge("Does the whole task satisfy the request?", { evidence: "history" }).gate(0.8);
+  turn.judge("Is this turn clear?", { evidence: "history" }).gate(0.8);
+  turn.judge("Are all explanations clear?", { evidence: eventMatch("message", { role: "assistant" }) }).gate(0.8);
+  t.judge("Do the inputs and outputs support completion?", { evidence: toolMatch("read") }).gate(0.8);
+  const { judge } = turn;
+  judge("Is this still the captured turn?", { evidence: "history" }).gate(0.8);
+  // @ts-expect-error Evidence and context are alternative materials.
+  turn.judge("Is this turn clear?", { evidence: "history", context: "request" });
+  // @ts-expect-error Evidence selection belongs to judge(), not grade().
+  turn.grade("Rate this turn.", { evidence: "history" });
   // @ts-expect-error Fixed Agent sugar accepts no extra Match.
   turn.usedNoTools(toolMatch("read"));
   // @ts-expect-error A value predicate has no implicit Agent source.
-  turn.closeQA(equals("yes"), "Is this clear?");
+  turn.judge("Is this clear?", { evidence: equals("yes") });
   turn.check({ input: "Capital?", output: turn.reply, expected: "Paris" }, factuality()).gate(1);
-  t.newSession().closeQA(defineMaterialMatch<AgentMatchContext<"session">>({ name: "messages", read: (ctx) => ctx.eventOccurrences, match: eventMatch("message", { role: "assistant" }) }), "Is the capital named?").gate(1);
+  t.newSession().judge("Is the capital named?", { evidence: defineMaterialMatch<AgentMatchContext<"session">>({ name: "messages", read: (ctx) => ctx.eventOccurrences, match: eventMatch("message", { role: "assistant" }) }) }).gate(1);
   t.check({ input: "Capital?", output: turn.reply, context: ["France: Paris"] }, faithfulness()).gate(1);
   // @ts-expect-error Pass Eval measurement cannot contribute points.
   t.check({ input: "Capital?", output: turn.reply, expected: "Paris" }, factuality()).score(1);
@@ -312,14 +322,14 @@ const orderedApplication = defineAdapter({
 });
 orderedApplication.defineScoreEval({ async test(t) {
   const numbers: readonly number[] = [1, 2, 3];
-  const unchangedNumbers: readonly number[] = await t.check(numbers, inOrder([equals(1), equals(2)])).orStop();
-  const alternatives: readonly number[] = await t.check(numbers, or(inOrder([equals(1), equals(2)]), inOrder([equals(2), equals(3)]))).orStop();
-  const negated: readonly number[] = await t.check(numbers, not(inOrder([equals(3), equals(1)]))).orStop();
-  const conjoined: readonly number[] = await t.check(numbers, and(inOrder([equals(1), equals(2)]), inOrder([equals(2), equals(3)]))).orStop();
-  const fromSugar: readonly number[] = await t.orderedValues(numbers).orStop();
-  const materials: MaterialCollection<OrderedGameEvent> = await t.check(t.history(), inOrder([formallyHeard, adoptedMovement])).orStop();
+  const unchangedNumbers: readonly number[] = await t.check(numbers, inOrder([equals(1), equals(2)])).require();
+  const alternatives: readonly number[] = await t.check(numbers, or(inOrder([equals(1), equals(2)]), inOrder([equals(2), equals(3)]))).require();
+  const negated: readonly number[] = await t.check(numbers, not(inOrder([equals(3), equals(1)]))).require();
+  const conjoined: readonly number[] = await t.check(numbers, and(inOrder([equals(1), equals(2)]), inOrder([equals(2), equals(3)]))).require();
+  const fromSugar: readonly number[] = await t.orderedValues(numbers).require();
+  const materials: MaterialCollection<OrderedGameEvent> = await t.check(t.history(), inOrder([formallyHeard, adoptedMovement])).require();
   const raw: readonly OrderedGameEvent[] = [];
-  const unchangedEvents: readonly OrderedGameEvent[] = await t.check(raw, inOrder([formallyHeard, adoptedMovement])).orStop();
+  const unchangedEvents: readonly OrderedGameEvent[] = await t.check(raw, inOrder([formallyHeard, adoptedMovement])).require();
   t.events(inOrder([formallyHeard, adoptedMovement])).gate().score(1);
   // @ts-expect-error A number history cannot be inspected by GameEvent steps.
   t.check(numbers, inOrder([formallyHeard, adoptedMovement]));
@@ -440,21 +450,21 @@ const sourcedSocial = defineAdapter({
 sourcedSocial.defineScoreEval({ test(t) {
   t.said(hasText).gate().score(1);
   t.check(postSource(hasText)).gate().score(1);
-  t.closeQA(postSource(hasText), "Is the post clear?").gate(0.8).score(30);
+  t.judge("Is the post clear?", { evidence: postSource(hasText) }).gate(0.8).score(30);
   // @ts-expect-error Existential Boolean gates do not accept a threshold.
   t.said(hasText).gate(0.8);
   // @ts-expect-error Material QA requires a measurement threshold.
-  t.closeQA(postSource(hasText), "Is the post clear?").gate();
+  t.judge("Is the post clear?", { evidence: postSource(hasText) }).gate();
   // @ts-expect-error A naked item Match has no material source.
-  t.closeQA(hasText, "Is the post clear?");
+  t.judge("Is the post clear?", { evidence: hasText });
   // @ts-expect-error A forged selector is not a source-bound selector.
-  t.closeQA({ kind: "material-selector" }, "Is the post clear?");
+  t.judge("Is the post clear?", { evidence: { kind: "material-selector" } });
 } });
 sourcedSocial.defineEval({ test(t) {
   t.said(hasText).gate();
-  t.closeQA(postSource(hasText), "Is the post clear?").gate(0.8);
+  t.judge("Is the post clear?", { evidence: postSource(hasText) }).gate(0.8);
   // @ts-expect-error Pass material QA cannot contribute points.
-  t.closeQA(postSource(hasText), "Is the post clear?").score(30);
+  t.judge("Is the post clear?", { evidence: postSource(hasText) }).score(30);
   // @ts-expect-error Pass existence cannot contribute points.
   t.said(hasText).score(1);
 } });
@@ -464,8 +474,8 @@ sourcedSocial.defineScoreEval({ test(t) {
   t.check(postFactScore).gate(.8).score(30);
   // @ts-expect-error Context Score is not a Boolean gate.
   t.check(postFactScore).gate();
-  // @ts-expect-error closeQA requires a collection, not a scalar fact.
-  t.closeQA(postFactScore, "Is it clear?");
+  // @ts-expect-error Judge evidence requires a collection, not a scalar fact.
+  t.judge("Is it clear?", { evidence: postFactScore });
   const wrong = defineMaterialMatch<{ unrelated(): string }, string>({ name: "wrong", read: (ctx) => ({ state: "complete", items: [{ id: "w", value: ctx.unrelated() }] }), match: satisfies<string>("string", () => true) });
   // @ts-expect-error This Match requires another application ctx.
   t.check(wrong);
@@ -477,7 +487,7 @@ defineEval({ async test(t) {
   // @ts-expect-error A turn reader cannot consume session context.
   t.newSession().check(byTurn);
   // @ts-expect-error An Attempt receiver cannot consume turn context.
-  t.closeQA(byTurn, "Is it clear?");
+  t.judge("Is it clear?", { evidence: byTurn });
 } });
 
 // Ordinary author formulas keep a fixed, auditable weight without a ScoreMatch.

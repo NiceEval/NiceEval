@@ -9,7 +9,7 @@ Adapter 仍会检查 CLI，缺少时执行运行时安装。
 - Agent Adapter 声明自己需要什么 CLI，并在 `setup` 时验证或安装。它不替用户选择 provider。
 
 因此不存在跨 provider 的 `snapshot("name")` 构建命令。Docker image、E2B template 和
-Vercel snapshot 保留各自的原生生命周期；Experiment 统一用 typed sandbox spec 消费它们。
+Instabox snapshot 保留各自的原生生命周期；Experiment 统一用 typed sandbox spec 消费它们。
 
 ## E2B：基于官方 Agent 模板继续派生
 
@@ -121,39 +121,16 @@ docker build --target opencode -t niceeval/opencode:local sandbox/docker
 要加项目依赖，写一个从该 image `FROM` 的项目 Dockerfile；不必 fork Adapter。派生镜像的 tag
 同样把版本位留给它装的东西，别写自己仓库的版本号。
 
-## Vercel：从已配置的 microVM 拍 snapshot
-
-Vercel 的制品是运行中 Sandbox 的 snapshot。脚本安装三个 Agent、完成自检后调用
-`snapshot()`，并打印要写进 Experiment 的 ID：
-
-```bash
-# VERCEL_API_TOKEN + VERCEL_TEAM_ID [+ VERCEL_PROJECT_ID]
-node --import tsx sandbox/vercel/build-vercel-snapshot.mts
-# => snapshotId: snap_xxx
-```
-
-```ts
-sandbox: vercelSandbox({ snapshotId: "snap_xxx" })
-```
-
-NiceEval 项目当前验证过的永不过期 snapshot 是
-`snap_7sIjfs71xfmVly0WEUTGhTBoMGeL`，项目成员可以直接引用；完整记录见
-[`vercel/published-snapshot.json`](./vercel/published-snapshot.json)。Vercel snapshot 受 Team/Project
-权限控制，没有类似 E2B `template publish` 的公共发布机制，不能把这个 ID 宣称为跨账号公共模板。
-
-若需继续定制，在拍 snapshot 前向脚本增加命令。Snapshot 有 provider 自己的过期策略；
-CI 应把 ID 当成部署产物管理，并定期重建，而不是在每个 Attempt 内重新安装。
-
 ## Bub 一致性约定
 
 Bub 的默认版本、OTel 插件和安装指纹的唯一代码源是
 [`bub-install-spec.ts`](../packages/niceeval/src/agents/bub-install-spec.ts)（版本位本身在
-[`coding-cli-versions.ts`](../packages/niceeval/src/agents/coding-cli-versions.ts)）。E2B 和 Vercel 构建
+[`coding-cli-versions.ts`](../packages/niceeval/src/agents/coding-cli-versions.ts)）。E2B 构建
 代码直接复用它；Dockerfile 不能导入 TypeScript，修改该文件后必须同步
 [`docker/bub-override.txt`](./docker/bub-override.txt)、Dockerfile 的插件 URL 和 marker hash，
 再重建制品；发布前核对各构建路径与运行时安装规格一致。
 
-OTel 插件的 workspace 从 Git 引用 Bub。三条构建路径与运行时安装都用
+OTel 插件的 workspace 从 Git 引用 Bub。两条构建路径与运行时安装都用
 `bub[app]==<version>` 的 override 选择 PyPI 发布版并保留 CLI 依赖。
 
 换 Bub 版本时同批核对 OTel 插件的 tape 类型，并用真实 CLI 验证时间轨接收到插件的

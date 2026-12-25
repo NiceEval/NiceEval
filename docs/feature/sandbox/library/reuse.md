@@ -38,7 +38,6 @@ export default defineExperiment({
 复用改变可观察行为，因此 `sandboxReuse` 和 `sandbox` Provider 配置进入配置哈希。
 同一个 Experiment 不能由 CLI 临时打开或关闭复用。
 需要全新 Sandbox 的对照时，定义另一个不带 `sandboxReuse` 的 Experiment。
-`incusSandbox()` 是 DestroyOnly，与 `sandboxReuse: true` 组合在创建资源前报错。Incus 的“复用”是从 immutable prepared artifact 为每条 Attempt clone 私有 VM，不是让多条 Attempt 共用同一实例。
 
 ## 完整生命周期
 
@@ -141,7 +140,6 @@ reset 失败后,该 Sandbox 立即停止承接 Attempt,并追加一条运行级 
 ```ts
 dockerSandbox({ source: { type: "image", image: "acme/evals:latest" }, lifetimeMs: 4 * 60 * 60_000 })
 e2bSandbox({ template: "acme-evals", lifetimeMs: 60 * 60_000 })
-vercelSandbox({ snapshotId: "snap_123", lifetimeMs: 4 * 60 * 60_000 })
 ```
 
 **上限是账号档位的属性，不是这个字段的属性。**
@@ -152,7 +150,7 @@ Provider 可以限制最大值，但不能静默压短。
 不支持指定值时，Experiment 在第一条 Attempt 派发前报错并展示 Provider 理由。
 超出上限时报错点名 `lifetimeMs` 与 Provider 的拒绝理由，不替作者把值改小——悄悄压短会让复用池按声明的寿命记账，而实例在远处按更短的寿命被回收，症状要到 Attempt 跑到一半才现形。
 
-云 Provider（E2B、Instabox、OpenSandbox、Vercel）创建实例时必须显式请求服务端寿命。未声明 `lifetimeMs` 时，有界 Attempt 使用 `timeoutMs + 120_000`，无界 Attempt 使用 900_000 毫秒。服务端按到期时间终止实例，不依赖 Runner 在线；命令超时与空闲暂停不提供这项保证。
+云 Provider（E2B、Instabox、OpenSandbox）创建实例时必须显式请求服务端寿命。未声明 `lifetimeMs` 时，有界 Attempt 使用 `timeoutMs + 120_000`，无界 Attempt 使用 900_000 毫秒。服务端按到期时间终止实例，不依赖 Runner 在线；命令超时与空闲暂停不提供这项保证。
 
 显式 `lifetimeMs` 原值交给 Provider，不能静默增减。E2B、Instabox 与 OpenSandbox 继续检查它大于 Attempt 时长并包含既有 30 秒收尾预留。Instabox 的秒单位向上取整，派生值仍须满足服务的 60 秒至 24 小时限制。正常结束和取消仍提前销毁。
 
@@ -163,9 +161,9 @@ Provider 可以限制最大值，但不能静默压短。
 
 Eval ID 可能包含项目或业务名称，云端标签对同一账号的其它成员可见；Experiment 配置 `sandboxLabels: "run-only"` 时只写 Run 级标签；这个选项与标签本身都不进入身份。
 标签值不含 prompt、源码、宿主路径、用户名、endpoint 或凭据，只有 Attempt UUID 与 Eval ID，NiceEval 不另设长度上限。
-运行期间对应关系以 `niceeval invocation show` 为准，标签只服务于从 Provider 控制台反查。
+运行期间对应关系以 `niceeval exp status` 为准，标签只服务于从 Provider 控制台反查。
 
-E2B、Instabox 与 OpenSandbox 使用原生 metadata，Docker 与 Compose 使用 labels，Incus 使用 `user.niceeval.run_id` 与 `user.niceeval.created_at`。当前 Vercel SDK 不接受自定义标签，因此只注入服务端寿命。Docker、Compose、Incus 与自定义 Provider 没有统一的服务端自动销毁参数，不宣称具备云端硬超时；本地 timer 不能替代该保证。
+E2B、Instabox 与 OpenSandbox 使用原生 metadata，Docker 与 Compose 使用 labels。Docker、Compose 与自定义 Provider 没有统一的服务端自动销毁参数，不宣称具备云端硬超时；本地 timer 不能替代该保证。
 
 ## 派发前确认
 
@@ -190,7 +188,7 @@ Provider 可以在 `ensureLifetime` 内续期，也可以只确认现有时间�
 - `ready: false`：停止旧 Sandbox，创建并准备替代 Sandbox。
 - Provider 没有该能力：Experiment 在第一条 Attempt 派发前报错。
 
-普通 Docker container 只有在 Provider 能证明 workspace 与所需状态可恢复时才能兑现 `sandboxReuse`；只读 rootfs 或 `tmpfs` 仍是 `DestroyOnly`。raw / managed DinD outer-container 路径不属于支持目标，不能用 inner daemon 的 data root 充当复用或恢复边界。
+普通 Docker container 只有在 Provider 能证明 workspace 与所需状态可恢复时才能兑现 `sandboxReuse`；只读 rootfs 或 `tmpfs` 仍是 `DestroyOnly`。
 
 替代 Sandbox 就绪后再次检查。
 如果替代创建已消耗过多时间，本次 Run 报错，不反复创建同样的替代 Sandbox。

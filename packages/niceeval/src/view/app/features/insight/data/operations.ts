@@ -1,6 +1,10 @@
-import { Result } from "effect";
+import { Result, type Brand } from "effect";
 
-import { decodeInspectionOperation, type InspectionOperationFor } from "../../../../../inspection/public.ts";
+import {
+  decodeInspectionOperation,
+  type InspectionOperationFor,
+  type InspectionOperationId,
+} from "../../../../../inspection/public.ts";
 
 export class RouteInputError extends Error {
   readonly classification = "route-input" as const;
@@ -30,35 +34,37 @@ export function projectOperation(experimentIds?: readonly string[]): InspectionO
   return operation;
 }
 
+export function experimentOperation(experimentId: string): InspectionOperationFor<"experiment.get"> {
+  const operation = decoded({ kind: "experiment.get", experimentId });
+  if (operation.kind !== "experiment.get") throw new RouteInputError("Invalid experiment route.");
+  return operation;
+}
+
 export function runOperation(runId: string): InspectionOperationFor<"run.get"> {
   const operation = decoded({ kind: "run.get", runId });
   if (operation.kind !== "run.get") throw new RouteInputError("Invalid run route.");
   return operation;
 }
 
-export function attemptOperations(
-  locator: string,
-): readonly [InspectionOperationFor<"attempt.get">, InspectionOperationFor<"attempt.trace">] {
-  const attempt = decoded({ kind: "attempt.get", locator });
-  const trace = decoded({ kind: "attempt.trace", locator });
-  if (attempt.kind !== "attempt.get" || trace.kind !== "attempt.trace") {
-    throw new RouteInputError("Invalid attempt route.");
-  }
-  return [attempt, trace];
-}
+type AttemptOperationId = Extract<InspectionOperationId, `attempt.${string}`>;
 
-export function detailOperation(input: unknown) {
-  const operation = decoded(input);
-  switch (operation.kind) {
-    case "attempt.assertion.detail":
-    case "attempt.trace.detail":
-    case "attempt.timing":
-    case "attempt.usage":
-    case "attempt.sources":
-    case "attempt.diff":
-    case "attempt.artifacts":
-      return operation;
-    default:
-      throw new RouteInputError("Invalid Attempt detail operation.");
-  }
+/** The operation's own fields; an ID may still be plain address text because decoding checks it. */
+type AttemptInput<Kind extends AttemptOperationId> = PlainIds<Omit<InspectionOperationFor<Kind>, "kind" | "locator">>;
+type PlainIds<Fields> = {
+  [Field in keyof Fields]:
+    | Fields[Field]
+    | (Fields[Field] extends infer Id extends Brand.Brand<string> ? Brand.Brand.Unbranded<Id> : never);
+};
+
+/** Decodes route text into one Attempt operation, so a malformed address fails before any request. */
+export function attemptOperation<Kind extends AttemptOperationId>(
+  kind: Kind,
+  locator: string,
+  ...[input]: Record<never, never> extends AttemptInput<Kind>
+    ? [input?: AttemptInput<Kind>]
+    : [input: AttemptInput<Kind>]
+): InspectionOperationFor<Kind> {
+  const operation = decoded({ kind, locator, ...input });
+  if (operation.kind !== kind) throw new RouteInputError("Invalid Attempt operation.");
+  return operation as InspectionOperationFor<Kind>;
 }
