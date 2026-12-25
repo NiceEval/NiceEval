@@ -1,6 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/cli.md
 // @concord-implements docs/feature/inspection/architecture.md#run-inspection-insight
+import { uncountedVerdicts } from "../inspection/uncounted-verdicts.ts";
 import type { AgentJudgeTrace } from "../assertions/agent-judge-audit.ts";
 import { assertionRoleLabel, assertionRoleCounts, assertionVerdictLine } from "../assertions/display.ts";
 import type { InspectionSuccessDocumentFor } from "../inspection/protocol.ts";
@@ -621,6 +622,7 @@ export function renderOverview(
   // A zero is only worth stating when nothing else explains the missing results.
   const showNeedRun = needRun > 0 || cannotTell === 0;
   const sourceReviewedTotal = current === undefined ? 0 : projectSourceReviewedCount(current);
+  const uncounted = current === undefined ? [] : uncountedVerdicts(current);
   function resultsTitle(): string {
     if (current !== undefined) return "Current results";
     return options.source.kind === "recorded" ? "Recorded results" : "NiceEval results";
@@ -654,6 +656,14 @@ export function renderOverview(
                   key: "Verdicts",
                   value: aggregateVerdictSummary(value.totals),
                 },
+                ...(uncounted.length === 0
+                  ? []
+                  : [
+                      {
+                        key: "Not counted",
+                        value: uncounted.map(({ verdict, count }) => `${count} ${verdict}`).join("; "),
+                      },
+                    ]),
                 ...(value.totals.evaluationKind === "points"
                   ? []
                   : [{ key: "Pass rate", value: passRate(value.totals.passRate) }]),

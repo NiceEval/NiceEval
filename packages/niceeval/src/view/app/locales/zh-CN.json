@@ -39,6 +39,8 @@
     "current.verdicts": "最新结果的判定",
     "current.otherFailures": "其他实验中的失败或错误：",
     "current.partial": "部分结果",
+    "current.partialOf": "按 {{total}} 次尝试中的 {{samples}} 次计算",
+    "current.uncounted": "另有未计入：{{verdicts}}",
     "current.attempt": "尝试",
     "current.eval": "评估用例",
     "current.reason.no-result": "尚未运行",

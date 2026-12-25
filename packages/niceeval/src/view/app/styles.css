@@ -1863,6 +1863,7 @@ details.niceeval-assertion-list { margin: 0 0 8px; }
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+.niceeval-kpi-note { color: var(--soft); font-size: 12px; }
 
 /* Error 与断言:中性底 + 失败左边条;可展开明细。 */
 

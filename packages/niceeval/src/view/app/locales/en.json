@@ -39,6 +39,8 @@
     "current.verdicts": "Up-to-date verdicts",
     "current.otherFailures": "Failures in other experiments:",
     "current.partial": "partial",
+    "current.partialOf": "from {{samples}} of {{total}} attempts",
+    "current.uncounted": "Not counted: {{verdicts}}",
     "current.attempt": "Attempt",
     "current.eval": "Eval",
     "current.reason.no-result": "Not run yet",

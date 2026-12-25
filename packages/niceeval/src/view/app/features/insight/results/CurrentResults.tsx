@@ -2,6 +2,7 @@ import { Fragment, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { InspectionSuccessDocumentFor } from "../../../../../inspection/public.ts";
+import { uncountedVerdicts } from "../../../../../inspection/uncounted-verdicts.ts";
 import { CopyButton } from "../components/CopyButton.tsx";
 import { Grid } from "../components/primitives/index.tsx";
 import { formatMetricScalar, metricStateText } from "../components/format.ts";
@@ -107,6 +108,7 @@ export function CurrentResults({
   const blockers = currentBlockers(project);
   const unknown = experiments.reduce((total, group) => total + group.unknown, 0);
   const sourceReviewed = project.plannedAttempts.filter(isSourceReviewedSlot).length;
+  const uncounted = uncountedVerdicts(project);
   const quality = project.totals.evaluationKind === "pass" ? project.totals.verdict.passRate : project.totals.score;
   return (
     <>
@@ -160,6 +162,13 @@ export function CurrentResults({
                 </>
               )}
             </span>
+            {uncounted.length === 0 ? null : (
+              <span className="niceeval-kpi-note">
+                {t("current.uncounted", {
+                  verdicts: uncounted.map(({ verdict, count }) => `${count} ${t(`verdict.${verdict}`)}`).join("; "),
+                })}
+              </span>
+            )}
           </div>
           <div className="niceeval-kpi">
             <span className="niceeval-kpi-label">
@@ -169,7 +178,7 @@ export function CurrentResults({
               {metricText(
                 quality,
                 locale,
-                t("current.partial"),
+                t("current.partialOf", { samples: quality.samples, total: quality.total }),
                 project.totals.evaluationKind === "pass" ? "%" : quality.unit,
               )}
             </span>

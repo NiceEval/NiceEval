@@ -874,7 +874,7 @@ Next
   niceeval exp my-agent --dry
 ```
 
-`Verdicts` 与 `Pass rate` 只统计 covered 位置，缺口不计 failed；有缺口时 Pass rate 的 state 是 `partial`，人读输出保留该标记。纯计分制范围显示 `Score` 而不显示 `Pass rate`，
+`Verdicts` 与 `Pass rate` 只统计 covered 位置，缺口不计 failed；缺口最近一次 Attempt 有判定时，`Not counted` 行按判定计数，例如 `2 errored`；有缺口时 Pass rate 的 state 是 `partial`，人读输出保留该标记。纯计分制范围显示 `Score` 而不显示 `Pass rate`，
 规则同下文历史 Results。当前目标求值失败时不输出这张表，stderr 给出错误并提示 `niceeval show run:<run-id>`
 等固定历史读取命令。
 
