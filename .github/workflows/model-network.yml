@@ -1,0 +1,40 @@
+# Checks that CI reaches the model endpoints. It sends no credentials to them and calls no model.
+name: Model network
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+      ANTHROPIC_BASE_URL: ${{ secrets.ANTHROPIC_BASE_URL }}
+      DEEPSEEK_BASE_URL: ${{ secrets.DEEPSEEK_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@26.15.1
+          install: false
+
+      - name: Mask endpoints
+        run: node .github/scripts/model-privacy.ts mask
+
+      - name: Join model network
+        id: tailnet
+        uses: ./.github/actions/model-network
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+
+      - name: Check model connectivity
+        run: node .github/scripts/model-connectivity.ts
+
+      - name: Leave model network
+        if: always() && steps.tailnet.outcome != 'skipped'
+        run: sudo tailscale logout > /dev/null 2>&1

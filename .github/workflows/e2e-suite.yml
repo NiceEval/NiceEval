@@ -565,19 +565,9 @@ jobs:
       - name: Connect model network
         id: tailnet
         if: steps.model-network.outputs.required == 'true'
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        uses: ./.github/actions/model-network
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
-          args: --accept-dns=false
-          log-mode: quiet
-
-      - name: Disable subnet routes
-        if: steps.model-network.outputs.required == 'true'
-        run: |
-          if ! sudo tailscale set --accept-routes=false > /dev/null 2>&1; then
-            echo '::error::Could not disable model network subnet routes.'
-            exit 1
-          fi
 
       - name: Check model connectivity
         id: model-connectivity
@@ -623,7 +613,7 @@ jobs:
           include-hidden-files: true
 
       - name: Disconnect model network
-        if: always() && steps.tailnet.outcome == 'success'
+        if: always() && steps.model-network.outputs.required == 'true' && steps.tailnet.outcome != 'skipped'
         run: |
           if ! sudo tailscale logout > /dev/null 2>&1; then
             echo '::error::Model network logout failed.'

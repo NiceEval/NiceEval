@@ -1,0 +1,55 @@
+name: Join model network
+description: Join the Tailnet and resolve its private names on the host and in Docker containers. The caller logs out.
+inputs:
+  authkey:
+    description: Tailscale auth key
+    required: true
+runs:
+  using: composite
+  steps:
+    # Containers skip the host's split DNS by default. Send their queries to the host resolver.
+    # This runs before joining, because a resolver restart drops the settings that Tailscale adds.
+    - name: Send container DNS through the host
+      shell: bash
+      run: |
+        set -euo pipefail
+        gateway="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+        sudo mkdir -p /etc/systemd/resolved.conf.d /etc/docker
+        printf '[Resolve]\nDNSStubListenerExtra=%s\n' "$gateway" | sudo tee /etc/systemd/resolved.conf.d/docker.conf > /dev/null
+        config="$(sudo cat /etc/docker/daemon.json 2>/dev/null || true)"
+        jq --arg dns "$gateway" '. + {dns: [$dns]}' <<< "${config:-"{}"}" | sudo tee /etc/docker/daemon.json.next > /dev/null
+        sudo mv /etc/docker/daemon.json.next /etc/docker/daemon.json
+        sudo systemctl restart systemd-resolved docker
+
+    - name: Join
+      uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+      with:
+        authkey: ${{ inputs.authkey }}
+        args: --accept-dns=true
+        log-mode: quiet
+
+    - name: Disable subnet routes
+      shell: bash
+      run: |
+        if ! sudo tailscale set --accept-routes=false > /dev/null 2>&1; then
+          echo '::error::Could not disable model network subnet routes.'
+          exit 1
+        fi
+
+    - name: Check names in a container
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker pull --quiet busybox:1.37 > /dev/null
+        for name in OPENAI_BASE_URL ANTHROPIC_BASE_URL DEEPSEEK_BASE_URL; do
+          url="${!name:-}"
+          [ -n "$url" ] || continue
+          host="$(node -p 'new URL(process.argv[1]).hostname' "$url")"
+          for attempt in 1 2 3 4 5; do
+            if docker run --rm busybox:1.37 nslookup -type=a "$host" > /dev/null 2>&1; then continue 2; fi
+            sleep 3
+          done
+          echo "::error::Docker containers cannot resolve the host in $name."
+          exit 1
+        done
+        echo 'Docker containers resolve every model host.'
