@@ -41,10 +41,17 @@ Experiment、Eval 与 Attempt 行的 token 和单一 cost 列读取同一个 Ins
 
 Run debugger 显示 state、`expected`／`published`／`missing`、pending/absence、coverage、指标分母、Planned attempt bindings 与
 Attempt locators。Attempt debugger 连续呈现身份、判定、source、assertions、trace、tool input/output、timeline、
-usage、commands、diagnostics 与 diff。未通过的断言先于用量和证据列出，并附期望值、实际值、原因与源码位置；原因只是重复断言名时不显示。
+usage、commands、diagnostics 与 diff。
+
+未通过的断言先于用量和证据列出，并附期望值、实际值、原因与源码位置；原因只是重复断言名时不显示。
+
 源码区先显示这个 Eval 自己的文件，同一 Run 的其他文件只列路径。Adapter 契约与记录完整性放在页尾的记录详情中。
+
 每个区段各自读取、报错和重试，一处读取失败不影响其他区段。断言证据、工具输入输出、命令与 diff 在展开时才读取。
-详情过大的断言先显示名称与结果，读者点击后加载完整内容。Attempt 序号从 1 开始，与机器字段 `attemptOrdinal` 相差 1。未记录、损坏或无法显示的断言逐条列出原因，不从页面消失。partial、unavailable 与 truncated 始终是可见事实。
+详情过大的断言先显示名称与结果，读者点击后加载完整内容。
+
+Attempt 序号从 1 开始，与机器字段 `attemptOrdinal` 相差 1。
+未记录、损坏或无法显示的断言逐条列出原因，不从页面消失。partial、unavailable 与 truncated 始终是可见事实。
 
 ## 预设调试能力：Match 判定、Trace 瀑布图与 Diff
 
