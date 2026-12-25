@@ -61,6 +61,7 @@ niceeval lint --help
 | `assertion/conditional-registration` | [T-7](../../taste.md#t-7) | `test(t)` 中 `if` 登记 `.score()` / `.gate()` 缺少匹配 `else`，或分支静态 `.label()` 不一致 |
 | `assertion/dynamic-label` | [T-12](../../taste.md#t-12) | `test(t)` 中 `.label()` 使用三元式或插值运行期表达式（允许顶层常量表达式） |
 | `assertion/answer-in-prompt` | [T-27](../../taste.md#t-27) | 对某一轮回复的 `includes(...)` 或 `pattern(...)` 检查，用[同一轮的题面](#题面已含答案)就能通过 |
+| `assertion/duplicate-label` | [T-12](../../taste.md#t-12) | 同一 Eval 里两个检查的 group 路径与静态 `.label()` [完全相同](#重复的-label) |
 | `assertion/dynamic-score-weight` | [T-7](../../taste.md#t-7) | `.score(w)` 或 `t.score(v, { weight: w })` 的权重由条件表达式或条件变量动态决定 |
 | `assertion/dynamic-grade-criteria` | [T-11](../../taste.md#t-11) | `.judge()` 或 `.grade()` 的判据使用三元条件动态切换 |
 | `eval/no-checks` | [T-13](../../taste.md#t-13) | `test(t)` 里[没有任何检查](#没有任何检查)，跑完就算通过 |
@@ -107,6 +108,17 @@ niceeval lint --help
 
 `runShellOrThrow()` 一类准备命令不算检查：它失败时 Attempt 是 `errored`，不是 `failed`。
 
+### 重复的 label
+
+跨 Run 比较判据时，以 group 路径加 label 对齐。两项都相同的检查在结果里分不开，也对不上另一次运行的同一项。
+
+`assertion/duplicate-label` 在第二处报告，并写出第一处的行号。以下情况不算重复：
+
+- 分属 `if` / `else`、三元式、`switch` 或 `try` / `catch` 的不同分支，一次 Attempt 只登记其中一个；
+- 前一处所在的 `if` 分支以 `return`、`throw` 或 `t.skip()` 结束，后一处写在它之后；
+- `t.group(...)` 或 `.group(...)` 给出的路径不同；
+- label 含插值，或只有一处代码在循环里执行多次。
+
 ### 题面已含答案
 
 `assertion/answer-in-prompt` 只比较同一轮的题面与回复。照抄题面就能通过的检查，分不清 Agent 是做完了事，还是只重复了请求。
@@ -143,7 +155,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 42 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 43 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

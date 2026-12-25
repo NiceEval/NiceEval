@@ -815,3 +815,48 @@ export default questionnaire({ async test(t) { await t.send("go"); } });
   expect(hits.find((item) => item.file === "evals/empty-pass.eval.ts")?.message).toContain("passes");
   expect(hits.find((item) => item.file === "evals/empty-score.eval.ts")?.message).toContain("scores 0");
 });
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("a label is a duplicate only when one Attempt adds both checks in the same group", async () => {
+  const hits = await expectMarkedHits(
+    {
+      "evals/duplicate.eval.ts": evalFile(`    const turn = await t.send("go");
+    turn.succeeded().label("done");
+    turn.noFailedActions().label("done"); // hit
+    await t.group("files", () => {
+      t.sandbox.noChanges().label("clean");
+      if (turn.reply) t.sandbox.fileChanged("a").label("clean"); // hit
+    });
+    t.sandbox.noChanges().label("tidy").group("outer");
+    t.sandbox.noChanges().group("outer").label("tidy"); // hit`),
+      "evals/distinct.eval.ts": evalFile(`    const turn = await t.send("go");
+    turn.succeeded().label("same");
+    await t.group("files", () => { t.sandbox.noChanges().label("same"); });
+    await t.group("other", () => { t.sandbox.noChanges().label("same"); });
+    turn.noFailedActions().group("inline").label("same");
+    if (turn.reply === "a") { t.check(1, equals(1)).label("branch"); }
+    else if (turn.reply === "b") { t.check(2, equals(2)).label("branch"); }
+    else { t.check(3, equals(3)).label("branch"); }
+    switch (turn.reply) {
+      case "a": t.check(1, equals(1)).label("case"); break;
+      default: t.check(2, equals(2)).label("case");
+    }
+    for (const step of [1, 2]) t.check(step, equals(step)).label("step");
+    t.check(1, equals(1)).label(\`run \${turn.reply}\`);
+    t.check(2, equals(2)).label(\`run \${turn.reply}\`);
+    if (turn.status === "failed") {
+      t.check(1, equals(1)).label("late");
+      return;
+    }
+    t.check(2, equals(2)).label("late");`),
+      "evals/rows.eval.ts": `import { defineEval } from "niceeval";
+export default {
+  a: defineEval({ test(t) { t.succeeded().label("done"); } }),
+  b: defineEval({ test(t) { t.succeeded().label("done"); } }),
+};
+`,
+    },
+    "assertion/duplicate-label",
+  );
+  expect(hits[0]?.message).toContain('Label "done" is already used on line 5');
+});

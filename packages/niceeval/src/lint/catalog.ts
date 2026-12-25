@@ -16,6 +16,7 @@ export type LintRuleId =
   | "assertion/nullable-equals-expected"
   | "assertion/conditional-registration"
   | "assertion/dynamic-label"
+  | "assertion/duplicate-label"
   | "assertion/dynamic-score-weight"
   | "assertion/dynamic-grade-criteria"
   | "assertion/judge-evidence-partial-coverage"
@@ -324,6 +325,12 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     defaultSeverity: "warning",
     tasteRef: "T-13",
     summary: "An Eval whose test(t) has no check passes every Attempt that runs to the end.",
+  }),
+  Object.freeze({
+    id: "assertion/duplicate-label",
+    defaultSeverity: "warning",
+    tasteRef: "T-12",
+    summary: "Two checks in one Eval share the same group and static label.",
   }),
 ]);
 
