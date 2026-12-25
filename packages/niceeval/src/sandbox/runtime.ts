@@ -6,10 +6,11 @@ import { Data, Effect, Option, Scope } from "effect";
 import type { ProvisionSlot } from "./retry.ts";
 import { withProvisionRetry } from "./retry.ts";
 import type {
-  AttemptCapturedSandboxCase,
   MaterializedSandboxCase,
+  OwnedSandboxResourceGroup,
   SandboxResourceGroup,
   ServiceController,
+  UnownedSandboxCase,
 } from "./case-types.ts";
 import {
   collectComposeBuilds,
@@ -18,19 +19,8 @@ import {
   materializeDockerComposeProviderCase,
 } from "./compose.ts";
 import { collectDockerfileBuildFromIdentity, dockerfileBuildProvider } from "./dockerfile-build.ts";
-import {
-  DockerfileAgentImageCoordinator,
-  isDockerfileAgentCacheSafeInstaller,
-  type DockerfileAgentCacheRequest,
-  type DockerfileAgentDerivedImageBuildInput,
-} from "./dockerfile-agent-cache.ts";
 import type { SandboxBuildProvider, SandboxBuildWork } from "./build-coordinator.ts";
-import {
-  customSandboxBackend,
-  providerBoundaryEffect,
-  type SandboxProviderBackend,
-  type AttemptBeforeCache,
-} from "./backend.ts";
+import { customSandboxBackend, providerBoundaryEffect, type SandboxProviderBackend } from "./backend.ts";
 import { normalizeSandboxPaths } from "./paths.ts";
 import { applyCommandDeadline } from "./deadline.ts";
 import { registerSandbox, unregisterSandbox } from "./registry.ts";
@@ -57,12 +47,11 @@ import {
 } from "./layer.ts";
 import { digestOf, isPureDataIdentity, type BuildKey } from "./identity.ts";
 import type { LinkedRunPlan } from "./plan.ts";
-import { ArtifactPrepareCoordinator, platformKey, runAgentInstall } from "../agents/provisioner.ts";
 import { cloudLifetimeMs } from "./cloud-lifetime.ts";
 import { CLEANUP_TIMEOUT_MS, cleanupCallback } from "../runner/cleanup-timeout.ts";
 import type { JsonValue, Sandbox, SandboxHook, SandboxHookContext, ScopedFeedback } from "../types.ts";
 import type { CustomProviderSandbox } from "./types.ts";
-import type { AgentIdentity, SandboxAgent } from "../agents/types.ts";
+import type { SandboxAgent } from "../agents/types.ts";
 import type { E2BSandboxLifetime } from "./e2b.ts";
 export type SandboxRuntimeDeadline = SandboxRuntimeDeadlineDeclaration;
 
@@ -126,10 +115,6 @@ export type SandboxRuntimeServices =
     };
 
 export const liveSandboxRuntimeServices: SandboxRuntimeServices = Object.freeze({ _tag: "Live" });
-
-const dockerfileAgentImageCoordinator = new DockerfileAgentImageCoordinator({
-  imageExists: defaultDockerImageExists,
-});
 
 export interface SandboxRuntimeCapabilities {
   readonly provider: string;
@@ -220,6 +205,9 @@ function lifetimeOptions(lifetime: SandboxProviderLifetime): { readonly lifetime
   return { lifetimeMs: configuredLifetime(lifetime) };
 }
 
+/** Only bounds how long a container outlives a killed NiceEval process; a prefix has no time limit of its own. */
+const DOCKER_PREPARATION_LIFETIME_MS = 24 * 60 * 60_000;
+
 function dockerCreateOptions(
   plan: DockerfileProviderPlan | DockerImageProviderPlan,
   image: string,
@@ -235,7 +223,11 @@ function dockerCreateOptions(
     user: plan.user._tag === "Configured" ? plan.user.value : undefined,
     resources: plan.resources,
     readiness: plan.readiness,
-    lifetimeMs: configuredLifetime(plan.lifetime),
+    // A preparation container belongs to no Attempt, and its whole prefix may run on this one instance.
+    lifetimeMs:
+      context.attemptId === undefined
+        ? Math.max(configuredLifetime(plan.lifetime) ?? 0, DOCKER_PREPARATION_LIFETIME_MS)
+        : configuredLifetime(plan.lifetime),
     pathPrepend: plan.pathPrepend,
     feedback: context.feedback,
     provisionToken,
@@ -300,8 +292,15 @@ export function wrapSingleSandbox(
   const sandbox = normalizeSandboxPaths(backend, provider);
   registerSandbox(sandbox);
   let stopped = false;
+  let retained = false;
   let stopping: Promise<void> | undefined;
-  const group: SandboxResourceGroup = {
+  const group: OwnedSandboxResourceGroup = {
+    get retained() {
+      return retained;
+    },
+    retain() {
+      retained = true;
+    },
     get primary() {
       return { sandboxId: backend.sandboxId, provider };
     },
@@ -309,7 +308,7 @@ export function wrapSingleSandbox(
       return { kind: "single", provider, sandboxId: backend.sandboxId };
     },
     async stop() {
-      if (stopped) return;
+      if (stopped || retained) return;
       if (stopping !== undefined) return stopping;
       const pending = (async () => {
         // runtime 的 finalizer 通过 providerBoundaryEffect(group.stop) 执行这条 provider Promise；
@@ -341,26 +340,22 @@ export function wrapSingleSandbox(
   };
 }
 
-function wrapAttemptCapturedSandbox(
-  backend: SandboxProviderBackend & { readonly attemptBeforeCache: AttemptBeforeCache },
-  context: SandboxRuntimeMaterializeContext,
-  facts: JsonValue,
-): AttemptCapturedSandboxCase {
-  return {
-    ...wrapSingleSandbox(backend, context, facts),
-    beforeCache: { _tag: "AttemptCaptured" as const, capability: backend.attemptBeforeCache },
-  };
-}
-
 function normalizeMaterialized(
-  materialized: Omit<MaterializedSandboxCase, "sandbox"> & { readonly sandbox: CustomProviderSandbox },
+  materialized: Omit<UnownedSandboxCase, "sandbox"> & { readonly sandbox: CustomProviderSandbox },
   context: SandboxRuntimeMaterializeContext,
 ): MaterializedSandboxCase {
   const sandbox = normalizeSandboxPaths(customSandboxBackend(materialized.sandbox), context.plan.providerPlan.provider);
   registerSandbox(sandbox);
   let stopped = false;
+  let retained = false;
   let stopping: Promise<void> | undefined;
-  const group: SandboxResourceGroup = {
+  const group: OwnedSandboxResourceGroup = {
+    get retained() {
+      return retained;
+    },
+    retain() {
+      retained = true;
+    },
     get primary() {
       return {
         ...materialized.group.primary,
@@ -371,7 +366,7 @@ function normalizeMaterialized(
       return materialized.group.resources;
     },
     async stop() {
-      if (stopped) return;
+      if (stopped || retained) return;
       if (stopping !== undefined) return stopping;
       const pending = (async () => {
         await materialized.group.stop();
@@ -442,189 +437,40 @@ export function materializeDockerComposeProviderPlan(
 export function materializeDockerfileProviderPlan(
   plan: DockerfileProviderPlan,
   context: SandboxRuntimeMaterializeContext,
-): Effect.Effect<AttemptCapturedSandboxCase, SandboxRuntimeMaterializationError, Scope.Scope> {
-  return Option.match(Option.fromNullishOr(context.buildLocators.get(plan.buildKey)), {
-    onNone: () =>
-      Effect.fail(
-        runtimeFailure(
-          context,
-          "sandbox.build-locator-missing",
-          new Error(`Dockerfile build ${plan.buildKey} has no prepared locator.`),
-        ),
+): Effect.Effect<MaterializedSandboxCase, SandboxRuntimeMaterializationError, Scope.Scope> {
+  const locator = context.buildLocators.get(plan.buildKey);
+  if (locator === undefined)
+    return Effect.fail(
+      runtimeFailure(
+        context,
+        "sandbox.build-locator-missing",
+        new Error(`Dockerfile build ${plan.buildKey} has no prepared locator.`),
       ),
-    onSome: (locator) =>
-      typeof locator !== "string"
-        ? Effect.fail(
-            runtimeFailure(
-              context,
-              "sandbox.materialization-failed",
-              new TypeError(`Dockerfile build locator for ${plan.buildKey} must be a string.`),
-            ),
-          )
-        : Effect.andThen(
-            admitImmediately(context),
-            Effect.flatMap(
-              resolveDockerfileAgentImage(plan, context, locator).pipe(
-                Effect.mapError((cause) => runtimeFailure(context, "sandbox.materialization-failed", cause)),
-              ),
-              (resolved) =>
-                materializationEffect(
-                  context,
-                  Effect.gen(function* () {
-                    const { DockerSandbox, classifyProvisionError, reconcileProvision } = yield* providerBoundaryEffect(
-                      () => import("./docker.ts"),
-                    );
-                    const provisionToken = randomUUID();
-                    const backend = yield* withProvisionRetry(
-                      DockerSandbox.createEffect(dockerCreateOptions(plan, resolved.locator, context, provisionToken)),
-                      classifyProvisionError,
-                      boundProvisionSlot(context),
-                      context.feedback,
-                      providerBoundaryEffect(() => reconcileProvision(provisionToken)),
-                    );
-                    return wrapAttemptCapturedSandbox(backend, context, { image: resolved.locator });
-                  }),
-                ),
-            ),
-          ),
-  });
-}
-
-function defaultDockerImageExists(locator: string): Effect.Effect<boolean> {
-  // dockerode 是 optional peer；只在 Dockerfile Agent 缓存路径真查镜像时加载。
-  // 缺少 peer、daemon 不可用和镜像不存在在此 lookup 的语义里都只是 cache miss。
-  return providerBoundaryEffect(async () => {
-    const { default: Docker } = await import("dockerode");
-    await new Docker().getImage(locator).inspect();
-    return true;
-  }).pipe(Effect.catch(() => Effect.succeed(false)));
-}
-
-function resolveDockerfileAgentImage(
-  plan: DockerfileProviderPlan,
-  context: SandboxRuntimeMaterializeContext,
-  taskLocator: string,
-): Effect.Effect<{ readonly status: "hit" | "built" | "unsupported"; readonly locator: string }, Error> {
-  const request = dockerfileAgentCacheRequest(
-    plan,
-    context.agent,
-    taskLocator,
-    context.plan.providerPlan.target.platform,
-  );
-  if (request === undefined) return Effect.succeed({ status: "unsupported", locator: taskLocator });
-  return dockerfileAgentImageCoordinator.resolve(
-    request,
-    context.signal,
-    (input, signal) => buildDockerfileAgentImage(input, request, context.plan.providerPlan.target.platform, signal),
-    context.runTiming,
-  );
-}
-
-function dockerfileAgentCacheRequest(
-  plan: DockerfileProviderPlan,
-  agent: SandboxAgent | undefined,
-  taskLocator: string,
-  targetPlatform: import("../agents/types.ts").AgentArtifactPlatform,
-): DockerfileAgentCacheRequest | undefined {
-  if (agent === undefined || agent.install.length !== 1) return undefined;
-  const install = agent.install[0];
-  if (install === undefined) return undefined;
-  const installer = agent.installers.find(
-    (candidate) =>
-      candidate.installMode === "staged" &&
-      isDockerfileAgentCacheSafeInstaller(candidate) &&
-      sameAgentIdentity(candidate.identity, install.identity),
-  );
-  if (installer === undefined) return undefined;
-  return {
-    taskLocator,
-    platform: `${plan.platform}|${platformKey(targetPlatform)}`,
-    install,
-    installer,
-  };
-}
-
-function sameAgentIdentity(a: AgentIdentity, b: AgentIdentity): boolean {
-  return a.agent === b.agent && a.version === b.version && a.revision === b.revision;
-}
-
-function buildDockerfileAgentImage(
-  input: DockerfileAgentDerivedImageBuildInput,
-  request: DockerfileAgentCacheRequest,
-  targetPlatform: import("../agents/types.ts").AgentArtifactPlatform,
-  signal: AbortSignal,
-): Effect.Effect<void, Error> {
-  return buildDockerfileAgentImageWithServices(input, request, targetPlatform, signal);
-}
-
-export interface DockerfileAgentImageProvisionSandbox {
-  readonly operations: import("./types.ts").SandboxOperations & Pick<import("./types.ts").Sandbox, "sandboxId">;
-  readonly sandboxId: string;
-  stop(): Promise<void>;
-}
-
-export interface DockerfileAgentImageProvisionServices {
-  readonly create: (taskLocator: string) => Effect.Effect<DockerfileAgentImageProvisionSandbox, Error>;
-  readonly commit: (sandboxId: string, derivedLocator: string) => Effect.Effect<void, Error>;
-}
-
-const liveDockerfileAgentImageProvisionServices: DockerfileAgentImageProvisionServices = {
-  create: (taskLocator: string) =>
-    providerBoundaryEffect(async () => {
-      const { DockerSandbox, defaultDockerSandboxOptions } = await import("./docker.ts");
-      const sandbox = await DockerSandbox.create({ ...defaultDockerSandboxOptions, image: taskLocator });
-      return { operations: sandbox, sandboxId: sandbox.sandboxId, stop: () => sandbox.stop() };
-    }),
-  commit: (sandboxId: string, derivedLocator: string) =>
-    providerBoundaryEffect(async () => {
-      // dockerode 是 optional peer；commit 派生镜像时才加载（与 keep/orphans 同模式）。
-      const { default: Docker } = await import("dockerode");
-      await new Docker().getContainer(sandboxId).commit(dockerCommitReference(derivedLocator));
-    }),
-};
-
-/** Dockerode 的 commit 参数把仓库与 tag 分开；不能把 `repo:tag` 整串塞进 repo。 */
-export function dockerCommitReference(locator: string): { readonly repo: string; readonly tag?: string } {
-  const slash = locator.lastIndexOf("/");
-  const colon = locator.lastIndexOf(":");
-  if (colon > slash) {
-    return { repo: locator.slice(0, colon), tag: locator.slice(colon + 1) };
-  }
-  return { repo: locator };
-}
-
-export function buildDockerfileAgentImageWithServices(
-  input: DockerfileAgentDerivedImageBuildInput,
-  request: DockerfileAgentCacheRequest,
-  targetPlatform: import("../agents/types.ts").AgentArtifactPlatform,
-  signal: AbortSignal,
-  services: DockerfileAgentImageProvisionServices = liveDockerfileAgentImageProvisionServices,
-): Effect.Effect<void, Error> {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      // AbortSignal 属于外层 invocation 的中断语义；绝不伪造为一个 typed provisioning error。
-      if (signal.aborted) return yield* Effect.interrupt;
-      const provisioned = yield* Effect.acquireRelease(
-        services.create(input.taskLocator),
-        // acquireRelease finalizer 必须是 never-fail。这里仍尝试真实 stop；它失败时保留原有
-        // build cause，而不是在 cleanup 路径把 interruption/defect 改写成 typed failure。
-        (sandbox) => providerBoundaryEffect(() => sandbox.stop()).pipe(Effect.catch(() => Effect.void)),
-      );
-      yield* runAgentInstall([request.install], [request.installer], provisioned.operations, {
-        coordinator: Option.some(new ArtifactPrepareCoordinator()),
-        targetPlatform,
-        signal,
-        progress: () => {},
-      });
-      yield* services.commit(provisioned.sandboxId, input.derivedLocator);
-    }),
-  );
+    );
+  if (typeof locator !== "string")
+    return Effect.fail(
+      runtimeFailure(
+        context,
+        "sandbox.materialization-failed",
+        new TypeError(`Dockerfile build locator for ${plan.buildKey} must be a string.`),
+      ),
+    );
+  return materializeDockerImage(plan, locator, context);
 }
 
 export function materializeDockerImageProviderPlan(
   plan: DockerImageProviderPlan,
   context: SandboxRuntimeMaterializeContext,
-): Effect.Effect<AttemptCapturedSandboxCase, SandboxRuntimeMaterializationError, Scope.Scope> {
+): Effect.Effect<MaterializedSandboxCase, SandboxRuntimeMaterializationError, Scope.Scope> {
+  return materializeDockerImage(plan, plan.image, context);
+}
+
+/** Starts one container of the plan from its Base image or from a snapshot of a prepared prefix. */
+export function materializeDockerImage(
+  plan: DockerfileProviderPlan | DockerImageProviderPlan,
+  image: string,
+  context: SandboxRuntimeMaterializeContext,
+): Effect.Effect<MaterializedSandboxCase, SandboxRuntimeMaterializationError, Scope.Scope> {
   return materializationEffect(
     context,
     Effect.gen(function* () {
@@ -634,13 +480,13 @@ export function materializeDockerImageProviderPlan(
       );
       const provisionToken = randomUUID();
       const backend = yield* withProvisionRetry(
-        DockerSandbox.createEffect(dockerCreateOptions(plan, plan.image, context, provisionToken)),
+        DockerSandbox.createEffect(dockerCreateOptions(plan, image, context, provisionToken)),
         classifyProvisionError,
         boundProvisionSlot(context),
         context.feedback,
         providerBoundaryEffect(() => reconcileProvision(provisionToken)),
       );
-      return wrapAttemptCapturedSandbox(backend, context, { image: plan.image });
+      return wrapSingleSandbox(backend, context, { image });
     }),
   );
 }

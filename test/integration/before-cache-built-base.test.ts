@@ -19,10 +19,10 @@ import { createFeedbackCoordinator } from "../../packages/niceeval/src/runner/fe
 import { createNodeFeedbackIO } from "../../packages/niceeval/src/runner/feedback/io.ts";
 import { createLifecycleProject, runCli } from "./fixtures/lifecycle-sandbox/harness.ts";
 
-type Image = "fast" | "slow" | "broken";
+type Image = "fast" | "slow" | "broken" | "pulled-fast" | "pulled-slow";
 type RunEvent = { readonly type: string; readonly label?: string; readonly code?: string; readonly message?: string };
 
-/** A Provider whose Base is an image this Invocation builds, like a Dockerfile Sandbox. */
+/** A Provider whose Base is an image this Invocation builds, or pulls when its name says so, like a Docker Sandbox. */
 function builtSandbox(
   base: SandboxLayer<"template-bearing">,
   image: Image,
@@ -38,20 +38,25 @@ function builtSandbox(
     materializationProtocolVersion: 1,
   });
   const ref = sandboxBuildRef(scopeId, buildKey);
+  const pulled = image.startsWith("pulled-");
+  // Only a Provider with a known retained-scene command can keep a scene.
+  const provider = pulled ? "e2b" : template.provider;
   const use = (change: number) => uses.set(image, (uses.get(image) ?? 0) + change);
   const preparer: BeforeCachePreparer<void> = {
     continuesStaging: true,
     supportsAgentDerived: false,
+    baseGroup: () => image,
     eligibility: (_, context) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
+        if (pulled) yield* Effect.promise((signal) => build(image, signal));
         const locator = context.buildLocators.get(buildKey);
         log(`base ${String(locator)}`);
         return {
-          _tag: "Eligible",
-          coverage: "all",
-          persistence: "persistent",
-          dependency: "parent-backed",
-          baseIdentity: String(locator),
+          _tag: "Eligible" as const,
+          coverage: "all" as const,
+          persistence: "persistent" as const,
+          dependency: "parent-backed" as const,
+          baseIdentity: pulled ? image : String(locator),
           keyScope: { cacheFormat: "fixture", semanticIdentity: {} },
           replacementScope: undefined,
         };
@@ -62,6 +67,8 @@ function builtSandbox(
         if (purpose === "staging")
           log(`staging ${String(runtime.buildLocators.get(buildKey))} ${uses.get(image) ? "held" : "released"}`);
         const sandbox = yield* context.materializeBase(runtime);
+        // An instance restored from a snapshot belongs to the Scope that restored it.
+        yield* Effect.addFinalizer(() => Effect.promise(() => sandbox.group.stop()));
         return { _tag: "Materialized", sandbox, start: { _tag: "Restored" } };
       }),
     capture: (_, __, ___, step) =>
@@ -71,7 +78,7 @@ function builtSandbox(
       }),
   };
   return defineSandboxTemplate({
-    provider: template.provider,
+    provider,
     kind: template.kind,
     publishableIdentity: { base: template.identity, image },
     privateFingerprintIdentity: { base: template.identity, image },
@@ -83,7 +90,10 @@ function builtSandbox(
           const binding = Option.getOrThrow(sandboxProviderBindingOf(original));
           return sandboxProviderPlan({
             ...original,
-            build: { _tag: "Required", caseKey: original.build.caseKey, buildKeys: [buildKey] },
+            provider,
+            build: pulled
+              ? { _tag: "None", caseKey: original.build.caseKey, buildKeys: [] }
+              : { _tag: "Required", caseKey: original.build.caseKey, buildKeys: [buildKey] },
             identityMarker: undefined,
             runtimePlan: undefined,
             interruptibleAcquisition: binding.interruptibleAcquisition,
@@ -91,11 +101,11 @@ function builtSandbox(
             privateFingerprintIdentity: { base: original.identity, image },
             module: {
               id: binding.moduleId,
-              capabilities: binding.capabilities,
+              capabilities: { ...binding.capabilities, retention: { _tag: "Suspendable" } },
               beforeCache: { _tag: "RunPrepared", coverage: "all", preparer },
               collectBuildPreparation: () =>
                 Effect.succeed(
-                  Option.some({
+                  pulled ? Option.none() : Option.some({
                     works: [{ ref, scopeId, buildKey, provider: template.provider, inputs: { image }, label: image }],
                     provider: {
                       lookup: async () => ({ _tag: "Miss" as const }),
@@ -130,6 +140,7 @@ async function createBuiltProject(
   build: (image: Image, signal: AbortSignal) => Promise<void>,
   attempts = 1,
   experiments: readonly string[] = ["lifecycle"],
+  keepSandbox?: "all",
 ) {
   const project = await createLifecycleProject({
     attempts,
@@ -168,6 +179,7 @@ export default defineEval({
     );
   return {
     cwd: project.cwd,
+    leftoverGroups: project.leftoverGroups,
     log,
     events,
     run() {
@@ -178,7 +190,7 @@ export default defineEval({
         cwd: project.cwd,
         experimentIds: experiments,
         config: {},
-        overrides: { rerun: "all", earlyExit: false },
+        overrides: { rerun: "all", earlyExit: false, keepSandbox },
       });
       if (planned.status !== "ready") return yield* Effect.die(new Error(JSON.stringify(planned)));
       const coordinator = createFeedbackCoordinator({
@@ -324,5 +336,49 @@ describe("the Invocation stops while a prefix waits for its build", () => {
 
   test("it ends without preparing or dispatching anything", () => {
     expect(project.log).toEqual(["building slow"]);
+  });
+});
+
+// @feature docs/feature/sandbox/README.md#before-cache
+describe("prefixes on images that must be pulled", () => {
+  let project: BuiltProject;
+
+  beforeAll(async () => {
+    const dispatched = Promise.withResolvers<void>();
+    project = await createBuiltProject(["pulled-fast", "pulled-slow"], "true", async (image) => {
+      if (image === "pulled-fast") return;
+      await dispatched.promise;
+      // Longer than the delay after which a pull is worth reporting.
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+    });
+    const push = project.log.push.bind(project.log);
+    project.log.push = (...items) => {
+      if (items.includes("dispatched e0")) dispatched.resolve();
+      return push(...items);
+    };
+    expect((await project.run()).summary.passed).toBe(2);
+  }, 20_000);
+  afterAll(() => project?.dispose());
+
+  test("a slow image delays only its own pairs, and progress says who waits for it", () => {
+    expect(project.log.indexOf("dispatched e0")).toBeLessThan(project.log.indexOf("prepared pulled-slow"));
+    const labels = project.events.flatMap((event) => (event.type === "run-activity" ? [event.label ?? ""] : []));
+    expect(labels).toContainEqual(expect.stringMatching(/^getting the base image · lifecycle × e1 · .* · 1 attempt waiting$/u));
+    expect(labels).toContainEqual(expect.stringMatching(/^base image ready · lifecycle × e1/u));
+  });
+});
+
+// @feature docs/feature/sandbox/README.md#before-cache
+describe("--keep-sandbox on an Attempt that started from a snapshot", () => {
+  let project: BuiltProject;
+
+  beforeAll(async () => {
+    project = await createBuiltProject(["pulled-fast"], "true", async () => {}, 1, ["lifecycle"], "all");
+    expect((await project.run()).summary.passed).toBe(1);
+  }, 20_000);
+  afterAll(() => project?.dispose());
+
+  test("the scene is still there after the Invocation ends", async () => {
+    expect(await project.leftoverGroups()).toHaveLength(1);
   });
 });

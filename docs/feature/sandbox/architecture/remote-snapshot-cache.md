@@ -1,6 +1,7 @@
 # 远端 snapshot Before cache
 
-E2B、OpenSandbox 与 Instabox 把 before 前缀发布为远端 snapshot，以 `RunPrepared` 能力进入 Run 级准备图。
+E2B、OpenSandbox 与 Instabox 把 before 前缀发布为远端 snapshot，Docker 把它提交为本机镜像。四者都以 `RunPrepared` 能力进入 Run 级准备图，共用本页的协议与账本。
+正文的“snapshot”包括 Docker 的本机镜像；只适用于云账号的规则会写明“远端”。
 本页定义 core 拥有的远端 snapshot 协议、Provider 交出的原语、Run 级节点结算，以及各 Provider 的身份与捕获差异。
 BeforeCacheKey、能力分类与降级的通用规则在 [Before cache](before-cache.md)；准备图的时序在 [三方准备时序](lifecycle.md#before-缓存的运行时序)；账本的表结构在 [Data Model](../data-model.md#远端-snapshot-账本)。
 
@@ -18,7 +19,9 @@ BeforeCacheKey、能力分类与降级的通用规则在 [Before cache](before-c
 
 远端 Provider 按实例时长和配额计费。若准备归各自 Attempt，第一次运行的 N 个并发 Attempt 都会 miss 并真实执行同一段 before：一个发布，其余因 publication 竞争继续 uncached。命中只发生在下一次 Invocation，正好错过 RUN-9。
 
-三个 Provider 都满足 `RunPrepared` 的条件：snapshot 一经 Ready 即不随源实例变化；staging 可以从 exact Base 或父 snapshot 创建；每个 consumer 从 snapshot 创建独立实例，不共享可写状态。
+本地 Docker 不按时长计费，但并发重复准备同样占满 CPU、磁盘与下载带宽，所以走同一条路径。
+
+四个 Provider 都满足 `RunPrepared` 的条件：snapshot 一经 Ready 即不随源实例变化；staging 可以从 exact Base 或父 snapshot 创建；每个 consumer 从 snapshot 创建独立实例，不共享可写状态。
 
 ### 一次 Invocation 一份准备
 
@@ -33,7 +36,7 @@ BeforeCacheKey、能力分类与降级的通用规则在 [Before cache](before-c
 
 ## 协议归 core，Provider 只交原语
 
-账本、lease 与接管、artifact 标记的写入与校验、挂载与敏感字节检查、quiesce、consumer 回退和回收对三个 Provider 完全相同，由 core 实现一次（[T-6](../../../taste.md#t-6)）。Provider 只交出 `BeforeCacheSnapshotDriver`。driver 不声明自己是谁：账本的 `provider` 列取 core 传入的 `BeforeCachePreparationContext.providerId`，即 Provider module 的 `id`；账本像其它 Provider 账本一样经 `userDatabaseHost` 打开，新增一个远端 Provider 不需要改 core 的类型或账本 schema（[T-3](../../../taste.md#t-3)）。core 用 `remoteSnapshotPreparer(driver)` 把它变成（`continuesStaging` 取 driver 的 `sourceUsableAfterSnapshot`） [`BeforeCachePreparer`](before-cache.md#provider-能力)：
+账本、lease 与接管、artifact 标记的写入与校验、挂载与敏感字节检查、quiesce、consumer 回退和回收对四个 Provider 完全相同，由 core 实现一次（[T-6](../../../taste.md#t-6)）。Provider 只交出 `BeforeCacheSnapshotDriver`。driver 不声明自己是谁：账本的 `provider` 列取 core 传入的 `BeforeCachePreparationContext.providerId`，即 Provider module 的 `id`；账本像其它 Provider 账本一样经 `userDatabaseHost` 打开，新增一个远端 Provider 不需要改 core 的类型或账本 schema（[T-3](../../../taste.md#t-3)）。core 用 `remoteSnapshotPreparer(driver)` 把它变成（`continuesStaging` 取 driver 的 `sourceUsableAfterSnapshot`） [`BeforeCachePreparer`](before-cache.md#provider-能力)：
 
 ```typescript
 interface BeforeCacheSnapshotDriver<Plan> {
@@ -48,9 +51,13 @@ interface BeforeCacheSnapshotDriver<Plan> {
   readonly sourceUsableAfterSnapshot: boolean;
   /** 从发出请求起，按名称查无对象时可确认收账前的最短窗口。 */
   readonly snapshotSettleMs: number;
-  /** 只读：把声明解析成不可变 Base 与账号域。不得创建或修改远端资源。 */
+  /**
+   * 把声明解析成不可变 Base 与账号域。不得创建或修改远端资源；Docker 可以拉取本机没有的镜像。
+   * Base 由本次 Invocation 构建时，从 `builds` 取得它的确切身份。
+   */
   readonly resolveBase: (
     plan: Plan,
+    builds: ReadonlyMap<BuildKey, JsonValue>,
   ) => Effect.Effect<BeforeCacheSnapshotTarget | BeforeCacheIneligible, BeforeCacheSnapshotError>;
   /** 从 snapshot 创建实例。实例归调用方 Scope，Scope 关闭时删除。 */
   readonly createFromSnapshot: (
@@ -70,10 +77,24 @@ interface BeforeCacheSnapshotDriver<Plan> {
     plan: Plan,
     name: string,
   ) => Effect.Effect<BeforeCacheSnapshotFound, BeforeCacheSnapshotError>;
+  /** `in-use` 表示用户自己的容器仍在使用它；登记保留，下次再试。 */
   readonly deleteSnapshot: (
     plan: Plan,
     snapshotId: string,
-  ) => Effect.Effect<"deleted" | "absent", BeforeCacheSnapshotError>;
+  ) => Effect.Effect<"deleted" | "absent" | "in-use", BeforeCacheSnapshotError>;
+  /** 见 [Before cache · 声明即实现](before-cache.md#声明即实现) 的同名成员。 */
+  readonly baseGroup?: (plan: Plan) => string;
+  /** 在宿主侧检查实例的文件与配置是否含有已知敏感字节；省略时 core 在实例内用 Node.js 扫描。 */
+  readonly containsSensitive?: (
+    plan: Plan,
+    source: MaterializedSandboxCase,
+    values: readonly string[],
+  ) => Effect.Effect<boolean, BeforeCacheSnapshotError>;
+  /** 实例是否仍存在；查询失败必须报错，不能当作不存在。省略时失联的 `sandbox` hold 一直保留。 */
+  readonly instanceExists?: (
+    plan: Plan,
+    instance: { readonly sandboxId: string | undefined; readonly snapshotId: string },
+  ) => Effect.Effect<boolean, BeforeCacheSnapshotError>;
 }
 
 interface BeforeCacheSnapshotTarget {
@@ -144,11 +165,11 @@ lookup miss
 
 ### 同一个 staging 连续推进
 
-`sourceUsableAfterSnapshot` 为 true 的 Provider（E2B、Instabox）在一个节点发布后，把 staging 交给它的一个子节点继续执行下一个 action，不新建实例。子节点按规范化 BeforeCacheKey 排序后取第一个；其余子节点从刚发布的 snapshot 新建 staging。继续推进的 staging 占用同一个准备并发额度。
+`sourceUsableAfterSnapshot` 为 true 的 Provider（Docker、E2B、Instabox）在一个节点发布后，把 staging 交给它的一个子节点继续执行下一个 action，不新建实例。子节点按规范化 BeforeCacheKey 排序后取第一个；其余子节点从刚发布的 snapshot 新建 staging。继续推进的 staging 占用同一个准备并发额度。
 
 Instabox 的 live snapshot 不停止源 Machine，driver 必须声明 `sourceUsableAfterSnapshot: true`。若真实服务证明某类 snapshot 之后源实例不可再执行命令，driver 只对该情形回退到新建 staging，并保留可复现证据；不能整体关闭连续推进。
 
-冷启动 `Base → 1 → 2`：E2B 与 Instabox 创建一个 staging；OpenSandbox 创建两个 staging。发布几份 snapshot 由[发布点](before-cache.md#发布点)决定。
+冷启动 `Base → 1 → 2`：Docker、E2B 与 Instabox 创建一个 staging；OpenSandbox 创建两个 staging。发布几份 snapshot 由[发布点](before-cache.md#发布点)决定。
 
 节点在发布前降级或失败时，staging 不再继续推进，后代节点按[节点结算](#run-级节点结算)处理。
 
@@ -233,7 +254,7 @@ type BeforeCacheStart =
 ## Agent 派生节点
 
 内置 coding Agent 的 staged payload 上百 MB。Agent install 排在全部 before 之后，不在 before 前缀里；没有派生节点时，每条 Attempt 都要重新上传、解压一次，作者只好在 before 里手工预装同一版 CLI，维护第二份版本声明（[T-33](../../../taste.md#t-33)、[T-36](../../../taste.md#t-36)）。
-派生节点是[Agent install](../../adapters/architecture/agent-install.md#构建期与运行时的关系)允许的“带 Agent identity 的派生 cache”，与 [Dockerfile 派生镜像](case.md) 同一条规则：它只让 探测 首测命中，不改变安装循环、Attempt 身份或结果。
+派生节点是[Agent install](../../adapters/architecture/agent-install.md#构建期与运行时的关系)允许的“带 Agent identity 的派生 cache”：它只让 探测 首测命中，不改变安装循环、Attempt 身份或结果。
 
 - **位置**：配对的准备链（[core 的捕获步骤](#core-的捕获步骤)）之后追加一个节点，父节点是链上最后一个 eligible 节点；链为空时父节点是 Base。链在第一个 opaque action 处截断，派生节点接在截断点之前，不接在 opaque action 之后。
 - **条件**：配对的每条 install 声明都配到 installer，installer 是 `staged` 模式并带内部 cache-safe 标记；其中任一条不满足时不追加派生节点，配对照常在 Attempt 内安装。第三方 installer 与 `verify-only` 模式不参与。
@@ -247,7 +268,7 @@ type BeforeCacheStart =
 
 声明 `sandboxReuse: true` 的配对照常进入准备图，artifact 只在复用池创建实例时消费一次。复用实例承接的第一条 Attempt 报告 `hit`；同一实例上的后续 Attempt 真实执行全部 before，由作者写下的探测保持便宜（见 [Sandbox 复用](../library/reuse.md)）。实例不会因为缓存命中被替换，workdir 之外的状态与有意保留的后台服务按复用契约延续。
 
-复用池按配对终端节点的 BeforeCacheKey 分组（没有可用节点时记为无前缀）：池里每个实例从同一个 artifact 创建，准备链不同的配对不进同一个池。复用实例的 Provider baseline 就是从 artifact 恢复后的状态，Attempt 之间的 reset 回到这里。三个 Provider 中只有 E2B 支持 Sandbox 复用；OpenSandbox 与 Instabox 在规划时拒绝 `sandboxReuse: true`。
+复用池按配对终端节点的 BeforeCacheKey 分组（没有可用节点时记为无前缀）：池里每个实例从同一个 artifact 创建，准备链不同的配对不进同一个池。复用实例的 Provider baseline 就是从 artifact 恢复后的状态，Attempt 之间的 reset 回到这里。Docker 与 E2B 支持 Sandbox 复用；OpenSandbox 与 Instabox 在规划时拒绝 `sandboxReuse: true`。
 
 ## 发布与竞争
 
@@ -302,13 +323,20 @@ driver 等待 Ready 的预算独立于 `snapshotSettleMs`。Instabox 保持源 s
 | 持有者 | 何时插入 | 何时释放 | 过期 |
 |---|---|---|---|
 | `run` | Run 级 lookup 命中或发布 | 依赖它的 Planned attempts 全部派发并登记 `sandbox` hold，或 Run 结束、取消 | `expires_at` 随 Run 心跳延后；过期即无效，任何进程可删除 |
-| `sandbox` | staging 或 consumer 从 snapshot 创建实例之前 | Provider 确认该实例删除之后 | 不凭时钟过期；未确认释放时保守保留 artifact |
+| `sandbox` | staging 或 consumer 从 snapshot 创建实例之前 | Provider 确认该实例删除之后；`--keep-sandbox` 留下的现场不释放 | 不凭时钟过期；未确认释放时保守保留 artifact |
 
 `run` hold 保护派发前的等待期，使外部新 generation 无法在派发前删除即将使用的 artifact；它不保护活实例，所以可以过期。`sandbox` hold 保护可能仍在运行的实例，只能由确认删除来释放。
 
+**失联的 `sandbox` hold。** 进程被强杀时来不及确认删除，它的 hold 会一直保护 snapshot。Provider 提供 `instanceExists` 时，下一次使用同一 domain 的 Run 与 `niceeval sandbox cache prune` 逐条查询：
+
+- 实例确认不存在时释放 hold。查询失败、实例已停止或仍是留存现场时都保留。
+- hold 还没有写入实例 ID 时，存在不到 1 小时一律保留；超过 1 小时后，没有任何容器使用该 snapshot 才释放。
+
+内置 Provider 中只有 Docker 提供这项查询。
+
 **删除。** 每个使用某 `(provider, execution_domain_id)` 的 Run 在结束时处理一次该 domain 的 `deleting` 行，总数受 Run 取消约束。删除者先在一个写事务中领取：lease 为空或已过期、且没有 `sandbox` hold 与未过期的 `run` hold 时，写入自己的 token 与 lease。领取后：
 
-- 有 `snapshot_id`：`deleteSnapshot`；`deleted` 或 `absent` 都以同一 token 改为 `deleted`。
+- 有 `snapshot_id`：`deleteSnapshot`；`deleted` 或 `absent` 都以同一 token 改为 `deleted`。`in-use` 只放弃 lease，不算失败，留到下次。
 - 没有 `snapshot_id`：先 `findSnapshot(snapshot_name)`。`Ready` 或 `Failed` 时按 ID 删除，收到确认或 404 后结账。`Pending` 时放弃 lease，留到下次。`Absent` 只有在 `now ≥ requested_at + snapshotSettleMs` 之后才改为 `deleted`：在此之前查不到，不能排除对象稍后才出现，只放弃 lease。
 
 单行查询或删除失败时放弃该行 lease，继续处理其它可领取行，最后汇总失败。用户声明的 Base template 与 snapshot 永不由 NiceEval 删除。
@@ -319,6 +347,7 @@ driver 等待 Ready 的预算独立于 `snapshotSettleMs`。Instabox 保持源 s
 
 各 Provider 的 driver 原语（`preserves`、Base 身份、execution domain 与 snapshot 调用）见各自的架构页：
 
+- [Docker](providers/docker.md#before-cache-snapshot-driver)
 - [E2B](providers/e2b.md#远端-snapshot-driver)
 - [OpenSandbox](providers/opensandbox.md#远端-snapshot-driver)
 - [Instabox](providers/instabox.md#远端-snapshot-driver)

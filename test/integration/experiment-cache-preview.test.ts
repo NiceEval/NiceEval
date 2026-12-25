@@ -47,7 +47,7 @@ test("debug reports each declared before prefix once with its selected Eval cons
           nodes: [
             {
               lookup: "not-probed",
-              capability: "attempt-captured",
+              capability: "run-prepared",
               eligibility: { status: "eligible" },
               consumers: evalIds.map((evalId) => ({ experimentId: "cache", evalId })),
             },

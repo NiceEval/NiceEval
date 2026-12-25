@@ -10,6 +10,7 @@ import {
   SNAPSHOT_LEASE_MS,
   SnapshotLedgerEntry,
   SnapshotRepositoryRequest,
+  SnapshotSandboxHold,
   type BeforeCacheSnapshotRepositoryRequest,
   type BeforeCacheSnapshotRepositoryResult,
   type SnapshotLedgerResult,
@@ -306,6 +307,17 @@ function dispatchInside(database: DatabaseSync, request: BeforeCacheSnapshotRepo
             .run(id, provider, executionDomainId);
       }
       return { _tag: "Updated" };
+    }
+    case "list-sandbox-holds": {
+      const rows = database
+        .prepare(`SELECT h.hold_id, h.sandbox_id, s.snapshot_id, h.created_at FROM before_cache_snapshot_holds h
+        JOIN before_cache_snapshots s ON s.artifact_id = h.artifact_id
+        WHERE h.holder = 'sandbox' AND s.provider = ? AND s.execution_domain_id = ? AND s.snapshot_id IS NOT NULL`)
+        .all(provider, executionDomainId);
+      return {
+        _tag: "SandboxHolds",
+        holds: Schema.decodeUnknownSync(Schema.Array(SnapshotSandboxHold))(rows.map((row) => ({ ...row }))),
+      };
     }
     case "invalidate": {
       const row = current(database, request, request.artifactId);

@@ -48,6 +48,26 @@ Provider SDKs are not installed with NiceEval. Install only the one you use, so 
 
 If it is missing, creating the Sandbox reports an error with the install command, for example `Docker sandbox requires 'dockerode'. Install it with: pnpm add dockerode @types/dockerode`. Install it as shown and run again.
 
+### Preparation cache for Docker
+
+Declarative preparation steps in `before` run once, before any Attempt is dispatched, and the result is saved as a local image. Every Attempt in the batch, and every later run, starts from that image. After you change a step, only that step and the ones after it run again. A starting image that is missing locally is pulled first, and progress shows what is happening and how many Attempts are waiting.
+
+The image saves disk contents, not processes. If a preparation step starts a background service, the restored container does not have that process but may still have its lock or PID file. Stop the service cleanly in the same step, then start it from a callback passed to `before`, which is never cached and runs inside each Attempt. Images that declare `VOLUME`, and containers with a read-only rootfs or tmpfs, are not cached; their preparation runs inside each Attempt.
+
+List and clean up these images:
+
+```sh
+pnpm exec niceeval sandbox cache ls --provider docker
+pnpm exec niceeval sandbox cache prune --provider docker --older-than 7d --dry
+```
+
+After upgrading from an earlier version, the first run prepares everything again. Images saved by the earlier version are not deleted automatically. List them first, then remove the ones you no longer need with `docker image rm`:
+
+```sh
+docker image ls --filter label=io.niceeval.cache.kind=sandbox-before-cache
+docker image ls niceeval-agent
+```
+
 ### Connect to OpenSandbox
 
 Use the matching `release-1.1.1` service and execd, with SDK `1.1.1`. The older `execd:v1.1.0` does not support the native argv this Provider requires.
