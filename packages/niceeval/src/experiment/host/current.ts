@@ -143,6 +143,7 @@ export const prepareCurrentTarget = Effect.fn("ExperimentHost.prepareCurrentTarg
       config: input.config,
       plannedFingerprints: planned.plannedFingerprints,
       plannedConfigHashes: planned.plannedConfigHashes,
+      attemptIdentitiesByKey: planned.attemptIdentitiesByKey,
       renameFingerprintsByKey: planned.renameFingerprintsByKey,
 
       rerun: undefined,

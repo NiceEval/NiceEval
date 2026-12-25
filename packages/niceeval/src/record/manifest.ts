@@ -29,4 +29,8 @@ export interface EvalManifest {
   plugins?: globalThis.Record<string, JsonValue>;
   source: globalThis.Record<string, string>;
   data: globalThis.Record<string, string>;
+  /** Eval fields that enter an identity by value rather than through the source graph. */
+  eval?: globalThis.Record<string, JsonValue>;
+  /** `source` and `data` paths in the execution identity. An unlisted path is a grading input. */
+  executionPaths?: globalThis.Record<string, "execution" | "both">;
 }

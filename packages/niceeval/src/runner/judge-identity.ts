@@ -6,10 +6,42 @@ import { AgentJudgeBinarySubmissionSchema, AgentJudgeGradeSubmissionSchema } fro
 import { JUDGE_EVIDENCE_RUBRIC } from "../assertions/judge-evidence.prompt.ts";
 import * as prompts from "../assertions/judge-presets.prompt.ts";
 import * as scorePrompts from "../assertions/score-match.prompt.ts";
+import { EVALUATION_ALGORITHM } from "./types.ts";
 import { InspectionSha256 } from "../inspection/bytes.ts";
 import { canonicalScoreMatchAuditJson } from "../assertions/score-match-audit.ts";
 const hashIdentityPayload = (value: unknown) =>
   new InspectionSha256().update(new TextEncoder().encode(canonicalScoreMatchAuditJson(value))).digestHex();
+
+export interface PiRuntimeIdentity {
+  readonly piCodingAgent: string;
+  readonly piAi: string;
+}
+
+const selects = (source: readonly (readonly [string, string])[], pattern: RegExp): boolean =>
+  source.some(([, content]) => pattern.test(content));
+
+export const selectsAgentJudge = (source: readonly (readonly [string, string])[]): boolean =>
+  selects(source, /\bdefineJudgeAgent\s*\(/u);
+
+export const selectsSimulatedUser = (source: readonly (readonly [string, string])[]): boolean =>
+  selects(source, /\bdefineUser\s*\(|\.user\s*\(|\.\s*send\s*\([^;]*\buser\s*:/u);
+
+/** NiceEval behavior that one Eval depends on. A capability the source never uses adds no key. */
+export function behaviorIdentity(source: readonly (readonly [string, string])[], pi: PiRuntimeIdentity | undefined) {
+  return {
+    evaluationAlgorithm: EVALUATION_ALGORITHM,
+    ...(selectsAgentJudge(source) ? { agentJudge: { ...agentJudgeIdentity(), ...pi } } : {}),
+    ...(selectsSimulatedUser(source) ? { simulatedUser: { behavior: 6, ...pi } } : {}),
+    // Behavior 1: a failed Turn from these methods fails the Eval. Earlier results may hold a wrong pass.
+    ...(selects(source, /\b(?:sendFile|respondAll)\b|\.\s*respond\b|\{[^{}]*\brespond\b[^{}]*\}\s*=/u)
+      ? { failedDrive: { behavior: 1 } }
+      : {}),
+    ...(selectsOrdinaryJudge(source) ? { ordinaryJudge: ordinaryJudgeIdentity() } : {}),
+    ...judgeApiIdentity(source),
+    ...(selectsFaithfulness(source) ? { faithfulness: { behavior: FAITHFULNESS_ALGORITHM_REVISION } } : {}),
+  };
+}
+export type BehaviorIdentity = ReturnType<typeof behaviorIdentity>;
 
 /** Source closure selection includes aliases and wrappers conservatively. */
 export function selectsOrdinaryJudge(source: readonly (readonly [string, string])[]): boolean {

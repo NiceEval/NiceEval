@@ -1,4 +1,5 @@
 import type { IdentityExplanation } from "../../runner/manifest.ts";
+import type { AttemptIdentity } from "../../runner/identity-ownership.ts";
 import type { ResolvedModelRoles } from "../../model-roles.ts";
 import { Data, type Effect } from "effect";
 import { isExternalCause, normalizeExternalCause, type ExternalCause } from "../../shared/external-cause.ts";
@@ -296,6 +297,8 @@ export interface ExperimentHostDrySlotTarget {
   readonly experimentId: string;
   readonly evalId: string;
   readonly executionIdentityDigest: string;
+  /** What the Agent run depends on, and what only its grading depends on. */
+  readonly identity: AttemptIdentity;
   readonly evalGroup: { readonly id: string; readonly index: number } | undefined;
   readonly attempt: number;
 }

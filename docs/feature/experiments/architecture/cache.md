@@ -319,8 +319,12 @@ interface IdentityManifestEntry {
   readonly plugins?: Readonly<Record<string, JsonValue>>;
   readonly source: Readonly<Record<string, string>>;    // owner 相对逻辑路径 → sha256，不含宿主绝对路径
   readonly data: Readonly<Record<string, string>>;      // 受管数据路径 → sha256
+  readonly eval?: Readonly<Record<string, JsonValue>>;  // 按值进入身份的 Eval 字段，例如 tags 与 workspaceAccess
+  readonly executionPaths?: Readonly<Record<string, "execution" | "both">>; // source 与 data 中属于执行身份的路径
 }
 ```
+
+比较时，每项差异按归属列在执行身份或判分身份下。`executionPaths` 未列出的路径属于判分身份，`both` 表示同时属于两份身份。
 
 没有该 attachment 的历史 Run 只能部分解释。比较只使用已持久化的事实：Run context 的 adapter、model、reasoningEffort、
 flags 与 Plugin identity，以及 Sources 中与当前源码闭包同路径文件的 sha256。结果为 `unexplained`，code `identity-manifest-missing`，

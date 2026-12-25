@@ -1,11 +1,3 @@
-import {
-  agentJudgeIdentity,
-  FAITHFULNESS_ALGORITHM_REVISION,
-  judgeApiIdentity,
-  ordinaryJudgeIdentity,
-  selectsFaithfulness,
-  selectsOrdinaryJudge,
-} from "./judge-identity.ts";
 // ProjectTarget planning: current eval sources + resolved configuration become
 // immutable input identities. Reuse is decided only by Frozen Record planning.
 
@@ -13,11 +5,12 @@ import { createHash } from "node:crypto";
 import { createReadStream, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, relative, resolve } from "node:path";
-import { Data, Effect } from "effect";
+import { Data, Effect, Schema } from "effect";
+import { IdentityJsonSchema } from "../record/family/identity-manifests/schema.ts";
 import { captureLinkedRunRenameFingerprintIdentity, liveSandboxPlanningServices } from "../sandbox/plan.ts";
 import type { DiscoveredEval, ResolvedJudgeConfig } from "../types.ts";
 import type { ProjectCurrentExperimentTarget, ProjectCurrentTarget } from "./project-target.ts";
-import { EVALUATION_ALGORITHM, type AgentRun } from "./types.ts";
+import type { AgentRun } from "./types.ts";
 import { resolveJudge } from "./judge-config.ts";
 import {
   prepareRunSandboxes,
@@ -27,6 +20,15 @@ import {
   type SandboxRunPlanningError,
 } from "./sandbox-selection.ts";
 import type { EvalManifest } from "./manifest.ts";
+import { behaviorIdentity, selectsAgentJudge, selectsSimulatedUser } from "./judge-identity.ts";
+import {
+  behaviorOwner,
+  configOwner,
+  evalFields,
+  hasOpaqueEvalLifecycle,
+  ownedBy,
+  type AttemptIdentity,
+} from "./identity-ownership.ts";
 import { configIdentityPaths, configIdentityForRun, type ConfigIdentity } from "./config-identity.ts";
 import { planGroupState, stateCondition, type PlannedGroupState } from "../state/planning.ts";
 import { StateDefinitionError } from "../state/definition.ts";
@@ -129,6 +131,7 @@ export function fingerprintWithManifest(
     fingerprint: string;
     manifest: EvalManifest;
     renameFingerprint: (experimentId: string) => string | undefined;
+    attemptIdentity: AttemptIdentity;
   },
   FingerprintPlanningFailure
 > {
@@ -172,6 +175,7 @@ function fingerprintPreparedPair(
     fingerprint: string;
     manifest: EvalManifest;
     renameFingerprint: (experimentId: string) => string | undefined;
+    attemptIdentity: AttemptIdentity;
   },
   FingerprintPlanningFailure
 > {
@@ -196,10 +200,9 @@ function fingerprintPreparedPair(
       try: () => rootedModuleIdentity(closure, { role: "eval" }),
       catch: (cause) => fingerprintFileError("hash", evalDef.sourcePath, cause),
     });
-    // Capability-specific runtime identities follow the participating source.
-    const selectsAgentJudge = normalized.some(([, content]) => /\bdefineJudgeAgent\s*\(/u.test(content));
+    const usesAgentJudge = selectsAgentJudge(normalized);
     if (
-      selectsAgentJudge &&
+      usesAgentJudge &&
       pair.plan._tag === "Sandbox" &&
       (pair.run.sandboxReuse === true || evalDef.evalGroup !== undefined || pair.run.sharedState !== undefined)
     ) {
@@ -207,15 +210,8 @@ function fingerprintPreparedPair(
         invariant("judge.agent-shared-sandbox: Agent Judge requires an exclusive Attempt Sandbox"),
       );
     }
-    const selectsSimulatedUser = normalized.some(([, content]) =>
-      /\bdefineUser\s*\(|\.user\s*\(|\.\s*send\s*\([^;]*\buser\s*:/u.test(content),
-    );
-    // Behavior 1: a failed Turn from these methods fails the Eval. Earlier results may hold a wrong pass.
-    const selectsFailedDrive = normalized.some(([, content]) =>
-      /\b(?:sendFile|respondAll)\b|\.\s*respond\b|\{[^{}]*\brespond\b[^{}]*\}\s*=/u.test(content),
-    );
     const piRuntime =
-      selectsAgentJudge || selectsSimulatedUser
+      usesAgentJudge || selectsSimulatedUser(normalized)
         ? yield* Effect.sync(() => {
             try {
               const runtime = resolvePiCodingAgent(projectRoot);
@@ -272,15 +268,7 @@ function fingerprintPreparedPair(
       .filter(({ covered }) => !covered)
       .map(({ scope, kind, path, digest }) => [scope, kind, path, digest]);
     const plugins = { pair: pair.plugin.pairProjection };
-    const niceeval = {
-      evaluationAlgorithm: EVALUATION_ALGORITHM,
-      ...(selectsAgentJudge ? { agentJudge: { ...agentJudgeIdentity(), ...piRuntime } } : {}),
-      ...(selectsSimulatedUser ? { simulatedUser: { behavior: 6, ...piRuntime } } : {}),
-      ...(selectsFailedDrive ? { failedDrive: { behavior: 1 } } : {}),
-      ...(selectsOrdinaryJudge(normalized) ? { ordinaryJudge: ordinaryJudgeIdentity() } : {}),
-      ...judgeApiIdentity(normalized),
-      ...(selectsFaithfulness(normalized) ? { faithfulness: { behavior: FAITHFULNESS_ALGORITHM_REVISION } } : {}),
-    };
+    const niceeval = behaviorIdentity(normalized, piRuntime);
     const payload = {
       niceeval,
       plugins,
@@ -311,6 +299,29 @@ function fingerprintPreparedPair(
       ...(criteriaIdentity.length > 0 ? { criteria: criteriaIdentity } : {}),
       ...(privateIdentity.length > 0 ? { private: privateIdentity } : {}),
     };
+    const opaqueLifecycle = hasOpaqueEvalLifecycle(pair);
+    const evalInputs = {
+      source: sourceGraph,
+      loaderData: loaderIdentity,
+      criteria: criteriaIdentity,
+      private: privateIdentity,
+    };
+    const executionInputs = {
+      behavior: ownedBy(niceeval, behaviorOwner, "execution"),
+      config: ownedBy(identity, configOwner, "execution"),
+      eval: evalFields(evalDef, "execution"),
+      plugins,
+      pairPlan: pair.identity,
+      experimentSource: pair.run.experimentExecutionSource?.digest ?? null,
+      experimentLoaderInputs: experimentLoaderIdentity,
+      ...(opaqueLifecycle ? { evalInputs } : {}),
+    };
+    const gradingInputs = {
+      behavior: ownedBy(niceeval, behaviorOwner, "grading"),
+      config: ownedBy(identity, configOwner, "grading"),
+      eval: evalFields(evalDef, "grading"),
+      evalInputs,
+    };
     // timeoutMs(evalDef / run 两处来源)刻意不入哈希:超时上限不改变「结果是什么」,只决定
     // 「等不等得到」,把它掺进指纹会让单纯调高上限也作废全部已完成结果。它由
     // ExecutionReusePlan 的 current eligibility comparison 单独裁决，不参与指纹相等性。
@@ -334,6 +345,17 @@ function fingerprintPreparedPair(
           ...privateFiles,
           ...experimentLoaderFiles.map(({ path, digest }) => [path, digest]),
         ]),
+        eval: decodeIdentityJson({ ...evalFields(evalDef, "execution"), ...evalFields(evalDef, "grading") }),
+        executionPaths: executionPathsOf({
+          eval: [...source, ...loaderData, ...criteria, ...privateFiles].map(([path]) => path),
+          experiment: [
+            ...(pair.run.experimentExecutionSource === undefined
+              ? []
+              : [relative(projectRoot, pair.run.experimentSourcePath)]),
+            ...experimentLoaderFiles.map(({ path }) => path),
+          ],
+          opaqueLifecycle,
+        }),
       }),
       catch: (cause) => fingerprintPlanningError("configuration", cause),
     });
@@ -341,6 +363,7 @@ function fingerprintPreparedPair(
       try: () => {
         const frozenPayload = copyFingerprintInput(payload);
         const fingerprint = hash(frozenPayload);
+        const attemptIdentity = { execution: hash(executionInputs), grading: hash(gradingInputs) };
         const pairPlanForExperiment = captureLinkedRunRenameFingerprintIdentity(pair.plan);
         const originalExperimentId = pair.run.experimentId;
         const capturedPairPlan = pairPlanForExperiment(originalExperimentId);
@@ -358,11 +381,26 @@ function fingerprintPreparedPair(
           const pairPlan = pairPlanForExperiment(experimentId);
           return pairPlan === undefined ? undefined : hash({ ...frozenPayload, pairPlan });
         };
-        return { fingerprint, manifest, renameFingerprint };
+        return { fingerprint, manifest, renameFingerprint, attemptIdentity };
       },
       catch: (cause) => fingerprintPlanningError("configuration", cause),
     });
   });
+}
+
+const decodeIdentityJson = Schema.decodeUnknownSync(Schema.Record(Schema.String, IdentityJsonSchema));
+
+/** Eval files are grading inputs unless listed; a shared or opaque-lifecycle file belongs to both. */
+function executionPathsOf(input: {
+  readonly eval: readonly string[];
+  readonly experiment: readonly string[];
+  readonly opaqueLifecycle: boolean;
+}): Record<string, "execution" | "both"> {
+  const evalPaths = new Set(input.eval);
+  return Object.fromEntries([
+    ...(input.opaqueLifecycle ? input.eval.map((path) => [path, "both"] as const) : []),
+    ...input.experiment.map((path) => [path, evalPaths.has(path) ? "both" : "execution"] as const),
+  ]);
 }
 
 function cachedRead(path: string, cache?: FingerprintSourceCache): Effect.Effect<string, FingerprintFileError> {
@@ -452,6 +490,7 @@ export interface ProjectTargetPlan {
   readonly plannedFingerprints: ReadonlyMap<string, string>;
   readonly renameFingerprintsByKey: ReadonlyMap<string, (experimentId: string) => string | undefined>;
   readonly manifestsByKey: ReadonlyMap<string, EvalManifest>;
+  readonly attemptIdentitiesByKey: ReadonlyMap<string, AttemptIdentity>;
   /** 仅供本地 watcher；不会序列化进 Target/report。 */
   readonly watchInputs: readonly string[];
 }
@@ -516,6 +555,7 @@ export function planPreparedProjectTarget(
     const plannedFingerprints = new Map<string, string>();
     const renameFingerprintsByKey = new Map<string, (experimentId: string) => string | undefined>();
     const manifestsByKey = new Map<string, EvalManifest>();
+    const attemptIdentitiesByKey = new Map<string, AttemptIdentity>();
     const plannedConfigHashes = new Map<string, string>();
     const resolvedJudgesByKey = new Map<string, ResolvedJudgeConfig | undefined>();
     const runConfigHashes = new Map<string, string>();
@@ -553,7 +593,7 @@ export function planPreparedProjectTarget(
             );
           }
           runConfigHashes.set(pair.run.experimentId, runConfigHash);
-          const { fingerprint, manifest, renameFingerprint } = yield* fingerprintWithManifest(
+          const { fingerprint, manifest, renameFingerprint, attemptIdentity } = yield* fingerprintWithManifest(
             pair,
             sourceCache,
             currentFingerprintProjection(pair, identity),
@@ -563,6 +603,7 @@ export function planPreparedProjectTarget(
           plannedFingerprints.set(pair.key, fingerprint);
           renameFingerprintsByKey.set(pair.key, renameFingerprint);
           manifestsByKey.set(pair.key, manifest);
+          attemptIdentitiesByKey.set(pair.key, attemptIdentity);
           const bucket = targetEvals.get(pair.run.experimentId) ?? [];
           bucket.push({
             id: pair.evalDef.id,
@@ -618,6 +659,7 @@ export function planPreparedProjectTarget(
       plannedFingerprints: readonlyMapSnapshot(plannedFingerprints),
       renameFingerprintsByKey: readonlyMapSnapshot(renameFingerprintsByKey),
       manifestsByKey: readonlyMapSnapshot(manifestsByKey),
+      attemptIdentitiesByKey: readonlyMapSnapshot(attemptIdentitiesByKey),
       watchInputs: [...watchInputs].sort(),
     };
   });

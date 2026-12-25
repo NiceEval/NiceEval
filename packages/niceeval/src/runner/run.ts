@@ -372,6 +372,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         plannedFingerprints,
         renameFingerprintsByKey,
         plannedConfigHashes,
+        attemptIdentitiesByKey: targetPlan.attemptIdentitiesByKey,
         rerun: opts.rerun,
         keepSandbox: opts.keepSandbox,
       });

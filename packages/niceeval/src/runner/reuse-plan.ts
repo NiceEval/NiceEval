@@ -4,6 +4,7 @@
 // @concord-implements docs/feature/experiments/use-case/rerun-all.md
 
 import type { IdentityManifestEntry } from "../record/family/identity-manifests/schema.ts";
+import type { AttemptIdentity } from "./identity-ownership.ts";
 import {
   executionDigestForManifestOrigin,
   explainIdentityMismatch,
@@ -183,6 +184,8 @@ export interface TargetRun {
  */
 export interface TargetSlot {
   readonly identityManifest: IdentityManifestEntry | undefined;
+  /** Digests of the two identities; reuse still compares `executionIdentityDigest`. */
+  readonly identity: AttemptIdentity;
   readonly renameFingerprint: (experimentId: string) => string | undefined;
   readonly runId: RunId;
   readonly slotId: SlotId;
