@@ -7,10 +7,17 @@ import type { InspectionAttemptResult } from "./results.ts";
 const ExcludedAttemptsSchema = Schema.Struct({
   errored: Schema.Number,
   skipped: Schema.Number,
-  /** Planned positions without a published Attempt. */
+  /** Planned positions without a published Attempt, except those that early exit made unnecessary. */
   missing: Schema.Number,
   /** Attempts without a Verdict or a complete score. */
   unscored: Schema.Number,
+});
+/** What the candidate did not deliver for Evals that the baseline can compare. */
+const CandidateGapsSchema = Schema.Struct({
+  ...ExcludedAttemptsSchema.fields,
+  evalsWithoutResult: Schema.Number,
+  /** Every Eval with a gap. */
+  evalIds: Schema.Array(Schema.String),
 });
 const MetricNameSchema = Schema.Literals(["pass-rate", "score"]);
 const SampleRangeSchema = Schema.Struct({ min: Schema.Number, max: Schema.Number });
@@ -49,9 +56,10 @@ export const EvalDifferenceSchema = Schema.Struct({
     sharedAttempts: Schema.Number,
     /** Evals without a usable sample of the same metric on both sides. */
     evalsWithoutPair: Schema.Number,
-    /** Evaluation kinds with usable samples but no Eval to compare. */
+    /** Evaluation kinds with usable baseline samples but no Eval to compare. */
     metricsWithoutPair: Schema.Array(MetricNameSchema),
   }),
+  candidateGaps: Schema.Array(Schema.Struct({ metric: MetricNameSchema, ...CandidateGapsSchema.fields })),
 });
 export const DropGateSchema = Schema.Struct({
   /** Allowed drop of the candidate, in percentage points for pass rates and in points for scores. */
@@ -63,7 +71,9 @@ export const DropGateSchema = Schema.Struct({
     Schema.Struct({
       metric: MetricNameSchema,
       outcome: Schema.Literals(["passed", "regressed", "inconclusive"]),
-      reason: Schema.NullOr(Schema.Literals(["no-paired-evals", "interval-spans-limit"])),
+      reason: Schema.NullOr(Schema.Literals(["no-paired-evals", "interval-spans-limit", "candidate-incomplete"])),
+      /** Null when the candidate delivered every result that the baseline can compare. */
+      candidateGaps: Schema.NullOr(CandidateGapsSchema),
       /** More Evals, or more samples of the same Evals, projected to settle the gate. */
       needed: Schema.NullOr(
         Schema.Struct({ evals: Schema.NullOr(Schema.Number), samplesPerEval: Schema.NullOr(Schema.Number) }),
@@ -83,6 +93,8 @@ export interface ComparisonOutcome {
   readonly stratum: string;
   readonly evalId: string;
   readonly attempt: ({ readonly locator: string } & Pick<InspectionAttemptResult, "verdict" | "score">) | undefined;
+  /** The position has no Attempt because an earlier one already satisfied early exit. */
+  readonly stoppedEarly?: boolean;
 }
 
 interface Sample {
@@ -137,33 +149,50 @@ export function compareEvals(left: readonly ComparisonOutcome[], right: readonly
       metricsWithoutPair: METRICS.filter(
         (metric) =>
           !evals.some((row) => row.metric === metric) &&
-          [...sides.left.samples.values(), ...sides.right.samples.values()]
-            .flat()
-            .some((sample) => sample.metric === metric),
+          [...sides.left.samples.values()].flat().some((sample) => sample.metric === metric),
       ),
     },
+    candidateGaps: candidateGaps(left, right),
   };
 }
 
 /** Judges each evaluation kind on its own; percentage points and points never mix. */
 export function dropGate(value: EvalDifference, maxDrop: number): DropGate {
+  const gapsOf = (metric: Metric): DropGate["metrics"][number]["candidateGaps"] => {
+    const found = value.candidateGaps.find((gaps) => gaps.metric === metric);
+    if (found === undefined) return null;
+    const { metric: _metric, ...gaps } = found;
+    return gaps;
+  };
   const metrics: DropGate["metrics"] = [
     ...value.metrics.map(({ metric, interval }) => {
       const outcome = dropOutcome(interval, maxDrop);
+      const gaps = gapsOf(metric);
+      // Failed executions leave no sample, so an unusable candidate would otherwise look unchanged.
+      if (outcome === "passed" && gaps !== null)
+        return {
+          metric,
+          outcome: "inconclusive" as const,
+          reason: "candidate-incomplete" as const,
+          candidateGaps: gaps,
+          needed: null,
+        };
       const rows = value.evals.filter((row) => row.metric === metric);
       return outcome === "inconclusive"
         ? {
             metric,
             outcome,
             reason: "interval-spans-limit" as const,
+            candidateGaps: gaps,
             needed: neededEvidence(rows, outcomeOf(metric), maxDrop),
           }
-        : { metric, outcome, reason: null, needed: null };
+        : { metric, outcome, reason: null, candidateGaps: gaps, needed: null };
     }),
     ...value.excluded.metricsWithoutPair.map((metric) => ({
       metric,
       outcome: "inconclusive" as const,
       reason: "no-paired-evals" as const,
+      candidateGaps: gapsOf(metric),
       needed: null,
     })),
   ];
@@ -179,38 +208,78 @@ function isComplete({ left, right, evalsWithoutPair }: EvalDifference["excluded"
   return evalsWithoutPair === 0 && [left, right].every((side) => Object.values(side).every((count) => count === 0));
 }
 
+/** The metric that one Attempt samples, or how it fails to be a sample. */
+function classify({ verdict, score }: NonNullable<ComparisonOutcome["attempt"]>): Metric | keyof typeof NO_GAPS {
+  if (verdict === "errored" || verdict === "skipped") return verdict;
+  if (verdict === "passed" || verdict === "failed") return "pass-rate";
+  return verdict === "scored" && score.state === "complete" && score.possible > 0 ? "score" : "unscored";
+}
+
+const NO_GAPS = { errored: 0, skipped: 0, missing: 0, unscored: 0 };
+
+/** Checks each Eval, per Experiment, that the baseline measured. A reused Attempt is a result on both sides. */
+function candidateGaps(
+  left: readonly ComparisonOutcome[],
+  right: readonly ComparisonOutcome[],
+): EvalDifference["candidateGaps"] {
+  const keyOf = ({ stratum, evalId }: ComparisonOutcome) => JSON.stringify([stratum, evalId]);
+  const candidates = new Map<string, ComparisonOutcome[]>();
+  for (const outcome of right) candidates.set(keyOf(outcome), [...(candidates.get(keyOf(outcome)) ?? []), outcome]);
+  return METRICS.flatMap((metric) => {
+    const measured = new Map(
+      left
+        .filter(({ attempt }) => attempt !== undefined && classify(attempt) === metric)
+        .map((outcome) => [keyOf(outcome), outcome.evalId]),
+    );
+    const total = { ...NO_GAPS, evalsWithoutResult: 0 };
+    const evalIds = new Set<string>();
+    for (const [key, evalId] of measured) {
+      const seen = new Set<string>();
+      let usable = false;
+      for (const { attempt, stoppedEarly } of candidates.get(key) ?? []) {
+        if (attempt === undefined && stoppedEarly === true) continue;
+        if (attempt !== undefined && seen.has(attempt.locator)) continue;
+        if (attempt !== undefined) seen.add(attempt.locator);
+        const kind = attempt === undefined ? "missing" : classify(attempt);
+        if (kind === metric) usable = true;
+        if (kind === "pass-rate" || kind === "score") continue;
+        total[kind]++;
+        evalIds.add(evalId);
+      }
+      if (usable) continue;
+      total.evalsWithoutResult++;
+      evalIds.add(evalId);
+    }
+    return evalIds.size === 0 ? [] : [{ metric, ...total, evalIds: [...evalIds].sort() }];
+  });
+}
+
 function range(values: readonly number[]) {
   return { min: Math.min(...values), max: Math.max(...values) };
 }
 
 function collectSamples(outcomes: readonly ComparisonOutcome[], shared: ReadonlySet<string>) {
-  const excluded = { errored: 0, skipped: 0, missing: 0, unscored: 0 };
+  const excluded = { ...NO_GAPS };
   const samples = new Map<string, Sample[]>();
   const seen = new Set<string>();
-  for (const { stratum, evalId, attempt } of outcomes) {
+  for (const { stratum, evalId, attempt, stoppedEarly } of outcomes) {
     if (attempt === undefined) {
-      excluded.missing++;
+      if (stoppedEarly !== true) excluded.missing++;
       continue;
     }
     // Several Runs on one side can reuse one Attempt; it is still one sample.
     if (shared.has(attempt.locator) || seen.has(attempt.locator)) continue;
     seen.add(attempt.locator);
+    const metric = classify(attempt);
+    if (metric !== "pass-rate" && metric !== "score") {
+      excluded[metric]++;
+      continue;
+    }
     const { verdict, score } = attempt;
-    if (verdict === "errored" || verdict === "skipped") {
-      excluded[verdict]++;
-      continue;
-    }
-    let sample: Pick<Sample, "metric" | "value" | "possible">;
-    if (verdict === "passed" || verdict === "failed")
-      sample = { metric: "pass-rate", value: verdict === "passed" ? 100 : 0, possible: 100 };
-    else if (verdict === "scored" && score.state === "complete" && score.possible > 0)
-      sample = { metric: "score", value: score.earned, possible: score.possible };
-    else {
-      excluded.unscored++;
-      continue;
-    }
     const list = samples.get(evalId) ?? [];
-    list.push({ stratum, evalId, ...sample });
+    if (metric === "score" && score.state === "complete")
+      list.push({ stratum, evalId, metric, value: score.earned, possible: score.possible });
+    else list.push({ stratum, evalId, metric, value: verdict === "passed" ? 100 : 0, possible: 100 });
     samples.set(evalId, list);
   }
   return { samples, excluded };

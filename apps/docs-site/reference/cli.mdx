@@ -113,11 +113,29 @@ The assertion image command writes the complete image to a file and rejects `--j
 ## `niceeval compare`
 
 ```sh
-niceeval compare run:<baseline-id> -- run:<candidate-id> --mode paired --max-regressions 0
+niceeval compare run:<baseline-id> -- run:<candidate-id> --max-drop 5
+niceeval compare exp:<baseline-id> -- exp:<candidate-id>
 ```
 
-Each group needs at least one Run. Separate Runs within a group with spaces. Modes are `paired`, `side-by-side`, and `exact`.
-`--max-regressions` applies to paired or exact mode and fails when regressions exceed the allowance. Add `--json` for the same comparison's machine result.
+Each group needs at least one Run or Experiment, separated by spaces. `exp:<id>` uses the results that `show exp:<id>` displays, and the output lists the Runs it read.
+
+The command averages the pass rate or score of each eval on both sides. It then reports the mean difference, a 95% interval, and a conclusion: `better`, `worse`, or `inconclusive`.
+`inconclusive` means there is not enough evidence. It does not mean both sides are equal. Add evals, or raise `attempts` per eval, and compare again.
+Errored, skipped, and missing Attempts are counted separately and are not failures.
+
+`--max-drop <n>` allows the candidate to be `n` below the baseline. Pass rates use percentage points; scores use the mean points per eval:
+
+| Exit code | Meaning |
+| ---: | --- |
+| `0` | The 95% interval excludes a drop larger than `n`, and the candidate results are complete |
+| `1` | The whole interval is a drop larger than `n`, or the command itself failed |
+| `3` | Not enough evidence, or the candidate has errored, skipped, or missing Attempts; the output says what is missing |
+
+Small samples usually end in `3`, for example 20 evals with one Attempt each. The common approach is to raise `attempts` so each eval is sampled several times.
+Attempts that early exit made unnecessary are not missing.
+
+Pass and score evals are judged separately. Any regression gives `1`; otherwise any lack of evidence gives `3`.
+With `--json`, read the difference from `comparison.evalDifference` and the decision from `comparison.gate`.
 
 ## `niceeval view`
 

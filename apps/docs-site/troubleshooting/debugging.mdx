@@ -101,7 +101,7 @@ Scripts and CI read a Run with `niceeval show run:<run-id> --json`. The result i
 
 When you need a browser interface, run `pnpm exec niceeval view run:<run-id> --no-open`. Do not parse the View page, and do not query the tables in SQLite directly.
 
-To compare two Runs, use `runs.compare`. Its `exact` and `paired` modes refuse outright when evals or pairs cannot be aligned, instead of quietly shrinking the denominator.
+To compare two Runs, use `runs.compare`. It compares only evals with usable results on both sides, and reports unpaired evals and uncounted Attempts separately instead of quietly shrinking the denominator.
 
 ## Read batched errors
 

@@ -481,12 +481,41 @@ function undeterminedPanel(project: InspectionProjectResult): TerminalBlock[] {
       kind: "panel",
       title: CANNOT_TELL,
       blocks: [
-        ...byExperiment.map(({ experimentId, gaps }) => ({
-          meta: undefined,
-          attachNext: false,
-          kind: "divider" as const,
-          title: `${experimentId}  ${gaps.length} cannot tell`,
-        })),
+        ...byExperiment.flatMap(({ experimentId, gaps }): TerminalPanelContentBlock[] => {
+          const latest = gaps.flatMap(({ evalId, latestAttempt }) =>
+            latestAttempt === null
+              ? []
+              : [[evalId, latestAttempt.locator, latestAttempt.verdict ?? "unavailable"] as const],
+          );
+          return [
+            {
+              meta: undefined,
+              attachNext: false,
+              kind: "divider",
+              title: `${experimentId}  ${gaps.length} cannot tell`,
+            },
+            ...(latest.length === 0
+              ? []
+              : [
+                  {
+                    kind: "table" as const,
+                    columns: ["Eval", "Latest Attempt", "Verdict"].map((header) => ({ maxWidth: 40, header })),
+                    rows: latest.slice(0, EXAMPLE_LIMIT),
+                    overflow: "wrap" as const,
+                  },
+                ]),
+            ...(latest.length > EXAMPLE_LIMIT
+              ? [
+                  {
+                    kind: "keyValue" as const,
+                    entries: [
+                      { key: "More", value: `${latest.length - EXAMPLE_LIMIT}; niceeval show exp:${experimentId}` },
+                    ],
+                  },
+                ]
+              : []),
+          ];
+        }),
         ...[...blockers.values()].map(({ summary, actions }) => ({
           kind: "keyValue" as const,
           entries: [
@@ -3423,10 +3452,29 @@ const signed = (value: number): string => {
 
 type GateMetric = NonNullable<Comparison["gate"]>["metrics"][number];
 
-function gateMetricText({ metric, outcome, reason, needed }: GateMetric, maxDrop: number): string {
+function candidateGapsText(gaps: NonNullable<GateMetric["candidateGaps"]>): string {
+  const counts = (["errored", "skipped", "missing", "unscored"] as const)
+    .filter((kind) => gaps[kind] > 0)
+    .map((kind) => `${gaps[kind]} ${kind}`);
+  const count = gaps.evalsWithoutResult;
+  const without = count === 0 ? [] : [`the candidate has no usable result for ${count} Eval${count === 1 ? "" : "s"}`];
+  const attempts = counts.length === 0 ? [] : [`candidate Attempts: ${counts.join(", ")}`];
+  const more = gaps.evalIds.length > 5 ? `, +${gaps.evalIds.length - 5} more` : "";
+  return `${[...without, ...attempts].join("; ")} (${gaps.evalIds.slice(0, 5).join(", ")}${more})`;
+}
+
+function gateMetricText(value: GateMetric, maxDrop: number): string {
+  const result = gateReasonText(value, maxDrop);
+  if (value.candidateGaps === null) return result;
+  return `${result}${result.endsWith(".") ? "" : "."} Incomplete candidate: ${candidateGapsText(value.candidateGaps)}`;
+}
+
+function gateReasonText({ metric, outcome, reason, needed }: GateMetric, maxDrop: number): string {
   const limit = `${fmt(maxDrop)} ${METRIC_UNITS[metric]}`;
   if (outcome === "passed") return `passed: the 95% interval excludes a drop larger than ${limit}`;
   if (outcome === "regressed") return `regressed: the whole 95% interval is a drop larger than ${limit}`;
+  if (reason === "candidate-incomplete")
+    return "insufficient evidence: the compared results stay within the allowed drop, but the candidate left results out";
   if (reason === "no-paired-evals") return "insufficient evidence: no Eval has usable samples on both sides";
   const options = [
     ...(needed?.samplesPerEval == null ? [] : [`${needed.samplesPerEval} samples per Eval`]),

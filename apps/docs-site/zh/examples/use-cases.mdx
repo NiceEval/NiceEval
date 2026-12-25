@@ -46,6 +46,6 @@ description: "按真实业务场景选择 NiceEval 能力组合：AI 社交与�
 - **验证目标**：新改动是否引入回归、跨版本迭代的涨分与降本曲线如何、外部用户能否看到可复现的验证证据。
 - **推荐组合**：
   - 变更后运行 `niceeval exp <id> --dry` 复用未受影响的旧结果；等价重构经人工核对后用 `niceeval exp accept --confirm-source` 免去重复花费。
-  - CI 中输出 `--junit` 与 `show --json`，并用 `niceeval compare --max-regressions 0` 建立回归阈值；团队看板可配内置 `Remote` Reporter 实时推送。
+  - CI 中输出 `--junit` 与 `show --json`，并用 `niceeval compare --max-drop 5` 限制允许的下降幅度；团队看板可配内置 `Remote` Reporter 实时推送。
   - 发布前用 `niceeval run export --public` 导出脱敏后的单文件 Record，或用 `withInspectionReader` 自动同步仓库 `README.md` 徽章、对比表与静态成绩单站。
 - **延伸阅读**：[CI 集成](/zh/tutorials/ci-integration)、[README 徽章与展示](/zh/tutorials/readme-badges)、[Showcase：NiceEval-Eval](/zh/examples/showcase-niceeval-eval)。

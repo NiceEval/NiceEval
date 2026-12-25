@@ -187,6 +187,88 @@ describe("comparison statistics", () => {
   });
 
   // @feature docs/feature/inspection/README.md#comparison-evidence
+  test("a candidate with unusable results never passes", () => {
+    const EVALS = 20;
+    const side = (name: string) =>
+      Array.from({ length: EVALS * 3 }, (_, index): ComparisonOutcome => ({
+        stratum: "",
+        evalId: `eval-${index % EVALS}`,
+        attempt: attempt(`@${name}-${index}`, "passed"),
+      }));
+    const spoil = (outcome: ComparisonOutcome, kind: string): ComparisonOutcome[] => {
+      if (kind === "not selected") return [];
+      if (kind === "missing") return [{ ...outcome, attempt: undefined }];
+      if (kind === "stopped early") return [{ ...outcome, attempt: undefined, stoppedEarly: true }];
+      const verdict = kind === "unscored" ? null : (kind as "errored" | "skipped");
+      return [{ ...outcome, attempt: { ...outcome.attempt!, verdict } }];
+    };
+    const base = side("left");
+    expect(dropGate(compareEvals(base, side("right")), 20)).toMatchObject({ outcome: "passed", complete: true });
+
+    const kinds = fc.constantFrom("errored", "missing", "skipped", "unscored");
+    fc.assert(
+      fc.property(fc.uniqueArray(fc.nat(EVALS * 3 - 1), { minLength: 1 }), fc.array(kinds, { minLength: 1 }), (spoiled, how) => {
+        const kindOf = new Map(spoiled.map((index, order) => [index, how[order % how.length]!]));
+        const candidate = side("right").flatMap((outcome, index) => {
+          const kind = kindOf.get(index);
+          return kind === undefined ? [outcome] : spoil(outcome, kind);
+        });
+        const gate = dropGate(compareEvals(base, candidate), 20);
+        expect(gate.outcome).toBe("inconclusive");
+        const count = (kind: string) => [...kindOf.values()].filter((value) => value === kind).length;
+        expect(gate.metrics).toMatchObject([
+          {
+            candidateGaps: {
+              errored: count("errored"),
+              missing: count("missing"),
+              skipped: count("skipped"),
+              unscored: count("unscored"),
+            },
+          },
+        ]);
+      }),
+      { seed: 1224, numRuns: 100, examples: [[[0], ["errored"]], [[59], ["missing"]], [[7], ["skipped"]], [[7], ["unscored"]]] },
+    );
+
+    const half = side("right").flatMap((outcome, index) => (index % EVALS < 10 ? spoil(outcome, "errored") : [outcome]));
+    expect(dropGate(compareEvals(base, half), 100).metrics).toMatchObject([
+      { outcome: "inconclusive", reason: "candidate-incomplete", candidateGaps: { errored: 30, evalsWithoutResult: 10 } },
+    ]);
+    const unselected = side("right").filter(({ evalId }) => evalId !== "eval-3");
+    expect(dropGate(compareEvals(base, unselected), 20).metrics).toMatchObject([
+      { reason: "candidate-incomplete", candidateGaps: { evalsWithoutResult: 1, evalIds: ["eval-3"] } },
+    ]);
+  });
+
+  // @feature docs/feature/inspection/README.md#comparison-evidence
+  test("early exit, reused Attempts, new Evals and baseline errors do not block a candidate", () => {
+    const side = (name: string, count = 60) =>
+      Array.from({ length: count }, (_, index): ComparisonOutcome => ({
+        stratum: "",
+        evalId: `eval-${index % 20}`,
+        attempt: attempt(`@${name}-${index}`, "passed"),
+      }));
+    const errored = (evalId: string): ComparisonOutcome => ({ stratum: "", evalId, attempt: attempt("@extra", "errored") });
+    const cases: Record<string, [ComparisonOutcome[], ComparisonOutcome[]]> = {
+      "stopped early": [side("left"), side("right").map((value, index) => (index < 40 ? value : { ...value, attempt: undefined, stoppedEarly: true }))],
+      "reused Attempts": [side("left"), side("right").map((value, index) => (index % 20 === 0 ? side("left")[index]! : value))],
+      "new Eval": [side("left"), [...side("right"), errored("new-eval")]],
+      "baseline errored": [[...side("left"), errored("eval-0"), { ...errored("old-eval"), attempt: attempt("@old", "errored") }], side("right")],
+    };
+    for (const [name, [left, right]] of Object.entries(cases))
+      expect(dropGate(compareEvals(left, right), 20), name).toMatchObject({
+        outcome: "passed",
+        metrics: [{ reason: null, candidateGaps: null }],
+      });
+    // A confirmed regression still wins over missing evidence.
+    const failing = side("right").map((value, index) => ({
+      ...value,
+      attempt: attempt(`@right-${index}`, index === 0 ? "errored" : "failed"),
+    }));
+    expect(dropGate(compareEvals(side("left"), failing), 20).outcome).toBe("regressed");
+  });
+
+  // @feature docs/feature/inspection/README.md#comparison-evidence
   test("the projected evidence settles the gate when results stay the same", () => {
     fc.assert(
       fc.property(fc.integer({ min: 2, max: 30 }), fc.integer({ min: 1, max: 5 }), fc.integer({ min: 5, max: 40 }), (evals, samples, maxDrop) => {
