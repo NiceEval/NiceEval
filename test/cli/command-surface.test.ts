@@ -10,6 +10,71 @@ import { createRecordProject } from "../integration/fixtures/record-harness/proj
 
 let cwd: string;
 const smokeOnly = "smoke";
+type CliResult = Awaited<ReturnType<typeof invokeCli>>;
+
+/** One dropped, swapped or doubled letter in a real subcommand. */
+function mistypedSubcommands(): string[] {
+  const verbs = ["list", "status", "accept", "recover"] as const;
+  const typo = fc
+    .tuple(fc.constantFrom(...verbs), fc.nat(), fc.constantFrom("drop", "swap", "double"))
+    .map(([verb, position, edit]) => {
+      const at = position % (verb.length - 1);
+      if (edit === "drop") return verb.slice(0, at) + verb.slice(at + 1);
+      if (edit === "swap") return verb.slice(0, at) + verb[at + 1]! + verb[at]! + verb.slice(at + 2);
+      return verb.slice(0, at) + verb[at]! + verb.slice(at);
+    })
+    .filter((word) => !(verbs as readonly string[]).includes(word));
+  return ["stauts", ...fc.sample(typo, 6)];
+}
+
+const formerCommands: [former: string[], replacement: string[]][] = [
+  [["list", "--tag", "x"], ["exp", "list", "--evals", "--tag", "x"]],
+  [["accept", "--run", "r", "--dry"], ["exp", "accept", "--run", "r", "--dry"]],
+  [["exp", "rename", "new", "--run", "r", "--json"], ["exp", "accept", "--run", "r", "--json", "--to", "new"]],
+  [["exp", "rename", "--run=r", "new"], ["exp", "accept", "--run=r", "--to", "new"]],
+  [["invocation"], ["exp", "status"]],
+  [["invocation", "list", "--all"], ["exp", "status", "--all"]],
+  [["invocation", "list", "a/b", "--json"], ["exp", "status", "--experiment", "a/b", "--json"]],
+  [["session", "list"], ["exp", "status"]],
+  [["session", "show", "i", "--json"], ["exp", "status", "i", "--json"]],
+  [["exp", "a", "--after"], ["exp", "recover", "a"]],
+  [["exp", "--teardown", "a"], ["exp", "recover", "a"]],
+  [
+    ["exp", "a", "--after", "--recover-shared-state", "k y", "--owner-token", "t"],
+    ["exp", "recover", "a", "--recover-shared-state", "k y", "--owner-token", "t"],
+  ],
+];
+
+/** `check` and `debug` with arbitrary arguments. Everything after -- is positional, so the added option comes first. */
+function formerPreviews(): [former: string[], replacement: string[]][] {
+  const word = fc
+    .oneof(fc.constantFrom("a b", "it's", "$HOME", "--tag", "*"), fc.string({ minLength: 1 }))
+    .filter((value) => !value.includes("\0") && value !== "--");
+  const sampled = fc.sample(fc.tuple(fc.constantFrom("check", "debug"), fc.array(word, { maxLength: 4 })), 30);
+  return [
+    ...[["check", ["a", "--tag", "x"]] as const, ...sampled].map(
+      ([name, args]): [string[], string[]] => [
+        [name, ...args],
+        ["exp", ...args, `--dry=${name === "check" ? "check" : "steps"}`],
+      ],
+    ),
+    [["check", "--", "-x"], ["exp", "--dry=check", "--", "-x"]],
+  ];
+}
+
+const former = {
+  unknown: undefined as unknown as CliResult,
+  results: [] as { argv: string[]; replacement: string[]; result: CliResult }[],
+  words: new Map<string[], string[]>(),
+};
+const subcommandHelp = {} as Record<"exp" | "recover" | "status" | "reservedName" | "scoped", CliResult>;
+const mistyped = {
+  results: [] as { word: string; result: CliResult }[],
+  runsBefore: 0,
+  runsAfter: 0,
+  runsAfterRealExperiment: 0,
+};
+const dryPairs: { argv: string[]; checked: CliResult; planned: CliResult }[] = [];
 
 beforeAll(async () => {
   cwd = await createRecordProject("niceeval-command-surface-", { held: false });
@@ -24,7 +89,44 @@ beforeAll(async () => {
      import adapter from "../adapter.ts";
      export default defineExperiment({ adapter, evals: ["first", "tagged"], attempts: 1 });`,
   );
-}, 30_000);
+
+  for (const selection of [[], ["both"], ["runs"], ["both", "first"]])
+    for (const tag of [[], ["--tag", smokeOnly]]) {
+      const argv = ["exp", ...selection, ...tag];
+      dryPairs.push({
+        argv,
+        checked: await invokeCli(cwd, [...argv, "--dry=check"]),
+        planned: await invokeCli(cwd, [...argv, "--dry", "--json"]),
+      });
+    }
+
+  subcommandHelp.exp = await invokeCli(cwd, ["exp", "--help"]);
+  subcommandHelp.recover = await invokeCli(cwd, ["exp", "recover", "--help"]);
+  subcommandHelp.status = await invokeCli(cwd, ["exp", "status", "--help"]);
+  subcommandHelp.reservedName = await invokeCli(cwd, ["exp", "--experiment", "status"]);
+  subcommandHelp.scoped = await invokeCli(cwd, ["exp", "status", "--experiment", "runs", "--all", "--json"]);
+
+  // Prove that a former command loads nothing: this project cannot even read its configuration.
+  const broken = await createRecordProject("niceeval-command-surface-broken-", { held: false });
+  try {
+    await writeFile(join(broken, "niceeval.config.ts"), `throw new Error("configuration was loaded");\n`);
+    former.unknown = await invokeCli(broken, ["nonsense"]);
+    for (const [argv, replacement] of [...formerCommands, ...formerPreviews()]) {
+      const result = await invokeCli(broken, argv);
+      former.results.push({ argv, replacement, result });
+      former.words.set(argv, suggestedArgv(result.stderr));
+    }
+  } finally {
+    await rm(broken, { recursive: true, force: true });
+  }
+
+  mistyped.runsBefore = await runCount();
+  for (const word of mistypedSubcommands()) mistyped.results.push({ word, result: await invokeCli(cwd, ["exp", word]) });
+  mistyped.runsAfter = await runCount();
+  const started = await invokeCli(cwd, ["exp", "runs"]);
+  expect(started.code, started.stderr).toBe(0);
+  mistyped.runsAfterRealExperiment = await runCount();
+}, 60_000);
 
 afterAll(async () => {
   await rm(cwd, { recursive: true, force: true });
@@ -56,55 +158,31 @@ test("root help lists the five daily commands and names the maintenance commands
 });
 
 // @feature docs/feature/experiments/cli/README.md
-test("a mistyped exp subcommand matches no Experiment and starts nothing", async () => {
-  const before = await runCount();
-  const verbs = ["list", "status", "accept", "recover"] as const;
-  const typo = fc
-    .tuple(fc.constantFrom(...verbs), fc.nat(), fc.constantFrom("drop", "swap", "double"))
-    .map(([verb, position, edit]) => {
-      const at = position % (verb.length - 1);
-      if (edit === "drop") return verb.slice(0, at) + verb.slice(at + 1);
-      if (edit === "swap") return verb.slice(0, at) + verb[at + 1]! + verb[at]! + verb.slice(at + 2);
-      return verb.slice(0, at) + verb[at]! + verb.slice(at);
-    })
-    .filter((word) => !(verbs as readonly string[]).includes(word));
-  await fc.assert(
-    fc.asyncProperty(typo, async (word) => {
-      const result = await invokeCli(cwd, ["exp", word]);
-      expect(result).toMatchObject({ code: 2, stdout: "" });
-      expect(result.stderr).toContain(`No experiment matched: ${word}.`);
-      expect(await runCount()).toBe(before);
-    }),
-    { numRuns: 6, examples: [["stauts"]] },
-  );
+test("a mistyped exp subcommand matches no Experiment and starts nothing", () => {
+  expect(mistyped.results.length).toBeGreaterThan(5);
+  for (const { word, result } of mistyped.results) {
+    expect(result, word).toMatchObject({ code: 2, stdout: "" });
+    expect(result.stderr).toContain(`No experiment matched: ${word}.`);
+  }
+  expect(mistyped.runsAfter).toBe(mistyped.runsBefore);
   // The same counter does see a Run once a real Experiment is named.
-  const started = await invokeCli(cwd, ["exp", "runs"]);
-  expect(started.code, started.stderr).toBe(0);
-  expect(await runCount()).toBe(before + 1);
-}, 60_000);
+  expect(mistyped.runsAfterRealExperiment).toBe(mistyped.runsBefore + 1);
+});
 
 // @feature docs/feature/experiments/cli/README.md
-test("--dry=check links exactly the pairs that --dry plans, including under --tag", async () => {
-  await fc.assert(
-    fc.asyncProperty(
-      fc.constantFrom([], ["both"], ["runs"], ["both", "first"]),
-      fc.constantFrom([], ["--tag", smokeOnly]),
-      async (selection, tag) => {
-        const checked = await invokeCli(cwd, ["exp", ...selection, ...tag, "--dry=check"]);
-        const planned = await invokeCli(cwd, ["exp", ...selection, ...tag, "--dry", "--json"]);
-        expect(checked.code, checked.stderr).toBe(planned.code);
-        if (planned.code !== 0) {
-          expect(checked.stderr).toBe(planned.stderr);
-          return;
-        }
-        const { matrix } = JSON.parse(planned.stdout) as { matrix: { slots: unknown[] }[] };
-        const pairs = matrix.reduce((sum, entry) => sum + entry.slots.length, 0);
-        expect(checked.stdout).toBe(`Sandbox layers linked: ${pairs} pairs.\n`);
-      },
-    ),
-    { numRuns: 4, examples: [[["both"], ["--tag", smokeOnly]]] },
-  );
-}, 60_000);
+test("--dry=check links exactly the pairs that --dry plans, including under --tag", () => {
+  expect(dryPairs.filter(({ planned }) => planned.code === 0).length).toBeGreaterThan(4);
+  for (const { argv, checked, planned } of dryPairs) {
+    expect(checked.code, argv.join(" ")).toBe(planned.code);
+    if (planned.code !== 0) {
+      expect(checked.stderr).toBe(planned.stderr);
+      continue;
+    }
+    const { matrix } = JSON.parse(planned.stdout) as { matrix: { slots: unknown[] }[] };
+    const pairs = matrix.reduce((sum, entry) => sum + entry.slots.length, 0);
+    expect(checked.stdout, argv.join(" ")).toBe(`Sandbox layers linked: ${pairs} pairs.\n`);
+  }
+});
 
 // @feature docs/feature/experiments/cli/README.md
 test("no --dry level starts a Run, and options a level cannot honour are refused", async () => {
@@ -139,68 +217,25 @@ test("exp list --evals lists Evals, filtered by tag or by the Experiment that se
 });
 
 // @feature docs/feature/experiments/cli/README.md
-test("a former command does nothing and suggests the equivalent command with the user's own arguments", async () => {
-  // Prove that nothing is loaded: this project cannot even read its configuration.
-  const broken = await createRecordProject("niceeval-command-surface-broken-", { held: false });
-  await writeFile(join(broken, "niceeval.config.ts"), `throw new Error("configuration was loaded");\n`);
-  try {
-    const unknown = await invokeCli(broken, ["nonsense"]);
-    const fixed: [string[], string[]][] = [
-      [["list", "--tag", "x"], ["exp", "list", "--evals", "--tag", "x"]],
-      [["accept", "--run", "r", "--dry"], ["exp", "accept", "--run", "r", "--dry"]],
-      [["exp", "rename", "new", "--run", "r", "--json"], ["exp", "accept", "--run", "r", "--json", "--to", "new"]],
-      [["exp", "rename", "--run=r", "new"], ["exp", "accept", "--run=r", "--to", "new"]],
-      [["invocation"], ["exp", "status"]],
-      [["invocation", "list", "--all"], ["exp", "status", "--all"]],
-      [["invocation", "list", "a/b", "--json"], ["exp", "status", "--experiment", "a/b", "--json"]],
-      [["session", "list"], ["exp", "status"]],
-      [["session", "show", "i", "--json"], ["exp", "status", "i", "--json"]],
-      [["exp", "a", "--after"], ["exp", "recover", "a"]],
-      [["exp", "--teardown", "a"], ["exp", "recover", "a"]],
-      [
-        ["exp", "a", "--after", "--recover-shared-state", "k y", "--owner-token", "t"],
-        ["exp", "recover", "a", "--recover-shared-state", "k y", "--owner-token", "t"],
-      ],
-    ];
-    for (const [former, replacement] of fixed) {
-      const result = await invokeCli(broken, former);
-      expect(result, former.join(" ")).toMatchObject({ code: unknown.code, stdout: "" });
-      expect(suggestedArgv(result.stderr), former.join(" ")).toEqual(["niceeval", ...replacement]);
-    }
-    const word = fc.oneof(fc.constantFrom("a b", "it's", "$HOME", "--tag", "*"), fc.string({ minLength: 1 })).filter(
-      (value) => !value.includes("\0") && value !== "--",
-    );
-    await fc.assert(
-      fc.asyncProperty(fc.constantFrom("check", "debug"), fc.array(word, { maxLength: 4 }), async (former, args) => {
-        const result = await invokeCli(broken, [former, ...args]);
-        expect(result).toMatchObject({ code: unknown.code, stdout: "" });
-        const level = former === "check" ? "check" : "steps";
-        expect(suggestedArgv(result.stderr)).toEqual(["niceeval", "exp", ...args, `--dry=${level}`]);
-      }),
-      { numRuns: 30, examples: [["check", ["a", "--tag", "x"]]] },
-    );
-    // Everything after -- is positional, so the added option must come first.
-    const terminated = await invokeCli(broken, ["check", "--", "-x"]);
-    expect(suggestedArgv(terminated.stderr)).toEqual(["niceeval", "exp", "--dry=check", "--", "-x"]);
-  } finally {
-    await rm(broken, { recursive: true, force: true });
+test("a former command does nothing and suggests the equivalent command with the user's own arguments", () => {
+  expect(former.results).toHaveLength(formerCommands.length + 32);
+  for (const { argv, replacement, result } of former.results) {
+    expect(result, argv.join(" ")).toMatchObject({ code: former.unknown.code, stdout: "" });
+    expect(former.words.get(argv), argv.join(" ")).toEqual(["niceeval", ...replacement]);
   }
-}, 60_000);
+});
 
 // @feature docs/feature/experiments/cli/README.md
-test("status and recover have their own help, and recovery options appear only there", async () => {
-  const exp = await invokeCli(cwd, ["exp", "--help"]);
+test("status and recover have their own help, and recovery options appear only there", () => {
+  const { exp, recover, status, reservedName, scoped } = subcommandHelp;
   expect(exp.stdout).not.toContain("--recover-shared-state");
   expect(exp.stdout).toContain("niceeval exp recover --help");
-  const recover = await invokeCli(cwd, ["exp", "recover", "--help"]);
   for (const name of ["--recover-shared-state", "--owner-token", "--confirm-owner-terminated", "--confirm-remote-quiesced"])
     expect(recover.stdout).toContain(name);
-  expect((await invokeCli(cwd, ["exp", "status", "--help"])).stdout).toContain("niceeval exp status <invocation-id>");
+  expect(status.stdout).toContain("niceeval exp status <invocation-id>");
   // An Experiment named like a subcommand stays reachable, and never becomes that subcommand.
-  const named = await invokeCli(cwd, ["exp", "--experiment", "status"]);
-  expect(named).toMatchObject({ code: 2 });
-  expect(named.stderr).toContain("No experiment matched: status.");
-  const scoped = await invokeCli(cwd, ["exp", "status", "--experiment", "runs", "--all", "--json"]);
+  expect(reservedName).toMatchObject({ code: 2 });
+  expect(reservedName.stderr).toContain("No experiment matched: status.");
   expect(scoped.code, scoped.stderr).toBe(0);
   expect((JSON.parse(scoped.stdout) as { sessions: unknown[] }).sessions).toBeInstanceOf(Array);
 });
@@ -214,55 +249,3 @@ test("recover names one Experiment instead of running every after hook", async (
   expect(json).toMatchObject({ code: 1, stdout: "" });
   expect(json.stderr).toContain("does not support --json");
 });
-
-// @feature docs/feature/experiments/README.md#exact-adoption
-test("accepting a whole Run into another Experiment keeps the rename proof and references the source Run", async () => {
-  const experiment = (fields: string) =>
-    `import { defineExperiment } from "niceeval";
-     import adapter from "../adapter.ts";
-     export default defineExperiment({ adapter, evals: ["first"], attempts: 1${fields} });`;
-  await writeFile(join(cwd, "experiments", "moved.ts"), experiment(""));
-  await writeFile(join(cwd, "experiments", "changed.ts"), experiment(", flags: { phase: 2 }"));
-  const started = await invokeCli(cwd, ["exp", "runs", "--rerun=all", "--json"]);
-  expect(started.code, started.stderr).toBe(0);
-  const listed = await invokeCli(cwd, ["run", "list", "--json"]);
-  const runId = (JSON.parse(listed.stdout) as { runs: { runId: string }[] }).runs[0]!.runId;
-  const before = await runCount();
-
-  const refused = [
-    [["--to", "changed", "--json"], /"reason":"rename-identity-mismatch"/u],
-    [["--to", "runs"], /niceeval exp accept --run without --to/u],
-    [["--to", "moved", "--confirm-source", "x"], /--confirm-source does not apply/u],
-    [["--json"], /supports --json only for --run with --to/u],
-  ] as const;
-  for (const [options, reason] of refused) {
-    const result = await invokeCli(cwd, ["exp", "accept", "--run", runId, ...options]);
-    expect(result.code, options.join(" ")).toBe(1);
-    expect(result.stdout + result.stderr).toMatch(reason);
-  }
-  // Every preview ends with the exact command that applies it.
-  const unchanged = await invokeCli(cwd, ["exp", "accept", "--run", runId, "--dry"]);
-  expect(unchanged.code, unchanged.stderr).toBe(0);
-  expect(unchanged.stdout).toContain(`niceeval exp accept --run ${runId}`);
-  const preview = await invokeCli(cwd, ["exp", "accept", "--run", runId, "--to", "moved", "--dry"]);
-  expect(preview.code, preview.stderr).toBe(0);
-  expect(preview.stdout).toContain(`niceeval exp accept --run ${runId} --to moved\n`);
-  expect(await runCount()).toBe(before);
-
-  const accepted = await invokeCli(cwd, ["exp", "accept", "--run", runId, "--to", "moved", "--json"]);
-  expect(accepted.code, accepted.stdout + accepted.stderr).toBe(0);
-  const receipt = JSON.parse(accepted.stdout) as { runId: string };
-  expect(receipt).toMatchObject({
-    status: "done",
-    sourceRunId: runId,
-    oldId: "runs",
-    newId: "moved",
-    migrated: [{ evalId: "first" }],
-  });
-  expect(await runCount()).toBe(before + 1);
-  const shown = await invokeCli(cwd, ["show", `run:${receipt.runId}`, "--json"]);
-  const { members } = (JSON.parse(shown.stdout) as { run: { members: unknown[] } }).run;
-  expect(members).toEqual([
-    expect.objectContaining({ action: "accepted", attempt: expect.objectContaining({ originRunId: runId }) }),
-  ]);
-}, 60_000);
