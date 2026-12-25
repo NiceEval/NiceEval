@@ -22,7 +22,7 @@ Vercel AI Gateway 改用 `VercelProvider`，OpenRouter 改用 `OpenRouterProvide
 写一个声明评分标准的 Pass Eval。材料使用应用语义明确的字段，最低值由同一 Assertion handle 声明：
 
 ```ts
-const expressesSuccess = defineJudge({ rubric: "根据 operation 与 response 评价回复是否明确表达操作成功。",
+const expressesSuccess = defineGrade({ rubric: "根据 operation 与 response 评价回复是否明确表达操作成功。",
 });
 
 export default defineEval({
@@ -30,7 +30,7 @@ export default defineEval({
   async test(t) {
     const operation = "完成数据导入";
     const turn = await t.send(operation);
-    t.judge({ operation, response: turn.reply }, expressesSuccess)
+    t.check({ operation, response: turn.reply }, expressesSuccess)
       .gate(0.8)
       .label("成功表达");
   },

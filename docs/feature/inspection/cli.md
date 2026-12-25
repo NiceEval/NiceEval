@@ -1050,7 +1050,7 @@ reason 写出 entryId、已用时长与期限；correction 给出单独读取这
 | `NOTE` | 既不是 gate 也不计分 | `met`、`unmet`、`unavailable`、`errored`、`n/a` |
 
 同时是 gate 又计分的条目两个标记都写，`GATE` 在前。
-`NOTE` 条目不影响 Verdict 与 score，包括只用 `.orStop()` 控制流程的条目；它的 `unmet` 不写成 `FAIL`。
+`NOTE` 条目不影响 Verdict 与 score，包括 `.recordOnly()` 的条目；它的 `unmet` 不写成 `FAIL`。
 计分条目不写 `PASS` 或 `FAIL`：零分与满分的区别由 `earned/points` 表达。
 
 标题下第一行写 Verdict 与 score，第二行按作用计数；某一类没有条目时省略该段。

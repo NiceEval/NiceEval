@@ -51,7 +51,7 @@ Score Eval 从 sealed Assertions 读侧形成最终 `score`、原始累加值 `r
 
 `points` 只是 Assertion 的分值／计算单位。`evaluationKind` 是当前 Eval 定义的输入。Score Eval 只有一个参与汇总、均值与排名的有效分数 `score`，不拆分第二套排名分数；`rawScore` 仅作审计与排查参考。
 
-Score Eval 的显式 gate 失败时，`score` 固定为正式 `0` 并直接计入总分与均值，同时保留 `rawScore` 和具体触发归零的 Assertion 诊断。stop-only condition 不是 gate，触发 `.orStop()` 仅停止后续步骤，不归零分数，也不在 Pass Eval 中提升为 `failed`。
+Score Eval 的显式 gate 失败时，`score` 固定为正式 `0` 并直接计入总分与均值，同时保留 `rawScore` 和具体触发归零的 Assertion 诊断。`.require()` 总是 gate，触发后同时停止后续步骤。`.recordOnly()` 的 entry 不进入 Verdict 与 score，任何结果都不影响两者。
 
 兼容 `ScoreResult` 按 canonical Verdict 投影：
 

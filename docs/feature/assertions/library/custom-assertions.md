@@ -19,7 +19,7 @@ Match 与 Assertion 分工明确：Match 比较 value；`t.check(value, match)` 
 ## 连续 evaluator
 
 `defineScoreMatch` 返回不可变 `ScoreMatch<T>`。普通 callback 返回数值或 Promise；高级 callback 声明受管 LLM 能力并组合 Effect。
-`defineJudge` 与现成裁判都调用这个公开工厂，返回真实 ScoreMatch；check 统一准备、登记和执行。
+`defineJudge`、`defineGrade` 与现成裁判都调用这个公开工厂，返回真实 ScoreMatch；check 统一准备、登记和执行。
 
 连续 Match 本身只描述怎样得到 measurement，不保存 minimum。Pass 与 Score 都在登记后的 handle 上用 `.gate(minimum)` 建立显式质量门；Score 还可用 `.score(points)` 贡献分值。两者可在同一 entry 上任意先后组合，evaluator 仍只运行一次。
 
@@ -34,9 +34,9 @@ score.check(reply, similarity).score(5);
 score.check(reply, similarity).gate(0.8).score(5);
 ```
 
-measurement handle 还可用 `.orStop(minimum)` 建立只影响控制流的 condition；它不会隐式 gate。已经调用 `.gate(minimum)` 后，使用无参 `.orStop()` 复用同一 condition。minimum 必须是有限 `[0,1]` 数值，同一 entry 不能建立第二个 condition。
+measurement handle 还可用 `.require(minimum)` 同时设置 gate 并在不满足时停止。已经调用 `.gate(minimum)` 后，使用无参 `.require()` 复用同一 condition。minimum 必须是有限 `[0,1]` 数值，同一 entry 不能建立第二个 condition。
 
-数值 `atLeast(n)` 是比较 number subject 的 Boolean Match；工具和事件的 `.atLeast(count)` 是 occurrence 数量约束。它们与 continuous measurement handle 的 `gate(minimum)`／`orStop(minimum)` 不属于同一组合器。
+数值 `atLeast(n)` 是比较 number subject 的 Boolean Match；工具和事件的 `.atLeast(count)` 是 occurrence 数量约束。它们与 continuous measurement handle 的 `gate(minimum)`／`require(minimum)` 不属于同一组合器。
 
 ## 受管 LLM Match
 
@@ -109,7 +109,7 @@ LlmScoreResult 等四种结果形状及约束由 [Judge 原语契约](../../judg
 ## 材料选择
 
 `defineMaterialMatch<C,T>` 定义当前应用 ctx 的同步读取与单项 Boolean Match。
-定义不捕获 Attempt；`check` 与 `closeQA` 在登记处注入当前接收者的只读 ctx，只保存 reader 返回的事实。
+定义不捕获 Attempt；`check` 与 `judge` 在登记处注入当前接收者的只读 ctx，只保存 reader 返回的事实。
 Adapter 通过 `create` 提供强类型 ctx，`assertions({ app, check })` 只装配同步断言方法。
 
 ```ts
@@ -137,7 +137,7 @@ ID 非空且集合内唯一，长度不设上限。value 保存应用原文与�
 `and` 约束同一项。`satisfies` 可以返回 Boolean 或 `{ state: "unavailable", reason }`。
 
 `check(materialMatch)` 默认至少命中一项，返回 Boolean handle。确定见证可通过；完整零命中失败；其余 unknown 不补零。
-`closeQA(materialMatch, question, options?)` 返回 measurement handle，将全部命中项按原顺序交给一次 Judge。
+`judge(question, { evidence: materialMatch })` 返回 measurement handle，将全部命中项按原顺序交给一次 Judge。
 完整空集得0且不调用模型；证据不完整、predicate unknown、超出模型上下文或超出作者显式 `maxMaterialBytes` 时 unavailable。
 question 非空；options 使用 JudgePresetOptions。引用只接受命中ID。
 

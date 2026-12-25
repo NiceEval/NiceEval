@@ -108,8 +108,8 @@ export default social.defineEval({
 | `signal` | 当前 Attempt 的取消信号 |
 | `model`、`reasoningEffort`、`flags` | 已求值实验配置 |
 | `progress`、`diagnostic`、`log` | 当前执行的反馈 |
-| `judge(value, match)` | 显式材料的受管 Judge Assertion；转交同一个 `check` 接收者 |
-| `factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference`、`closeQA` | 现成 Judge 的直接入口；closeQA 接收 selector 与验收问题；返回 Assertions 的 `MeasurementAssertionHandle<Kind>` |
+| `require(subject, match)` | 登记 gate，不满足时停止 |
+| `judge(value, rubric)`、`judge(question, { evidence })` | 就地写标准，判断是否满足；现成裁判与复用的定义用 `check` 登记 |
 | `score(points)` | 仅 Score Eval 的直接贡献 |
 
 公共成员名不可被应用替换，`score` 在 Pass Eval 中也保留。
@@ -172,7 +172,7 @@ Pass Eval 的 Boolean condition 默认参与 Verdict；连续 measurement 用 ha
 
 Score Eval 使用 `.score(points)` 或 `t.score(points)` 显式贡献分数，终态为 `scored`、`errored` 或 `skipped`（不产出 `passed` 或 `failed`）。也可对 Boolean 调用 `.gate()`、对 measurement 调用 `.gate(minimum)` 建立显式归零门；gate 不满足时最终 `score` 归 `0`，并保留 `rawScore` 与诊断。
 
-两者通过 `t.require(...)` 或显式 Boolean `.orStop()`／measurement `.orStop(minimum)` 控制后续评估，并共用 [Assertions](../../assertions/README.md) 的材料、求值和封口。Judge 可由 `t.judge(value, rubric | match)` 或统一的 `t.check(value, match)` 登记，现成裁判（如 `factuality()`）同样作为 Match 传入。它们都只创建一个 `MeasurementAssertionHandle<Kind>`；Judge 费用不代表完整应用费用。
+两者通过 `t.require(...)` 或handle 的 `.require()`、`.require(minimum)` 控制后续评估，并共用 [Assertions](../../assertions/README.md) 的材料、求值和封口。就地写的标准用 `t.judge(value, rubric)` 登记，定义好的 Judge 与现成裁判（如 `factuality()`）用 `t.check(value, match)` 登记。它们都只创建一个 `MeasurementAssertionHandle<Kind>`；Judge 费用不代表完整应用费用。
 
 完整模拟社交平台示例见 [`examples/zh/llm-x`](../../../../examples/zh/llm-x/README.md)。
 
@@ -204,7 +204,7 @@ social.defineScoreEval({
 `app` 只包含当前 Attempt 的应用接口，方法仍受作者生命周期保护。每次实际执行先完成 `create`，再组装一次断言方法；carry 不执行两者。
 在方法调用时读取证据，避免将工厂组装时的旧状态当成动作后的结果。组装期间调用 `check` 报错。
 
-这些方法与显式 `t.check(subject, match)` 共用判定、计分、诊断和报告。Pass 方法不提供 `.score()`；Score 方法保留它。Boolean 与 measurement 各自保留 `.gate()` 和 `.orStop()` 的参数与返回类型。
+这些方法与显式 `t.check(subject, match)` 共用判定、计分、诊断和报告。Pass 方法不提供 `.score()`；Score 方法保留它。Boolean 与 measurement 各自保留 `.gate()` 和 `.require()` 的参数与返回类型。
 应用动作仍是普通操作，不会因为名称位于 `t` 上自动登记 Assertion。
 断言方法使用具体调用签名；无法准确保留参数与结果关联的泛型或重载方法在绑定后的 `t` 上不可调用，不静默退化为宽类型。应用原生方法的泛型关系不受影响。
 
@@ -216,24 +216,17 @@ social.defineScoreEval({
 
 封存与完整性检查由应用负责。断言方法不自动执行动作、等待或补跑；缺证据应抛出明确错误，不能转成匹配失败或空历史。取消或作者执行阶段结束后的应用方法、断言方法与 `check` 都拒绝继续调用。
 
-## 数据集评测：defineDataset 与 defineScoreDataset
+## 测试集：从数组生成多条 Eval
 
-`defineDataset` 和 `defineScoreDataset` 统一批量数据用例的定义。
-入参包含数据源 `data`、键提取器 `key` 与每行执行逻辑 `test(t, row)`。
-数据源既可为纯数组，也支持异步加载函数。未提供 `key` 时按四位数字索引生成 id。
+一个 `.eval.ts` 的默认导出可以是一条 Eval、Eval 数组或 keyed record：
 
-```typescript
-export interface DatasetDefinition<TRow = unknown, Kind extends "pass" | "score" = "pass"> {
-  readonly description?: string;
-  readonly tags?: readonly string[];
-  readonly timeoutMs?: number;
-  readonly data: readonly TRow[] | (() => Promise<readonly TRow[]> | readonly TRow[]);
-  readonly key?: (row: TRow, index: number) => string;
-  test(t: Kind extends "score" ? ScoreTestContext : TestContext, row: TRow): void | Promise<void>;
-}
-```
+| 导出 | 生成的 ID | 适用 |
+|---|---|---|
+| 数组 | `<文件>/0000`、`<文件>/0001`…… | 行固定，不插入也不重排 |
+| keyed record | `<文件>/<key>` | 行有稳定业务标识 |
 
-作者直接调用自己的被测函数，并使用统一的 `t.check(subject, match)` 登记结果。
+key 必须是合法路径片段。数据在模块顶层读取，经 `niceeval/loaders` 读入的文件进入指纹。
+写法见[测试集用例](../use-case/dataset-fanout.md)。
 
 ## Loader 的读取时机
 

@@ -305,23 +305,20 @@ Matcher 工厂的名字优先让断言句子读起来自然。
 
 ### 通用评估与应用断言
 
-通用层拥有 Match、`check`、`closeQA`、Assertion handle、受管 Judge 与审计。
+通用层拥有 Match、`check`、`judge`、`grade`、Assertion handle、受管 Judge 与审计。
 应用层拥有业务操作、事实读取和领域断言。游戏的 `systemTwo`、`said`、`operations` 与 Agent 的 `usedNoTools`、`calledTool` 属于同一层；Agent 再适配各具体 Agent。
 
 所有领域断言都构造 Match 并交给同一 `check` 登记，不另建 evaluator。
 `check(value, match)` 检查显式事实；`check(contextualMatch)` 在调用时从当前接收者的只读 ctx 读取事实。
 集合材料 Match 选择符合条件的项；单个事实的上下文 Match 将聚合事实交给已有 BooleanMatch 或 ScoreMatch。
 
-`closeQA(selector, question)` 对全部命中材料提出验收问题。
-它将 selector 与 question 编译为受管评分 Match，再交给同一接收者的 `check`；handle 继续配置同一个 Assertion。
-游戏使用业务 ctx reader，例如 `t.closeQA(saidMatch(npcMatch({ id: "a" })), question)`。
-通用层不从任意应用 ctx 猜测默认材料。
-
-Agent 应用提供 `t.closeQA(question)`、`turn.closeQA(question)` 与 `session.closeQA(question)` 简写，默认读取当前 scope 的完整材料。
-作者也可用显式领域 Match 筛选全部命中项。两种调用都使用同一通用问答组合，完整性、预算、取消与审计规则相同。
+`judge(question, { evidence })` 对选中的全部材料提出验收问题。
+它将材料选择与问题编译为受管评分 Match，再交给同一接收者的 `check`；handle 继续配置同一个 Assertion。
+游戏使用业务 ctx reader，例如 `t.judge(question, { evidence: saidMatch(npcMatch({ id: "a" })) })`。
+Agent 用 `evidence: "history"` 取当前 scope 的完整材料，也可用显式领域 Match 筛选全部命中项。
 `usedNoTools()` 是零参数领域断言，不接额外 Match；它要求工具集合计数为 exact zero，未知集合不能证明没有发生。
 
-`defineJudge` 返回真实 ScoreMatch。`check(value, scoreMatch)` 与便利入口 `judge(value, scoreMatch)` 都接受 ScoreMatch，共享登记和受管评分路径。
+`judge` 判断是否满足，`grade` 按程度评分；`defineJudge` 与 `defineGrade` 是它们可复用的定义，返回真实 ScoreMatch，用 `check(value, match)` 登记。
 具体调用与材料规则见 [Judge Library](feature/judge/library.md) 和 [自定义 Match](feature/assertions/library/custom-assertions.md)。
 
 ## 哪些能力进公开 API
@@ -384,18 +381,22 @@ loader 收 `URL` 就是这条判据的结果——判据文件按 eval 相对路
 
 ## 公开入口的单一职责
 
-根入口提供作者定义与作者所需的错误值。本次只撤销下文列举的运行时导出，其余值与现有类型出口保留。
+一个符号只有一个公开入口。根入口只放作者写评估时会用到的三类内容：
 
-`defineModelRoles` 从根入口导出，命名理由与完整改名表见下文[模型用途统一称为 role](#模型用途统一称为-role)。
-`ExperimentFatalError`、`EvalFatalError`、`failureClassOf` 和 `MigrationRequiredError` 也保留在根入口。
+- 定义函数：`defineConfig`、`defineEval`、`defineScoreEval`、`defineEvalGroup`、`defineExperiment`、`defineAdapter`、`defineAdapterContract`、`defineModelRoles`、`defineState`、`defineUser`。
+- 致命错误类：`EvalFatalError`、`ExperimentFatalError`、`MigrationRequiredError`。
+- 作者会写进类型标注的名字：`TestContext`、`ScoreTestContext`、`SessionHandle`、`TurnHandle`、`Turn`、`Usage`，以及定义函数的输入类型。
 
-判据构造统一从 `/expect` 导入：
+其它内容在用到它的入口：
 
-- `defineJudge`、`defineScoreMatch`、`defineMaterialMatch`、`defineContextMatch`。
-- `factuality`、`faithfulness`、`instructionFollowing`、`pairwisePreference`。
+| 入口 | 内容 |
+|---|---|
+| `niceeval/expect` | Match、`defineJudge`、`defineGrade`、`defineScoreMatch`、`defineMaterialMatch`、`defineContextMatch`、现成裁判及其类型 |
+| `niceeval/adapter` | `defineAgent`、`defineSandboxAgent`、证据覆盖、凭据解析、`failureClassOf`、trace 与用量类型 |
+| `niceeval/reporters` | Reporter 及其事件和结果类型 |
+| `niceeval/inspection` | 结果读取协议与审计 reader `readScoreMatchAudit` |
 
-根入口不再重复导出这些运行时值；能力和执行语义不变。审计 reader `readScoreMatchAudit` 只从 `/inspection` 导出。
-现有类型导出保留，不要求作者为本次入口收敛重新组织纯类型依赖。
+`defineModelRoles` 的命名理由见下文[模型用途统一称为 role](#模型用途统一称为-role)。内部类型不导出；作者需要却找不到的类型，加到它所属的入口，不在根入口重复。
 
 通用工具 `requireEnv`、`getEnv` 与 `stripComments` 不属于评估 Library 的公开职责。
 移除其根导出，内部进程变量读取及文本 matcher 的 `stripComments` 选项不变。
@@ -410,7 +411,7 @@ Sandbox 的 profile 查找函数只保留 `resolveDockerProfile` 这个名称，
 
 安装发布包后的验收分别检查 ESM/CJS 中保留入口存在、撤销入口缺失，且 `/expect` 工厂维持同一函数身份。
 保留入口构造的普通与受管 ScoreMatch、MaterialMatch、ContextMatch 必须能被真实 Assertion 消费。
-混合模块消费与 `.mts`、`.cts` 类型检查需包含保留的根类型；审计 reader 比较两种模块的解码行为，
+混合模块消费与 `.mts`、`.cts` 类型检查需包含根入口的类型；审计 reader 比较两种模块的解码行为，
 不要求独立浏览器 ESM bundle 与 CJS reader 的函数身份相同。
 当前 Record 读取、迁移恢复、资源账本和第三方协议解码不因名称含 legacy 而删除。
 

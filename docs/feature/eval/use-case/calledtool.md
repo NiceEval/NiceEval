@@ -23,7 +23,7 @@ export default defineEval({
         input: jsonMatch({ city: "Taipei" }),
         status: "completed",
       }),
-    ).orStop();
+    ).require();
 
     const report = await t.send("运行项目测试，再简要说明结果。");
 
@@ -36,6 +36,6 @@ export default defineEval({
 });
 ```
 
-第一条 `orStop()` 只停止当前 continuation，不会撤销已经登记的 Assertion。第二个 Turn 仍可按它自己的 snapshot 登记命令与回复检查。
+第一条 `require()` 不满足时停止当前 continuation，不会撤销已经登记的 Assertion。第二个 Turn 仍可按它自己的 snapshot 登记命令与回复检查。
 
 如果 Adapter 只能给出部分工具材料，正断言找不到足够证据会成为 unavailable。负断言同样不会把看不见的调用当作没有发生。

@@ -1,28 +1,27 @@
 # 裁判评质量：规则写不出对错时
 
-“语气是否专业”“说明是否清楚”这类问题没有稳定的精确 Matcher。Judge 用 rubric 和 anchors 描述连续质量量尺，
+“语气是否专业”“说明是否清楚”这类问题没有稳定的精确 Matcher。Judge 用 rubric 描述标准，
 作者把完成判断所需的应用值组成命名 JSON 材料。
 
 ```ts
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 
-const professionalTone = defineJudge({ rubric: "评价 draft 是否以清楚、礼貌且专业的语气完成 request。",
-});
+const professionalTone = defineGrade("评价 draft 是否以清楚、礼貌且专业的语气完成 request。");
 
 export default defineEval({
   judge: "judge-model",
   async test(t) {
     const request = "帮我拟一封跟进邮件。";
     const turn = await t.send(request);
-    t.judge({ request, draft: turn.reply }, professionalTone)
+    t.check({ request, draft: turn.reply }, professionalTone)
       .gate(0.8)
       .label("专业语气");
   },
 });
 ```
 
-`defineJudge` 声明稳定 name、rubric、可选 anchors 和材料字节预算。它不包含回调或 Provider；普通自定义
+`defineGrade` 声明 rubric、可选 anchors 和材料字节预算，得到连续的 `0` 到 `1`。只判断是否满足时用 `defineJudge`，得到 `0` 或 `1`。它不包含回调或 Provider；普通自定义
 Score Match 仍是纯函数。
 
 Pass 与 Score Eval 都在 measurement handle 上调用 `.gate(minimum)` 形成显式质量门。Score Eval 还可以用
@@ -37,5 +36,5 @@ Pass 与 Score Eval 都在 measurement handle 上调用 `.gate(minimum)` 形成�
 ## 相关阅读
 
 - [Judge](../../judge/library.md) —— 定义、配置、材料和失败语义。
-- [Assertions](../../assertions/README.md) —— Measurement、Threshold 与 `.orStop()`。
+- [Assertions](../../assertions/README.md) —— Measurement、Threshold 与 `.require()`。
 - [Score Eval](../../assertions/library/score-points.md) —— Measurement 计分。

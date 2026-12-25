@@ -10,12 +10,12 @@ const config = t.check(rawConfig, matches(ConfigSchema))
 
 t.check(turn.reply, includes("完成"))
   .label("说明完成");
-t.judge({ request, summary: turn.reply }, summaryQuality)
+t.check({ request, summary: turn.reply }, summaryQuality)
   .gate(0.8)
   .label("摘要质量");
 ```
 
-root `t`、Session 与 Turn 都提供同形态的 `check(subject, match)`、`require(subject, match)`、`judge(...)` 和 `grade(...)`。`check` 接受普通 Match，也接受 `JudgeDefinition`；`judge` 与 `grade` 是面向受管裁判的薄包装，既可显式传材料 `judge(material, rubric | definition)` / `grade(material, rubric | definition)`，也可在 Agent 的 `turn`、`session` 或根 `t` 上直接单参评估当前 scope 的对话材料（可附带 `context` 补充业务事实）。传判据字符串时，`judge` 转交 `binaryJudge`（严格 `0 | 1` 分类），`grade` 转交 `defineJudge`（连续 `[0, 1]` 评分，支持 `anchors`），与 `JudgeAgentReview` 的 `judge` / `grade` 一致，随后进入同一个 `check` dispatcher。`require` 是带质量门与中止屏障的薄包装：同步登记并 `.gate()`，支持 `.label()`，被 `await` 时触发一次 `.orStop()` 并返回收窄后的值或测量值。每次调用只登记一个 entry，并且只求值一次。
+root `t`、Session 与 Turn 都提供同形态的 `check(subject, match)`、`require(subject, match)`、`judge(...)` 和 `grade(...)`。`check` 接受普通 Match，也接受 `JudgeDefinition` 与现成裁判。`judge` 与 `grade` 就地写标准：可显式传材料 `judge(material, rubric)`，也可省略材料，评价接收者范围内的对话并附带 `context`。`judge` 得到严格的 `0 | 1`，`grade` 得到连续 `[0, 1]` 并支持 anchors 与清单，两者随后进入同一个 `check`。`require` 是带质量门与中止屏障的薄包装：同步登记并 `.gate()`，支持 `.label()`，被 `await` 时触发一次 `.require()` 并返回收窄后的值或测量值。每次调用只登记一个 entry，并且只求值一次。
 
 `check` 与 `require` 支持两种入参形态：外部返回值与显式材料使用双参（measurement `require` 追加下限参数）；内部状态使用单参 `contextualMatch`，自动从当前绑定的只读上下文中提取材料求值，作者无需手动保存并搬运内部变量。`judge` 不接收已有 handle 或已完成的 Assertion，handle 不能作为 subject。自定义 Adapter 的上下文顶层保留 `judge` 与 `require` 名称；类型检查与运行时检查都拒绝应用成员占用它们。
 
@@ -29,12 +29,12 @@ const turn = await t.send("总结需求。");
 turn.succeeded().label("Turn 完成");
 turn.calledTool(toolMatch("search").atLeast(2)).label("至少搜索两次");
 t.check(turn.toolCalls, atMost(2)).label("工具次数上限");
-t.judge({ request: "总结需求", summary: turn.reply }, summaryQuality)
+t.check({ request: "总结需求", summary: turn.reply }, summaryQuality)
   .gate(0.8)
   .label("摘要质量");
 ```
 
-工具领域包装是 `check(toolCalls, Match)` 的语法糖，与显式 `check` 共用 evaluator、criterion、sealed result 与读取协议。event 包装对 `eventOccurrences` 做同一件事。`defineJudge` 与现成裁判调用公开 `defineScoreMatch`，返回真实 `ScoreMatch`；`judge(material, rubric | definition)` 将字符串编译为 `binaryJudge`，随后调用相同的 `check`。高级自定义连续 Match 通过受管 context 执行模型 I/O，复用调用预算、失败处理和审计材料。
+工具领域包装是 `check(toolCalls, Match)` 的语法糖，与显式 `check` 共用 evaluator、criterion、sealed result 与读取协议。event 包装对 `eventOccurrences` 做同一件事。`defineJudge`、`defineGrade` 与现成裁判调用公开 `defineScoreMatch`，返回真实 `ScoreMatch`。高级自定义连续 Match 通过受管 context 执行模型 I/O，复用调用预算、失败处理和审计材料。
 
 `calledTool`、`notCalledTool`、`usedNoTools`、`toolOrder` 与 `toolCalls` 只在 [Scoped assertions](scoped-assertions.md) 定义。本页不复制另一份字段表。
 
@@ -49,38 +49,39 @@ t.judge({ request: "总结需求", summary: turn.reply }, summaryQuality)
 | `.gate(minimum)` | Pass／Score Eval 的 measurement | 形成唯一的 `measurement >= minimum` condition，并让它参与 Verdict fold。 |
 | `.score(points)` | Score Eval 的 Boolean 或 measurement | 让该 entry 把 points／earned contribution 封口到 Assertions；它可与 gate 任意先后组合。 |
 | `.ifCovered()` | Usage Assertion | 已声明 unavailable 时保留为 not-applicable；lower-bound 仍按数值比较规则求值。 |
-| `.optional()` | Pass Eval 中支持 optional 的 Boolean | 保留事实，但材料 unavailable 不单独改变 Verdict。 |
-| `.orStop()` | Boolean，或已经有 condition 的 measurement | 等待同一 entry，并在 condition 不满足时停止当前 continuation。 |
-| `.orStop(minimum)` | 尚无 condition 的 measurement | 原子形成唯一停止 condition，并在它不满足时停止当前 continuation；不会隐式 gate。 |
+| `.recordOnly()` | 尚未配置 gate、score 的 Boolean 或 measurement | 只保存和展示结果。不满足、不可用或求值失败都不改变 Verdict 与分数。 |
+| `.optional()` | Pass Eval 中支持 optional 的 Boolean | 材料 unavailable 不单独改变 Verdict；条件不满足仍然失败。 |
+| `.require()` | Boolean，或已经有 condition 的 measurement | 设为 gate 并等待同一 entry，在 condition 不满足时停止当前 continuation。 |
+| `.require(minimum)` | 尚无 condition 的 measurement | 原子形成 `gate(minimum)`，并在它不满足时停止当前 continuation。 |
 
 measurement 的 `minimum` 必须是有限 `[0,1]` 数值。连续 Match 和 `JudgeDefinition` 都没有 `.atLeast()`；数值 Match 以及工具／事件 occurrence Match 的 `.atLeast()` 继续表达各自领域的比较或次数。
 
-同一 entry 只能形成一个 condition。已有 condition 后再传数值、重复 `gate`、重复 `score`、重复 label、封口后配置或 detached async 配置都是作者错误。`gate(minimum)` 后可用无参 `.orStop()` 复用 condition。首次 `.orStop(...)` 完成同步参数校验后，会原子设置 condition 与 required，并结束该 entry 的全部配置阶段，再启动等待；后续 `.score()`、`.gate()` 或 `.label()` 同步拒绝。重复无参等待复用原 stop Promise，不产生新的求值、condition 或 source site。
+同一 entry 只能形成一个 condition。已有 condition 后再传数值、重复 `gate`、重复 `score`、重复 label、封口后配置或 detached async 配置都是作者错误。`gate(minimum)` 后可用无参 `.require()` 复用 condition。首次 `.require(...)` 完成同步参数校验后，会原子设置 condition 与 gate，并结束该 entry 的全部配置阶段，再启动等待；后续 `.score()`、`.gate()` 或 `.label()` 同步拒绝。重复无参等待复用原 stop Promise，不产生新的求值、condition 或 source site。
 
-Boolean `.orStop()` 使用自身 condition。stop requirement 不能被 optional 豁免；`unavailable` 或 `errored` 会停止并让 Attempt `errored`，低于 measurement minimum 的 stop-only entry 正常停止，但不会在读取时被提升为 gate。共享 stop latch 不会被 `catch`、换 Turn 或换 Session 清除；它不承诺终止任意 JavaScript 或已经发出的外部 I/O。
+`.require()` 不能被 optional 豁免；`unavailable` 或 `errored` 会停止并让 Attempt `errored`。只停止而不 gate 的写法不存在：需要保留已得分数时，用普通 `if` 返回。共享 stop latch 不会被 `catch`、换 Turn 或换 Session 清除；它不承诺终止任意 JavaScript 或已经发出的外部 I/O。
 
 ## 两种 Eval
 
-`defineEval` 创建 Pass Eval。Boolean condition 默认 required 且参与 Verdict，既有 `.optional()` 例外保持。未配置 gate 的 measurement 只保存 evaluation measurement；`.gate(minimum)` 才形成显式质量门。Pass context 不提供 `t.score` 或 handle `.score`。
+`defineEval` 创建 Pass Eval。Boolean condition 默认 required 且参与 Verdict，既有 `.optional()` 例外保持。measurement 用 `.gate(minimum)` 或 `.require(minimum)` 形成质量门，只供诊断时写 `.recordOnly()`；都不写会[报错](../README.md#每个结果都要有用途)。Pass context 不提供 `t.score` 或 handle `.score`。
 
 ```ts
-t.judge({ question, answer: turn.reply }, answerQuality)
+t.check({ question, answer: turn.reply }, answerQuality)
   .gate(0.8)
   .label("可执行性");
 ```
 
-`defineScoreEval` 创建纯计分制 Score Eval，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。Boolean 和 measurement 默认 record-only optional；`.score(points)` 让 entry 贡献数值，`.gate(...)` 建立显式归零门。measurement 可以同时 gate 和 score，并且 evaluator 只运行一次。低分保留所得分数，显式 gate 不满足时最终得分归 `0`（仍为 `scored`），并保留原始累加值与 gate 诊断。`t.score(points)` 直接登记带 direct-score criterion 的 Assertion entry。
+`defineScoreEval` 创建纯计分制 Score Eval，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。每条 Boolean 和 measurement 都要写明用途：`.score(points)` 贡献数值，`.gate(...)` 建立显式归零门，`.require(...)` 归零并停止，`.recordOnly()` 只记录。measurement 可以同时 gate 和 score，并且 evaluator 只运行一次。低分保留所得分数，显式 gate 不满足时最终得分归 `0`（仍为 `scored`），并保留原始累加值与 gate 诊断。`t.score(points)` 直接登记带 direct-score criterion 的 Assertion entry。
 
 ```ts
 turn.calledTool("search").gate().score(2).label("必须检索");
-t.judge({ task, answer: turn.reply }, answerQuality)
+t.check({ task, answer: turn.reply }, answerQuality)
   .score(5)
   .gate(0.8)
   .label("答案质量");
 t.score(1).label("人工加分");
 ```
 
-Score 没有 generic `.optional()`。post-run Sandbox Assertion 在 Score Eval 中可以 gate，但运行时和类型面都不提供 `.orStop()`；direct-score handle 同样没有 gate 或 stop。完整度只说明 contribution 是否可计算，`errored` 或 `partial` 绝不伪造零分。完整规则见 [Score Eval](score-points.md)。
+Score 没有 `.optional()`。post-run Sandbox Assertion 在 Score Eval 中可以 gate，但运行时和类型面都不提供 `.require()`；direct-score handle 同样没有 gate 或 stop。完整度只说明 contribution 是否可计算，`errored` 或 `partial` 绝不伪造零分。完整规则见 [Score Eval](score-points.md)。
 
 ## 组
 
@@ -89,7 +90,7 @@ Score 没有 generic `.optional()`。post-run Sandbox Assertion 在 Score Eval �
 ```ts
 await t.group("输出", () => {
   t.check(turn.reply, includes("下一步")).label("给出下一步");
-  t.judge({ question, answer: turn.reply }, answerQuality)
+  t.check({ question, answer: turn.reply }, answerQuality)
     .gate(0.8)
     .label("可执行性");
 });

@@ -6,13 +6,13 @@ Score Eval 用 `defineScoreEval` 表达同一次 Attempt 内“做到几成”�
 
 ## points 与贡献
 
-Assertion 默认 record-only。`handle.score(points)` 让一条已登记 Assertion 按其 sealed evaluation 贡献分值；`points` 必须 finite 且非负。Boolean matched 贡献全部 points，mismatched 贡献 `0`；measurement `m` 贡献 `m × points`。
+每条 Assertion 都要[写明用途](../README.md#每个结果都要有用途)。`handle.score(points)` 让一条已登记 Assertion 按其 sealed evaluation 贡献分值；`points` 必须 finite 且非负。Boolean matched 贡献全部 points，mismatched 贡献 `0`；measurement `m` 贡献 `m × points`。
 
 `t.score(points)` 也登记一个 Assertion entry，使用内建 direct-score criterion。它保存声明的 points 与 display，不绕开 Assertions payload。没有 score contribution 的正常 Score Eval 仍可形成 `earned: 0`。
 
 纯数值公式直接使用 TypeScript，再用 `t.score(ratio, { weight })` 登记固定权重的 measurement。
 ratio 必须是 finite 的 0–1 数值，weight 必须 finite 且非负。一次调用只登记一项，贡献为 ratio × weight。
-返回已配置分值的 measurement handle，可 label、group、gate 或 orStop，不能再次 score。
+返回已配置分值的 measurement handle，可 label、group、gate 或 require，不能再次 score。
 审计保存 ratio 原值、weight 对应的 points 和 earned；不自动保存公式源码或重新计算应用数据。
 
 ```ts
@@ -29,7 +29,7 @@ Score 不声明 max、百分比或隐式每项 `+1`。同一评测的比较单�
 
 ## Verdict 与 Score Eval
 
-Score Eval 采用纯分数制，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。Boolean 或 measurement 默认 record-only optional；低分和零分保留原得分。作者用 Boolean `.gate()` 或 measurement `.gate(minimum)` 建立显式归零门：任一 gate condition 不满足时，Attempt 仍为 `scored`，最终 `score` 归 `0`，并保留 `rawScore`（各计分项累加值）与触发归零的 gate 诊断。
+Score Eval 采用纯分数制，终态为 `scored`、`errored` 或 `skipped`，不产出 `passed` 或 `failed`。低分和零分保留原得分，`.recordOnly()` 的结果不影响分数。作者用 Boolean `.gate()` 或 measurement `.gate(minimum)` 建立显式归零门：任一 gate condition 不满足时，Attempt 仍为 `scored`，最终 `score` 归 `0`，并保留 `rawScore`（各计分项累加值）与触发归零的 gate 诊断。
 
 | 已封口事实 | Verdict | score 读侧结果 |
 |---|---|---|
@@ -51,7 +51,30 @@ Verdict 与 score 完整度正交。没有配置 `.score(points)` 的 gate 如�
 
 `.score(points)` 与 `.gate(...)` 可在同一 handle 上任意先后调用；同一个 evaluator 只运行一次。显式 gate 未满足时以正式 `0` 分计入均值与总分，并在 CLI、JSON、View 中同时展示归零原因与 `rawScore`。
 
-Score handle 不提供 generic `.optional()`。Boolean `.orStop()` 使用自身 condition。measurement `.orStop(minimum)` 可以建立只影响控制流的 condition；`.gate(minimum).orStop()` 复用 gate condition，不满足时同时停止后续步骤并将最终得分归 `0`。stop-only 的低值正常停止当前 continuation，但不归零分数。post-run Sandbox Assertion 可以 gate，却不提供 `.orStop()`；direct-score handle 不提供 gate 或 stop。
+Score handle 不提供 `.optional()`。`.require()` 与 `.require(minimum)` 总是 gate：不满足时停止后续步骤，最终得分归 `0`。post-run Sandbox Assertion 可以 gate，却不提供 `.require()`；direct-score handle 不提供 gate 或 stop。
+
+### 停止但保留得分
+
+后续步骤失去意义、已得分数仍然有效时，读取事实并用普通 `if` 返回：
+
+```ts
+const install = await t.send("安装依赖。", { allowFailed: true });
+install.succeeded().score(3).label("安装完成");
+if (install.status !== "completed") return;
+
+const run = await t.send("启动服务。");
+run.succeeded().score(7).label("服务启动");
+```
+
+`allowFailed: true` 让失败的 Turn 不触发默认的 gate。安装失败时本题按已登记的检查计分，不归零。
+
+### 只记录的诊断
+
+诊断性 Judge 不应影响正式成绩时写 `.recordOnly()`。它不可用时 Attempt 仍为 `scored`：
+
+```ts
+t.judge("过程是否绕了弯路？", { evidence: "history" }).recordOnly().label("过程诊断");
+```
 
 ## complete、partial 与 unavailable
 
@@ -84,7 +107,7 @@ export default defineScoreEval({
       .score(2)
       .label("测试通过");
 
-    t.judge({ task: "说明验证过程", answer: turn.reply }, explanationQuality)
+    t.check({ task: "说明验证过程", answer: turn.reply }, explanationQuality)
       .score(2)
       .gate(0.7)
       .label("说明质量");

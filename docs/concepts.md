@@ -207,7 +207,7 @@ Adapter 按 events、actions、messages、usage、status、data 六类声明采�
 
 ## minimum {#minimum}
 
-`gate(minimum)` 或 `orStop(minimum)` 把 measurement 与有限 `[0,1]` 下限比较，形成同一条局部 Boolean condition
+`gate(minimum)` 或 `require(minimum)` 把 measurement 与有限 `[0,1]` 下限比较，形成同一条局部 Boolean condition
 
 契约：[Assertions](./feature/assertions/README.md#pass-eval)
 
@@ -215,9 +215,9 @@ Adapter 按 events、actions、messages、usage、status、data 六类声明采�
 
 ## authoring stop latch {#authoring-stop-latch}
 
-`.orStop()` 触发后拒绝后续 NiceEval 作者 API 登记的 Attempt 内控制状态
+`.require()` 不满足后拒绝后续 NiceEval 作者 API 登记的 Attempt 内控制状态
 
-契约：[Assertions](./feature/assertions/README.md#orstop)
+契约：[Assertions](./feature/assertions/library/README.md#handle-配置)
 
 ## 自定义适配器 {#custom-adapter}
 

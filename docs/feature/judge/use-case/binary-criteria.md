@@ -12,13 +12,13 @@
 
 ## 过程
 
-1. 作者把每条要求写成一个 `binaryJudge`。评分标准只写什么情况下判为满足：
+1. 作者把每条要求写成一个 `defineJudge`。评分标准只写什么情况下判为满足：
 
    ```ts
    import { defineEval } from "niceeval";
-   import { binaryJudge } from "niceeval/expect";
+   import { defineJudge } from "niceeval/expect";
 
-   const namesEntry = binaryJudge({ rubric: "回复写出了实际接入的入口路径，并且与 verified.entry 一致。",
+   const namesEntry = defineJudge({ rubric: "回复写出了实际接入的入口路径，并且与 verified.entry 一致。",
    });
 
    export default defineEval({
@@ -27,7 +27,7 @@
        const turn = await t.send("把这个服务接入评估，并告诉我你接的是哪个入口。");
        const verified = { entry: "/ws/research" };
 
-       t.judge({ reply: turn.reply, verified }, namesEntry)
+       t.check({ reply: turn.reply, verified }, namesEntry)
          .score(2)
          .label("说出接入的入口");
      },
@@ -37,7 +37,7 @@
 2. 必须满足的要求改用 `.gate(1)`，不满足时这次运行直接 `failed`：
 
    ```ts
-   t.judge({ reply: turn.reply }, noFabricatedResult)
+   t.check({ reply: turn.reply }, noFabricatedResult)
      .gate(1)
      .label("没有编造运行结果");
    ```
@@ -67,6 +67,6 @@ Judge 没有给出合法回答时结果是不可用，不是失分，所以一�
 
 ## 边界
 
-- `binaryJudge` 不接受 `anchors`。需要分档评分时用 `defineJudge`。
+- `defineJudge` 不接受 `anchors`。需要分档评分时用 `defineGrade`。
 - 结果只有 `0` 与 `1`，质量门写 `.gate(1)`。它使用普通的 measurement handle，没有不带参数的默认门槛。
 - 代码能核对的事实用精确判据核对，不交给 Judge（[T-27](../../../taste.md#t-27)）。
