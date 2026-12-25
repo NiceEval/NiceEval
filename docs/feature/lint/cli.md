@@ -1,7 +1,7 @@
 # 静态品味检查 —— CLI 契约
 
-`niceeval lint` 检查项目里的 Eval 与 Experiment 源码，按规则输出人读诊断或单条 JSON 文档。
-命令只提供英语终端文案，不写入 `.niceeval/`，也不启动 Sandbox。
+`niceeval lint` 纯静态检查项目里的 Eval、Eval Group、Experiment、配置、本地适配器与引用到的 Docker Compose 文件。
+命令只提供英语终端文案，不动态导入用户模块，不写入 `.niceeval/`，也不启动 Sandbox。
 
 ## 命令
 
@@ -12,37 +12,79 @@ niceeval lint --help
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| `<target>...` | 位置参数（可选，可多个） | 相对 `cwd` 的文件路径或前缀；省略时扫描 `evals/` 与 `experiments/` 下的全部入口 |
+| `<target>...` | 位置参数（可选，可多个） | 相对 `cwd` 的文件路径或前缀；省略时扫描全部已发现入口 |
 | `--rule <rule-id>` | 字符串（可重复） | 仅运行指定规则；传入未知规则 ID 时在扫描前以退出码 `1` 报错并列出全部可用规则 |
 | `--strict` | 布尔 | 将 `warning` 提升为非零退出码 `1` |
 | `--json` | 布尔 | 向 stdout 输出单条结构化 JSON 文档，不输出终端样式或颜色 |
 | `--help` / `-h` | 布尔 | 输出命令用法与全部内置规则清单，以退出码 `0` 结束 |
 
+## 发现与扫描范围
+
+当 `cwd` 顶层没有 `experiments/`、且 `evals/` 顶层不含直接 Eval 入口但存在 `evals/niceeval.config.ts` 时，命令自动将评估根目录定位为 `evals/`。
+所有输出诊断中的 `file` 字段始终相对原始 `cwd`，便于终端与编辑器跳转。
+
 扫描范围固定为：
 
-- `evals/` 下全部 `*.eval.ts`、`*.eval.tsx` 与 `eval.ts`；
-- `experiments/` 下全部非 `.d.ts` 的 `.ts` 文件。
+- 评估根目录下的 `niceeval.config.ts`；
+- `evals/` 下全部 `*.eval.ts`、`*.eval.tsx`、`eval.ts`、`eval.tsx` 与 `eval-group.ts`（进入含 `eval.ts` 或 `eval.tsx` 的目录后停止向下递归）；
+- `experiments/` 下包含默认导出的 `.ts` 文件（跳过无默认导出的共享辅助模块及 `*.test.ts` / `*.spec.ts` / `*.d.ts`）；
+- `evals/`、`adapter/`、`adapters/`、`agents/` 下的本地辅助与适配器 `.ts` / `.tsx` 文件（跳过 `fixtures`、`fixture`、`tests`、`__tests__` 与测试文件）；
+- 由 `dockerComposeSandbox({ file })` 静态引用的 Docker Compose YAML 文件。
 
-遍历时跳过 `node_modules`、`.git`、`.niceeval`、`dist` 与 `.next`。
+目录遍历自动跳过所有以 `.` 开头的隐藏目录，以及 `node_modules` 和 `dist`。
 
 ## 内置规则
 
-| 规则 ID | 默认严重度 | 品味依据 | 检查内容 |
-| --- | --- | --- | --- |
-| `assertion/unawaited-control` | `error` | [T-23](../../taste.md#t-23) | 独立语句调用 `t.require()`、`.require()` 或 `.orStop()` 却未 `await` |
-| `assertion/score-eval-ungated-or-stop` | `error` | [T-23](../../taste.md#t-23) | `defineScoreEval` 中调用 `.orStop()` 但未链 `.gate()` |
-| `assertion/score-eval-dangling-check` | `warning` | [T-23](../../taste.md#t-23) | `defineScoreEval` 中独立断言语句既无 `.score()` 也无 `.gate()`、`.require()`、`.orStop()` |
-| `assertion/constant-check` | `error` | [T-9](../../taste.md#t-9) | `*.check(true, ...)` 或 `*.check(false, ...)` 直接检查布尔字面量 |
-| `assertion/missing-data-zero-fallback` | `error` | [T-9](../../taste.md#t-9) | 对 `usage` / token / cost 字段使用 `?? 0` 或 `\|\| 0` 掩盖缺失数据 |
-| `taste/manual-collection-count` | `warning` | [T-17](../../taste.md#t-17) | `*.check(expr.filter(...).length, ...)` 手算集合计数而非使用 `countWhere` |
-| `taste/redundant-succeeded-label` | `warning` | [T-23](../../taste.md#t-23) | `*.succeeded()` 链上写复读方法名的 `.label()`（如 `"Turn 成功"`、`"succeeded"`） |
-| `taste/wrapped-definition` | `warning` | [T-35](../../taste.md#t-35) | Eval 或 Experiment 入口的 `export default` 经自定义工厂函数包装，而非直接调用 `define*` |
-| `taste/loop-registered-assertions` | `warning` | [T-37](../../taste.md#t-37) | 遍历静态字面量数组并在循环内登记断言或 Judge 检查 |
-| `taste/manual-waiting-loop` | `warning` | [T-39](../../taste.md#t-39) | 在 Eval 内手写 `status === "waiting"` 分支或直接调用 `.respond()` |
-| `taste/judge-protocol-in-rubric` | `warning` | [T-39](../../taste.md#t-39) | 二元 `*.judge()` 的 rubric 文本中嵌入 `Y/N` 或 `YES/NO` 协议指令 |
-| `taste/manual-wall-clock-timing` | `warning` | [T-9](../../taste.md#t-9) | 在 Eval `test()` 内用 `Date.now()` 或 `performance.now()` 手写耗时计算 |
-| `taste/manual-git-diff-check` | `warning` | [T-36](../../taste.md#t-36) | 在 Eval `test()` 内执行 `git status` 或 `git diff` 代替 `t.sandbox` 文件断言 |
-| `experiment/duplicate-config` | `warning` | [T-13](../../taste.md#t-13) | 两个不同 Experiment 解析出相同的执行配置、选中 Eval 集合与 `attempts` |
+### 错误级规则（`error`）
+
+| 规则 ID | 品味依据 | 检查内容 |
+| --- | --- | --- |
+| `assertion/unawaited-control` | [T-23](../../taste.md#t-23) | 独立语句调用 `t.require()`、`.require()` 或 `.orStop()` 却未 `await` |
+| `assertion/awaited-non-control` | [T-23](../../taste.md#t-23) | `await` 未链 `.require()` 或 `.orStop()` 的同步断言句柄 |
+| `assertion/score-eval-ungated-or-stop` | [T-23](../../taste.md#t-23) | `defineScoreEval` 中调用 `.orStop()` 但未链 `.gate()`、`.require()` 或 `.score()` |
+| `assertion/score-in-pass-eval` | [T-23](../../taste.md#t-23) | 在非计分制 `defineEval` / `defineDataset` 中调用 `.score()` |
+| `assertion/constant-check` | [T-9](../../taste.md#t-9) | `*.check(true, ...)` 或 `*.check(false, ...)` 直接检查布尔字面量 |
+| `assertion/map-value-is-defined` | [T-9](../../taste.md#t-9) | `mapValue(..., isDefined())` 在 `isDefined()` 看到空值前就被 `mapValue` 截成不可用 |
+| `assertion/missing-data-zero-fallback` | [T-9](../../taste.md#t-9) | 对用量、token（含缓存与输入输出 token）或 cost 字段用 `?? 0` 或 `\|\| 0` 掩盖缺失 |
+| `assertion/closeqa-partial-coverage` | [T-9](../../taste.md#t-9) | Eval 导入声明了 `partial` / `unavailable` 覆盖度的本地适配器后调用 `closeQA()` |
+| `eval/missing-default-export` | [T-13](../../taste.md#t-13) | Eval 入口文件缺少默认导出 |
+| `experiment/mixed-evaluation-kind` | [T-13](../../taste.md#t-13) | `eval-group.ts` 或静态 `evals: [...]` 列表同时选中通过制与计分制 Eval |
+| `sandbox/compose-unsafe-config` | [T-10](../../taste.md#t-10) | Compose 服务声明固定 `container_name`，或在同目录存在 `tests/` / `solution.sh` 时挂载 `.` / `./` |
+| `security/secret-env-in-prompt-or-layer` | [T-10](../../taste.md#t-10) | 将含 `KEY` / `SECRET` / `TOKEN` / `PASSWORD` 的环境变量插值进 `send`、`defineUser`、`writeText` 或 shell 文本 |
+
+### 警告级规则（`warning`）
+
+| 规则 ID | 品味依据 | 检查内容 |
+| --- | --- | --- |
+| `assertion/score-eval-dangling-check` | [T-23](../../taste.md#t-23) | `defineScoreEval` 中独立断言语句既无 `.score()` 也无 `.gate()`、`.require()` 或 `.orStop()` |
+| `assertion/missing-evidence-coercion` | [T-9](../../taste.md#t-9) | `(x?.y ?? 0) === 0` / `<= 0`、`.check(x ?? <非零数>)`、`toolCalls?.some(...) ?? false` 或 `readText().catch(() => "")` |
+| `assertion/nullable-equals-expected` | [T-9](../../taste.md#t-9) | 未配 `isDefined()` 且无回退值的 `equals(foo?.bar)` 可空预期值 |
+| `assertion/conditional-registration` | [T-7](../../taste.md#t-7) | `test(t)` 中 `if` 登记 `.score()` / `.gate()` 缺少匹配 `else`，或分支静态 `.label()` 不一致 |
+| `assertion/dynamic-label` | [T-12](../../taste.md#t-12) | `test(t)` 中 `.label()` 使用三元式或插值运行期表达式（允许顶层常量表达式） |
+| `assertion/dynamic-score-weight` | [T-7](../../taste.md#t-7) | `.score(w)` 或 `t.score(v, { weight: w })` 的权重由条件表达式或条件变量动态决定 |
+| `assertion/dynamic-grade-criteria` | [T-11](../../taste.md#t-11) | `.judge()` 或 `.grade()` 的判据使用三元条件动态切换 |
+| `eval/unchecked-sandbox-setup` | [T-8](../../taste.md#t-8) | `test(t)` 中独立调用 `t.sandbox.runShell()` / `runCommand()` 却丢弃退出码 |
+| `config/judge-missing-context-window` | [T-13](../../taste.md#t-13) | 自定义 `baseUrl` 的 `OpenAIProvider(...)` 未显式声明 `contextWindow` |
+| `config/non-declarative-env-load` | [T-13](../../taste.md#t-13) | `niceeval.config.ts` 顶层调用 `loadEnvFile()` / `process.loadEnvFile()` |
+| `config/hardcoded-remote-url` | [T-13](../../taste.md#t-13) | `niceeval.config.ts` 中 `Remote({ url })` 硬编码非本机地址字面量 |
+| `sandbox/compose-fixed-host-port` | [T-11](../../taste.md#t-11) | Compose 服务绑定固定宿主端口 `HOST:CONTAINER`，并发运行时可能冲突 |
+| `sandbox/setup-in-test` | [T-36](../../taste.md#t-36) | 首次 `t.send()` 之前在 `test(t)` 内执行 `git clone` 或包管理安装命令 |
+| `experiment/duplicate-config` | [T-13](../../taste.md#t-13) | 两个不同 Experiment 规范化后的可执行 AST 完全相同 |
+| `experiment/timeout-truncates-eval` | [T-7](../../taste.md#t-7) | Experiment 的静态 `timeoutMs` 小于其选中 Eval 的静态 `timeoutMs` |
+| `taste/manual-collection-count` | [T-17](../../taste.md#t-17) | `.check(items.filter(...).length, ...)` 或局部 `.filter()` 计数而非 `countWhere` |
+| `taste/boolean-collapsed-check` | [T-9](../../taste.md#t-9) | 把比较或谓词折叠为布尔后配 `equals(true/false)` / `isTrue()` / `isFalse()`，或 `t.score(cond ? 1 : 0)` |
+| `taste/redundant-succeeded-label` | [T-23](../../taste.md#t-23) | `*.succeeded()` 链上写复读方法名的 `.label()` |
+| `taste/wrapped-definition` | [T-35](../../taste.md#t-35) | 入口默认导出包在自定义工厂函数里，或向 `defineExperiment(...)` 传入工厂调用 |
+| `taste/loop-registered-assertions` | [T-37](../../taste.md#t-37) | 在 `for...of`、`for` 或 `.forEach()` 遍历静态数组时登记断言或裁判检查 |
+| `taste/manual-waiting-loop` | [T-39](../../taste.md#t-39) | 手写 `status === "waiting"` 分支，或在等待分支内及非 `{ request, optionId }` 形态下调用 `.respond()` |
+| `taste/judge-protocol-in-rubric` | [T-39](../../taste.md#t-39) | `.judge()` 含 `Y/N` 协议词或 0-1 口述打分，或无 `anchors` 的 `.grade()` 含 0-1 口述打分 |
+| `taste/judge-truncated-or-filtered-material` | [T-9](../../taste.md#t-9) | 传给 `judge` / `grade` / `closeQA` 的材料被 `.slice()` 截断或直接过滤发言与事件集合 |
+| `taste/single-item-grade-checklist` | [T-39](../../taste.md#t-39) | `.grade([单项])` 使用仅含一项的数组检查表 |
+| `taste/manual-wall-clock-timing` | [T-9](../../taste.md#t-9) | 在 Eval `test()` 内用 `Date.now()` 或 `performance.now()` 手写耗时计算 |
+| `taste/manual-git-diff-check` | [T-36](../../taste.md#t-36) | 在 Eval `test()` 内通过 `runShell*` / `runCommand*` 执行 `git status` 或 `git diff` |
+| `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()`、`.grade()` 或 `.closeQA()` |
+| `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
+| `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
 
 ## 抑制注释
 
@@ -52,7 +94,8 @@ niceeval lint --help
 - `// niceeval-lint-disable-next-line <rule-id> [<rule-id>...]`：仅抑制下一行指定规则（空格或逗号分隔）。
 - `// niceeval-lint-disable-file` 或 `// niceeval-lint-disable-file <rule-id>...`：抑制整份文件的全部或指定规则。
 
-注释只从真实语法注释节点读取，字符串字面量内的同名文本不生效。
+TypeScript 注释只从语法注释节点读取，字符串字面量内的同名文本不生效。
+Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(...)` 的 TypeScript 调用行抑制。
 
 ## 输出
 
@@ -61,19 +104,19 @@ niceeval lint --help
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 14 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 41 rules checked, 0 errors, 0 warnings.
 ```
 
-存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总与退出说明（[T-41](../../taste.md#t-41)）：
+存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：
 
 ```text
 evals/dev/sample.eval.ts
   12:5  error    assertion/unawaited-control  .require() is not awaited.
-                 Suggestion: Add await before this call so failure stops execution immediately.
+                 Suggestion: Add await before this call so a failing prerequisite stops execution immediately.
   18:5  warning  taste/manual-collection-count  Avoid computing .filter(...).length inside .check().
-                 Suggestion: Use countWhere(...) or filterWhere(...) from niceeval/expect.
+                 Suggestion: Use countWhere(...) or filterWhere(...) from niceeval/expect so incomplete collections preserve unavailable diagnostics.
 
-Lint summary: 1 file scanned, 1 error, 1 warning.
+Lint summary: 1 files scanned, 1 errors, 1 warnings.
 ```
 
 ### `--json` 输出
@@ -93,7 +136,7 @@ Lint summary: 1 file scanned, 1 error, 1 warning.
       "line": 12,
       "column": 5,
       "message": ".require() is not awaited.",
-      "suggestion": "Add await before this call so failure stops execution immediately.",
+      "suggestion": "Add await before this call so a failing prerequisite stops execution immediately.",
       "tasteRef": "T-23"
     }
   ]
@@ -115,4 +158,4 @@ Lint summary: 1 file scanned, 1 error, 1 warning.
 | 未知 `--rule` | `--rule` 指定了内置规则表之外的 ID；stderr 列出全部合法规则 ID |
 | 目标零命中 | 显式传入 `<target>` 但没有任何文件匹配；stderr 指出未命中的目标 |
 
-当单个文件存在语法错误无法由 `oxc-parser` 解析时，命令将该文件报告为 `lint/parse-error`（`error` 级诊断，带精确行列），并继续扫描其余文件，不因单个坏文件中断整批检查。
+当单个文件存在语法错误无法由 `oxc-parser` 解析时，命令将该文件报告为 `lint/parse-error`（`error` 级诊断，带精确行列），并继续扫描其余文件。

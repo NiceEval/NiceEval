@@ -2,128 +2,189 @@
 // @concord-implements docs/feature/lint/cli.md#内置规则
 // @concord-implements docs/feature/lint/architecture.md
 
-import { readFile } from "node:fs/promises";
-import { dirname, relative, resolve, sep } from "node:path";
-import { Effect } from "effect";
-import { adapterIdentity } from "../adapter.ts";
-import { modelRolesToWire } from "../model-roles.ts";
+import { dirname, relative, resolve } from "node:path";
 import { parseDeclaredId } from "../runner/definition-id.ts";
-import { discoverEvals, discoverExperiments, type DiscoveryError } from "../runner/discover.ts";
-import { resolveExperimentEvals } from "../runner/eval-selection.ts";
+import { hashIdentityPayload } from "../runner/execution-identity.ts";
 import {
   normalizedSourceParts,
-  parseSource,
   sourcePosition,
   syntaxNode,
+  walkSyntax,
+  type SourceComment,
   type SourceReplacement,
   type SyntaxNode,
 } from "../runner/source-normalization.ts";
-import { hashIdentityPayload } from "../runner/execution-identity.ts";
-import { sandboxLayerDefinitionIdentity } from "../sandbox/link.ts";
+import {
+  collectTopLevelConsts,
+  defaultExportNode,
+  nodesOf,
+  propertyKeyName,
+  staticString,
+  toPosix,
+  unwrap,
+} from "./ast-utils.ts";
 import { compareDiagnostics, ruleMeta, type LintDiagnostic } from "./catalog.ts";
-import { isSuppressed, parseSuppressions } from "./suppressions.ts";
+import { isSuppressed, type SuppressionIndex } from "./suppressions.ts";
 
 const METADATA_PROPERTIES = new Set(["displayName", "description", "labels"]);
 
-function toPosix(path: string): string {
-  return path.split(sep).join("/");
+export interface ParsedExperimentEntry {
+  readonly absolutePath: string;
+  readonly relativePath: string;
+  readonly experimentId: string;
+  readonly source: string;
+  readonly program: SyntaxNode;
+  readonly comments: readonly SourceComment[];
+  readonly suppressions: SuppressionIndex;
 }
 
-function nodesOf(value: unknown): SyntaxNode[] {
-  return Array.isArray(value) ? value.filter(syntaxNode) : [];
+function isImportMetaUrl(raw: unknown): boolean {
+  const node = unwrap(raw);
+  if (node?.type !== "MemberExpression" || node.computed === true) return false;
+  const prop = node.property;
+  if (!syntaxNode(prop) || prop.type !== "Identifier" || prop.name !== "url") return false;
+  const obj = unwrap(node.object);
+  return obj?.type === "MetaProperty";
 }
 
-function unwrap(raw: unknown): SyntaxNode | undefined {
-  let current = syntaxNode(raw) ? raw : undefined;
-  while (current !== undefined) {
-    if (
-      current.type === "ParenthesizedExpression" ||
-      current.type === "TSAsExpression" ||
-      current.type === "TSSatisfiesExpression" ||
-      current.type === "TSNonNullExpression"
-    ) {
-      current = syntaxNode(current.expression) ? current.expression : undefined;
-      continue;
-    }
-    return current;
+function trailingCommaRange(
+  source: string,
+  afterEnd: number,
+  limit: number,
+): { start: number; end: number } | undefined {
+  let cursor = afterEnd;
+  while (cursor < limit && (source[cursor] === " " || source[cursor] === "\t")) cursor++;
+  if (cursor < limit && source[cursor] === ",") {
+    return { start: cursor, end: cursor + 1 };
   }
   return undefined;
 }
 
-function propertyKeyName(prop: SyntaxNode): string | undefined {
-  if (prop.type !== "Property" || prop.computed === true) return undefined;
-  const key = prop.key;
-  if (!syntaxNode(key)) return undefined;
-  if (key.type === "Identifier" && typeof key.name === "string") return key.name;
-  if (key.type === "Literal" && typeof key.value === "string") return key.value;
-  return undefined;
-}
+function collectMetadataOmissions(
+  source: string,
+  program: SyntaxNode,
+  omitted: { readonly start: number; readonly end: number }[],
+): void {
+  const topLevelConsts = collectTopLevelConsts(program);
+  const exportDecl = defaultExportNode(program);
+  if (exportDecl === undefined) return;
 
-function defaultExportOffset(program: SyntaxNode): number {
-  const decl = nodesOf(program.body).find((stmt) => stmt.type === "ExportDefaultDeclaration");
-  return decl === undefined ? 0 : decl.start;
+  const rawDecl = unwrap(exportDecl.declaration);
+  const resolvedDecl =
+    rawDecl?.type === "Identifier" && typeof rawDecl.name === "string"
+      ? (topLevelConsts.get(rawDecl.name) ?? rawDecl)
+      : rawDecl;
+  if (resolvedDecl?.type !== "CallExpression") return;
+
+  const arg0 = unwrap(nodesOf(resolvedDecl.arguments)[0]);
+  if (arg0?.type !== "ObjectExpression") return;
+
+  const props = nodesOf(arg0.properties);
+  const omittedIndexes = new Set<number>();
+
+  for (let i = 0; i < props.length; i++) {
+    const prop = props[i]!;
+    const key = propertyKeyName(prop);
+    if (key === undefined || !METADATA_PROPERTIES.has(key)) continue;
+    omittedIndexes.add(i);
+    let end = prop.end;
+    const comma = trailingCommaRange(source, end, arg0.end);
+    if (comma !== undefined) end = comma.end;
+    omitted.push({ start: prop.start, end });
+  }
+
+  // Normalize trailing comma on the last retained property so two identical
+  // configs do not differ solely because one had metadata after the last key.
+  let lastKeptIndex = -1;
+  for (let i = props.length - 1; i >= 0; i--) {
+    if (!omittedIndexes.has(i)) {
+      lastKeptIndex = i;
+      break;
+    }
+  }
+  if (lastKeptIndex !== -1) {
+    const lastKept = props[lastKeptIndex]!;
+    const limit = lastKeptIndex + 1 < props.length ? props[lastKeptIndex + 1]!.start : arg0.end;
+    const comma = trailingCommaRange(source, lastKept.end, limit);
+    if (comma !== undefined) omitted.push(comma);
+  }
 }
 
 /**
- * Produces a path-independent normalized source representation of an Experiment
- * entry: resolves relative import specifiers to project-root POSIX paths and
- * strips pure metadata fields (displayName, description, labels, export const id).
+ * Produces a path-independent normalized AST representation of an Experiment
+ * entry without importing or executing user code: resolves relative import and
+ * `new URL("./...", import.meta.url)` paths to project-root POSIX paths, strips
+ * `displayName` / `description` / `labels` / `export const id`, and strips
+ * whitespace and comments.
  */
-function pathIndependentExperimentSource(
-  root: string,
-  file: string,
-  source: string,
+function pathIndependentExperimentSignature(
+  projectRoot: string,
+  entry: ParsedExperimentEntry,
 ): {
-  readonly normalized: readonly (string | { readonly replacement: unknown })[];
+  readonly digest: string;
   readonly exportLine: number;
   readonly exportColumn: number;
   readonly suppressed: boolean;
 } {
-  const parsed = parseSource(file, source);
-  const suppressions = parseSuppressions(source, parsed.comments);
-  const exportPos = sourcePosition(source, defaultExportOffset(parsed.program));
+  const { source, program, comments, absolutePath, suppressions } = entry;
+  const exportDecl = defaultExportNode(program);
+  const exportOffset = exportDecl === undefined ? 0 : exportDecl.start;
+  const exportPos = sourcePosition(source, exportOffset);
   const suppressed = isSuppressed(suppressions, exportPos.line, "experiment/duplicate-config");
 
   const replacements: SourceReplacement[] = [];
   const omitted: { readonly start: number; readonly end: number }[] = [];
 
   try {
-    const declared = parseDeclaredId(parsed.program);
+    const declared = parseDeclaredId(program);
     if (declared !== undefined) {
       omitted.push({ start: declared.start, end: declared.end });
     }
   } catch {
-    // Ignore malformed declared IDs here; discovery reports them independently.
+    // Keep malformed declared IDs in the normalized source rather than dropping them.
   }
 
-  for (const stmt of nodesOf(parsed.program.body)) {
-    if (stmt.type === "ImportDeclaration" && syntaxNode(stmt.source) && typeof stmt.source.value === "string") {
+  collectMetadataOmissions(source, program, omitted);
+
+  const fileDir = dirname(absolutePath);
+  for (const stmt of nodesOf(program.body)) {
+    if (
+      (stmt.type === "ImportDeclaration" ||
+        stmt.type === "ExportNamedDeclaration" ||
+        stmt.type === "ExportAllDeclaration") &&
+      syntaxNode(stmt.source) &&
+      typeof stmt.source.value === "string"
+    ) {
       const specifier = stmt.source.value;
       if (specifier.startsWith(".")) {
-        const resolved = toPosix(relative(root, resolve(dirname(file), specifier)));
-        replacements.push({ start: stmt.source.start, end: stmt.source.end, value: `import:${resolved}` });
+        const normalizedPath = toPosix(relative(projectRoot, resolve(fileDir, specifier)));
+        replacements.push({ start: stmt.source.start, end: stmt.source.end, value: `import:${normalizedPath}` });
       }
-      continue;
-    }
-
-    if (stmt.type !== "ExportDefaultDeclaration") continue;
-    const call = unwrap(stmt.declaration);
-    if (call?.type !== "CallExpression") continue;
-    const arg0 = unwrap(nodesOf(call.arguments)[0]);
-    if (arg0?.type !== "ObjectExpression") continue;
-    for (const prop of nodesOf(arg0.properties)) {
-      const key = propertyKeyName(prop);
-      if (key === undefined || !METADATA_PROPERTIES.has(key)) continue;
-      let end = prop.end;
-      while (end < source.length && (source[end] === " " || source[end] === "\t")) end++;
-      if (source[end] === ",") end++;
-      omitted.push({ start: prop.start, end });
     }
   }
 
-  const normalized = normalizedSourceParts(source, parsed.program, parsed.comments, replacements, omitted);
+  walkSyntax(program, (node) => {
+    if (node.type !== "NewExpression") return;
+    const callee = unwrap(node.callee);
+    if (callee?.type !== "Identifier" || callee.name !== "URL") return;
+    const args = nodesOf(node.arguments);
+    if (args.length < 2 || !isImportMetaUrl(args[1])) return;
+    const urlArg = args[0]!;
+    const rawPath = staticString(urlArg);
+    if (rawPath === undefined || !rawPath.startsWith(".")) return;
+    const normalizedPath = toPosix(relative(projectRoot, resolve(fileDir, rawPath)));
+    replacements.push({ start: urlArg.start, end: urlArg.end, value: `url:${normalizedPath}` });
+  });
+
+  const filteredReplacements = replacements.filter(
+    (rep) => !omitted.some((drop) => drop.start < rep.end && rep.start < drop.end),
+  );
+
+  const normalized = normalizedSourceParts(source, program, comments, filteredReplacements, omitted);
+  const digest = hashIdentityPayload({ normalized });
+
   return {
-    normalized,
+    digest,
     exportLine: exportPos.line,
     exportColumn: exportPos.column,
     suppressed,
@@ -131,116 +192,70 @@ function pathIndependentExperimentSource(
 }
 
 /**
- * Discovers project Evals and Experiments without creating Sandboxes or network
- * connections and flags distinct Experiments whose execution config, selected
- * Evals, and attempt count are identical.
+ * Pure static AST duplicate detector for Experiments: zero dynamic imports,
+ * zero network calls, and zero filesystem writes.
  */
 export function detectDuplicateExperiments(input: {
-  readonly cwd: string;
+  readonly projectRoot: string;
+  readonly experiments: readonly ParsedExperimentEntry[];
   readonly filterFiles: ReadonlySet<string> | undefined;
-}): Effect.Effect<readonly LintDiagnostic[], DiscoveryError | Error> {
-  return Effect.gen(function* () {
-    const [evals, experiments] = yield* Effect.all([
-      discoverEvals(input.cwd, { freshImport: true, generation: undefined }),
-      discoverExperiments(input.cwd, { freshImport: true, generation: undefined }),
-    ]);
+}): readonly LintDiagnostic[] {
+  if (input.experiments.length < 2) return [];
 
-    if (experiments.length < 2) return [];
+  interface SignatureEntry {
+    readonly id: string;
+    readonly file: string;
+    readonly line: number;
+    readonly column: number;
+    readonly suppressed: boolean;
+    readonly digest: string;
+  }
 
-    interface SignatureEntry {
-      readonly id: string;
-      readonly file: string;
-      readonly line: number;
-      readonly column: number;
-      readonly suppressed: boolean;
-      readonly digest: string;
-    }
+  const groups = new Map<string, SignatureEntry[]>();
+  for (const experiment of input.experiments) {
+    const signature = pathIndependentExperimentSignature(input.projectRoot, experiment);
+    const entry: SignatureEntry = {
+      id: experiment.experimentId,
+      file: experiment.relativePath,
+      line: signature.exportLine,
+      column: signature.exportColumn,
+      suppressed: signature.suppressed,
+      digest: signature.digest,
+    };
+    const list = groups.get(entry.digest) ?? [];
+    list.push(entry);
+    groups.set(entry.digest, list);
+  }
 
-    const entries: SignatureEntry[] = [];
-    for (const experiment of experiments) {
-      const relFile = toPosix(relative(input.cwd, experiment.sourcePath));
-      const source = yield* Effect.tryPromise({
-        try: () => readFile(experiment.sourcePath, "utf8"),
-        catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
-      });
-      const projection = pathIndependentExperimentSource(input.cwd, experiment.sourcePath, source);
+  const meta = ruleMeta("experiment/duplicate-config");
+  const diagnostics: LintDiagnostic[] = [];
 
-      let selectedEvalIds: readonly string[];
-      try {
-        selectedEvalIds = resolveExperimentEvals({
-          experimentId: experiment.id,
-          models: experiment.models,
-          tag: undefined,
-          validateModelRequirements: false,
-          selector: experiment.evals,
-          cliPatterns: [],
-          evals,
-        }).selectedEvalIds.toSorted();
-      } catch {
-        selectedEvalIds = [];
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const ordered = group.toSorted((a, b) => a.file.localeCompare(b.file) || a.id.localeCompare(b.id));
+    const canonical = ordered[0]!;
+    for (const duplicate of ordered.slice(1)) {
+      if (duplicate.suppressed) continue;
+      if (
+        input.filterFiles !== undefined &&
+        !input.filterFiles.has(duplicate.file) &&
+        !input.filterFiles.has(canonical.file)
+      ) {
+        continue;
       }
-
-      const digest = hashIdentityPayload({
-        adapter: adapterIdentity(experiment.adapter),
-        models: experiment.models === undefined ? null : modelRolesToWire(experiment.models),
-        model: experiment.model ?? null,
-        reasoningEffort: experiment.reasoningEffort ?? null,
-        flags: experiment.flags ?? {},
-        attempts: experiment.attempts ?? 1,
-        earlyExit: experiment.earlyExit ?? false,
-        sandboxReuse: experiment.sandboxReuse ?? false,
-        diff: experiment.diff ?? null,
-        sharedState: experiment.sharedState?.key ?? null,
-        sandboxLayer: sandboxLayerDefinitionIdentity(experiment.sandbox),
-        selectedEvalIds,
-        normalizedSource: projection.normalized,
-      });
-
-      entries.push({
-        id: experiment.id,
-        file: relFile,
-        line: projection.exportLine,
-        column: projection.exportColumn,
-        suppressed: projection.suppressed,
-        digest,
+      diagnostics.push({
+        ruleId: meta.id,
+        severity: meta.defaultSeverity,
+        file: duplicate.file,
+        line: duplicate.line,
+        column: duplicate.column,
+        message: `Experiment "${duplicate.id}" duplicates "${canonical.id}" (${canonical.file}) with identical normalized execution configuration.`,
+        suggestion:
+          "Remove one duplicate Experiment or declare an explicit difference (model, flags, skills, sandbox, or selected Evals).",
+        tasteRef: meta.tasteRef,
       });
     }
+  }
 
-    const groups = new Map<string, SignatureEntry[]>();
-    for (const entry of entries) {
-      const list = groups.get(entry.digest) ?? [];
-      list.push(entry);
-      groups.set(entry.digest, list);
-    }
-
-    const meta = ruleMeta("experiment/duplicate-config");
-    const diagnostics: LintDiagnostic[] = [];
-    for (const group of groups.values()) {
-      if (group.length < 2) continue;
-      const ordered = group.toSorted((a, b) => a.file.localeCompare(b.file) || a.id.localeCompare(b.id));
-      const canonical = ordered[0]!;
-      for (const duplicate of ordered.slice(1)) {
-        if (duplicate.suppressed) continue;
-        if (
-          input.filterFiles !== undefined &&
-          !input.filterFiles.has(duplicate.file) &&
-          !input.filterFiles.has(canonical.file)
-        ) {
-          continue;
-        }
-        diagnostics.push({
-          ruleId: meta.id,
-          severity: meta.defaultSeverity,
-          file: duplicate.file,
-          line: duplicate.line,
-          column: duplicate.column,
-          message: `Experiment "${duplicate.id}" duplicates "${canonical.id}" (${canonical.file}) with identical execution config, selected Evals, and attempts.`,
-          suggestion: `Remove one duplicate Experiment or declare an explicit difference (model, flags, skills, sandbox, or selected Evals).`,
-          tasteRef: meta.tasteRef,
-        });
-      }
-    }
-
-    return diagnostics.toSorted(compareDiagnostics);
-  });
+  return diagnostics.toSorted(compareDiagnostics);
 }
