@@ -22,7 +22,21 @@ niceeval exp <experiment-selector> [<eval-prefix>...] [--regrade auto|only|all] 
 ## 预览
 
 `--dry` 对源码封闭的 Eval 执行重放，不调用 Judge、Agent 或 Sandbox，也不写入结果。
-人读输出先列出本次重判的 Judge 调用总数上限，再列出各位置。`--json` 的计划摘要用 `regradeJudgeCalls: { atMost: number }` 表示同一总数。
+人读输出先列出本次重判的 Judge 调用总数上限，再列出各位置。`--json` 的计划摘要用 `regradeJudgeCalls` 表示同一总数：
+
+```ts
+interface RegradeJudgeCalls {
+  /** 任一 Judge 没有调用上限时为 null。 */
+  readonly atMost: number | null;
+  /** 没有调用上限的断言，按 Eval 分组；ordinal 是断言在判分中的登记次序。 */
+  readonly unbounded: readonly {
+    readonly evalId: string;
+    readonly assertions: readonly { readonly ordinal: number; readonly label?: string }[];
+  }[];
+}
+```
+
+`atMost` 为 `null` 时，人读输出写“没有上限”，并列出同样的 Eval 与断言。断言有 label 时写 label，没有时写判据种类与序号。
 后续消息取决于尚未求值的 Judge 时，该行显示 `may need a run`。
 
 `--dry --json` 的每个位置增加以下字段：
@@ -33,7 +47,7 @@ type PlannedAction =
   | {
       readonly state: "regrade";
       readonly method: "replay" | "judge-only";
-      readonly judgeCalls: { readonly atMost: number };
+      readonly judgeCalls: { readonly atMost: number | null };
       readonly mayNeedRun: boolean;
       readonly deltas: readonly IdentityDelta[];
     }
