@@ -50,6 +50,26 @@ Provider 的 SDK 不随 NiceEval 一起安装。用哪个就装哪个，用不�
 
 漏装时，创建 Sandbox 的那一刻会报错并给出安装命令，例如 `Docker sandbox requires 'dockerode'. Install it with: pnpm add dockerode @types/dockerode`。照着装好再运行即可。
 
+### Docker 的准备缓存
+
+`before` 里的声明式准备步骤在派发 Attempt 之前执行一次，结果保存成本机镜像。同一批 Attempt 和之后的运行都从这个镜像启动；改动某一步后，只重新执行这一步及之后的步骤。本机没有起点镜像时会先拉取，进度会写明正在做什么、有多少个 Attempt 在等。
+
+镜像只保存磁盘内容，不保存进程。如果准备步骤启动了后台服务，恢复后的容器里没有这个进程，但可能留有它的锁文件或 PID 文件。请在同一步里正常停止服务，再把启动命令写进传给 `before` 的回调函数；回调不缓存，在每个 Attempt 内执行。镜像声明了 `VOLUME`、使用只读 rootfs 或 tmpfs 时不缓存，准备步骤在每个 Attempt 内执行。
+
+查看和清理这些镜像：
+
+```sh
+pnpm exec niceeval sandbox cache ls --provider docker
+pnpm exec niceeval sandbox cache prune --provider docker --older-than 7d --dry
+```
+
+从旧版本升级后，第一次运行会重新准备。旧版本留下的准备镜像不会自动删除，可以先列出，确认后再用 `docker image rm` 删除：
+
+```sh
+docker image ls --filter label=io.niceeval.cache.kind=sandbox-before-cache
+docker image ls niceeval-agent
+```
+
 ### 连接 OpenSandbox
 
 服务与 execd 使用配套的 `release-1.1.1`，SDK 使用 `1.1.1`。旧 `execd:v1.1.0` 不支持此 Provider 所需的原生 argv。

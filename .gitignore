@@ -16,6 +16,7 @@ node_modules/
 # Local E2E diagnostics and candidate copies; formal evidence is managed separately.
 /artifacts/e2e/
 *.log
+*.tsbuildinfo
 .DS_Store
 dist/
 packages/niceeval/dist/

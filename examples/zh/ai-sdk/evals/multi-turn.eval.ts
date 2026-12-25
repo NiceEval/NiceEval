@@ -1,6 +1,6 @@
 import { defineEval } from "niceeval";
 import { defineGrade } from "niceeval/expect";
-import { includes, jsonMatch, toolMatch } from "niceeval/expect";
+import { includes, jsonMatch, pattern, toolMatch } from "niceeval/expect";
 
 const weatherAnswerQuality = defineGrade({
   rubric: "回答是否给出了北京的具体天气信息，例如温度或天气状况。",
@@ -20,7 +20,7 @@ export default defineEval({
 
     const second = await t.send("北京今天天气怎么样？");
     t.calledTool(toolMatch("get_weather", { input: jsonMatch({ city: "北京" }) }));
-    t.check(second.reply, includes("北京"));
+    t.check(second.reply, pattern(/°C|气温|晴|多云|雨|阴/));
 
     // 「是否调了天气工具」由上面的 t.calledTool 确定性把关；Judge 只读取显式提供的对话材料，
     // 不要求它验证工具使用。

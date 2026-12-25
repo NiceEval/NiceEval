@@ -2,7 +2,7 @@
 
 Before cache 让声明式 before action 形成内容寻址的前缀：命中时恢复经过验证的状态，不调用 action；未命中或不支持时真实执行同一 action。作者侧声明见 [Sandbox Layer](../library/layers.md)，运行时序见 [三方准备时序](lifecycle.md#before-缓存的运行时序)。
 
-本页定义所有 Provider 共用的规则：BeforeCacheKey 与 `verified` 的含义、Provider 能力分类、失败时如何降级，以及运行事实归谁。E2B、OpenSandbox 与 Instabox 的远端 snapshot 契约见 [远端 snapshot Before cache](remote-snapshot-cache.md)，持久账本见 [Data Model](../data-model.md)。
+本页定义所有 Provider 共用的规则：BeforeCacheKey 与 `verified` 的含义、Provider 能力分类、失败时如何降级，以及运行事实归谁。Docker、E2B、OpenSandbox 与 Instabox 共用的 snapshot 契约见 [远端 snapshot Before cache](remote-snapshot-cache.md)，持久账本见 [Data Model](../data-model.md)。
 
 ## 它解决什么
 
@@ -27,8 +27,8 @@ Provider 能力  SandboxBeforeCacheSupport
   ├─ RunPrepared      ── BeforeCachePreparer ──── remoteSnapshotPreparer（core）
   │                                                  账本 · lease · hold · 标记 · 降级 · 回收
   │                                                  │
-  │                                                  └─ BeforeCacheSnapshotDriver：E2B / OpenSandbox / Instabox
-  ├─ AttemptCaptured  ── AttemptBeforeCache（由实例交出）：Docker
+  │                                                  └─ BeforeCacheSnapshotDriver：Docker / E2B / OpenSandbox / Instabox
+  ├─ AttemptCaptured  ── AttemptBeforeCache（由实例交出）
   └─ Unsupported      ── 真实执行：defineSandbox()
 Provider API   template、image、snapshot、实例
 ```
@@ -50,7 +50,7 @@ Provider 按能力而非名称进入准备路径。三种能力按“谁负责�
 
 不存在“只在本 Invocation 内有效”的第四类：这种恢复不能证明跨 Planned attempt 的 artifact 身份，Provider 只能做到这一点时声明 `Unsupported`。
 
-远端 Provider 按实例时长和配额计费，第一次运行的并发 Attempt 各自执行，正好错过使用云 Provider 的主要理由，所以声明 `RunPrepared`。本地 Docker 的 capture 只花本机资源，声明 `AttemptCaptured`，免去派发前的等待。
+四个内置单实例 Provider 都声明 `RunPrepared`。第一次运行时，若并发 Attempt 各自执行同一段准备，远端 Provider 要多付实例时长，本地 Docker 要多占 CPU、磁盘与下载带宽。先准备后派发只执行一次，等待期间的进度写明正在执行的动作和等待它的 Attempt 数。
 
 ### 声明即实现
 
@@ -97,6 +97,8 @@ interface AttemptBeforeCache {
 interface BeforeCachePreparer<Plan> {
   /** 节点发布后 staging 是否还能接着执行下一个 action；为 true 时 Runner 把它交给一个子节点，不新建实例。 */
   readonly continuesStaging: boolean;
+  /** 不同分组的配对不会共享节点，各组独立准备，互不等待；省略时只按构建分组。 */
+  readonly baseGroup?: (plan: Plan) => string;
   /** 只读；可以为解析不可变 Base 做认证后的网络请求，不得创建或修改资源。 */
   readonly eligibility: (
     plan: Plan,
@@ -182,11 +184,12 @@ type BeforeCacheDegradedReason =
 
 `lookup`、`materializeFrom` 与 `capture` 返回 `Degraded` 时节点结算为 `degraded`；返回错误时节点结算为 `failed`。`eligibility` 作用于单个配对：返回 `Degraded` 或错误时只影响这个配对，前者按 `degraded` 真实执行，后者让它在派发前失败；准备图的其余部分照常结算。Runner 只看这个结果，不按 Provider 名称或错误的 cause 区分。consumer 的 `materializeFrom` 自己处理回退，Base 也创建失败时返回错误，Attempt 按普通实例创建失败处理。preparer 把它能识别的全部缓存故障映射为 `Degraded`，只有 author action 失败与无法继续执行的基础设施故障返回错误。原因的含义见[远端 snapshot 的节点结算](remote-snapshot-cache.md#run-级节点结算)。
 
-E2B、OpenSandbox 与 Instabox 只交出 `BeforeCacheSnapshotDriver`，由 core 的 `remoteSnapshotPreparer(driver)` 实现，见 [远端 snapshot Before cache](remote-snapshot-cache.md#协议归-coreprovider-只交原语)。
+Docker、E2B、OpenSandbox 与 Instabox 只交出 `BeforeCacheSnapshotDriver`，由 core 的 `remoteSnapshotPreparer(driver)` 实现，见 [远端 snapshot Before cache](remote-snapshot-cache.md#协议归-coreprovider-只交原语)。
 
 | Provider / case | capability | 前缀路径与边界 |
 |---|---|---|
-| 普通单容器 Docker，全部可变状态在 outer writable rootfs | `AttemptCaptured` | 每 Attempt 使用已验证 exact image 的私有 writable container；不进入准备图。 |
+| 普通单容器 Docker，全部可变状态在 outer writable rootfs | `RunPrepared` | 镜像或 Dockerfile 构建结果之上的 rootfs snapshot，以 `docker commit` 保存。见 [Docker 的 snapshot driver](providers/docker.md#before-cache-snapshot-driver)。 |
+| 只读 rootfs 或声明了 tmpfs 的 Docker；Docker Compose | `Unsupported` | `docker commit` 不包含这些状态。 |
 | E2B | `RunPrepared` | Base 是 template 引用当前指向的 build；full snapshot。见 [远端 snapshot Before cache](providers/e2b.md#远端-snapshot-driver)。 |
 | OpenSandbox | `RunPrepared` | digest-pinned Base 的 rootfs snapshot；不包含进程、卷或 tmpfs。见 [远端 snapshot Before cache](providers/opensandbox.md#远端-snapshot-driver)。 |
 | Instabox | `RunPrepared` | 固定 Base snapshot 之上的 root 与 `/data` 磁盘 snapshot。见 [远端 snapshot Before cache](providers/instabox.md#远端-snapshot-driver)。 |
@@ -280,6 +283,8 @@ lookup 对配对链上的全部 key 从深到浅查找，命中任意一层已�
 
 Base 由本次 Invocation 构建时，配对先等自己的 BuildKey 完成，再计算 BeforeCacheKey 并进入准备图；等待期间不影响使用其它镜像的配对。准备期间持有所用镜像，准备结算后释放。构建失败时不运行任何准备动作，依赖它的配对只报告构建失败。
 
+Base 是本机没有的镜像时，准备阶段先拉取它。使用不同镜像的配对分组准备，慢镜像只推迟自己的配对。拉取超过 1 秒时，进度显示 `getting the base image` 与等待它的 Attempt 数。
+
 不同 key 可在 `maxBeforeCacheConcurrency ∩ provider scheduling.lane.limit` 内并行。相同 `(executionDomainId, BeforeCacheKey)` 仍通过跨进程 publication lease 串行发布，等待者消费同一 committed `ArtifactIntent`。
 
 派发按配对放行，不设全局 pre-dispatch barrier：一个 Planned attempt 在它的终端节点及全部祖先结算后即可派发，不等待准备图中无关分支。Attempt 并发与准备并发各自限流，互不占用名额。这样一个 Eval 的长准备不会让已经就绪的其它配对空等；身份与结果不依赖派发先后，放行顺序只影响墙钟耗时。
@@ -298,7 +303,7 @@ Attempt locator 只在配对放行后实际 dispatch 时由当前 `RecordWriteSe
 
 代码与文档使用同一组名字：概念是 Before cache，类型、字段、表、诊断值与活动名都从它派生，例如 `BeforeCacheKey`、`BeforeCacheStep`、`BeforeCacheDeclaration`、`before_cache_key`、`before-cache.restore` 与 `sandbox.before-cache.prepare`。
 
-协议串、`declarationMetadata` 的 JSON 字段与 Provider 对象上的标记同样使用这组名字，例如 `niceeval.before-cache-key/v1`、`niceeval.before-cache-declaration/v1`、`niceeval.before-cache-replacement/v1` 与 Docker image label `user.niceeval.beforeCacheKey`。
+协议串、`declarationMetadata` 的 JSON 字段与 Provider 对象上的标记同样使用这组名字，例如 `niceeval.before-cache-key/v1`、`niceeval.before-cache-declaration/v1`、`niceeval.before-cache-replacement/v1` 与 Docker image label `io.niceeval.cache.snapshot-name`。
 
 这些内容只决定缓存能否命中。它们变化时，已有 Before cache 全部 miss，下次运行时重新准备一次。
 

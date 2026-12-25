@@ -79,6 +79,7 @@ const RunHolds = Schema.Struct({
   operation: Schema.Literals(["renew-run-holds", "release-run-holds"]),
   holdIds: Schema.Array(Schema.String),
 });
+const SandboxHolds = Schema.Struct({ ...Request, operation: Schema.Literal("list-sandbox-holds") });
 const Invalidate = Schema.Struct({ ...Request, operation: Schema.Literal("invalidate"), artifactId: Schema.String });
 const Claim = Schema.Struct({
   ...Request,
@@ -115,6 +116,7 @@ export const SnapshotRepositoryRequest = Schema.Union([
   BindSandbox,
   ReleaseSandbox,
   RunHolds,
+  SandboxHolds,
   Invalidate,
   Claim,
   Settle,
@@ -131,7 +133,16 @@ export const SnapshotLedgerInventoryEntry = Schema.Struct({
 });
 export type SnapshotLedgerInventoryEntry = typeof SnapshotLedgerInventoryEntry.Type;
 
+export const SnapshotSandboxHold = Schema.Struct({
+  hold_id: Schema.String,
+  sandbox_id: Schema.NullOr(Schema.String),
+  snapshot_id: Schema.String,
+  created_at: Integer,
+});
+export type SnapshotSandboxHold = typeof SnapshotSandboxHold.Type;
+
 const ResultValue = Schema.Union([
+  Schema.Struct({ _tag: Schema.Literal("SandboxHolds"), holds: Schema.Array(SnapshotSandboxHold) }),
   Schema.Struct({ _tag: Schema.Literal("Hit"), entry: SnapshotLedgerEntry, holdId: Schema.String }),
   Schema.Struct({ _tag: Schema.Literals(["Reserved", "TakenOver", "Busy", "Claimed"]), entry: SnapshotLedgerEntry }),
   Schema.Struct({ _tag: Schema.Literal("Published"), entry: SnapshotLedgerEntry, holdId: Schema.String }),

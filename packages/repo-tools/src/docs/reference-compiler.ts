@@ -622,20 +622,20 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   orphans: "检查已终止运行遗留的未登记 Sandbox 实例。",
   force: "同时清理未验证的孤儿候选项。",
   "src/cli/program.ts#APPLICATION_CLI_OPTIONS#help": "打印根命令索引。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#all": "清理当前账号域下全部无活跃 hold 的 ready 远端 snapshot。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#all": "清理当前账号域下全部无活跃 hold 的 ready snapshot。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#json": "以 JSON 输出 Sandbox 缓存结果。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#provider":
-    "按远端 snapshot Provider 筛选（instabox、e2b、opensandbox）。",
-  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#project": "按项目名筛选远端 snapshot 缓存条目。",
+    "按 snapshot Provider 筛选（docker、instabox、e2b、opensandbox）。",
+  "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#project": "按项目名筛选 snapshot 缓存条目。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#state":
-    "按账本状态筛选远端 snapshot 库存（ready、deleting、preparing、deleted、all）。",
+    "按账本状态筛选 snapshot 库存（ready、deleting、preparing、deleted、all）。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#older-than":
-    "清理时纳入早于指定时长的 ready 远端 snapshot，例如 7d 或 24h。",
+    "清理时纳入早于指定时长的 ready snapshot，例如 7d 或 24h。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#remote": "同时只读核对 Instabox 账号中的 niceeval-* 快照。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#untracked":
     "清理当前账本未登记的远端 niceeval-* 快照（须配合 --older-than 或 --all）。",
   "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS#dry":
-    "仅预览远端 snapshot 清理候选与跳过原因，不修改账本或远端资源。",
+    "仅预览 snapshot 清理候选与跳过原因，不修改账本或远端资源。",
   "src/experiment/host/cli/contribution.ts#EXP_NORMAL_CLI_OPTIONS#dry":
     "只预览，不运行：`check` 检查选择与 Sandbox 连接，`plan` 列出沿用与重跑，`steps` 列出准备步骤。",
   "src/experiment/host/cli/contribution.ts#EXP_LIST_CLI_OPTIONS#evals": "列出 Eval，而不是 Experiment。",

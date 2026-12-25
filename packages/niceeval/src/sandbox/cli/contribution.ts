@@ -21,14 +21,14 @@ export const SANDBOX_CLI_OPTIONS = Object.freeze({
   provider: Object.freeze({
     type: "string",
     help: Object.freeze({
-      summary: "Filter remote snapshot cache entries by provider (instabox, e2b, opensandbox).",
+      summary: "Filter snapshot cache entries by provider (docker, instabox, e2b, opensandbox).",
       visibility: "public",
     }),
   }),
   project: Object.freeze({
     type: "string",
     help: Object.freeze({
-      summary: "Filter remote snapshot cache entries by project name.",
+      summary: "Filter snapshot cache entries by project name.",
       visibility: "public",
     }),
   }),
@@ -37,7 +37,7 @@ export const SANDBOX_CLI_OPTIONS = Object.freeze({
     multiple: true,
     help: Object.freeze({
       summary:
-        "Filter remote snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all).",
+        "Filter snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all).",
       visibility: "public",
     }),
   }),
@@ -73,7 +73,7 @@ export const SANDBOX_CLI_OPTIONS = Object.freeze({
   dry: Object.freeze({
     type: "boolean",
     help: Object.freeze({
-      summary: "Preview remote snapshot cache prune candidates without mutating the ledger or provider.",
+      summary: "Preview snapshot cache prune candidates without mutating the ledger or provider.",
       visibility: "public",
     }),
   }),
@@ -84,7 +84,7 @@ export const SANDBOX_CLI_OPTIONS = Object.freeze({
   }),
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 
-const SANDBOX_HELP = `niceeval sandbox — inspect and prune remote snapshot caches
+const SANDBOX_HELP = `niceeval sandbox — inspect and prune snapshot caches
 
 Usage:
   niceeval sandbox cache ls [--provider <provider>] [--project <name>] [--state <state>] [--remote] [--json]
@@ -96,14 +96,14 @@ Native Debugging & Management:
   - Instabox: instabox ssh <id>, instabox list, instabox rm <id>
 
 Commands:
-  cache      inspect and prune remote snapshot before-cache entries
+  cache      inspect and prune snapshot before-cache entries
 `;
 
-const CACHE_HELP = `niceeval sandbox cache — inspect and prune remote snapshot before-cache entries
+const CACHE_HELP = `niceeval sandbox cache — inspect and prune snapshot before-cache entries
 
 Usage:
-  niceeval sandbox cache ls [--provider <instabox|e2b|opensandbox>] [--project <name>] [--state <ready|deleting|preparing|deleted|all>] [--remote] [--json]
-  niceeval sandbox cache prune [--provider <instabox|e2b|opensandbox>] [--project <name>] [--older-than <duration>] [--all] [--untracked] [--dry] [--json]
+  niceeval sandbox cache ls [--provider <docker|instabox|e2b|opensandbox>] [--project <name>] [--state <ready|deleting|preparing|deleted|all>] [--remote] [--json]
+  niceeval sandbox cache prune [--provider <docker|instabox|e2b|opensandbox>] [--project <name>] [--older-than <duration>] [--all] [--untracked] [--dry] [--json]
 
 Safety:
   - Never deletes snapshots with active run or sandbox holds.
@@ -229,7 +229,7 @@ export const sandboxCliCommand: CliCommandContribution<
   SandboxCliError
 > = Object.freeze({
   name: "sandbox",
-  summary: "inspect and prune remote sandbox snapshot caches",
+  summary: "inspect and prune sandbox snapshot caches",
   options: SANDBOX_CLI_OPTIONS,
   run: (argv: readonly string[]) =>
     Effect.gen(function* () {

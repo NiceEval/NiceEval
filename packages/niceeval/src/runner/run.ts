@@ -131,8 +131,12 @@ function beforeCacheActivityLabel(event: BeforeCachePreparationActivityEvent): s
   const others = event.pairs > 1 ? ` and ${event.pairs - 1} more` : "";
   const scope = `${event.experimentId} × ${event.evalId}${others} · ${event.provider}`;
   const waiting = `${event.attempts} ${event.attempts === 1 ? "attempt" : "attempts"} waiting`;
-  if (event.status === "started") return `checking sandbox before cache · ${scope} · ${waiting}`;
+  if (event.status === "started")
+    return event.phase === "base"
+      ? `getting the base image · ${scope} · ${waiting}`
+      : `checking sandbox before cache · ${scope} · ${waiting}`;
   if (event.status === "done") {
+    if (event.outcome === "base-resolved") return `base image ready · ${scope}`;
     const outcome = event.outcome === "hit" || event.outcome === "degraded" ? event.outcome : "prepared";
     return `sandbox before cache ${outcome} · ${scope}`;
   }

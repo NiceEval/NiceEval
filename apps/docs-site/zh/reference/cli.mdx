@@ -279,14 +279,14 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--apply` | `niceeval docker cache gc` | string | 应用先前签发的 Docker 缓存回收计划。 |
 | `--help` | `niceeval docker` | boolean | 打印该命令的帮助。 |
 | `--json` | `niceeval sandbox` | boolean | 以 JSON 输出 Sandbox 缓存结果。 |
-| `--provider` | `niceeval sandbox cache ls`、`niceeval sandbox cache prune` | string | 按远端 snapshot Provider 筛选（instabox、e2b、opensandbox）。 |
-| `--project` | `niceeval sandbox cache ls`、`niceeval sandbox cache prune` | string | 按项目名筛选远端 snapshot 缓存条目。 |
-| `--state` | `niceeval sandbox cache ls` | string[] | 按账本状态筛选远端 snapshot 库存（ready、deleting、preparing、deleted、all）。 |
-| `--older-than` | `niceeval sandbox cache prune` | string | 清理时纳入早于指定时长的 ready 远端 snapshot，例如 7d 或 24h。 |
-| `--all` | `niceeval sandbox cache prune` | boolean | 清理当前账号域下全部无活跃 hold 的 ready 远端 snapshot。 |
+| `--provider` | `niceeval sandbox cache ls`、`niceeval sandbox cache prune` | string | 按 snapshot Provider 筛选（docker、instabox、e2b、opensandbox）。 |
+| `--project` | `niceeval sandbox cache ls`、`niceeval sandbox cache prune` | string | 按项目名筛选 snapshot 缓存条目。 |
+| `--state` | `niceeval sandbox cache ls` | string[] | 按账本状态筛选 snapshot 库存（ready、deleting、preparing、deleted、all）。 |
+| `--older-than` | `niceeval sandbox cache prune` | string | 清理时纳入早于指定时长的 ready snapshot，例如 7d 或 24h。 |
+| `--all` | `niceeval sandbox cache prune` | boolean | 清理当前账号域下全部无活跃 hold 的 ready snapshot。 |
 | `--remote` | `niceeval sandbox cache ls` | boolean | 同时只读核对 Instabox 账号中的 niceeval-* 快照。 |
 | `--untracked` | `niceeval sandbox cache prune` | boolean | 清理当前账本未登记的远端 niceeval-* 快照（须配合 --older-than 或 --all）。 |
-| `--dry` | `niceeval sandbox cache prune` | boolean | 仅预览远端 snapshot 清理候选与跳过原因，不修改账本或远端资源。 |
+| `--dry` | `niceeval sandbox cache prune` | boolean | 仅预览 snapshot 清理候选与跳过原因，不修改账本或远端资源。 |
 | `--help` | `niceeval sandbox` | boolean | 打印该命令的帮助。 |
 
 {/* GENERATED:END cli-flags */}

@@ -378,6 +378,8 @@ stop 不能被 optional 豁免；它的 unavailable／errored 会让 Attempt err
 
 每个 entry 的 `control` 记录这条检查对后续步骤的实际影响：没有 `.require()` 为 `none`，有 `.require()` 且 condition 满足为 `continued`，condition 不满足、当前 continuation 因此停止为 `stopped`。
 它是运行时发生的事实，writer 在 `.require()` 结算时写入，reader 不从 policy、decision 或 source site 反推。
+漏写 `await` 时后续步骤照常执行，因此无论 condition 是否满足都为 `continued`。
+
 `stopped` 不改变 Verdict 或归零规则：只停不 gate 的检查未满足时，Pass Eval 不因 stop 变为 `failed`，Score Eval 也不因 stop 归零。Score 的 gate condition 不改变单条 entry 自身的 contribution，因而允许同一 entry 同时保存未满足的 gate disposition 与连续 contribution（进入 `rawScore`），再在 Attempt 读侧将最终 `score` 归 `0`。
 
 旧 sealed Assertions 只按已经保存的 `policy.requirement`、`policy.condition`、decision 与 contribution 折叠。reader 不按新的作者面默认值重猜旧事实，不重写旧 Record，不改写格式标记。

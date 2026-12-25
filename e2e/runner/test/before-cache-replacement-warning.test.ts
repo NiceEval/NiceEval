@@ -16,6 +16,8 @@ test.concurrent.each(["docker", "e2b"])(
           'import { defineConfig } from "niceeval"; export default defineConfig({ timeoutMs: 180_000, maxConcurrency: 4 });\n',
         );
         const environment = { ...env, NICEEVAL_SNAPSHOT_FIXTURE_PROVIDER: provider };
+        // Each distinct before action is one node: one per Eval, plus the shared prefix of the fake remote Provider.
+        const total = provider === "docker" ? 2 : 3;
         const evalSource = (value: string) => `import { defineEval } from "niceeval";
 import { sandboxLayer, shell } from "niceeval/sandbox";
 import { includes } from "niceeval/expect";
@@ -49,16 +51,15 @@ export default defineExperiment({ adapter: snapshotAgent, sandbox, evals: ["snap
           cold.expEvents().filter((event) => "code" in event && event.code === "before-cache-replacement-conflict"),
           cold.diagnostic(),
         ).toEqual([]);
-        if (provider !== "docker")
-          expect(cold.expTerminal().summary.beforeCaches, cold.diagnostic()).toEqual({
-            total: 3,
-            hit: 0,
-            prepared: 3,
-            degraded: 0,
-            failed: 0,
-          });
+        expect(cold.expTerminal().summary.beforeCaches, cold.diagnostic()).toEqual({
+          total,
+          hit: 0,
+          prepared: total,
+          degraded: 0,
+          failed: 0,
+        });
         const artifactFilter =
-          provider === "docker" ? "label=io.niceeval.cache.kind=sandbox-before-cache" : "label=niceeval.snapshot-id";
+          provider === "docker" ? "label=io.niceeval.cache.kind=before-cache-snapshot" : "label=niceeval.snapshot-id";
         const coldImages = await context.run([
           "docker",
           "images",
@@ -69,21 +70,20 @@ export default defineExperiment({ adapter: snapshotAgent, sandbox, evals: ["snap
           artifactFilter,
         ]);
         expect(coldImages.exitCode, coldImages.diagnostic()).toBe(0);
-        expect(new Set(coldImages.stdout.trim().split(/\s+/u)).size).toBe(provider === "docker" ? 2 : 3);
+        expect(new Set(coldImages.stdout.trim().split(/\s+/u)).size).toBe(total);
         const warm = await invoke();
         expect(warm.exitCode, warm.diagnostic()).toBe(0);
         expect(
           warm.expEvalEvents().map((event) => event.verdict),
           warm.diagnostic(),
         ).toEqual(["passed", "passed"]);
-        if (provider !== "docker")
-          expect(warm.expTerminal().summary.beforeCaches, warm.diagnostic()).toEqual({
-            total: 3,
-            hit: 3,
-            prepared: 0,
-            degraded: 0,
-            failed: 0,
-          });
+        expect(warm.expTerminal().summary.beforeCaches, warm.diagnostic()).toEqual({
+          total,
+          hit: total,
+          prepared: 0,
+          degraded: 0,
+          failed: 0,
+        });
         const imagesBefore = await context.run([
           "docker",
           "images",
@@ -104,14 +104,13 @@ export default defineExperiment({ adapter: snapshotAgent, sandbox, evals: ["snap
           changed.expEvalEvents().map((event) => event.verdict),
           changed.diagnostic(),
         ).toEqual(["passed", "passed"]);
-        if (provider !== "docker")
-          expect(changed.expTerminal().summary.beforeCaches, changed.diagnostic()).toEqual({
-            total: 3,
-            hit: 2,
-            prepared: 1,
-            degraded: 0,
-            failed: 0,
-          });
+        expect(changed.expTerminal().summary.beforeCaches, changed.diagnostic()).toEqual({
+          total,
+          hit: total - 1,
+          prepared: 1,
+          degraded: 0,
+          failed: 0,
+        });
         const imagesAfter = await context.run([
           "docker",
           "images",

@@ -5,7 +5,7 @@ import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { decodeJsonRecord } from "../shared/json-value.ts";
 import type {
   DockerCapacityObservation as ProviderCapacityObservation,
@@ -15,6 +15,8 @@ import type {
 } from "../docker/cache-administration.ts";
 import { type DockerImageGcLockRow, type DockerTaskBuildEntryRow } from "./docker-cache-repository.ts";
 import { currentDockerCacheHolder, dockerCacheHolderState } from "./docker-cache-holder.ts";
+import { userDatabaseHost } from "../user-database/client.ts";
+import { snapshotLedgerRequest } from "./remote-snapshot/ledger.ts";
 import { dockerCacheRepository, iterateDockerDeleteLocks } from "./docker-cache-repository-live.ts";
 
 const execFileAsync = promisify(execFile);
@@ -326,15 +328,21 @@ async function pruneTaskOwners(domainId: string, buildKey?: string): Promise<num
   return owners.leases.length + owners.roots.length - leaseIds.length - rootIds.length;
 }
 
+/** A prefix whose Base is this image would have to be prepared again after the image is deleted and rebuilt. */
 async function beforeCacheClaimsImage(domainId: string, exactImageId: string): Promise<boolean> {
-  const claims = await dockerCacheRepository.request({
-    repository: "docker-cache",
-    operation: "before-cache-image-claims",
-    domainId,
-    imageId: exactImageId,
-    exceptEntryId: "",
-  });
-  return claims.siblingBeforeCacheClaim;
+  return Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const database = yield* userDatabaseHost.open();
+        const listed = yield* snapshotLedgerRequest(database, {
+          operation: "list",
+          executionDomainId: domainId,
+          now: yield* Clock.currentTimeMillis,
+        });
+        return listed._tag === "Listed" && listed.entries.some(({ entry }) => entry.base_identity === exactImageId);
+      }),
+    ),
+  );
 }
 
 const domainStartupReconciliations = new Map<string, Promise<void>>();

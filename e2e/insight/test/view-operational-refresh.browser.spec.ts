@@ -4,6 +4,7 @@ import { only } from "@niceeval/testkit";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type APIResponse, type Page, type Route } from "@playwright/test";
+import { openAttemptHierarchy } from "./results-table.ts";
 import { expectLoopbackReadyUrl, insightCaseArtifacts, insightE2E, waitForViewReady } from "./support.ts";
 // @use-case docs/feature/insight/use-case/insight-create-accessible-page.md
 // @regression memory/view-refresh-candidate-replaced-by-polling.md
@@ -250,8 +251,7 @@ test("当前 Results 在仅修改评估用例后刷新为缺口，切换到历�
         expect(view.settledExit).toBeFalsy();
         await expect(summary.getByText("0/1")).toBeVisible();
         await expect(summary.getByText("1", { exact: true })).toBeVisible();
-        await openMainHierarchy(page);
-        const experiment = page.getByRole("region", { name: "main" });
+        const experiment = page.getByRole("region", { name: "Needs attention" }).getByRole("region", { name: "main" });
         await expect(experiment.getByText(/^Needs rerun: .*inspection\.eval\.ts changed/u)).toBeVisible();
         await expect(experiment.getByRole("button", { name: "niceeval exp main --dry" })).toBeVisible();
         const historical = page.getByRole("radio", { name: "Historical results", exact: true });
@@ -259,14 +259,14 @@ test("当前 Results 在仅修改评估用例后刷新为缺口，切换到历�
         await expect(historical).not.toBeChecked();
         await expect(previous).toHaveCount(0);
         await historical.check();
-        const hierarchy = page.locator("summary.niceeval-table-hierarchy-summary");
-        await hierarchy.filter({ hasText: /^main /u }).click();
-        await hierarchy.filter({ hasText: /^inspection/u }).click();
+        await openMainHierarchy(page);
         await expect(previous).toBeVisible();
         await page.getByRole("radio", { name: "Current results", exact: true }).check();
         await expect(previous).toHaveCount(0);
         await page.goBack();
         await expect(historical).toBeChecked();
+        // Back restores the scope, which is part of the address; each scope opens with its table closed.
+        await openMainHierarchy(page);
         await expect(previous).toBeVisible();
         await previous.click();
         await expect(page.getByRole("dialog").locator(".niceeval-attempt-summary-locator")).toHaveText(locator);
@@ -302,12 +302,7 @@ test("只有导入的 Record 时 Results 明确显示历史模式", async ({ pag
 });
 
 async function openMainHierarchy(page: Page): Promise<void> {
-  const experimentSummary = page.getByRole("region", { name: "main" }).locator("details > summary");
-  await expect(experimentSummary).toHaveCount(1);
-  if ((await experimentSummary.locator("xpath=..").getAttribute("open")) === null) {
-    await experimentSummary.click();
-  }
-  await expect(experimentSummary.locator("xpath=..")).toHaveAttribute("open", "");
+  await openAttemptHierarchy(page, [/^main /u, /^inspection/u]);
 }
 
 function withAt(locator: string): string {

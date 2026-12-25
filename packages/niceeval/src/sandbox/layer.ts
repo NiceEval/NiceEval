@@ -56,6 +56,7 @@ import type {
 } from "./runtime.ts";
 import { DOCKER_SANDBOX_WORKDIR, localDockerSupportsState } from "./docker-state.ts";
 import { remoteSnapshotPreparer } from "./remote-snapshot/preparer.ts";
+import { dockerSnapshotDriver, type DockerSnapshotPlan } from "./docker-snapshot-driver.ts";
 import { e2bSnapshotDriver } from "./e2b-snapshot-driver.ts";
 
 /** Distinguishes a template-bearing starting point from command-only preparation; each linked Eval and Experiment pair needs exactly one template. */
@@ -473,6 +474,8 @@ export interface BeforeCachePreparer<Plan> {
   readonly requiresUserDatabase?: true | undefined;
   /** Internal runtime capability; never serialized into a physical plan identity. */
   readonly supportsAgentDerived: boolean;
+  /** Plans in different groups never share a node; each group is prepared without waiting for the others. */
+  readonly baseGroup?: ((plan: Plan) => string) | undefined;
   readonly eligibility: (
     plan: Plan,
     context: BeforeCachePreparationContext,
@@ -944,6 +947,10 @@ export function sandboxProviderPlan<Plan>(input: SandboxProviderPlanInput<Plan>)
             continuesStaging: support.preparer.continuesStaging,
             requiresUserDatabase: support.preparer.requiresUserDatabase,
             supportsAgentDerived: support.preparer.supportsAgentDerived,
+            baseGroup:
+              support.preparer.baseGroup === undefined
+                ? undefined
+                : () => support.preparer.baseGroup!(input.runtimePlan),
             eligibility: (_, context) => support.preparer.eligibility(input.runtimePlan, context),
             lookup: (_, context, steps, options) => support.preparer.lookup(input.runtimePlan, context, steps, options),
             materializeFrom: (_, context, purpose, source, materialize) =>
@@ -1625,9 +1632,15 @@ const dockerComposeProviderModule = {
     ),
 } as const satisfies SandboxProviderModule<DockerComposeProviderPlan>;
 
+const dockerBeforeCache = {
+  _tag: "RunPrepared",
+  coverage: sandboxState.all,
+  preparer: remoteSnapshotPreparer<DockerSnapshotPlan>(dockerSnapshotDriver),
+} as const;
+
 const dockerfileProviderModule = {
   id: "niceeval/dockerfile",
-  beforeCache: { _tag: "AttemptCaptured", coverage: sandboxState.all, requiresUserDatabase: true },
+  beforeCache: dockerBeforeCache,
   capabilities: {
     retention: { _tag: "Suspendable" },
     reuse: { _tag: "Supported" },
@@ -1660,7 +1673,7 @@ const dockerfileEphemeralProviderModule = {
 
 const dockerImageProviderModule = {
   id: "niceeval/docker-image",
-  beforeCache: { _tag: "AttemptCaptured", coverage: sandboxState.all, requiresUserDatabase: true },
+  beforeCache: dockerBeforeCache,
   capabilities: {
     retention: { _tag: "Suspendable" },
     reuse: { _tag: "Supported" },

@@ -1,7 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/sandbox/data-model.md
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { assertBeforeCacheSnapshotSchema } from "../../user-database/before-cache-schema.ts";
 import { UserDatabaseInvalid } from "../../user-database/errors.ts";
 import type { UserDatabaseRepositoryHandler } from "../../user-database/repository.ts";
@@ -10,12 +10,25 @@ import {
   SNAPSHOT_LEASE_MS,
   SnapshotLedgerEntry,
   SnapshotRepositoryRequest,
+  SnapshotSandboxHold,
   type BeforeCacheSnapshotRepositoryRequest,
   type BeforeCacheSnapshotRepositoryResult,
   type SnapshotLedgerResult,
 } from "./ledger.ts";
 
 const decodeEntry = Schema.decodeUnknownSync(SnapshotLedgerEntry);
+const decodeDeclarationDigest = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ declarationDigest: Schema.String })),
+);
+
+/** Declarations also record scheduling such as changeFrequency, which never decides whether a snapshot can be reused. */
+function sameContent(stored: string, requested: string): boolean {
+  if (stored === requested) return true;
+  const left = decodeDeclarationDigest(stored);
+  const right = decodeDeclarationDigest(requested);
+  return Option.isSome(left) && Option.isSome(right) && left.value.declarationDigest === right.value.declarationDigest;
+}
+
 const decodeRequest = Schema.decodeUnknownSync(SnapshotRepositoryRequest, { onExcessProperty: "error" });
 
 function entry(
@@ -81,7 +94,7 @@ function lookupReserve(
     beforeCacheKey,
   );
   if (ready !== undefined) {
-    if (ready.base_identity === request.baseIdentity && ready.declaration_json === request.declarationJson) {
+    if (ready.base_identity === request.baseIdentity && sameContent(ready.declaration_json, request.declarationJson)) {
       insertRunHold(database, ready, request.holdId, now);
       return { _tag: "Hit", entry: ready, holdId: request.holdId };
     }
@@ -306,6 +319,17 @@ function dispatchInside(database: DatabaseSync, request: BeforeCacheSnapshotRepo
             .run(id, provider, executionDomainId);
       }
       return { _tag: "Updated" };
+    }
+    case "list-sandbox-holds": {
+      const rows = database
+        .prepare(`SELECT h.hold_id, h.sandbox_id, s.snapshot_id, h.created_at FROM before_cache_snapshot_holds h
+        JOIN before_cache_snapshots s ON s.artifact_id = h.artifact_id
+        WHERE h.holder = 'sandbox' AND s.provider = ? AND s.execution_domain_id = ? AND s.snapshot_id IS NOT NULL`)
+        .all(provider, executionDomainId);
+      return {
+        _tag: "SandboxHolds",
+        holds: Schema.decodeUnknownSync(Schema.Array(SnapshotSandboxHold))(rows.map((row) => ({ ...row }))),
+      };
     }
     case "invalidate": {
       const row = current(database, request, request.artifactId);
