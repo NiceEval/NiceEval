@@ -79,6 +79,7 @@ export default defineExperiment({
   sandbox: dockerSandbox({ source: { type: "image", image: "fixture@sha256:${"a".repeat(64)}" } })
     .before(shell({ id: "setup", command: ${JSON.stringify(project.setupCommand)} })),
   evals: ["graded"],
+  attempts: 2,
 });
 `,
     ),
@@ -109,10 +110,13 @@ export default defineEval({
 const config = { maxConcurrency: 1, judgeProvider: OpenAIProvider({ model: "judge-default" }) };
 
 // The target that every plan starts from, without the cache preview that `--dry` adds.
+async function planSlots() {
+  return (await Effect.runPromise(prepareCurrentTarget({ cwd, config, freshImport: true }))).slots;
+}
+
 async function currentSlot(changes: Partial<Project> = {}) {
   await writeProject({ ...BASE, ...changes });
-  const target = await Effect.runPromise(prepareCurrentTarget({ cwd, config, freshImport: true }));
-  return target.slots[0]!;
+  return (await planSlots())[0]!;
 }
 
 const identify = async (changes?: Partial<Project>) => (await currentSlot(changes)).identity;
@@ -164,6 +168,31 @@ test("combined changes never cancel out, and undoing them restores both identiti
     { numRuns: 8, seed: 20261224 },
   );
   expect(await identify()).toEqual(base);
+});
+
+// @feature docs/feature/experiments/README.md#partial-reuse
+test("planning an unchanged project again gives every position the same identity", async () => {
+  const all = { ...EXECUTION, ...GRADING };
+  await fc.assert(
+    fc.asyncProperty(
+      fc.subarray(Object.keys(all) as Field[]),
+      fc.constantFrom(...Object.keys(LIFECYCLES)),
+      async (fields, lifecycle) => {
+        await writeProject({ ...BASE, ...Object.fromEntries(fields.map((field) => [field, all[field]])), lifecycle });
+        const identities = async () =>
+          (await planSlots()).map(({ attempt, executionIdentityDigest, identity, identityManifest }) => ({
+            attempt,
+            executionIdentityDigest,
+            identity,
+            identityManifest,
+          }));
+        const first = await identities();
+        expect(first).toHaveLength(2);
+        expect(await identities()).toEqual(first);
+      },
+    ),
+    { numRuns: 6, seed: 20261224 },
+  );
 });
 
 // @feature docs/feature/replayable-grading/README.md#identity-classification
