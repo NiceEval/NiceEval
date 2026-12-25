@@ -109,10 +109,13 @@ type RunAbsenceReason =
   | "budget-exhausted"
   | "stopped-by-failure"
   | "interrupted-before-publication"
-  | "dispatch-failed";
+  | "dispatch-failed"
+  | "execution-not-requested";
 ```
 
-`early-exit-satisfied` 表示按策略完成，不构成结果缺口。其它 reason 保留自己的 incomplete 或 error 含义。
+`early-exit-satisfied` 表示按策略完成，不构成结果缺口。
+`execution-not-requested` 表示该位置需要运行 Agent，而本次使用了 [`--regrade only` 或 `all`](../../replayable-grading/cli.md#参数)。
+其它 reason 保留自己的 incomplete 或 error 含义。
 Pass/Score 指标只以已发布且相应指标 available 的 Attempt 为指标分母；coverage 始终同时交付
 `published / expected`。
 
@@ -167,7 +170,8 @@ reference 先提交时，delete 拒绝并列出依赖 Run 与 AttemptLocator；d
 
 其它 Run 正在重判该 Run 的 Attempt 时，未发布的判分同样算作引用，delete 拒绝并列出那个 Run。
 
-rows 移除后，早于删除的 cutoff 不能再完整重建。新的读取发现任一 tombstone 的 revision 大于请求的 cutoff 时返回 `restart-required`。
+rows 移除后，早于删除的 cutoff 不能再完整重建。新的读取或续页发现任一 tombstone 的 revision 大于请求的 cutoff 时，Run 存储返回 `publication-cutoff-restart-required`，
+Inspection 将它交付为 `restart-required`。
 删除前已经开始的读取持有自己的 SQLite 快照，不受影响。
 
 提交后删除该 Run 的归档，规则见[归档的删除](../../result-retention/architecture.md#删除)。

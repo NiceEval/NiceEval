@@ -185,7 +185,7 @@ reference Member 的永久 Core 保存：
 
 没有已发布 Attempt 的 Planned attempt 不创建 Member。active Run 中它是 pending。Run close 时只能从以下闭集选择
 absence reason：`early-exit-satisfied | budget-exhausted | stopped-by-failure |
-interrupted-before-publication | dispatch-failed`。close 与全部 absence 在同一事务中提交。
+interrupted-before-publication | dispatch-failed | execution-not-requested`。close 与全部 absence 在同一事务中提交。
 
 新的 reuse planning 必须从 Core combined execution identity、Attempt outcome，以及固定 Assertions 和 Observability 重新校验，不能只信历史 action。
 跨 identity 还必须重验对应的有限规则与采用见证；它只为相同目标提供沿用依据，不改变 origin 的事实。

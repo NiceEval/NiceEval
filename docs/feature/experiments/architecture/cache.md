@@ -227,7 +227,8 @@ Assertions 必须以 `RecordAttachmentRead.available` 取得 exact decoded paylo
 为 `partial`、`not-recorded` 或 `invalid`，缺少 root activity，或不能组成连续 root window 时同样 fail closed；
 不会把 duration 伪造为 `0`。
 
-`errored`、`cancelled`、`interrupted`、`skipped`、不存在和无法读取的 Attempt 都不能 reuse。
+`errored`、`cancelled`、`interrupted`、不存在和无法读取的 Attempt 都不能 reuse。
+Verdict 为 `skipped` 的结果也不能 reuse，原因是 `verdict-ineligible`。已经 skip 而 Verdict 为 `failed` 的结果按 `failed` 判断。
 执行已完成而只有判分不合格时，先按[重判资格](../../replayable-grading/architecture.md#处理选择)判断，不直接重跑 Agent。
 Score 的 partial 或 unavailable 不能作为完整结果沿用；`scored` 不转换成 Pass Verdict。
 `runId` 是全局 Run identity，`slotId` 是 Run 内位置身份；两者都不要求与另一 Run 的目标相等。

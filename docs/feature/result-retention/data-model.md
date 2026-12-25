@@ -23,7 +23,7 @@ Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N
 
 `recoveries`、删除标记与发布时钟沿用[Run 架构](../run/architecture/README.md)的含义。
 Invocation、锁、租约与 State 表的形状由各自的 owner 定义，指向 Run、Slot 或 Attempt 的外键改为引用本页的表。
-Session 保存的 Run ID 不是外键，使 Run 可以删除；该 ID 必须存在于 `runs` 或删除标记中。
+Session 保存的 Run ID 不是外键，使 Run 可以删除；portable 校验要求该 ID 存在于 `runs` 或删除标记中。
 
 判分以 `(attempt_id, grading_id)` 为主键。上一份判分 ID 只说明来历，不是外键，也不阻止删除。
 `runs` 的 Invocation 对来源为 `archive` 的 Run 只是保存的 ID，不要求存在对应 Session。
