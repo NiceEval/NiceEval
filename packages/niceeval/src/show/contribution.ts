@@ -37,8 +37,7 @@ import { omitUndefined } from "../shared/omit-undefined.ts";
 import { openCurrentProjectSource, openDeclaredRunsSource } from "../inspection/project-source.ts";
 import {
   renderComparison,
-  comparisonEvidenceNote,
-  comparisonRegressions,
+  comparisonGateFailure,
   renderAttempt,
   renderAssertions,
   renderAssertionMatrix,
@@ -124,8 +123,10 @@ export const SHOW_CLI_OPTIONS = Object.freeze({
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 export const COMPARE_CLI_OPTIONS = Object.freeze({
   json: option({ type: "boolean", help: help("Print Inspection documents as JSON Lines.") }),
-  mode: option({ type: "string", help: help("Comparison mode: paired (default), side-by-side, or exact.") }),
-  "max-regressions": option({ type: "string", help: help("Maximum allowed regressions; paired or exact mode.") }),
+  "max-drop": option({
+    type: "string",
+    help: help("Allowed drop: percentage points for pass rates, points for scores. Exits 0, 1, or 3 if undecided."),
+  }),
   help: option({ type: "boolean", short: "h", help: help("Print compare help.") }),
 } satisfies Readonly<Record<string, CliOptionDefinition>>);
 const SHOW_HELP = `niceeval show — inspect results in the terminal
@@ -147,9 +148,11 @@ Execution: --trace <trace-id> [--from <eventId>], --actor <id>, --type <type>, -
 Execution keys: niceeval show @<locator> execution keys --trace <trace-id> [--key <key>]... [--continuation <token>].
 Usage: --reprice <file>. Assertions: --unmet. Assertion ID: --full. Run: --compact.
 `;
-const COMPARE_HELP = `niceeval compare <object>... -- <object>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+const COMPARE_HELP = `niceeval compare <object>... -- <object>... [--max-drop <n>] [--json]
 
 Objects: run:<id>, a bare Run ID, or exp:<id> for the results that show exp:<id> selects.
+--max-drop <n> allows the candidate to be n percentage points (pass rate) or n points (score) below the baseline.
+Exit codes with --max-drop: 0 the 95% interval stays within the allowed drop; 1 all of it is beyond; 3 insufficient evidence.
 `;
 type Requirements = CliArguments | CliInvocationFacts | CliOutput | ProjectConfiguration;
 type Error = CliFeatureError<InspectionCliCause>;
@@ -220,6 +223,9 @@ const write = (channel: "stdout" | "stderr", value: string) =>
   ).pipe(Effect.mapError((cause) => failure(`write ${channel}`, cause)));
 const usage = (message: string) => write("stderr", `${message}\n`).pipe(Effect.as(1));
 
+/** Separates "cannot tell" from a regression (1) and from the crash (2) and interrupt (130) codes. */
+const INSUFFICIENT_EVIDENCE_EXIT_CODE = 3;
+
 interface ComparisonSelection {
   readonly runIds: readonly Schema.Schema.Type<typeof RunIdSchema>[];
   readonly experimentIds: readonly Schema.Schema.Type<typeof ExperimentIdSchema>[];
@@ -245,8 +251,7 @@ function runShow(
   comparison?: {
     left: ComparisonSelection;
     right: ComparisonSelection;
-    mode: "paired" | "exact" | "side-by-side";
-    maxRegressions: number | undefined;
+    maxDrop: number | undefined;
   },
 ): Effect.Effect<number, Error, Requirements> {
   return Effect.gen(function* () {
@@ -400,8 +405,6 @@ function runShow(
     )
       return yield* usage("--include-history requires runs, exp:<id>, or an external Record overview.");
     const compare = comparison !== undefined;
-    const mode = comparison?.mode ?? "paired";
-    const maxRegressions = comparison?.maxRegressions;
     const facts = yield* Effect.flatMap(CliInvocationFacts, ({ facts }) => facts).pipe(
       Effect.mapError((cause) => failure("read invocation facts", cause)),
     );
@@ -564,7 +567,7 @@ function runShow(
           });
           for (const key of keys ?? []) flags.push("--key", key);
           if (full) flags.push("--full");
-          if (comparison !== undefined) flags.push("--mode", mode);
+          if (comparison?.maxDrop !== undefined) flags.push("--max-drop", String(comparison.maxDrop));
           const readAddress =
             comparison === undefined
               ? viewAddress
@@ -970,40 +973,37 @@ function runShow(
           const document = yield* select("runs.compare", () =>
             selectInspectionOperation(opened, {
               kind: "runs.compare",
-              mode,
               leftRunIds: comparison.left.runIds,
               rightRunIds: comparison.right.runIds,
               ...omitUndefined({
                 leftExperimentIds: experiments(comparison.left),
                 rightExperimentIds: experiments(comparison.right),
+                maxDrop: comparison.maxDrop,
               }),
             }),
           );
           if (json) yield* writeJson(document);
-          if (json && maxRegressions === undefined) return 0;
+          if (json && comparison.maxDrop === undefined) return 0;
           if (document.issues.length > 0)
             return yield* usage(`Comparison incomplete: ${document.issues.map((issue) => issue.code).join(", ")}.`);
-          const attempts = new Map<string, ReturnType<typeof projectAttempt>>();
-          for (const member of [...document.comparison.left.members, ...document.comparison.right.members]) {
-            if (attempts.has(member.locator)) continue;
-            const attempt = yield* select("attempt.get", () =>
-              selectInspectionOperation(opened, { kind: "attempt.get", locator: member.locator }),
-            );
-            const usageDocument = yield* select("attempt.usage", () =>
-              selectInspectionOperation(opened, { kind: "attempt.usage", locator: member.locator }),
-            );
-            attempts.set(member.locator, yield* project("attempt.get", () => projectAttempt(attempt, usageDocument)));
+          if (!json) {
+            const attempts = new Map<string, ReturnType<typeof projectAttempt>>();
+            for (const { locator } of [...document.comparison.left.members, ...document.comparison.right.members]) {
+              if (attempts.has(locator)) continue;
+              const attempt = yield* select("attempt.get", () =>
+                selectInspectionOperation(opened, { kind: "attempt.get", locator }),
+              );
+              const usageDocument = yield* select("attempt.usage", () =>
+                selectInspectionOperation(opened, { kind: "attempt.usage", locator }),
+              );
+              attempts.set(locator, yield* project("attempt.get", () => projectAttempt(attempt, usageDocument)));
+            }
+            yield* writeText(renderComparison(document.comparison, attempts));
           }
-          if (!json) yield* writeText(renderComparison(document.comparison, attempts));
-          const regressed = comparisonRegressions(document.comparison, attempts);
-          if (comparisonGateExitCode(regressed, maxRegressions) === 1) {
-            yield* write(
-              "stderr",
-              `Regression gate failed: ${regressed} regressed; maximum ${maxRegressions}.\n${comparisonEvidenceNote(document.comparison)}`,
-            );
-            return 1;
-          }
-          return 0;
+          const { gate } = document.comparison;
+          if (gate === null || gate.outcome === "passed") return 0;
+          yield* write("stderr", comparisonGateFailure(document.comparison));
+          return gate.outcome === "regressed" ? 1 : INSUFFICIENT_EVIDENCE_EXIT_CODE;
         }
         if (decodedLocator === undefined && runIds.length === 0 && experimentIds.length === 0) {
           if (current) {
@@ -1306,30 +1306,17 @@ export const compareCliCommand: CliCommandContribution<Requirements, Error> = Ob
       if (typeof rightSelection === "string") return yield* usage(rightSelection);
       if (!left.positionals.length || !right.positionals.length) return yield* usage(COMPARE_HELP);
       const values = { ...left.values, ...right.values };
-      const mode = values.mode ?? "paired";
-      if (mode !== "paired" && mode !== "exact" && mode !== "side-by-side")
-        return yield* usage("--mode must be paired, exact, or side-by-side.");
-      const threshold = values["max-regressions"];
-      const maxRegressions = threshold === undefined ? undefined : Number(threshold);
-      if (
-        threshold !== undefined &&
-        (typeof threshold !== "string" || !/^[0-9]+$/.test(threshold) || !Number.isSafeInteger(maxRegressions))
-      )
-        return yield* usage("--max-regressions must be a non-negative safe integer.");
-      if (mode === "side-by-side" && maxRegressions !== undefined)
-        return yield* usage("--max-regressions requires paired or exact mode.");
+      const drop = values["max-drop"];
+      if (drop !== undefined && (typeof drop !== "string" || !/^[0-9]+(\.[0-9]+)?$/.test(drop)))
+        return yield* usage("--max-drop must be a non-negative number.");
+      const maxDrop = drop === undefined ? undefined : Number(drop);
       return yield* runShow(values.json === true ? ["--json"] : [], {
         left: leftSelection,
         right: rightSelection,
-        mode,
-        maxRegressions,
+        maxDrop,
       });
     }),
 });
-
-export function comparisonGateExitCode(regressed: number, maximum: number | undefined): 0 | 1 {
-  return maximum !== undefined && regressed > maximum ? 1 : 0;
-}
 
 export type ShowOperationsInput =
   | { readonly kind: "overview"; readonly current: boolean; readonly includeHistory?: boolean }

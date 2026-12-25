@@ -1,7 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/architecture.md#paired-eval-difference
 import { Schema } from "effect";
-import { mean, pairedDifference } from "./paired-difference.ts";
+import { dropOutcome, mean, neededEvidence, pairedDifference } from "./paired-difference.ts";
 import type { InspectionAttemptResult } from "./results.ts";
 
 const ExcludedAttemptsSchema = Schema.Struct({
@@ -21,6 +21,7 @@ export const EvalDifferenceSchema = Schema.Struct({
   metrics: Schema.Array(
     Schema.Struct({
       metric: MetricNameSchema,
+      unit: Schema.Literals(["percentage-points", "points"]),
       evalCount: Schema.Number,
       samplesPerEval: Schema.Struct({ left: SampleRangeSchema, right: SampleRangeSchema }),
       difference: Schema.Number,
@@ -34,6 +35,8 @@ export const EvalDifferenceSchema = Schema.Struct({
       metric: MetricNameSchema,
       leftSamples: Schema.Number,
       rightSamples: Schema.Number,
+      /** 100 for a pass rate; the full points of a Score Eval. */
+      possible: Schema.Number,
       leftMean: Schema.Number,
       rightMean: Schema.Number,
       difference: Schema.Number,
@@ -46,10 +49,33 @@ export const EvalDifferenceSchema = Schema.Struct({
     sharedAttempts: Schema.Number,
     /** Evals without a usable sample of the same metric on both sides. */
     evalsWithoutPair: Schema.Number,
+    /** Evaluation kinds with usable samples but no Eval to compare. */
+    metricsWithoutPair: Schema.Array(MetricNameSchema),
   }),
 });
+export const DropGateSchema = Schema.Struct({
+  /** Allowed drop of the candidate, in percentage points for pass rates and in points for scores. */
+  maxDrop: Schema.Number,
+  outcome: Schema.Literals(["passed", "regressed", "inconclusive"]),
+  /** False when an Attempt or Eval on either side was left out of the comparison. */
+  complete: Schema.Boolean,
+  metrics: Schema.Array(
+    Schema.Struct({
+      metric: MetricNameSchema,
+      outcome: Schema.Literals(["passed", "regressed", "inconclusive"]),
+      reason: Schema.NullOr(Schema.Literals(["no-paired-evals", "interval-spans-limit"])),
+      /** More Evals, or more samples of the same Evals, projected to settle the gate. */
+      needed: Schema.NullOr(
+        Schema.Struct({ evals: Schema.NullOr(Schema.Number), samplesPerEval: Schema.NullOr(Schema.Number) }),
+      ),
+    }),
+  ),
+});
+export type DropGate = Schema.Schema.Type<typeof DropGateSchema>;
 export type EvalDifference = Schema.Schema.Type<typeof EvalDifferenceSchema>;
 type Metric = EvalDifference["metrics"][number]["metric"];
+const METRICS = ["pass-rate", "score"] as const;
+const outcomeOf = (metric: Metric) => (metric === "pass-rate" ? "binary" : "graded");
 
 /** One planned position on one side. */
 export interface ComparisonOutcome {
@@ -76,7 +102,7 @@ export function compareEvals(left: readonly ComparisonOutcome[], right: readonly
   );
   const sides = { left: collectSamples(left, shared), right: collectSamples(right, shared) };
   const evals = [...new Set([...left, ...right].map(({ evalId }) => evalId))].sort().flatMap((evalId) =>
-    (["pass-rate", "score"] as const).flatMap((metric) => {
+    METRICS.flatMap((metric) => {
       const row = compareEval(evalId, metric, sides.left.samples, sides.right.samples);
       return row === undefined ? [] : [row];
     }),
@@ -85,13 +111,14 @@ export function compareEvals(left: readonly ComparisonOutcome[], right: readonly
   return {
     method: "paired-eval-t",
     confidence: 0.95,
-    metrics: (["pass-rate", "score"] as const).flatMap((metric) => {
+    metrics: METRICS.flatMap((metric) => {
       const rows = evals.filter((row) => row.metric === metric);
-      const estimate = pairedDifference(rows, metric === "pass-rate" ? "binary" : "graded");
+      const estimate = pairedDifference(rows, outcomeOf(metric));
       if (estimate === undefined) return [];
       return [
         {
           metric,
+          unit: metric === "pass-rate" ? ("percentage-points" as const) : ("points" as const),
           evalCount: rows.length,
           samplesPerEval: {
             left: range(rows.map(({ leftSamples }) => leftSamples)),
@@ -107,8 +134,49 @@ export function compareEvals(left: readonly ComparisonOutcome[], right: readonly
       right: sides.right.excluded,
       sharedAttempts: shared.size,
       evalsWithoutPair: new Set([...left, ...right].map(({ evalId }) => evalId).filter((id) => !paired.has(id))).size,
+      metricsWithoutPair: METRICS.filter(
+        (metric) =>
+          !evals.some((row) => row.metric === metric) &&
+          [...sides.left.samples.values(), ...sides.right.samples.values()]
+            .flat()
+            .some((sample) => sample.metric === metric),
+      ),
     },
   };
+}
+
+/** Judges each evaluation kind on its own; percentage points and points never mix. */
+export function dropGate(value: EvalDifference, maxDrop: number): DropGate {
+  const metrics: DropGate["metrics"] = [
+    ...value.metrics.map(({ metric, interval }) => {
+      const outcome = dropOutcome(interval, maxDrop);
+      const rows = value.evals.filter((row) => row.metric === metric);
+      return outcome === "inconclusive"
+        ? {
+            metric,
+            outcome,
+            reason: "interval-spans-limit" as const,
+            needed: neededEvidence(rows, outcomeOf(metric), maxDrop),
+          }
+        : { metric, outcome, reason: null, needed: null };
+    }),
+    ...value.excluded.metricsWithoutPair.map((metric) => ({
+      metric,
+      outcome: "inconclusive" as const,
+      reason: "no-paired-evals" as const,
+      needed: null,
+    })),
+  ];
+  function outcome(): DropGate["outcome"] {
+    if (metrics.some((metric) => metric.outcome === "regressed")) return "regressed";
+    // Without any paired Eval there is no evidence, so an empty comparison never passes.
+    return metrics.length > 0 && metrics.every((metric) => metric.outcome === "passed") ? "passed" : "inconclusive";
+  }
+  return { maxDrop, outcome: outcome(), complete: isComplete(value.excluded), metrics };
+}
+
+function isComplete({ left, right, evalsWithoutPair }: EvalDifference["excluded"]): boolean {
+  return evalsWithoutPair === 0 && [left, right].every((side) => Object.values(side).every((count) => count === 0));
 }
 
 function range(values: readonly number[]) {
@@ -134,7 +202,7 @@ function collectSamples(outcomes: readonly ComparisonOutcome[], shared: Readonly
     }
     let sample: Pick<Sample, "metric" | "value" | "possible">;
     if (verdict === "passed" || verdict === "failed")
-      sample = { metric: "pass-rate", value: verdict === "passed" ? 1 : 0, possible: 1 };
+      sample = { metric: "pass-rate", value: verdict === "passed" ? 100 : 0, possible: 100 };
     else if (verdict === "scored" && score.state === "complete" && score.possible > 0)
       sample = { metric: "score", value: score.earned, possible: score.possible };
     else {
@@ -162,14 +230,12 @@ function compareEval(
   if (strata.length === 0) return undefined;
   const usedLeft = left.filter(({ stratum }) => strata.includes(stratum));
   const usedRight = right.filter(({ stratum }) => strata.includes(stratum));
-  // An Attempt that stopped early records fewer possible points, so both sides share the largest total.
+  // An Attempt that stopped early records fewer possible points; the largest total is the full Eval.
   const possible = Math.max(...[...usedLeft, ...usedRight].map((sample) => sample.possible));
   // The same Eval in several Experiments stays one unit; each Experiment carries equal weight.
   const average = (samples: readonly Sample[]) =>
     mean(
-      strata.map((stratum) =>
-        mean(samples.filter((sample) => sample.stratum === stratum).map(({ value }) => value / possible)),
-      ),
+      strata.map((stratum) => mean(samples.filter((sample) => sample.stratum === stratum).map(({ value }) => value))),
     );
   const leftMean = average(usedLeft);
   const rightMean = average(usedRight);
@@ -178,6 +244,7 @@ function compareEval(
     metric,
     leftSamples: usedLeft.length,
     rightSamples: usedRight.length,
+    possible,
     leftMean,
     rightMean,
     difference: rightMean - leftMean,

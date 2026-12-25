@@ -2,7 +2,7 @@
 // @concord-implements docs/feature/inspection/README.md
 // @concord-implements docs/feature/inspection/architecture.md
 // @concord-implements docs/feature/inspection/use-case/inspection-check-completeness.md
-import { EvalDifferenceSchema } from "./compare-evals.ts";
+import { DropGateSchema, EvalDifferenceSchema } from "./compare-evals.ts";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
@@ -118,14 +118,11 @@ const RunsListSuccessMetadataSchema = Schema.Struct({
   issues: Schema.Tuple([]),
   evidence: Schema.Struct({ refs: Schema.Array(Schema.String) }),
 });
-const CompareIssueSchema = Schema.Union([
-  Schema.Struct({
-    code: Schema.Literal("selection-run-missing"),
-    side: Schema.Literals(["left", "right"]),
-    runId: Schema.String,
-  }),
-  Schema.Struct({ code: Schema.Literal("comparison-member-set-mismatch") }),
-]);
+const CompareIssueSchema = Schema.Struct({
+  code: Schema.Literal("selection-run-missing"),
+  side: Schema.Literals(["left", "right"]),
+  runId: Schema.String,
+});
 const CompareSuccessMetadataSchema = SuccessMetadataSchema.pipe(
   Schema.fieldsAssign({ issues: Schema.Array(CompareIssueSchema) }),
 );
@@ -149,7 +146,6 @@ const ArtifactsResultSchema = Schema.Union([
   }),
 ]);
 const ComparisonMemberSchema = Schema.Struct({
-  key: Schema.String,
   runId: Schema.String,
   plannedAttemptId: Schema.String,
   evalId: Schema.String,
@@ -162,14 +158,11 @@ const ComparisonSideSchema = Schema.Struct({
   members: Schema.Array(ComparisonMemberSchema),
 });
 const RunsCompareResultSchema = Schema.Struct({
-  mode: Schema.Literals(["side-by-side", "exact", "paired"]),
   left: ComparisonSideSchema,
   right: ComparisonSideSchema,
-  exactMemberSet: Schema.Boolean,
-  pairs: Schema.Array(
-    Schema.Struct({ key: Schema.String, left: ComparisonMemberSchema, right: ComparisonMemberSchema }),
-  ),
-  evalDifference: Schema.NullOr(EvalDifferenceSchema),
+  evalDifference: EvalDifferenceSchema,
+  /** Null when the request sets no `maxDrop`. */
+  gate: Schema.NullOr(DropGateSchema),
 });
 
 const spec = <
@@ -410,11 +403,11 @@ export const inspectionProtocolRegistry = Object.freeze({
   }),
   "runs.compare": spec({
     request: operation("runs.compare", {
-      mode: Schema.Literals(["side-by-side", "exact", "paired"]),
       leftRunIds: RunIdsSchema,
       rightRunIds: RunIdsSchema,
       leftExperimentIds: Schema.optional(ProjectExperimentIdsSchema),
       rightExperimentIds: Schema.optional(ProjectExperimentIdsSchema),
+      maxDrop: Schema.optional(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0))),
     }),
     result: { comparison: RunsCompareResultSchema },
     factKinds: ["core", "assertions"],

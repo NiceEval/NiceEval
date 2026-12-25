@@ -849,25 +849,21 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-  test("compare enforces comparison modes and --max-regressions gate exit codes", async () => {
+  test("compare lists each Eval of both Runs and its changed Attempts", async () => {
     const cmpRuns = (await Effect.runPromise(runHost.list({ cwd }))).runs
       .filter((run) => run.experimentId === "cmp-exp")
       .map((run) => run.runId);
     const baseRunId = cmpRuns.find((id) => id !== altRunId)!;
-
-    const passGate = await runCli(cwd, ["compare", baseRunId, "--", altRunId, "--mode", "paired", "--max-regressions", "1"]);
-    expect(passGate.code, passGate.stderr).toBe(0);
-    expect(passGate.stdout).toContain("Regressed");
-
-    const failGate = await runCli(cwd, ["compare", baseRunId, "--", altRunId, "--mode", "paired", "--max-regressions", "0"]);
-    expect(failGate.code).toBe(1);
-    expect(failGate.stderr).toContain("Regression gate failed");
-
-    const sideBySide = await runCli(cwd, ["compare", baseRunId, "--", altRunId, "--mode", "side-by-side", "--json"]);
-    expect(sideBySide.code, sideBySide.stderr).toBe(0);
-    const doc = decodeNdjson(sideBySide.stdout)[0]!;
+    const text = await runCli(cwd, ["compare", baseRunId, "--", altRunId]);
+    expect(text.code, text.stderr).toBe(0);
+    const json = await runCli(cwd, ["compare", baseRunId, "--", altRunId, "--json"]);
+    const doc = decodeNdjson(json.stdout)[0]!;
     if (doc.outcome !== "success" || doc.operation !== "runs.compare") throw new Error("Expected compare doc");
-    expect(doc.comparison.pairs).toEqual([]);
+    expect(doc.comparison.gate).toBeNull();
+    const changed = doc.comparison.evalDifference.evals.filter(({ difference }) => difference < 0);
+    expect(changed.length).toBeGreaterThan(0);
+    for (const { evalId } of changed) expect(text.stdout).toContain(evalId);
+    expect(text.stdout).not.toMatch(/regressed/iu);
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison

@@ -6,7 +6,7 @@
 
 ```sh
 niceeval show [<对象>...] [<方面>] [<ID>] [--json] [--explain] [--all] [--continuation <token>] [方面专属 flag]
-niceeval compare <对象>... -- <对象>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+niceeval compare <对象>... -- <对象>... [--max-drop <n>] [--json]
 niceeval view [<对象>] [<方面>] [<ID>]
 ```
 
@@ -735,7 +735,7 @@ Events 的全部人读字符串按码点去掉控制字符与双向格式控制�
 ## 比较两组 Run
 
 ```sh
-niceeval compare <对象>... -- <对象>... [--mode paired|side-by-side|exact] [--max-regressions <n>] [--json]
+niceeval compare <对象>... -- <对象>... [--max-drop <n>] [--json]
 niceeval compare exp:harness/stable -- exp:harness/canary
 ```
 
@@ -746,19 +746,16 @@ niceeval compare exp:harness/stable -- exp:harness/canary
 输出列出两侧实际使用的 Run，机器结果在 `left.runs`、`right.runs` 与 `experimentIds` 中给出。
 Experiment 没有可用结果时，命令以 `inspection-selection-missing` 失败并写出该 `exp:<id>`，不改用更早的 Run。
 
-`--mode` 默认为 `paired`，亦可选 `side-by-side` 或 `exact`。`--json` 写一行 `runs.compare` 的 document，规则同 [machine 输出与错误面](#machine-输出与错误面)。
+`--json` 写一行 `runs.compare` 的 document，规则同 [machine 输出与错误面](#machine-输出与错误面)。
+比较只有一种方式：以题为单位，每题先汇总多次采样，再比较两侧。同一序号的两次采样没有对应关系，不逐次配对。
 
-`paired` 模式按 `(evalId, attemptOrdinal)` 逐题配对，呈现两侧 Verdict、Score、Transition、得分差与成本差。
-Transition 列区分 `stable-passed`、`stable-failed`、`regressed`、`improved` 与 `incomparable`。
+输出按评估类型分别写出：
 
-同一序号的两次采样没有对应关系，单次 `passed → failed` 可能只是随机波动。因此 `paired` 与 `exact` 还按题汇总，写出以下内容：
-
-- 候选减对照的平均差值、95% 区间与结论 `better`、`worse` 或 `inconclusive`。
+- 候选减对照的平均差值、95% 区间与结论 `better`、`worse` 或 `inconclusive`。Pass Eval 以百分点计，Score Eval 以分计。
 - 参与比较的题数，以及两侧每题的采样数。
 - 未计入的 `errored`、`skipped`、缺失与无完整得分的 Attempt，两侧共用的 Attempt，以及没有配对的题。
 
-通过率与得分分别给出结论。机器结果是 `comparison.evalDifference`，`side-by-side` 时为 `null`。
-没有可配对的题时 `metrics` 为空，文本写 `inconclusive`。方法、假设与局限见[按题比较的区间](architecture.md#paired-eval-difference)。
+机器结果是 `comparison.evalDifference`。没有可配对的题时 `metrics` 为空。方法、假设与局限见[按题比较的区间](architecture.md#paired-eval-difference)。
 
 ```text
 Difference across Evals · pass rate
@@ -769,8 +766,31 @@ Evals compared        20
 Samples per Eval      1 baseline; 1 candidate
 ```
 
-指定 `--max-regressions <n>` 时，若退化题数超过门限则以非零退出，用于 CI 对照版本发布门禁（见 [REL-6](../../../user-story.md#周芷宁在发布前选出更合适的-agent-配置)）。
-门限只数单次退化，不读取按题结论。门禁失败而结论是 `inconclusive` 时，错误输出说明证据不足。
+最后一张表列出有变化的题：两侧的通过率或得分、变化、平均成本差和示例 Attempt，下降最多的排在最前。
+只在一侧有结果或没有可用采样的题也列出，标为 `not compared`。没有变化的题只写题数与平均成本差，逐题数据用 `--json` 读取。
+
+### 下降门禁 {#drop-gate}
+
+`--max-drop <n>` 允许候选比对照低 `n`：Pass Eval 以百分点计，Score Eval 以每题平均分计。`n` 是非负数，可以带小数。
+判定只看 95% 区间：
+
+| 区间 | 判定 | 退出码 |
+|---|---|---:|
+| 下界不低于 `-n` | `passed` | 0 |
+| 上界低于 `-n` | `regressed` | 1 |
+| 其余情况，或没有可配对的题 | `inconclusive` | 3 |
+
+同时有 Pass 与 Score 时分别判定，不合成一个数。任一类 `regressed` 则退出 1；否则任一类 `inconclusive` 则退出 3。
+
+证据不足时，文本写出缺什么：没有可配对的题，或者按现有结果推算大约需要多少题、每题多少次采样。
+真实差值贴近门限时，增加采样也难以判定，文本改为建议放宽门限。`--max-drop 0` 只有候选明显更好时才会通过。
+
+执行错误、跳过和缺失不当作失败，也不改变退出码。它们使 `complete` 为 `false`，文本写 `Coverage incomplete`。
+机器结果是 `comparison.gate`，含 `maxDrop`、`outcome`、`complete` 与按类型的 `metrics`；没有传 `--max-drop` 时为 `null`，命令退出 0。
+
+参数、读取或选择错误也以 1 退出，但不输出 `gate`。自动流程用 `gate.outcome` 区分它与退化。
+CI 用法见[对照版本发布门禁](../experiments/use-case/machine-output-ci-gate.md#对照版本发布门禁)。
+
 文本输出的 `Next` 与 document 的 `links` 指向两侧的 Run 与发生变化的 Attempt。
 
 ### 跨 Experiment 的判据矩阵

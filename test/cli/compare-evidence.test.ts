@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
-import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Effect } from "effect";
 import { experimentHost } from "niceeval/experiment/host";
@@ -142,14 +141,14 @@ describe("compare evidence and failed Attempt causes", () => {
       },
     ]);
     const { lower, upper } = same.evalDifference!.metrics[0]!.interval;
-    expect(lower).toBeLessThan(-0.05);
-    expect(upper).toBeGreaterThan(0.05);
+    expect(lower).toBeLessThan(-5);
+    expect(upper).toBeGreaterThan(5);
 
     const worse = await comparison(cwd, runs.base!, "--", runs.worse!);
-    expect(worse.evalDifference?.metrics).toMatchObject([{ difference: -1, conclusion: "worse" }]);
+    expect(worse.evalDifference?.metrics).toMatchObject([{ difference: -100, conclusion: "worse" }]);
     const better = await comparison(cwd, runs.worse!, "--", runs.base!);
-    expect(better.evalDifference?.metrics).toMatchObject([{ difference: 1, conclusion: "better" }]);
-    expect((await comparison(cwd, runs.base!, "--", runs.same!, "--mode", "side-by-side")).evalDifference).toBeNull();
+    expect(better.evalDifference?.metrics).toMatchObject([{ difference: 100, conclusion: "better" }]);
+    expect(better.gate).toBeNull();
   });
 
   // @feature docs/feature/inspection/README.md#comparison-evidence
@@ -167,29 +166,65 @@ describe("compare evidence and failed Attempt causes", () => {
     const self = await comparison(cwd, runs.base!, "--", runs.base!);
     expect(self.evalDifference).toMatchObject({ metrics: [], excluded: { sharedAttempts: 16, evalsWithoutPair: 8 } });
     const text = await runCli(cwd, ["compare", runs.base!, "--", runs.base!]);
-    expect(text.stdout).toContain("inconclusive");
+    expect(text.stdout).toContain("insufficient evidence: no Eval has usable samples on both sides");
   });
 
   // @feature docs/feature/inspection/README.md#comparison-evidence
   test("scores a stopped Attempt against the full points of its Eval", async () => {
     const points = await comparison(cwd, "exp:points-base", "--", "exp:points-next");
     expect(points.evalDifference?.metrics).toMatchObject([{ metric: "score", evalCount: 1, conclusion: "inconclusive" }]);
-    expect(points.evalDifference?.evals).toMatchObject([{ evalId: "points", leftMean: 1, rightMean: 0.25, difference: -0.75 }]);
+    expect(points.evalDifference?.evals).toMatchObject([{ evalId: "points", possible: 4, leftMean: 4, rightMean: 1, difference: -3 }]);
   });
 
   // @feature docs/feature/inspection/README.md#comparison-evidence
-  test("states weak evidence in text without changing the regression gate", async () => {
-    const weak = await runCli(cwd, ["compare", "exp:points-base", "--", "exp:points-next"]);
-    expect(weak.code, weak.stderr).toBe(0);
-    expect(weak.stdout.replace(/\s+/gu, " ")).toContain("inconclusive (insufficient evidence");
+  test("--max-drop separates a safe candidate, a regression and insufficient evidence", async () => {
+    const cases = [
+      { right: "same", maxDrop: "20", code: 0, outcome: "passed", complete: true },
+      { right: "same", maxDrop: "10", code: 3, outcome: "inconclusive", complete: true },
+      { right: "worse", maxDrop: "20", code: 1, outcome: "regressed", complete: true },
+      { right: "broken", maxDrop: "5.5", code: 3, outcome: "inconclusive", complete: false },
+      // Every Attempt is shared, so there is nothing to compare; even a full drop allowance cannot pass.
+      { right: "base", maxDrop: "100", code: 3, outcome: "inconclusive", complete: false },
+    ];
+    for (const { right, maxDrop, code, ...gate } of cases) {
+      const argv = ["compare", runs.base!, "--", runs[right]!, "--max-drop", maxDrop, "--json"];
+      const result = await runCli(cwd, argv);
+      expect(result.code, `${right} ${maxDrop} ${result.stderr}`).toBe(code);
+      const document = decode(result.stdout);
+      if (document.outcome !== "success" || document.operation !== "runs.compare") throw new Error("Expected compare");
+      expect(document.comparison.gate).toMatchObject({ ...gate, maxDrop: Number(maxDrop) });
+    }
+  });
 
-    await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 0, max: 20 }), async (maximum) => {
-        const gate = await runCli(cwd, ["compare", runs.base!, "--", runs.worse!, "--max-regressions", String(maximum)]);
-        expect(gate.code).toBe(maximum < 16 ? 1 : 0);
-      }),
-      { seed: 1224, numRuns: 2, examples: [[15], [16]] },
-    );
+  // @feature docs/feature/inspection/README.md#comparison-evidence
+  test("--max-drop text says what evidence is missing and lists changed Evals", async () => {
+    const flat = (text: string) => text.replace(/\s+/gu, " ");
+    const weak = await runCli(cwd, ["compare", runs.base!, "--", runs.same!, "--max-drop", "10"]);
+    expect(weak.code).toBe(3);
+    expect(flat(weak.stdout)).toMatch(/insufficient evidence: .* about \d+ samples per Eval or \d+ Evals would settle it/u);
+    expect(flat(weak.stdout)).toContain("Changed 0 Unchanged 8;");
+    expect(weak.stderr).toContain("Drop gate undecided: Pass rate insufficient evidence");
+
+    const worse = await runCli(cwd, ["compare", runs.base!, "--", runs.worse!, "--max-drop", "5"]);
+    expect(worse.code).toBe(1);
+    expect(worse.stderr).toContain("Drop gate failed: Pass rate regressed");
+    for (const id of QUESTIONS) expect(worse.stdout).toContain(id);
+    expect(worse.stdout).toContain("-100.0");
+    expect(worse.stdout).toContain(`-- run:${runs.worse} --max-drop 5 --json`);
+
+    const broken = await runCli(cwd, ["compare", runs.base!, "--", runs.broken!, "--max-drop", "100"]);
+    expect(broken.code, broken.stderr).toBe(0);
+    expect(flat(broken.stdout)).toContain("incomplete: some Attempts or Evals were not compared");
+    expect(broken.stdout).toContain("2 errored");
+  });
+
+  // @feature docs/feature/inspection/README.md#comparison-evidence
+  test("compare rejects invalid drops and the removed options", async () => {
+    for (const flags of [["--max-drop", "abc"], ["--max-drop=-1"], ["--max-regressions", "0"], ["--mode", "exact"]]) {
+      const result = await runCli(cwd, ["compare", runs.base!, "--", runs.same!, ...flags]);
+      expect(result.code, flags.join(" ")).toBe(1);
+      expect(result.stdout).toBe("");
+    }
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison
@@ -202,7 +237,7 @@ describe("compare evidence and failed Attempt causes", () => {
       right: { ...byRun.right, experimentIds: ["worse"] },
     });
     const mixed = await comparison(cwd, runs.base!, "--", "exp:worse");
-    expect(mixed.pairs).toEqual(byRun.pairs);
+    expect(mixed.evalDifference).toEqual(byRun.evalDifference);
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison
@@ -210,7 +245,7 @@ describe("compare evidence and failed Attempt causes", () => {
     const text = await runCli(cwd, ["compare", "exp:base", "--", "exp:worse"]);
     expect(text.stdout).toContain(`run:${runs.base}`);
     expect(text.stdout).toContain(`run:${runs.worse}`);
-    expect(text.stdout).toContain("niceeval compare exp:base -- exp:worse --mode paired --json");
+    expect(text.stdout).toContain("niceeval compare exp:base -- exp:worse --json");
     expect(text.stdout).toContain("candidate is worse");
 
     const shown = await runCli(cwd, ["show", "exp:base", "--json"]);

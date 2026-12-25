@@ -333,43 +333,31 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
   });
 
   // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-  test("runs.compare honors mode denominators, exactMemberSet, and missing Run issues across fast-check choices", async () => {
+  test("runs.compare keeps the members of each side and names missing Runs", async () => {
     await withOperational(cwd, (facts) => {
+      const known = [passRunId, scoreRunId, matrixBaseRunId, matrixNextRunId];
+      const missing = "run_missing0000000000000000" as RunId;
+      const side = fc.constantFrom(...known, missing);
       fc.assert(
-        fc.property(
-          fc.constantFrom("paired", "side-by-side", "exact"),
-          fc.constantFrom(
-            [passRunId, passRunId, true] as const,
-            [passRunId, scoreRunId, false] as const,
-            [matrixBaseRunId, matrixNextRunId, false] as const,
-            [passRunId, "run_missing0000000000000000" as RunId, false] as const,
-          ),
-          (mode, [leftRunId, rightRunId, expectedExact]) => {
-            const doc = selectInspectionOperation(facts, {
-              kind: "runs.compare",
-              mode,
-              leftRunIds: [leftRunId],
-              rightRunIds: [rightRunId],
-            });
-            expect(doc.comparison.mode).toBe(mode);
-            expect(doc.comparison.exactMemberSet).toBe(expectedExact);
-            if (mode === "side-by-side") {
-              expect(doc.comparison.pairs).toEqual([]);
-            } else if (expectedExact) {
-              expect(doc.comparison.pairs.length).toBe(doc.comparison.left.members.length);
-            }
-            if (mode === "exact" && !expectedExact) {
-              expect(doc.issues).toEqual(
-                expect.arrayContaining([expect.objectContaining({ code: "comparison-member-set-mismatch" })]),
-              );
-            }
-            if (rightRunId === "run_missing0000000000000000") {
-              expect(doc.issues).toEqual(
-                expect.arrayContaining([expect.objectContaining({ code: "selection-run-missing", side: "right" })]),
-              );
-            }
-          },
-        ),
+        fc.property(side, side, (leftRunId, rightRunId) => {
+          const doc = selectInspectionOperation(facts, {
+            kind: "runs.compare",
+            leftRunIds: [leftRunId],
+            rightRunIds: [rightRunId],
+          });
+          const { left, right } = doc.comparison;
+          for (const [members, runId] of [
+            [left.members, leftRunId],
+            [right.members, rightRunId],
+          ] as const) {
+            expect(members.every((member) => member.runId === runId)).toBe(true);
+            expect(members.length > 0).toBe(runId !== missing);
+          }
+          expect(doc.issues).toEqual([
+            ...(leftRunId === missing ? [{ code: "selection-run-missing", side: "left", runId: missing }] : []),
+            ...(rightRunId === missing ? [{ code: "selection-run-missing", side: "right", runId: missing }] : []),
+          ]);
+        }),
         { numRuns: 12, seed: 2040 },
       );
     });

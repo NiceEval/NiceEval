@@ -25,7 +25,7 @@ Run facts at PublicationCutoff → shared fixed Inspection operation
 | 一个精确 Attempt 的依据与调试事实 | `attempt.get` 交付身份、outcome、Verdict、score、Assertion 摘要、Evidence coverage、section 状态、诊断条目与提前停止的位置。`attempt.sources`、`attempt.trace`、`attempt.timing`、`attempt.usage` 和 `attempt.diff` 交付各固定切片。 |
 | execution 中的一项已发布详情 | `attempt.trace.detail` 按 `itemId`、`toolOccurrenceId`、`commandId` 或通用轨迹的稳定 `eventId` / `evidenceId` 读取一项详情；原始 JSON Evidence 按已登记定位读取并有界续读。`attempt.assertion.detail` 按 `entryId` 交付一项 Assertion 调试依据。 |
 | 收窄查看范围 | 每个 operation 的穷尽 request 只接受其声明的 Experiment、Run、Attempt 或 comparison selection。 |
-| 两组 Run 的质量与成本 | `runs.compare` 以 `side-by-side`、`exact` 或 `paired` 返回成员、分母、missing、Evidence 与可比性，并给出按题汇总的差值、区间与结论。 |
+| 两组 Run 的质量与成本 | `runs.compare` 返回两侧成员、Evidence，以及按题汇总的差值、区间与结论；可按允许的下降幅度给出判定。 |
 | 一次读取会读什么、怎样解释 | 任一 `show` 命令加 `--explain`，给出 source、selection、comparison mode 与 fact kinds，不读取重 payload。 |
 
 机器 document 始终保留 selection audit、denominator、limits、issues 与 Evidence。
@@ -66,13 +66,14 @@ facts reader。每次读取先确定 selection 和 exact `PublicationCutoff`，�
 
 ### 精确读回与比较 {#exact-read-and-comparison}
 
-观察机器文档、查询、终端 show 和比较结果。同一身份始终指向同一目标，各模式遵守自己的分母与匹配规则，缺失成本或 partial coverage 仍可见。动作包括切换 Run、Experiment、Eval、Attempt 与比较模式。
+观察机器文档、查询、终端 show 和比较结果。同一身份始终指向同一目标，比较保留各侧成员并写出未配对的题，缺失成本或 partial coverage 仍可见。动作包括切换 Run、Experiment、Eval 与 Attempt。
 
 ### 比较的证据强度 {#comparison-evidence}
 
 观察比较结果的文本、机器文档与退出码。两侧相同时，按题结论误报差异的比例不超过区间的标称水平。
-样本再少或差值全为零，区间仍有宽度。执行错误、跳过与缺失只改变计数，不改变差值。
-动作包括改变题数、采样数和通过率，交换两侧，加入未完成的 Attempt，以及沿用同一 Attempt。
+样本再少或差值全为零，区间仍有宽度。执行错误、跳过与缺失只改变计数和完整性，不改变差值。
+下降门禁对通过、退化和证据不足给出不同退出码；没有可配对的题时不会通过，两类评估各自判定。
+动作包括改变题数、采样数、通过率和允许的下降幅度，交换两侧，加入未完成的 Attempt，以及沿用同一 Attempt。
 
 ### 判定原因 {#verdict-causes}
 

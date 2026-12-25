@@ -101,7 +101,7 @@ pnpm --silent exec niceeval show @<locator> assertions <entry-id> --json
 
 需要浏览器界面时运行 `pnpm exec niceeval view run:<run-id> --no-open`。不要解析 View 页面，也不要直接查询 SQLite 里的表。
 
-比较两个 Run 用 `runs.compare`。它的 `exact` 和 `paired` 模式遇到无法对齐的评估或配对时会直接拒绝，不会悄悄缩小分母。
+比较两个 Run 用 `runs.compare`。它只比较两侧都有可用结果的题，并单独写出未配对的题和未计入的 Attempt，不会悄悄缩小分母。
 
 ## 读懂成批错误
 

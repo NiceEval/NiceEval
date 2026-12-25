@@ -216,6 +216,9 @@ argv、配置或 selector 无法建立 Invocation 时，CLI 输出 `error:`，�
 
 同一调用命中多项时取表中更高优先级。功能自己的 receipt、diagnostic 与 typed failure 保存细分原因；退出码不复制第二套领域分类。
 
+`niceeval compare --max-drop` 另有一个退出码 `3`，表示证据不足，不能判定候选是否退化。`0` 表示通过，`1` 表示退化或命令失败。
+判定规则见[下降门禁](feature/inspection/cli.md#drop-gate)。没有其它命令使用 `3`。
+
 有关 budget、首过即停、失败停止派发和细分错误的规则，见 [Runner](runner.md) 与 [执行失败分类](feature/error-classification/README.md)。
 
 ## 相关阅读

@@ -3299,168 +3299,44 @@ export function traceSelector(value: TraceView, id: string) {
 }
 
 type Comparison = import("../inspection/index.ts").InspectionSuccessDocumentFor<"runs.compare">["comparison"];
+type ComparisonMetric = Comparison["evalDifference"]["metrics"][number];
 export type ComparisonAttempt = Pick<AttemptView, "verdict" | "score" | "totalCosts">;
 type ComparisonAttempts = ReadonlyMap<string, ComparisonAttempt>;
 
-export function comparisonTransition(left: Pick<AttemptView, "verdict">, right: Pick<AttemptView, "verdict">): string {
-  if (left.verdict === "passed" && right.verdict === "passed") return "stable-passed";
-  if (left.verdict === "scored" && right.verdict === "scored") return "stable-scored";
-  if (left.verdict === "failed" && right.verdict === "failed") return "stable-failed";
-  if (left.verdict === "passed" && right.verdict === "failed") return "regressed";
-  if (left.verdict === "failed" && right.verdict === "passed") return "improved";
-  return "incomparable";
+const COST_DIGITS = 4;
+
+/** Mean recorded cost per currency, as integers of 10^-places so money never passes through binary floats. */
+function meanCosts(attempts: readonly ComparisonAttempt[], places: number): ReadonlyMap<string, bigint> | undefined {
+  if (attempts.length === 0 || attempts.some(({ totalCosts }) => totalCosts?.state !== "complete")) return undefined;
+  const totals = new Map<string, bigint>();
+  for (const { totalCosts } of attempts)
+    for (const { currency, value } of totalCosts!.values) {
+      const [whole, fraction = ""] = value.split(".");
+      totals.set(currency, (totals.get(currency) ?? 0n) + BigInt(`${whole}${fraction.padEnd(places, "0")}`));
+    }
+  return new Map([...totals].map(([currency, total]) => [currency, total / BigInt(attempts.length)]));
 }
 
-export function comparisonRegressions(comparison: Comparison, attempts: ComparisonAttempts): number {
-  return comparison.pairs.filter(
-    ({ left, right }) =>
-      comparisonTransition(attempts.get(left.locator)!, attempts.get(right.locator)!) === "regressed",
-  ).length;
-}
-
-function comparisonCostDelta(left: ComparisonAttempt, right: ComparisonAttempt): string {
-  if (left.totalCosts?.state !== "complete" || right.totalCosts?.state !== "complete") return "unavailable";
-  const currencies = new Set([...left.totalCosts.values, ...right.totalCosts.values].map(({ currency }) => currency));
-  return (
-    [...currencies]
-      .map((currency) => {
-        const a = left.totalCosts!.values.find((value) => value.currency === currency);
-        const b = right.totalCosts!.values.find((value) => value.currency === currency);
-        if (a === undefined || b === undefined) return `${currency} unavailable`;
-        // Align decimal places before subtraction so recorded money never passes through binary floats.
-        const places = Math.max(a.value.split(".")[1]?.length ?? 0, b.value.split(".")[1]?.length ?? 0);
-        const integer = (value: string) => {
-          const [whole, fraction = ""] = value.split(".");
-          return BigInt(`${whole}${fraction.padEnd(places, "0")}`);
-        };
-        const delta = integer(b.value) - integer(a.value);
-        const digits = (delta < 0n ? -delta : delta).toString().padStart(places + 1, "0");
-        function deltaSign(): string {
-          if (delta < 0n) return "-";
-          return delta > 0n ? "+" : "";
-        }
-        return `${currency} ${deltaSign()}${places === 0 ? digits : `${digits.slice(0, -places)}.${digits.slice(-places)}`}`;
-      })
-      .join("; ") || "No charged calls"
-  );
-}
-
-type TriageCategory =
-  | "execution-error"
-  | "regressed"
-  | "mixed/flaky"
-  | "persistent-failed"
-  | "score-changed"
-  | "recovered"
-  | "stable-passed"
-  | "stable-scored";
-
-const TRIAGE_PRIORITY: Readonly<Record<TriageCategory, number>> = {
-  "execution-error": 0,
-  regressed: 1,
-  "mixed/flaky": 2,
-  "persistent-failed": 3,
-  "score-changed": 4,
-  recovered: 5,
-  "stable-passed": 6,
-  "stable-scored": 7,
-};
-
-function classifyEvalTriage(
-  pairs: readonly {
-    readonly left: Comparison["pairs"][number]["left"];
-    readonly right: Comparison["pairs"][number]["right"];
-    readonly a: ComparisonAttempt;
-    readonly b: ComparisonAttempt;
-  }[],
-): {
-  readonly category: TriageCategory;
-  readonly summary: string;
-  readonly samplePair: string;
-} {
-  const rightErrored = pairs.filter(({ b }) => b.verdict === "errored").length;
-  const leftErrored = pairs.filter(({ a }) => a.verdict === "errored").length;
-  const regressed = pairs.filter(({ a, b }) => a.verdict === "passed" && b.verdict === "failed").length;
-  const improved = pairs.filter(({ a, b }) => a.verdict === "failed" && b.verdict === "passed").length;
-  const stableFailed = pairs.filter(({ a, b }) => a.verdict === "failed" && b.verdict === "failed").length;
-  const rightPassed = pairs.filter(({ b }) => b.verdict === "passed").length;
-  const rightFailed = pairs.filter(({ b }) => b.verdict === "failed").length;
-  const scoreChanged = pairs.filter(
-    ({ a, b }) =>
-      (a.verdict === "scored" || a.verdict === "passed") &&
-      (b.verdict === "scored" || b.verdict === "passed") &&
-      a.score.state === "complete" &&
-      b.score.state === "complete" &&
-      a.score.possible === b.score.possible &&
-      a.score.earned !== b.score.earned,
-  );
-  const pick = (predicate: (entry: (typeof pairs)[number]) => boolean) => pairs.find(predicate) ?? pairs[0]!;
-  const pairRef = (entry: (typeof pairs)[number]) => `${entry.left.locator} -> ${entry.right.locator}`;
-
-  if (rightErrored > 0 || leftErrored > 0) {
-    const entry = pick(({ a, b }) => b.verdict === "errored" || a.verdict === "errored");
-    return {
-      category: "execution-error",
-      summary: `baseline errored ${leftErrored}/${pairs.length}; candidate errored ${rightErrored}/${pairs.length}`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (pairs.length > 1 && rightPassed > 0 && rightFailed > 0) {
-    const entry = pick(({ b }) => b.verdict === "failed");
-    return {
-      category: "mixed/flaky",
-      summary: `candidate ${rightPassed}/${pairs.length} passed, ${rightFailed}/${pairs.length} failed (regressed ${regressed})`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (regressed > 0) {
-    const entry = pick(({ a, b }) => a.verdict === "passed" && b.verdict === "failed");
-    return {
-      category: "regressed",
-      summary: `${regressed}/${pairs.length} passed -> failed`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (stableFailed > 0) {
-    const entry = pick(({ a, b }) => a.verdict === "failed" && b.verdict === "failed");
-    return {
-      category: "persistent-failed",
-      summary: `${stableFailed}/${pairs.length} failed in both runs`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (improved > 0) {
-    const entry = pick(({ a, b }) => a.verdict === "failed" && b.verdict === "passed");
-    return {
-      category: "recovered",
-      summary: `${improved}/${pairs.length} failed -> passed`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (scoreChanged.length > 0) {
-    const entry = scoreChanged[0]!;
-    const delta =
-      entry.a.score.state === "complete" && entry.b.score.state === "complete"
-        ? fmt(entry.b.score.earned - entry.a.score.earned)
-        : "changed";
-    return {
-      category: "score-changed",
-      summary: `${scoreChanged.length}/${pairs.length} scored with score delta ${delta}`,
-      samplePair: pairRef(entry),
-    };
-  }
-  if (pairs.every(({ a, b }) => a.verdict === "scored" && b.verdict === "scored")) {
-    return {
-      category: "stable-scored",
-      summary: `${pairs.length}/${pairs.length} stable-scored`,
-      samplePair: pairRef(pairs[0]!),
-    };
-  }
-  return {
-    category: "stable-passed",
-    summary: `${pairs.length}/${pairs.length} stable-passed`,
-    samplePair: pairRef(pairs[0]!),
-  };
+function costChange(left: readonly ComparisonAttempt[], right: readonly ComparisonAttempt[]): string {
+  const recorded = [...left, ...right].flatMap(({ totalCosts }) => totalCosts?.values ?? []);
+  const places = Math.max(0, ...recorded.map(({ value }) => value.split(".")[1]?.length ?? 0)) + COST_DIGITS;
+  const baseline = meanCosts(left, places);
+  const candidate = meanCosts(right, places);
+  if (baseline === undefined || candidate === undefined) return "unavailable";
+  const currencies = new Set([...baseline.keys(), ...candidate.keys()]);
+  if (currencies.size === 0) return "no charged calls";
+  return [...currencies]
+    .map((currency) => {
+      const a = baseline.get(currency);
+      const b = candidate.get(currency);
+      if (a === undefined || b === undefined) return `${currency} unavailable`;
+      const delta = b - a;
+      const digits = (delta < 0n ? -delta : delta).toString().padStart(places + 1, "0");
+      const text = `${digits.slice(0, -places)}.${digits.slice(-places)}`.replace(/\.?0+$/u, "");
+      if (delta === 0n) return `${currency} 0`;
+      return `${currency} ${delta < 0n ? "-" : "+"}${text}`;
+    })
+    .join("; ");
 }
 
 const CONCLUSIONS = {
@@ -3468,60 +3344,108 @@ const CONCLUSIONS = {
   worse: "candidate is worse (the 95% interval is below zero)",
   inconclusive: "inconclusive (insufficient evidence that either side is better)",
 } as const;
+const METRIC_TITLES = { "pass-rate": "Pass rate", score: "Score" } as const;
+const METRIC_UNITS = { "pass-rate": "percentage points", score: "points" } as const;
 
-const signedPoints = (value: number): string => `${value > 0 ? "+" : ""}${(value * 100).toFixed(1)}`;
+const signed = (value: number): string => {
+  const text = value.toFixed(1);
+  return Number(text) > 0 ? `+${text}` : text.replace(/^-0\.0$/u, "0.0");
+};
 
-/** Shown beside a failed gate, whose exact transitions do not account for sampling noise. */
-export function comparisonEvidenceNote(comparison: Comparison): string {
-  const value = comparison.evalDifference;
-  if (value === null || value.metrics.some(({ conclusion }) => conclusion !== "inconclusive")) return "";
-  return "Evidence is insufficient: the difference across Evals is inconclusive, so these regressions may be sampling noise.\n";
+type GateMetric = NonNullable<Comparison["gate"]>["metrics"][number];
+
+function gateMetricText({ metric, outcome, reason, needed }: GateMetric, maxDrop: number): string {
+  const limit = `${fmt(maxDrop)} ${METRIC_UNITS[metric]}`;
+  if (outcome === "passed") return `passed: the 95% interval excludes a drop larger than ${limit}`;
+  if (outcome === "regressed") return `regressed: the whole 95% interval is a drop larger than ${limit}`;
+  if (reason === "no-paired-evals") return "insufficient evidence: no Eval has usable samples on both sides";
+  const options = [
+    ...(needed?.samplesPerEval == null ? [] : [`${needed.samplesPerEval} samples per Eval`]),
+    ...(needed?.evals == null ? [] : [`${needed.evals} Evals`]),
+  ];
+  return `insufficient evidence: the 95% interval includes drops both within and beyond ${limit}. ${
+    options.length === 0
+      ? "The observed difference is too close to the limit for more samples or Evals to settle it; allow a larger drop."
+      : `If results stay similar, about ${options.join(" or ")} would settle it.`
+  }`;
 }
 
-function evalDifferenceBlocks(value: NonNullable<Comparison["evalDifference"]>): TerminalBlock[] {
+/** Explains a gate that did not pass. */
+export function comparisonGateFailure({ gate }: Comparison): string {
+  if (gate === null || gate.outcome === "passed") return "";
+  const reasons = gate.metrics
+    .filter(({ outcome }) => outcome === gate.outcome)
+    .map((metric) => `${METRIC_TITLES[metric.metric]} ${gateMetricText(metric, gate.maxDrop)}`);
+  const title = gate.outcome === "regressed" ? "Drop gate failed" : "Drop gate undecided";
+  return `${title}: ${reasons.length === 0 ? NO_PAIRED_EVAL : reasons.join("\n")}\n`;
+}
+
+const NO_PAIRED_EVAL = "insufficient evidence: no Eval has usable samples on both sides";
+
+function gateBlocks({ gate }: Comparison): TerminalBlock[] {
+  if (gate === null) return [];
+  const results = { passed: "passed", regressed: "regressed", inconclusive: "insufficient evidence" } as const;
+  return [
+    { meta: undefined, attachNext: false, kind: "divider", title: "Drop gate" },
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Result", value: gate.metrics.length === 0 ? NO_PAIRED_EVAL : results[gate.outcome] },
+        ...gate.metrics.map((metric) => ({
+          key: METRIC_TITLES[metric.metric],
+          value: gateMetricText(metric, gate.maxDrop),
+        })),
+        {
+          key: "Coverage",
+          value: gate.complete
+            ? "complete"
+            : "incomplete: some Attempts or Evals were not compared; see Not counted below",
+        },
+      ],
+    },
+  ];
+}
+
+function metricBlocks(metric: ComparisonMetric): TerminalBlock[] {
   const samples = ({ min, max }: { readonly min: number; readonly max: number }) =>
     min === max ? String(min) : `${min}-${max}`;
+  return [
+    {
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title: `Difference across Evals · ${METRIC_TITLES[metric.metric].toLowerCase()}`,
+    },
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Conclusion", value: CONCLUSIONS[metric.conclusion] },
+        {
+          key: "Candidate - baseline",
+          value: `${signed(metric.difference)} ${METRIC_UNITS[metric.metric]}; 95% interval ${signed(metric.interval.lower)} to ${signed(metric.interval.upper)}`,
+        },
+        { key: "Evals compared", value: String(metric.evalCount) },
+        {
+          key: "Samples per Eval",
+          value: `${samples(metric.samplesPerEval.left)} baseline; ${samples(metric.samplesPerEval.right)} candidate`,
+        },
+      ],
+    },
+  ];
+}
+
+function evalDifferenceBlocks(value: Comparison["evalDifference"]): TerminalBlock[] {
   const excluded = (side: "left" | "right") => {
     const { errored, skipped, missing, unscored } = value.excluded[side];
     return `${errored} errored; ${skipped} skipped; ${missing} missing; ${unscored} unscored`;
   };
   return [
-    ...(value.metrics.length === 0
-      ? [
+    ...(value.metrics.length > 0
+      ? value.metrics.flatMap(metricBlocks)
+      : [
           { meta: undefined, attachNext: false, kind: "divider" as const, title: "Difference across Evals" },
-          {
-            kind: "keyValue" as const,
-            entries: [
-              {
-                key: "Conclusion",
-                value: "inconclusive (insufficient evidence: no Eval has usable samples on both sides)",
-              },
-            ],
-          },
-        ]
-      : value.metrics.flatMap((metric): TerminalBlock[] => [
-          {
-            meta: undefined,
-            attachNext: false,
-            kind: "divider",
-            title: `Difference across Evals · ${metric.metric === "pass-rate" ? "pass rate" : "score"}`,
-          },
-          {
-            kind: "keyValue",
-            entries: [
-              { key: "Conclusion", value: CONCLUSIONS[metric.conclusion] },
-              {
-                key: "Candidate - baseline",
-                value: `${signedPoints(metric.difference)} percentage points; 95% interval ${signedPoints(metric.interval.lower)} to ${signedPoints(metric.interval.upper)}`,
-              },
-              { key: "Evals compared", value: String(metric.evalCount) },
-              {
-                key: "Samples per Eval",
-                value: `${samples(metric.samplesPerEval.left)} baseline; ${samples(metric.samplesPerEval.right)} candidate`,
-              },
-            ],
-          },
-        ])),
+          { kind: "keyValue" as const, entries: [{ key: "Conclusion", value: NO_PAIRED_EVAL }] },
+        ]),
     {
       kind: "keyValue",
       entries: [
@@ -3545,16 +3469,89 @@ function comparisonRuns(side: Comparison["left"]): string {
     : `${runs} (selected by ${side.experimentIds.map((id) => `exp:${id}`).join(", ")})`;
 }
 
+function evalBlocks({ evalDifference, left, right }: Comparison, attempts: ComparisonAttempts): TerminalBlock[] {
+  const byEval = (side: Comparison["left"]) => {
+    const groups = new Map<string, string[]>();
+    for (const { evalId, locator } of side.members) groups.set(evalId, [...(groups.get(evalId) ?? []), locator]);
+    return groups;
+  };
+  const sides = { left: byEval(left), right: byEval(right) };
+  const compared = new Set(evalDifference.evals.map(({ evalId }) => evalId));
+  const unpaired = [...new Set([...sides.left.keys(), ...sides.right.keys()])]
+    .filter((evalId) => !compared.has(evalId))
+    .sort((a, b) => a.localeCompare(b));
+  const verdicts = (locators: readonly string[]) => {
+    const counts = new Map<string, number>();
+    for (const locator of locators) {
+      const verdict = attempts.get(locator)!.verdict ?? "unavailable";
+      counts.set(verdict, (counts.get(verdict) ?? 0) + 1);
+    }
+    return counts.size === 0 ? "no Attempt" : [...counts].map(([verdict, count]) => `${count} ${verdict}`).join(", ");
+  };
+  // Prefer the Attempts that explain a drop: a passed baseline and a failed candidate.
+  const example = (locators: readonly string[], preferred: AttemptView["verdict"]) =>
+    locators.find((locator) => attempts.get(locator)!.verdict === preferred) ?? locators[0] ?? "none";
+  const costs = (evalIds: readonly string[]) => {
+    const loaded = (side: ReadonlyMap<string, readonly string[]>) =>
+      evalIds.flatMap((evalId) => (side.get(evalId) ?? []).map((locator) => attempts.get(locator)!));
+    return costChange(loaded(sides.left), loaded(sides.right));
+  };
+  const row = (evalId: string, value?: Comparison["evalDifference"]["evals"][number]) => {
+    const baseline = sides.left.get(evalId) ?? [];
+    const candidate = sides.right.get(evalId) ?? [];
+    const cell = (locators: readonly string[], mean: number | undefined) => {
+      if (value === undefined || mean === undefined) return verdicts(locators);
+      const rate = value.metric === "pass-rate" ? `${fmt(mean)}%` : `${fmt(mean)}/${fmt(value.possible)} points`;
+      return `${rate} (${verdicts(locators)})`;
+    };
+    return [
+      evalId,
+      cell(baseline, value?.leftMean),
+      cell(candidate, value?.rightMean),
+      value === undefined ? "not compared" : signed(value.difference),
+      costs([evalId]),
+      `${example(baseline, "passed")} ${example(candidate, "failed")}`,
+    ];
+  };
+  const changed = evalDifference.evals.filter(({ difference }) => difference !== 0);
+  const unchanged = evalDifference.evals.filter(({ difference }) => difference === 0).map(({ evalId }) => evalId);
+  const rows = [
+    ...changed
+      .sort((a, b) => a.difference / a.possible - b.difference / b.possible || a.evalId.localeCompare(b.evalId))
+      .map((value) => row(value.evalId, value)),
+    ...unpaired.map((evalId) => row(evalId)),
+  ];
+  return [
+    { meta: undefined, attachNext: false, kind: "divider", title: "Changed Evals, largest drop first" },
+    ...(rows.length === 0
+      ? []
+      : [
+          {
+            kind: "table" as const,
+            columns: ["Eval", "Baseline", "Candidate", "Change", "Cost change", "Example Attempts"].map((header) => ({
+              maxWidth: 40,
+              header,
+            })),
+            rows,
+            overflow: "wrap" as const,
+          },
+        ]),
+    {
+      kind: "keyValue",
+      entries: [
+        { key: "Changed", value: String(changed.length) },
+        {
+          key: "Unchanged",
+          value: unchanged.length === 0 ? "0" : `${unchanged.length}; mean cost change ${costs(unchanged)}`,
+        },
+      ],
+    },
+  ];
+}
+
 export function renderComparison(comparison: Comparison, attempts: ComparisonAttempts): string {
-  const erroredPairs =
-    comparison.mode === "side-by-side"
-      ? 0
-      : comparison.pairs.filter(
-          ({ left, right }) =>
-            attempts.get(left.locator)?.verdict === "errored" || attempts.get(right.locator)?.verdict === "errored",
-        ).length;
-  const blocks: TerminalBlock[] = [
-    { meta: undefined, attachNext: false, kind: "divider", title: `Run comparison · ${comparison.mode}` },
+  return terminal([
+    { meta: undefined, attachNext: false, kind: "divider", title: "Comparison" },
     {
       kind: "keyValue",
       entries: [
@@ -3562,138 +3559,10 @@ export function renderComparison(comparison: Comparison, attempts: ComparisonAtt
         { key: "Candidate", value: comparisonRuns(comparison.right) },
       ],
     },
-    ...(comparison.evalDifference === null ? [] : evalDifferenceBlocks(comparison.evalDifference)),
-    { meta: undefined, attachNext: false, kind: "divider", title: "Attempt pairs" },
-    {
-      kind: "keyValue",
-      entries: [
-        {
-          key: "Members",
-          value: `${comparison.left.members.length} baseline; ${comparison.right.members.length} candidate`,
-        },
-        { key: "Paired", value: String(comparison.pairs.length) },
-        ...["stable-passed", "stable-scored", "stable-failed", "improved", "incomparable"].map((transition) => ({
-          key: transition,
-          value:
-            comparison.mode === "side-by-side"
-              ? "not evaluated"
-              : String(
-                  comparison.pairs.filter(
-                    ({ left, right }) =>
-                      comparisonTransition(attempts.get(left.locator)!, attempts.get(right.locator)!) === transition,
-                  ).length,
-                ),
-        })),
-        {
-          key: "Regressed",
-          value:
-            comparison.mode === "side-by-side" ? "not evaluated" : String(comparisonRegressions(comparison, attempts)),
-        },
-        {
-          key: "Errored (execution/env)",
-          value: comparison.mode === "side-by-side" ? "not evaluated" : String(erroredPairs),
-        },
-        { key: "Exact member set", value: String(comparison.exactMemberSet) },
-      ],
-    },
-  ];
-  if (comparison.mode !== "side-by-side" && comparison.pairs.length > 0) {
-    const byEval = new Map<
-      string,
-      {
-        readonly left: Comparison["pairs"][number]["left"];
-        readonly right: Comparison["pairs"][number]["right"];
-        readonly a: ComparisonAttempt;
-        readonly b: ComparisonAttempt;
-      }[]
-    >();
-    for (const pair of comparison.pairs) {
-      const list = byEval.get(pair.left.evalId) ?? [];
-      list.push({
-        left: pair.left,
-        right: pair.right,
-        a: attempts.get(pair.left.locator)!,
-        b: attempts.get(pair.right.locator)!,
-      });
-      byEval.set(pair.left.evalId, list);
-    }
-    const triageRows = [...byEval.entries()]
-      .map(([evalId, entries]) => ({ evalId, ...classifyEvalTriage(entries) }))
-      .filter((row) => row.category !== "stable-passed" && row.category !== "stable-scored")
-      .sort((a, b) => TRIAGE_PRIORITY[a.category] - TRIAGE_PRIORITY[b.category] || a.evalId.localeCompare(b.evalId));
-    blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: "Triage by eval" });
-    if (triageRows.length === 0) {
-      blocks.push({
-        kind: "keyValue",
-        entries: [{ key: "Status", value: `All ${byEval.size} paired evals stable-passed` }],
-      });
-    } else {
-      blocks.push({
-        kind: "table",
-        columns: ["Category", "Eval", "Detail", "Sample pair"].map((header) => ({ maxWidth: 48, header })),
-        rows: triageRows.map((row) => [row.category, row.evalId, row.summary, row.samplePair]),
-        overflow: "wrap",
-      });
-    }
-  }
-  const memberRows = (members: Comparison["left"]["members"]) =>
-    members.map((member) => {
-      const attempt = attempts.get(member.locator)!;
-      return [
-        member.evalId,
-        String(member.attemptOrdinal),
-        member.locator,
-        attempt.verdict ?? "unavailable",
-        score(attempt.score, attempt.verdict),
-        attempt.totalCosts?.values.map(({ currency, value }) => `${currency} ${value}`).join("; ") || "unavailable",
-        attempt.totalCosts?.state ?? "unavailable",
-      ];
-    });
-  if (comparison.mode === "side-by-side") {
-    for (const side of ["left", "right"] as const) {
-      blocks.push(
-        { meta: undefined, attachNext: false, kind: "divider", title: side === "left" ? "Baseline" : "Candidate" },
-        {
-          kind: "table",
-          columns: ["Eval", "Ordinal", "Attempt", "Verdict", "Score", "Costs", "Cost state"].map((header) => ({
-            maxWidth: 40,
-            header,
-          })),
-          rows: memberRows(comparison[side].members),
-          overflow: "wrap",
-        },
-      );
-    }
-  } else {
-    for (const { left, right } of comparison.pairs) {
-      const a = attempts.get(left.locator)!;
-      const b = attempts.get(right.locator)!;
-      const delta =
-        a.score.state === "complete" && b.score.state === "complete" && a.score.possible === b.score.possible
-          ? fmt(b.score.earned - a.score.earned)
-          : "unavailable";
-      blocks.push(
-        { meta: undefined, attachNext: false, kind: "divider", title: `${left.evalId} · ${left.attemptOrdinal}` },
-        {
-          kind: "keyValue",
-          entries: [
-            {
-              key: "Baseline",
-              value: `${left.locator} · ${a.verdict ?? "unavailable"} · ${score(a.score, a.verdict)}`,
-            },
-            {
-              key: "Candidate",
-              value: `${right.locator} · ${b.verdict ?? "unavailable"} · ${score(b.score, b.verdict)}`,
-            },
-            { key: "Transition", value: comparisonTransition(a, b) },
-            { key: "Score delta", value: delta },
-            { key: "Cost delta", value: comparisonCostDelta(a, b) },
-          ],
-        },
-      );
-    }
-  }
-  return terminal(blocks);
+    ...gateBlocks(comparison),
+    ...evalDifferenceBlocks(comparison.evalDifference),
+    ...evalBlocks(comparison, attempts),
+  ]);
 }
 
 export function renderReferences(project: InspectionProjectResult, attempts: ReferenceAttempts = new Map()): string {

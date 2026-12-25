@@ -16,7 +16,7 @@ niceeval 不需要专门的 CI 档——日志页给人看,默认的人读文本
 2. 日志是人读追加流,整流走单一 `stdout`——CI runner 分开缓冲两个 OS stream 也不会把失败行和结束摘要打乱序([流边界](../cli/README.md#输出流和落盘节奏))。
    需要机器消费运行事件(自建注解 adapter、实时看板)时加 [`--json`](../cli/README.md#机器怎么读--json) 换成 NDJSON,两种形态事实一致。
 3. 门禁只认退出码:`0` 全部通过且运行完整完成计划;`1` 有 `failed` / `errored`、budget 未完成计划或 required reporter 写失败;`2` 未捕获崩溃;`130` 中断。
-   折叠规则见 [Runner · 退出码](../../../runner.md#退出码)。
+   折叠规则见 [CLI · 退出码](../../../cli.md#退出码)。
 4. 归档文件：`--junit` 是整次运行的最终聚合，收尾时写临时文件并原子替换目标——CI 归档到的要么是完整文件，要么不存在。
    Run create 后立即可见；每个 Attempt 以独立 transaction 原子发布 closure、publication identity 与 Planned attempt binding。`SIGINT` 保留已发布 Attempt，并以 `interrupted-before-publication` 收口其余 Planned attempt。
    需要 JSON 汇总时，归档 receipt，再以 `createdRunIds` 执行 `niceeval show run:<run-id> --json`。
@@ -79,15 +79,26 @@ niceeval 不需要专门的 CI 档——日志页给人看,默认的人读文本
 2. 针对预先固定的对照 Run 执行对比检查：
 
    ```sh
-   niceeval compare <baseline-run-id> -- <candidate-run-id> --max-regressions 0
+   niceeval compare <baseline-run-id> -- <candidate-run-id> --max-drop 5
    ```
 
-3. 检查逐题配对结果。若候选 Run 在对照版本原本通过的题目上出现失败（`regressed`），命令输出退化题目明细并以退出码 `1` 阻断发布；若仅有偶发波动且 `regressed` 数量未超门限，则判定通过。
-4. 门禁失败时，先看同一输出的 `Difference across Evals`，再决定是否阻断。
+   `5` 表示允许通过率低 5 个百分点；Score Eval 则是每题平均低 5 分。
+3. 按退出码决定：
 
-单次采样的退化数对随机波动很敏感。两个相同的 Agent、20 题各 1 次、单题通过率 90% 时，`--max-regressions 0` 约有 85% 的概率失败。
-按题结论考虑了这种波动。结论为 `inconclusive` 时，文本说明证据不足，退出码仍只由 `--max-regressions` 决定。
-机器读取时用 `--json` 取 `comparison.evalDifference`，规则见[按题比较的区间](../../inspection/architecture.md#paired-eval-difference)。
+   | 退出码 | 含义 | 建议 |
+   |---:|---|---|
+   | 0 | 95% 区间排除了超过门限的下降 | 放行 |
+   | 1 | 整个区间都超过门限，或命令本身失败 | 阻断 |
+   | 3 | 证据不足，不能判定 | 按输出增加每题采样或题数后重跑，或交给人决定 |
+
+4. 查看输出末尾的逐题表，下降最多的题排在最前，并附有可打开的 Attempt。
+
+不要把 3 当作 0：它表示没有证明候选安全。20 题各 1 次时几乎总是得到 3。
+两个相同的 Agent、通过率约 88%、允许下降 5 个百分点时，100 题各 3 次约有一半能放行，各 10 次约 97%。
+
+执行错误、跳过和缺失的 Attempt 不当作退化，也不改变退出码，但输出标明结论不完整。
+要求全部完成时，另外检查 `--json` 的 `comparison.gate.complete`，或检查 `niceeval exp` 的退出码。
+判定规则见[下降门禁](../../inspection/cli.md#drop-gate)，区间算法见[按题比较的区间](../../inspection/architecture.md#paired-eval-difference)。
 
 ## 边界
 

@@ -16,7 +16,7 @@ import { Data, Result, Schema } from "effect";
 import { projectAttemptArtifact } from "./artifacts.ts";
 import { projectInput, type FrozenProjectInput } from "./project-input.ts";
 import { omitUndefined } from "../shared/omit-undefined.ts";
-import { compareEvals } from "./compare-evals.ts";
+import { compareEvals, dropGate } from "./compare-evals.ts";
 import { aggregateProjectPositions, selectInspectionProject } from "./project.ts";
 import { InspectionProjectResultSchema } from "./project-result.ts";
 import { projectArtifactsListing } from "./artifact-list.ts";
@@ -1989,21 +1989,9 @@ function comparisonDocument(source: InspectionFactSource, operation: InspectionO
     leftExperiments.size === 1 && rightExperiments.size === 1 && [...leftExperiments][0] !== [...rightExperiments][0];
   const leftMembers = comparisonMembers(left.positions);
   const rightMembers = comparisonMembers(right.positions);
-  const pairKeyOf = (member: (typeof leftMembers)[number]) =>
-    crossExperimentPair ? `${member.evalId}\u0000${member.attemptOrdinal}` : member.key;
-  const leftKeys = leftMembers.map(pairKeyOf).sort();
-  const rightKeys = rightMembers.map(pairKeyOf).sort();
-  const exact = arraysEqual(leftKeys, rightKeys);
-  const rightByKey = new Map(rightMembers.map((member) => [pairKeyOf(member), member] as const));
-  const pairs = leftMembers.flatMap((member) => {
-    const key = pairKeyOf(member);
-    const paired = rightByKey.get(key);
-    return paired === undefined ? [] : [{ key, left: member, right: paired }];
-  });
   const issues: InspectionJson[] = [
     ...left.missing.map((runId) => closeJson({ code: "selection-run-missing", side: "left", runId })),
     ...right.missing.map((runId) => closeJson({ code: "selection-run-missing", side: "right", runId })),
-    ...(operation.mode === "exact" && !exact ? [closeJson({ code: "comparison-member-set-mismatch" })] : []),
   ];
   const outcomes = (positions: readonly ComparisonPosition[]) =>
     positions.map(({ run, slot, resolved }) => ({
@@ -2014,6 +2002,7 @@ function comparisonDocument(source: InspectionFactSource, operation: InspectionO
           ? undefined
           : { locator: resolved.locator, ...summarizeAttempt(resolved, readInspectionAssertions(resolved)) },
     }));
+  const evalDifference = compareEvals(outcomes(left.positions), outcomes(right.positions));
   return {
     ...baseDocument(
       source,
@@ -2026,7 +2015,6 @@ function comparisonDocument(source: InspectionFactSource, operation: InspectionO
     ),
     comparison: boundedJson(
       {
-        mode: operation.mode,
         left: {
           experimentIds: operation.leftExperimentIds ?? [],
           runs: left.runs.map(({ run }) => projectRunCore(run)),
@@ -2037,10 +2025,8 @@ function comparisonDocument(source: InspectionFactSource, operation: InspectionO
           runs: right.runs.map(({ run }) => projectRunCore(run)),
           members: rightMembers,
         },
-        exactMemberSet: exact,
-        pairs: operation.mode === "side-by-side" ? [] : pairs,
-        evalDifference:
-          operation.mode === "side-by-side" ? null : compareEvals(outcomes(left.positions), outcomes(right.positions)),
+        evalDifference,
+        gate: operation.maxDrop === undefined ? null : dropGate(evalDifference, operation.maxDrop),
       },
       INSPECTION_EXPERIMENT_PAGE_BYTES,
     ),
@@ -2124,7 +2110,6 @@ function comparisonMembers(positions: readonly ComparisonPosition[]) {
       ? []
       : [
           {
-            key: `${run.run.experimentId}\u0000${slot.evalId}\u0000${slot.attemptOrdinal}`,
             runId: run.run.runId,
             plannedAttemptId: slot.slotId,
             evalId: slot.evalId,
@@ -2310,10 +2295,6 @@ function boundedJson(value: unknown, byteLimit = INSPECTION_RESULT_PAGE_BYTES): 
     reason: "inspection-result-byte-limit",
     byteLimit,
   });
-}
-
-function arraysEqual(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((entry, index) => entry === right[index]);
 }
 
 function sourceProvenance(

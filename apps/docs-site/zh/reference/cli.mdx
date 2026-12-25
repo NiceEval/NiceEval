@@ -113,18 +113,26 @@ niceeval show exp:baseline exp:candidate assertions --eval install/db-gpt
 ## `niceeval compare`
 
 ```sh
-niceeval compare run:<baseline-id> -- run:<candidate-id> --mode paired --max-regressions 0
+niceeval compare run:<baseline-id> -- run:<candidate-id> --max-drop 5
 niceeval compare exp:<baseline-id> -- exp:<candidate-id>
 ```
 
 左右两组各至少一个 Run 或 Experiment，组内用空格分开。`exp:<id>` 使用 `show exp:<id>` 显示的结果，输出会列出实际读取的 Run。
-模式为 `paired`、`side-by-side` 或 `exact`。
 
-`paired` 与 `exact` 按题汇总两侧的通过率或得分，给出平均差值、95% 区间和结论：`better`、`worse` 或 `inconclusive`。
+命令按题汇总两侧的通过率或得分，给出平均差值、95% 区间和结论：`better`、`worse` 或 `inconclusive`。
 `inconclusive` 表示证据不足，不表示两边一样；增加题数或每题的 `attempts` 后再比较。
-执行出错、跳过和缺失的 Attempt 单独计数，不算失败。机器结果在 `comparison.evalDifference`。
+执行出错、跳过和缺失的 Attempt 单独计数，不算失败。
 
-`--max-regressions` 只用于 paired 或 exact；它只数单次由通过变为失败的 Attempt，超过上限时命令失败，不受按题结论影响。追加 `--json` 读取相同比较的机器结果。
+`--max-drop <n>` 允许候选比对照低 `n`。通过率以百分点计，得分以每题平均分计：
+
+| 退出码 | 含义 |
+| ---: | --- |
+| `0` | 95% 区间排除了超过 `n` 的下降 |
+| `1` | 整个区间都是超过 `n` 的下降，或命令本身失败 |
+| `3` | 证据不足；输出会说明大约还需要多少题或采样 |
+
+同时有通过制和计分制评估时分别判定，任一类退化即为 `1`，否则任一类证据不足即为 `3`。
+追加 `--json` 时，差值在 `comparison.evalDifference`，判定在 `comparison.gate`。
 
 ## `niceeval view`
 
@@ -259,8 +267,7 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--compact` | `niceeval show` | boolean | Render Run planned attempts as a compact table. |
 | `--output` | `niceeval show` | string | Write an attachment or an Assertion image to this file. |
 | `--help` | `niceeval show` | boolean | 打印该命令的帮助。 |
-| `--mode` | `niceeval compare` | string | Comparison mode: paired (default), side-by-side, or exact. |
-| `--max-regressions` | `niceeval compare` | string | Maximum allowed regressions; paired or exact mode. |
+| `--max-drop` | `niceeval compare` | string | Allowed drop: percentage points for pass rates, points for scores. Exits 0, 1, or 3 if undecided. |
 | `--help` | `niceeval compare` | boolean | 打印该命令的帮助。 |
 | `--no-open` | `niceeval view` | boolean | 不请求操作系统打开浏览器。 |
 | `--port` | `niceeval view` | string | 选择 loopback 监听端口；0 表示自动选择。 |
