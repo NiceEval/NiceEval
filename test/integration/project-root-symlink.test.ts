@@ -38,7 +38,7 @@ beforeAll(async () => {
     writeFile(
       join(project, "adapter.ts"),
       `
-      import { defineAdapter } from "niceeval/adapter";
+      import { defineAdapter } from "niceeval";
       import { equals } from "niceeval/expect";
       export default defineAdapter({
         name: "root-fixture", behaviorRevision: "1", create: () => ({}),
