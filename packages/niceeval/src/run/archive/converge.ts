@@ -1,6 +1,7 @@
-import { Clock, Effect } from "effect";
+import { Clock, Context, Effect, Fiber } from "effect";
 import { archivedFilesOf } from "../../inspection/archived.ts";
 import { loadSelectedInspectionRuns } from "../../inspection/facts.ts";
+import { SqliteRecordError } from "../../record/sqlite/errors.ts";
 import { openInspectionSource, type InspectionFactSource } from "../../inspection/source.ts";
 import { ProjectStateDatabase, type ProjectStateDatabaseService } from "../../record/sqlite/project-state-database.ts";
 import { recordSqlitePath } from "../../record/sqlite/project-store.ts";
@@ -62,24 +63,89 @@ const removeDeleted = (archiveRoot: string, runId: string) =>
     ),
   );
 
+/** How long one command waits in total for the write lock to place archives, and when it says that it waits. */
+export const RunArchiveWait = Context.Reference<{ readonly limitMs: number; readonly noticeAfterMs: number }>(
+  "niceeval/run/ArchiveWait",
+  { defaultValue: () => ({ limitMs: 30_000, noticeAfterMs: 2_000 }) },
+);
+
+/** One wait for all archives of a command. A store that stays busy would otherwise delay it once for each Run. */
+interface WriteWait {
+  remainingMs: number;
+  noticed: boolean;
+  /** Set once the store stayed busy for the whole wait. */
+  busy: SqliteRecordError | undefined;
+}
+
+const newWriteWait = Effect.map(
+  RunArchiveWait,
+  ({ limitMs }): WriteWait => ({ remainingMs: limitMs, noticed: false, busy: undefined }),
+);
+
+const isBusy = (cause: unknown): cause is SqliteRecordError =>
+  cause instanceof SqliteRecordError && cause.code === "record-write-busy";
+
+/** Runs one write with what is left of the wait, and says once that another process holds the store. */
+const waiting = Effect.fnUntraced(function* <A, E, R>(
+  wait: WriteWait,
+  write: (deadlineEpochMs: number) => Effect.Effect<A, E, R>,
+) {
+  if (wait.busy !== undefined) return yield* Effect.fail(wait.busy);
+  const { noticeAfterMs } = yield* RunArchiveWait;
+  const started = yield* Clock.currentTimeMillis;
+  const notice = yield* Effect.forkChild(
+    Effect.gen(function* () {
+      if (wait.noticed) return;
+      yield* Effect.sleep(noticeAfterMs);
+      wait.noticed = true;
+      yield* reportArchiveNotice({
+        code: "archive-waiting",
+        message: `Waiting up to ${Math.ceil(wait.remainingMs / 1_000)}s to write archives: another process is writing results.`,
+      });
+    }),
+  );
+  return yield* write(started + wait.remainingMs).pipe(
+    Effect.tapError((cause) =>
+      Effect.sync(() => {
+        if (isBusy(cause)) wait.busy = cause;
+      }),
+    ),
+    Effect.ensuring(
+      Effect.gen(function* () {
+        yield* Fiber.interrupt(notice);
+        wait.remainingMs -= (yield* Clock.currentTimeMillis) - started;
+      }),
+    ),
+  );
+});
+
 const placeInStore =
   (
     recordStorageRoot: string,
     runId: string,
+    wait: WriteWait,
   ): RunArchivePlacement<RunArchiveFileError | RunStorageCommandError, ProjectStateDatabase> =>
   (stage) =>
     Effect.gen(function* () {
       const archiveRoot = projectArchiveRoot(recordStorageRoot);
-      const deadlineEpochMs = (yield* Clock.currentTimeMillis) + 30_000;
-      const placed = yield* placeStagedRunArchive(recordStorageRoot, { runId, archiveRoot, stage, deadlineEpochMs });
+      const placed = yield* waiting(wait, (deadlineEpochMs) =>
+        placeStagedRunArchive(recordStorageRoot, { runId, archiveRoot, stage, deadlineEpochMs }),
+      );
       if (placed.state !== "failed") return placed.state;
       const { path, code, message } = placed;
       return yield* new RunArchiveFileError({ runId, operation: "write", path, code, message });
     });
 
-const writeOne = Effect.fnUntraced(function* (source: InspectionFactSource, recordStorageRoot: string, runId: string) {
+const writeOne = Effect.fnUntraced(function* (
+  source: InspectionFactSource,
+  recordStorageRoot: string,
+  runId: string,
+  wait: WriteWait,
+) {
+  // Building an archive that cannot be placed would only take time.
+  if (wait.busy !== undefined) return yield* Effect.fail(wait.busy);
   const archiveRoot = projectArchiveRoot(recordStorageRoot);
-  const place = placeInStore(recordStorageRoot, runId);
+  const place = placeInStore(recordStorageRoot, runId, wait);
   const loaded = yield* Effect.try({
     try: () => {
       source.beginOperation();
@@ -111,7 +177,11 @@ const writeOne = Effect.fnUntraced(function* (source: InspectionFactSource, reco
   });
 });
 
-const writeArchives = Effect.fnUntraced(function* (recordStorageRoot: string, runIds: readonly string[]) {
+const writeArchives = Effect.fnUntraced(function* (
+  recordStorageRoot: string,
+  runIds: readonly string[],
+  wait: WriteWait,
+) {
   if (runIds.length === 0) return;
   yield* Effect.scoped(
     Effect.gen(function* () {
@@ -120,7 +190,7 @@ const writeArchives = Effect.fnUntraced(function* (recordStorageRoot: string, ru
         databasePath: recordSqlitePath(recordStorageRoot),
       });
       for (const runId of runIds)
-        yield* writeOne(source, recordStorageRoot, runId).pipe(
+        yield* writeOne(source, recordStorageRoot, runId, wait).pipe(
           Effect.catch((cause) => reportPending(recordStorageRoot, runId, cause)),
         );
     }),
@@ -148,6 +218,11 @@ function unfinishedBecause(
   runId: string,
   cause: RunOwnerNotStopped | RunStorageCommandError,
 ): readonly [string, string] {
+  if (cause._tag === "RunOwnerNotStopped" && cause.owner === "possible-clone")
+    return [
+      "it was started under another host name, so it may still run on a machine that this one is a clone of",
+      `If it has stopped, run: niceeval run recover ${runId}.`,
+    ];
   if (cause._tag === "RunOwnerNotStopped")
     return [
       cause.owner === "active"
@@ -187,7 +262,7 @@ const reportUnfinishedOrigin = Effect.fnUntraced(function* (
  * published Attempts are usable at once. It is recovered here if its owner is proven to have stopped, by the same
  * rules as `run recover`, and otherwise left alone and reported.
  */
-const settleUnfinishedOrigins = Effect.fnUntraced(function* (recordStorageRoot: string) {
+const settleUnfinishedOrigins = Effect.fnUntraced(function* (recordStorageRoot: string, wait: WriteWait) {
   const tried = new Set<string>();
   for (;;) {
     const index = yield* Effect.result(readRunArchiveIndex(recordStorageRoot));
@@ -201,10 +276,12 @@ const settleUnfinishedOrigins = Effect.fnUntraced(function* (recordStorageRoot: 
       yield* Effect.gen(function* () {
         const run = yield* readRunResource(recordStorageRoot, runId);
         if (run?.state === "active" || run?.state === "recovering") {
-          yield* closeAbandonedRun(recordStorageRoot, run, { settleDamagedState: false });
+          yield* waiting(wait, (deadlineEpochMs) =>
+            closeAbandonedRun(recordStorageRoot, run, { settleDamagedState: false, deadlineEpochMs, automatic: true }),
+          );
           settledOrigins.add(originKey(recordStorageRoot, runId));
         }
-        yield* writeArchives(recordStorageRoot, [runId]);
+        yield* writeArchives(recordStorageRoot, [runId], wait);
       }).pipe(Effect.catch((cause) => reportUnfinishedOrigin(origin, cause)));
     }
   }
@@ -215,8 +292,9 @@ const settleUnfinishedOrigins = Effect.fnUntraced(function* (recordStorageRoot: 
  * only reported, and the next write open tries again.
  */
 export const archiveRuns = Effect.fnUntraced(function* (recordStorageRoot: string, runIds: readonly string[]) {
-  yield* writeArchives(recordStorageRoot, runIds);
-  yield* settleUnfinishedOrigins(recordStorageRoot);
+  const wait = yield* newWriteWait;
+  yield* writeArchives(recordStorageRoot, runIds, wait);
+  yield* settleUnfinishedOrigins(recordStorageRoot, wait);
 });
 
 const converged = new WeakSet<ProjectStateDatabaseService>();

@@ -295,11 +295,12 @@ describe("an archive directory that cannot be written", () => {
 });
 
 describe("a command that fails before its feedback starts", () => {
-  let runId: string;
+  let runIds: readonly string[];
   const failed = {} as Record<"text" | "json", Awaited<ReturnType<typeof invokeCli>>>;
   beforeAll(async () => {
     const project = await copyProject();
-    runId = (await project.list())[0]!.runId;
+    expect((await invokeCli(project.cwd, ["exp", "all/scores", "--rerun", "all"])).code).toBe(0);
+    runIds = (await project.list()).map(({ runId }) => runId);
     await rm(project.archive, { recursive: true });
     await mkdir(project.archive, { mode: 0o500 });
     // The store can be read, but it has no revision left for a new Run.
@@ -312,14 +313,17 @@ describe("a command that fails before its feedback starts", () => {
   }, 60_000);
 
   // @feature docs/feature/result-retention/README.md#archive-convergence
-  test("still says once that an archive is missing", () => {
+  test("still says once for each Run that its archive is missing", () => {
+    expect(runIds).toHaveLength(2);
     for (const { code, stdout, stderr } of [failed.text, failed.json]) {
       expect(code).toBe(1);
       expect(stderr).toMatch(/revision/u);
-      expect((stdout + stderr).split(`archive of Run ${runId} was not written`)).toHaveLength(2);
+      for (const runId of runIds)
+        expect((stdout + stderr).split(`archive of Run ${runId} was not written`)).toHaveLength(2);
     }
     const events = failed.json.stdout.trimEnd().split("\n").map((line) => JSON.parse(line));
-    expect(events).toEqual([expect.objectContaining({ event: "warning", code: "archive-pending", level: "warning" })]);
+    const warning = expect.objectContaining({ event: "warning", code: "archive-pending", level: "warning" });
+    expect(events).toEqual([warning, warning]);
   });
 });
 

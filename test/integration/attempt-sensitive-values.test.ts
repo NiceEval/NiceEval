@@ -17,6 +17,7 @@ import {
   startHttpServer,
   validPngBytes,
 } from "./fixtures/judge-harness/harness.ts";
+import { createMatcherTextRedactor } from "../../packages/niceeval/src/sandbox/redaction.ts";
 import { createArchiveProject } from "./fixtures/run-archive/project.ts";
 import { respondStream } from "./fixtures/simulated-user-harness/harness.ts";
 
@@ -325,5 +326,106 @@ describe("names of Assertions that contain a registered value", () => {
     expect(titles).toEqual(["before <redacted>", "after <redacted>"]);
     expect(stored.record).toContain("group <redacted>");
     expect([stored.record.includes(secret), stored.archive.includes(secret)]).toEqual([false, false]);
+  });
+});
+
+describe("matchers that receive a registered value", () => {
+  let outcomes: Record<string, string>;
+  let raw: Record<string, boolean>;
+  beforeAll(async () => {
+    // The value has characters that JSON and RegExp escape. The source is recorded, so it must not contain the host.
+    const parts =
+      'const secret = ["https:", "", ["matcher", "example"].join("."), JSON.stringify("key") + "-1"].join("/");';
+    const { results, store, archive, cli, dispose } = await createArchiveProject("niceeval-sensitive-matchers", {
+      "secret-agent.ts": `
+        import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+        ${parts}
+        const operation = { kind: "tool", name: "login", input: { token: secret } };
+        export default defineAgent({
+          name: "secret", behaviorRevision: "1", evidenceCoverage: completeEvidenceCoverage,
+          send: async () => ({ status: "completed", data: { key: secret }, events: [
+            { type: "operation.started", operationId: "a", operation },
+            { type: "operation.finished", operationId: "a", status: "completed", output: "ok" },
+            { type: "message", role: "assistant", text: "key " + secret },
+          ] }),
+        });
+      `,
+      "evals/matchers.eval.ts": `
+        import { defineEval } from "niceeval";
+        import { equals, eventMatch, includes, satisfies, toolMatch } from "niceeval/expect";
+        ${parts}
+        export default defineEval({ async test(t) {
+          t.sensitiveValues(secret);
+          const turn = await t.send("go");
+          const login = (token) => toolMatch("login", { input: equals({ token }) });
+          const message = (text) => eventMatch("message", { text: includes(text) });
+          for (const [name, value] of [["same", secret], ["other", secret + "x"]]) {
+            t.check(turn.reply, includes(value)).label(name + " includes");
+            t.check(turn.data, equals({ key: value })).label(name + " equals");
+            turn.calledTool(login(value)).label(name + " toolMatch");
+            turn.event(message(value)).label(name + " event");
+            t.check({ [secret]: 1 }, satisfies("is " + secret, () => name === "same")).label(name + " satisfies");
+          }
+          turn.eventOrder([message(secret), message(secret)]).label("other order");
+          // Without a label the matcher is the title; the previews of long operands cut the value.
+          t.check(turn.reply, includes(secret));
+          turn.calledTool(login("p".repeat(200) + secret.repeat(8)));
+          t.check("q".repeat(225) + secret, includes("missing")).label("other long");
+        } });
+      `,
+      "experiments/matchers.ts": `
+        import { defineExperiment } from "niceeval";
+        import agent from "../secret-agent.ts";
+        export default defineExperiment({ adapter: agent, evals: ["matchers"] });
+      `,
+    });
+    try {
+      const human = await cli("exp", "matchers");
+      const json = await cli("exp", "matchers", "--rerun", "all", "--json");
+      const locator = /@1[0-9A-Z]{12}/u.exec(human.stdout)?.[0];
+      expect(locator, human.stdout + human.stderr).toBeDefined();
+      const show = await cli("show", locator!, "--json");
+      const [runId] = await readdir(archive);
+      const archived = await readFile(join(archive, runId!, "run.json"), "utf8");
+      const files = (await readdir(results)).filter((name) => name.startsWith(basename(store)));
+      const record = (await Promise.all(files.map((name) => readFile(join(results, name), "latin1")))).join("");
+      outcomes = Object.fromEntries(
+        JSON.parse(archived).gradings[0].assertions.map((entry: { label: string; result: string }) => [
+          entry.label,
+          entry.result,
+        ]),
+      );
+      const exp = human.stdout + human.stderr + json.stdout + json.stderr;
+      const texts = { exp, show: show.stdout + show.stderr, record, archive: archived };
+      // The host survives every escaping and every cut that keeps more than a few characters.
+      raw = Object.fromEntries(Object.entries(texts).map(([name, text]) => [name, text.includes("matcher.example")]));
+    } finally {
+      await dispose();
+    }
+  }, 60_000);
+
+  // @feature docs/feature/eval/library/context.md#登记敏感值
+  test("decide with the original value", () => {
+    const labelled = Object.entries(outcomes).filter(([label]) => /^(?:same|other) /u.test(label));
+    expect(labelled).toHaveLength(12);
+    for (const [label, result] of labelled) expect(`${label}: ${result}`).toMatch(/^(?:same .*: passed|other .*: failed)$/u);
+  });
+
+  // @feature docs/feature/eval/library/context.md#登记敏感值
+  test("leave no original text in terminal output, the Record or the archive", () => {
+    expect(Object.keys(outcomes)).toContain('includes("<redacted>")');
+    expect(raw).toEqual({ exp: false, show: false, record: false, archive: false });
+  });
+});
+
+describe("matcher text", () => {
+  // @feature docs/feature/eval/library/context.md#登记敏感值
+  test("hides quoted, RegExp-escaped and cut spellings of a value and keeps other text", () => {
+    const value = "https://h.example/a\nb";
+    const redact = createMatcherTextRedactor([value]);
+    const spellings = [value, JSON.stringify(value).slice(1, -1), "https:\\/\\/h\\.example\\/a\\nb"];
+    expect(spellings.map((text) => redact(`<${text}>`))).toEqual(spellings.map(() => "<<redacted>>"));
+    expect(redact(`x ${value.slice(0, 12)}… y`)).toBe("x <redacted>… y");
+    expect(redact("https://other.example/a\nb htt…")).toBe("https://other.example/a\nb htt…");
   });
 });

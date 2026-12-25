@@ -17,7 +17,7 @@ const activeRecoveries = new Set<string>();
 /** An unfinished Run that may not be recovered: its owner still runs, or nothing proves that it stopped. */
 export class RunOwnerNotStopped extends Data.TaggedError("RunOwnerNotStopped")<{
   readonly runId: string;
-  readonly owner: "active" | "unproven";
+  readonly owner: "active" | "unproven" | "possible-clone";
 }> {}
 
 export type UnfinishedRun = Extract<ReadableRunResource, { readonly state: "active" | "recovering" }>;
@@ -29,7 +29,12 @@ export type UnfinishedRun = Extract<ReadableRunResource, { readonly state: "acti
 export const closeAbandonedRun = Effect.fnUntraced(function* (
   recordStorageRoot: string,
   run: UnfinishedRun,
-  { settleDamagedState }: { readonly settleDamagedState: boolean },
+  options: {
+    readonly settleDamagedState: boolean;
+    readonly deadlineEpochMs?: number;
+    /** Nobody asked for this recovery, so a machine that can be a clone of the owner's is not proof enough. */
+    readonly automatic?: boolean;
+  },
 ) {
   const { runId } = run;
   const now = yield* DateTime.now;
@@ -42,6 +47,8 @@ export const closeAbandonedRun = Effect.fnUntraced(function* (
   if ((observation.state === "active" && !resuming) || activeRecoveries.has(actorProof))
     return yield* new RunOwnerNotStopped({ runId, owner: "active" });
   if (observation.state === "unproven") return yield* new RunOwnerNotStopped({ runId, owner: "unproven" });
+  if (options.automatic === true && observation.state === "terminated" && observation.possibleClone)
+    return yield* new RunOwnerNotStopped({ runId, owner: "possible-clone" });
   const intent =
     observation.state === "active"
       ? { mode: "resume" as const, actorProof }
@@ -59,8 +66,8 @@ export const closeAbandonedRun = Effect.fnUntraced(function* (
     expectedWriterGeneration: run.writerGeneration,
     recoveryWriterGeneration: generation,
     completedAt: DateTime.formatIso(now),
-    deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
-    settleDamagedState,
+    deadlineEpochMs: options.deadlineEpochMs ?? DateTime.toEpochMillis(now) + 30_000,
+    settleDamagedState: options.settleDamagedState,
   });
   activeRecoveries.add(actorProof);
   return yield* mutation.pipe(

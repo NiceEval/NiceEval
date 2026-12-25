@@ -219,19 +219,19 @@ export const sqliteRunLifecycleAdapter: RunLifecycleAdapter = Object.freeze({
         }),
       );
     }
-    return Effect.flatMap(DateTime.now, (now) =>
-      Effect.gen(function* () {
-        yield* convergeRunArchives(root);
-        // Deleting an already deleted Run succeeds and changes nothing.
-        yield* deleteRun(root, {
-          runId,
-          deletedAt: DateTime.formatIso(now),
-          deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
-        });
-        yield* removeDeletedRunArchive(root, runId);
-        return { runId, state: "deleted" as const };
-      }).pipe(Effect.mapError((cause) => deleteFailure(runId, cause))),
-    );
+    return Effect.gen(function* () {
+      yield* convergeRunArchives(root);
+      // Writing archives can take long and must not use up the time to delete.
+      const now = yield* DateTime.now;
+      // Deleting an already deleted Run succeeds and changes nothing.
+      yield* deleteRun(root, {
+        runId,
+        deletedAt: DateTime.formatIso(now),
+        deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
+      });
+      yield* removeDeletedRunArchive(root, runId);
+      return { runId, state: "deleted" as const };
+    }).pipe(Effect.mapError((cause) => deleteFailure(runId, cause)));
   },
   recover: ({ cwd, runId }: { readonly cwd: string; readonly runId: string }) =>
     Effect.map(recoverAtRoot(storageRoot(cwd), runId, false), ({ state }) => {
@@ -258,72 +258,72 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
       }),
     );
   }
-  return Effect.flatMap(DateTime.now, (now) =>
-    Effect.gen(function* () {
-      yield* convergeRunArchives(root);
-      const cutoff = yield* currentPublicationCutoff(root);
-      const run = yield* readRunResource(root, runId, cutoff);
-      if (run === undefined) {
+  return Effect.gen(function* () {
+    yield* convergeRunArchives(root);
+    // Writing archives can take long and must not use up the time to recover.
+    const now = yield* DateTime.now;
+    const cutoff = yield* currentPublicationCutoff(root);
+    const run = yield* readRunResource(root, runId, cutoff);
+    if (run === undefined) {
+      return yield* Effect.fail(
+        new RunRecoverError({
+          operation: "recover",
+          code: "run-not-found",
+          message: `Run ${runId} was not found.`,
+          cause: undefined,
+        }),
+      );
+    }
+    if (run.state !== "active" && run.state !== "recovering") {
+      if (leaseRecovery) return { runId, state: run.state };
+      // This command already recovered it, because an archived Run uses its results.
+      if (takeSettledOrigin(root, runId)) {
+        yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
+        return { runId, state: run.state };
+      }
+      // A Run rebuilt from its archive never had a writer here, so nothing can be left over.
+      const repaired =
+        run.writerGeneration === undefined
+          ? undefined
+          : yield* recoverRun(root, {
+              mode: "terminal",
+              runId,
+              expectedState: run.state,
+              expectedWriterGeneration: run.writerGeneration,
+              recoveryWriterGeneration: createRunWriterGeneration(`recovery-v1:${randomUUID()}`),
+              completedAt: DateTime.formatIso(now),
+              deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
+            });
+      if (repaired === undefined)
         return yield* Effect.fail(
           new RunRecoverError({
             operation: "recover",
-            code: "run-not-found",
-            message: `Run ${runId} was not found.`,
+            code: "run-terminal",
+            message: `Run ${runId} is already ${run.state} and has no abandoned recovery work.`,
             cause: undefined,
           }),
         );
-      }
-      if (run.state !== "active" && run.state !== "recovering") {
-        if (leaseRecovery) return { runId, state: run.state };
-        // This command already recovered it, because an archived Run uses its results.
-        if (takeSettledOrigin(root, runId)) {
-          yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
-          return { runId, state: run.state };
-        }
-        // A Run rebuilt from its archive never had a writer here, so nothing can be left over.
-        const repaired =
-          run.writerGeneration === undefined
-            ? undefined
-            : yield* recoverRun(root, {
-                mode: "terminal",
-                runId,
-                expectedState: run.state,
-                expectedWriterGeneration: run.writerGeneration,
-                recoveryWriterGeneration: createRunWriterGeneration(`recovery-v1:${randomUUID()}`),
-                completedAt: DateTime.formatIso(now),
-                deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
-              });
-        if (repaired === undefined)
-          return yield* Effect.fail(
-            new RunRecoverError({
-              operation: "recover",
-              code: "run-terminal",
-              message: `Run ${runId} is already ${run.state} and has no abandoned recovery work.`,
-              cause: undefined,
-            }),
-          );
-        yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
-        return { runId, state: repaired.state };
-      }
-      const closed = yield* closeAbandonedRun(root, run, { settleDamagedState: leaseRecovery }).pipe(
-        Effect.catchTag("RunOwnerNotStopped", ({ owner }) =>
-          Effect.fail(
-            new RunRecoverError({
-              operation: "recover",
-              ...(owner === "active"
-                ? { code: "run-owner-active", message: `Run ${runId} still has a live writer; recovery is refused.` }
-                : {
-                    code: "run-owner-termination-unproven",
-                    message: `Run ${runId} recovery requires verified owner-termination evidence.`,
-                  }),
-              cause: undefined,
-            }),
-          ),
+      yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
+      return { runId, state: repaired.state };
+    }
+    const closed = yield* closeAbandonedRun(root, run, { settleDamagedState: leaseRecovery }).pipe(
+      Effect.catchTag("RunOwnerNotStopped", ({ owner }) =>
+        Effect.fail(
+          new RunRecoverError({
+            operation: "recover",
+            ...(owner === "active"
+              ? { code: "run-owner-active", message: `Run ${runId} still has a live writer; recovery is refused.` }
+              : {
+                  code: "run-owner-termination-unproven",
+                  message: `Run ${runId} recovery requires verified owner-termination evidence.`,
+                }),
+            cause: undefined,
+          }),
         ),
-      );
-      if (closed !== undefined) yield* archiveRuns(root, [runId]);
-      if (!leaseRecovery) yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
-      return { runId, state: closed?.state ?? run.state };
-    }).pipe(Effect.mapError((cause) => recoverFailure(runId, cause))),
-  );
+      ),
+    );
+    if (closed !== undefined) yield* archiveRuns(root, [runId]);
+    if (!leaseRecovery) yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
+    return { runId, state: closed?.state ?? run.state };
+  }).pipe(Effect.mapError((cause) => recoverFailure(runId, cause)));
 }
