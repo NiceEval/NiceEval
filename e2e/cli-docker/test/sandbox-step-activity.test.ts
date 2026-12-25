@@ -64,7 +64,7 @@ test.concurrent("脚本准备按冻结内容执行，TTY 显示动作名并保�
           '  before() { writeFileSync(new URL("../fixtures/sandbox-step-activity/prepare.sh", import.meta.url), "exit 91\\n"); },\n  description:',
         ),
     );
-    let attemptLocator: string | undefined;
+    let runId: string | undefined;
     await withPty(
       [...cliBinary, "exp", "sandbox-step-activity", "--rerun", "all"],
       { cwd: paths.projectRoot, columns: 240, rows: 48, timeoutMs: 120_000 },
@@ -88,7 +88,8 @@ test.concurrent("脚本准备按冻结内容执行，TTY 显示动作名并保�
         expect(receipt.raw).not.toContain("sandbox-write-private-body");
         expect(receipt.raw).not.toContain("fixtures/sandbox-step-activity/upload.txt");
         expect(receipt.raw).not.toContain("host-upload-private-body");
-        attemptLocator = /(@1[0-9A-HJKMNP-TV-Z]{12})/u.exec(receipt.clean)?.[1];
+        runId = /show: niceeval show run:([0-9a-f-]{36})/u.exec(receipt.clean)?.[1];
+        expect(runId, receipt.diagnostic()).toBeDefined();
 
         expect(receipt.cleanup).toEqual({
           candidateGroup: expect.stringMatching(/gone|terminal/),
@@ -98,14 +99,20 @@ test.concurrent("脚本准备按冻结内容执行，TTY 显示动作名并保�
       },
     );
     // Actual command evidence is read through the public show surface, never storage files.
-    expect(attemptLocator).toBeDefined();
-    const execution = await niceeval.run(["show", attemptLocator!, "execution"]);
+    const summary = await niceeval.run(["show", `run:${runId!}`, "--json"]);
+    expect(summary.exitCode, summary.diagnostic()).toBe(0);
+    const { plannedAttempts } = summary.run().run;
+    expect(plannedAttempts, summary.diagnostic()).toHaveLength(1);
+    const { publication } = plannedAttempts[0]!;
+    if (publication.state !== "published") throw new Error(`The Attempt was not published\n${summary.diagnostic()}`);
+    const { attemptLocator } = publication;
+    const execution = await niceeval.run(["show", attemptLocator, "execution"]);
     expect(execution.exitCode, execution.diagnostic()).toBe(0);
     const commandIds = [...new Set(execution.stdout.match(/command_[a-z0-9]+/gu) ?? [])];
     expect(commandIds.length).toBeGreaterThan(0);
     let recordedScript = "";
     for (const commandId of commandIds) {
-      const detail = await niceeval.run(["show", attemptLocator!, commandId]);
+      const detail = await niceeval.run(["show", attemptLocator, commandId]);
       expect(detail.exitCode, detail.diagnostic()).toBe(0);
       if (detail.stdout.includes("sandbox-shell-ready")) {
         recordedScript = detail.stdout;

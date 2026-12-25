@@ -34,49 +34,49 @@
       "from": "examples/zh/tier1/ai-sdk-v7",
       "to": "examples/zh/tier2/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "b36300a6e8c76052511bbb0f4110cb2967394480"
+      "baseTree": "74ef24e784260476c947fcf01ebb20ef70db5339"
     },
     {
       "from": "examples/zh/tier1/codex-sdk",
       "to": "examples/zh/tier2/codex-sdk",
       "contract": "overlay",
-      "baseTree": "07249b958f65dc8fcffba776149d98f51b6cdab0"
+      "baseTree": "d04611932855818a1f1f6196d2000fca8a9c8ef0"
     },
     {
       "from": "examples/zh/tier1/langgraph",
       "to": "examples/zh/tier2/langgraph",
       "contract": "overlay",
-      "baseTree": "9cc4f564741e57d2685ceffc111f9b39e4dc1915"
+      "baseTree": "b1192dbf32703b87d495a2b46b2d0a6af304d0f0"
     },
     {
       "from": "examples/zh/tier2/ai-sdk-v7",
       "to": "examples/zh/tier3/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "8ef907a82ff612ddfcfccf30f9986be4fb331942"
+      "baseTree": "93041befb3a44e60b3c8cc736e1ffc8298fbf341"
     },
     {
       "from": "examples/zh/tier2/codex-sdk",
       "to": "examples/zh/tier3/codex-sdk",
       "contract": "overlay",
-      "baseTree": "aeedcb9ed2ed7d42b436ec593c3e4ccb3aa2c632"
+      "baseTree": "356db02d16707ebec58fb08f0e47e566850d4966"
     },
     {
       "from": "examples/zh/tier2/langgraph",
       "to": "examples/zh/tier3/langgraph",
       "contract": "overlay",
-      "baseTree": "09792b52d7974c2a80f47c21ac5ad8e87ff2fae6"
+      "baseTree": "303fcd0ef5b8f726ef73addb6984e843bd640f10"
     },
     {
       "from": "examples/zh/tier1/claude-sdk",
       "to": "examples/zh/tier3/claude-sdk",
       "contract": "overlay",
-      "baseTree": "72d6c14acef8728f442ef91c0aab155c17c44f97"
+      "baseTree": "2cf4197043a9d28d8fca91f094bc16637a0181d5"
     },
     {
       "from": "examples/zh/tier1/pi-sdk",
       "to": "examples/zh/tier3/pi-sdk",
       "contract": "overlay",
-      "baseTree": "39d21378c1302b57a76f694067841c7949009883"
+      "baseTree": "498125905c5b6d5084ffb6602b9220d2942ef608"
     }
   ]
 }

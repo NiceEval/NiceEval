@@ -16,6 +16,8 @@ test.concurrent.each(["docker", "e2b"])(
           'import { defineConfig } from "niceeval"; export default defineConfig({ timeoutMs: 180_000, maxConcurrency: 4 });\n',
         );
         const environment = { ...env, NICEEVAL_SNAPSHOT_FIXTURE_PROVIDER: provider };
+        // Each distinct before action is one node: one per Eval, plus the shared prefix of the fake remote Provider.
+        const total = provider === "docker" ? 2 : 3;
         const evalSource = (value: string) => `import { defineEval } from "niceeval";
 import { sandboxLayer, shell } from "niceeval/sandbox";
 import { includes } from "niceeval/expect";
@@ -50,9 +52,9 @@ export default defineExperiment({ adapter: snapshotAgent, sandbox, evals: ["snap
           cold.diagnostic(),
         ).toEqual([]);
         expect(cold.expTerminal().summary.beforeCaches, cold.diagnostic()).toEqual({
-          total: 3,
+          total,
           hit: 0,
-          prepared: 3,
+          prepared: total,
           degraded: 0,
           failed: 0,
         });
@@ -68,7 +70,7 @@ export default defineExperiment({ adapter: snapshotAgent, sandbox, evals: ["snap
           artifactFilter,
         ]);
         expect(coldImages.exitCode, coldImages.diagnostic()).toBe(0);
-        expect(new Set(coldImages.stdout.trim().split(/\s+/u)).size).toBe(3);
+        expect(new Set(coldImages.stdout.trim().split(/\s+/u)).size).toBe(total);
         const warm = await invoke();
         expect(warm.exitCode, warm.diagnostic()).toBe(0);
         expect(
@@ -76,8 +78,8 @@ export default defineExperiment({ adapter: snapshotAgent, sandbox, evals: ["snap
           warm.diagnostic(),
         ).toEqual(["passed", "passed"]);
         expect(warm.expTerminal().summary.beforeCaches, warm.diagnostic()).toEqual({
-          total: 3,
-          hit: 3,
+          total,
+          hit: total,
           prepared: 0,
           degraded: 0,
           failed: 0,
@@ -103,8 +105,8 @@ export default defineExperiment({ adapter: snapshotAgent, sandbox, evals: ["snap
           changed.diagnostic(),
         ).toEqual(["passed", "passed"]);
         expect(changed.expTerminal().summary.beforeCaches, changed.diagnostic()).toEqual({
-          total: 3,
-          hit: 2,
+          total,
+          hit: total - 1,
           prepared: 1,
           degraded: 0,
           failed: 0,

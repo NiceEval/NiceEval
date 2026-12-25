@@ -1,6 +1,6 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/architecture.md#paired-eval-difference
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { dropOutcome, mean, neededEvidence, pairedDifference } from "./paired-difference.ts";
 import { InspectionAttemptResultSchema, type InspectionAttemptResult } from "./results.ts";
 

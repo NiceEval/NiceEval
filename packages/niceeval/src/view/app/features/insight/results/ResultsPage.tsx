@@ -1,6 +1,6 @@
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Result } from "effect";
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
@@ -93,6 +93,11 @@ function ResultsPage({
 function ScopeSwitch({ scope, pathname }: { readonly scope: ResultsScope; readonly pathname: string }): ReactElement {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { key } = useLocation();
+  // The address changes only after the route loads; until then the radio shows the reader's choice, not the old scope.
+  const [choice, setChoice] = useState({ key, scope });
+  const shown = choice.key === key ? choice.scope : scope;
+  if (choice.key !== key) setChoice({ key, scope });
   const options = [
     ["current", t("current.title")],
     ["recorded", t("current.historicalResults")],
@@ -105,8 +110,11 @@ function ScopeSwitch({ scope, pathname }: { readonly scope: ResultsScope; readon
           <input
             type="radio"
             name="results-scope"
-            checked={scope === value}
-            onChange={() => navigate(`${pathname}${scopeSearch(value)}`, { state: null })}
+            checked={shown === value}
+            onChange={() => {
+              setChoice({ key, scope: value });
+              navigate(`${pathname}${scopeSearch(value)}`, { state: null });
+            }}
           />
           {label}
         </label>

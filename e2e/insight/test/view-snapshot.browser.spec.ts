@@ -473,7 +473,7 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
         await expect(evalGroupSummary.locator("xpath=..")).toHaveAttribute("open", "");
         await expect(recallSummary.locator("xpath=..")).toHaveAttribute("open", "");
 
-        const assertionLine = dialog.locator("summary").filter({ hasText: "t.check(t.reply" }).first();
+        const assertionLine = dialog.locator("summary").filter({ hasText: "t.check(t.main.reply" }).first();
         await assertionLine.click();
         const rootMatch = dialog.getByLabel(/^and\(includes.+: matched$/u).first();
         await expect(rootMatch).toBeVisible();
@@ -664,7 +664,9 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
         await expect(trajectory.getByText("Tools / Tool", { exact: true })).toBeVisible();
         const search = sendDetail.getByRole("searchbox", { name: "Search trajectory" });
         await expect(search).toBeVisible();
-        const toolOccurrence = sendDetail.getByRole("button", { name: /^tool: command_execution\b/i }).first();
+        // The timeline has a button with the same name for each event; the rows hold the evidence.
+        const eventRows = sendDetail.getByRole("article");
+        const toolOccurrence = eventRows.getByRole("button", { name: /^tool: command_execution\b/i });
         await toolOccurrence.click();
         await expect(toolOccurrence).toHaveAttribute("aria-expanded", "true");
         const toolPreview = toolOccurrence
@@ -719,11 +721,14 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
         await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
         await experimentSelector.selectOption("/group/singleton/main");
         await expect(page).toHaveURL(/#\/group\/singleton\/main$/u);
-        const frozenOverviewText = await page.locator(".niceeval-view-report-slot").first().innerText();
         const singletonSummary = page.locator("summary.niceeval-table-hierarchy-summary").filter({
           hasText: /^main \(1\/1\)/u,
         });
         await expect(singletonSummary).toHaveCount(1);
+        // Cost details load after the table, so the text is final only once nothing is loading.
+        const frozenReport = page.locator(".niceeval-view-report-slot").first();
+        await expect(frozenReport.getByRole("status")).toHaveCount(0);
+        const frozenOverviewText = await frozenReport.innerText();
         await singletonSummary.click();
         const singletonDetails = singletonSummary.locator("xpath=..");
         await expect(singletonDetails).toHaveAttribute("open", "");

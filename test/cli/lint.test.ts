@@ -675,3 +675,241 @@ ${body}
   const files = decodeLintDocument(result.stdout).diagnostics.map((item) => item.file);
   expect([...new Set(files)]).toEqual(["evals/branch.eval.ts", "evals/guessed.eval.ts"]);
 });
+
+/** Diagnostics of one rule as `file:line`, for projects that hold a hit and its counterexamples side by side. */
+async function ruleHits(cwd: string, rule: string) {
+  const result = await runLint(cwd, ["--rule", rule, "--json"]);
+  return decodeLintDocument(result.stdout).diagnostics;
+}
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("a definition factory is reported once, and a suppressed file leaves the count", async () => {
+  const wrapped = (factory: string, from: string, comment = "") =>
+    `import { ${factory} } from "${from}";\n${comment}export default ${factory}("a");\n`;
+  const files = {
+    "evals/shared/scale.ts": "export const scale = (name: string) => name;\n",
+    "evals/a.eval.ts": wrapped("scale", "./shared/scale.ts"),
+    "evals/b.eval.ts": wrapped("scale", "./shared/scale"),
+    "evals/nested/c.eval.ts": wrapped("scale", "../shared/scale.ts"),
+    // The same name from another module is another factory.
+    "evals/z.eval.ts": wrapped("scale", "./shared/other.ts"),
+  };
+  const hits = await ruleHits(await createTempProject(files), "taste/wrapped-definition");
+  expect(hits.map((item) => item.file)).toEqual(["evals/a.eval.ts", "evals/z.eval.ts"]);
+  expect(hits[0]?.message).toContain("Other files using it: 2.");
+  expect(hits[1]?.message).not.toContain("Other files");
+
+  const suppressed = await ruleHits(
+    await createTempProject({
+      ...files,
+      "evals/a.eval.ts": wrapped(
+        "scale",
+        "./shared/scale.ts",
+        "// niceeval-lint-disable-next-line taste/wrapped-definition\n",
+      ),
+    }),
+    "taste/wrapped-definition",
+  );
+  expect(suppressed.map((item) => item.file)).toEqual(["evals/b.eval.ts", "evals/z.eval.ts"]);
+  expect(suppressed[0]?.message).toContain("Other files using it: 1.");
+});
+
+/** One Eval file whose `test(t)` holds `body`; the hit line is found by its trailing `// hit` marker. */
+function evalFile(body: string, imports = "", definition = "defineEval") {
+  return `import { ${definition} } from "niceeval";\n${imports}export default ${definition}({\n  async test(t) {\n${body}\n  },\n});\n`;
+}
+
+/** Every line that holds a `hit` comment must be reported, and no other line may be. */
+async function expectMarkedHits(files: Readonly<Record<string, string>>, rule: string) {
+  const hits = await ruleHits(await createTempProject(files), rule);
+  const expected = Object.entries(files).flatMap(([file, source]) =>
+    source.split("\n").flatMap((line, index) => (/\/[/*] hit/u.test(line) ? [`${file}:${index + 1}`] : [])),
+  );
+  expect(hits.map((item) => `${item.file}:${item.line}`).toSorted()).toEqual(expected.toSorted());
+  expect(hits.every((item) => item.severity === "warning")).toBe(true);
+  return hits;
+}
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("a reply check is reported only when the prompt of the same Turn already satisfies it", async () => {
+  const imports = `import { and, equals, includes, not, or, pattern } from "niceeval/expect";\nconst PROMPT = "Run echo marker-926";\n`;
+  await expectMarkedHits(
+    {
+      "evals/echo.eval.ts": evalFile(
+        `    const turn = await t.send(PROMPT);
+    t.check(turn.reply, includes("marker-926")); // hit
+    t.check(t.main.reply, pattern(/MARKER-\\d+/i)); // hit
+    await t.require(turn.reply, and(includes("marker"), pattern(/926/))); // hit
+    const reply = turn.reply;
+    t.check(reply, or(includes("elsewhere"), includes("echo"))); // hit
+    t.check((await t.send({ text: "say blue" })).reply, includes("blue")); // hit
+    const other = t.newSession();
+    await other.send(\`Order \${t.model} is red\`);
+    t.check(other.reply, includes("is red")); // hit`,
+        imports,
+      ),
+      "evals/earned.eval.ts": evalFile(
+        `    await t.send("My name is Ada");
+    const recall = await t.send("What is my name?");
+    t.check(recall.reply, includes("Ada"));
+    t.check(t.main.reply, includes("Ada"));
+    const turn = await t.send(PROMPT);
+    const output = await t.sandbox.runShell("cat out.txt");
+    t.check(output.stdout, includes("marker-926"));
+    t.check(await t.sandbox.readText("out.txt"), includes("marker-926"));
+    t.check(turn.reply, and(includes("marker-926"), includes("done")));
+    t.check(turn.reply, not(includes("marker-926")));
+    t.check(turn.reply, equals("marker-926"));
+    const split = await t.send(\`left \${t.model} right\`);
+    t.check(split.reply, pattern(/left.*right/));
+    t.check(split.reply, pattern(/right$/));
+    const guided = await t.send("Ask me for the colour blue", { user: "blue" });
+    t.check(guided.reply, includes("blue"));
+    if (t.model) await t.send("The code is violet");
+    t.check(t.main.reply, includes("violet"));`,
+        imports,
+      ),
+    },
+    "assertion/answer-in-prompt",
+  );
+});
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("an Eval without any check is reported unless other code may add one", async () => {
+  const marked = (body: string, definition = "defineEval", imports = "") =>
+    evalFile(body, imports, definition).replace(/^(export default .*)$/mu, "$1 // hit");
+  const hits = await expectMarkedHits(
+    {
+      "evals/empty-pass.eval.ts": marked(`    const turn = await t.send("fix the bug");
+    t.note("reply", turn.reply);`),
+      "evals/empty-score.eval.ts": marked(`    await t.send("fix the bug");`, "defineScoreEval"),
+      "evals/setup-only.eval.ts": marked(`    await t.sandbox.runShellOrThrow("npm test");`),
+      "evals/turn.eval.ts": evalFile(`    (await t.send("go")).succeeded();`),
+      "evals/events.eval.ts": evalFile(`    const turn = await t.send("go");
+    await t.group("safe", () => { turn.noFailedActions(); });`),
+      "evals/files.eval.ts": evalFile(`    const { sandbox } = t;
+    await t.send("go");
+    sandbox.noChanges();`),
+      "evals/score.eval.ts": evalFile("    t.score(1);", "", "defineScoreEval"),
+      "evals/helper.eval.ts": evalFile("    await expectClean(t);", `import { expectClean } from "./helper.ts";\n`),
+      "evals/helper-turn.eval.ts": evalFile(
+        `    const turn = await t.send("go");
+    expectReply(turn.reply);`,
+        `import { expectReply } from "./helper.ts";\n`,
+      ),
+      "evals/destructured.eval.ts": `import { defineEval } from "niceeval";
+export default defineEval({ async test({ send, check }) { check((await send("go")).reply, isDefined()); } });
+`,
+      "evals/skipped.eval.ts": evalFile(`    t.skip("needs a real account");`),
+      "evals/thrown.eval.ts": evalFile(`    if ((await t.send("go")).reply === "") throw new Error("empty reply");`),
+      "evals/shared-test.eval.ts": `import { defineEval } from "niceeval";
+import { test } from "./helper.ts";
+export default defineEval({ test });
+`,
+      "evals/factory.eval.ts": `import { questionnaire } from "./helper.ts";
+export default questionnaire({ async test(t) { await t.send("go"); } });
+`,
+    },
+    "eval/no-checks",
+  );
+  expect(hits.find((item) => item.file === "evals/empty-pass.eval.ts")?.message).toContain("passes");
+  expect(hits.find((item) => item.file === "evals/empty-score.eval.ts")?.message).toContain("scores 0");
+});
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("a label is a duplicate only when one Attempt adds both checks in the same group", async () => {
+  const hits = await expectMarkedHits(
+    {
+      "evals/duplicate.eval.ts": evalFile(`    const turn = await t.send("go");
+    turn.succeeded().label("done");
+    turn.noFailedActions().label("done"); // hit
+    await t.group("files", () => {
+      t.sandbox.noChanges().label("clean");
+      if (turn.reply) t.sandbox.fileChanged("a").label("clean"); // hit
+    });
+    t.sandbox.noChanges().label("tidy").group("outer");
+    t.sandbox.noChanges().group("outer").label("tidy"); // hit`),
+      "evals/distinct.eval.ts": evalFile(`    const turn = await t.send("go");
+    turn.succeeded().label("same");
+    await t.group("files", () => { t.sandbox.noChanges().label("same"); });
+    await t.group("other", () => { t.sandbox.noChanges().label("same"); });
+    turn.noFailedActions().group("inline").label("same");
+    if (turn.reply === "a") { t.check(1, equals(1)).label("branch"); }
+    else if (turn.reply === "b") { t.check(2, equals(2)).label("branch"); }
+    else { t.check(3, equals(3)).label("branch"); }
+    switch (turn.reply) {
+      case "a": t.check(1, equals(1)).label("case"); break;
+      default: t.check(2, equals(2)).label("case");
+    }
+    for (const step of [1, 2]) t.check(step, equals(step)).label("step");
+    t.check(1, equals(1)).label(\`run \${turn.reply}\`);
+    t.check(2, equals(2)).label(\`run \${turn.reply}\`);
+    if (turn.status === "failed") {
+      t.check(1, equals(1)).label("late");
+      return;
+    }
+    t.check(2, equals(2)).label("late");`),
+      "evals/rows.eval.ts": `import { defineEval } from "niceeval";
+export default {
+  a: defineEval({ test(t) { t.succeeded().label("done"); } }),
+  b: defineEval({ test(t) { t.succeeded().label("done"); } }),
+};
+`,
+    },
+    "assertion/duplicate-label",
+  );
+  expect(hits[0]?.message).toContain('Label "done" is already used on line 5');
+});
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("a setup script is reported from its second slow step on", async () => {
+  const setup = (body: string) => `import { defineEvalGroup } from "niceeval";
+import { sandboxLayer, shell } from "niceeval/sandbox";
+${body}
+`;
+  await expectMarkedHits(
+    {
+      "evals/packed/eval-group.ts": setup(`export default defineEvalGroup({
+  sandbox: sandboxLayer()
+    .before(shell("npm ci && npm run build")) // hit
+    .before(shell({ // hit
+      command: [
+        "set -eu",
+        "if command -v apt-get; then",
+        "  sudo apt-get -qq install -y curl",
+        "fi",
+        "curl -sSf https://sh.rustup.rs | sh -s -- -y",
+      ].join("\\n"),
+    }))
+    .before(async (sandbox) => {
+      await sandbox.runShellOrThrow(/* hit */ \`git clone https://example.invalid/a.git \\\\
+  app
+CI=1 pnpm --dir app install || true; cargo build\`);
+    }),
+  evals: [],
+});`),
+      "evals/split/eval-group.ts": setup(`const python = shell(\`python3 - <<'PY'
+npm install
+npm run build
+PY
+node -e 'npm install; npm run build'\`);
+export default defineEvalGroup({
+  sandbox: sandboxLayer()
+    .before(python)
+    .before(shell(\`set -eu
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+curl -fsSL https://example.invalid/tool.tar.gz -o "$d/tool.tar.gz"
+echo "abc  $d/tool.tar.gz" | sha256sum -c -
+tar -xzf "$d/tool.tar.gz" -C "$d" # then npm install, npm run build
+install -m 0755 "$d/tool" /usr/local/bin/tool\`))
+    .before(shell("npm ci || npm install"))
+    .before(shell("if command -v apk; then apk add git; else apt-get update && apt-get install -y git; fi")),
+  evals: [],
+});`),
+      "evals/in-test.eval.ts": evalFile(`    await t.sandbox.runShellOrThrow("npm ci && npm run build");
+    t.sandbox.noChanges();`),
+    },
+    "sandbox/multi-step-setup",
+  );
+});

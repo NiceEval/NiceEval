@@ -16,10 +16,13 @@ export type LintRuleId =
   | "assertion/nullable-equals-expected"
   | "assertion/conditional-registration"
   | "assertion/dynamic-label"
+  | "assertion/duplicate-label"
   | "assertion/dynamic-score-weight"
   | "assertion/dynamic-grade-criteria"
   | "assertion/judge-evidence-partial-coverage"
+  | "assertion/answer-in-prompt"
   | "eval/missing-default-export"
+  | "eval/no-checks"
   | "eval/unchecked-sandbox-setup"
   | "config/judge-missing-context-window"
   | "config/non-declarative-env-load"
@@ -27,6 +30,7 @@ export type LintRuleId =
   | "sandbox/compose-unsafe-config"
   | "sandbox/compose-fixed-host-port"
   | "sandbox/setup-in-test"
+  | "sandbox/multi-step-setup"
   | "security/secret-env-in-prompt-or-layer"
   | "experiment/duplicate-config"
   | "experiment/mixed-evaluation-kind"
@@ -310,6 +314,30 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     tasteRef: "T-38",
     summary:
       "Pass context via defineJudgeAgent/session instructions instead of calling .chat() warmup turns in test(t).",
+  }),
+  Object.freeze({
+    id: "assertion/answer-in-prompt",
+    defaultSeverity: "warning",
+    tasteRef: "T-27",
+    summary: "A reply check looks for text that the same Turn's prompt already contains.",
+  }),
+  Object.freeze({
+    id: "eval/no-checks",
+    defaultSeverity: "warning",
+    tasteRef: "T-13",
+    summary: "An Eval whose test(t) has no check passes every Attempt that runs to the end.",
+  }),
+  Object.freeze({
+    id: "assertion/duplicate-label",
+    defaultSeverity: "warning",
+    tasteRef: "T-12",
+    summary: "Two checks in one Eval share the same group and static label.",
+  }),
+  Object.freeze({
+    id: "sandbox/multi-step-setup",
+    defaultSeverity: "warning",
+    tasteRef: "T-36",
+    summary: "One setup script packs several slow steps that should each be a .before(...).",
   }),
 ]);
 
