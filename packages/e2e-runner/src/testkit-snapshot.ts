@@ -177,13 +177,16 @@ export const buildTestkitPackage = (
       }
       const manifest = JSON.parse(yield* fileText("build", join(productRoot, "package.json"))) as {
         name: string;
-        exports: Record<string, { types: string }>;
+        exports: Record<string, { types?: string }>;
       };
       const paths: Record<string, string[]> = { "@niceeval/*": [join(declarations, "*")] };
-      for (const [entry, target] of Object.entries(manifest.exports))
+      for (const [entry, { types }] of Object.entries(manifest.exports)) {
+        // Entries for repository tests exist only as source and have no declarations.
+        if (types === undefined) continue;
         paths[entry === "." ? manifest.name : `${manifest.name}${entry.slice(1)}`] = [
-          join(declarations, target.types.replace(/^\.\/dist\//, "")),
+          join(declarations, types.replace(/^\.\/dist\//, "")),
         ];
+      }
       // Candidate declarations need the same dependencies as the product, never
       // the shared checkout's generated declaration files.
       yield* fs("build", (service) => service.writeFileString(join(typesRoot, "package.json"), '{"type":"module"}\n'));

@@ -544,6 +544,20 @@ test("an Adapter that empties its event list before a retry does not empty the l
   expect(turn!.result.usageContributions[0]).toMatchObject({ usage: { inputTokens: 5 } });
 });
 
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("events of a replaced call that have no JSON form make the log not replayable", async ({ harness }) => {
+  const events: Turn["events"][number][] = [];
+  let calls = 0;
+  harness.reply = () => {
+    events.length = 0;
+    if (++calls > 1) return { status: "completed", events: [assistant("done")] };
+    events.push({ type: "error", message: "overloaded", at: new Date(0) } as never);
+    throw makeSendFailure({ acceptance: "rejected", message: "busy", events });
+  };
+  expect((await harness.t.send("one")).status).toBe("completed");
+  expect(blocks(harness.seal())).toEqual([expect.objectContaining({ code: "recording-incomplete" })]);
+});
+
 /** Everything the log keeps only a digest of. */
 const DIGESTED: Record<string, (harness: Harness, secret: string) => Promise<unknown>> = {
   writeText: ({ t }, secret) => t.sandbox.writeText("/work/key", secret),
@@ -700,6 +714,7 @@ describe("simulated user", () => {
       maxReplies?: number;
       questions?: number;
       download?: boolean;
+      secret?: string;
     } = {},
   ) => {
     const recorder = new InteractionRecorder();
@@ -728,7 +743,7 @@ describe("simulated user", () => {
     });
     if (options.download === true) recorder.begin("downloadFile", () => ({})).complete(() => ({}));
     recorder.finishTest();
-    return recorder.seal();
+    return recorder.seal(createSensitiveTextRedactor(new Set(options.secret === undefined ? [] : [options.secret])));
   };
   let recorded: Awaited<ReturnType<typeof record>>;
   // The first reply loads the model runtime, which no single test should pay for.
@@ -754,6 +769,15 @@ describe("simulated user", () => {
     expect(replies[0]!.params.model).toBe(model);
     expect(replies[0]!.result.message).toMatchObject({ responses: [{ requestId: "a", text: "blue" }] });
     expect(compared(await record())).toEqual(compared(log));
+  });
+
+  // @feature docs/feature/replayable-grading/README.md#replay-identity
+  test("a sensitive value in the instructions leaves no digest", async () => {
+    const instructions = "Your password is hunter2-hunter2";
+    expect(blocks(await record({ instructions, secret: "hunter2-hunter2" }))).toEqual([
+      expect.objectContaining({ code: "recording-incomplete", detail: "redacted" }),
+    ]);
+    expect((await record({ instructions, secret: "another-secret" })).replay).toEqual({ state: "replayable" });
   });
 
   for (const [name, change] of Object.entries({
@@ -843,6 +867,21 @@ test("work after the test, such as an onCleanup callback, is not part of the log
   harness.recorder.finishTest();
   await harness.t.sandbox.startShell("cleanup");
   expect(only(harness.seal(), "turn")).toHaveLength(1);
+});
+
+// @feature docs/feature/replayable-grading/README.md#replay-identity
+test("a sensitive value in the material of an Agent Judge leaves no digest", () => {
+  const sealed = (secret: string) => {
+    const recorder = new InteractionRecorder();
+    const material = JSON.stringify({ reply: "hunter2-hunter2" });
+    recordAgentJudge(recorder)({ definitionDigest: "a".repeat(64), model: "m", material, steps: [] })();
+    recorder.finishTest();
+    return recorder.seal(createSensitiveTextRedactor(new Set([secret])));
+  };
+  expect(blocks(sealed("hunter2-hunter2"))).toEqual([
+    expect.objectContaining({ code: "recording-incomplete", detail: "redacted" }),
+  ]);
+  expect(sealed("another-secret").replay).toEqual({ state: "replayable" });
 });
 
 // @feature docs/feature/replayable-grading/README.md#regrade-equivalence

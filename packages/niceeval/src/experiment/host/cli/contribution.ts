@@ -1314,7 +1314,7 @@ function listExperiments({ values, positionals }: ExpInput) {
       // Also serves a project that has no Experiment yet.
       const evals = yield* evalHost
         .catalog({ cwd: invocation.cwd, ...tag })
-        .pipe(Effect.mapError((cause) => failure("list Evals", cause)));
+        .pipe(Effect.mapError((cause) => failure("list Evals", cause.cause)));
       yield* write("stdout", evalListText(evals.entries));
       return 0;
     }

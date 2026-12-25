@@ -1,7 +1,7 @@
 // rerun: pnpm e2e test --candidate built --repo runner -- --run test/source-identity.test.ts
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { decodeExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
 import { expect, test } from "vitest";
 import { runnerE2E } from "./context.ts";
 

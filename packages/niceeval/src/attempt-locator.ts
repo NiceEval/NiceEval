@@ -15,6 +15,26 @@ export const AttemptLocatorSchema: Schema.Codec<AttemptLocator, string> = Schema
   }),
 );
 
+/** An Attempt locator, optionally followed by `/` and the ID of one of its gradings. */
+export const GRADED_LOCATOR_PATTERN = /^(@1[0-9A-HJKMNP-TV-Z]{12})(?:\/([0-9A-HJKMNP-TV-Z]{6}))?$/;
+
+export interface GradedLocator {
+  readonly attempt: AttemptLocator;
+  /** Absent for the grading made during the execution. */
+  readonly gradingId: string | undefined;
+}
+
+export function parseGradedLocator(input: string): GradedLocator | undefined {
+  const match = GRADED_LOCATOR_PATTERN.exec(input);
+  return match === null ? undefined : { attempt: match[1] as AttemptLocator, gradingId: match[2] };
+}
+
+/** The locator that opens exactly this grading. The short form always means the grading made during the execution. */
+export function encodeGradedLocator(grading: Pick<GradingDocument, "attemptId" | "gradingId" | "cause">): string {
+  const attempt = encodeAttemptLocator(grading.attemptId);
+  return grading.cause === "executed" ? attempt : `${attempt}/${grading.gradingId}`;
+}
+
 const CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const SHA256_INITIAL = new Uint32Array([
   0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,

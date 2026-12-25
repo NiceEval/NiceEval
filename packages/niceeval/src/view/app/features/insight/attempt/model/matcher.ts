@@ -5,7 +5,7 @@ import {
   type MatcherFilterNotice,
   type MatcherFilterRowContent,
 } from "../../components/primitives/matcher-filter-debugger.tsx";
-import { attemptRouteKey } from "../../shell/manifest.ts";
+import { attemptHref } from "../../../../../attempt-route.ts";
 import type { FullAssertion, MatcherDebugger } from "./documents.ts";
 import { factField, factText, type Fact } from "./facts.ts";
 
@@ -138,9 +138,7 @@ function toolCommand(
     normalization,
     omittedBytes: argv.omittedBytes,
     evidenceHref:
-      argv.evidenceId === undefined
-        ? undefined
-        : `#/attempt/${attemptRouteKey(locator)}?aspect=execution&id=${encodeURIComponent(argv.evidenceId)}`,
+      argv.evidenceId === undefined ? undefined : attemptHref(locator, { aspect: "execution", id: argv.evidenceId }),
   };
 }
 

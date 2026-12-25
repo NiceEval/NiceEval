@@ -2,7 +2,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { only, type ExpEvalEvent } from "@niceeval/testkit";
-import { decodeExpPlanDocument, type ExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument, type ExpPlanDocument } from "niceeval/experiment";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { runnerE2E } from "./context.ts";

@@ -19,9 +19,10 @@ export type MetricState = "available" | "partial" | "unavailable" | "empty" | "u
 export type Verdict = PublicVerdict;
 export type MembershipAction = RecordMembershipAction;
 export type AttemptOutcome = RecordAttemptOutcome;
-export type AgentTurnOutcome = ReceiptAgentTurnOutcome;
+/** An archive keeps the status of a turn, which has two more values. */
+export type AgentTurnOutcome = ReceiptAgentTurnOutcome | "waiting" | "unknown";
 export type SectionState = "available" | "not-recorded" | "not-archived" | "partial" | "unavailable";
-export type ProjectionState = "complete" | "partial" | "not-recorded" | "invalid";
+export type ProjectionState = "complete" | "partial" | "not-recorded" | "not-archived" | "invalid";
 export type SourceState = "available" | "not-recorded" | "not-archived" | "invalid";
 export type ScoredValue = InspectionScoredValue;
 export type SourceContent =
@@ -128,6 +129,7 @@ export interface RunView {
   readonly experimentId: string;
   readonly displayName?: string;
   readonly adapter: ShowAdapterIdentity | undefined;
+  readonly source: "archive" | undefined;
   readonly state: "active" | "recovering" | "completed" | "interrupted" | "failed";
   readonly startedAt: number;
   readonly completedAt: number | undefined;
@@ -141,6 +143,8 @@ export interface RunView {
     readonly evalId: string;
     readonly attemptOrdinal: number;
     readonly locator: string | undefined;
+    /** Verdict of the grading that a regraded result replaced. */
+    readonly replacedVerdict: Verdict | null | undefined;
     readonly state: MembershipAction | "pending";
     readonly execution:
       | { readonly state: "not-recorded" }
@@ -153,6 +157,7 @@ export interface RunView {
   }[];
 }
 export interface AttemptView {
+  readonly source: "archive" | undefined;
   readonly verdictCauses: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["verdictCauses"] | undefined;
   readonly failedGates: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["failedGates"] | undefined;
   readonly diagnostics: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["diagnostics"] | undefined;
@@ -170,6 +175,9 @@ export interface AttemptView {
   readonly originRunId: string;
   readonly experimentId: string;
   readonly score: ScoredValue;
+  readonly grading: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["grading"];
+  readonly gradingChange: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["gradingChange"];
+  readonly otherGradings: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["otherGradings"];
   readonly sections: {
     readonly assertions: SectionState;
     readonly sources: SectionState;
@@ -351,6 +359,7 @@ export function projectRun(document: InspectionSuccessDocumentFor<"run.get">): R
   const value = detail.value;
   const presentation = document.selection.selectedRuns?.find(({ runId }) => runId === value.runId);
   return {
+    source: value.source,
     diagnostics: detail.diagnostics,
     runId: value.runId,
     experimentId: value.experimentId,
@@ -369,6 +378,7 @@ export function projectRun(document: InspectionSuccessDocumentFor<"run.get">): R
       evalId: member.evalId,
       attemptOrdinal: member.attemptOrdinal,
       locator: member.publication.state === "published" ? member.publication.attemptLocator : undefined,
+      replacedVerdict: member.replacedGrading?.verdict,
       state: member.state,
       execution:
         member.relation === null || member.outcome === null
@@ -390,6 +400,7 @@ export function projectAttempt(
 ): AttemptView {
   const value = document.attempt;
   return {
+    source: value.source,
     locator: value.locator,
     notes: value.notes,
     agentInstall: value.agentInstall,
@@ -407,6 +418,9 @@ export function projectAttempt(
     originRunId: value.core.originRunId,
     experimentId: value.originRun.experimentId,
     score: value.score,
+    grading: value.grading,
+    gradingChange: value.gradingChange,
+    otherGradings: value.otherGradings,
     sections: {
       assertions: value.sections.assertions.state,
       sources: value.sections.sources.state,

@@ -5,6 +5,7 @@ import {
   RecordSlotIdentitySchema,
   RunDocumentSchema,
 } from "../record/codec/core.ts";
+import { GradingIdSchema } from "../record/codec/identifiers.ts";
 import type { AttemptDocument, MemberDocument, RunDocument } from "../record/model/core.ts";
 import {
   RunAbsentPublicationSchema,
@@ -50,6 +51,7 @@ const { originSlotId, ...publicationFields } = RunPublishedPublicationSchema.fie
 export const InspectionPublishedPublicationSchema = Schema.Struct({
   ...publicationFields,
   originPlannedAttemptId: originSlotId,
+  gradingId: GradingIdSchema,
 });
 export const PlannedAttemptPublicationSchema = Schema.Union([
   RunPendingPublicationSchema,

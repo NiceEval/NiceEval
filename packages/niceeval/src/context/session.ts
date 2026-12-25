@@ -55,7 +55,7 @@ import { isSendFailure, normalizeSendFailure, sendFailureText } from "./send-fai
 import type { RetryAttemptRecord, TimingActivity } from "../runner/types.ts";
 import { formatTurnLabel } from "../shared/turn-label.ts";
 import { bindSendWindowToTurn } from "../assertions/workspace-diff.ts";
-import { snapshotSendFailure, snapshotTurn } from "./turn-snapshot.ts";
+import { isExactSendFailure, snapshotSendFailure, snapshotTurn } from "./turn-snapshot.ts";
 import { bindAttemptResources } from "./attempt-resources.ts";
 import type { NiceEvalCredentialsHandle } from "../credentials/index.ts";
 import { withAgentCallbackContext } from "../agents/callback-context.ts";
@@ -353,6 +353,7 @@ export class SessionManager {
   /** 自动重试吸收的物理 send 失败；不混进 allEvents。 */
   readonly retryAttempts: RetryAttemptRecord[] = [];
   private readonly rejectedSendsByTurn = new Map<TurnId, RejectedSend[]>();
+  private readonly inexactFailureTurns = new Set<string>();
   private readonly usageContributions: AgentUsageContribution[] = [];
 
   /** A call-time copy; terminal replacement never changes an earlier pending cut. */
@@ -442,6 +443,11 @@ export class SessionManager {
   /** Events of the physical calls that a retry replaced, in call order. Default history cannot include them. */
   rejectedSends(turnId: TurnId): readonly RejectedSend[] {
     return this.rejectedSendsByTurn.get(turnId) ?? [];
+  }
+
+  /** Whether every failed call of this Turn was copied exactly when it failed. */
+  hasExactFailures(turnId: TurnId): boolean {
+    return !this.inexactFailureTurns.has(turnId);
   }
 
   /** Absorbed retry events have no sealed observed identities to include in default history. */
@@ -885,7 +891,12 @@ export class SessionManager {
           coverage: { status: "unavailable", reason: "agent-send-pending" },
         };
         this.usageContributions.push(pending);
-        return restore(callOnce.pipe(Effect.mapBoth({ onSuccess: snapshotTurn, onFailure: snapshotSendFailure }))).pipe(
+        const snapshotFailure = (failure: Parameters<typeof snapshotSendFailure>[0]) => {
+          const snapshot = snapshotSendFailure(failure);
+          if (!isExactSendFailure(snapshot)) this.inexactFailureTurns.add(pending.turnId);
+          return snapshot;
+        };
+        return restore(callOnce.pipe(Effect.mapBoth({ onSuccess: snapshotTurn, onFailure: snapshotFailure }))).pipe(
           Effect.onExit((exit) => {
             function terminalOutcome(): Extract<AgentUsageContribution, { readonly state: "terminal" }>["outcome"] {
               if (Exit.isSuccess(exit)) return exit.value.status === "failed" ? "failed" : "completed";

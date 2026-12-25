@@ -25,11 +25,27 @@ agent 只需要知道 `niceeval show --json`，之后顺着每份 document 的 [
 | 对象 | 写法 | operation |
 | --- | --- | --- |
 | 当前结果 | 省略 | `project.get` |
-| Attempt | `@<locator>` | `attempt.get` 与 `attempt.usage` |
+| Attempt | `@<locator>`，或指定一份判分的 `@<locator>/<判分 ID>` | `attempt.get` 与 `attempt.usage` |
 | Experiment | `exp:<experiment-id>`，可重复 | `experiment.get` |
 | Run | `run:<run-id>`，可重复 | `run.get` |
 | Run 列表 | `runs` | `run.list` |
 | 外部 Record | 任一对象加 `--record <file>` | 同上，读取该文件；省略对象时为 `overview.get` |
+
+`@<locator>` 指执行时的判分。成绩、断言、Note 与 Judge 用量取自 locator 指定的判分；执行、改动、源码、计时与产物属于 Attempt，不随判分变化。
+重判得到的判分总以带判分 ID 的 locator 输出，后来的 Run 沿用它时也一样。判分不存在时，命令失败并列出该 Attempt 已有的判分。
+
+`attempt.get` 用以下字段说明判分。`run.get` 不列出其它判分，因此重判不会改变旧 Run 的 JSON。
+
+| 字段 | 内容 |
+| --- | --- |
+| `grading` | 当前判分的 `gradingId`、所在的 `runId`、`cause`（`executed`、`replayed` 或 `judge-only`）与可空的 `baseGradingId` |
+| `gradingChange` | 与上一份判分相比的 Verdict、得分和变化的断言；执行时的判分为 `null`，上一份已删除时也为 `null` |
+| `otherGradings` | 同一 Attempt 的其它判分，按发布次序排列；没有时为空数组 |
+
+变化的断言写为 `changed`、`added` 或 `removed`。有名称的断言按分组与名称对应，没有名称的按判据种类对应，因此只改阈值而结果不变时不算变化。
+同一判据在两份判分中的数量不同时，无法判断哪一条是新增的，全部列为移除与新增。
+
+`run.get` 中由重判得到的位置，`state` 为 `regraded`，`publication` 带 `gradingId`，`replacedGrading` 给出被取代判分的 locator 与 Verdict。
 
 ### Attempt 的方面与 ID
 
@@ -43,7 +59,8 @@ agent 只需要知道 `niceeval show --json`，之后顺着每份 document 的 [
 | `diff` | `attempt.diff` | `fc_` → 带 `changeId` 的 `attempt.diff`，显示 unified diff |
 | `artifacts` | `attempt.artifacts` | 产物 ID → `attempt.artifact` |
 
-ID 前缀与方面的对应关系由 Inspection 拥有的一张表决定，`show` 与 `view` 共用这张表。
+对象、方面、ID 前缀与各处可用的 flag 由 Inspection 的一份声明决定（`src/inspection/addressing.ts`）。
+`show`、`view` 与 `compare` 用它解析地址；帮助、`links` 与输出里建议的命令也由它生成，因此每条建议的命令都能原样执行。
 给出 ID 时可以省略方面词：`niceeval show @1RSAXZ5EHJH2V fc_3f90…` 与 `niceeval show @1RSAXZ5EHJH2V diff fc_3f90…` 等价。
 给出的方面词与 ID 前缀不符，或 ID 前缀不在表中时，命令失败并列出该对象可用的方面。
 
@@ -189,7 +206,8 @@ Insight 的历史 Results 调用同一个 `overview.get` result meaning，当前
 
 `attempt.get` 是 Attempt 首页：它交付身份、Verdict、score、Assertion Evidence、coverage 与 limitations。
 它列出 Assertion `entryId`、`title` 与 display（`title` 的取值见 [Assertion 名称](../assertions/library/README.md#默认名称)），并逐项声明 section 状态。section 包括 assertions、trace、sources、diff、
-artifacts、timing、usage、commands 与 diagnostics，状态为 `available | not-recorded | partial | unavailable`。
+artifacts、timing、usage、commands 与 diagnostics，状态为 `available | not-recorded | not-archived | partial | unavailable`。
+`not-archived` 只出现在来自归档的 Attempt，见[归档能显示什么](../result-retention/cli.md#archive-readout)。
 需要看一项 Assertion 的完整调试依据时按稳定 `entryId` 读取：
 
 ```sh
@@ -506,29 +524,30 @@ explanation 与 failure document 不带 `links`；failure 的下一步由 correc
 
 ```sh
 niceeval show [--reference] [--all] [--json]
-niceeval show --record <file> [--include-history] [--json]
-niceeval show exp:<experiment-id>... [--record <file>] [--include-history] [--json]
-niceeval show exp:<experiment-id>... assertions [--eval <eval-id-prefix>] [--include-history] [--json]
-niceeval show run:<run-id>... [--record <file>] [--json]
+niceeval show --record <file> [--all] [--include-history] [--json]
+niceeval show exp:<experiment-id>... [--include-history] [--continuation <token>] [--json]
+niceeval show exp:<experiment-id>... assertions [--eval <eval-id-prefix>] [--include-history] [--continuation <token>] [--json]
+niceeval show run:<run-id>... [--compact] [--json]
 niceeval show runs [--include-history] [--continuation <token>] [--json]
 niceeval show @<locator> [--json]
-niceeval show @<locator> assertions [--json]
-niceeval show @<locator> ae_<id> [--full] [--json]
+niceeval show @<locator> assertions [--unmet] [--json]
+niceeval show @<locator> ae_<id> [--full] [--continuation <token>] [--json]
 niceeval show @<locator> ae_<id> image <image-id> --output <file>
 niceeval show @<locator> source [--json]
 niceeval show @<locator> execution [--trace <trace-id> [--from <eventId>]] [--actor <id>] [--type <event-type>] [--outcome <outcome>] [--continuation <token>] [--json]
 niceeval show @<locator> execution keys --trace <trace-id> [--key <key>]... [--continuation <token>] [--json]
 niceeval show @<locator> <trace 稳定 ID> [--json]
-niceeval show @<locator> timing [--json]
-niceeval show @<locator> usage [--reprice <pricing-file>] [--json]
-niceeval show @<locator> diff [--json]
-niceeval show @<locator> fc_<id> [--json]
-niceeval show @<locator> artifacts [--json]
-niceeval show @<locator> <artifact-id> [--json]
+niceeval show @<locator> ev_<id> [--continuation <token>] [--json]
+niceeval show @<locator> timing [--continuation <token>] [--json]
+niceeval show @<locator> usage [--reprice <pricing-file>] [--continuation <token>] [--json]
+niceeval show @<locator> diff [--continuation <token>] [--json]
+niceeval show @<locator> fc_<id> [--continuation <token>] [--json]
+niceeval show @<locator> artifacts [--continuation <token>] [--json]
+niceeval show @<locator> <artifact-id> [--continuation <token>] [--json]
 niceeval show @<locator> <artifact-id> --output <file>
 ```
 
-每一行都可以加 `--explain`（断言图片除外）。上表省略了可省的方面词：`show @<locator> diff fc_<id>` 与 `show @<locator> fc_<id>` 是同一条命令。
+每一行都可以加 `--record <file>`；除 `--output` 外都可以加 `--explain`。上表省略了可省的方面词：`show @<locator> diff fc_<id>` 与 `show @<locator> fc_<id>` 是同一条命令。
 
 人在终端里找到想看的内容后，加 `--json` 就得到同一批数据的机器形态，把 `show` 换成 `view` 就在浏览器打开同一个位置；
 三者用同一套对象、方面与 ID，不需要改写成另一种语法。默认输出文本，`--json` 输出结构化文档。
@@ -686,6 +705,7 @@ argv 错误、source 无法打开等无法形成 document 的失败与文本模�
 
 文本模式在输出末尾给出一行 `Open: niceeval view <对象> [<方面>] [<ID>]`，对象、方面与 ID 与本次命令相同：省略对象时为 `niceeval view`。
 方面专属 flag、`--all` 与 `--json` 不带入。`runs` 没有对应的页面，省略这一行。`--record` 读取的是搬迁文件，没有对应的 View，省略这一行；断言图片与 `--reprice` 同样省略。
+`execution keys` 没有自己的页面，这一行打开 `@<locator> execution`。
 [`niceeval view`](../insight/cli.md#niceeval-view) 接受与 `show` 相同的对象、方面与 ID，打开对应位置。
 
 ### 展示块呈现
@@ -729,11 +749,13 @@ Events 的全部人读字符串按码点去掉控制字符与双向格式控制�
 | `--reprice <file>` | `usage` |
 | `--eval <prefix>` | `exp:` 的 `assertions` |
 | `--full` | 单条断言 `ae_<id>` |
+| `--unmet` | `@<locator> assertions`，且不与 `--json` 同用 |
+| `--compact` | `run:`，且不与 `--json` 同用 |
 | `--output <file>` | 断言图片 `image <image-id>`，或一项产物 `<artifact-id>` |
 | `--continuation <token>` | 任何带 `next-page` link 的输出，原样交给 operation |
 | `--reference` | 省略对象的当前结果 |
 | `--include-history` | `runs`、`exp:`、`exp:` 的 `assertions` 或省略对象的外部 Record。续读保留相同选项。 |
-| `--all` | 省略对象的当前结果，且不与 `--json` 同用 |
+| `--all` | 省略对象的当前结果或外部 Record，且不与 `--json`、`--explain` 同用 |
 
 `execution` 的下一页必须保留同一筛选；trace 稳定 ID 定位一项详情，不接受列表筛选，详情正文超出一页时同样用 `--continuation` 续读。
 
@@ -762,8 +784,10 @@ Experiment 没有可用结果时，命令以 `inspection-selection-missing` 失�
 - 候选减对照的平均差值、95% 区间与结论 `better`、`worse` 或 `inconclusive`。Pass Eval 以百分点计，Score Eval 以分计。
 - 参与比较的题数，以及两侧每题的采样数。
 - 未计入的 `errored`、`skipped`、缺失与无完整得分的 Attempt，两侧共用的 Attempt，以及没有配对的题。
+- `Same execution, different grading`：两侧是同一执行的不同判分，逐条列出两侧结果，不计入差值与门禁。
+- `Criteria changed`：两侧执行不同、判据也不同的题。它们计入差值，机器结果是 `criteriaChangedEvalIds`。
 
-机器结果是 `comparison.evalDifference`。没有可配对的题时 `metrics` 为空。方法、假设与局限见[按题比较的区间](architecture.md#paired-eval-difference)。
+机器结果是 `comparison.evalDifference`。没有可配对的题时 `metrics` 为空，`noPairReason` 给出原因。方法、假设与局限见[按题比较的区间](architecture.md#paired-eval-difference)。
 
 ```text
 Difference across Evals · pass rate
@@ -791,7 +815,7 @@ Samples per Eval      1 baseline; 1 candidate
 
 同时有 Pass 与 Score 时分别判定，不合成一个数。任一类 `regressed` 则退出 1；否则任一类 `inconclusive` 则退出 3。
 
-证据不足时，文本写出缺什么：没有可配对的题，或者按现有结果推算大约需要多少题、每题多少次采样。
+证据不足时，文本写出缺什么：没有可配对的题、两侧只是同一批执行的不同判分，或者按现有结果推算大约需要多少题、每题多少次采样。
 真实差值贴近门限时，增加采样也难以判定，文本改为建议放宽门限。`--max-drop 0` 只有候选明显更好时才会通过。
 
 对照有可用采样的每道题，候选都必须满足以下条件，否则不能判为 `passed`：

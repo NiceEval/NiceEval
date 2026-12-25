@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { decodeExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
 import { expect, test } from "vitest";
 import { runnerE2E } from "./context.ts";
 

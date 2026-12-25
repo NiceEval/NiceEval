@@ -1,6 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/cli.md
 // @concord-implements docs/feature/inspection/architecture.md#run-inspection-insight
+import { isDeepStrictEqual } from "node:util";
 import { uncountedVerdicts } from "../inspection/uncounted-verdicts.ts";
 import type { AgentJudgeTrace } from "../assertions/agent-judge-audit.ts";
 import { assertionRoleLabel, assertionRoleCounts, assertionVerdictLine } from "../assertions/display.ts";
@@ -44,7 +45,7 @@ import type {
   UsageView,
 } from "./model.ts";
 import { projectMetric } from "./model.ts";
-import { inspectionShellWord } from "../inspection/addressing.ts";
+import { showCommand } from "../inspection/addressing.ts";
 import { isTextMediaType } from "../inspection/artifacts.ts";
 import { decodeBase64Bytes } from "../inspection/bytes.ts";
 import { displayTextHasForbiddenCharacter } from "../record/family/execution-traces/schema.ts";
@@ -274,7 +275,7 @@ const compactContinuation = (
           entries: [
             {
               key: "See more",
-              value: `niceeval show exp:${experimentId}`,
+              value: showCommand({ experimentIds: [experimentId] }),
             },
           ],
         },
@@ -513,7 +514,10 @@ function undeterminedPanel(project: InspectionProjectResult): TerminalBlock[] {
                   {
                     kind: "keyValue" as const,
                     entries: [
-                      { key: "More", value: `${latest.length - EXAMPLE_LIMIT}; niceeval show exp:${experimentId}` },
+                      {
+                        key: "More",
+                        value: `${latest.length - EXAMPLE_LIMIT}; ${showCommand({ experimentIds: [experimentId] })}`,
+                      },
                     ],
                   },
                 ]
@@ -552,7 +556,9 @@ export function currentProjectNextCommands(project: InspectionProjectResult): re
   const count = experiments.length > 3 ? 2 : 3;
   const commands = experiments.slice(0, count).map((experiment) => `niceeval exp ${experiment.experimentId} --dry`);
   if (experiments.length > 3)
-    commands.push(`+${experiments.length - count} more: niceeval show exp:${experiments[count]!.experimentId}`);
+    commands.push(
+      `+${experiments.length - count} more: ${showCommand({ experimentIds: [experiments[count]!.experimentId] })}`,
+    );
   return commands;
 }
 
@@ -910,8 +916,11 @@ export function renderExperiment(value: ExperimentView): string {
           },
           ...totalCostBlocks(attempt.usage.totalCosts),
           ...modelUsageBlocks(attempt.usage),
+          ...(attempt.otherGradings ?? []).flatMap(({ locator, judgeUsage }) =>
+            judgeUsageBlocks(`Judge usage of ${locator}`, judgeUsage),
+          ),
           { meta: undefined, attachNext: false, kind: "divider", title: "Application totals" },
-          { kind: "keyValue", entries: usageTotalEntries(attempt.usage.totals) },
+          { kind: "keyValue", entries: usageTotalEntries(attempt.usage.totals, attempt.usage.state) },
         ]),
       ],
     },
@@ -955,6 +964,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
                   : adapterValue({ state: "available", value: value.adapter }),
             },
             { key: "State", value: factPhrase(value.state) },
+            ...sourceEntries(value.source),
             { key: "Started", value: new Date(value.startedAt).toISOString() },
             ...(value.completedAt === undefined
               ? []
@@ -1080,7 +1090,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
             { maxWidth: 12, header: "Verdict" },
             { maxWidth: 16, header: "Score" },
             { maxWidth: 14, header: "State" },
-            { maxWidth: 16, header: "Attempt" },
+            { maxWidth: 24, header: "Attempt" },
           ],
           rows: value.members.map((member) => [
             member.evalId,
@@ -1128,7 +1138,10 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
               key: "Outcome",
               value: member.execution.state === "recorded" ? member.execution.outcome : "not recorded",
             },
-            { key: "Verdict", value: member.verdict ?? "not recorded" },
+            {
+              key: "Verdict",
+              value: `${member.verdict ?? "not recorded"}${member.replacedVerdict === undefined || member.replacedVerdict === (member.verdict ?? null) ? "" : ` (was ${member.replacedVerdict ?? "not recorded"})`}`,
+            },
             {
               key: "Score",
               value: `${metric(member.score)}${member.verdict === "scored" && member.score.state === "available" && member.score.value !== undefined ? " (scored)" : ""}`,
@@ -1157,6 +1170,9 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
   return terminal(blocks);
 }
 
+const sourceEntries = (source: "archive" | undefined) =>
+  source === undefined ? [] : [{ key: "Source", value: source }];
+
 function runUsageBlocks(value: RunView["usage"]): TerminalPanelContentBlock & { readonly kind: "keyValue" } {
   return {
     kind: "keyValue",
@@ -1166,7 +1182,7 @@ function runUsageBlocks(value: RunView["usage"]): TerminalPanelContentBlock & { 
         key: "Members",
         value: `${value.observedMemberCount}/${value.expectedMemberCount} observed; ${value.recordedAttemptCount} recorded attempts`,
       },
-      ...usageTotalEntries(value.totals),
+      ...usageTotalEntries(value.totals, value.state),
       { key: "Limitations", value: String(value.limitations.length) },
     ],
   };
@@ -1183,10 +1199,10 @@ function memberUsageBlocks(
         key: "Summary",
         value:
           value.summary === null
-            ? "not recorded"
+            ? missingUsage(value.state)
             : `${value.summary.turnCount} turns; ${value.summary.observationCount} observations`,
       },
-      ...usageTotalEntries(value.totals),
+      ...usageTotalEntries(value.totals, value.state),
       {
         key: "Limitations",
         value: boundedPreview(value.limitations.length, value.limitationsTruncated, value.omittedLimitationCount),
@@ -1292,10 +1308,14 @@ export function renderAttempt(
             { key: "Experiment", value: value.experimentId },
             { key: "Eval", value: value.evalId },
             { key: "Run", value: value.originRunId },
+            ...sourceEntries(value.source),
             { key: "Attempt", value: value.attemptId },
             { key: "Planned attempt", value: value.plannedAttemptId },
             { key: "Outcome", value: value.outcome },
-            { key: "Verdict", value: value.verdict ?? "not available" },
+            {
+              key: "Verdict",
+              value: `${value.verdict ?? "not available"}${value.gradingChange === null || value.gradingChange.verdict.from === (value.verdict ?? null) ? "" : ` (was ${value.gradingChange.verdict.from ?? "not available"})`}`,
+            },
             ...(value.verdict === "errored"
               ? [
                   {
@@ -1328,23 +1348,33 @@ export function renderAttempt(
             ...(value.stoppedAt?.state !== "available" || value.stoppedAt.value === null
               ? []
               : [{ key: "Stopped", value: `Stopped at ${value.stoppedAt.value.label}; later steps did not run` }]),
-            { key: "Score", value: score(value.score, value.verdict) },
+            {
+              key: "Score",
+              value: `${score(value.score, value.verdict)}${
+                value.gradingChange === null ||
+                value.gradingChange.score.from.state === "not-scored" ||
+                isDeepStrictEqual(value.gradingChange.score.from, value.gradingChange.score.to)
+                  ? ""
+                  : ` (was ${score(value.gradingChange.score.from, value.gradingChange.verdict.from ?? undefined)})`
+              }`,
+            },
           ],
         },
+        ...gradingBlocks(value),
         ...attemptDiagnosticBlocks(value, record),
         ...agentInstallBlocks(value.agentInstall),
         {
           meta: undefined,
           attachNext: false,
           kind: "divider",
-          title: `assertions ${value.sections.assertions} · ${value.assertions.entries.length} entries`,
+          title: `assertions ${factPhrase(value.sections.assertions)} · ${value.assertions.entries.length} entries`,
         },
         {
           kind: "keyValue",
           entries: [
             {
               key: "Summary",
-              value: `${value.sections.assertions}; entries: ${value.assertions.entries.length}`,
+              value: `${factPhrase(value.sections.assertions)}; entries: ${value.assertions.entries.length}`,
             },
           ],
         },
@@ -1411,6 +1441,69 @@ export function renderAttempt(
   ]);
 }
 
+const GRADING_CAUSES = {
+  executed: "made during the execution",
+  replayed: "by replaying the recorded execution",
+  "judge-only": "by asking the Judge again",
+} as const;
+const gradingSource = ({ cause, runId }: Pick<AttemptView["grading"], "cause" | "runId">) =>
+  cause === "executed" ? GRADING_CAUSES.executed : `regraded in run:${runId} ${GRADING_CAUSES[cause]}`;
+
+/** Where a later grading came from, what it changed, and which other gradings can be opened. */
+function gradingBlocks(value: AttemptView): TerminalPanelContentBlock[] {
+  const { grading, gradingChange: change, otherGradings } = value;
+  const blocks: TerminalPanelContentBlock[] = [];
+  const divider = (title: string) => blocks.push({ meta: undefined, attachNext: false, kind: "divider", title });
+  const table = (columns: readonly string[], rows: string[][], total: number) => {
+    blocks.push({
+      overflow: "wrap",
+      kind: "table",
+      columns: columns.map((header) => ({ maxWidth: 60, header })),
+      rows: rows.slice(0, EXAMPLE_LIMIT),
+    });
+    if (total > EXAMPLE_LIMIT)
+      blocks.push({ kind: "keyValue", entries: [{ key: "More", value: `${total - EXAMPLE_LIMIT}; use --json` }] });
+  };
+  if (grading.cause !== "executed") {
+    divider("Grading");
+    blocks.push({
+      kind: "keyValue",
+      entries: [
+        { key: "Grading", value: `${grading.gradingId} · ${gradingSource(grading)}` },
+        { key: "Compared with", value: change === null ? "deleted grading" : change.base },
+      ],
+    });
+  }
+  if (change !== null) {
+    divider(`Changed assertions (${change.assertions.length})`);
+    const side = (result: (typeof change.assertions)[number]["from"]) =>
+      result === null
+        ? undefined
+        : `${result.result}${result.earned === null ? "" : ` (${fmt(result.earned)} points)`}`;
+    const text = ({ change: kind, from, to }: (typeof change.assertions)[number]) =>
+      kind === "changed" ? `${side(from)} -> ${side(to)}` : `${kind}: ${side(to ?? from)}`;
+    if (change.assertions.length > 0)
+      table(
+        ["Assertion", "Change"],
+        change.assertions.map((item) => [[...item.groupPath, item.title].join(" / "), text(item)]),
+        change.assertions.length,
+      );
+  }
+  if (otherGradings.length > 0) {
+    divider(`Other gradings (${otherGradings.length})`);
+    table(
+      ["Attempt", "Verdict", "Source"],
+      otherGradings.map((other) => [
+        other.locator,
+        `${other.verdict ?? "not available"}${other.score.state === "complete" ? ` ${fmt(other.score.earned)}/${fmt(other.score.possible)}` : ""}`,
+        gradingSource(other),
+      ]),
+      otherGradings.length,
+    );
+  }
+  return blocks;
+}
+
 const VISIBLE_FAILED_GATES = 5;
 
 function failedGateBlocks(value: AttemptView, record: string | undefined): TerminalPanelContentBlock[] {
@@ -1436,20 +1529,23 @@ function failedGateBlocks(value: AttemptView, record: string | undefined): Termi
           ...(gate.truncated ? [{ key: "Preview", value: "truncated; open the evidence for the full text" }] : []),
         ],
       },
-      { kind: "command", command: diagnosticShowCommand(value.locator, `${gate.entryId} --full`, record) },
+      { kind: "command", command: showCommand({ locator: value.locator, id: gate.entryId }, { full: true, record }) },
     ]),
     ...(hidden === 0
       ? []
       : ([
           { kind: "keyValue", entries: [{ key: "More failed gates", value: String(hidden) }] },
-          { kind: "command", command: diagnosticShowCommand(value.locator, "assertions --unmet", record) },
+          {
+            kind: "command",
+            command: showCommand({ locator: value.locator, aspect: "assertions" }, { unmet: true, record }),
+          },
         ] satisfies TerminalPanelContentBlock[])),
   ];
 }
 
 function agentInstallBlocks(install: AttemptView["agentInstall"]): TerminalPanelContentBlock[] {
   if (install.state === "unavailable") {
-    return install.reason === "not-recorded"
+    return install.reason === "not-recorded" || install.reason === "not-archived"
       ? []
       : [{ kind: "keyValue", entries: [{ key: "Agent install", value: "unavailable (invalid attachment)" }] }];
   }
@@ -1472,7 +1568,7 @@ function agentInstallBlocks(install: AttemptView["agentInstall"]): TerminalPanel
 }
 
 function attemptDiagnosticBlocks(value: AttemptView, record?: string): TerminalPanelContentBlock[] {
-  const executionCommand = diagnosticShowCommand(value.locator, "execution", record);
+  const executionCommand = showCommand({ locator: value.locator, aspect: "execution" }, { record });
   const items = value.diagnostics?.items ?? [];
   const failures = items.filter((item) => item.kind !== "advisory");
   const advisories = items.filter((item) => item.kind === "advisory");
@@ -1499,7 +1595,7 @@ function attemptDiagnosticBlocks(value: AttemptView, record?: string): TerminalP
         },
         {
           kind: "command",
-          command: diagnosticShowCommand(value.locator, diagnostic.evidenceId, record),
+          command: showCommand({ locator: value.locator, id: diagnostic.evidenceId }, { record }),
         },
       );
     }
@@ -1522,11 +1618,6 @@ function attemptDiagnosticBlocks(value: AttemptView, record?: string): TerminalP
   if (value.diagnostics?.hasMore)
     blocks.push({ kind: "keyValue", entries: [{ key: "More diagnostics", value: executionCommand }] });
   return blocks;
-}
-
-function diagnosticShowCommand(locator: string, target: string, record: string | undefined): string {
-  const recordArg = record === undefined ? "" : ` --record ${inspectionShellWord(record)}`;
-  return `niceeval show ${locator} ${target}${recordArg}`;
 }
 
 export function renderSources(value: SourcesView): string {
@@ -1709,7 +1800,7 @@ function displayDetailBlocks(block: ExecutionDisplayDetailBlock, locator: string
   const lines = displayLines(block, eventId, TERMINAL_OPTIONS.width);
   const blocks: TerminalBlock[] = [{ kind: "raw", text: lines.join("\n") }];
   if (block.kind === "image") {
-    blocks.push({ kind: "raw", text: `niceeval show ${locator} ${block.artifactId}` });
+    blocks.push({ kind: "raw", text: showCommand({ locator, id: block.artifactId }) });
   }
   return blocks;
 }
@@ -2058,7 +2149,7 @@ export function renderTrace(value: TraceView, record?: string): string {
               { key: "Summary", value: safeEventText(event.summary) },
               ...event.evidence.map((evidence) => ({
                 key: "Audit",
-                value: `niceeval show ${value.locator} ${evidence.evidenceId}`,
+                value: showCommand({ locator: value.locator, id: evidence.evidenceId }),
               })),
             ],
           },
@@ -2178,7 +2269,7 @@ export function renderTrace(value: TraceView, record?: string): string {
         .filter((diagnostic) => diagnostic.code === "cache-degraded")
         .flatMap((diagnostic): TerminalPanelContentBlock[] => [
           { kind: "keyValue", entries: [{ key: "Cache degradation", value: diagnostic.summary }] },
-          { kind: "command", command: diagnosticShowCommand(value.locator, diagnostic.evidenceId, record) },
+          { kind: "command", command: showCommand({ locator: value.locator, id: diagnostic.evidenceId }, { record }) },
         ]),
     ],
   });
@@ -2239,6 +2330,7 @@ function formatProjectionLimitation(value: ProjectionLimitation): string {
     if (value.source === "agent-turns") {
       return `Agent turns; turn ${value.turnId}; ${factPhrase(value.channel)}; ${factPhrase(value.state)}; ${factPhrase(value.reason)}`;
     }
+    if (value.source === "archive") return "Archive; the conversation was not collected completely";
     const details = value.limitations.map(formatProjectionLimitation).join("; ");
     return `${factPhrase(value.source)}; ${factPhrase(value.state)}${details.length === 0 ? "" : `; ${details}`}`;
   }
@@ -2321,6 +2413,10 @@ function traceItemBlocks(item: TraceItem): readonly TerminalBlock[] {
     case "input-request":
       entries.push({ key: "State", value: factPhrase(item.state) });
       content = `Prompt: ${item.prompt}\nResponse: ${item.response ?? "not recorded"}`;
+      break;
+    case "other":
+      entries.push({ key: "Type", value: factPhrase(item.type) });
+      content = item.summary;
       break;
     case "skill-load":
     case "conversation-error":
@@ -2623,6 +2719,10 @@ function traceDetailItemBlocks(item: TraceDetailItem, title = `Item ${item.itemI
       entries.push({ key: "State", value: factPhrase(item.state) });
       content = `Prompt: ${item.prompt}\nResponse: ${item.response ?? "not recorded"}`;
       break;
+    case "other":
+      entries.push({ key: "Type", value: factPhrase(item.type) });
+      content = item.summary;
+      break;
     case "skill-load":
     case "conversation-error":
       entries.push({ key: "Reason", value: factPhrase(item.code) });
@@ -2746,6 +2846,14 @@ export function renderTiming(
             kind: "keyValue",
             entries: [
               { key: "State", value: factPhrase(value.state) },
+              ...(value.totalDurationMs === undefined
+                ? []
+                : [
+                    {
+                      key: "Total duration",
+                      value: value.totalDurationMs === null ? "unknown" : `${fmt(value.totalDurationMs)} ms`,
+                    },
+                  ]),
               { key: "Activities", value: String(value.activities.length) },
               {
                 key: "Omitted activities",
@@ -2757,7 +2865,10 @@ export function renderTiming(
                 : [
                     {
                       key: "Next",
-                      value: `niceeval show ${value.locator} timing --continuation ${value.continuation}`,
+                      value: showCommand(
+                        { locator: value.locator, aspect: "timing" },
+                        { continuation: value.continuation },
+                      ),
                     },
                   ]),
             ],
@@ -2796,18 +2907,24 @@ export function renderTiming(
 
 type UsageTotals = UsageView["totals"];
 
-function numericUsageTotal(total: UsageTotals["inputTokens"]): string {
-  return `${total.value === null ? "not recorded" : fmt(total.value)} (${total.state}; ${total.observationCount} observations)`;
+const missingUsage = (state: string): string => (state === "not-archived" ? "not archived" : "not recorded");
+
+function numericUsageTotal(total: UsageTotals["inputTokens"], missing: string): string {
+  return `${total.value === null ? missing : fmt(total.value)} (${total.state}; ${total.observationCount} observations)`;
 }
 
-function usageTotalEntries(totals: UsageTotals): readonly { readonly key: string; readonly value: string }[] {
+function usageTotalEntries(
+  totals: UsageTotals,
+  state: string,
+): readonly { readonly key: string; readonly value: string }[] {
+  const missing = missingUsage(state);
   return [
-    { key: "Input tokens", value: numericUsageTotal(totals.inputTokens) },
+    { key: "Input tokens", value: numericUsageTotal(totals.inputTokens, missing) },
     ...(totals.inputTotalTokens === undefined
       ? []
-      : [{ key: "Input including cache", value: numericUsageTotal(totals.inputTotalTokens) }]),
-    { key: "Output tokens", value: numericUsageTotal(totals.outputTokens) },
-    { key: "Requests", value: numericUsageTotal(totals.requests) },
+      : [{ key: "Input including cache", value: numericUsageTotal(totals.inputTotalTokens, missing) }]),
+    { key: "Output tokens", value: numericUsageTotal(totals.outputTokens, missing) },
+    { key: "Requests", value: numericUsageTotal(totals.requests, missing) },
     totals.costs === undefined
       ? {
           key: "Provider costs",
@@ -2825,11 +2942,14 @@ function usageTotalEntries(totals: UsageTotals): readonly { readonly key: string
           key: "Application cost",
           value: `${totals.costs.state}${totals.costs.state === "partial" ? "; known subtotal" : ""}; ${totals.costs.source ?? "unknown"}; ${
             totals.costs.values.length === 0
-              ? `0/${totals.costs.totalCalls} covered calls; no recorded values`
+              ? state === "not-archived"
+                ? "no value in the archive"
+                : `0/${totals.costs.totalCalls} covered calls; no recorded values`
               : totals.costs.values
-                  .map(
-                    (cost) =>
-                      `${cost.value} ${cost.currency} (${cost.coveredCalls}/${totals.costs!.totalCalls} covered calls; ${cost.source}; ${cost.estimatedCalls} estimated)`,
+                  .map((cost) =>
+                    totals.costs!.totalCalls === 0
+                      ? `${cost.value} ${cost.currency} (${cost.source}; calls not archived)`
+                      : `${cost.value} ${cost.currency} (${cost.coveredCalls}/${totals.costs!.totalCalls} covered calls; ${cost.source}; ${cost.estimatedCalls} estimated)`,
                   )
                   .join("; ")
           }`,
@@ -2849,6 +2969,7 @@ function totalCostBlocks(costs: UsageView["totalCosts"]): readonly TerminalPanel
     "token-buckets-incomplete": "Sealed prices lack required token buckets",
     "observed-usage-cost-incomplete": "Application usage observed. Physical call ledger and complete cost are missing",
     "usage-not-recorded": "Usage was not recorded completely",
+    "not-archived": "Cost was not known completely when the Run was archived",
   };
   const models = [...new Set(costs.gaps.flatMap((gap) => gap.models))].sort();
   return [
@@ -3054,35 +3175,44 @@ function modelUsageBlocks(
       ]),
       overflow: "wrap",
     },
-    { meta: undefined, attachNext: false, kind: "divider", title: "Judge usage" },
+    ...judgeUsageBlocks("Judge usage", value.judgeUsage),
+  ];
+}
+
+function judgeUsageBlocks(
+  title: string,
+  judgeUsage: import("../inspection/results.ts").JudgeUsageSummary,
+): readonly TerminalPanelContentBlock[] {
+  return [
+    { meta: undefined, attachNext: false, kind: "divider", title },
     {
       kind: "keyValue",
       entries:
-        "totals" in value.judgeUsage
+        "totals" in judgeUsage
           ? [
               {
                 key: "Physical calls",
                 value:
-                  value.judgeUsage.totals.requests.value === 0 && value.judgeUsage.totals.requests.state === "available"
+                  judgeUsage.totals.requests.value === 0 && judgeUsage.totals.requests.state === "available"
                     ? "No Judge calls"
-                    : metric(projectMetric(value.judgeUsage.totals.requests)),
+                    : metric(projectMetric(judgeUsage.totals.requests)),
               },
-              { key: "Input tokens", value: metric(projectMetric(value.judgeUsage.totals.inputTotalTokens)) },
-              { key: "Output tokens", value: metric(projectMetric(value.judgeUsage.totals.outputTokens)) },
-              { key: "Total tokens", value: metric(projectMetric(value.judgeUsage.totals.totalTokens)) },
-              { key: "Cost", value: factPhrase(value.judgeUsage.totals.costs.state) },
-              ...(value.judgeUsage.builtinCatalogCalls === undefined
+              { key: "Input tokens", value: metric(projectMetric(judgeUsage.totals.inputTotalTokens)) },
+              { key: "Output tokens", value: metric(projectMetric(judgeUsage.totals.outputTokens)) },
+              { key: "Total tokens", value: metric(projectMetric(judgeUsage.totals.totalTokens)) },
+              { key: "Cost", value: factPhrase(judgeUsage.totals.costs.state) },
+              ...(judgeUsage.builtinCatalogCalls === undefined
                 ? []
-                : [{ key: "Built-in catalog estimate", value: `${value.judgeUsage.builtinCatalogCalls} Judge calls` }]),
-              ...value.judgeUsage.totals.costs.values.map((cost) => ({
+                : [{ key: "Built-in catalog estimate", value: `${judgeUsage.builtinCatalogCalls} Judge calls` }]),
+              ...judgeUsage.totals.costs.values.map((cost) => ({
                 key: cost.currency,
-                value: `${cost.value} (${cost.coveredCalls}/${value.judgeUsage.state === "complete" || value.judgeUsage.state === "partial" ? value.judgeUsage.totals.costs.totalCalls : "unknown"} covered; ${cost.source})`,
+                value: `${cost.value} (${cost.coveredCalls}/${judgeUsage.state === "complete" || judgeUsage.state === "partial" ? judgeUsage.totals.costs.totalCalls : "unknown"} covered; ${cost.source})`,
               })),
-              ...(value.judgeUsage.totals.estimatedRange === undefined
+              ...(judgeUsage.totals.estimatedRange === undefined
                 ? []
-                : [estimatedCostRangeEntry(value.judgeUsage.totals.estimatedRange)]),
+                : [estimatedCostRangeEntry(judgeUsage.totals.estimatedRange)]),
             ]
-          : [{ key: "State", value: `${value.judgeUsage.state}; ${factPhrase(value.judgeUsage.reason)}` }],
+          : [{ key: "State", value: `${judgeUsage.state}; ${factPhrase(judgeUsage.reason)}` }],
     },
   ];
 }
@@ -3144,7 +3274,7 @@ export function renderUsage(value: UsageView): string {
                   },
                 ]
               : []),
-            ...usageTotalEntries(value.totals),
+            ...usageTotalEntries(value.totals, value.state),
             {
               key: "Limitations",
               value: boundedPreview(value.limitations.length, value.limitationsTruncated, value.omittedLimitationCount),
@@ -3490,18 +3620,22 @@ function gateReasonText({ metric, outcome, reason, needed }: GateMetric, maxDrop
 }
 
 /** Explains a gate that did not pass. */
-export function comparisonGateFailure({ gate }: Comparison): string {
+export function comparisonGateFailure({ gate, evalDifference }: Comparison): string {
   if (gate === null || gate.outcome === "passed") return "";
   const reasons = gate.metrics
     .filter(({ outcome }) => outcome === gate.outcome)
     .map((metric) => `${METRIC_TITLES[metric.metric]} ${gateMetricText(metric, gate.maxDrop)}`);
   const title = gate.outcome === "regressed" ? "Drop gate failed" : "Drop gate undecided";
-  return `${title}: ${reasons.length === 0 ? NO_PAIRED_EVAL : reasons.join("\n")}\n`;
+  return `${title}: ${reasons.length === 0 ? noPairedEval(evalDifference) : reasons.join("\n")}\n`;
 }
 
-const NO_PAIRED_EVAL = "insufficient evidence: no Eval has usable samples on both sides";
+function noPairedEval({ noPairReason }: Comparison["evalDifference"]): string {
+  return noPairReason === "same-executions"
+    ? "insufficient evidence: both sides grade the same executions"
+    : "insufficient evidence: no Eval has usable samples on both sides";
+}
 
-function gateBlocks({ gate }: Comparison): TerminalBlock[] {
+function gateBlocks({ gate, evalDifference }: Comparison): TerminalBlock[] {
   if (gate === null) return [];
   const results = { passed: "passed", regressed: "regressed", inconclusive: "insufficient evidence" } as const;
   return [
@@ -3509,7 +3643,7 @@ function gateBlocks({ gate }: Comparison): TerminalBlock[] {
     {
       kind: "keyValue",
       entries: [
-        { key: "Result", value: gate.metrics.length === 0 ? NO_PAIRED_EVAL : results[gate.outcome] },
+        { key: "Result", value: gate.metrics.length === 0 ? noPairedEval(evalDifference) : results[gate.outcome] },
         ...gate.metrics.map((metric) => ({
           key: METRIC_TITLES[metric.metric],
           value: gateMetricText(metric, gate.maxDrop),
@@ -3563,7 +3697,7 @@ function evalDifferenceBlocks(value: Comparison["evalDifference"]): TerminalBloc
       ? value.metrics.flatMap(metricBlocks)
       : [
           { meta: undefined, attachNext: false, kind: "divider" as const, title: "Difference across Evals" },
-          { kind: "keyValue" as const, entries: [{ key: "Conclusion", value: NO_PAIRED_EVAL }] },
+          { kind: "keyValue" as const, entries: [{ key: "Conclusion", value: noPairedEval(value) }] },
         ]),
     {
       kind: "keyValue",
@@ -3576,7 +3710,38 @@ function evalDifferenceBlocks(value: Comparison["evalDifference"]): TerminalBloc
         ...(value.excluded.evalsWithoutPair === 0
           ? []
           : [{ key: "Evals without a pair", value: String(value.excluded.evalsWithoutPair) }]),
+        ...(value.criteriaChangedEvalIds.length === 0
+          ? []
+          : [{ key: "Criteria changed", value: criteriaChangedText(value.criteriaChangedEvalIds) }]),
       ],
+    },
+    ...sameExecutionBlocks(value.sameExecution),
+  ];
+}
+
+function criteriaChangedText(evalIds: readonly string[]): string {
+  const more = evalIds.length - EXAMPLE_LIMIT;
+  const listed = `${evalIds.slice(0, EXAMPLE_LIMIT).join(", ")}${more > 0 ? `, +${more} more` : ""}`;
+  return `${evalIds.length} ${evalIds.length === 1 ? "Eval" : "Evals"} graded with different criteria on the two sides; the difference includes that change: ${listed}`;
+}
+
+function sameExecutionBlocks(pairs: Comparison["evalDifference"]["sameExecution"]): TerminalBlock[] {
+  if (pairs.length === 0) return [];
+  const result = ({ locator, verdict, score }: (typeof pairs)[number]["left"]) =>
+    `${verdict ?? "unavailable"}${score.state === "complete" ? ` ${fmt(score.earned)}/${fmt(score.possible)}` : ""} ${locator}`;
+  return [
+    {
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title: `Same execution, different grading (${pairs.length})`,
+    },
+    { kind: "raw", text: "Not counted as a difference between the two sides: only the criteria changed." },
+    {
+      kind: "table",
+      columns: ["Eval", "Baseline", "Candidate"].map((header) => ({ maxWidth: 40, header })),
+      rows: pairs.map(({ evalId, left, right }) => [evalId, result(left), result(right)]),
+      overflow: "wrap",
     },
   ];
 }
@@ -3596,8 +3761,9 @@ function evalBlocks({ evalDifference, left, right }: Comparison, attempts: Compa
   };
   const sides = { left: byEval(left), right: byEval(right) };
   const compared = new Set(evalDifference.evals.map(({ evalId }) => evalId));
+  const regraded = new Set(evalDifference.sameExecution.map(({ evalId }) => evalId));
   const unpaired = [...new Set([...sides.left.keys(), ...sides.right.keys()])]
-    .filter((evalId) => !compared.has(evalId))
+    .filter((evalId) => !compared.has(evalId) && !regraded.has(evalId))
     .sort((a, b) => a.localeCompare(b));
   const verdicts = (locators: readonly string[]) => {
     const counts = new Map<string, number>();
@@ -3758,6 +3924,8 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
 }
 
 function isAssertionUnmet(assertion: AssertionDetailResult): boolean {
+  if ("conclusion" in assertion && assertion.conclusion !== undefined)
+    return assertion.conclusion.result !== "passed" && assertion.conclusion.result !== "measured";
   if (!("entry" in assertion)) return true;
   const { decision, contribution } = assertion.entry;
   if (decision.gate === "failed" || decision.result !== "matched") return true;
@@ -3800,6 +3968,13 @@ export function renderAssertions(
       title: assertionVerdictLine(verdict, score),
     });
   }
+  if (assertions.some((assertion) => "conclusion" in assertion))
+    blocks.push({
+      meta: undefined,
+      attachNext: false,
+      kind: "divider",
+      title: "Assertion evidence is not archived",
+    });
   const counts = assertionRoleCounts(roles);
   if (counts !== "") blocks.push({ meta: undefined, attachNext: false, kind: "divider", title: counts });
 
@@ -3812,8 +3987,20 @@ export function renderAssertions(
         meta: undefined,
         attachNext: false,
         kind: "divider",
-        title: `${assertion.entryId}: ${assertion.state}`,
+        title:
+          assertion.conclusion === undefined
+            ? `${assertion.entryId}: ${assertion.state}`
+            : `${assertion.conclusion.result}  ${assertion.entryId} · ${assertion.conclusion.label}`,
       });
+      if (assertion.conclusion !== undefined) {
+        const { gate, points, measurement } = assertion.conclusion;
+        const entries = [
+          ...(gate ? [{ key: "Gate", value: "yes" }] : []),
+          ...(points === undefined ? [] : [{ key: "Points", value: fmt(points) }]),
+          ...(measurement === undefined ? [] : [{ key: "Measured", value: fmt(measurement) }]),
+        ];
+        if (entries.length > 0) blocks.push({ kind: "keyValue", entries });
+      }
       continue;
     }
     const entry = assertion.entry;

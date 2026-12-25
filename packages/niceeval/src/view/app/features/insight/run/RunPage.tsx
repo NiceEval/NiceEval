@@ -79,7 +79,7 @@ export function RunPage({ model, locale }: { readonly model: RunPageModel; reado
   const { t } = useTranslation();
   const experimentTitle = experimentDisplayLabel(model);
   const { members, adapter } = model;
-  const reused = members.filter(({ sourceRunId }) => sourceRunId !== undefined).length;
+  const reused = members.filter(({ state }) => state === "carried" || state === "accepted").length;
   const table: TableContent = {
     columns: [
       { key: "eval", header: t("current.eval") },

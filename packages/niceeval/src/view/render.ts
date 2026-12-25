@@ -4,7 +4,13 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
 
-import { makeViewGeneration, newViewGenerationId, type ViewGeneration, type ViewTarget } from "./revision.ts";
+import {
+  makeViewGeneration,
+  newViewGenerationId,
+  type ViewArchiveSource,
+  type ViewGeneration,
+  type ViewTarget,
+} from "./revision.ts";
 
 export interface ViewBuildError {
   readonly code: "view-build-failed";
@@ -22,6 +28,7 @@ export function buildViewGeneration(input: {
   readonly recordPath: string;
   readonly sourceCutoffIdentity: string;
   readonly target: ViewTarget;
+  readonly archive: ViewArchiveSource | undefined;
   readonly retire: () => Promise<void>;
 }): Effect.Effect<ViewGeneration, ViewBuildError> {
   return Effect.gen(function* () {
@@ -35,6 +42,7 @@ export function buildViewGeneration(input: {
       generationId: newViewGenerationId(),
       sourceCutoffIdentity: input.sourceCutoffIdentity,
       target: input.target,
+      archive: input.archive,
       contentHash,
       appRoot: APP_ROOT,
       recordPath: input.recordPath,

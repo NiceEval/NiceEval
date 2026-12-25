@@ -3,7 +3,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { decodeExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
 import { cliE2E } from "./context.ts";
 // @use-case docs/feature/experiments/use-case/selection-dry-preview.md
 

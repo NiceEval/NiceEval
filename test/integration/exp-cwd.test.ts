@@ -5,7 +5,8 @@ import { PassThrough, Readable } from "node:stream";
 import fc from "fast-check";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { Effect } from "effect";
-import { decodeExpPlanDocument, experimentHost } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
+import { experimentHost } from "niceeval/experiment/host";
 import { runCliInProcess } from "../../packages/niceeval/src/cli/in-process.ts";
 
 async function invoke(cwd: string, ...argv: string[]) {

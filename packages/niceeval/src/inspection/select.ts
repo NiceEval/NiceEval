@@ -5,8 +5,17 @@
 // @concord-implements docs/feature/insight/README.md
 import { assertionTitle } from "../assertions/record/title.ts";
 import { assertionCursor } from "./assertion-page.ts";
+import { showCommand } from "./addressing.ts";
 import { inspectionLinks } from "./links.ts";
-import { archivedAttemptOf, archivedGradingOf, archivedScore } from "./archived.ts";
+import { archivedAttemptOf, archivedGradingOf } from "./archived.ts";
+import {
+  archivedAttemptUsage,
+  archivedGradingUsage,
+  archivedSections,
+  archivedTraceInput,
+  NOT_ARCHIVED_DIFF,
+  NOT_ARCHIVED_SOURCES,
+} from "./archived-results.ts";
 import { inspectRunPresentation } from "./experiment-presentation.ts";
 import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
 import { stoppedAssertion } from "./stop.ts";
@@ -25,8 +34,11 @@ import { projectArtifactsListing } from "./artifact-list.ts";
 import { combineTotalUsageCosts, summarizeJudgeUsage } from "../o11y/judge-usage-projection.ts";
 import { pageTotalUsageCosts } from "../o11y/cost-gaps.ts";
 
-import { encodeAttemptLocator } from "../attempt-locator.ts";
-import { attemptFailedGates, attemptVerdict, attemptVerdictCauses } from "./verdict.ts";
+import { encodeAttemptLocator, encodeGradedLocator } from "../attempt-locator.ts";
+import { attemptGradingFacts, baseGradingOf } from "./gradings.ts";
+import { attemptFailedGates, attemptVerdictCauses, summarizeAttempt } from "./verdict.ts";
+import { GradingIdSchema } from "../record/codec/identifiers.ts";
+export { assertionScore } from "./verdict.ts";
 import type { AssertionCoverage, AssertionLimitation } from "../assertions/record/model.ts";
 import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../record/family/current.ts";
 import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
@@ -53,6 +65,7 @@ import {
 } from "./limits.ts";
 import {
   projectAttemptAssertionDetail,
+  projectArchivedAssertion,
   projectAttemptAssertionList,
   projectAttemptAssertionImage,
   projectAssertionContentDetail,
@@ -67,6 +80,7 @@ import {
   loadInspectionRunResource,
   loadSelectedInspectionRuns,
   readInspectionAssertions,
+  InspectionGradingNotFoundError,
   resolveInspectionAttempt,
   resolveInspectionMemberAttempt,
   resolveInspectionPosition,
@@ -95,6 +109,7 @@ import {
   projectAttemptTrace,
   projectAttemptTraceDetail,
   projectAttemptUsage,
+  projectGradingUsage,
   unavailableInspectionUsageTotals,
   type AttemptTraceAttachments,
 } from "./trace.ts";
@@ -255,7 +270,12 @@ function withinReadDeadline<A>(facts: InspectionFactSource, operation: Inspectio
     const entryId = "entryId" in operation ? operation.entryId : operation.kind;
     const correction: `niceeval show ${string}` | "upgrade-or-report" =
       "locator" in operation
-        ? `niceeval show ${operation.locator}${"entryId" in operation ? ` ${operation.entryId}` : operation.kind === "attempt.assertions" ? " assertions" : ""}`
+        ? showCommand({
+            locator: operation.locator,
+            ...("entryId" in operation
+              ? { id: operation.entryId }
+              : { aspect: operation.kind === "attempt.assertions" ? "assertions" : undefined }),
+          })
         : "upgrade-or-report";
     throw new InspectionOperationError(
       {
@@ -423,7 +443,8 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         throw selectionMissing(operation.kind, `Experiment ${operation.experimentId} was not found`);
       }
       const experimentCells = overview.cells.filter(({ experimentId }) => experimentId === operation.experimentId);
-      const usageAttempts = new Map<string, ResolvedInspectionAttempt>();
+      // An execution ran the application once, however many of its gradings are selected. Each grading paid its own Judge.
+      const executions = new Map<string, Map<string, ResolvedInspectionAttempt>>();
       const plannedAttemptCount = experiment.denominator.expected;
       let recordedAttemptCount = 0;
       for (const cell of experimentCells) {
@@ -432,36 +453,55 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
           const resolved = resolveInspectionPosition(selected, member);
           if (resolved === undefined) continue;
           recordedAttemptCount++;
-          usageAttempts.set(`${resolved.attempt.originRunId}\u0000${resolved.attempt.attemptId}`, resolved);
+          const key = `${resolved.attempt.originRunId}\u0000${resolved.attempt.attemptId}`;
+          const gradings = executions.get(key) ?? new Map<string, ResolvedInspectionAttempt>();
+          executions.set(key, gradings.set(resolved.locator, resolved));
         }
       }
       const unresolvedAttemptCount = plannedAttemptCount - recordedAttemptCount;
-      const orderedUsageAttempts = [...usageAttempts.values()].sort(
-        (left, right) =>
-          left.attempt.originRunId.localeCompare(right.attempt.originRunId) ||
-          left.locator.localeCompare(right.locator),
-      );
+      const orderedExecutions = [...executions.values()]
+        .map((gradings) => {
+          const [first, ...others] = [...gradings.values()].sort((left, right) =>
+            left.locator.localeCompare(right.locator),
+          );
+          return { first: first!, others };
+        })
+        .sort(
+          ({ first: left }, { first: right }) =>
+            left.attempt.originRunId.localeCompare(right.attempt.originRunId) ||
+            left.locator.localeCompare(right.locator),
+        );
       const metadata = resultMetadata(
         source,
         operation.kind,
         matching,
         [],
         [],
-        orderedUsageAttempts.map(({ locator }) => locator),
+        orderedExecutions.flatMap(({ first, others }) => [first, ...others].map(({ locator }) => locator)),
       );
-      const allAttempts = orderedUsageAttempts.map((resolved) => {
-        const { state, configuredModels, modelGroups, judgeUsage, totalCosts, totals } = projectAttemptUsage(
-          traceAttachments(resolved),
-        );
+      const allAttempts = orderedExecutions.map(({ first: resolved, others }) => {
+        const otherGradings = others.map((other) => ({ locator: other.locator, ...gradingUsage(other) }));
+        const { state, configuredModels, modelGroups, judgeUsage, totalCosts, totals } = attemptUsage(resolved);
         return {
           locator: resolved.locator,
           originRunId: resolved.attempt.originRunId,
+          ...(otherGradings.length === 0
+            ? {}
+            : {
+                otherGradings: otherGradings.map(({ locator, judgeUsage }) => ({
+                  locator,
+                  judgeUsage: summarizeJudgeUsage(judgeUsage),
+                })),
+              }),
           usage: {
             state,
             configuredModels,
             modelGroups,
             judgeUsage: summarizeJudgeUsage(judgeUsage),
-            totalCosts,
+            totalCosts:
+              otherGradings.length === 0
+                ? totalCosts
+                : combineTotalUsageCosts([totalCosts, ...otherGradings.map((grading) => grading.totalCosts)]),
             totals,
           },
         };
@@ -497,7 +537,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         experiment,
         cells: experimentCells,
         costSummary,
-        notes: aggregateAttemptNotes(orderedUsageAttempts),
+        notes: aggregateAttemptNotes(orderedExecutions.map(({ first }) => first)),
       };
       const usage = {
         totalAttemptCount: allAttempts.length,
@@ -548,7 +588,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
       const resolved = requireAttemptFromSource(source, operation.kind, operation.locator);
       return {
         ...resultMetadata(source, operation.kind, attemptRuns(resolved), [], [], [operation.locator]),
-        attempt: decodeRequiredResult(operation.kind, InspectionAttemptResultSchema, attemptDetail(resolved)),
+        attempt: decodeRequiredResult(operation.kind, InspectionAttemptResultSchema, attemptDetail(source, resolved)),
       };
     }
     case "attempt.assertions": {
@@ -565,12 +605,10 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
             : { state: "not-recorded" as const },
         };
       });
-      const assertions = projectAttemptAssertionList(
-        source,
-        input,
-        agentTurns,
-        operation.projection ?? "full",
-        (entryId, project) => {
+      const archived = archivedGradingOf(resolved)?.assertions.map(projectArchivedAssertion);
+      const assertions =
+        archived ??
+        projectAttemptAssertionList(source, input, agentTurns, operation.projection ?? "full", (entryId, project) => {
           try {
             return withinReadDeadline(
               source,
@@ -586,12 +624,11 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
               failure: {
                 code: cause.code,
                 reason: cause.reason,
-                correction: `niceeval show ${operation.locator} ${entryId}` as const,
+                correction: showCommand({ locator: operation.locator, id: entryId }),
               },
             };
           }
-        },
-      );
+        });
       return {
         ...baseDocument(source, operation.kind, attemptRuns(resolved), [], [], [operation.locator]),
         assertions,
@@ -617,6 +654,13 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         },
       );
       const metadata = baseDocument(source, operation.kind, attemptRuns(resolved), [], [], [operation.locator]);
+      const archived = archivedGradingOf(resolved);
+      if (archived !== undefined) {
+        const assertion = archived.assertions.find(({ entryId }) => entryId === operation.entryId);
+        if (assertion === undefined)
+          throw selectionMissing(operation.kind, `Assertion ${operation.entryId} was not found`);
+        return { ...metadata, assertion: projectArchivedAssertion(assertion) };
+      }
       const assertions = readInspectionAssertions(resolved);
       const assertion = projectAttemptAssertionDetail(
         source,
@@ -731,7 +775,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         operation.selector.kind === "execution-event" &&
         operation.selector.eventId.startsWith("turn_")
       )
-        detail = projectTraceTurnDetail(traceAttachments(resolved).agentTurns, operation.selector.eventId);
+        detail = projectTraceTurnDetail(traceAttachments(resolved), operation.selector.eventId);
       if (detail === undefined && operation.selector.kind === "execution-event") {
         type ItemSelector = Extract<Parameters<typeof projectAttemptTraceDetail>[2], { readonly kind: "item" }>;
         detail = projectAttemptTraceDetail(resolved.origin.source, traceAttachments(resolved), {
@@ -795,6 +839,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         ...resultMetadata(source, operation.kind, attemptRuns(resolved), [], [], [operation.locator]),
         timing: decodeRequiredResult(operation.kind, InspectionAttemptTimingResultSchema, {
           ...timing,
+          ...omitUndefined({ totalDurationMs: archivedAttemptOf(resolved)?.durationMs }),
           ...(timing.hasMore
             ? { continuation: inspectionByteContinuation(binding, offset + timing.activities.length) }
             : {}),
@@ -835,7 +880,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
     case "attempt.usage": {
       const resolved = requireAttemptFromSource(source, operation.kind, operation.locator);
       const page = inspectionPage(source, operation, [operation.locator], resolved);
-      const usage = projectAttemptUsage(traceAttachments(resolved), undefined, page.offset);
+      const usage = attemptUsage(resolved, page.offset);
       const { cacheRead } = usage;
       const totalCosts = pageTotalUsageCosts(usage.totalCosts, page.offset);
       const roles = numberedCollectionPage(cacheRead.roles, page.offset, INSPECTION_USAGE_GROUP_PAGE_SIZE, Infinity);
@@ -878,6 +923,11 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
     }
     case "attempt.diff": {
       const resolved = requireAttemptFromSource(source, operation.kind, operation.locator);
+      if (archivedAttemptOf(resolved) !== undefined && operation.changeId === undefined)
+        return {
+          ...resultMetadata(source, operation.kind, attemptRuns(resolved), [], [], [operation.locator]),
+          diff: NOT_ARCHIVED_DIFF,
+        };
       const binding = {
         source: source.kind,
         cutoff: source.cutoff().identity,
@@ -922,11 +972,13 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
         sources: decodeRequiredResult(
           operation.kind,
           InspectionSourcesResultSchema,
-          projectAttemptSources(
-            resolved.origin.source,
-            runAttachment(resolved.origin, NiceEvalRecordAttachments.sources.family),
-            readInspectionAssertions(resolved),
-          ),
+          archivedAttemptOf(resolved) === undefined
+            ? projectAttemptSources(
+                resolved.origin.source,
+                runAttachment(resolved.origin, NiceEvalRecordAttachments.sources.family),
+                readInspectionAssertions(resolved),
+              )
+            : NOT_ARCHIVED_SOURCES,
         ),
       };
     }
@@ -982,7 +1034,9 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
       if (attachment === undefined || value === undefined)
         return {
           ...metadata,
-          artifacts: { state: "not-recorded" as const },
+          artifacts: {
+            state: archivedAttemptOf(resolved) === undefined ? ("not-recorded" as const) : ("not-archived" as const),
+          },
         };
       let items = value.artifacts.slice(offset, offset + limit);
       const page = () => ({
@@ -1187,7 +1241,7 @@ function loadForOperation(
 
 function requireCurrentProject(source: InspectionFactSource, experimentIds?: readonly string[]): FrozenProjectInput {
   const input = projectInput(source);
-  if (source.kind !== "project-record" || input === undefined || input.cutoffIdentity !== source.cutoff().identity)
+  if (source.kind === "external-record" || input === undefined || input.cutoffIdentity !== source.cutoff().identity)
     throw new InspectionOperationError({
       code: "current-target-unavailable",
       operation: "project.get",
@@ -1218,6 +1272,7 @@ function inspectionRunValue(run: LoadedInspectionRunResource): InspectionRunValu
     state: resource.state,
     sandboxState: resource.sandboxState,
     ...(resource.published > 0 && published !== undefined ? { context: published.run.context } : {}),
+    ...(published?.physical.source === "archive" ? { source: "archive" } : {}),
     startedAt: Date.parse(resource.startedAt),
     ...("completedAt" in resource ? { completedAt: Date.parse(resource.completedAt) } : {}),
     plannedAttempts: (
@@ -1329,7 +1384,13 @@ function requireAttemptFromSource(
   operation: InspectionOperationId,
   locator: string,
 ): ResolvedInspectionAttempt {
-  const resolved = resolveInspectionAttempt(source, locator);
+  let resolved: ResolvedInspectionAttempt | undefined;
+  try {
+    resolved = resolveInspectionAttempt(source, locator);
+  } catch (cause) {
+    if (cause instanceof InspectionGradingNotFoundError) throw selectionMissing(operation, cause.message);
+    throw cause;
+  }
   if (resolved === undefined) {
     throw selectionMissing(operation, `Attempt ${locator} was not found or is ambiguous`);
   }
@@ -1351,21 +1412,12 @@ export function selectInspectionAttemptSummary(
   });
 }
 
-function summarizeAttempt(
-  resolved: ResolvedInspectionAttempt,
-  assertions: ReturnType<typeof readInspectionAssertions>,
-): Pick<InspectionAttemptResult, "verdict" | "score"> {
-  const archived = archivedGradingOf(resolved);
-  return {
-    verdict: attemptVerdict(resolved, assertions) ?? null,
-    score:
-      archived === undefined
-        ? assertionScore(
-            assertions.state === "available" ? assertions.value.entries : [],
-            assertions.state === "available" ? assertions.value.evaluationKind : undefined,
-          )
-        : archivedScore(archived),
-  };
+function attemptUsage(resolved: ResolvedInspectionAttempt, page = 0): ReturnType<typeof projectAttemptUsage> {
+  return archivedAttemptUsage(resolved) ?? projectAttemptUsage(traceAttachments(resolved), undefined, page);
+}
+
+function gradingUsage(resolved: ResolvedInspectionAttempt): ReturnType<typeof projectGradingUsage> {
+  return archivedGradingUsage(resolved) ?? projectGradingUsage(traceAttachments(resolved));
 }
 
 function traceAttachments(resolved: ResolvedInspectionAttempt): AttemptTraceAttachments {
@@ -1388,12 +1440,13 @@ function traceAttachments(resolved: ResolvedInspectionAttempt): AttemptTraceAtta
     sandboxCommands,
     runnerActivities,
     runnerDiagnostics,
+    ...omitUndefined({ archived: archivedTraceInput(resolved) }),
   };
 }
 
 // @concord-code
 // @concord-implements docs/feature/inspection/library.md#attempt-install-facts
-function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptResult {
+function attemptDetail(source: InspectionFactSource, resolved: ResolvedInspectionAttempt): InspectionAttemptResult {
   const assertions = readInspectionAssertions(resolved);
   const { skip } = resolved.grading.document;
   const summary = summarizeAttempt(resolved, assertions);
@@ -1403,6 +1456,7 @@ function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptRe
     attemptAttachment(resolved, NiceEvalRecordAttachments.agentInstall.family),
   );
   const detail = {
+    ...(archivedAttemptOf(resolved) === undefined ? {} : { source: "archive" as const }),
     sandboxState: resolved.origin.source.readAttemptState?.(resolved.attempt.attemptId, resolved.origin.run.runId) ?? {
       status: "unavailable" as const,
     },
@@ -1426,23 +1480,41 @@ function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptRe
     agentInstall:
       agentInstall.state === "available"
         ? { state: "available" as const, value: agentInstall.value }
-        : { state: "unavailable" as const, reason: agentInstall.state },
-    diagnostics: projectAttemptDiagnostics(
-      attemptAttachment(resolved, NiceEvalRecordAttachments.runnerDiagnostics.attempt.family),
-    ),
+        : {
+            state: "unavailable" as const,
+            reason: archivedAttemptOf(resolved) === undefined ? agentInstall.state : ("not-archived" as const),
+          },
+    diagnostics: projectAttemptDiagnostics(traceAttachments(resolved)),
     // The canonical codec rejects explicit undefined; keep only the causes that exist.
     ...omitUndefined({
       verdictCauses: attemptVerdictCauses(verdict, assertions),
       failedGates: attemptFailedGates(verdict, assertions),
     }),
     stoppedAt: stoppedAssertion(assertions),
-    assertions: assertionIndex(assertions),
+    assertions: archivedAssertionIndex(resolved) ?? assertionIndex(assertions),
     sections: attemptSections(resolved),
     ...summary,
+    ...attemptGradingFacts(source, resolved),
     evidenceCoverage: attemptEvidenceCoverage(resolved),
     limitations: attemptLimitations(resolved, assertions.state === "available" ? assertions.value.entries : []),
   };
   return detail;
+}
+
+function archivedAssertionIndex(
+  resolved: ResolvedInspectionAttempt,
+): InspectionAttemptResult["assertions"] | undefined {
+  const grading = archivedGradingOf(resolved);
+  return grading === undefined
+    ? undefined
+    : {
+        state: "not-archived",
+        entries: grading.assertions.map(({ entryId, label }) => ({
+          entryId,
+          title: label,
+          display: { label, groupPath: [] },
+        })),
+      };
 }
 
 function assertionIndex(
@@ -1469,21 +1541,8 @@ function assertionIndex(
 
 type AttemptSectionState = "available" | "not-recorded" | "not-archived" | "partial" | "unavailable";
 
-const SECTIONS_NOT_ARCHIVED: InspectionAttemptResult["sections"] = {
-  assertions: { state: "not-archived" },
-  trace: { state: "not-archived" },
-  sources: { state: "not-archived" },
-  diff: { state: "not-archived" },
-  artifacts: { state: "not-archived" },
-  timing: { state: "not-archived" },
-  usage: { state: "not-archived" },
-  conversation: { state: "not-archived" },
-  commands: { state: "not-archived" },
-  diagnostics: { state: "not-archived" },
-};
-
 function attemptSections(resolved: ResolvedInspectionAttempt): InspectionAttemptResult["sections"] {
-  if (archivedAttemptOf(resolved) !== undefined) return SECTIONS_NOT_ARCHIVED;
+  if (archivedAttemptOf(resolved) !== undefined) return archivedSections(resolved);
   const assertions = attachmentSectionState(
     attemptAttachment(resolved, NiceEvalRecordAttachments.assertions.family),
     NiceEvalCurrentRecordAttachments.assertions.revision,
@@ -1622,6 +1681,11 @@ function runDetail(
     } => {
       const binding = publications.get(slot.plannedAttemptId);
       if (binding === undefined) throw new Error(`Run ${value.runId} has no Planned attempt ${slot.plannedAttemptId}`);
+      const targetMember = bindings.get(slot.plannedAttemptId);
+      const resolved =
+        targetMember?.attempt == null
+          ? undefined
+          : resolveInspectionResourceMemberAttempt(selectedResource, targetMember);
       type PublicationBinding = NonNullable<typeof binding>;
       function projectPublication(binding: PublicationBinding): Member["publication"] {
         if (binding.state === "published")
@@ -1629,19 +1693,15 @@ function runDetail(
             state: "published",
             action: binding.action,
             attemptId: binding.attemptId,
-            attemptLocator: binding.attemptLocator,
+            attemptLocator: resolved?.locator ?? binding.attemptLocator,
             originRunId: binding.originRunId,
             originPlannedAttemptId: binding.originSlotId,
+            gradingId: decodeRequiredResult("run.get", GradingIdSchema, binding.gradingId),
           };
         if (binding.state === "absent") return { state: "absent", reason: binding.reason };
         return { state: "pending" };
       }
       const publication = projectPublication(binding);
-      const targetMember = bindings.get(slot.plannedAttemptId);
-      const resolved =
-        targetMember?.attempt == null
-          ? undefined
-          : resolveInspectionResourceMemberAttempt(selectedResource, targetMember);
       const metrics = projectPlannedAttemptMetrics(
         value.runId,
         { ...slot, slotId: slot.plannedAttemptId },
@@ -1739,7 +1799,9 @@ function runDetail(
           ? assertions.state
           : "invalid";
       }
-      const usage = projectAttemptUsage(traceAttachments(resolved));
+      const usage = attemptUsage(resolved);
+      const replaced =
+        targetMember.action === "regraded" ? baseGradingOf(selectedResource.source, resolved) : undefined;
       const memberLimitations: Member["limitations"] = [
         ...coverageLimitations.map((detail) => ({ kind: "coverage" as const, detail })),
         ...usage.limitations.map((detail) => ({ kind: "usage" as const, detail })),
@@ -1753,6 +1815,9 @@ function runDetail(
           state: targetMember.action,
           relation: resolved.attempt.originRunId === value.runId ? "origin" : "reference",
           outcome: resolved.attempt.outcome,
+          ...(replaced === undefined
+            ? {}
+            : { replacedGrading: { locator: replaced.locator, verdict: summarizeAttempt(replaced).verdict } }),
           coverage: {
             state: coverageState(),
             facts: coverageFacts,
@@ -1787,7 +1852,8 @@ function runDetail(
   );
   const usageResults = projected.flatMap(({ usage }) => (usage === undefined ? [] : [usage]));
   const observed = members.filter(({ relation }) => relation !== null).length;
-  const incompleteUsage = observed !== members.length || usageResults.some(({ state }) => state !== "complete");
+  const incompleteUsage =
+    observed !== members.length || usageResults.some(({ state }) => state !== "complete" && state !== "not-archived");
   const coverageLimitations = locatedLimitations.filter(({ limitation }) => limitation.kind !== "usage");
   const usageLimitations = locatedLimitations.filter(({ limitation }) => limitation.kind !== "coverage");
   return {
@@ -1813,7 +1879,12 @@ function runDetail(
       state: aggregateRunOverviewState(members.map(({ usage }) => usage.state)),
       expectedMemberCount: members.length,
       observedMemberCount: observed,
-      recordedAttemptCount: usageResults.filter(({ state }) => state === "complete" || state === "partial").length,
+      recordedAttemptCount: usageResults.filter(
+        ({ state, totals }) =>
+          state === "complete" ||
+          state === "partial" ||
+          (state === "not-archived" && (totals.inputTotalTokens?.value ?? totals.outputTokens.value) !== null),
+      ).length,
       totals: combineInspectionUsageTotals(usageResults, incompleteUsage),
       limitations: usageLimitations,
     },
@@ -1827,43 +1898,10 @@ function aggregateRunOverviewState(
   if (states.length === 0 || states.every((state) => state === "complete")) return "complete";
   if (states.every((state) => state === "unavailable")) return "unavailable";
   if (states.every((state) => state === "not-recorded")) return "not-recorded";
-  if (states.every((state) => state === "not-archived")) return "not-archived";
+  // A position without a result says nothing about what the archive kept, and is listed as a limitation of its own.
+  if (states.every((state) => state === "not-archived" || state === "unavailable")) return "not-archived";
   if (states.every((state) => state === "invalid")) return "invalid";
   return "partial";
-}
-
-export function assertionScore(
-  entries: readonly {
-    readonly contribution: import("../assertions/record/model.ts").ScoreContribution;
-    readonly decision: { readonly gate: import("../assertions/record/model.ts").GateDisposition };
-  }[],
-  evaluationKind?: "pass" | "score",
-): InspectionAttemptResult["score"] {
-  let possible = 0;
-  let rawEarned = 0;
-  let scored = 0;
-  let unavailable = 0;
-  let hasGateFailure = false;
-  for (const { contribution, decision } of entries) {
-    if (decision.gate === "failed") hasGateFailure = true;
-    if (contribution.state === "earned") {
-      possible += contribution.points;
-      rawEarned += contribution.earned;
-      scored += 1;
-    } else if (contribution.state === "unavailable") {
-      possible += contribution.points;
-      unavailable += 1;
-    }
-  }
-  if (scored === 0 && unavailable === 0) {
-    if (evaluationKind === "score") {
-      return { state: "complete" as const, earned: 0, rawEarned: 0, zeroedByGate: hasGateFailure, possible: 0 };
-    }
-    return { state: "not-scored" as const };
-  }
-  if (unavailable > 0) return { state: "unavailable" as const, earned: rawEarned, possible, unavailable };
-  const zeroedByGate = hasGateFailure;
-  return { state: "complete" as const, earned: zeroedByGate ? 0 : rawEarned, rawEarned, zeroedByGate, possible };
 }
 
 function attemptEvidenceCoverage(resolved: ResolvedInspectionAttempt): InspectionAttemptResult["evidenceCoverage"] {
@@ -2002,7 +2040,16 @@ function comparisonDocument(source: InspectionFactSource, operation: InspectionO
       attempt:
         resolved === undefined
           ? undefined
-          : { locator: resolved.locator, ...summarizeAttempt(resolved, readInspectionAssertions(resolved)) },
+          : {
+              locator: resolved.locator,
+              executionId: `${resolved.attempt.originRunId}\u0000${resolved.attempt.attemptId}`,
+              grading: {
+                id: resolved.grading.document.gradingId,
+                identity: resolved.grading.document.gradingIdentityDigest,
+                order: resolved.grading.run.physical.createdRevision,
+              },
+              ...summarizeAttempt(resolved, readInspectionAssertions(resolved)),
+            },
     }));
   const evalDifference = compareEvals(outcomes(left.positions), outcomes(right.positions));
   return {
@@ -2275,7 +2322,10 @@ function inspectionPage(
 }
 
 function locators(runs: readonly LoadedInspectionRun[]): readonly string[] {
-  return runs.flatMap(({ attempts }) => attempts.map(({ attemptId }) => encodeAttemptLocator(attemptId)));
+  return runs.flatMap(({ attempts, gradings }) => [
+    ...attempts.map(({ attemptId }) => encodeAttemptLocator(attemptId)),
+    ...gradings.filter(({ cause }) => cause !== "executed").map(encodeGradedLocator),
+  ]);
 }
 
 function uniqueRuns(runs: readonly LoadedInspectionRun[]): readonly LoadedInspectionRun[] {

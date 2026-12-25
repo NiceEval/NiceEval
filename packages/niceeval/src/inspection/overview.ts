@@ -2,6 +2,7 @@
 // @concord-implements docs/feature/inspection/README.md
 // @concord-implements docs/feature/inspection/use-case/inspection-compare-quality-cost.md
 // @concord-implements docs/feature/insight/README.md
+import { parseGradedLocator } from "../attempt-locator.ts";
 import { stoppedAssertion } from "./stop.ts";
 import { PlannedAttemptMetricsSchema, type PlannedAttemptMember } from "./results.ts";
 import { attemptVerdict } from "./verdict.ts";
@@ -735,6 +736,7 @@ function overviewPublication(selected: SelectedSlot): InspectionOverviewMember["
     attemptLocator: resolved.locator,
     originRunId: member.attempt.originRunId,
     originPlannedAttemptId: resolved.attempt.slotId,
+    gradingId: member.grading.gradingId,
   };
 }
 
@@ -1177,15 +1179,18 @@ function evaluationKindOf(slots: readonly SelectedSlot[]): InspectionEvaluationK
 
 function refsOf(slots: readonly AnalyzedMember[]): readonly InspectionAttemptRef[] {
   const refs = new Map<string, InspectionAttemptRef>();
-  for (const { analysis } of slots) {
-    if (analysis.ref !== undefined) refs.set(analysis.ref.identity.locator, analysis.ref);
-  }
+  for (const { analysis } of slots) if (analysis.ref !== undefined) refs.set(executionOf(analysis.ref), analysis.ref);
   return [...refs.entries()].sort(([left], [right]) => compareText(left, right)).map(([, ref]) => ref);
+}
+
+/** Two gradings of one Attempt are one execution, so they are one piece of evidence. */
+function executionOf(ref: InspectionAttemptRef): string {
+  return parseGradedLocator(ref.identity.locator)?.attempt ?? ref.identity.locator;
 }
 
 function uniqueRefs(values: readonly InspectionAttemptRef[]): readonly InspectionAttemptRef[] {
   const refs = new Map<string, InspectionAttemptRef>();
-  for (const ref of values) refs.set(ref.identity.locator, ref);
+  for (const ref of values) refs.set(executionOf(ref), ref);
   return [...refs.entries()].sort(([left], [right]) => compareText(left, right)).map(([, ref]) => ref);
 }
 

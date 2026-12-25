@@ -2,7 +2,8 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { decodeExpPlanDocument, experimentHost } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
+import { experimentHost } from "niceeval/experiment/host";
 import { runHost } from "niceeval/run/host";
 import { expect, test } from "vitest";
 import { createJudgeProject, invokeCli } from "../integration/fixtures/judge-harness/harness.ts";

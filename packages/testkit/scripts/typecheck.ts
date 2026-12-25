@@ -33,6 +33,8 @@ try {
     const manifest = JSON.parse(await readFile(join(productRoot, "package.json"), "utf8"));
     const paths = { "@niceeval/*": [join(declarations, "*")] };
     for (const [entry, target] of Object.entries(manifest.exports)) {
+      // Only the workspace `niceeval-source` condition resolves such an entry; it is not published.
+      if (Object.keys(target).join() === "niceeval-source") continue;
       if (typeof target.types !== "string" || !target.types.startsWith("./dist/")) {
         throw new Error(`Missing product declaration export for ${entry}`);
       }

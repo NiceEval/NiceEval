@@ -34,7 +34,7 @@ import {
 } from "../../run/storage/sqlite.ts";
 import { publicationCutoffIdentity } from "../../run/storage/cutoff.ts";
 import type { PublicationCutoff, ReadableRunResource } from "../../run/storage/types.ts";
-import { acquireProjectReadStore } from "./project-read-store.ts";
+import { acquireProjectReadStore, describeArchiveSource } from "./project-read-store.ts";
 import { recordSqlitePath } from "./project-store.ts";
 
 export { makeStorageWorkerClient, type StorageWorkerClient } from "./client.ts";
@@ -85,6 +85,8 @@ export { recordSqlitePath };
 
 /** Fixed Host-private read surface. The SQLite connection and SQL stay encapsulated. */
 export interface PinnedRecordReadSession {
+  /** Set when the results were loaded from archives: the sentence that says so. */
+  readonly archiveSource?: string;
   readonly readAttemptState?: (attemptId: string, originRunId: string) => AttemptStateResult;
   readonly kind: "canonical" | "private-generation";
   /** Without an aggregate deadline, each bounded read gets its own budget at the same cutoff. */
@@ -266,12 +268,12 @@ export const acquireProjectRecordReadSession = Effect.fn("acquireProjectRecordRe
   recordStorageRoot: string,
   options: { readonly operationScoped: boolean | undefined } = { operationScoped: undefined },
 ) {
-  const { path } = yield* acquireProjectReadStore(recordStorageRoot);
-  return yield* Effect.acquireRelease(
+  const store = yield* acquireProjectReadStore(recordStorageRoot);
+  const session = yield* Effect.acquireRelease(
     Effect.try({
       try: () =>
         openPinnedRecordReadSession(
-          path,
+          store.path,
           "canonical",
           Date.now() + RECORD_SQLITE_VALIDATION_DEADLINE_MS,
           options.operationScoped,
@@ -280,6 +282,9 @@ export const acquireProjectRecordReadSession = Effect.fn("acquireProjectRecordRe
     }),
     (session) => Effect.sync(() => session.close()),
   );
+  const read: PinnedRecordReadSession =
+    store.kind === "archive" ? { ...session, archiveSource: describeArchiveSource(store) } : session;
+  return read;
 });
 
 /** Opens only a private generation already admitted by the hostile importer. */

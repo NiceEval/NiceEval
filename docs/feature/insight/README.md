@@ -42,10 +42,13 @@ Experiment、Eval 与 Attempt 行的 token 和单一 cost 列读取同一个 Ins
 
 Run debugger 的页首显示各判定的数量、沿用数量、state、开始时间、应用名与 Run ID，没有判定的位置按原因计数。
 表格每行是一个 Attempt：Eval、序号、判定与入口、来源、耗时和费用；计分制同时显示分数。失败与错误排在最前，其次是没有判定的位置。
-来源写明本次执行，或沿用、采纳自哪次 Run，并链接到那次 Run。Planned attempt ID 与 Adapter 契约放在页尾的记录详情中。
+来源写明本次执行，或沿用、采纳、重判自哪次 Run，并链接到那次 Run。Planned attempt ID 与 Adapter 契约放在页尾的记录详情中。
 
 Attempt debugger 连续呈现身份、判定、source、assertions、trace、tool input/output、timeline、
 usage、commands、diagnostics 与 diff。
+
+重判得到的结果在判定旁标注“重判”，并列出原判定、新判定与变化的断言。同一 Attempt 的其它判分列在一起，每条都可以打开。
+Attempt 的地址是 `#/attempt/<attempt>`，指定一份判分时是 `#/attempt/<attempt>/<判分 ID>`。
 
 未通过的断言先于用量和证据列出，并附期望值、实际值、原因与源码位置；原因只是重复断言名时不显示。
 
@@ -55,6 +58,7 @@ usage、commands、diagnostics 与 diff。
 详情过大的断言先显示名称与结果，读者点击后加载完整内容。
 
 Attempt 序号从 1 开始，与机器字段 `attemptOrdinal` 相差 1。
+结果来自归档时，页面顶部说明来源，Attempt 列出未归档的部分，见[归档能显示什么](../result-retention/cli.md#archive-readout)。
 未记录、损坏或无法显示的断言逐条列出原因，不从页面消失。partial、unavailable 与 truncated 始终是可见事实。
 
 ## 预设调试能力：Match 判定、Trace 瀑布图与 Diff

@@ -3,13 +3,16 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Effect, Result } from "effect";
 import { beforeAll, expect, test } from "vitest";
+import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
 import { makeRecordRoot, NodeRecordLive, recordHost } from "../../packages/niceeval/src/record/index.ts";
 import { NiceEvalRecordAttachments } from "../../packages/niceeval/src/record/family/current.ts";
 import {
   chatToolResponse,
   createJudgeProject,
+  invokeCli,
   OpenAIProvider,
   planAndRunExperiment,
+  showJsonDocuments,
   startHttpServer,
 } from "./fixtures/judge-harness/harness.ts";
 
@@ -39,6 +42,7 @@ const EVALS = {
 } as const satisfies Record<string, { body: string; fields?: string; control: readonly string[] }>;
 
 let controls: Record<string, readonly unknown[]>;
+const stops: Record<string, unknown> = {};
 const calls: string[] = [];
 
 beforeAll(async () => {
@@ -86,8 +90,15 @@ beforeAll(async () => {
       },
     });
     const judgeProvider = OpenAIProvider({ model: "control-fixture", baseUrl: server.baseUrl, apiKey: "fixture-key" });
-    await planAndRunExperiment(cwd, "all", { config: { maxConcurrency: 9, judgeProvider }, rerun: "all" });
+    const { run } = await planAndRunExperiment(cwd, "all", { config: { maxConcurrency: 9, judgeProvider }, rerun: "all" });
     controls = await readControls(cwd);
+    for (const { evalId, publication } of run!.slots) {
+      if (publication.state !== "published" || !["raced", "awaited", "unmet"].includes(evalId)) continue;
+      const [document] = await showJsonDocuments(cwd, [publication.attemptLocator]);
+      const shown = await invokeCli(cwd, ["show", publication.attemptLocator, "assertions"]);
+      const { stoppedAt } = (document as InspectionSuccessDocumentFor<"attempt.get">).attempt;
+      stops[evalId] = { shown: shown.code, stopped: stoppedAt.state === "available" && stoppedAt.value !== null };
+    }
   } finally {
     await server.close();
     if (cwd !== undefined) await rm(cwd, { recursive: true, force: true });
@@ -131,4 +142,13 @@ test.each(Object.entries(EVALS).map(([id, { control }]) => [id, control] as cons
 // @feature docs/feature/assertions/architecture/README.md
 test("a Judge that is still running when the test ends is not asked again", () => {
   for (const call of ["ok 600", "never 600", "ok 1500"]) expect(calls.filter((made) => made === call)).toHaveLength(1);
+});
+
+// @feature docs/feature/assertions/architecture/README.md
+test("show opens an Attempt with a pending require() and does not name it as the place where the test stopped", () => {
+  expect(stops).toEqual({
+    raced: { shown: 0, stopped: false },
+    awaited: { shown: 0, stopped: false },
+    unmet: { shown: 0, stopped: true },
+  });
 });

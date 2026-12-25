@@ -10,6 +10,13 @@ export const ViewGenerationDescriptorSchema = Schema.Struct({
   targetMode: Schema.Literals(["current", "history", "unavailable"]),
   targetIdentity: Schema.NullOr(Schema.String),
   targetFailureReason: Schema.NullOr(Schema.String),
+  /** The archives that the results were loaded from, and the store of another version that explains why. */
+  archive: Schema.NullOr(
+    Schema.Struct({
+      runs: Schema.Number,
+      other: Schema.NullOr(Schema.Struct({ store: Schema.String, newer: Schema.Boolean })),
+    }),
+  ),
   refreshSupported: Schema.Boolean,
   stale: Schema.Boolean,
 });

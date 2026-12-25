@@ -9,6 +9,7 @@ import type {
 } from "./experiment-table/compute.ts";
 import type { ViewCatalogSelection } from "../shell/manifest.ts";
 import { closeAdapterIdentity } from "../data/adapter-identity.ts";
+import { attemptHref } from "../../../../attempt-route.ts";
 
 interface OverviewCell {
   readonly experimentId: string;
@@ -364,7 +365,7 @@ function closeEvalRow(cell: OverviewCell): ExperimentListEvalRow {
         durationMs: member.publication.durationMs,
         tokens: member.publication.tokens,
         startedAt: undefined,
-        href: `#/attempt/${member.publication.locator.startsWith("@") ? member.publication.locator.slice(1) : member.publication.locator}`,
+        href: attemptHref(member.publication.locator),
         passRate: undefined,
       },
     ];

@@ -1,7 +1,8 @@
 // The daily surface is init / exp / show / compare / view. Every former command must stop before it
 // runs anything and name its replacement, and a mistyped subcommand must never start a paid Run.
 import { execFileSync } from "node:child_process";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -214,6 +215,23 @@ test("exp list --evals lists Evals, filtered by tag or by the Experiment that se
     "Discovered 1 evals:\n  tagged  — tagged one\n",
   );
   expect((await invokeCli(cwd, ["exp", "list", "runs", "--evals"])).stdout).toBe("Discovered 1 evals:\n  first\n");
+});
+
+// @feature docs/feature/eval/README.md
+test("exp list --evals names the file, reason and fix of an invalid Eval", async () => {
+  const broken = await mkdtemp(join(tmpdir(), "niceeval-broken-eval-"));
+  try {
+    await mkdir(join(broken, "evals"));
+    await writeFile(join(broken, "package.json"), '{"type":"module"}');
+    await writeFile(join(broken, "niceeval.config.ts"), "export default {};\n");
+    await writeFile(join(broken, "evals", "broken.eval.ts"), "export default 42;\n");
+    const result = await invokeCli(broken, ["exp", "list", "--evals"]);
+    expect(result).toMatchObject({ code: 1, stdout: "" });
+    expect(result.stderr).toContain("discovery.invalid-export evals/broken.eval.ts");
+    expect(result.stderr).toContain("Default-export defineEval()");
+  } finally {
+    await rm(broken, { recursive: true, force: true });
+  }
 });
 
 // @feature docs/feature/experiments/cli/README.md

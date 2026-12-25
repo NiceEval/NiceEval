@@ -39,9 +39,9 @@ src/
 │
 ├─ o11y/                    # transcript 归一化 → 标准事件流;OTLP 接收与归一;派生事实与成本
 ├─ eval/{host,cli}/         # Eval catalog Host 与 list contribution
-├─ experiment/host/         # experimentHost；公开 Host SDK 与 Experiment CLI contributions
+├─ experiment/host/         # experimentHost 与 Experiment CLI contributions；同级 index.ts 是公开的 `niceeval/experiment`
 ├─ runner/                  # experimentHost 后的调度、生命周期、缓存与 receipt 实现
-├─ coordination/            # coordinationHost；execution claim 与共享资源协调
+├─ coordination/            # execution claim 与共享资源协调
 ├─ run/                     # runHost；Run lifecycle、Attempt publication 与领域读写
 ├─ record/                  # 内部 SQLite adapter；不是公开 package 或 CLI
 ├─ inspection/              # 固定第一方 operations；`show` 与 Insight 的唯一业务语义 owner
@@ -148,28 +148,34 @@ Effect-native Library API 继续返回 Effect；只有 CLI / application 入口�
 
 | 层 | 长期承诺 | 允许怎样变化 | Effect 的角色 |
 |---|---|---|---|
-| Host composition SDK | `evalHost`、`experimentHost`、`coordinationHost`、`runHost` 与 `projectHost` 各拥有窄操作面；`niceeval/inspection` 只是协议入口，不是 Host | CLI 与深度应用集成只组合这些入口，不穿透到 Runner、reader、SQLite schema 或 browser transport | 在 Host 边界组合 Layer、`Scope.Scope`、typed error 与 interruption |
+| 内部 Host | `evalHost`、`experimentHost`、`runHost` 与 `projectHost` 各拥有窄操作面，不是公开导出 | CLI 只组合这些操作，不穿透到 Runner、reader、SQLite schema 或 browser transport | 在 Host 边界组合 Layer、`Scope.Scope`、typed error 与 interruption |
 | Run Core | Run identity/state、expected Planned attempts、Attempt origin/reference、Member action、publication revision 与 absence | 领域语义只在 Run Feature 演进；physical SQLite schema 独立演进 | 精确解码、publication transaction、writer fencing 与 Scope-bound I/O |
 | Producer / behavior | 产生所属固定事实，并维护 input/config/reuse identity | Assert-first evaluator、Plugin、matcher 与 Sandbox chain 可以独立变化 | 承接执行、并发与 interruption |
 | Inspection | 固定 typed registry、穷尽 request、四态 document、分母、limits、issues、Evidence 与三种 comparison | 当前 `project.get` 消费 Experiment Host 冻结的目标输入；历史 operation 只读已发布事实；用户不能注册公式或 SQL | `niceeval/inspection` 只导出 Schema、类型与 decoder；内部 selector 关闭 document |
 | Insight | `show --json` document codec 与 runtime SPA delivery | 第一方 UI 可以变化，不形成 Page、component、theme、route 或 renderer ABI | Node `show` 与 View Host 执行同一 registry operation；当前 generation 同时固定目标输入与 cutoff |
 
-## 公开 Host composition SDK
+## 程序入口与内部 Host
 
-下面各 package export 都是公开、受支持的高级 Host composition SDK。NiceEval CLI 是它们的一个调用者；
-深度应用集成者也可以按相同边界组合。普通 Eval 作者通常不导入这些 Host entry。
+应用运行评估用 CLI，读取结果用下表的公开入口。发起 Run、删除、恢复与采用没有公开的程序接口。
 
-| 导入面 | Host 操作 | CLI 映射 | 不授予的能力 |
+| 公开入口 | 提供 | 不提供 |
+|---|---|---|
+| `niceeval/inspection/host` | 在 Node.js 回调作用域内读取固定 operation，见 [Inspection Library](feature/inspection/library.md) | 写入、SQLite 或自定义查询 |
+| `niceeval/inspection` | 固定 typed registry 派生的 request/document Schema、类型、decoder 与按 operation 窄化 | facts、source lifecycle、Run 读取或 selection 执行 |
+| `niceeval/experiment` | `exp` 各 JSON 输出的类型与严格 decoder，见 [Experiments Library](feature/experiments/library/README.md#读取-exp-的-json-输出) | 计划或运行 Experiment |
+| `niceeval/run` | `run list --json` 与 `show run:<run-id> --json` 的类型与严格 decoder，见 [Run Library](feature/run/library.md) | Run 生命周期操作 |
+
+CLI 组合下面的内部 Host。安装后的包不能导入它们，形状可以随实现改变。
+
+| 内部 Host | 操作 | CLI 映射 | 不授予的能力 |
 |---|---|---|---|
-| `niceeval/eval/host` | `evalHost.catalog` | `list` | Eval definition、discovery loader 或 Runner 类型 |
-| `niceeval/experiment/host` | `catalog`、`check`、`invocation.plan/run`、`debug`、`rename`、`teardown`、`accept`、project-current 与 Invocation status 操作 | `exp` | 重新拼装 selector、Runner、lease 或 adoption 内部状态 |
-| `niceeval/coordination/host` | `coordinationHost.claimExecution` | dispatch claim 与共享状态 | generic lock 或 Run writer |
-| `niceeval/run/host` | Node.js 应用的 `runHost.list/get/delete/recover` | `run list/show/delete/recover` | SQLite schema、raw connection、generic writer、migration 或 generation |
-| `niceeval/inspection` | 固定 typed registry 派生的 request/document Schema、类型、decoder 与按 operation 窄化 | CLI、Web 与 Testkit 共享协议解码 | facts、source lifecycle、SQLite、Run 读取、selection 执行或 Node fallback |
-| `niceeval/project/host` | `projectHost.initialize` | `init` | Node filesystem、manifest loader 或模板写入细节 |
+| `evalHost` | `catalog` | `exp list --evals` | Eval definition、discovery loader 或 Runner 类型 |
+| `experimentHost` | `catalog`、`check`、`invocation.plan/run`、`debug`、`rename`、`after`、`accept` 与 Invocation status 操作 | `exp` | 重新拼装 selector、Runner、lease 或 adoption 内部状态 |
+| `runHost` | `list/get/delete/recover` | `run list/delete/recover` | SQLite schema、raw connection、generic writer、migration 或 generation |
+| `projectHost` | `initialize` | `init` | Node filesystem、manifest loader 或模板写入细节 |
 
-“公开、受支持”只说明这些高层领域操作可由外部 Host 调用。NiceEval 不公开通用持久
-definition、writer、snapshot 或 maintenance SPI。
+仓库自己的测试在 `niceeval-source` 条件下仍可经包名导入 `experimentHost` 与 `runHost`；发布的包在这个条件外没有对应入口。
+NiceEval 不公开通用持久 definition、writer、snapshot 或 maintenance SPI。
 
 ## CLI feature composition
 
@@ -189,22 +195,21 @@ interface CliCommandContribution<R, E> {
 Contribution 是纯值，不是 `Context.Service`、全局 registry 或模块加载副作用。
 它也不携带或私自提供 Layer。
 
-Host SDK 同样是普通冻结对象：operation 是返回 `Effect` 的函数，不因为“属于一个领域”就变成 Service。
+内部 Host 同样是普通冻结对象：operation 是返回 `Effect` 的函数，不因为“属于一个领域”就变成 Service。
 只有需要由应用替换或注入的外部 I/O、平台能力和有状态资源才使用 `Context.Service`，例如文件系统、终端、Docker
 client 或持久 adapter coordination。`Layer` 只负责在 bootstrap 组合这些 service；真正持有连接、lease 或 finalizer
 的实现才使用 scoped Layer。一个 Feature 可以依赖另一个 Host 或 Service，但不能在 handler 内自行 `provide`
 一套 Live Layer，也不能启动内层 runtime。
 
-`niceeval/run/host` 明确是 Node composition edge：公开冻结对象把领域操作包在惰性 Effect 中，
-每次执行以独立的本地 Layer 组合并关闭 ProjectStateDatabase，公开 requirement 为 `never`。
-内部 Run runtime 保留真实的 Service requirement。CLI contribution 直接使用内部 runtime，
-继续由 CLI bootstrap 提供资源，不经过这层公开包装。该具名入口不承诺非 Node 加载，
-也不授予其它 Host 在领域 handler 内选择 Live Layer 的能力。
+`run/host/index.ts` 是 Node composition edge：冻结对象把领域操作包在惰性 Effect 中，
+每次执行以独立的本地 Layer 组合并关闭 ProjectStateDatabase，requirement 为 `never`。
+`runtime.ts` 保留真实的 Service requirement。CLI contribution 直接使用 runtime，
+继续由 CLI bootstrap 提供资源，不经过这层包装；其它 Host 也不得在领域 handler 内选择 Live Layer。
 
-`niceeval/experiment/host` 同样是具名 Node composition edge。公开 operation 惰性提供完整的本地
-`NodeRecordLive`，requirement 为 `never`；内部 runtime 保留 Record 与 coordination 的真实 requirement，
-CLI contribution 继续消费 bootstrap 的资源。每次公开执行拥有独立 Scope，退出和中断都释放其连接与 worker，
-包括初始化尚未完成的 worker。包装不创建嵌套 runtime，不转换 interruption Cause，也不公开内部 Service tag。
+`experiment/host/index.ts` 同样是 Node composition edge。operation 惰性提供完整的本地
+`NodeRecordLive`，requirement 为 `never`；`runtime.ts` 保留 Record 与 coordination 的真实 requirement，
+CLI contribution 继续消费 bootstrap 的资源。每次执行拥有独立 Scope，退出和中断都释放其连接与 worker，
+包括初始化尚未完成的 worker。包装不创建嵌套 runtime，不转换 interruption Cause，也不泄露内部 Service tag。
 
 ProjectStateDatabase 的 opening 状态持有自己的初始化 AbortController。
 关闭先冻结 closed 状态并中止初始化，再等待 worker 终止，不能先等待 ready。
@@ -398,7 +403,7 @@ CLI application 通过窄的 `ProjectConfiguration` facade 固定执行 `prepare
 
 - `ProjectCredentials` 只投递缺失的 `.env` 凭据，并按规范 cwd 缓存。
 - `ConfigModuleLoader` 只提供串行的 `loadOnce` 与 `rebuild`。
-- application 与平台中立的 Library Host 不隐式选择 Node Layer，也不以 `.env` 作为 Config layer；`niceeval/run/host` 与 `niceeval/experiment/host` 的显式 Node composition 职责见上文。
+- application 与平台中立的内部 Host 不隐式选择 Node Layer，也不以 `.env` 作为 Config layer；`run/host/index.ts` 与 `experiment/host/index.ts` 的显式 Node composition 职责见上文。
 
 命令的 argv parse、选择、render 与 Effect 编排留在 platform-neutral command program。
 它只读取不可变的 `InvocationFacts`，并依赖 `CliOutput`、`ProjectInitializer`、

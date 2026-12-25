@@ -293,6 +293,7 @@ function descriptor(resources: ServerResources, generation: ViewGeneration): Vie
     targetMode: generation.target.kind,
     targetIdentity: generation.target.kind === "current" ? generation.target.identity : null,
     targetFailureReason: generation.target.kind === "unavailable" ? generation.target.reason : null,
+    archive: generation.archive ?? null,
     refreshSupported: resources.refreshEnabled,
     stale:
       generation.generationId === resources.state.current.generationId &&

@@ -1036,8 +1036,9 @@ export function findAttemptLocatorCandidates(
   );
   const selectTargets = recordStatement(
     connection,
+    // A regraded result is readable as soon as it is published, like an executed one.
     `SELECT DISTINCT b.run_id FROM ne19_bindings b
-    JOIN ne19_runs r ON r.run_id=b.run_id AND r.terminal_state IS NOT NULL
+    JOIN ne19_runs r ON r.run_id=b.run_id AND (r.terminal_state IS NOT NULL OR b.action='regraded')
     WHERE b.attempt_id=? AND b.run_id>? ORDER BY b.run_id LIMIT ?`,
   );
   const candidates: AttemptLocatorCandidates["candidates"][number][] = [];

@@ -7,9 +7,8 @@
     "paths": {
       "niceeval": ["../packages/niceeval/src/index.ts"],
       "niceeval/adapter": ["../packages/niceeval/src/agents/index.ts"],
-      "niceeval/eval/host": ["../packages/niceeval/src/eval/host/index.ts"],
       "niceeval/expect": ["../packages/niceeval/src/expect/index.ts"],
-      "niceeval/experiment/host": ["../packages/niceeval/src/experiment/host/index.ts"],
+      "niceeval/experiment": ["../packages/niceeval/src/experiment/index.ts"],
       "niceeval/inspection": ["../packages/niceeval/src/inspection/public.ts"],
       "niceeval/inspection/host": ["../packages/niceeval/src/inspection/host.ts"],
       "niceeval/judge": ["../packages/niceeval/src/judge/index.ts"],

@@ -6,7 +6,7 @@ import { Result } from "effect";
 import * as Data from "effect/Data";
 import { attachmentValueContents, readAttachmentPayload } from "../record/sqlite/attachment-payload.ts";
 
-import { encodeAttemptLocator } from "../attempt-locator.ts";
+import { encodeAttemptLocator, encodeGradedLocator, parseGradedLocator } from "../attempt-locator.ts";
 import { mintRecordContentHandle, type RecordContentHandle } from "../record/attachment/content.ts";
 import {
   hydrateRecordAttachmentCurrentWithClosure,
@@ -347,14 +347,16 @@ export function decodeInspectionRun(source: InspectionFactSource, physical: Seal
   };
 }
 
-/** Resolves a public locator to its Attempt with the grading made during the execution. */
+/** Resolves a public locator to its Attempt with the named grading, or the grading made during the execution. */
 // @concord-code
 // @concord-implements docs/feature/inspection/architecture.md
 export function resolveInspectionAttempt(
   source: InspectionFactSource,
   locator: string,
 ): ResolvedInspectionAttempt | undefined {
-  const projection = source.findAttemptLocatorCandidates(locator, RUN_PAGE_SIZE);
+  const address = parseGradedLocator(locator);
+  if (address === undefined) return undefined;
+  const projection = source.findAttemptLocatorCandidates(address.attempt, RUN_PAGE_SIZE);
   if (projection.candidates.length === 0) return undefined;
   if (projection.ambiguous) return undefined;
   const origins = projection.candidates.filter(({ relation }) => relation === "origin");
@@ -375,7 +377,7 @@ export function resolveInspectionAttempt(
     (candidate) =>
       candidate.attemptId === identity.attemptId &&
       candidate.originRunId === identity.originRunId &&
-      encodeAttemptLocator(candidate.attemptId) === locator,
+      encodeAttemptLocator(candidate.attemptId) === address.attempt,
   );
   const executed = origin.gradings.find(
     (candidate) => candidate.attemptId === identity.attemptId && candidate.cause === "executed",
@@ -405,13 +407,45 @@ export function resolveInspectionAttempt(
     }
     for (const member of members) targets.push({ run, member });
   }
-  return {
+  const resolved = {
     attempt,
     origin,
     grading: { document: executed, run: origin },
-    locator,
-    targets: targets,
+    locator: encodeGradedLocator(executed),
+    targets,
   };
+  if (address.gradingId === undefined) return resolved;
+  const gradings = attemptGradings(resolved);
+  const grading = gradings.find(({ document }) => document.gradingId === address.gradingId);
+  if (grading === undefined) {
+    throw new InspectionGradingNotFoundError(
+      `Attempt ${address.attempt} has no grading ${address.gradingId}. Recorded gradings: ${gradings
+        .map(({ document }) => encodeGradedLocator(document))
+        .join(", ")}.`,
+    );
+  }
+  return { ...resolved, grading, locator: encodeGradedLocator(grading.document) };
+}
+
+/** The Attempt exists, but not with the grading that its locator names. */
+export class InspectionGradingNotFoundError extends Error {
+  readonly name = "InspectionGradingNotFoundError";
+}
+
+/** Every grading of the Attempt in the resolved Runs, in publication order; the one made during the execution is first. */
+export function attemptGradings(
+  resolved: Pick<ResolvedInspectionAttempt, "attempt" | "origin" | "targets">,
+): readonly InspectionGrading[] {
+  return [...new Set([resolved.origin, ...resolved.targets.map(({ run }) => run)])]
+    .flatMap((run) =>
+      run.gradings.flatMap((document, index) =>
+        document.attemptId === resolved.attempt.attemptId
+          ? [{ document, run, revision: run.physical.gradings[index]!.publishedRevision }]
+          : [],
+      ),
+    )
+    .sort((left, right) => left.revision - right.revision)
+    .map(({ document, run }) => ({ document, run }));
 }
 
 interface InspectionMemberIndex {
@@ -491,7 +525,7 @@ export function resolveInspectionMemberAttempt(
     targetMember.attempt.attemptId !== attempt.attemptId
   )
     return undefined;
-  return { attempt, origin: origin.run, grading, locator: encodeAttemptLocator(attempt.attemptId), targets };
+  return { attempt, origin: origin.run, grading, locator: encodeGradedLocator(grading.document), targets };
 }
 
 function memberGrading(
@@ -528,7 +562,7 @@ export function resolveInspectionResourceMemberAttempt(
   const grading = memberGrading(index, member);
   if (origin === undefined || attempt === undefined || grading === undefined) return undefined;
   const targets = index.targets.get(attempt.originRunId)?.get(attempt.attemptId) ?? [];
-  return { attempt, origin: origin.run, grading, locator: encodeAttemptLocator(attempt.attemptId), targets };
+  return { attempt, origin: origin.run, grading, locator: encodeGradedLocator(grading.document), targets };
 }
 
 /** Execution facts belong to the Attempt; Assertions, Judge usage and notes belong to the resolved grading. */

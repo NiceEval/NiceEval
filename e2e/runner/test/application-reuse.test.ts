@@ -1,6 +1,6 @@
 // rerun: pnpm e2e test --repo runner -- --run test/application-reuse.test.ts
 import { only } from "@niceeval/testkit";
-import { decodeExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
 import { expect, test } from "vitest";
 import { runnerE2E } from "./context.ts";
 // @use-case docs/feature/experiments/use-case/cache-modify-eval-source.md

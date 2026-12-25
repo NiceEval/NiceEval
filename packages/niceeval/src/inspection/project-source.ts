@@ -26,6 +26,7 @@ import {
   runAttachment,
 } from "./facts.ts";
 import {
+  archiveProvenance,
   inspectionSourceError,
   openInspectionSource,
   operationalInspectionSource,
@@ -65,6 +66,7 @@ const openProjectReader = Effect.fn("openProjectReader")(function* (
     const cutoff = { ...publication, identity: publicationCutoffIdentity(publication) };
     source = {
       kind: "project-record" as const,
+      ...archiveProvenance(session),
       beginOperation: session.beginOperation ?? (() => {}),
       cutoff: () => cutoff,
       findExperimentRunIds: session.findExperimentRunIds,

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useInspectionQuery } from "../../data/index.ts";
 import { attemptOperation } from "../../data/operations.ts";
 import { Loaded } from "../../components/section.tsx";
+import { attemptHref } from "../../../../../attempt-route.ts";
 
 export function AttemptFileChanges({
   locator,
@@ -23,6 +24,7 @@ export function AttemptFileChanges({
   if (query.data === undefined) return <Loaded query={query}>{() => null}</Loaded>;
   const diff = query.data.diff;
   if (diff.state === "not-recorded") return null;
+  if (diff.state === "not-archived") return <p>{t("attempt.sectionState.not-archived")}</p>;
   if (diff.state === "invalid") return <p role="alert">{t("fileChanges.unavailable")}</p>;
   const detail = diff.detail;
   function selectChange(nextChangeId: string | undefined) {
@@ -124,15 +126,13 @@ export function Artifacts({
     <section>
       <h3>Artifacts</h3>
       {value.state !== "available" ? (
-        <p>{value.state}</p>
+        <p>{value.state === "not-archived" ? t("attempt.sectionState.not-archived") : value.state}</p>
       ) : (
         <>
           <ul>
             {value.value.artifacts.map((item) => (
               <li key={item.artifactId}>
-                <a
-                  href={`#/attempt/${encodeURIComponent(locator.startsWith("@") ? locator.slice(1) : locator)}?aspect=artifacts&id=${encodeURIComponent(item.artifactId)}`}
-                >
+                <a href={attemptHref(locator, { aspect: "artifacts", id: item.artifactId })}>
                   {item.label} · {item.mediaType} · {item.byteLength} bytes
                 </a>
               </li>

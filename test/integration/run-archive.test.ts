@@ -162,7 +162,7 @@ describe("archives that differ from the store", () => {
       expect(stderr).toContain("archive-invalid");
       expect(stderr).toContain(join("archive", damaged!));
     }
-    expect(partial.listed.stdout).toMatch(/^Reading 1 archived runs\. This project has no result store\.\n/u);
+    expect(partial.listed.stdout).toMatch(/^Reading 1 archived run\. This project has no result store\.\n/u);
     for (const { code, stdout, stderr } of [partial.write, partial.upgraded]) {
       expect(code).toBe(1);
       expect(stdout + stderr).toContain("archive-invalid");

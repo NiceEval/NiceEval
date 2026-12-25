@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { decodeExpPrepareEvent, decodeExpTerminalEvent } from "niceeval/experiment/host";
+import { decodeExpPrepareEvent, decodeExpTerminalEvent } from "niceeval/experiment";
 import { decodeInspectionDocument, narrowInspectionSuccess } from "niceeval/inspection";
 import { beforeAll, expect, test, vi } from "vitest";
 import fc from "fast-check";

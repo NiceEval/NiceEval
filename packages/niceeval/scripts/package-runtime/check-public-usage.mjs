@@ -7,7 +7,10 @@ const ts = require("typescript");
 // Inspect the emitted declarations, resolving re-exports to their declaration owner.
 async function inspectPublicDeclarations(packageRoot, distRoot) {
   const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"));
-  const entries = Object.values(manifest.exports).map((entry) => join(distRoot, entry.types.replace("./dist/", "")));
+  // Entries without types resolve only under the workspace `niceeval-source` condition; they are not published.
+  const entries = Object.values(manifest.exports)
+    .filter((entry) => entry.types !== undefined)
+    .map((entry) => join(distRoot, entry.types.replace("./dist/", "")));
   const program = ts.createProgram(entries, {
     module: ts.ModuleKind.NodeNext,
     moduleResolution: ts.ModuleResolutionKind.NodeNext,

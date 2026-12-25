@@ -127,6 +127,8 @@ export async function conclusionsOf({ cli, json }: ArchiveProject) {
     attempts,
     plan: (await cli("exp", "all", "--dry")).stdout,
     // The suggested commands open assertions, which only full evidence has.
-    comparison: (await cli("compare", "exp:all/scores", "--", "exp:other/renamed")).stdout.split("\nNext\n")[0],
+    comparison: (await cli("compare", "exp:all/scores", "--", "exp:other/renamed")).stdout
+      .replace(/^Reading .* archived runs?\..*\n/, "")
+      .split("\nNext\n")[0],
   };
 }

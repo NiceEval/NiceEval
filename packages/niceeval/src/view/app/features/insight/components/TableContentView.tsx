@@ -21,6 +21,7 @@ import {
   type LocalizedText,
   type ReportLocale,
 } from "./locale.ts";
+import { attemptHref } from "../../../../attempt-route.ts";
 
 function cx(...parts: (string | undefined | false)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -59,7 +60,7 @@ interface TableWebContext {
 
 /** 当前 Insight 的 canonical Attempt route；不读取 router。 */
 export function canonicalAttemptHref(locator: AttemptLocator): string {
-  return `#/attempt/${locator.startsWith("@") ? locator.slice(1) : locator}`;
+  return attemptHref(locator);
 }
 
 function tableContentOf(data: TableContent): {

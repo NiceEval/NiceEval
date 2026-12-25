@@ -2,7 +2,7 @@
 import { pollUntil, withProcess } from "@niceeval/testkit";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { decodeSessionListDocument } from "niceeval/experiment/host";
+import { decodeSessionListDocument } from "niceeval/experiment";
 import { expect, test } from "vitest";
 import { withSnapshotInfrastructure } from "../fixtures/remote-snapshot/infrastructure.ts";
 import { runnerE2E } from "./context.ts";

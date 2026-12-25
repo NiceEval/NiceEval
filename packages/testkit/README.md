@@ -9,7 +9,7 @@ NiceEval 场景 Repo 共用的机械测试设施。它只负责进程收据、�
 `createE2EContext()` 把调用方提供的具名命令前缀绑定到每个 case 的私有项目副本，
 回收该 case 启动的进程，然后暂存调用方声明的路径。产品 argv 和 expected 仍留在测试正文。
 
-`ProcessReceipt.expTerminal()` 通过安装候选 `niceeval/experiment/host` 的公开 decoder 严格读取
+`ProcessReceipt.expTerminal()` 通过安装候选 `niceeval/experiment` 的公开 decoder 严格读取
 `niceeval exp --json` 的 terminal receipt + invocation summary envelope；`expReceipt()` 返回其中轻量
 `InvocationReceipt`。它们不折叠 Verdict 或 Attempt，也不替测试决定 expected；
 这些业务事实必须从中间 `eval` 事件或 receipt 的 Record Runs 读取。

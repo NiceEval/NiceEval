@@ -1,3 +1,4 @@
+import { showCommand } from "@niceeval/inspection/addressing.ts";
 import { useState, type ReactElement } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -148,7 +149,8 @@ function CommandPage({
         </button>
       ) : omitted > 0 ? (
         <p>
-          {t("attempt.commandsOmitted", { count: omitted })} <code>{`niceeval show ${locator} execution`}</code>
+          {t("attempt.commandsOmitted", { count: omitted })}{" "}
+          <code>{showCommand({ locator, aspect: "execution" })}</code>
         </p>
       ) : null}
     </div>

@@ -316,4 +316,4 @@ The table below is generated from each command's own option definitions. Flags n
 
 An Eval can be dispatched as soon as its preparation chain settles; other pairs can continue preparing in parallel. Linear actions with the same frequency share one preparation instance and publish a cache entry only at pair terminals, branches, or frequency changes.
 
-Use `niceeval exp status <id>` to inspect unsettled preparation nodes, phase start times, and Provider-native instance identifiers. Add `--json` so scripts can read the same observations. Machine callers can import `decodeExpPrepareEvent` and `decodeSessionShowDocument` from `niceeval/experiment/host` to validate the output.
+Use `niceeval exp status <id>` to inspect unsettled preparation nodes, phase start times, and Provider-native instance identifiers. Add `--json` so scripts can read the same observations. Machine callers can import `decodeExpPrepareEvent` and `decodeSessionShowDocument` from `niceeval/experiment` to validate the output.

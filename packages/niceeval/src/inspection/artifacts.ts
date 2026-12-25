@@ -2,7 +2,7 @@ import * as Data from "effect/Data";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import { encodeAttemptLocator } from "../attempt-locator.ts";
+import { encodeAttemptLocator, parseGradedLocator } from "../attempt-locator.ts";
 import { mintRecordContentHandle } from "../record/attachment/content.ts";
 import { hydrateRecordAttachmentCurrent } from "../record/attachment/protocol.ts";
 import { RecordExactParseOptions } from "../record/codec/core.ts";
@@ -82,7 +82,7 @@ export function projectAttemptArtifact(
   const { artifactId, offset = 0, limit = InspectionArtifactLimits.defaultBytes } = decoded.success;
   try {
     if (
-      encodeAttemptLocator(resolved.attempt.attemptId) !== resolved.locator ||
+      encodeAttemptLocator(resolved.attempt.attemptId) !== parseGradedLocator(resolved.locator)?.attempt ||
       resolved.attempt.originRunId !== resolved.origin.run.runId
     ) {
       throw new Error("Artifact origin does not match the requested Attempt locator.");
@@ -208,7 +208,7 @@ interface HydratedArtifactDescriptor {
 /** Hydrates and verifies every sealed artifact descriptor of the exact origin Attempt. */
 function hydrateArtifactDescriptors(resolved: ResolvedInspectionAttempt): readonly HydratedArtifactDescriptor[] {
   if (
-    encodeAttemptLocator(resolved.attempt.attemptId) !== resolved.locator ||
+    encodeAttemptLocator(resolved.attempt.attemptId) !== parseGradedLocator(resolved.locator)?.attempt ||
     resolved.attempt.originRunId !== resolved.origin.run.runId
   ) {
     throw new Error("Artifact origin does not match the requested Attempt locator.");
