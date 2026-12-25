@@ -2,7 +2,7 @@ import { createHashRouter, replace, useRouteError, type LoaderFunctionArgs } fro
 import { useTranslation } from "react-i18next";
 import { ViewRuntime, InspectionRuntimeProvider, type GenerationLease } from "./features/insight/data/index.ts";
 import { overviewOperation, projectOperation, RouteInputError } from "./features/insight/data/operations.ts";
-import { attemptQueryOptions } from "./features/insight/attempt/data/load.ts";
+import { prepareAttempt } from "./features/insight/attempt/data/load.ts";
 import { resultsQueryOptions, experimentQueryOptions } from "./features/insight/results/load.ts";
 import { closeOverview, currentFailingExperiments, type ClosedOverview } from "./features/insight/results/model.ts";
 import { runQueryOptions } from "./features/insight/run/load.ts";
@@ -404,8 +404,7 @@ async function prepareTargetModel(
   target: InsightTarget,
 ): Promise<void> {
   const generation = lease.generation.binding;
-  if (target.kind === "attempt")
-    await generation.queryClient.fetchQuery(attemptQueryOptions(generation, target.locator));
+  if (target.kind === "attempt") await prepareAttempt(generation, target.locator);
   else if (target.kind === "run") await generation.queryClient.fetchQuery(runQueryOptions(generation, target.runId));
   else if (target.kind === "experiment")
     await generation.queryClient.fetchQuery(

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
-import { projectAssertions } from "../../packages/niceeval/src/view/app/features/insight/attempt/model/assemble.ts";
+import { assertionEvidence } from "../../packages/niceeval/src/view/app/features/insight/attempt/model/assertion-evidence.ts";
+import { fullAssertion } from "../../packages/niceeval/src/view/app/features/insight/attempt/model/documents.ts";
 
 function makeAssertionDetailDoc(input: {
   readonly entryId: string;
@@ -120,16 +121,14 @@ describe("View assertion model image projection", () => {
       }),
     ];
 
-    const projected = projectAssertions(docs, "att_locator_1", "gen-42");
-    expect(projected.state).toBe("available");
-    if (projected.state !== "available") return;
+    const [textOnly, llmVision, ajVision] = docs.map(({ assertion }) => {
+      const full = fullAssertion(assertion);
+      return full === undefined ? undefined : assertionEvidence(full, "att_locator_1", "gen-42");
+    });
 
-    const textOnly = projected.data.attention.find((a) => a.display.name === "text-only");
-    const llmVision = projected.data.attention.find((a) => a.display.name === "llm-vision");
-    const ajVision = projected.data.attention.find((a) => a.display.name === "aj-vision");
-
-    expect(textOnly?.evidence.images).toBeUndefined();
-    expect(llmVision?.evidence.images).toEqual([
+    expect(textOnly).toBeDefined();
+    expect(textOnly?.images).toBeUndefined();
+    expect(llmVision?.images).toEqual([
       {
         imageId: "image-0",
         mediaType: "image/png",
@@ -147,7 +146,7 @@ describe("View assertion model image projection", () => {
         url: "/_niceeval/assertion-image?locator=att_locator_1&assertionId=assert_0000000000000002&imageId=image-1&generationId=gen-42",
       },
     ]);
-    expect(ajVision?.evidence.images).toEqual([
+    expect(ajVision?.images).toEqual([
       {
         imageId: "image-0",
         mediaType: "image/png",

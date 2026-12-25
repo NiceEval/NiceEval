@@ -1,6 +1,10 @@
 import { Result } from "effect";
 
-import { decodeInspectionOperation, type InspectionOperationFor } from "../../../../../inspection/public.ts";
+import {
+  decodeInspectionOperation,
+  type InspectionOperationFor,
+  type InspectionOperationId,
+} from "../../../../../inspection/public.ts";
 
 export class RouteInputError extends Error {
   readonly classification = "route-input" as const;
@@ -36,35 +40,15 @@ export function runOperation(runId: string): InspectionOperationFor<"run.get"> {
   return operation;
 }
 
-export function attemptOperations(
+type AttemptOperationId = Extract<InspectionOperationId, `attempt.${string}`>;
+
+/** Decodes route text into one Attempt operation, so a malformed address fails before any request. */
+export function attemptOperation<Kind extends AttemptOperationId>(
+  kind: Kind,
   locator: string,
-): readonly [InspectionOperationFor<"attempt.get">, InspectionOperationFor<"attempt.trace">] {
-  const attempt = decoded({ kind: "attempt.get", locator });
-  const trace = decoded({ kind: "attempt.trace", locator });
-  if (attempt.kind !== "attempt.get" || trace.kind !== "attempt.trace") {
-    throw new RouteInputError("Invalid attempt route.");
-  }
-  return [attempt, trace];
-}
-
-export function attemptTimingOperation(locator: string): InspectionOperationFor<"attempt.timing"> {
-  const timing = decoded({ kind: "attempt.timing", locator });
-  if (timing.kind !== "attempt.timing") throw new RouteInputError("Invalid attempt route.");
-  return timing;
-}
-
-export function detailOperation(input: unknown) {
-  const operation = decoded(input);
-  switch (operation.kind) {
-    case "attempt.assertion.detail":
-    case "attempt.trace.detail":
-    case "attempt.timing":
-    case "attempt.usage":
-    case "attempt.sources":
-    case "attempt.diff":
-    case "attempt.artifacts":
-      return operation;
-    default:
-      throw new RouteInputError("Invalid Attempt detail operation.");
-  }
+  input: Readonly<Record<string, unknown>> = {},
+): InspectionOperationFor<Kind> {
+  const operation = decoded({ kind, locator, ...input });
+  if (operation.kind !== kind) throw new RouteInputError("Invalid Attempt operation.");
+  return operation as InspectionOperationFor<Kind>;
 }

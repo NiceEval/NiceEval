@@ -380,7 +380,13 @@ function LongString({
   );
 }
 
-function Value({ value, locale }: { readonly value: ClosedAssertionFactValue; readonly locale: string }): ReactElement {
+export function FactValue({
+  value,
+  locale,
+}: {
+  readonly value: ClosedAssertionFactValue;
+  readonly locale: string;
+}): ReactElement {
   switch (value.kind) {
     case "text":
       return characters(value.text).length > INLINE_STRING_CHARACTER_LIMIT ? (
@@ -407,7 +413,7 @@ function Value({ value, locale }: { readonly value: ClosedAssertionFactValue; re
             <div key={`${field.label}:${index}`}>
               <dt>{field.label}</dt>
               <dd>
-                <Value value={field.value} locale={locale} />
+                <FactValue value={field.value} locale={locale} />
               </dd>
             </div>
           ))}
@@ -423,7 +429,7 @@ function Value({ value, locale }: { readonly value: ClosedAssertionFactValue; re
           <ol className="niceeval-assertion-evidence-list">
             {value.items.map((item, index) => (
               <li key={index}>
-                <Value value={item} locale={locale} />
+                <FactValue value={item} locale={locale} />
               </li>
             ))}
           </ol>
@@ -444,7 +450,7 @@ function Section({
   return (
     <section className="niceeval-assertion-evidence-section">
       <h5>{heading}</h5>
-      <Value value={value} locale={locale} />
+      <FactValue value={value} locale={locale} />
     </section>
   );
 }
@@ -512,7 +518,7 @@ function DiagnosticFacts({
       {rows.map((row) => (
         <div key={row.label}>
           <dt>{row.label}</dt>
-          <dd>{typeof row.value === "string" ? row.value : <Value value={row.value} locale={locale} />}</dd>
+          <dd>{typeof row.value === "string" ? row.value : <FactValue value={row.value} locale={locale} />}</dd>
         </div>
       ))}
     </dl>
