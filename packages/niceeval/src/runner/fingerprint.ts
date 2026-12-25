@@ -29,7 +29,12 @@ import {
   ownedBy,
   type AttemptIdentity,
 } from "./identity-ownership.ts";
-import { configIdentityPaths, configIdentityForRun, type ConfigIdentity } from "./config-identity.ts";
+import {
+  configIdentityPaths,
+  configIdentityForRun,
+  replyModelIdentity,
+  type ConfigIdentity,
+} from "./config-identity.ts";
 import { planGroupState, stateCondition, type PlannedGroupState } from "../state/planning.ts";
 import { StateDefinitionError } from "../state/definition.ts";
 import { adapterIdentity } from "../adapter.ts";
@@ -210,8 +215,9 @@ function fingerprintPreparedPair(
         invariant("judge.agent-shared-sandbox: Agent Judge requires an exclusive Attempt Sandbox"),
       );
     }
+    const usesSimulatedUser = selectsSimulatedUser(closure.modules);
     const piRuntime =
-      usesAgentJudge || selectsSimulatedUser(normalized)
+      usesAgentJudge || usesSimulatedUser
         ? yield* Effect.sync(() => {
             try {
               const runtime = resolvePiCodingAgent(projectRoot);
@@ -268,7 +274,7 @@ function fingerprintPreparedPair(
       .filter(({ covered }) => !covered)
       .map(({ scope, kind, path, digest }) => [scope, kind, path, digest]);
     const plugins = { pair: pair.plugin.pairProjection };
-    const niceeval = behaviorIdentity(normalized, piRuntime);
+    const niceeval = behaviorIdentity(normalized, usesSimulatedUser, piRuntime);
     const payload = {
       niceeval,
       plugins,
@@ -309,6 +315,7 @@ function fingerprintPreparedPair(
     const executionInputs = {
       behavior: ownedBy(niceeval, behaviorOwner, "execution"),
       config: ownedBy(identity, configOwner, "execution"),
+      ...(usesSimulatedUser ? { simulatedUserModel: replyModelIdentity(identity.judgeRuntime) } : {}),
       eval: evalFields(evalDef, "execution"),
       plugins,
       pairPlan: pair.identity,

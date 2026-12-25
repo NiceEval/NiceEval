@@ -477,12 +477,12 @@ JUnit 同时包含本次执行与沿用的 Attempt，`tests`、`failures`、`err
 | 调度 | `--attempts`、`--max-concurrency`、`--budget` | 影响本次派发 |
 | timeout | `--timeout` | 进入本次 project-target policy，可能使目标 Planned attempt 形成 gap |
 | 采用 | `--rerun` | 进入本次 policy，决定哪些 Verdict 可以形成 reuse |
+| 重判 | `--regrade` | 选择自动重判、只重判或全部重新求值 Judge，见[重判参数](../../replayable-grading/cli.md#参数) |
 | Sandbox | `--keep-sandbox` | 本次全部目标执行以取得新现场；不改变当前适用性 |
 | 输出 | `--json`、`--junit` | 改变交付形式，不改业务事实 |
 
 argv、配置发现或 selector 无法形成 Invocation 时，命令以非零状态输出 `error:`。有限且确定的语法错误可以附
 `usage:`，有对应公开说明时可以附 `docs:`；不输出猜测性的 `fix:`。因为尚未建立 `invocationId`，这类错误没有 receipt。
-| 重判 | `--regrade` | 选择自动重判、只重判或全部重新求值 Judge，见[重判参数](../../replayable-grading/cli.md#参数) |
 
 ## 相关阅读
 

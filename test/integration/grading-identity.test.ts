@@ -52,6 +52,19 @@ const GRADING: Partial<Project> = {
   tag: "nightly",
   owner: "growth",
 };
+const USERS: Record<string, string> = {
+  none: `await t.send("Which entry?")`,
+  simulated: `await t.send("Which entry?", { user: "Answer briefly." })`,
+  options: `await t.send("Which entry?", options)`,
+  handle: `await openUser("Answer briefly.").reply(await t.send("Which entry?"))`,
+  destructured: `await user("Answer briefly.").reply(await t.send("Which entry?"))`,
+  account: `(await t.sandbox.runCommand("id", [], { user: "root" }), await t.send("Which entry?", { allowFailed: true }))`,
+};
+const USER_SETUP: Record<string, string> = {
+  options: `const options = { user: "Answer briefly." };`,
+  handle: `const openUser = t.user;`,
+  destructured: `const { user } = t;`,
+};
 const LIFECYCLES: Record<string, string> = {
   none: "",
   sandboxCallback: `.before(async (sandbox) => { await sandbox.runCommand("true"); })`,
@@ -97,7 +110,8 @@ export default defineEval({
   workspaceAccess: { collection: ${JSON.stringify(project.access)} },
   sandbox: sandboxLayer().before(shell({ id: "fixture", command: ${JSON.stringify(`echo ${project.fixture}`)} }))${LIFECYCLES[project.lifecycle]},
   async test(t) {
-    const turn = await t.send("Which entry?"${project.user === "none" ? "" : `, { user: "Answer briefly." }`});
+    ${USER_SETUP[project.user] ?? ""}
+    const turn = ${USERS[project.user]};
     turn.judge(${JSON.stringify(project.rubric)}).gate(${project.threshold});
     t.check(turn.reply, equals(answers.answer));
   },
@@ -110,8 +124,10 @@ export default defineEval({
 const config = { maxConcurrency: 1, judgeProvider: OpenAIProvider({ model: "judge-default" }) };
 
 // The target that every plan starts from, without the cache preview that `--dry` adds.
-async function planSlots() {
-  return (await Effect.runPromise(prepareCurrentTarget({ cwd, config, freshImport: true }))).slots;
+async function planSlots(judgeProvider = config.judgeProvider) {
+  return (
+    await Effect.runPromise(prepareCurrentTarget({ cwd, config: { ...config, judgeProvider }, freshImport: true }))
+  ).slots;
 }
 
 async function currentSlot(changes: Partial<Project> = {}) {
@@ -168,6 +184,47 @@ test("combined changes never cancel out, and undoing them restores both identiti
     { numRuns: 8, seed: 20261224 },
   );
   expect(await identify()).toEqual(base);
+});
+
+// @feature docs/feature/replayable-grading/README.md#identity-classification
+test.for(Object.keys(USERS))("a new Judge model reruns an Eval only when it writes user replies (%s)", async (user) => {
+  const before = await currentSlot({ user });
+  const after = await currentSlot({ user, judge: "judge-b" });
+  const { execution, grading } = compareAttemptIdentities(before, after);
+  const named = { kind: "changed", deltas: [{ selector: "config:judgeRuntime.model" }] };
+  expect(grading).toMatchObject(named);
+  expect(execution).toMatchObject(user === "none" || user === "account" ? { kind: "match" } : named);
+});
+
+// @feature docs/feature/replayable-grading/README.md#identity-classification
+test("Judge settings move the identities they affect, and secrets move none", async () => {
+  const settings = {
+    contextWindow: 8_192,
+    headers: { "x-team": "first" },
+    headersEnv: { "x-route": "ROUTE" },
+    timeoutMs: 1_000,
+    apiKeyEnv: "OTHER_KEY",
+  };
+  const plan = async (user: string, options: object = {}) => {
+    await writeProject({ ...BASE, user });
+    return (await planSlots(OpenAIProvider({ model: "judge-default", ...options })))[0]!.identity;
+  };
+  for (const user of ["none", "simulated"]) {
+    const before = await plan(user);
+    for (const [name, value] of Object.entries(settings)) {
+      const after = await plan(user, { [name]: value });
+      const writesReplies = user === "simulated" && name !== "timeoutMs" && name !== "apiKeyEnv";
+      expect({ user, name, execution: after.execution !== before.execution }).toEqual({
+        user,
+        name,
+        execution: writesReplies,
+      });
+      expect(after.grading).not.toBe(before.grading);
+    }
+    expect(await plan(user, { headers: { "x-team": "second" } })).toEqual(
+      await plan(user, { headers: settings.headers }),
+    );
+  }
 });
 
 // @feature docs/feature/experiments/README.md#partial-reuse

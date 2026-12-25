@@ -13,6 +13,7 @@ import {
   type AttemptIdentity,
   type IdentityOwner,
 } from "./identity-ownership.ts";
+import { isReplyModelPath } from "./config-identity.ts";
 import { summarizeStructuredIdentityChange } from "./identity-summary.ts";
 
 export type { EvalManifest } from "../record/manifest.ts";
@@ -215,7 +216,13 @@ function ownersOf({ selector }: IdentityDelta, sides: readonly IdentityManifestE
   const face = selector.slice(0, split);
   const key = selector.slice(split + 1);
   if (face === "niceeval") return [behaviorOwner(key)];
-  if (face === "config") return [configOwner(key.split(".", 1)[0]!)];
+  if (face === "config") {
+    const owner = configOwner(key.split(".", 1)[0]!);
+    // The Judge model also writes simulated user replies.
+    const writesReplies =
+      isReplyModelPath(key) && sides.some(({ niceeval }) => Object.hasOwn(niceeval, "simulatedUser"));
+    return writesReplies ? ["execution", "grading"] : [owner];
+  }
   if (face === "eval") return [evalFieldOwner(key)];
   if (face !== "source" && face !== "data") return ["execution"];
   const owners = sides.map((side) =>

@@ -511,8 +511,8 @@ interface ExperimentJudgeSettings {
 | `maxResponseBytes` | 正安全整数，最多 256 KiB；JSON parse 前的响应硬字节上限。它保护外部 Provider 响应的协议有效性并防止费用失控：答案 schema 是封闭的小对象，超长响应即协议失败，不是用户数据规模的上限 | `16_384` |
 | `maxOutputTokens` | 仅聊天服务工厂接受的正安全整数，传给服务端的输出 token 上限 | `1_024` |
 | `contextWindow` | 仅聊天服务工厂接受的正安全整数，所选模型可接收的最大上下文 token 数。只供 Agent Judge 与模拟用户的 pi coding agent 会话决定何时自动压缩；普通 Judge 不使用。未写时按模型名查 NiceEval 内置模型目录（与估价同一份 models.dev + LiteLLM 快照、同一套名字归一规则）；目录也没有该模型时不按阈值主动压缩，只在模型报告溢出时由 pi 压缩后重试。只有显式写出时才进入 Provider 身份，目录取得的值写入审计 | 显式值 → 内置目录 → 仅溢出时压缩 |
-| `headers` | 随每次请求发送的额外 HTTP 头映射；键名大小写保留，值逐字发出并脱敏 | 无 |
-| `headersEnv` | 请求头名到合法进程变量名的映射；每次调用前读取对应变量并脱敏，不与 `headers` 重复 | 无 |
+| `headers` | 随每次请求发送的额外 HTTP 头映射；键名大小写保留，值逐字发出并脱敏。Provider 身份只含头名，不含值；只改值时用 `--rerun` 重新执行 | 无 |
+| `headersEnv` | 请求头名到合法进程变量名的映射；每次调用前读取对应变量并脱敏，不与 `headers` 重复。Provider 身份含头名与变量名，不含变量的值 | 无 |
 | `maxConcurrency` | 正安全整数，最多 32；单个 Attempt 内判分调度的并发上限（见 [执行顺序](#执行顺序)）。只影响调度，不进入 Provider 或 Eval 身份；模型字符串替换继承它，整体替换 Provider 时使用新工厂的值 | `4` |
 
 未知字段、accessor 和非法选项在构造时拒绝。TypeSafe 不接受 `maxOutputTokens`，因为它的协议没有这一限制。

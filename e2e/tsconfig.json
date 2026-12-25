@@ -27,6 +27,6 @@
     "noUnusedParameters": false
   },
   // Scenarios join this list once they have no type errors.
-  "include": ["cli/**/*.ts", "eval/**/*.ts", "eval-built/**/*.ts", "runner/**/*.ts"],
+  "include": ["cli/**/*.ts", "cli-built/**/*.ts", "cli-docker/**/*.ts", "eval/**/*.ts", "eval-built/**/*.ts", "runner/**/*.ts"],
   "exclude": ["**/node_modules"]
 }
