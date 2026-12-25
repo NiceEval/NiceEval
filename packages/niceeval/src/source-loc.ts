@@ -15,8 +15,8 @@ import type { SourceArtifact, SourceLoc, SourcePathFrame } from "./types.ts";
 const SRC_ROOT = dirname(fileURLToPath(import.meta.url));
 const activeRegistry = new AsyncLocalStorage<SourceRegistry>();
 
-/** 取 `at … (/abs/file.ts:line:col)` 或 `at file:///abs/file.ts:line:col` 末尾的 路径:行:列。 */
-const FRAME_RE = /(?:\()?([^()]+):(\d+):(\d+)\)?$/;
+/** 取 `at fn (/abs/file.ts:line:col)` 或匿名函数的 `at [async ]file:///abs/file.ts:line:col` 中的 路径:行:列。 */
+const FRAME_RE = /^at (?:.*\(|async )?([^()]+):(\d+):(\d+)\)?$/;
 
 /**
  * 回溯当前调用栈,返回第一帧用户代码的位置(相对项目根 cwd 的路径 + 行列)。
