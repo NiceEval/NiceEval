@@ -388,8 +388,7 @@ function executionCell(value: ExperimentListItem["model"]): Cell {
 function adapterCell(value: ExperimentListItem["adapter"]): Cell {
   if (value.state === "mixed") return { kind: "missing", code: "mixedExecution", detail: undefined };
   if (value.state === "none") return { kind: "notApplicable" };
-  const identity = value.value;
-  return textCell(identity.name, `${identity.contract} · ${identity.behaviorRevision ?? "—"}`);
+  return textCell(value.value.name, value.value.behaviorRevision);
 }
 
 export function experimentListContent(items: readonly ExperimentListItem[]): TableContent {
