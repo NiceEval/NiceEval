@@ -50,6 +50,7 @@ import type {
 import { defineEvalForContext } from "../define.ts";
 import { hashEvalSource, normalizeEvalSource } from "../record/source-hash.ts";
 import { digestOf } from "../sandbox/identity.ts";
+import { canonicalProjectRoot } from "../shared/project-root.ts";
 import { ProjectModuleGraph, attachEvalModules, evalModules, rootedModuleIdentity } from "./module-graph.ts";
 import { parseSource, sourcePosition } from "./source-normalization.ts";
 import { DeclaredIdError, parseDeclaredId } from "./definition-id.ts";
@@ -948,12 +949,13 @@ function normalizeEvalGroupSource(content: string): string {
 // @concord-implements docs/feature/eval-groups/architecture/README.md
 // @concord-implements docs/feature/eval-groups/library.md
 export function discoverEvals(
-  root: string,
+  projectRoot: string,
   options: { freshImport: boolean | undefined; generation: FreshImportGeneration | undefined } = {
     freshImport: undefined,
     generation: undefined,
   },
 ): Effect.Effect<readonly DiscoveredEval[], DiscoveryError> {
+  const root = canonicalProjectRoot(projectRoot);
   const dir = join(root, "evals");
   const discoverWith = (
     load: DiscoveryModuleLoader,
@@ -1239,13 +1241,14 @@ export interface ExperimentDiscovery {
 // @concord-implements docs/feature/experiments/README.md
 // @concord-implements docs/feature/experiments/library/README.md
 export function discoverExperimentSelection(
-  root: string,
+  projectRoot: string,
   options: ExperimentDiscoveryOptions = {
     freshImport: undefined,
     generation: undefined,
     select: (ids) => ids,
   },
 ): Effect.Effect<ExperimentDiscovery, DiscoveryError> {
+  const root = canonicalProjectRoot(projectRoot);
   const dir = join(root, "experiments");
   const discoverWith = (
     load: DiscoveryModuleLoader,
