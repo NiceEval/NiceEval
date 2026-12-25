@@ -205,11 +205,6 @@ const ExpReporterErrorEventSchema = Schema.Struct({
   message: Schema.String,
 });
 const ExpInterruptedEventSchema = Schema.Struct({ event: Schema.Literal("interrupted") });
-const ExpJudgePrecheckEventSchema = Schema.Struct({
-  event: Schema.Literal("judge_precheck"),
-  status: Schema.Literals(["started", "done", "failed"]),
-  durationMs: Schema.optional(NonNegativeIntegerSchema),
-});
 const ExpExperimentHookEventSchema = Schema.Struct({
   event: Schema.Literals(["experiment_setup", "experiment_teardown"]),
   experimentId: Schema.String,
@@ -245,7 +240,6 @@ export const ExpEventSchema = Schema.Union([
   ExpDiagnosticEventSchema,
   ExpReporterErrorEventSchema,
   ExpInterruptedEventSchema,
-  ExpJudgePrecheckEventSchema,
   ExpExperimentHookEventSchema,
   ExpLockWaitEventSchema,
 ]);

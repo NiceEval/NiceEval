@@ -850,7 +850,6 @@ function multiplexFeedbackSink(
       session?.onInvocationEvent({ type: "experiment-hook", ...input });
       forward((sink, value) => sink.experimentHook(value), input);
     },
-    precheck: (input) => forward((sink, value) => sink.precheck(value), input),
     lockWait: (input) => {
       session?.onInvocationEvent({ type: "lock-wait", ...input });
       forward((sink, value) => sink.lockWait(value), input);

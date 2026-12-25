@@ -88,11 +88,10 @@ function primaryAssertion(failed: readonly FailedAssertion[]): PrimaryFactSummar
  */
 export function failureDetailFromCurrentReusedAttempt(
   readback: CurrentReusedAttemptReadback,
-  failedAssertions: readonly FailedAssertion[],
   run: Pick<AgentRun, "adapter" | "model" | "experimentId" | "displayName">,
 ): FailureDetail | undefined {
   if (readback.verdict !== "failed") return undefined;
-  const fact = primaryAssertion(failedAssertions);
+  const fact = primaryAssertion(readback.failedAssertions);
   const diagnostic = readback.executionErrors.state === "available" ? readback.executionErrors.value[0] : undefined;
   function failureReason(): string {
     if (fact !== undefined) return compactAssertionSummary(fact);

@@ -1,6 +1,7 @@
 import { Effect, Result } from "effect";
 
 import { encodeAttemptLocator } from "../attempt-locator.ts";
+import type { FailedAssertion } from "../assertions/types.ts";
 import type { RecordIssue } from "../record/errors/record-errors.ts";
 import type {
   RecordAttachmentRead,
@@ -15,6 +16,7 @@ import { foldRecordedAttemptScore, type ScorePayload, type ScorePayloadBuildErro
 import { foldRecordedAttemptVerdict } from "../eval/record/verdict.ts";
 import { projectSourcesAttachment } from "../sources/projector.ts";
 import type { Verdict } from "../shared/types.ts";
+import { readFailedAssertions } from "./failed-assertions.ts";
 import {
   type ExecutionReusePlan,
   type ExecutionReusePlanSource,
@@ -30,6 +32,8 @@ export interface CurrentReusedAttemptReadback {
   readonly target: CurrentReusedAttemptTarget;
   readonly source: CurrentReusedAttemptSource;
   readonly verdict: "passed" | "failed" | "scored";
+  /** Why a failed Attempt failed; for display only, and empty when the reason cannot be read. */
+  readonly failedAssertions: readonly FailedAssertion[];
   readonly score: CurrentReusedAttemptScore;
   readonly executionErrors: CurrentRecordRead<readonly CurrentReusedExecutionError[]>;
 }
@@ -250,11 +254,16 @@ export function readCurrentReusedAttempt(input: {
     ) {
       return yield* Effect.fail(invalid("source-verdict-ineligible"));
     }
+    const failedAssertions =
+      details.assertions.value === "failed"
+        ? yield* readFailedAssertions(input.reader, attempt).pipe(Effect.catch(() => Effect.succeed([])))
+        : [];
     return {
       state: "reused" as const,
       target: targetOf(input.slot),
       source: sourceOf(input.slot.source),
       verdict: details.assertions.value,
+      failedAssertions,
       score: details.score,
       executionErrors: details.executionErrors,
     };

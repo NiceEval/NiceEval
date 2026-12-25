@@ -11,7 +11,7 @@ import {
   declaredBeforeCachePositions,
   observeAttemptBeforeCacheConflicts,
 } from "./before-cache-collisions.ts";
-import { failedAssertionsOf, readReusedFailedAssertions } from "./failed-assertions.ts";
+import { failedAssertionsOf } from "./failed-assertions.ts";
 import { Effect, Cause, Data, Deferred, Result, Exit, Option, Scope, Semaphore, Latch, Fiber } from "effect";
 import { adapterIdentity } from "../adapter.ts";
 import { agentHostServicesOf } from "../agents/host-services.ts";
@@ -407,21 +407,8 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
       // Readback is the sole authority for the externally visible carry count.
       // In particular, the CLI must not guess this before the frozen current view
       // has rejected every non-reusable source.
-      const reusedFailedAttempts = reusedAttempts.filter((readback) => readback.verdict === "failed");
-      // The reason only explains the result, so a failed read falls back to the bare verdict.
-      const reusedFailedAssertions =
-        reusedFailedAttempts.length === 0
-          ? undefined
-          : yield* readReusedFailedAssertions(
-              recordRoot,
-              reusedFailedAttempts.map((readback) => readback.source.attempt),
-            ).pipe(Effect.catch(() => Effect.succeed(undefined)));
-      const reusedFailures = reusedFailedAttempts.flatMap((readback) => {
-        const failure = failureDetailFromCurrentReusedAttempt(
-          readback,
-          reusedFailedAssertions?.get(readback.source.attempt.attemptId) ?? [],
-          runForReusedAttempt(readback),
-        );
+      const reusedFailures = reusedAttempts.flatMap((readback) => {
+        const failure = failureDetailFromCurrentReusedAttempt(readback, runForReusedAttempt(readback));
         return failure === undefined ? [] : [failure];
       });
       if (opts.onCurrentRecordReusePlan !== undefined) {

@@ -43,7 +43,6 @@ import type {
   ActiveAttempt,
   ActiveExperimentHook,
   ActiveLockWait,
-  ActivePrecheck,
   ActiveRunActivity,
   AttemptKey,
   AttemptRef,
@@ -409,16 +408,6 @@ export function renderDurableLines(
       const statusWord = event.status === "done" ? `done` : `failed`;
       return [`${label} ${statusWord} · ${experiment}${duration}`];
     }
-    case "precheck": {
-      // 只服务非 TTY 退化流(TTY dashboard 的 appendDurable 对这个事件直接返回,运行级行
-      // 由 state.activePrecheck 驱动,不进 scrollback,见 cli.md「judge 预检的显示」)。
-      if (event.status === "started") return [`prechecking judge config`];
-      const duration = event.durationMs !== undefined ? ` (${formatElapsed(event.durationMs)})` : "";
-      // failed 只说预检本身的结局:受影响 eval 逐条的 errored 由随后的 failure 事件解释,
-      // 这行不重复它们(见 cli.md「判分预检的显示」)。
-      const word = event.status === "done" ? `judge config ok` : `judge precheck failed`;
-      return [`${word}${duration}`];
-    }
     case "lock-wait": {
       // 只服务非 TTY 退化流(TTY dashboard 的 appendDurable 对这个事件直接返回,运行级行由
       // state.lockWaits 驱动,不进 scrollback,见 cli.md「等待并发 run 的显示」)。按实验聚合
@@ -580,10 +569,8 @@ function buildDiagnosticLines(event: DurableFeedbackEvent & { type: "diagnostic"
   // 跨用例撞上同一类状况时,读者需要的是「这类事发生了 N 次」,不是 N 段几乎相同的文字;
   // 逐 code 的次数与首条 message 由结束反馈的 WARNINGS / RECOVERY 面板汇总。
   const code = event.code ?? event.key;
-  // Judge precheck already has a live lifecycle row and a terminal pre-Attempt
-  // error block. Repeating its machine code in Human output adds no fact and
-  // exposes machine vocabulary in the default profile.
-  if (code === "judge-precheck-failed" || event.data?.preAttempt === true) return [];
+  // A pre-Attempt failure already has its own terminal error block.
+  if (event.data?.preAttempt === true) return [];
   const count = state.diagnostics.find((d) => d.key === event.key)?.count ?? 1;
   function diagnosticSymbol(): string {
     if (event.severity === "error") return "✗";
@@ -1261,11 +1248,9 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
     const freshFailures = state.failures.slice(Math.max(0, state.failures.length - state.freshFailureCount));
     const maxFailureRows = Math.min(LIVE_FAILURES_VISIBLE, freshFailures.length);
 
-    // 运行级行(judge 预检 + Run activity + 实验钩子 + 用例锁等待)排在 attempt 行前面:
-    // 它们解释了为什么后面的 attempt 还停在 queued。预检排最前(发生在任何 attempt 派发
-    // 之前),其次共享准备(sandbox.build 等),再是实验钩子,再是锁等待。Map 按插入序迭代,
-    // 天然满足稳定 slot。Run activity 不占 attempt active 位。
-    const precheck = state.activePrecheck;
+    // 运行级行(Run activity + 实验钩子 + 用例锁等待)排在 attempt 行前面:
+    // 它们解释了为什么后面的 attempt 还停在 queued。共享准备(sandbox.build 等)排最前,
+    // 再是实验钩子,再是锁等待。Map 按插入序迭代,天然满足稳定 slot。Run activity 不占 attempt active 位。
     const runActivityRows = [...state.runActivities.values()];
     const hookRows = [...state.experimentHooks.values()];
     // 只有仍在等待(waiting 非空)的实验才占运行级行;窗口已关闭(全部 resolved)的条目只是
@@ -1294,18 +1279,11 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
     const failuresRowsUsed = shownFailureCount > 0 ? 1 + shownFailureCount : 0;
     const activeSectionBudget = Math.max(0, restBudget - failuresRowsUsed);
 
-    if (
-      activeOrder.length > 0 ||
-      runActivityRows.length > 0 ||
-      hookRows.length > 0 ||
-      lockWaitRows.length > 0 ||
-      precheck
-    ) {
+    if (activeOrder.length > 0 || runActivityRows.length > 0 || hookRows.length > 0 || lockWaitRows.length > 0) {
       rows.push({ kind: "divider", title: `ACTIVE`, meta: undefined });
       // ACTIVE 横隔自己也占一行,从分给 ACTIVE 小节的预算里再扣一行,剩下的才是内容行数。
       const rowBudget = Math.max(0, activeSectionBudget - 1);
-      const precheckCount = precheck ? 1 : 0;
-      const total = precheckCount + runActivityRows.length + hookRows.length + lockWaitRows.length + activeOrder.length;
+      const total = runActivityRows.length + hookRows.length + lockWaitRows.length + activeOrder.length;
       // 窄/矮终端先减 active slots(减少行数),而不是先压缩单行内容 ——
       // 单行内容的截断在 formatActiveRow 里按 contentWidth 单独处理。
       const showCount = total <= rowBudget ? total : Math.max(0, rowBudget - 1);
@@ -1313,15 +1291,12 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
       // 先选出本帧真正会显示的行(运行级行恒排在前面,与旧实现一致),再统一量测/定宽——
       // 同一帧内所有行必须共用同一套身份列宽度,不能让前面几行按旧宽度格式化、后面
       // 的行又观测到更长的值再推宽,导致同一帧内本该对齐的列错位。
-      const shownPrecheck = precheck && showCount > 0 ? precheck : undefined;
-      let remaining = Math.max(0, showCount - (shownPrecheck ? 1 : 0));
-      const shownRunActivities = runActivityRows.slice(0, remaining);
-      remaining = Math.max(0, remaining - shownRunActivities.length);
+      const shownRunActivities = runActivityRows.slice(0, showCount);
+      let remaining = Math.max(0, showCount - shownRunActivities.length);
       const shownHooks = hookRows.slice(0, remaining);
       remaining = Math.max(0, remaining - shownHooks.length);
       const shownLockWaits = lockWaitRows.slice(0, remaining);
-      const shownRunLevel =
-        (shownPrecheck ? 1 : 0) + shownRunActivities.length + shownHooks.length + shownLockWaits.length;
+      const shownRunLevel = shownRunActivities.length + shownHooks.length + shownLockWaits.length;
       const shownActive: Array<ActiveAttempt | QueuedAttempt> = [];
       for (const key of activeOrder) {
         if (shownRunLevel + shownActive.length >= showCount) break;
@@ -1338,7 +1313,6 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
       const { evalWidth, whoWidth } = identityColumnWidths(contentWidth);
 
       const activeLines: string[] = [];
-      if (shownPrecheck) activeLines.push(formatPrecheckRow(shownPrecheck, io, contentWidth));
       for (const activity of shownRunActivities) {
         activeLines.push(formatRunActivityRow(activity, io, contentWidth));
       }
@@ -1400,9 +1374,7 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
       // 实验级钩子起止在 TTY 下只驱动运行级 active 行(state.experimentHooks 已由 reducer
       // 更新,coordinator 紧接着的 redrawDynamic 会画出来);成功钩子不写 scrollback 永久行
       // (见 cli.md「实验级 Hook 的显示」)。非 TTY 退化流才逐行追加(见 renderDurableLines)。
-      // judge 预检同理:TTY 下只驱动 state.activePrecheck 的运行级 active 行(coordinator 紧接着的
-      // redrawDynamic 会画出来),不写 scrollback 永久行(见 cli.md「judge 预检的显示」)。用例锁
-      // 等待同理:TTY 下由 state.lockWaits 驱动运行级 active 行(见 cli.md「等待并发 run 的显示」)。
+      // 用例锁等待同理:TTY 下由 state.lockWaits 驱动运行级 active 行(见 cli.md「等待并发 run 的显示」)。
       // Run 级 activity(共享构建等)同理:TTY 下由 state.runActivities 驱动,不占 attempt slot。
       // 失败(verdict failed/errored)同理:TTY 下失败不进 scrollback 流,只更新 state.failures/
       // freshFailureCount,由下一帧 buildFrameLines 的 FAILURES 分节显现(见 cli.md「框线体裁」
@@ -1411,7 +1383,6 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
       // redraw 读到的是已经含这条失败的最新 state。
       if (
         event.type === "experiment-hook" ||
-        event.type === "precheck" ||
         event.type === "lock-wait" ||
         event.type === "run-activity" ||
         event.type === "failure"
@@ -1421,7 +1392,7 @@ function createDashboardRenderer(io: FeedbackIO, command: string): FeedbackRende
       writeDurable(io, event, state, false, command);
     },
     activity(text) {
-      // 运行级瞬时通知(judge 预检、provider 一次性通知……):coordinator 已按
+      // 运行级瞬时通知(provider 一次性通知……):coordinator 已按
       // clearDynamic → activity → redrawDynamic 包好顺序,这里只管把这一行落进 scrollback。
       // TTY 下永久事件与 live 面板都在 stderr(见 writeDurable 的流边界注释)。
       io.stderr.write(text.endsWith("\n") ? text : `${text}\n`);
@@ -1495,19 +1466,9 @@ function formatActiveRow(
  *  两列的合计宽度(不单独维护第三份"最长值"状态——label 是拼好的一整块文本,拆不出
  *  evalId/who 两个独立字段,所以只复用 attempt 行算出的宽度,而不是各自决定),elapsed 列
  *  因此与 attempt 行对齐;detail 来自实验级 `ctx.progress`,没有就只留标签行。 */
-/** judge 预检的运行级行:`● prechecking judge config   <elapsed>`。预检发生在任何 attempt 派发
- *  之前,此刻没有 attempt 行、也没有实验钩子行(setup 在派发时才跑),它恒是单独一行——所以
- *  label 不受身份列宽约束(那时列宽还压在初始最小值,会把标签截成 `p…`),直接用整行宽度。
- *  没有 experimentId、没有 detail:预检只有「在跑」与「跑了多久」两个事实。 */
-function formatPrecheckRow(precheck: ActivePrecheck, io: FeedbackIO, columns: number): string {
-  const elapsed = formatElapsed(io.clock.now() - precheck.startedAt).padStart(6);
-  const sym = "● ";
-  return padTrunc(`${sym}${`prechecking judge config`}  ${elapsed}`, columns);
-}
-
 /** Run 级 activity 的运行级行:`● <producer label>   <elapsed>`。
  *  label 原样来自 producer,不查 LifecyclePhase 锚点表,也不对 key 做 switch 穷尽。
- *  与预检同理:构建阶段常常还没有任何 attempt 行,身份列宽仍是 0,label 直接用整行宽度。 */
+ *  构建阶段常常还没有任何 attempt 行,身份列宽仍是 0,label 直接用整行宽度。 */
 function formatRunActivityRow(activity: ActiveRunActivity, io: FeedbackIO, columns: number): string {
   const elapsed = formatElapsed(io.clock.now() - activity.startedAt).padStart(6);
   const sym = "● ";
@@ -1536,8 +1497,8 @@ function formatExperimentHookRow(
  *  (cli.md「等待并发 run 的显示」)。elapsed 从最早一条等待的 startedAt 算(存活性证明,
  *  与其它运行级行同一约定);pid 取最早一条等待对应的持有方——一个实验可能同时撞上多把不同
  *  持有方的锁,这里选一个稳定的代表值展示,不逐条列出(与 earlyExit 代表 attempt 的选法同一
- *  种「挑一个确定性代表」思路)。不吃 evalWidth/whoWidth 身份列宽约束——与 `formatPrecheckRow`
- *  同理:选中用例全在等锁时,本实验没有派发中的 attempt,那两个宽度还压在初始值 0,会把
+ *  种「挑一个确定性代表」思路)。不吃 evalWidth/whoWidth 身份列宽约束:
+ *  选中用例全在等锁时,本实验没有派发中的 attempt,那两个宽度还压在初始值 0,会把
  *  label 截成 "w…"(与 memory/live-dashboard-active-row-width-clamp-mismatch.md 同一根因类别,
  *  只是发生在锁等待场景);label 直接用整行宽度。 */
 function formatLockWaitRow(wait: ActiveLockWait, io: FeedbackIO, columns: number): string {

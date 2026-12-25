@@ -17,9 +17,7 @@ import type {
 } from "../assertions/record/model.ts";
 import type { FailedAssertion } from "../assertions/types.ts";
 import { NiceEvalRecordAttachments } from "../record/family/catalog.ts";
-import { recordHost } from "../record/host/runtime.ts";
-import type { ReadableAttempt, RecordReadSession, SelectedAttemptRef } from "../record/host/types.ts";
-import type { RecordRoot } from "../record/platform/root.ts";
+import type { ReadableAttempt, RecordReadSession } from "../record/host/types.ts";
 import type { SourceLoc, Verdict } from "../shared/types.ts";
 import { attemptTerminalOf } from "../shared/verdict.ts";
 import type { RunnerAttemptSourceCaptureSnapshot } from "./source-producer.ts";
@@ -75,35 +73,8 @@ export function failedAssertionsOf(
   });
 }
 
-/** Reads why each reused Attempt failed, keyed by its Attempt id. */
-export function readReusedFailedAssertions(
-  root: RecordRoot,
-  attempts: readonly Pick<SelectedAttemptRef, "originRunId" | "attemptId">[],
-) {
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const reader = yield* recordHost.openRead({ root });
-      const wanted = new Set<string>(attempts.map((attempt) => attempt.attemptId));
-      const selection = yield* reader.selectRuns({
-        runIds: [...new Set(attempts.map((attempt) => attempt.originRunId))],
-        includePublishedActive: true,
-      });
-      const failures = new Map<string, readonly FailedAssertion[]>();
-      for (const runRef of selection.runRefs) {
-        const run = yield* reader.readRun(runRef);
-        if (run.state !== "available") continue;
-        for (const { attempt: ref } of run.value.members) {
-          if (ref === undefined || !wanted.has(ref.attemptId) || failures.has(ref.attemptId)) continue;
-          const attempt = yield* reader.readAttempt(ref);
-          if (attempt.state === "available") failures.set(ref.attemptId, yield* readFailed(reader, attempt.value));
-        }
-      }
-      return failures;
-    }),
-  );
-}
-
-function readFailed(reader: RecordReadSession, attempt: ReadableAttempt) {
+/** Reads why a recorded failed Attempt failed. */
+export function readFailedAssertions(reader: RecordReadSession, attempt: ReadableAttempt) {
   return Effect.gen(function* () {
     const assertions = yield* reader.read(attempt.owner, NiceEvalRecordAttachments.assertions);
     if (assertions.state !== "available") return [];
@@ -124,9 +95,11 @@ function readFailed(reader: RecordReadSession, attempt: ReadableAttempt) {
           entry.criterion.state === "available" &&
           entry.criterion.value.id === "scope-status" &&
           source.kind === "content";
-        const status = readsStatus
-          ? statusOf(JSON.parse(new TextDecoder().decode(yield* assertions.content.bytes(source.content))))
-          : undefined;
+        const bytes = readsStatus ? yield* assertions.content.bytes(source.content) : undefined;
+        const status =
+          bytes === undefined
+            ? undefined
+            : yield* Effect.try(() => statusOf(JSON.parse(new TextDecoder().decode(bytes))));
         return failedAssertion(entry, { status, reason, location: undefined });
       }),
     );

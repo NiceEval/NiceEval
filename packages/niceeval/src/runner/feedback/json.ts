@@ -134,12 +134,6 @@ export interface InterruptedEvent {
   event: "interrupted";
 }
 
-export interface JudgePrecheckEvent {
-  event: "judge_precheck";
-  status: "started" | "done" | "failed";
-  durationMs?: number;
-}
-
 export interface ExperimentSetupEvent extends ExperimentOutputFieldsV1 {
   event: "experiment_setup";
   status: "started" | "done" | "failed";
@@ -185,7 +179,6 @@ export type ExpEvent =
   | BudgetExhaustedEvent
   | ReporterErrorEvent
   | InterruptedEvent
-  | JudgePrecheckEvent
   | ExperimentSetupEvent
   | ExperimentTeardownEvent
   | LockWaitEvent
@@ -329,16 +322,6 @@ export function createJsonRenderer(options: JsonRendererOptions): FeedbackRender
           writeEvent(io, {
             event: event.hook === "setup" ? "experiment_setup" : "experiment_teardown",
             ...experimentOutputFields(event.experimentId, state.displayNames),
-            status: event.status,
-            ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
-          });
-          return;
-        }
-
-        case "precheck": {
-          noteCheckpoint(event.at);
-          writeEvent(io, {
-            event: "judge_precheck",
             status: event.status,
             ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
           });
