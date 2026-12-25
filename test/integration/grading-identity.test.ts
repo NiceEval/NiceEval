@@ -175,6 +175,55 @@ test.for(Object.entries({ ...EXECUTION, ...GRADING }))("a changed %s moves the i
   }
 });
 
+/** Fields that may read the host, because the value they give moves an identity while the source stays the same. */
+const HOST_FIELDS: Record<string, { readonly fields: string; readonly template?: true; readonly owner?: "grading" }> = {
+  command: { fields: `sandbox: sandboxLayer().before(shell({ id: "a", command: "echo " + host })),` },
+  "command environment": { fields: `sandbox: sandboxLayer().before(shell({ id: "a", command: "true", env: { HOST: host } })),` },
+  "written text": { fields: `sandbox: sandboxLayer().before(writeText({ id: "a", path: "a", text: host })),` },
+  "cleanup command": { fields: `sandbox: sandboxLayer().after(shell.after({ id: "a", command: "echo " + host })),` },
+  image: { template: true, fields: `sandbox: dockerSandbox({ source: { type: "image", image: host } }),` },
+  user: { template: true, fields: `sandbox: dockerSandbox({ source: { type: "image", image: "a" }, user: host }),` },
+  "build argument": {
+    template: true,
+    fields: `sandbox: dockerSandbox({ source: { type: "dockerfile", context: "../context", buildArgs: { HOST: host } } }),`,
+  },
+  "build context": {
+    template: true,
+    fields: `sandbox: dockerSandbox({ source: { type: "dockerfile", context: "../context", buildArgs: {} } }),`,
+  },
+  diff: { fields: `diff: { ignore: [host] },` },
+  "workspace access": { fields: `workspaceAccess: { collection: host === "one" ? "required" : "best-effort" },` },
+  tags: { fields: `tags: [host],`, owner: "grading" },
+  metadata: { fields: `metadata: { host },`, owner: "grading" },
+  judge: { fields: `judge: OpenAIProvider({ model: host, baseUrl: "http://" + host }),`, owner: "grading" },
+};
+// @feature docs/feature/replayable-grading/architecture.md#test-reach
+test.for(Object.entries(HOST_FIELDS))("a %s read from the host moves an identity", async ([, { fields, template, owner }], { onTestFinished }) => {
+  onTestFinished(() => {
+    vi.stubEnv("GRADED_HOST", undefined);
+  });
+  await mkdir(join(cwd, "context"), { recursive: true });
+  await writeProject(BASE);
+  const experiment = join(cwd, "experiments", "runs.ts");
+  if (template) await writeFile(experiment, `import { defineExperiment } from "niceeval";
+import agent from "../agent.ts";
+export default defineExperiment({ adapter: agent, evals: ["graded"], attempts: 1 });`);
+  await writeFile(join(cwd, "evals", "graded.eval.ts"), `import { defineEval } from "niceeval";
+import { OpenAIProvider } from "niceeval/judge";
+import { dockerSandbox, sandboxLayer, shell, writeText } from "niceeval/sandbox";
+const host = process.env.GRADED_HOST;
+export default defineEval({ ${fields} async test(t) { await t.send("go"); } });`);
+  const read = async (host: string) => {
+    vi.stubEnv("GRADED_HOST", host);
+    await writeFile(join(cwd, "context", "Dockerfile"), `FROM scratch\nLABEL host=${host}\n`);
+    return (await planSlots())[0]!.identity;
+  };
+  const [one, two, again] = [await read("one"), await read("two"), await read("one")];
+  expect(again).toEqual(one);
+  expect(two.execution === one.execution).toBe(owner === "grading");
+  if (owner === "grading") expect(two.grading).not.toBe(one.grading);
+});
+
 // @feature docs/feature/replayable-grading/README.md#identity-classification
 test("renaming a loaded file moves neither identity", async () => {
   expect(await identify({ answers: "renamed" })).toEqual(base);

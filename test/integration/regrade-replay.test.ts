@@ -30,6 +30,19 @@ const GO = `const turn = await t.send("go"); t.check(turn.reply, equals("did go"
 const EVAL_LIMITS = `import { limits } from "../eval-limits.ts";`;
 const AGENT_LIMITS = `import { limits } from "../agent-limits.ts";`;
 
+/** Fields read the host while the module loads, `test(t)` uses only fixed values, and nothing calls `now`. */
+const HOST_FIELDS = `
+  import { createHash } from "node:crypto";
+  import { hostname } from "node:os";
+  import { sandboxLayer, shell } from "niceeval/sandbox";
+  const place = process.env.HOME ?? hostname();
+  const describePlace = () => ({ place, at: new Date(0).toISOString() });
+  const now = () => Date.now();
+  const LEVELS = { 0: "none", 1: "one", 2: "two", "did go": "went" };
+  const START = Date.parse("2026-01-01T00:00:00+08:00");`;
+const hostFields = (before = `shell({ id: "place", command: "true", env: { PLACE: place } })`) =>
+  `metadata: describePlace(), tags: [typeof place], sandbox: sandboxLayer().before(${before}),`;
+
 interface EvalSource {
   /** Statements of `test(t)`. */
   readonly body: string;
@@ -100,6 +113,8 @@ const CHANGED = {
   agentJudge: {
     body: `${GO} defineJudgeAgent({ timeoutMs: 10_000 })(t, { context: { fact: "supplied" } }).judge("Inspect").gate(1);`,
   },
+  hostFields: { head: HOST_FIELDS, fields: hostFields(), body: GO },
+  hostHook: { head: HOST_FIELDS, fields: hostFields("async () => {}"), body: GO },
   lowersLimit: { head: EVAL_LIMITS, body: `limits.maxCalls = 1; await t.send("release");` },
   readsLimit: { head: EVAL_LIMITS, body: `await t.send("wait for release"); t.check(limits.maxCalls, equals(5));` },
 } satisfies Record<string, EvalSource>;
@@ -109,6 +124,8 @@ interface Change {
   readonly of: keyof typeof UNCHANGED | keyof typeof CHANGED | `generated-${number}`;
   /** Absent when the source stays and something else changes. */
   readonly body?: string;
+  /** Imports and constants of the changed source. */
+  readonly head?: string;
 }
 const commands = (script: string, command: string, checks = "") =>
   `${GO} await t.sandbox.pathExists("a"); await t.sandbox.writeText("check.sh", "${script}");
@@ -117,6 +134,11 @@ const commands = (script: string, command: string, checks = "") =>
 /** The current source must grade like a new execution of it. */
 const REGRADED: Readonly<Record<string, Change & { readonly body: string }>> = {
   criterion: { of: "go", body: GO.replace("did go", "did nothing") },
+  hostFields: {
+    of: "hostFields",
+    head: HOST_FIELDS,
+    body: `${GO} t.check([LEVELS[turn.reply], START, createHash("sha256").update(turn.reply).digest("hex").length], equals(["went", 1767196800000, 64]));`,
+  },
   addedChecks: {
     of: "commands",
     body: commands("exit 0", `"printf 42"`, `t.check(stdout, equals("42")).label("answer"); t.calledTool("lookup"); t.sandbox.fileChanged("missing.txt");`),
@@ -177,6 +199,10 @@ const BLOCKED: Readonly<Record<string, Change & { readonly judge?: string; reado
   // The other Eval ran in the same process and lowered the limit, so the original grading is not this Eval's own.
   sharedWithAnotherEval: { of: "readsLimit", code: "source-not-closed" },
   readsTime: { of: "go", body: `${GO} t.check(Date.now() > 0, equals(true));`, code: "source-not-closed" },
+  usesHostField: { of: "hostFields", head: HOST_FIELDS, body: `${GO} t.check(place, equals("/home"));`, code: "source-not-closed" },
+  callsHostClock: { of: "hostFields", head: HOST_FIELDS, body: `${GO} t.check(now() > 0, equals(true));`, code: "source-not-closed" },
+  // What the function reads when it runs is in no identity, so no field of this Eval may read the host.
+  hostHook: { of: "hostHook", head: HOST_FIELDS, body: `${GO} t.check(1, equals(1));`, code: "source-not-closed" },
   throws: { of: "go", body: `${GO} null.missing;`, code: "replay-failed" },
   unusedCheck: { of: "go", body: `${GO} turn.grade("How polite?");`, code: "replay-failed" },
   background: { of: "go", body: `${GO} await t.sandbox.startShell("true");`, code: "interaction-not-replayable" },
@@ -228,11 +254,22 @@ const Step = fc.oneof(
   fc.nat(3).map((size) => ({ kind: "stop" as const, code: `await t.require(seen.length > ${size}, equals(true));` })),
   fc.nat(3).map((size) => ({ kind: "stop" as const, code: `if (seen.length > ${size}) return;` })),
 );
+/** Values that do not depend on the host, computed from what the steps before gave. */
+const Computed = fc
+  .constantFrom(
+    `createHash("sha256").update(String(seen.at(-1))).digest("hex")`,
+    `LEVELS[seen.at(-1)] ?? "unknown"`,
+    `LEVELS[seen.length] ?? "many"`,
+    `START + seen.length`,
+    `Date.parse("2026-01-01") - START`,
+  )
+  .map((code) => ({ kind: "act" as const, code: `seen.push(${code}); t.check(seen.at(-1), equals("went"));` }));
+const AnyStep = fc.oneof({ weight: 3, arbitrary: Step }, { weight: 1, arbitrary: Computed });
 const Generated = fc.record({
-  steps: fc.array(Step, { minLength: 3, maxLength: 7 }),
+  steps: fc.array(AnyStep, { minLength: 3, maxLength: 7 }),
   at: fc.nat(6),
   /** Undefined removes the step. */
-  step: fc.option(Step, { nil: undefined }),
+  step: fc.option(AnyStep, { nil: undefined }),
   removed: fc.nat(1),
 });
 const generatedBody = (steps: readonly { readonly code: string }[]) =>
@@ -247,6 +284,8 @@ const GENERATED = Object.fromEntries(
       return [
         `generated-${index}`,
         {
+          head: HOST_FIELDS,
+          fields: hostFields(),
           body: generatedBody(steps),
           after: generatedBody(after),
           onlyChecks: edited.every(({ kind }) => kind === "check"),
@@ -260,7 +299,7 @@ const EXECUTED: Readonly<Record<string, EvalSource>> = { ...UNCHANGED, ...CHANGE
 const RERUN: Readonly<Record<string, Change & { readonly body: string }>> = {
   ...REGRADED,
   ...Object.fromEntries(
-    Object.entries(GENERATED).map(([name, { after }]) => [name, { of: name as `generated-${number}`, body: after }]),
+    Object.entries(GENERATED).map(([name, { after }]) => [name, { of: name as `generated-${number}`, head: HOST_FIELDS, body: after }]),
   ),
 };
 
@@ -368,10 +407,10 @@ describe("replaying recorded executions", () => {
   }
 
   /** Grades the published Attempt of an Eval with the source on disk, from modules loaded for this call. */
-  async function replay({ of: evalId, body, judge: model = "judge-model" }: Change & { readonly judge?: string }, prior?: Grading) {
+  async function replay({ of: evalId, body, head = "", judge: model = "judge-model" }: Change & { readonly judge?: string }, prior?: Grading) {
     const original = EXECUTED[evalId]!;
     const experimentId = original.direct === true ? "direct" : "all";
-    const source = body === undefined ? original : { ...original, head: "", body };
+    const source = body === undefined ? original : { ...original, head, body };
     const evals = join(cwd, "evals");
     await mkdir(evals);
     await writeFile(join(evals, `${evalId}.eval.ts`), evalFile(evalId, source));
@@ -554,7 +593,7 @@ describe("replaying recorded executions", () => {
   // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
   test.each(Object.entries(GENERATED))("%s, changed, is graded like a new execution or runs again", async (name, generated) => {
     const { body, after, onlyChecks } = generated;
-    const result = await replay({ of: name as `generated-${number}`, body: after });
+    const result = await replay({ of: name as `generated-${number}`, head: HOST_FIELDS, body: after });
     const change = `${body}\n--- becomes ---\n${after}`;
     if (result.state === "blocked") expect(onlyChecks, `${change}\n${JSON.stringify(result.blocks)}`).toBe(false);
     else expect(comparable(await grading(result.assertions)), change).toEqual(comparable(rerun.get(`new-${name}`)!));

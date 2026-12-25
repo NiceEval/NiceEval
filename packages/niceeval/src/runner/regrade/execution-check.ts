@@ -1,11 +1,12 @@
 import type { ExecutedSourceCheck } from "../interaction-log/recorder.ts";
+import { hasOpaqueSandboxLayer } from "../identity-ownership.ts";
 import { evalModules, loadedModules, type EvalModuleProjection } from "../module-graph.ts";
 import type { AgentRun, DiscoveredEval } from "../types.ts";
 import { SOURCE_CLOSURE_BEHAVIOR, sourceClosureIssues } from "./source-closure.ts";
 
 const checks = new WeakMap<
   EvalModuleProjection,
-  { agentModules: ReadonlySet<string> | undefined; check: ExecutedSourceCheck }
+  { agentModules: ReadonlySet<string> | undefined; fieldsCompared: boolean; check: ExecutedSourceCheck }
 >();
 
 /**
@@ -21,9 +22,11 @@ export function sourceCheckFor(
   const loaded = loadedModules(evalDef);
   if (loaded === undefined) return undefined;
   const agentModules = run.experimentExecutionSource?.agentModules();
+  const fieldsCompared = !hasOpaqueSandboxLayer(evalDef);
   const known = checks.get(projection);
-  if (known !== undefined && known.agentModules === agentModules) return known.check;
-  const check = { behavior: SOURCE_CLOSURE_BEHAVIOR, issues: sourceClosureIssues(projection, agentModules, loaded) };
-  checks.set(projection, { agentModules, check });
+  if (known?.agentModules === agentModules && known?.fieldsCompared === fieldsCompared) return known.check;
+  const issues = sourceClosureIssues(projection, agentModules, loaded, { fieldsCompared });
+  const check = { behavior: SOURCE_CLOSURE_BEHAVIOR, issues };
+  checks.set(projection, { agentModules, fieldsCompared, check });
   return check;
 }

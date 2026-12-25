@@ -124,6 +124,8 @@ export const PURE_IMPORTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ],
   // resolve() and relative() read the working directory.
   ["node:path", words("basename dirname extname isAbsolute join normalize")],
+  // A hash object holds state, so the check also rejects one that a module keeps.
+  ["node:crypto", words("createHash")],
   ["node:url", words("fileURLToPath")],
   ["node:util", words("isDeepStrictEqual stripVTControlCharacters toUSVString")],
   ["node:buffer", words("Buffer")],
@@ -146,3 +148,28 @@ export const CALLBACK_MEMBERS = words(`
 
 /** Array and Iterator callbacks that receive a numeric index second. `forEach` is absent: Map passes its key there. */
 export const INDEXED_CALLBACK_MEMBERS = words("every filter find findIndex findLast findLastIndex flatMap map some");
+
+// Code that test(t) cannot reach computes fields which an identity compares by value. It may also read these.
+
+export const LOAD_GLOBALS = words(`
+  Buffer Date Intl TextDecoder TextEncoder URL URLSearchParams atob btoa structuredClone
+`);
+/** Host objects of which only the listed members may be named. */
+export const LOAD_OBJECTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["process", words("arch argv cwd env platform version versions")],
+  ["performance", words("now timeOrigin")],
+]);
+export const LOAD_MEMBERS = words(`
+  UTC now getDate getDay getFullYear getHours getMilliseconds getMinutes getMonth getSeconds getTime getTimezoneOffset
+  getUTCDate getUTCDay getUTCFullYear getUTCHours getUTCMilliseconds getUTCMinutes getUTCMonth getUTCSeconds
+  toDateString toISOString toJSON toTimeString toUTCString
+  localeCompare toLocaleDateString toLocaleLowerCase toLocaleString toLocaleTimeString toLocaleUpperCase
+`);
+export const LOAD_IMPORTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  // Every option of these enters the execution identity by value, except the names in NAMED_ONLY (reachability.ts).
+  ["niceeval/sandbox", words("INSTABOX_MACHINE_SPECS dockerComposeSandbox dockerSandbox e2bSandbox instaboxSandbox")],
+  ["node:fs", words("existsSync lstatSync readFileSync readdirSync realpathSync statSync")],
+  ["node:os", words("EOL arch availableParallelism cpus homedir hostname platform release tmpdir type")],
+  ["node:path", words("delimiter format join parse relative resolve sep")],
+  ["node:url", words("URL URLSearchParams pathToFileURL")],
+]);

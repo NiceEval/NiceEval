@@ -24,7 +24,11 @@ beforeAll(async () => {
 afterAll(() => rm(root, { recursive: true, force: true }));
 
 type Files = Record<string, string>;
-async function issues(files: Files, agentModules: readonly string[] = []) {
+async function issues(
+  files: Files,
+  agentModules: readonly string[] = [],
+  options?: Parameters<typeof sourceClosureIssues>[3],
+) {
   const cwd = join(root, String(next++));
   await mkdir(cwd);
   for (const [name, content] of Object.entries({ "package.json": `{"type":"module"}`, ...files })) {
@@ -36,7 +40,7 @@ async function issues(files: Files, agentModules: readonly string[] = []) {
     .filter((name) => name.endsWith(".eval.ts") || name === "eval-group.ts")
     .map((name) => graph.capture(join(cwd, name)));
   const projection = graph.capture(join(cwd, "a.eval.ts"));
-  return sourceClosureIssues(projection, new Set(agentModules.map((name) => join(cwd, name))), loaded);
+  return sourceClosureIssues(projection, new Set(agentModules.map((name) => join(cwd, name))), loaded, options);
 }
 
 const HEAD = `import { defineEval } from "niceeval";
@@ -200,7 +204,7 @@ const TOPS: Record<string, readonly [top: string, body: string]> = {
   "inspection": [`import { inspect } from "node:util";`, `t.check(inspect(new Error("x")), equals(1));`],
   "uninitialized memory": [`import { Buffer } from "node:buffer";`, `t.check(Buffer.allocUnsafe(8).toString("hex"), equals(1));`],
   "assertion text": [`import assert from "node:assert";`, `try { assert.equal(1, 2); } catch (error) { t.check(error.message, equals(1)); }`],
-  "assertion text by promise": [`import assert from "node:assert";`, `await Promise.reject(1).catch((e) => t.check(e.message, equals(1)));`],
+  "assertion text by promise": [`import assert from "node:assert";`, `await Promise.resolve().then(() => assert.equal(1, 2)).catch((e) => t.check(e.message, equals(1)));`],
   "NiceEval Adapter tools": [`import { resolveEnvCredential } from "niceeval/adapter";`, `t.check(resolveEnvCredential, equals(1));`],
   "all of NiceEval": [`import * as niceeval from "niceeval/sandbox";`, `t.check(niceeval, equals(1));`],
   "unlisted NiceEval name": [`import { resolveFloatingImageTag } from "niceeval/sandbox";`, `t.check(resolveFloatingImageTag, equals(1));`],
@@ -315,13 +319,305 @@ test.for(Object.entries(CLOSED))("ordinary source stays replayable: %s", async (
   expect(await issues({ "a.eval.ts": evalWith(body, top) })).toEqual([]);
 });
 
+/** An Eval with other fields than `test`. */
+const evalWithFields = (fields: string, top = "", body = "") =>
+  `${HEAD}import { dockerSandbox, dockerComposeSandbox, sandboxLayer, shell } from "niceeval/sandbox";
+import { OpenAIProvider } from "niceeval/judge";
+${top}
+export default defineEval({ ${fields}
+async test(t) { const turn = await t.send("go"); const data = turn.data; ${body} t.check(turn.reply, equals("ok")); } });`;
+const ROOT = `const root = process.env.ROOT ?? "/srv";`;
+const IN_SANDBOX = `sandbox: dockerSandbox({ source: { type: "image", image: root } }),`;
+const TABLE = `const TABLE = { a: 1, b: { c: [2, "x"] } } as const;`;
+
+interface Pair {
+  readonly safe: Files;
+  /** Next to the safe source, but a replay could grade differently. */
+  readonly unsafe: Readonly<Record<string, Files>>;
+}
+const one = (source: string): Files => ({ "a.eval.ts": source });
+const HELPER = `import { homedir } from "node:os"; export const home = () => homedir(); export const size = () => 1;`;
+const CONFIG = `export const root = process.env.ROOT; export const limit = 3;`;
+
+/** What the check accepts because test(t) cannot reach it, or because its result is fixed. */
+const PAIRS: Record<string, Pair> = {
+  "an environment variable in a field": {
+    safe: one(evalWithFields(IN_SANDBOX, ROOT)),
+    unsafe: {
+      "read by test(t)": one(evalWithFields(IN_SANDBOX, ROOT, `t.check(root, equals("/srv"));`)),
+      "read by a function that test(t) calls": one(
+        evalWithFields(IN_SANDBOX, `${ROOT}\nconst where = () => root;`, `t.check(where(), equals("/srv"));`),
+      ),
+      "read by a closure in a constant": one(
+        evalWithFields(IN_SANDBOX, `${ROOT}\nconst tools = { where: () => root };`, `t.check(tools.where(), equals(1));`),
+      ),
+      "read by a static field": one(
+        evalWithFields(IN_SANDBOX, `${ROOT}\nclass Place { static at = root; }`, `t.check(Place.at, equals(1));`),
+      ),
+      "read by a getter": one(
+        evalWithFields(IN_SANDBOX, `${ROOT}\nconst place = { get at() { return root; } };`, `t.check(place.at, equals(1));`),
+      ),
+      "read through another constant": one(
+        evalWithFields(IN_SANDBOX, `${ROOT}\nconst place = [root].join("/");`, `t.check(place, equals(1));`),
+      ),
+      "taken from a destructured constant": one(
+        evalWithFields("", `const { HOME: home } = process.env;`, `t.check(home, equals(1));`),
+      ),
+      "test(t) defined as that constant's function": one(
+        `${HEAD}const run = async (t) => { t.check(process.env.HOME, equals(1)); };\nexport default defineEval({ test: run });`,
+      ),
+    },
+  },
+  "a helper that reads the host for a field": {
+    safe: {
+      "a.eval.ts": evalWithFields(`metadata: { home: home() },`, `import { home, size } from "./helper.ts";`, `t.check(size(), equals(1));`),
+      "helper.ts": HELPER,
+    },
+    unsafe: {
+      "called by test(t)": {
+        "a.eval.ts": evalWithFields(`metadata: { home: home() },`, `import { home } from "./helper.ts";`, `t.check(home(), equals(1));`),
+        "helper.ts": HELPER,
+      },
+      "called under another name": {
+        "a.eval.ts": evalWithFields("", `import { place as size } from "./index.ts";`, `t.check(size(), equals(1));`),
+        "index.ts": `export { home as place } from "./helper.ts";`,
+        "helper.ts": HELPER,
+      },
+      "taken from the whole module": {
+        "a.eval.ts": evalWithFields("", `import * as host from "./helper.ts";`, `t.check(host[data](), equals(1));`),
+        "helper.ts": HELPER,
+      },
+      "picked from an object": {
+        "a.eval.ts": evalWithFields("", `import { home, size } from "./helper.ts";\nconst tools = { home, size };`, `t.check(tools.size(), equals(1));`),
+        "helper.ts": HELPER,
+      },
+    },
+  },
+  "an imported constant": {
+    safe: {
+      "a.eval.ts": evalWithFields(`metadata: { root: root ?? "" },`, `import { limit, root } from "./config.ts";`, `t.check(limit, equals(3));`),
+      "config.ts": CONFIG,
+    },
+    unsafe: {
+      "that holds the environment": {
+        "a.eval.ts": evalWithFields("", `import { root } from "./config.ts";`, `t.check(root, equals(1));`),
+        "config.ts": CONFIG,
+      },
+      "from an exported list": {
+        "a.eval.ts": evalWithFields("", `import { root } from "./index.ts";`, `t.check(root, equals(1));`),
+        "index.ts": `export * from "./config.ts";`,
+        "config.ts": CONFIG,
+      },
+    },
+  },
+  "time and files for a field": {
+    safe: one(
+      evalWithFields(
+        `tags: [new Date(0).toISOString()], metadata: { version: readFileSync(join(import.meta.dirname, "v"), "utf8") },`,
+        `import { readFileSync } from "node:fs";\nimport { join } from "node:path";`,
+      ),
+    ),
+    unsafe: {
+      "that writes a file": one(
+        evalWithFields(`metadata: { v: String(writeFileSync("v", "1")) },`, `import { writeFileSync } from "node:fs";`),
+      ),
+      "that makes a directory in a helper": one(
+        evalWithFields(`metadata: { v: make() },`, `import { mkdirSync } from "node:fs";\nfunction make() { mkdirSync("v"); return "v"; }`),
+      ),
+      "that uses the network": one(evalWithFields(`metadata: { v: (await fetch("http://localhost")).status },`)),
+      "that starts a process": one(
+        evalWithFields(`metadata: { v: execSync("date", { encoding: "utf8" }) },`, `import { execSync } from "node:child_process";`),
+      ),
+      "that changes the environment": one(evalWithFields(`metadata: { v: (process.env.V = "1") },`)),
+      "that loads a module by name": one(evalWithFields(`metadata: { v: typeof (await import("node:os")) },`)),
+      "that changes a shared list": one(
+        evalWithFields(`metadata: { n: seen.push(process.env.HOME) },`, `const seen = [];`, `t.check(seen.length, equals(1));`),
+      ),
+      "that changes a shared variable": one(
+        evalWithFields(`metadata: { n: (last = process.env.HOME ?? "") },`, `let last = "";`, `t.check(last, equals(1));`),
+      ),
+      "that changes a shared list through a parameter": one(
+        evalWithFields(`metadata: { n: add(seen) },`, `const seen = [];\nconst add = (list) => list.push(Date.now());`, `t.check(seen.length, equals(1));`),
+      ),
+      "that changes a shared list in a loader callback": one(
+        evalWithFields(`metadata: { n: [1].map((n) => seen.push(n)).length },`, `const seen = [];`, `t.check(seen.length, equals(1));`),
+      ),
+    },
+  },
+  "a function that nothing calls": {
+    safe: one(evalWithFields("", `const today = () => new Date();\nfunction leak() { globalThis.x = 1; }`)),
+    unsafe: {
+      "until test(t) calls it": one(evalWithFields("", `const today = () => new Date();`, `t.check(String(today()), equals(1));`)),
+      "until a statement of the module calls it": one(evalWithFields("", `function leak() { globalThis.x = 1; }\nleak();`)),
+      "until test(t) hands it on": one(evalWithFields("", `const today = () => new Date();`, `t.check([1].map(today), equals(1));`)),
+    },
+  },
+  "a field that an identity holds by value": {
+    safe: one(
+      evalWithFields(
+        `sandbox: dockerComposeSandbox({ file: new URL("./c.yaml", import.meta.url), workspaceService: "a", env: { ROOT: root } }), judge: OpenAIProvider({ model: "m", baseUrl: root, apiKeyEnv: "KEY" }), timeoutMs: Number(root), diff: { ignore: [root] },`,
+        ROOT,
+      ),
+    ),
+    unsafe: {
+      "next to the description, which no identity holds": one(evalWithFields(`description: root,`, ROOT)),
+      "next to a credential": one(
+        evalWithFields(
+          `sandbox: dockerComposeSandbox({ file: "c.yaml", workspaceService: "a", credentialEnv: { T: { value: root } } }),`,
+          ROOT,
+        ),
+      ),
+      "next to an inline key": one(evalWithFields(`judge: OpenAIProvider({ model: "m", apiKey: root }),`, ROOT)),
+      "next to a header": one(evalWithFields(`judge: OpenAIProvider({ model: "m", headers: { a: root } }),`, ROOT)),
+      "next to a header made by a function": one(
+        evalWithFields(
+          `judge: OpenAIProvider(options(root)),`,
+          `${ROOT}\nconst options = (value) => ({ model: "m", headers: { a: value } });`,
+        ),
+      ),
+      "next to a header made from a text": one(
+        evalWithFields(`judge: OpenAIProvider(Object.fromEntries([["model", "m"], ["headers", { a: root }]])),`, ROOT),
+      ),
+      "next to an unknown field": one(evalWithFields(`somethingNew: root,`, ROOT)),
+      "next to a spread": one(evalWithFields(`...{ sandbox: undefined, at: root },`, ROOT)),
+      "next to a computed field": one(evalWithFields(`["meta" + "data"]: { root },`, ROOT)),
+    },
+  },
+  "an Eval made in another way": {
+    safe: one(evalWithFields(`sandbox: sandboxLayer().before(shell({ id: "a", command: root })),`, ROOT)),
+    unsafe: {
+      "by a function of the project": one(
+        `${HEAD}const make = (check) => defineEval({ async test(t) { check(t); } });\nexport default make((t) => t.check(Date.now(), equals(1)));`,
+      ),
+      "by a function of another module": {
+        "a.eval.ts": `${HEAD}import { make } from "./make.ts";\nexport default make({ at: Date.now() });`,
+        "make.ts": `${HEAD}export function make(options) { return defineEval({ async test(t) { t.check(options.at, equals(1)); } }); }`,
+      },
+      "by defineEval under another name": one(
+        `${HEAD}const define = defineEval;\nexport default define({ async test(t) { t.check(Date.now(), equals(1)); } });`,
+      ),
+      "by a call that is not known": one(
+        `${HEAD}export default (await import("niceeval")).defineEval({ async test(t) { t.check(Date.now(), equals(1)); } });`,
+      ),
+      "from a variable with its fields": one(
+        `${HEAD}const fields = { async test(t) { t.check(Date.now(), equals(1)); } };\nexport default defineEval(fields);`,
+      ),
+      "from fields behind a type cast": one(
+        `${HEAD}export default defineEval(Object.assign({}, { async test(t) { t.check(Date.now(), equals(1)); } }) as any);`,
+      ),
+      "in a list": one(`${HEAD}export default [1, 2].map((n) => defineEval({ async test(t) { t.check(Date.now(), equals(n)); } }));`),
+      "that reads its own definition": one(
+        `${HEAD}const self = defineEval({ metadata: { at: Date.now() }, async test(t) { t.check(self.metadata.at, equals(1)); } });\nexport default self;`,
+      ),
+    },
+  },
+  "a digest": {
+    safe: one(
+      evalWith(
+        `t.check(createHash("sha256").update(turn.reply).digest("hex"), equals(KNOWN)); const h = createHash("md5"); h.update("a"); t.check(h.digest("hex"), equals("b"));`,
+        `import { createHash } from "node:crypto";\nconst KNOWN = createHash("sha256").update("a").update("b").digest("hex");`,
+      ),
+    ),
+    unsafe: {
+      "kept unfinished by the module": one(
+        evalWith(`t.check(hash.update("a").copy().digest("hex"), equals(1));`, `import { createHash } from "node:crypto";\nconst hash = createHash("sha256");`),
+      ),
+      "kept unfinished through the whole module": one(
+        evalWith(`hash.update("a");`, `import * as crypto from "node:crypto";\nconst hash = crypto.createHash("sha256").update("b");`),
+      ),
+      "made by an alias": one(evalWith(`hash.update("a");`, `import { createHash } from "node:crypto";\nconst make = createHash;\nconst hash = make("md5");`)),
+      "of random bytes": one(
+        evalWith(`t.check(randomBytes(4).length, equals(4));`, `import { randomBytes } from "node:crypto";`),
+      ),
+      "next to a random ID of the same module": one(
+        evalWith(`t.check(crypto.randomUUID(), equals(4));`, `import * as crypto from "node:crypto";`),
+      ),
+    },
+  },
+  "a time with its zone": {
+    safe: one(
+      evalWith(
+        `t.check([Date.parse("2026-01-01T00:00:00Z"), Date.parse("2026-01-01T00:00:00.5+08:00"), Date.parse("2026-01-01")], equals([1]));`,
+        `const START = Date.parse("2026-01-01T00:00Z");`,
+      ),
+    ),
+    unsafe: {
+      "left out": one(evalWith(`t.check(Date.parse("2026-01-01T00:00:00"), equals(1));`)),
+      "in a format of its own": one(evalWith(`t.check(Date.parse("Jan 1 2026"), equals(1));`)),
+      "only known when it runs": one(evalWith(`t.check(Date.parse(data), equals(1));`)),
+      "partly known when it runs": one(evalWith("t.check(Date.parse(`${data}T00:00:00Z`), equals(1));")),
+      "named after a day that the date does not hold": one(evalWith(`t.check(new Date("2026-01-01").getDay(), equals(1));`)),
+      "read by an alias": one(evalWith(`const { parse } = Date; t.check(parse("2026-01-01"), equals(1));`)),
+    },
+  },
+  "a computed name in plain data": {
+    safe: {
+      "a.eval.ts": evalWith(
+        `t.check([TABLE[data], TABLE.b[data], OTHER[data], { a: ROWS[data] }], equals([]));`,
+        `import { OTHER } from "./other.ts";\n${TABLE}\nconst ROWS = Object.freeze(["a", "b"]);`,
+      ),
+      "other.ts": `export const OTHER = { a: "b" };`,
+    },
+    unsafe: {
+      "followed by a second one": one(evalWith(`t.check(TABLE[data][data], equals(1));`, TABLE)),
+      "that is called": one(evalWith(`t.check(TABLE[data]("x", () => 1), equals(1));`, TABLE)),
+      "that is assigned": one(evalWith(`TABLE[data] = 1;`, TABLE)),
+      "that is assigned in an object of this Attempt": one(evalWith(`const own = { a: 1 }; own[data] = () => {}; t.check(own.a, equals(1));`)),
+      "that is deleted": one(evalWith(`delete TABLE[data];`, TABLE)),
+      "that a pattern assigns": one(evalWith(`[TABLE[data]] = [1]; ({ a: TABLE[data] } = { a: 1 });`, TABLE)),
+      "of an object with a function": one(evalWith(`t.check(TABLE[data], equals(1));`, `const TABLE = { a: () => 1 };`)),
+      "of an object with a getter": one(evalWith(`t.check(TABLE[data], equals(1));`, `const TABLE = { get a() { return 1; } };`)),
+      "of an object with a prototype": one(evalWith(`t.check(TABLE[data], equals(1));`, `const TABLE = { __proto__: { a: 1 } };`)),
+      "of a variable": one(evalWith(`t.check(table[data], equals(1));`, `let table = { a: 1 }; table = () => {};`)),
+      "of a parameter": one(evalWith(`t.check(((table) => table[data])(TABLE), equals(1));`, TABLE)),
+      "that a local name hides": one(evalWith(`{ const TABLE = () => {}; t.check(TABLE[data], equals(1)); }`, TABLE)),
+    },
+  },
+};
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+describe.for(Object.entries(PAIRS))("%s", ([, { safe, unsafe }]) => {
+  test("is replayed", async () => {
+    expect(await issues(safe)).toEqual([]);
+  });
+  test.for(Object.entries(unsafe))("runs again: %s", async ([, files]) => {
+    expect(await issues(files)).not.toEqual([]);
+  });
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("a field with a function that runs later is not covered by its value, so it may read nothing", async () => {
+  const layer = (command: string) =>
+    evalWithFields(`sandbox: sandboxLayer().before(async (ctx) => { await ctx.sandbox.runShell(${command}); }),`, ROOT);
+  expect(await issues(one(layer("root")), [], { fieldsCompared: false })).not.toEqual([]);
+  expect(await issues(one(evalWithFields(`sandbox: sandboxLayer().before(async () => {}),`)), [], { fieldsCompared: false })).toEqual([]);
+});
+
+// @feature docs/feature/replayable-grading/cli.md
+test("every issue says what the author can write instead", async () => {
+  const sources = [
+    ...Object.values(BODIES).map((body) => one(evalWith(body))),
+    ...Object.values(TOPS).map(([top, body]) => one(evalWith(body, top))),
+    ...Object.values(PAIRS).flatMap(({ unsafe }) => Object.values(unsafe)),
+  ];
+  for (const files of sources) for (const { summary } of await issues(files)) expect(summary).toMatch(/^[^;]+; \S/u);
+  expect(await issues(one(evalWithFields(`metadata: { v: String(mkdirSync("v")) },`, `import { mkdirSync } from "node:fs";`)))).toEqual([
+    {
+      code: "source-not-closed",
+      summary:
+        "imports mkdirSync from node:fs; a field may only read while its module loads, so do this in a Sandbox action or before the run",
+      source: { path: "a.eval.ts", line: 5 },
+    },
+  ]);
+});
+
 // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
 test("an imported project module follows the same rules, and the issue names its line", async () => {
   const entry = evalWith(`t.check(stamp(), equals(1));`, `import { stamp } from "./clock.ts";`);
   expect(await issues({ "a.eval.ts": entry, "clock.ts": `export const A = 1;\nexport const stamp = () => Date.now();\n` })).toEqual([
     {
       code: "source-not-closed",
-      summary: "reads the current time (Date)",
+      summary: `reads the current time (Date); use t.elapsedMs, or a time with its zone such as Date.parse("2026-01-01T00:00:00Z")`,
       source: { path: "clock.ts", line: 2 },
     },
   ]);
@@ -341,10 +637,19 @@ test("a module that the Agent also loads may hold only functions and constants",
   const codes = async (source: string) =>
     (await issues({ "a.eval.ts": entry, "shared.ts": source }, ["shared.ts"])).map((issue) => issue.code);
   expect(await codes(`export const shared = "a"; export function f() { return shared; }`)).toEqual([]);
+  // Nobody can change frozen data, and what test(t) cannot reach does not matter.
+  expect(await codes(`export const shared = Object.freeze([Object.freeze({ id: "a", n: -1 }), "b"] as const);`)).toEqual([]);
+  expect(await codes(`export const shared = 1; export const counter = { n: 0 };`)).toEqual([]);
   for (const source of [
     `export const shared = { n: 0 };`,
     `export let shared = 0;`,
     `export const shared = [1];`,
+    `export const shared = [1] as const;`,
+    `export const shared = Object.freeze([{ n: 0 }]);`,
+    `export const shared = Object.freeze({ list: [1] });`,
+    `export const shared = Object.freeze([...globals]);`,
+    `export const shared = Object.freeze({ get n() { return 1; } });`,
+    `export const shared = Object.seal([1]);`,
     `export const shared = /a/g;`,
     `export class shared {}`,
   ])
@@ -441,7 +746,9 @@ export default [basename("a/b"), typeof equals(1), typeof now()];`,
   // The loader gives the real modules for the trusted names, and follows the alias only for the other one.
   expect((await Effect.runPromise(freshImportModule(join(cwd, "a.eval.ts")))).default).toEqual(["b", "object", "number"]);
   const unlisted = sourceClosureIssues(new ProjectModuleGraph(cwd).capture(join(cwd, "b.eval.ts")), new Set());
-  expect(unlisted).toMatchObject([{ summary: "imports niceeval/extra" }]);
+  expect(unlisted).toMatchObject([
+    { summary: "imports niceeval/extra; write the needed function in the project, or run it in the Sandbox" },
+  ]);
 });
 
 describe("the modules that the Agent loads", () => {
@@ -510,6 +817,7 @@ export const agent = defineAgent({
 
 // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
 describe("state shared with another Eval of the process", () => {
+  const FREEZE = "wrap every array and object of the constant in Object.freeze(...), or build it in a function";
   const files = (other: string, limits = `export const limits = { max: 5 };`) => ({
     "limits.ts": limits,
     "a.eval.ts": evalWith(`t.check(limits.max, equals(5));`, `import { limits } from "./limits.ts";`),
@@ -524,7 +832,7 @@ describe("state shared with another Eval of the process", () => {
   ])("rejects an Eval when another one %s", async (_name, other) => {
     expect(await issues(files(other))).toContainEqual({
       code: "source-not-closed",
-      summary: "holds state that b.eval.ts may change",
+      summary: `holds state that b.eval.ts may change; ${FREEZE}`,
       source: { path: "limits.ts", line: 1 },
     });
   });
@@ -533,7 +841,7 @@ describe("state shared with another Eval of the process", () => {
     const { "b.eval.ts": _, ...own } = files("");
     const group = `${reads}\nimport a from "./a.eval.ts";\nlimits.max = 1;\nexport default { evals: [a] };`;
     expect(await issues({ ...own, "eval-group.ts": group })).toContainEqual(
-      expect.objectContaining({ summary: "holds state that eval-group.ts may change" }),
+      expect.objectContaining({ summary: `holds state that eval-group.ts may change; ${FREEZE}` }),
     );
   });
 

@@ -3,6 +3,7 @@
 //
 // Decides whether running an Eval's source again must give the same result. It is an allow list: a syntax node,
 // a name or an import that is not listed makes the source open. It does not evaluate anything.
+import { isBuiltin } from "node:module";
 import { relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { EvalModuleProjection, ModuleFact } from "../module-graph.ts";
@@ -17,7 +18,24 @@ import {
   PURE_IMPORTS,
   PURE_MEMBERS,
   RUNTIME_MEMBERS,
+  LOAD_GLOBALS,
+  LOAD_IMPORTS,
+  LOAD_MEMBERS,
+  LOAD_OBJECTS,
 } from "./pure-names.ts";
+import { EvalReach, type ReachUnit } from "./reachability.ts";
+import {
+  bare,
+  EXPRESSION_WRAPPERS,
+  identifier,
+  isFunction,
+  node,
+  nodes,
+  patternNames,
+  text,
+  TYPE_FIELDS,
+  TYPE_STATEMENTS,
+} from "./syntax.ts";
 
 /**
  * Sealed with the result of the check that runs during execution; a different number makes the Attempt run again.
@@ -32,25 +50,6 @@ export interface SourceClosureIssue {
   readonly source: { readonly path: string; readonly line: number };
 }
 
-const EXPRESSION_WRAPPERS = new Set([
-  "ParenthesizedExpression",
-  "TSAsExpression",
-  "TSSatisfiesExpression",
-  "TSNonNullExpression",
-  "TSInstantiationExpression",
-  "TSTypeAssertion",
-  "ChainExpression",
-]);
-/** Fields that hold only types. */
-const TYPE_FIELDS = new Set([
-  "typeAnnotation",
-  "returnType",
-  "typeParameters",
-  "typeArguments",
-  "superTypeArguments",
-  "implements",
-]);
-const TYPE_STATEMENTS = new Set(["TSInterfaceDeclaration", "TSTypeAliasDeclaration", "TSDeclareFunction"]);
 const PLAIN_SYNTAX = new Set([
   "ArrayExpression",
   "ArrayPattern",
@@ -171,47 +170,68 @@ type Binding = {
 };
 type Scope = { readonly parent: Scope | undefined; readonly names: Map<string, Binding> };
 
-const nodes = (value: unknown): SyntaxNode[] => (Array.isArray(value) ? value.filter(syntaxNode) : []);
-const node = (value: unknown): SyntaxNode | undefined => (syntaxNode(value) ? value : undefined);
-const isFunction = (value: SyntaxNode): boolean =>
-  value.type === "FunctionDeclaration" ||
-  value.type === "FunctionExpression" ||
-  value.type === "ArrowFunctionExpression";
+/** Every engine reads these texts as the same moment. A date without a time is UTC. */
+const ZONED_TIME = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/u;
 
-function bare(value: unknown): SyntaxNode | undefined {
-  let current = node(value);
-  while (current !== undefined && EXPRESSION_WRAPPERS.has(current.type)) current = node(current.expression);
-  return current;
+/** The content of `Object.freeze({...})` or `Object.freeze([...])`. */
+function frozenArgument(value: SyntaxNode): SyntaxNode | undefined {
+  const callee = value.type === "CallExpression" ? bare(value.callee) : undefined;
+  if (callee?.type !== "MemberExpression" || callee.computed === true) return undefined;
+  if (identifier(callee.object) !== "Object" || identifier(callee.property) !== "freeze") return undefined;
+  const args = nodes(value.arguments);
+  return args.length === 1 ? bare(args[0]) : undefined;
 }
-const identifier = (value: unknown): string | undefined => {
-  const current = bare(value);
-  return current?.type === "Identifier" ? String(current.name) : undefined;
+const items = (array: SyntaxNode): SyntaxNode[] | undefined => {
+  const all = Array.isArray(array.elements) ? array.elements : [];
+  const found = nodes(all).filter((item) => item.type !== "SpreadElement");
+  return found.length === all.length ? found : undefined;
 };
-function text(value: unknown): string | undefined {
-  const current = bare(value);
-  if (current?.type === "Literal" && typeof current.value === "string") return current.value;
-  if (current?.type !== "TemplateLiteral" || nodes(current.expressions).length > 0) return undefined;
-  const cooked = (nodes(current.quasis)[0]?.value as { cooked?: unknown } | undefined)?.cooked;
-  return typeof cooked === "string" ? cooked : undefined;
+/** Undefined when the object has a method, an accessor, a spread, or a name that is computed or special. */
+const plainValues = (object: SyntaxNode): SyntaxNode[] | undefined => {
+  const all = nodes(object.properties);
+  const plain = all.filter((property) => {
+    const name = identifier(property.key) ?? text(property.key) ?? "";
+    const value = bare(property.value);
+    if (property.type !== "Property" || property.kind !== "init" || property.computed === true) return false;
+    return value !== undefined && !isFunction(value) && !IMPLICIT_METHODS.has(name);
+  });
+  return plain.length === all.length ? plain.map((property) => property.value as SyntaxNode) : undefined;
+};
+/** An array or object literal, frozen or not, that holds only such literals and primitive values. */
+function literalData(value: unknown): SyntaxNode | undefined {
+  const outer = bare(value);
+  const current = outer && (frozenArgument(outer) ?? outer);
+  const isData = (part: SyntaxNode): boolean => isFrozen(part) || literalData(part) !== undefined;
+  if (current?.type === "ArrayExpression") return items(current)?.every(isData) === true ? current : undefined;
+  if (current?.type === "ObjectExpression") return plainValues(current)?.every(isData) === true ? current : undefined;
+  return undefined;
 }
-function patternNames(value: unknown): SyntaxNode[] {
-  const current = node(value);
-  switch (current?.type) {
-    case "Identifier":
-      return [current];
-    case "AssignmentPattern":
-      return patternNames(current.left);
-    case "RestElement":
-      return patternNames(current.argument);
-    case "Property":
-      return patternNames(current.value);
-    case "ObjectPattern":
-      return nodes(current.properties).flatMap(patternNames);
-    case "ArrayPattern":
-      return nodes(current.elements).flatMap(patternNames);
-    default:
-      return [];
-  }
+
+/** What the author can write instead. The first match counts. */
+const SANDBOX_CODE = /defineSandboxCommand|secretEnvFile/u;
+const ADVICE: readonly (readonly [RegExp, string])[] = [
+  [SANDBOX_CODE, "use shell() or command(), whose content NiceEval can compare"],
+  [/Date\.parse/u, 'give it a literal with its zone such as "2026-01-01T00:00:00Z", or compare the text'],
+  [/current time/u, 'use t.elapsedMs, or a time with its zone such as Date.parse("2026-01-01T00:00:00Z")'],
+  [/random values/u, "use a fixed value, or set one in the Experiment's flags and read t.flags"],
+  [/reads the process|imports (?:\w+ from )?node:(?:os|process)/u, "set it in the Experiment's flags and read t.flags"],
+  [/uses the network/u, "run the request in the Sandbox with t.sandbox.runCommand"],
+  [/host locale/u, "compare with < and >, or format the text without the locale"],
+  [/node:fs/u, "load the file with loadText or loadJson from niceeval/loaders"],
+  [/project is stored/u, 'give new URL("./file", import.meta.url) directly to a loader or an upload'],
+  [/name is computed/u, "read from a const object literal, or use a Map"],
+  [/project code while the module loads/u, "call it inside test(t)"],
+  [/keeps an? |position of a regular/u, "create it inside test(t)"],
+  [/outlives? one Attempt/u, "create the value inside test(t)"],
+  [/holds state that/u, "wrap every array and object of the constant in Object.freeze(...), or build it in a function"],
+  [/depends on timing/u, "wait for the Agent or a Sandbox command instead"],
+  [/^(?:imports|exports|loads) /u, "write the needed function in the project, or run it in the Sandbox"],
+];
+const ANY_ADVICE = "run it in the Sandbox, or keep it out of what test(t) uses";
+const LOAD_ADVICE = "a field may only read while its module loads, so do this in a Sandbox action or before the run";
+function withAdvice(reason: string, onlyLoads = false): string {
+  const advice = ADVICE.find(([pattern]) => pattern.test(reason))?.[1] ?? ANY_ADVICE;
+  return `${reason}; ${onlyLoads && !SANDBOX_CODE.test(reason) ? LOAD_ADVICE : advice}`;
 }
 
 function hasFunction(root: SyntaxNode): boolean {
@@ -231,9 +251,21 @@ class ModuleClosure {
   private readonly ownMembers: ReadonlySet<string>;
   private readonly fact: ModuleFact;
   private readonly localImports: ReadonlyMap<string, ModuleFact>;
+  private readonly reach: EvalReach;
+  /**
+   * True in code that `test(t)` cannot reach. It only computes values while the module loads, and an identity compares
+   * them, so it may read the outside world. It may still not change anything.
+   */
+  private onlyLoads = false;
 
-  constructor(fact: ModuleFact, ownMembers: ReadonlySet<string>, modules: ReadonlyMap<string, ModuleFact>) {
+  constructor(
+    fact: ModuleFact,
+    ownMembers: ReadonlySet<string>,
+    modules: ReadonlyMap<string, ModuleFact>,
+    reach: EvalReach,
+  ) {
     this.fact = fact;
+    this.reach = reach;
     this.ownMembers = ownMembers;
     this.localImports = new Map(
       fact.edges.flatMap((edge) => {
@@ -247,7 +279,7 @@ class ModuleClosure {
     const program = this.fact.program;
     if (program === undefined) return;
     for (const edge of this.fact.edges)
-      if (edge.kind !== "import" && edge.kind !== "export")
+      if (this.reach.runsEdge(edge))
         this.reject({ type: "Edge", start: edge.start, end: edge.end }, `loads ${edge.specifier} while it runs`);
     const scope = this.scope(undefined, nodes(program.body), this.module);
     this.hoistVar(program, scope, this.module);
@@ -255,8 +287,8 @@ class ModuleClosure {
     this.visitAll(program, program, scope, this.module);
   }
 
-  private reject(at: SyntaxNode, summary: string): void {
-    this.issues.push({ node: at, summary });
+  private reject(at: SyntaxNode, reason: string): void {
+    this.issues.push({ node: at, summary: withAdvice(reason, this.onlyLoads) });
   }
 
   // Scopes
@@ -381,6 +413,15 @@ class ModuleClosure {
   }
 
   private visit(current: SyntaxNode, parent: SyntaxNode, scope: Scope, context: FunctionContext): void {
+    const reach = this.reach.at(current);
+    if (reach === "none") return;
+    const outer = this.onlyLoads;
+    if (reach !== undefined) this.onlyLoads = reach === "load";
+    this.visitReached(current, parent, scope, context);
+    this.onlyLoads = outer;
+  }
+
+  private visitReached(current: SyntaxNode, parent: SyntaxNode, scope: Scope, context: FunctionContext): void {
     if (TYPE_STATEMENTS.has(current.type) || current.declare === true) return;
     if (EXPRESSION_WRAPPERS.has(current.type)) {
       const inner = node(current.expression);
@@ -434,7 +475,7 @@ class ModuleClosure {
         const inner: Scope = { parent: scope, names: new Map() };
         for (const name of patternNames(current.param))
           this.define(inner, name, { owner: context, kind: "parameter", init: undefined });
-        if (syntaxNode(current.param)) this.catches.push(current);
+        if (syntaxNode(current.param) && !this.onlyLoads) this.catches.push(current);
         return this.visitAll(current, current, inner, context);
       }
       case "MemberExpression":
@@ -456,14 +497,14 @@ class ModuleClosure {
       case "NewExpression":
         return this.call(current, scope, context);
       case "TaggedTemplateExpression":
-        if (context.load && !this.isMemberOf(current.tag, "String", "raw"))
+        if (context.load && !this.onlyLoads && !this.isMemberOf(current.tag, "String", "raw"))
           this.reject(current, "calls project code while the module loads");
         return this.visitAll(current, current, scope, context);
       case "Literal": {
         // A match moves lastIndex, so the next Attempt would start from another position.
         const flags = (current.regex as { flags?: string } | null | undefined)?.flags ?? "";
         const used = parent.type === "CallExpression" || parent.type === "MemberExpression";
-        if (context.load && !used && /[gy]/u.test(flags))
+        if (context.load && !this.onlyLoads && !used && /[gy]/u.test(flags))
           this.reject(current, "keeps the position of a regular expression");
         return;
       }
@@ -497,6 +538,7 @@ class ModuleClosure {
 
   private metaProperty(current: SyntaxNode, parent: SyntaxNode): void {
     if (identifier(current.meta) === "new") return;
+    if (this.onlyLoads && ["url", "dirname", "filename"].includes(this.memberName(parent) ?? "")) return;
     this.reject(parent, "reads where the project is stored");
   }
 
@@ -506,13 +548,17 @@ class ModuleClosure {
     const specifiers = nodes(current.specifiers).filter((specifier) => specifier.importKind !== "type");
     if (nodes(current.specifiers).length > 0 && specifiers.length === 0) return;
     if (this.localImports.has(module)) return;
-    const allowed = PURE_IMPORTS.get(module);
-    if (allowed === undefined) {
+    // Loading a package may run anything. Built-in modules and NiceEval matter only where a name of them is used.
+    if (!PURE_IMPORTS.has(module) && (specifiers.length === 0 || !isBuiltin(module))) {
       this.reject(current, `imports ${module}`);
       return;
     }
-    if (module === "node:assert") this.usesAssert = true;
     for (const specifier of specifiers) {
+      const reach = this.reach.importReach(specifier);
+      if (reach === undefined) continue;
+      this.onlyLoads = reach === "load";
+      const allowed = this.allowedImports(module) ?? new Set<string>();
+      if (module === "node:assert" && reach === "test") this.usesAssert = true;
       const name =
         specifier.type === "ImportSpecifier"
           ? (identifier(specifier.imported) ?? text(specifier.imported) ?? "")
@@ -521,6 +567,12 @@ class ModuleClosure {
       if (name !== undefined && !allowed.has(name)) this.reject(specifier, `imports ${name} from ${module}`);
       if (name === undefined && !module.startsWith("node:")) this.reject(specifier, `imports all of ${module}`);
     }
+  }
+
+  private allowedImports(module: string): ReadonlySet<string> | undefined {
+    const pure = PURE_IMPORTS.get(module);
+    const more = this.onlyLoads ? LOAD_IMPORTS.get(module) : undefined;
+    return pure !== undefined && more !== undefined ? new Set([...pure, ...more]) : (pure ?? more);
   }
 
   private exports(current: SyntaxNode, scope: Scope, context: FunctionContext): void {
@@ -538,6 +590,7 @@ class ModuleClosure {
     const name = String(current.name);
     const binding = this.lookup(scope, name);
     if (binding === undefined) {
+      if (this.onlyLoads && this.isHostRead(current, parent)) return;
       if (!PURE_GLOBALS.has(name)) this.reject(current, this.describe(name, `reads the global ${name}`));
       // Its static properties hold the last match of any code in the process.
       else if (name === "RegExp" && !this.isDirectUse(current, parent))
@@ -549,11 +602,22 @@ class ModuleClosure {
     // An object holding a whole Node.js module may only be used to name one of its listed functions.
     const callsDefault =
       imported.name === "default" &&
-      PURE_IMPORTS.get(imported.module)?.has("default") === true &&
+      this.allowedImports(imported.module)?.has("default") === true &&
       parent.type === "CallExpression" &&
       bare(parent.callee) === current;
     if (!callsDefault && !(parent.type === "MemberExpression" && bare(parent.object) === current))
       this.reject(current, `passes on all of ${imported.module}`);
+  }
+
+  /** A read of the clock, the environment or the host, but not an object whose other members could change it. */
+  private isHostRead(current: SyntaxNode, parent: SyntaxNode): boolean {
+    const name = String(current.name);
+    if (LOAD_GLOBALS.has(name)) return true;
+    return (
+      parent.type === "MemberExpression" &&
+      bare(parent.object) === current &&
+      LOAD_OBJECTS.get(name)?.has(this.memberName(parent) ?? "") === true
+    );
   }
 
   private isDirectUse(current: SyntaxNode, parent: SyntaxNode): boolean {
@@ -646,6 +710,7 @@ class ModuleClosure {
   }
 
   private name(at: SyntaxNode, name: string): void {
+    if (this.onlyLoads && LOAD_MEMBERS.has(name)) return;
     if (RUNTIME_MEMBERS.has(name) && !PURE_MEMBERS.has(name) && !MUTATING_MEMBERS.has(name))
       this.reject(
         at,
@@ -659,6 +724,11 @@ class ModuleClosure {
     if (node(current.property)?.type === "PrivateIdentifier") return;
     const name = this.memberName(current);
     if (name === undefined) {
+      const plain = this.onlyLoads || this.plainData(object, scope) !== undefined;
+      if (plain && this.isPlainRead(current, parent)) {
+        if (syntaxNode(current.property)) this.visit(current.property, current, scope, context);
+        return;
+      }
       this.key(current.property, current, scope, context);
       return;
     }
@@ -667,7 +737,7 @@ class ModuleClosure {
     this.name(current, name);
     const imported = this.lookup(scope, identifier(object) ?? "")?.imported;
     if (imported !== undefined && !imported.local) {
-      const allowed = PURE_IMPORTS.get(imported.module);
+      const allowed = this.allowedImports(imported.module);
       if (["*", "default"].includes(imported.name) && allowed?.has(name) !== true)
         this.reject(current, `uses ${name} from ${imported.module}`);
     }
@@ -676,6 +746,33 @@ class ModuleClosure {
     const called = parent.type === "CallExpression" && bare(parent.callee) === current;
     const changed = assigns && called ? nodes(parent.arguments)[0] : object;
     this.mutate(current, changed, scope, context, parent);
+  }
+
+  /** Members that an assignment, an update or `delete` changes. */
+  private readonly targets = new WeakSet<SyntaxNode>();
+  /** The value of a property is read, neither called nor changed. */
+  private isPlainRead(current: SyntaxNode, parent: SyntaxNode): boolean {
+    return !this.targets.has(current) && bare(parent.callee ?? parent.tag) !== current;
+  }
+
+  /** A `const` literal of plain data, or a part of it. Its own names and the inherited ones are all harmless to read. */
+  private plainData(value: unknown, scope: Scope): SyntaxNode | undefined {
+    const current = bare(value);
+    if (current?.type === "Identifier") {
+      const binding = this.lookup(scope, String(current.name));
+      const imported = binding?.imported?.local === true;
+      if (binding === undefined || (!imported && (binding.kind !== "const" || binding.loopOver !== undefined))) return;
+      const init = imported ? this.reach.constantOf(this.fact.path, binding.name) : bare(binding.init);
+      return literalData(init);
+    }
+    if (current?.type !== "MemberExpression") return undefined;
+    const owner = this.plainData(current.object, scope);
+    const name = this.memberName(current);
+    if (owner?.type !== "ObjectExpression" || name === undefined) return undefined;
+    const found = nodes(owner.properties).findLast(
+      (property) => (identifier(property.key) ?? text(property.key)) === name,
+    );
+    return literalData(found?.value);
   }
 
   /** A computed name could be `constructor`, so its value must be known not to be. */
@@ -782,11 +879,12 @@ class ModuleClosure {
   private assign(value: unknown, scope: Scope, context: FunctionContext): void {
     const target = bare(value);
     if (target === undefined) return;
+    if (target.type === "MemberExpression") this.targets.add(target);
     if (target.type === "MemberExpression") return this.mutate(target, node(target.object), scope, context, undefined);
     if (target.type === "Identifier") {
       const binding = this.lookup(scope, String(target.name));
       if (binding === undefined) this.reject(target, `writes the global ${String(target.name)}`);
-      else if (binding.owner.load && !context.load)
+      else if (binding.owner.load && (!context.load || (this.onlyLoads && binding.owner === this.module)))
         this.reject(target, `changes ${binding.name}, which outlives one Attempt`);
       return;
     }
@@ -842,6 +940,7 @@ class ModuleClosure {
       binding !== undefined &&
       (binding.kind === "const" || binding.kind === "let") &&
       (context.load || !binding.owner.load) &&
+      !(this.onlyLoads && binding.owner === this.module) &&
       binding.loopOver === undefined &&
       binding.init !== undefined &&
       bare(binding.init)?.type !== "Identifier" &&
@@ -867,7 +966,11 @@ class ModuleClosure {
     const niceeval = direct?.imported !== undefined && !direct.imported.local ? direct.imported : undefined;
     const ownsLocation =
       (niceeval?.module.startsWith("niceeval") ?? false) || member === "uploadFile" || member === "uploadDirectory";
-    if (context.load) this.loadCall(current, callee, member, direct, args);
+    if (context.load && !this.onlyLoads) this.loadCall(current, callee, member, direct, args, scope);
+    if (this.isMemberOf(callee, "Date", "parse") && !this.onlyLoads && this.lookup(scope, "Date") === undefined) {
+      if (args.length === 1 && ZONED_TIME.test(text(args[0]) ?? "")) return;
+      this.reject(current, "parses a time in the time zone of the host (Date.parse)");
+    }
     if (callee !== undefined) this.visit(callee, current, scope, context);
     const called = member !== undefined && CALLBACK_MEMBERS.has(member);
     const immediate = context.load && (called || niceeval === undefined || IMMEDIATE_IMPORTS.has(niceeval.name));
@@ -884,7 +987,13 @@ class ModuleClosure {
         return;
       }
       if (ownsLocation && this.isLocation(value, scope)) return;
-      if (context.load && called && !(dataFirst && position === 0) && this.mayBeProjectFunction(value, scope))
+      if (
+        context.load &&
+        !this.onlyLoads &&
+        called &&
+        !(dataFirst && position === 0) &&
+        this.mayBeProjectFunction(value, scope)
+      )
         this.reject(value, "calls project code while the module loads");
       this.visit(value, current, scope, context);
     });
@@ -897,7 +1006,13 @@ class ModuleClosure {
     member: string | undefined,
     direct: Binding | undefined,
     args: readonly SyntaxNode[],
+    scope: Scope,
   ): void {
+    if (member === "digest") this.digested(callee, scope);
+    if (this.isCreateHash(callee, scope) && !this.finishedHashes.has(current)) {
+      this.reject(current, "keeps a hash for every Attempt");
+      return;
+    }
     const reject = (): void => this.reject(current, "calls project code while the module loads");
     if (callee?.type === "Identifier") {
       const name = String(callee.name);
@@ -915,6 +1030,24 @@ class ModuleClosure {
       return this.reject(current, "keeps an iterator or buffer for every Attempt");
     if (!PURE_MEMBERS.has(member) && !MUTATING_MEMBERS.has(member) && !this.startsFromNiceEval(callee)) reject();
     void args;
+  }
+
+  /** Hashes whose text or bytes are taken at once, so that nobody can add to them later. */
+  private readonly finishedHashes = new WeakSet<SyntaxNode>();
+  private digested(digest: SyntaxNode | undefined, scope: Scope): void {
+    let call = bare(digest?.object);
+    while (call?.type === "CallExpression") {
+      const callee = bare(call.callee);
+      if (this.isCreateHash(callee, scope)) this.finishedHashes.add(call);
+      if (callee?.type !== "MemberExpression" || this.memberName(callee) !== "update") return;
+      call = bare(callee.object);
+    }
+  }
+  private isCreateHash(callee: SyntaxNode | undefined, scope: Scope): boolean {
+    const member = callee?.type === "MemberExpression";
+    const imported = this.lookup(scope, identifier(member ? callee.object : callee) ?? "")?.imported;
+    if (imported?.module !== "node:crypto" || imported.local) return false;
+    return (member ? this.memberName(callee) : imported.name) === "createHash";
   }
 
   /** `sandboxLayer().before(...)` keeps calling the value NiceEval returned. */
@@ -998,45 +1131,21 @@ function definedMembers(modules: readonly ModuleFact[]): ReadonlySet<string> {
   return names;
 }
 
-/** A module that the Agent also loads may export only functions and primitive constants. */
-function sharedState(program: SyntaxNode): SyntaxNode | undefined {
-  const constant = (value: unknown): boolean => {
-    const current = bare(value);
-    if (current === undefined) return false;
-    if (current.type === "Literal") return current.regex === undefined || current.regex === null;
-    if (current.type === "UnaryExpression") return constant(current.argument);
-    return (
-      text(current) !== undefined || current.type === "ArrowFunctionExpression" || current.type === "FunctionExpression"
-    );
-  };
-  const allowed = (statement: SyntaxNode): boolean => {
-    if (statement.declare === true || TYPE_STATEMENTS.has(statement.type)) return true;
-    switch (statement.type) {
-      case "ImportDeclaration":
-      case "ExportAllDeclaration":
-      case "FunctionDeclaration":
-      case "EmptyStatement":
-        return true;
-      case "ExportNamedDeclaration":
-        return !syntaxNode(statement.declaration) || allowed(statement.declaration);
-      case "ExportDefaultDeclaration":
-        return (
-          syntaxNode(statement.declaration) &&
-          (statement.declaration.type === "FunctionDeclaration" || constant(statement.declaration))
-        );
-      case "VariableDeclaration":
-        return (
-          statement.kind === "const" &&
-          nodes(statement.declarations).every(
-            (declarator) => node(declarator.id)?.type === "Identifier" && constant(declarator.init),
-          )
-        );
-      default:
-        return false;
-    }
-  };
-  return nodes(program.body).find((statement) => !allowed(statement));
+/** Data that nobody can change: every array and object in it is frozen by itself. */
+function isFrozen(value: unknown): boolean {
+  const current = bare(value);
+  if (current === undefined) return false;
+  if (current.type === "Literal") return current.regex === undefined || current.regex === null;
+  if (current.type === "UnaryExpression") return isFrozen(current.argument);
+  if (text(current) !== undefined) return true;
+  const content = frozenArgument(current);
+  if (content?.type === "ArrayExpression") return items(content)?.every(isFrozen) === true;
+  return content?.type === "ObjectExpression" && plainValues(content)?.every(isFrozen) === true;
 }
+
+/** A declaration that a module may share: a function, or a constant that nobody can change. */
+const isShareable = ({ kind, constant }: ReachUnit): boolean =>
+  kind === "function" || (constant !== undefined && isFrozen(constant));
 
 const pathIn = ({ root }: EvalModuleProjection, path: string): string => relative(root, path).split(sep).join("/");
 
@@ -1051,15 +1160,18 @@ function isClosedAlone(projection: EvalModuleProjection): boolean {
 /**
  * Every reason why this Eval's source cannot be replayed, in source order. No issue means the source is closed.
  * `agentModules` comes from `agentModulePaths`. Undefined means unknown, which never counts as nothing shared.
+ * `fieldsCompared` is false when a field of the Eval holds a function that runs later, so its value alone says nothing.
  * `loaded` holds the other Evals of the process. One of them that is not closed may change a module they share.
  */
 export function sourceClosureIssues(
   projection: EvalModuleProjection,
   agentModules: ReadonlySet<string> | undefined,
   loaded: readonly EvalModuleProjection[] = [],
+  { fieldsCompared = true }: { readonly fieldsCompared?: boolean } = {},
 ): readonly SourceClosureIssue[] {
   const byPath = new Map(projection.modules.map((fact) => [fact.path, fact]));
   const ownMembers = definedMembers(projection.modules);
+  const reach = new EvalReach(projection, fieldsCompared);
   const issues: (SourceClosureIssue & { readonly start: number })[] = [];
   const add = (fact: ModuleFact, at: SyntaxNode, code: SourceClosureIssue["code"], summary: string): void => {
     const path = pathIn(projection, fact.path);
@@ -1073,29 +1185,41 @@ export function sourceClosureIssues(
       entry,
       start,
       "state-shared-with-agent",
-      "may load the same modules as the Agent, whose modules are not all known",
+      "may load the same modules as the Agent, whose modules are not all known; import them by a literal path",
     );
   const checked = projection.modules.map((fact) => {
-    const closure = new ModuleClosure(fact, ownMembers, byPath);
+    const closure = new ModuleClosure(fact, ownMembers, byPath, reach);
     if (fact.program === undefined) {
       if (!fact.path.endsWith(".json")) add(fact, start, "source-not-closed", "is not JavaScript, TypeScript or JSON");
-      else if (agentModules?.has(fact.path)) add(fact, start, "state-shared-with-agent", "is also loaded by the Agent");
+      else if (agentModules?.has(fact.path) && reach.dataReach(fact.path) === "test")
+        add(fact, start, "state-shared-with-agent", "is also loaded by the Agent; load it with loadJson");
       return { fact, closure };
     }
     closure.check();
     for (const issue of closure.issues) add(fact, issue.node, "source-not-closed", issue.summary);
-    const shared = agentModules?.has(fact.path) ? sharedState(fact.program) : undefined;
-    if (shared !== undefined) add(fact, shared, "state-shared-with-agent", "holds state that the Agent also loads");
-    const state = changers.length === 0 ? undefined : sharedState(fact.program);
+    const state = reach.testUnits(fact.path).find((unit) => !isShareable(unit))?.node;
+    if (state !== undefined && agentModules?.has(fact.path))
+      add(fact, state, "state-shared-with-agent", withAdvice("holds state that the Agent also loads"));
     const changer = state && changers.find((other) => other.modules.includes(fact) && !isClosedAlone(other));
     if (state !== undefined && changer !== undefined)
-      add(fact, state, "source-not-closed", `holds state that ${pathIn(changer, changer.entry!)} may change`);
+      add(
+        fact,
+        state,
+        "source-not-closed",
+        withAdvice(`holds state that ${pathIn(changer, changer.entry!)} may change`),
+      );
     return { fact, closure };
   });
   // The text of an assertion error depends on whether the terminal shows colours, so nobody may read it.
   if (checked.some(({ closure }) => closure.usesAssert))
     for (const { fact, closure } of checked)
-      for (const at of closure.catches) add(fact, at, "source-not-closed", "may read the text of an assertion error");
+      for (const at of closure.catches)
+        add(
+          fact,
+          at,
+          "source-not-closed",
+          "may read the text of an assertion error; use t.check instead of node:assert, or do not catch the error",
+        );
   const order = new Map(projection.modules.map((fact, index) => [pathIn(projection, fact.path), index]));
   return issues
     .toSorted((a, b) => order.get(a.source.path)! - order.get(b.source.path)! || a.start - b.start)

@@ -2,6 +2,7 @@
 // Contract: docs/feature/replayable-grading/architecture.md, "两种身份".
 import type { DiscoveredEval } from "../types.ts";
 import type { LinkedSandboxAfter, LinkedSandboxBefore, SandboxScheduleOwnerRef } from "../sandbox/link.ts";
+import { sandboxLayerStateOf } from "../sandbox/layer.ts";
 import { sandboxCommandPlanOf, type SandboxCommandPlanNode } from "../sandbox/commands.ts";
 import type { ConfigIdentity } from "./config-identity.ts";
 import type { BehaviorIdentity } from "./judge-identity.ts";
@@ -124,6 +125,26 @@ function isOpaque(entry: LinkedSandboxBefore | LinkedSandboxAfter): boolean {
   // A callback with a declared identity can change without a new revision.
   const { declaration } = entry;
   return !("command" in declaration) || hidesBehavior(sandboxCommandPlanOf(declaration.command));
+}
+
+/**
+ * True when the Sandbox layer of an Eval holds a function that runs later. What such a function reads is in no
+ * identity, unlike the values of the layer itself.
+ */
+export function hasOpaqueSandboxLayer({ sandbox }: Pick<DiscoveredEval, "sandbox">): boolean {
+  if (sandbox === undefined) return false;
+  const { before, after, setupHooks, teardownHooks } = sandboxLayerStateOf(sandbox);
+  return (
+    setupHooks.length > 0 ||
+    teardownHooks.length > 0 ||
+    after.some((entry) => entry.kind !== "action") ||
+    before.some(
+      (entry) =>
+        entry.kind === "hook" ||
+        (entry.kind === "command" &&
+          (entry.declaration.kind === "opaque" || hidesBehavior(sandboxCommandPlanOf(entry.declaration.command)))),
+    )
+  );
 }
 
 /**
