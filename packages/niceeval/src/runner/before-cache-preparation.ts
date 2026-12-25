@@ -1,7 +1,7 @@
 import type { ExpPrepareObservation } from "../experiment/host/cli/output-protocol.ts";
 import { beforeCacheReplacementWarnings, type BeforeCachePosition } from "./before-cache-collisions.ts";
 import { randomUUID } from "node:crypto";
-import { Cause, Deferred, Effect, Exit, Result, Option, Semaphore, Scope } from "effect";
+import { Cause, Clock, Deferred, Effect, Exit, Result, Option, Semaphore, Scope } from "effect";
 import type { DiagnosticCause, JsonValue, ScopedFeedback } from "../shared/types.ts";
 import {
   mergeSandboxActionState,
@@ -93,7 +93,16 @@ interface BeforeCachePreparationActivityBase {
   readonly sandbox?: { readonly provider: string; readonly nativeInstanceId: string | undefined } | undefined;
 }
 
-export type BeforeCachePreparationActivityEvent =
+export type BeforeCachePreparationActivityEvent = PreparationNodeActivityEvent | PreparationBaseActivityEvent;
+
+/** Identifying the Base image, which can mean pulling it. Reported only when it takes long enough to notice. */
+type PreparationBaseActivityEvent = BeforeCachePreparationActivityBase &
+  (
+    | { readonly status: "started"; readonly phase: "base" }
+    | { readonly status: "done"; readonly outcome: "base-resolved"; readonly durationMs: number }
+  );
+
+type PreparationNodeActivityEvent =
   | (BeforeCachePreparationActivityBase & {
       readonly status: "started";
       readonly phase: "lookup";
@@ -152,6 +161,38 @@ export class BeforeCacheActionFailed extends Error {
   }
 }
 
+/** Identifying a Base is normally instant; a slow one must say what its Attempts are waiting for. */
+function reportSlowBase<A, E>(
+  resolve: Effect.Effect<A, E>,
+  activity: BeforeCachePreparationActivityBase,
+  onActivity: PrepareBeforeCachesOptions["onActivity"],
+): Effect.Effect<A, E> {
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const startedAt = yield* Clock.currentTimeMillis;
+      let reported = false;
+      yield* Effect.sleep("1 second").pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            reported = true;
+            onActivity({ ...activity, status: "started", phase: "base" });
+          }),
+        ),
+        Effect.forkScoped,
+      );
+      const settled = yield* Effect.exit(resolve);
+      const durationMs = (yield* Clock.currentTimeMillis) - startedAt;
+      if (reported)
+        onActivity(
+          Exit.isSuccess(settled)
+            ? { ...activity, status: "done", outcome: "base-resolved", durationMs }
+            : { ...activity, status: "failed", outcome: "failed", durationMs },
+        );
+      return yield* settled;
+    }),
+  );
+}
+
 function counted(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
@@ -159,6 +200,7 @@ function counted(count: number, noun: string): string {
 /** Limits and node numbers span the Invocation even though each build group prepares its own graph. */
 interface PreparationInvocation {
   readonly id: string;
+  readonly baseGate: Semaphore.Semaphore;
   readonly lookupGate: Semaphore.Semaphore;
   readonly globalGate: Semaphore.Semaphore;
   readonly laneGates: Map<string, Semaphore.Semaphore>;
@@ -484,6 +526,13 @@ const prepareGraph = Effect.fnUntraced(function* (
   const dependents = new Map<string, Map<string, { readonly experimentId: string; readonly evalId: string }>>();
   const preparedByPair = new Map<string, PreparedBeforeCacheUse>();
   const failuresByPair = new Map<string, Error>();
+  const groupPairs = new Set(
+    attempts.filter(preparesBeforeDispatch).map((attempt) => cacheKey(attempt.run, attempt.evalDef.id)),
+  );
+  const waitingAttempts = [...groupPairs].reduce(
+    (total, pairKey) => total + (invocation.attemptsByPair.get(pairKey) ?? 0),
+    0,
+  );
   for (const attempt of attempts) {
     const pairKey = cacheKey(attempt.run, attempt.evalDef.id);
     if (!preparesBeforeDispatch(attempt)) continue;
@@ -504,7 +553,24 @@ const prepareGraph = Effect.fnUntraced(function* (
       materializeBase: binding.materialize,
     });
     contextsByPair.set(pairKey, context);
-    const eligible = yield* Effect.result(preparation.eligibility(undefined, context));
+    const eligible = yield* Effect.result(
+      invocation.baseGate.withPermits(1)(
+        reportSlowBase(
+          preparation.eligibility(undefined, context),
+          {
+            id: `before-cache-base-${randomUUID()}`,
+            key: SANDBOX_BEFORE_CACHE_ACTIVITY,
+            provider: attempt.plan.providerPlan.provider,
+            experimentId: attempt.run.experimentId,
+            evalId: attempt.evalDef.id,
+            pairs: groupPairs.size,
+            attempts: waitingAttempts,
+            actionCount: 0,
+          },
+          options.onActivity,
+        ),
+      ),
+    );
     if (Result.isFailure(eligible)) {
       failuresByPair.set(pairKey, asError(eligible.failure));
       continue;
@@ -728,7 +794,7 @@ const prepareGraph = Effect.fnUntraced(function* (
         let observedSandbox: BeforeCachePreparationActivityBase["sandbox"];
         const pairings = [...dependents.get(node.key)!.values()];
         const total = actionTotal(node);
-        const emit = (event: BeforeCachePreparationActivityEvent) => {
+        const emit = (event: PreparationNodeActivityEvent) => {
           const nextPhase: ExpPrepareObservation["phase"] =
             event.status === "started"
               ? "lookup"
@@ -998,7 +1064,7 @@ const prepareGraph = Effect.fnUntraced(function* (
 
 /**
  * Prepares every pair's before prefix ahead of dispatch. A pair whose Base is built waits only for
- * its own builds: cache keys contain the Base identity, so different builds never share a node.
+ * its own builds and image: cache keys contain the Base identity, so different Bases never share a node.
  */
 export const prepareBeforeCaches = Effect.fnUntraced(function* (
   attempts: readonly Attempt[],
@@ -1009,9 +1075,10 @@ export const prepareBeforeCaches = Effect.fnUntraced(function* (
   for (const attempt of attempts) {
     const pairKey = cacheKey(attempt.run, attempt.evalDef.id);
     attemptsByPair.set(pairKey, (attemptsByPair.get(pairKey) ?? 0) + 1);
-    // Pairs without preparation keep an empty group key, so no build ever delays them here.
-    const buildKeys = preparesBeforeDispatch(attempt) ? attempt.plan.providerPlan.build.buildKeys : [];
-    const group = JSON.stringify([...buildKeys].sort());
+    // Pairs without preparation keep an empty group key, so no build or image pull ever delays them here.
+    const group = preparesBeforeDispatch(attempt)
+      ? JSON.stringify([[...attempt.plan.providerPlan.build.buildKeys].sort(), baseGroupOf(attempt.plan)])
+      : "";
     const members = groups.get(group);
     if (members === undefined) groups.set(group, [attempt]);
     else members.push(attempt);
@@ -1021,6 +1088,7 @@ export const prepareBeforeCaches = Effect.fnUntraced(function* (
     // The graphs are shared by every Record Run in this Invocation. Their holds,
     // reservations and disabled-domain state must use that same ownership.
     id: randomUUID(),
+    baseGate: yield* Semaphore.make(permits),
     lookupGate: yield* Semaphore.make(permits),
     globalGate: yield* Semaphore.make(permits),
     laneGates: new Map(),
@@ -1082,6 +1150,11 @@ export const prepareBeforeCaches = Effect.fnUntraced(function* (
     ),
   );
 });
+
+function baseGroupOf(plan: Extract<LinkedRunPlan, { readonly _tag: "Sandbox" }>): string | null {
+  const support = Option.getOrUndefined(sandboxProviderBindingOf(plan.providerPlan))?.beforeCache;
+  return support?._tag === "RunPrepared" ? (support.preparer.baseGroup?.(undefined) ?? null) : null;
+}
 
 type SandboxAttempt = Attempt & { readonly plan: Extract<LinkedRunPlan, { readonly _tag: "Sandbox" }> };
 

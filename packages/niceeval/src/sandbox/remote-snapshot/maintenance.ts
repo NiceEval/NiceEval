@@ -10,30 +10,37 @@ import {
   listInstaboxSnapshots,
   type InstaboxRemoteSnapshotSummary,
 } from "../instabox/snapshot-driver.ts";
-import type { BeforeCacheSnapshotError, BeforeCacheSnapshotFound } from "./driver.ts";
+import { releaseAbandonedSandboxHolds } from "./abandoned-holds.ts";
+import type {
+  BeforeCacheSnapshotDeletion,
+  BeforeCacheSnapshotDriver,
+  BeforeCacheSnapshotError,
+  BeforeCacheSnapshotFound,
+} from "./driver.ts";
 import { snapshotLedgerRequest, type SnapshotLedgerEntry, type SnapshotLedgerInventoryEntry } from "./ledger.ts";
 import { snapshotMatchesProject } from "./naming.ts";
 
-export const REMOTE_SNAPSHOT_PROVIDERS = ["instabox", "e2b", "opensandbox"] as const;
-export type RemoteSnapshotProvider = (typeof REMOTE_SNAPSHOT_PROVIDERS)[number];
+/** One Provider can record entries under several modules: Docker plans come from an image or from a Dockerfile. */
+const SNAPSHOT_PROVIDER_MODULE_IDS = {
+  instabox: ["niceeval/instabox-snapshot"],
+  e2b: ["niceeval/e2b-template"],
+  opensandbox: ["niceeval/opensandbox-image"],
+  docker: ["niceeval/docker-image", "niceeval/dockerfile"],
+} as const satisfies Readonly<Record<string, readonly [string, ...string[]]>>;
+const INSTABOX_MODULE_ID = SNAPSHOT_PROVIDER_MODULE_IDS.instabox[0];
 
-export const REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS: Readonly<Record<RemoteSnapshotProvider, string>> = Object.freeze({
-  instabox: "niceeval/instabox-snapshot",
-  e2b: "niceeval/e2b-template",
-  opensandbox: "niceeval/opensandbox-image",
-});
+export type RemoteSnapshotProvider = keyof typeof SNAPSHOT_PROVIDER_MODULE_IDS;
+export const REMOTE_SNAPSHOT_PROVIDERS = Object.freeze(
+  Object.keys(SNAPSHOT_PROVIDER_MODULE_IDS) as RemoteSnapshotProvider[],
+);
 
 function normalizeProvider(
   value: string,
-): { readonly alias: RemoteSnapshotProvider; readonly moduleId: string } | undefined {
-  if (value === "instabox" || value === REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS.instabox) {
-    return { alias: "instabox", moduleId: REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS.instabox };
-  }
-  if (value === "e2b" || value === REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS.e2b) {
-    return { alias: "e2b", moduleId: REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS.e2b };
-  }
-  if (value === "opensandbox" || value === REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS.opensandbox) {
-    return { alias: "opensandbox", moduleId: REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS.opensandbox };
+): { readonly alias: RemoteSnapshotProvider; readonly moduleIds: readonly string[] } | undefined {
+  for (const alias of REMOTE_SNAPSHOT_PROVIDERS) {
+    const moduleIds: readonly string[] = SNAPSHOT_PROVIDER_MODULE_IDS[alias];
+    if (value === alias) return { alias, moduleIds };
+    if (moduleIds.includes(value)) return { alias, moduleIds: [value] };
   }
   return undefined;
 }
@@ -70,11 +77,12 @@ class CacheMaintenanceFailure extends Error {
 
 interface RemoteProviderAdapter {
   readonly alias: RemoteSnapshotProvider;
-  readonly moduleId: string;
+  readonly moduleIds: readonly string[];
   readonly executionDomainId: string;
   readonly snapshotSettleMs: number;
   readonly findSnapshot: (name: string) => Effect.Effect<BeforeCacheSnapshotFound, BeforeCacheSnapshotError>;
-  readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<"deleted" | "absent", BeforeCacheSnapshotError>;
+  readonly deleteSnapshot: (snapshotId: string) => Effect.Effect<BeforeCacheSnapshotDeletion, BeforeCacheSnapshotError>;
+  readonly instanceExists?: Parameters<typeof releaseAbandonedSandboxHolds>[2];
   readonly listSnapshots?: () => Effect.Effect<readonly InstaboxRemoteSnapshotSummary[], BeforeCacheSnapshotError>;
 }
 
@@ -108,7 +116,7 @@ const resolveProviderAdapter = Effect.fn("sandboxCache.resolveProviderAdapter")(
     if (!key) return undefined;
     return {
       alias: "instabox",
-      moduleId: normalized.moduleId,
+      moduleIds: normalized.moduleIds,
       executionDomainId: instaboxExecutionDomainId(key),
       snapshotSettleMs: instaboxSnapshotDriver.snapshotSettleMs,
       findSnapshot: (name) => instaboxSnapshotDriver.findSnapshot(undefined as never, name),
@@ -137,11 +145,35 @@ const resolveProviderAdapter = Effect.fn("sandboxCache.resolveProviderAdapter")(
       .digest("hex");
     return {
       alias: "e2b",
-      moduleId: normalized.moduleId,
+      moduleIds: normalized.moduleIds,
       executionDomainId,
       snapshotSettleMs: loaded.driver.snapshotSettleMs,
       findSnapshot: (name) => loaded.driver.findSnapshot(undefined as never, name),
       deleteSnapshot: (snapshotId) => loaded.driver.deleteSnapshot(undefined as never, snapshotId),
+    };
+  }
+  if (normalized.alias === "docker") {
+    const loaded = yield* Effect.tryPromise({
+      try: async () => {
+        const [{ openDockerCacheDomain }, { dockerSnapshotDriver }] = await Promise.all([
+          import("../docker-task-build-cache.ts"),
+          import("../docker-snapshot-driver.ts"),
+        ]);
+        const driver: BeforeCacheSnapshotDriver<never> = dockerSnapshotDriver;
+        return { executionDomainId: (await openDockerCacheDomain()).domainId, driver };
+      },
+      catch: () => undefined,
+    }).pipe(Effect.catch(() => Effect.succeed(undefined)));
+    if (loaded === undefined) return undefined;
+    const { driver, executionDomainId } = loaded;
+    return {
+      alias: "docker",
+      moduleIds: normalized.moduleIds,
+      executionDomainId,
+      snapshotSettleMs: driver.snapshotSettleMs,
+      findSnapshot: (name) => driver.findSnapshot(undefined as never, name),
+      deleteSnapshot: (snapshotId) => driver.deleteSnapshot(undefined as never, snapshotId),
+      instanceExists: (instance) => driver.instanceExists!(undefined as never, instance),
     };
   }
   if (normalized.alias === "opensandbox") {
@@ -173,7 +205,7 @@ const resolveProviderAdapter = Effect.fn("sandboxCache.resolveProviderAdapter")(
       .digest("hex");
     return {
       alias: "opensandbox",
-      moduleId: normalized.moduleId,
+      moduleIds: normalized.moduleIds,
       executionDomainId,
       snapshotSettleMs: driver.snapshotSettleMs,
       findSnapshot: (name) => driver.findSnapshot(undefined as never, name),
@@ -195,19 +227,26 @@ function formatAge(ms: number): string {
   return `${days}d`;
 }
 
-function listLedger(database: UserDatabase, provider: string | undefined, includeDeleted: boolean, now: number) {
-  return snapshotLedgerRequest(database, {
-    operation: "list",
-    ...(provider === undefined ? {} : { provider }),
-    includeDeleted,
-    now,
-  }).pipe(
-    Effect.flatMap((result) =>
-      result._tag === "Listed"
-        ? Effect.succeed(result.entries)
-        : Effect.fail(new CacheMaintenanceFailure(4, "Snapshot ledger returned an unexpected response")),
+function listLedger(
+  database: UserDatabase,
+  providers: readonly string[] | undefined,
+  includeDeleted: boolean,
+  now: number,
+) {
+  return Effect.forEach(providers ?? [undefined], (provider) =>
+    snapshotLedgerRequest(database, {
+      operation: "list",
+      ...(provider === undefined ? {} : { provider }),
+      includeDeleted,
+      now,
+    }).pipe(
+      Effect.flatMap((result) =>
+        result._tag === "Listed"
+          ? Effect.succeed(result.entries)
+          : Effect.fail(new CacheMaintenanceFailure(4, "Snapshot ledger returned an unexpected response")),
+      ),
     ),
-  );
+  ).pipe(Effect.map((lists) => lists.flat()));
 }
 
 function toPublicEntry(item: SnapshotLedgerInventoryEntry) {
@@ -260,7 +299,7 @@ function renderInventoryHuman(
   remote: RemoteInventorySection | undefined,
 ): string {
   const lines: string[] = [
-    `Remote snapshot cache · ${summary.ready} ready · ${summary.deleting} deleting · ${summary.preparing} preparing · ${summary.held} in use${summary.deleted > 0 ? ` · ${summary.deleted} deleted` : ""}`,
+    `Snapshot cache · ${summary.ready} ready · ${summary.deleting} deleting · ${summary.preparing} preparing · ${summary.held} in use${summary.deleted > 0 ? ` · ${summary.deleted} deleted` : ""}`,
   ];
   if (entries.length === 0) {
     lines.push("  No ledger entries matched.");
@@ -332,8 +371,8 @@ function renderPruneHuman(document: {
 }): string {
   const s = document.summary;
   const header = document.dry
-    ? `Remote snapshot cache prune (dry run) · ${s.candidates} candidates · ${s.skipped} skipped`
-    : `Remote snapshot cache prune · ${s.deleted} deleted · ${s.alreadyAbsent} already absent · ${s.deferred} deferred · ${s.skipped} skipped · ${s.failed} failed`;
+    ? `Snapshot cache prune (dry run) · ${s.candidates} candidates · ${s.skipped} skipped`
+    : `Snapshot cache prune · ${s.deleted} deleted · ${s.alreadyAbsent} already absent · ${s.deferred} deferred · ${s.skipped} skipped · ${s.failed} failed`;
   const lines = [header];
   const visible = document.outcomes.filter((item) => item.status !== "skipped" || item.reason !== "retained-ready");
   if (visible.length === 0) {
@@ -375,7 +414,7 @@ const runLs = Effect.fn("sandboxCache.ls")(function* (database: UserDatabase, op
   const now = yield* Clock.currentTimeMillis;
   const normalizedProvider = options.provider === undefined ? undefined : normalizeProvider(options.provider);
   const includeDeleted = stateSet.has("all") || stateSet.has("deleted");
-  const allItems = yield* listLedger(database, normalizedProvider?.moduleId, includeDeleted, now);
+  const allItems = yield* listLedger(database, normalizedProvider?.moduleIds, includeDeleted, now);
   const projectFilter = options.project?.trim() ? options.project.trim() : undefined;
   const projectMatchedItems =
     projectFilter === undefined
@@ -419,7 +458,7 @@ const runLs = Effect.fn("sandboxCache.ls")(function* (database: UserDatabase, op
     const remoteAll = yield* adapter
       .listSnapshots()
       .pipe(Effect.mapError((error) => new CacheMaintenanceFailure(4, error.reason)));
-    const ledgerAllForDomain = yield* listLedger(database, adapter.moduleId, true, now);
+    const ledgerAllForDomain = yield* listLedger(database, adapter.moduleIds, true, now);
     const byId = new Map<string, SnapshotLedgerEntry>();
     const byName = new Map<string, SnapshotLedgerEntry>();
     for (const item of ledgerAllForDomain) {
@@ -490,24 +529,33 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
   const olderThanMs = options.olderThan === undefined ? undefined : yield* parseOlderThan(options.olderThan);
   const now = yield* Clock.currentTimeMillis;
 
-  const activeItems = yield* listLedger(database, normalizedProvider?.moduleId, false, now);
   const projectFilter = options.project?.trim() ? options.project.trim() : undefined;
-  const scopedItems =
-    projectFilter === undefined
-      ? activeItems
-      : activeItems.filter((item) => snapshotMatchesProject({ snapshotName: item.entry.snapshot_name }, projectFilter));
+  const listScoped = listLedger(database, normalizedProvider?.moduleIds, false, now).pipe(
+    Effect.map((items) =>
+      projectFilter === undefined
+        ? items
+        : items.filter((item) => snapshotMatchesProject({ snapshotName: item.entry.snapshot_name }, projectFilter)),
+    ),
+  );
+  let scopedItems = yield* listScoped;
   const providersToResolve = new Set<string>(scopedItems.map((item) => item.entry.provider));
-  if (options.untracked) providersToResolve.add(REMOTE_SNAPSHOT_PROVIDER_MODULE_IDS.instabox);
-  if (normalizedProvider !== undefined) providersToResolve.add(normalizedProvider.moduleId);
+  if (options.untracked) providersToResolve.add(INSTABOX_MODULE_ID);
+  for (const moduleId of normalizedProvider?.moduleIds ?? []) providersToResolve.add(moduleId);
 
   const adapters = new Map<string, RemoteProviderAdapter>();
   for (const provider of providersToResolve) {
     const adapter = yield* resolveProviderAdapter(provider);
-    if (adapter !== undefined) {
-      adapters.set(provider, adapter);
-      adapters.set(adapter.moduleId, adapter);
-      adapters.set(adapter.alias, adapter);
-    }
+    if (adapter === undefined) continue;
+    adapters.set(provider, adapter);
+    adapters.set(adapter.alias, adapter);
+    // A preview changes nothing, so entries held by vanished instances stay `in-use` there.
+    if (options.dry || adapter.instanceExists === undefined) continue;
+    yield* releaseAbandonedSandboxHolds(
+      database,
+      { provider, executionDomainId: adapter.executionDomainId },
+      adapter.instanceExists,
+    );
+    scopedItems = yield* listScoped;
   }
 
   const candidates: PruneCandidate[] = [];
@@ -580,7 +628,7 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
     const trackedIds = new Set<string>();
     const trackedNames = new Set<string>();
     for (const item of scopedItems) {
-      if (item.entry.provider !== instabox.moduleId || item.entry.execution_domain_id !== instabox.executionDomainId)
+      if (item.entry.provider !== INSTABOX_MODULE_ID || item.entry.execution_domain_id !== instabox.executionDomainId)
         continue;
       if (item.entry.snapshot_id !== null) trackedIds.add(item.entry.snapshot_id);
       trackedNames.add(item.entry.snapshot_name);
@@ -826,6 +874,7 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
             return { status: "failed" as const, reason: "matched-base-identity", snapshotId };
           }
           const deleted = yield* adapter.deleteSnapshot(snapshotId);
+          if (deleted === "in-use") return { status: "deferred" as const, reason: "used-by-container", snapshotId };
           return {
             status: deleted === "deleted" ? ("deleted" as const) : ("already-absent" as const),
             reason: deleted === "deleted" ? "deleted" : "already-absent",

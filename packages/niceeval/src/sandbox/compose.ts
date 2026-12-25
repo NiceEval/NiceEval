@@ -32,7 +32,7 @@ import {
   type SandboxBuildWork,
 } from "./build-coordinator.ts";
 import type {
-  MaterializedSandboxCase,
+  UnownedSandboxCase,
   SandboxMaterializeContext,
   SandboxResourceGroup,
   ServiceController,
@@ -1197,7 +1197,7 @@ function composeMaterializationError(projectName: string, cause: unknown): Compo
 export function materializeDockerComposeProviderCase(
   plan: DockerComposeProviderMaterializationPlan,
   opts: MaterializeComposeOpts,
-): Effect.Effect<MaterializedSandboxCase, ComposeMaterializationError, Scope.Scope> {
+): Effect.Effect<UnownedSandboxCase, ComposeMaterializationError, Scope.Scope> {
   const collection = plan.collection;
 
   const overlay = buildComposeOverlay({
@@ -1439,7 +1439,7 @@ export function materializeDockerComposeProviderCase(
         await finalizer();
       };
 
-      const materialized: MaterializedSandboxCase = {
+      const materialized: UnownedSandboxCase = {
         sandbox,
         beforeCache: { _tag: "None" },
         // 生产路径 attach 返回 raw DockerSandbox(自带 provider backend capabilities),直接作为

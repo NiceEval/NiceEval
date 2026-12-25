@@ -32,6 +32,13 @@ export interface SandboxResourceGroup {
   stop(): Promise<void>;
 }
 
+/** The group NiceEval owns: releasing an Attempt can leave its scene to the user instead of deleting it. */
+export interface OwnedSandboxResourceGroup extends SandboxResourceGroup {
+  readonly retained: boolean;
+  /** Hands the scene to the user. Later `stop()` calls, including those of outer Scopes, leave it alone. */
+  retain(): void;
+}
+
 /** materialize 成功后的完整产物:永远只有一个主 Sandbox。 */
 export interface MaterializedSandboxCase {
   readonly beforeCache:
@@ -46,7 +53,7 @@ export interface MaterializedSandboxCase {
    */
   readonly authorBackend: SandboxProviderBackend;
   readonly services: { readonly _tag: "None" } | { readonly _tag: "Available"; readonly value: ServiceController };
-  readonly group: SandboxResourceGroup;
+  readonly group: OwnedSandboxResourceGroup;
   readonly caseKind: SandboxCaseKind;
   readonly caseKey: CaseKey;
   readonly buildKeys: readonly BuildKey[];
@@ -55,6 +62,9 @@ export interface MaterializedSandboxCase {
   /** 物化事实(locator、实际 digest、project name 等),不进 CaseKey。 */
   readonly facts: JsonValue;
 }
+
+/** A Provider product before the runtime takes ownership of its resource group. */
+export type UnownedSandboxCase = Omit<MaterializedSandboxCase, "group"> & { readonly group: SandboxResourceGroup };
 
 export type AttemptCapturedSandboxCase = MaterializedSandboxCase & {
   readonly beforeCache: { readonly _tag: "AttemptCaptured"; readonly capability: AttemptBeforeCache };

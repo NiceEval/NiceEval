@@ -278,14 +278,14 @@ The table below is generated from each command's own option definitions. Flags n
 | `--apply` | `niceeval docker cache gc` | string | Apply a previously issued Docker cache reclamation plan. |
 | `--help` | `niceeval docker` | boolean | Print help for this command. |
 | `--json` | `niceeval sandbox` | boolean | Print sandbox maintenance output as JSON. |
-| `--provider` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter remote snapshot cache entries by provider (instabox, e2b, opensandbox). |
-| `--project` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter remote snapshot cache entries by project name. |
-| `--state` | `niceeval sandbox cache ls` | string[] | Filter remote snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all). |
+| `--provider` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter snapshot cache entries by provider (docker, instabox, e2b, opensandbox). |
+| `--project` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter snapshot cache entries by project name. |
+| `--state` | `niceeval sandbox cache ls` | string[] | Filter snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all). |
 | `--older-than` | `niceeval sandbox cache prune` | string | Include ready snapshots older than a duration such as 7d or 24h when pruning. |
 | `--all` | `niceeval sandbox cache prune` | boolean | Include all unheld ready snapshots in the current execution domain when pruning. |
 | `--remote` | `niceeval sandbox cache ls` | boolean | Also inspect remote niceeval-* snapshots on the Instabox account. |
 | `--untracked` | `niceeval sandbox cache prune` | boolean | Also prune remote niceeval-* snapshots absent from the current ledger (requires --older-than or --all). |
-| `--dry` | `niceeval sandbox cache prune` | boolean | Preview remote snapshot cache prune candidates without mutating the ledger or provider. |
+| `--dry` | `niceeval sandbox cache prune` | boolean | Preview snapshot cache prune candidates without mutating the ledger or provider. |
 | `--help` | `niceeval sandbox` | boolean | Print help for this command. |
 
 {/* GENERATED:END cli-flags */}

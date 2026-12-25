@@ -179,17 +179,7 @@ Eval `test`、Assertion 与 Agent/test 阶段输入不进入未改变的 BeforeC
 作者不能用 `container_name` 固定任一 service 的容器名；这会绕开受管 project namespace,让并发 Case 争用同一个宿主资源。
 Agent 身份与 Sandbox 实例身份正交进入指纹(见 [Adapters · Agent Install](../../adapters/architecture/agent-install.md)),因此同一份任务构建结果可以被多个 Agent experiment 共用,不要求为每个「题目 × Agent」组合构建 image 或 template。
 
-Dockerfile provider 对内置 staged Agent 另有按需派生镜像缓存,但不改变上面的任务身份语义:
-
-- 任务 `BuildKey` / `niceeval-build` 永远不含 Agent;派生身份只在 DockerfileProviderPlan 的 Sandbox creation 阶段计算。
-- 只有内置 `createNpmCliInstaller()` 产生并明确标记为 cache-safe 的 staged installer 可以 opt in;其它 installer 走普通 task image 路径。
-- 派生 key 包含不可变 task image locator 或 digest、目标平台、install / installer 的稳定 identity 与安装 mode。它还包含派生 image builder revision，不读取 before action、credential value 或 Agent runtime setup。
-- 派生 key 命中时跨 Run 先做 Docker image inspect。同 key 在进程内 single-flight。
-- miss 时从干净 task image 创建临时 Docker sandbox。
-- 临时 sandbox 照常执行 Agent install、staged install 与复检。
-- 只提交临时 sandbox 为 `niceeval-agent:<derived-key 前 32 位>`，随后销毁它。attempt 容器绝不作为派生镜像提交对象。
-- attempt 从派生 locator 启动，但仍执行正常 `runAgentInstall` 并写入 探测 hit。
-- 其它 provider 或不满足 opt-in 条件时直接回落 task image。
+任务 `BuildKey` 与构建镜像不含 Agent。内置 Agent 的安装结果由准备图的[派生节点](remote-snapshot-cache.md#agent-派生节点)缓存，不改变上面的任务身份。
 
 身份计算发生在携带决策之前。
 这一步就是 Provider physical planning:

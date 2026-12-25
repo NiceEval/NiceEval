@@ -1397,6 +1397,8 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                                 );
                               }
                               yield* retainScene;
+                              // The Scope that created this instance closes later and must not delete the scene.
+                              owned.group.retain();
                             }),
                         },
                       };

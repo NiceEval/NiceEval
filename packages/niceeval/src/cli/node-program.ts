@@ -5,6 +5,7 @@ import { composeCliCommands } from "./contribution.ts";
 import type { AnyCliFeatureError } from "./feature-failure.ts";
 import { dockerCliCommand } from "../docker/cli/contribution.ts";
 import { sandboxCliCommand } from "../sandbox/cli/contribution.ts";
+import { lintCliCommand } from "../lint/cli/contribution.ts";
 import { experimentCliContributions } from "../experiment/host/cli/contribution.ts";
 import { ExperimentCliTerminal } from "../experiment/host/cli/terminal.ts";
 import { showCliCommand, compareCliCommand } from "../show/contribution.ts";
@@ -54,6 +55,7 @@ type CliFeatureRequirements =
 const featureCommands = composeCliCommands<CliFeatureRequirements, AnyCliFeatureError>([
   projectInitCliCommand,
   ...experimentCliContributions,
+  lintCliCommand,
   showCliCommand,
   compareCliCommand,
   viewCliCommand,
