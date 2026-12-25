@@ -175,13 +175,18 @@ describe("results of a regraded Run", () => {
       expect(text).toContain("Changed assertions (0)");
     });
 
-    // @feature docs/feature/replayable-grading/cli.md
-    test("the new grading still opens after its earlier grading was deleted", async () => {
-      const deleted = await invokeCli(cwd, ["run", "delete", middle, "--yes"]);
-      expect(deleted.code, deleted.stderr).toBe(0);
-      const text = await read();
-      expect(text).toContain("Compared with deleted grading");
-      expect(text).not.toContain("Changed assertions");
+    describe("and whose earlier grading was deleted", () => {
+      beforeAll(async () => {
+        const deleted = await invokeCli(cwd, ["run", "delete", middle, "--yes"]);
+        expect(deleted.code, deleted.stderr).toBe(0);
+      });
+
+      // @feature docs/feature/replayable-grading/cli.md
+      test("still opens and names no change", async () => {
+        const text = await read();
+        expect(text).toContain("Compared with deleted grading");
+        expect(text).not.toContain("Changed assertions");
+      });
     });
   });
 });
