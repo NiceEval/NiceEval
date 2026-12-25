@@ -205,7 +205,7 @@ test("project view 在确认刷新前保留 last-good hierarchy，确认后原�
 });
 
 // @use-case docs/feature/insight/use-case/insight-create-accessible-page.md
-test("当前 Results 在仅修改评估用例后刷新为缺口，显式展开历史才链接上次结果", async ({ page }) => {
+test("当前 Results 在仅修改评估用例后刷新为缺口，切换到历史结果才链接上次结果", async ({ page }) => {
   await insightE2E.case(
     "view-current-results",
     { artifacts: insightCaseArtifacts() },
@@ -254,15 +254,20 @@ test("当前 Results 在仅修改评估用例后刷新为缺口，显式展开�
         const experiment = page.getByRole("region", { name: "main" });
         await expect(experiment.getByText(/^Needs rerun: .*inspection\.eval\.ts changed/u)).toBeVisible();
         await expect(experiment.getByRole("button", { name: "niceeval exp main --dry" })).toBeVisible();
-        const showHistory = page.getByRole("checkbox", { name: "Show history" });
-        const previous = experiment.getByRole("link", { name: "Previous result" });
-        await expect(showHistory).not.toBeChecked();
+        const historical = page.getByRole("radio", { name: "Historical results", exact: true });
+        const previous = page.getByRole("link", { name: locator, exact: true });
+        await expect(historical).not.toBeChecked();
         await expect(previous).toHaveCount(0);
-        await showHistory.check();
+        await historical.check();
+        const hierarchy = page.locator("summary.niceeval-table-hierarchy-summary");
+        await hierarchy.filter({ hasText: /^main /u }).click();
+        await hierarchy.filter({ hasText: /^inspection/u }).click();
         await expect(previous).toBeVisible();
-        await showHistory.uncheck();
+        await page.getByRole("radio", { name: "Current results", exact: true }).check();
         await expect(previous).toHaveCount(0);
-        await showHistory.check();
+        await page.goBack();
+        await expect(historical).toBeChecked();
+        await expect(previous).toBeVisible();
         await previous.click();
         await expect(page.getByRole("dialog").locator(".niceeval-attempt-summary-locator")).toHaveText(locator);
       } finally {

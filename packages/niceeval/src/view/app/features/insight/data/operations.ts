@@ -34,6 +34,12 @@ export function projectOperation(experimentIds?: readonly string[]): InspectionO
   return operation;
 }
 
+export function experimentOperation(experimentId: string): InspectionOperationFor<"experiment.get"> {
+  const operation = decoded({ kind: "experiment.get", experimentId });
+  if (operation.kind !== "experiment.get") throw new RouteInputError("Invalid experiment route.");
+  return operation;
+}
+
 export function runOperation(runId: string): InspectionOperationFor<"run.get"> {
   const operation = decoded({ kind: "run.get", runId });
   if (operation.kind !== "run.get") throw new RouteInputError("Invalid run route.");

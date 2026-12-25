@@ -27,7 +27,8 @@ export interface AttemptSources {
   /** Files recorded for the whole Run that this Attempt does not point to. */
   readonly otherPaths: readonly string[];
   readonly omitted: number;
-  readonly mappedTurnIds: ReadonlySet<string>;
+  /** Turns a reader finds at the source line that sent them. */
+  readonly shownTurnIds: ReadonlySet<string>;
   /** First recorded line of each Assertion. */
   readonly positions: ReadonlyMap<string, SourcePosition>;
 }
@@ -94,8 +95,12 @@ export function attemptSources(
     })),
     otherPaths: sources.items.filter((item) => !used.includes(item)).map((item) => item.path),
     omitted: sources.omittedItemCount,
-    mappedTurnIds: new Set(
-      sends.filter((send) => used.some((item) => item.sourceItemId === send.sourceItemId)).map(({ turnId }) => turnId),
+    shownTurnIds: new Set(
+      sends
+        .filter((send) =>
+          used.some((item) => item.sourceItemId === send.sourceItemId && item.content.state === "available"),
+        )
+        .map(({ turnId }) => turnId),
     ),
     positions,
   };

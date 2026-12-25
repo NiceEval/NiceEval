@@ -48,6 +48,8 @@ export default defineExperiment({
       const view = niceeval.start(["view", `run:${runId}`, "--no-open", "--port", "0"], { timeoutMs: 90_000 });
       try {
         const ready = await waitForViewReady(view);
+        // Short enough that the page behind the dialog can scroll.
+        await page.setViewportSize({ width: 1280, height: 420 });
         await page.goto(expectLoopbackReadyUrl(ready.url).href);
         const runLink = page.getByRole("link", { name: "Open a historical Run", exact: true });
         await expect(runLink).toBeVisible();

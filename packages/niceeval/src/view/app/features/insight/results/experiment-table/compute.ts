@@ -143,7 +143,7 @@ function layoutLevel(members: readonly string[], dirPrefix: string): readonly Ev
       const head = [...groups.keys()][0]!;
       return layoutLevel(members, joinEvalPath(dirPrefix, head));
     }
-    return [...leaves]
+    return [...members]
       .sort((left, right) => left.localeCompare(right))
       .map((member): EvalLayoutNode => ({ kind: "leaf", evalId: member }));
   }

@@ -6,7 +6,14 @@ import { CopyButton } from "../components/CopyButton.tsx";
 import { Grid } from "../components/primitives/index.tsx";
 import { formatMetricScalar, metricStateText } from "../components/format.ts";
 import type { Locale } from "../shell/types.ts";
-import { currentBlockers, currentExperimentRows, type ClosedOverview, type CurrentResultRow } from "./model.ts";
+import { ExperimentCosts } from "./ExperimentCosts.tsx";
+import {
+  currentBlockers,
+  currentExperimentRows,
+  describeChange,
+  type ClosedOverview,
+  type CurrentResultRow,
+} from "./model.ts";
 
 type Project = InspectionSuccessDocumentFor<"project.get">["project"];
 type ProjectSlot = Project["plannedAttempts"][number];
@@ -30,33 +37,16 @@ function isSourceReviewedSlot(slot: ProjectSlot): boolean {
   );
 }
 
-type IdentityChange = Extract<
-  NonNullable<Extract<ProjectSlot, { state: "gap" }>["explanation"]>,
-  { kind: "changed" }
->["deltas"][number];
-
 const VISIBLE_CHANGES = 3;
-const INLINE_VALUE_LENGTH = 40;
-
-function changeText(change: IdentityChange, t: TFunction): string {
-  const { selector, kind, from, to } = change;
-  // Long values are summaries of whole files or settings; the changed input already names them.
-  if (
-    kind === "changed" &&
-    from !== undefined &&
-    to !== undefined &&
-    from.length <= INLINE_VALUE_LENGTH &&
-    to.length <= INLINE_VALUE_LENGTH
-  )
-    return t("current.change.values", { selector, from, to });
-  return t(`current.change.${kind}`, { selector });
-}
 
 function gapText(slot: Extract<ProjectSlot, { state: "gap" }>, t: TFunction): string {
   function changes(): string {
     if (slot.explanation?.kind !== "changed") return t("current.change.unexplained");
     const { deltas } = slot.explanation;
-    const visible = deltas.slice(0, VISIBLE_CHANGES).map((change) => changeText(change, t));
+    const visible = deltas.slice(0, VISIBLE_CHANGES).map((change) => {
+      const { text, ...values } = describeChange(change);
+      return t(`current.change.${text}`, values);
+    });
     if (deltas.length > VISIBLE_CHANGES)
       visible.push(t("current.change.more", { total: deltas.length - VISIBLE_CHANGES }));
     return visible.join(", ");
@@ -93,12 +83,6 @@ function ResultCell({ row, locale }: { readonly row: CurrentResultRow; readonly 
         <>
           {locator === null ? null : " · "}
           <span>{gapText(slot, t)}</span>
-          {slot.previous === null || slot.previous.locator === locator ? null : (
-            <>
-              {" "}
-              · <a href={attemptHref(slot.previous.locator)}>{t("current.previousResult")}</a>
-            </>
-          )}
         </>
       )}
     </>
@@ -118,7 +102,6 @@ export function CurrentResults({
   readonly locale: Locale;
 }): ReactElement {
   const { t } = useTranslation();
-  const history = project.history;
   const verdicts = project.totals.verdict.tally;
   const experiments = currentExperimentRows(project);
   const blockers = currentBlockers(project);
@@ -127,11 +110,6 @@ export function CurrentResults({
   const quality = project.totals.evaluationKind === "pass" ? project.totals.verdict.passRate : project.totals.score;
   return (
     <>
-      <header className="niceeval-report niceeval-hero">
-        <h1 className="niceeval-hero-title">{t("insight.title")}</h1>
-        <p>{t("current.title")}</p>
-        {children}
-      </header>
       <section className="niceeval-report niceeval-section" aria-label={t("current.summary")}>
         <h2 className="niceeval-section-title">{t("current.summary")}</h2>
         <Grid className="">
@@ -226,122 +204,98 @@ export function CurrentResults({
           </p>
         )}
       </section>
-      <section className="niceeval-report niceeval-section" aria-label={t("nav.experiments")}>
-        <h2 className="niceeval-section-title">{t("nav.experiments")}</h2>
+      {experiments.every(({ attention }) => attention.length === 0) ? null : (
+        <section className="niceeval-report niceeval-section" aria-label={t("results.attention")}>
+          <h2 className="niceeval-section-title">{t("results.attention")}</h2>
+          {experiments
+            .filter(({ attention }) => attention.length > 0)
+            .map((group) => (
+              <Attention
+                key={group.experiment.experimentId}
+                group={group}
+                only={experiments.length === 1}
+                locale={locale}
+              />
+            ))}
+        </section>
+      )}
+      {children}
+      {experiments.length === 1 && experiments[0]!.covered > 0 ? (
+        <ExperimentCosts experimentId={experiments[0]!.experiment.experimentId} />
+      ) : null}
+    </>
+  );
+}
+
+function Attention({
+  group: { experiment, rows, attention, covered, gaps, unknown, failing },
+  only,
+  locale,
+}: {
+  readonly group: ReturnType<typeof currentExperimentRows>[number];
+  /** The summary cards already count the only Experiment on the page. */
+  readonly only: boolean;
+  readonly locale: Locale;
+}): ReactElement {
+  const { t } = useTranslation();
+  const { experimentId } = experiment;
+  const counts = [
+    `${t("current.covered")} ${covered}/${rows.length}`,
+    ...(gaps > 0 ? [`${t("current.gaps")} ${gaps}`] : []),
+    ...(unknown > 0 ? [`${t("current.unknown")} ${unknown}`] : []),
+  ];
+  const commands = [
+    ...(failing > 0 ? [`niceeval exp ${experimentId} --rerun`] : []),
+    ...(gaps > 0 ? [`niceeval exp ${experimentId} --dry`] : []),
+  ];
+  return (
+    <section aria-label={experimentId}>
+      <details open={only || failing > 0}>
+        <summary>
+          <strong>{experimentId}</strong>
+          {only ? null : ` · ${counts.join(" · ")}`}
+          {only || failing === 0 ? null : (
+            <span className="niceeval-verdict-failed">
+              {" "}
+              · {t("current.failing")} {failing}
+            </span>
+          )}
+        </summary>
         <div className="niceeval-table-wrap" style={{ overflowX: "auto" }}>
           <table>
             <thead>
               <tr>
-                <th>{t("experimentList.experiment")}</th>
-                <th>{t("current.covered")}</th>
-                <th>{t("current.gaps")}</th>
-                <th>{t("current.failing")}</th>
-                <th>
-                  {t(
-                    project.totals.evaluationKind === "pass" ? "experimentList.passRate" : "experimentList.totalScore",
-                  )}
-                </th>
+                <th>{t("current.eval")}</th>
+                <th>{t("current.attempt")}</th>
+                <th>{t("experimentList.result")}</th>
               </tr>
             </thead>
             <tbody>
-              {experiments.map(({ experiment, rows, covered, gaps, failing }) => {
-                const value = experiment.evaluationKind === "pass" ? experiment.verdict.passRate : experiment.score;
-                return (
-                  <tr key={experiment.experimentId}>
-                    <th scope="row">
-                      <a href={`#/experiment/${encodeURIComponent(experiment.experimentId)}`}>
-                        {experiment.experimentId}
-                      </a>
-                    </th>
-                    <td>
-                      {covered}/{rows.length}
-                    </td>
-                    <td>{gaps}</td>
-                    <td>{failing}</td>
-                    <td>
-                      {metricText(
-                        value,
-                        locale,
-                        t("current.partial"),
-                        experiment.evaluationKind === "pass" ? "%" : value.unit,
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
+              {attention.map((row) => (
+                <tr key={`${row.slot.evalId}:${row.slot.attemptOrdinal}`}>
+                  <th scope="row">{row.slot.evalId}</th>
+                  <td>{row.slot.attemptOrdinal + 1}</td>
+                  <td>
+                    <ResultCell row={row} locale={locale} />
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
-        {experiments.map(({ experiment, rows, covered, gaps, unknown, failing }) => (
-          <section key={experiment.experimentId} aria-label={experiment.experimentId}>
-            <details open={failing > 0}>
-              <summary>
-                <strong>{experiment.experimentId}</strong> · {t("current.covered")} {covered}/{rows.length} ·{" "}
-                {t("current.gaps")} {gaps}
-                {unknown > 0 ? (
-                  <>
-                    {" "}
-                    · {t("current.unknown")} {unknown}
-                  </>
-                ) : null}
-                {failing > 0 ? (
-                  <span className="niceeval-verdict-failed">
-                    {" "}
-                    · {t("current.failing")} {failing}
-                  </span>
-                ) : null}
-              </summary>
-              <div className="niceeval-table-wrap" style={{ overflowX: "auto" }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>{t("current.eval")}</th>
-                      <th>{t("current.attempt")}</th>
-                      <th>{t("experimentList.result")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={`${row.slot.evalId}:${row.slot.attemptOrdinal}`}>
-                        <th scope="row">{row.slot.evalId}</th>
-                        <td>{row.slot.attemptOrdinal}</td>
-                        <td>
-                          <ResultCell row={row} locale={locale} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </details>
-            {gaps > 0 ? (
-              <p>
-                {t("current.next")}{" "}
-                <CopyButton text={`niceeval exp ${experiment.experimentId} --dry`} className={undefined}>
-                  <code>niceeval exp {experiment.experimentId} --dry</code>
-                </CopyButton>
-              </p>
-            ) : null}
-          </section>
-        ))}
-      </section>
-      {history.length === 0 ? null : (
-        <section className="niceeval-report niceeval-section" aria-label={t("current.history")}>
-          <h2 className="niceeval-section-title">{t("current.history")}</h2>
-          <ul>
-            {history.map((slot) => (
-              <li key={`${slot.experimentId}:${slot.evalId}:${slot.attemptOrdinal}`}>
-                {slot.experimentId} · {slot.evalId} · {t("current.attempt")} {slot.attemptOrdinal} ·{" "}
-                {slot.locator === null ? (
-                  <a href={`#/run/${encodeURIComponent(slot.sourceRunId)}`}>{slot.sourceRunId}</a>
-                ) : (
-                  <a href={attemptHref(slot.locator)}>{slot.locator}</a>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+      </details>
+      {commands.length === 0 ? null : (
+        <p>
+          {t("current.next")}{" "}
+          {commands.map((command) => (
+            <Fragment key={command}>
+              <CopyButton text={command} className={undefined}>
+                <code>{command}</code>
+              </CopyButton>{" "}
+            </Fragment>
+          ))}
+        </p>
       )}
-    </>
+    </section>
   );
 }
