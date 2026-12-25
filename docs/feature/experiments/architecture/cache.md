@@ -383,6 +383,9 @@ Agent Judge 的系统提示、工具说明与提交 Schema 按实际内容求摘
 内置 preset 与 binary 判据使用实际配置派生身份。自定义 callback 的行为由作者声明的版本负责。
 不能由内容表达的代码行为每项能力只保留一个计数：Agent Judge、普通 Judge、模拟用户、评估算法与执行时长策略。
 普通 Judge、Agent Judge 与评估算法进入判分身份，模拟用户与执行时长策略进入执行身份。没有声明归属的计数进入执行身份。
+
+使用模拟用户的 Eval 还把[生成回复的 Judge 模型配置](../../replayable-grading/architecture.md#interaction-log)计入执行身份。
+
 这些组件只进入依赖该能力的 Eval。源码闭包选择可以保守多选，不能漏掉通过别名或包装使用的能力。
 
 Eval 缺少用量读取声明。运行期可通过动态属性读取用量，绕过源码词法信号。

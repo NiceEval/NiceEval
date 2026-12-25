@@ -24,7 +24,7 @@ Run Core 拥有执行与判分的发布，表结构见[结果库](../result-rete
 | Adapter、模型、reasoning effort、flags、Agent 安装 | 是 | |
 | Sandbox 计划、Fixture、Plugin、Experiment 模块图 | 是 | |
 | Eval ID、Eval Group，以及 Eval 定义中 `test` 以外会影响执行或采集的字段 | 是 | |
-| 模拟用户行为 | 是 | |
+| 模拟用户行为，以及使用模拟用户的 Eval 中生成其回复的 Judge 模型配置 | 是 | |
 | Eval 源码图、tags 与 metadata | | 是 |
 | Eval 的 loader 数据、criteria、private 文件 | | 是 |
 | Judge 模型、Provider、超时与普通 Judge、Agent Judge 行为 | | 是 |
@@ -58,7 +58,7 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 | 交互 | 种类 | 重放时的核对 |
 | --- | --- | --- |
 | `newSession`、`send`、`sendFile`、`respond`、`respondAll` | 推进 | Session、文本、附件摘要、回答与选项都相同 |
-| 模拟用户的一次回复 | 推进 | Session、所回复的 Turn、用户定义与同一用户句柄的第几次回复都相同 |
+| 模拟用户的一次回复 | 推进 | Session、所回复的 Turn、用户定义、模型配置、用户句柄与该句柄的第几次回复都相同 |
 | `runCommand`、`runShell` 及其 `OrThrow` 形式 | 推进 | 命令、参数、cwd、用户、环境变量与超时都相同 |
 | `writeText`、`writeBytes`、`upload*` | 推进 | 目标路径、文件树、权限与内容摘要都相同 |
 | `readText`、`readBytes`、`pathExists`、`workdir` | 读取 | 同一推进位置曾对同一路径做过同种读取 |
@@ -70,6 +70,11 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 `elapsedMs` 取自调用时刻，增减读取会使其余读取得到别处的时间，因此次数必须相同。
 
 模拟用户的回复由模型生成，重放不再生成，所以核对产生回复的输入，不核对回复文本。同一用户句柄保留此前的对话，次序因此计入核对。
+用户定义是 `instructions` 与 `timeoutMs`。`maxReplies` 不影响回复内容，所以不核对；改变它使回复增多或减少时，重放会因交互缺少记录或没有消费而重跑。
+
+模拟用户使用 Judge 的模型配置，因此使用它的 Eval 把这份配置同时计入两种身份。它包括 Provider、端点、模型与生成限制，不含凭据和 Judge 超时。
+这类 Eval 更换 Judge 模型后直接重跑，因为只重新求值 Judge 不会运行 `test(t)`，发现不了对话本应不同。
+源码扫描漏掉这项使用时，以交互记录为准：记录中有模拟用户的回复，而执行身份没有计入其模型配置，且当前 Judge 模型配置已改变，也直接重跑。
 Agent Judge 可以写 Sandbox。它开始后还有任何其它交互时，删去它可能改变后续结果，所以按推进类核对；另一个 Agent Judge 也算其它交互。
 
 以下情形不能确定交互当时的状态，该 Attempt 不可重放：

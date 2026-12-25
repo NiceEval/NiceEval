@@ -19,7 +19,7 @@ Judge 服务中断使一批 Attempt 没有得到评分。用户希望服务恢�
 
 ## 在同一批对话上更换 Judge 模型
 
-1. 修改 Judge 模型后运行 `niceeval exp support --regrade only`。全部 Judge 检查用新模型求值。
+1. 修改 Judge 模型后运行 `niceeval exp support --regrade only`。全部 Judge 检查用新模型求值。使用模拟用户的 Eval 除外：模拟用户也用这个模型，须重新执行，此时保留为缺口。
 2. 用 `niceeval compare <旧 Run ID> -- <新 Run ID>` 查看哪些 Attempt 的判定改变。
 
 要衡量同一个 Judge 的波动，使用 `--regrade all`，它不引用旧 Judge 结果。
