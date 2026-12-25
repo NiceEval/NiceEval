@@ -1,28 +1,22 @@
-import { createHmac, generateKeySync, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { DateTime, Effect } from "effect";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import type { RunStorageCommandError } from "../storage/sqlite.ts";
 
-import { archiveRuns, convergeRunArchives, removeDeletedRunArchive } from "../archive/converge.ts";
+import { archiveRuns, convergeRunArchives, removeDeletedRunArchive, takeSettledOrigin } from "../archive/converge.ts";
+import { closeAbandonedRun } from "../recovery.ts";
 import {
   currentPublicationCutoff,
   deleteRun,
-  observeRunWriterTermination,
   createRunWriterGeneration,
   readRunResource,
-  recoveryWriterGeneration,
   recoverRun,
 } from "../storage/index.ts";
 
 import type { RunDeleteReceipt, RunRecoverReceipt } from "./types.ts";
 import { RunDeleteError, RunRecoverError } from "./types.ts";
 import { projectResultsExist } from "../../record/sqlite/project-read-store.ts";
-
-// Only this Host can reconstruct its per-Run proof. Completed and abandoned Runs
-// need no process-local entry. The set covers only outstanding SQLite commands.
-const recoveryKey = generateKeySync("hmac", { length: 256 });
-const activeRecoveries = new Set<string>();
 
 /**
  * Narrow wiring seam for the Run-owned SQLite adapter. The current Record
@@ -281,6 +275,11 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
       }
       if (run.state !== "active" && run.state !== "recovering") {
         if (leaseRecovery) return { runId, state: run.state };
+        // This command already recovered it, because an archived Run uses its results.
+        if (takeSettledOrigin(root, runId)) {
+          yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
+          return { runId, state: run.state };
+        }
         // A Run rebuilt from its archive never had a writer here, so nothing can be left over.
         const repaired =
           run.writerGeneration === undefined
@@ -306,56 +305,21 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
         yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
         return { runId, state: repaired.state };
       }
-      const observation = observeRunWriterTermination(run.writerGeneration);
-      const actorProof = createHmac("sha256", recoveryKey)
-        .update(JSON.stringify([root, runId]))
-        .digest("hex");
-      const generation = recoveryWriterGeneration(actorProof);
-      const resuming = run.state === "recovering" && run.writerGeneration === generation;
-      if ((observation.state === "active" && !resuming) || activeRecoveries.has(actorProof)) {
-        return yield* Effect.fail(
-          new RunRecoverError({
-            operation: "recover",
-            code: "run-owner-active",
-            message: `Run ${runId} still has a live writer; recovery is refused.`,
-            cause: undefined,
-          }),
-        );
-      }
-      if (observation.state === "unproven") {
-        return yield* Effect.fail(
-          new RunRecoverError({
-            operation: "recover",
-            code: "run-owner-termination-unproven",
-            message: `Run ${runId} recovery requires verified owner-termination evidence.`,
-            cause: undefined,
-          }),
-        );
-      }
-      const intent =
-        observation.state === "active"
-          ? { mode: "resume" as const, actorProof }
-          : {
-              mode: "active" as const,
-              evidence: {
-                kind: observation.evidenceKind,
-                identity: observation.evidenceIdentity,
-                observedAt: DateTime.formatIso(now),
-              },
-            };
-      const mutation = recoverRun(root, {
-        ...intent,
-        runId,
-        expectedWriterGeneration: run.writerGeneration,
-        recoveryWriterGeneration: generation,
-        completedAt: DateTime.formatIso(now),
-        deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
-        settleDamagedState: leaseRecovery,
-      });
-      activeRecoveries.add(actorProof);
-      const closed = yield* mutation.pipe(
-        Effect.ensuring(Effect.sync(() => activeRecoveries.delete(actorProof))),
-        Effect.uninterruptible,
+      const closed = yield* closeAbandonedRun(root, run, { settleDamagedState: leaseRecovery }).pipe(
+        Effect.catchTag("RunOwnerNotStopped", ({ owner }) =>
+          Effect.fail(
+            new RunRecoverError({
+              operation: "recover",
+              ...(owner === "active"
+                ? { code: "run-owner-active", message: `Run ${runId} still has a live writer; recovery is refused.` }
+                : {
+                    code: "run-owner-termination-unproven",
+                    message: `Run ${runId} recovery requires verified owner-termination evidence.`,
+                  }),
+              cause: undefined,
+            }),
+          ),
+        ),
       );
       if (closed !== undefined) yield* archiveRuns(root, [runId]);
       if (!leaseRecovery) yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);

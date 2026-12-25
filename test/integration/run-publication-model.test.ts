@@ -315,37 +315,55 @@ describe("importing a store whose Runs cannot all be copied", () => {
     expectSound(into);
   });
 
-  // @feature docs/feature/run/cli.md
-  test("changes nothing when repeated, and says why it still skips", async () => {
-    const { archived: from, repeated: into } = at;
-    await importInto(into, from);
-    const complete = contents(into);
-    const human = await invokeCli(into, ["run", "import", record(from)]);
-    expect(human.code).toBe(0);
-    expect(human.stdout).toContain("Imported 0 Runs; already present 1; skipped 3.");
-    expect(human.stdout).toContain("run-c  references-skipped (run-a, run-b)");
-    expect(human.stdout).toContain("Keep the source Record.");
-    expect(contents(into)).toEqual(complete);
+  describe("after a first import", () => {
+    let complete: ReturnType<typeof contents>;
+    beforeAll(async () => {
+      await importInto(at.repeated, at.archived);
+      complete = contents(at.repeated);
+    });
+
+    // @feature docs/feature/run/cli.md
+    test("changes nothing when repeated, and says why it still skips", async () => {
+      const { archived: from, repeated: into } = at;
+      const human = await invokeCli(into, ["run", "import", record(from)]);
+      expect(human.code).toBe(0);
+      expect(human.stdout).toContain("Imported 0 Runs; already present 1; skipped 3.");
+      expect(human.stdout).toContain("run-c  references-skipped (run-a, run-b)");
+      expect(human.stdout).toContain("Keep the source Record.");
+      expect(contents(into)).toEqual(complete);
+    });
   });
 
-  // @feature docs/feature/run/architecture/storage.md
-  test("copies an unfinished Run and its dependents once it has closed", async () => {
-    const { unfinished: from, unfinishedTarget: into } = at;
-    expect((await importInto(into, from)).document).toMatchObject({
-      imported: ["run-n"],
-      skipped: [
-        { runId: "run-p", reason: "active" },
-        { runId: "run-q", reason: "references-skipped", because: ["run-p"] },
-      ],
+  describe("from a store with an unfinished Run", () => {
+    let whileActive: Awaited<ReturnType<typeof importInto>>;
+    beforeAll(async () => {
+      const { unfinished: from, unfinishedTarget: into } = at;
+      whileActive = await importInto(into, from);
+      await Effect.runPromise(storage.closeRun(join(from, ".niceeval"), {
+        runId: "run-p", writerGeneration: deadWriter, deadlineEpochMs: Date.now() + 30_000,
+        state: "completed", completedAt: AT, absences: [{ slotId: "run-p-second", reason: "early-exit-satisfied" }],
+      }).pipe(Effect.scoped, Effect.provide(NodeRecordLive)));
     });
-    await Effect.runPromise(storage.closeRun(join(from, ".niceeval"), {
-      runId: "run-p", writerGeneration: deadWriter, deadlineEpochMs: Date.now() + 30_000,
-      state: "completed", completedAt: AT, absences: [{ slotId: "run-p-second", reason: "early-exit-satisfied" }],
-    }).pipe(Effect.scoped, Effect.provide(NodeRecordLive)));
-    expect((await importInto(into, from)).document).toMatchObject({
-      imported: ["run-p", "run-q"], alreadyPresent: ["run-n"], skipped: [],
+
+    // @feature docs/feature/run/architecture/storage.md
+    test("skips the unfinished Run and its dependents", () => {
+      expect(whileActive.document).toMatchObject({
+        imported: ["run-n"],
+        skipped: [
+          { runId: "run-p", reason: "active" },
+          { runId: "run-q", reason: "references-skipped", because: ["run-p"] },
+        ],
+      });
     });
-    expectSound(into);
+
+    // @feature docs/feature/run/architecture/storage.md
+    test("copies them once the Run has closed", async () => {
+      const { unfinished: from, unfinishedTarget: into } = at;
+      expect((await importInto(into, from)).document).toMatchObject({
+        imported: ["run-p", "run-q"], alreadyPresent: ["run-n"], skipped: [],
+      });
+      expectSound(into);
+    });
   });
 
   // @feature docs/feature/run/cli.md
@@ -354,6 +372,11 @@ describe("importing a store whose Runs cannot all be copied", () => {
     const result = await importInto(into, onlyActive);
     expect(result.code).toBe(1);
     expect(result.document).toMatchObject({ outcome: "nothing-imported", counts: { imported: 0, skipped: 1 } });
+  });
+
+  // @feature docs/feature/run/cli.md
+  test("says so when no Run was imported", async () => {
+    const { onlyActive, untouched: into } = at;
     expect((await invokeCli(into, ["run", "import", record(onlyActive)])).stdout).toContain("No Runs were imported.");
   });
 
@@ -386,27 +409,43 @@ describe("importing a store whose Runs cannot all be copied", () => {
     }
   });
 
-  // @feature docs/feature/run/architecture/lifecycle.md
-  test("a damaged Run is deleted only after the Runs that use its result", async () => {
-    const { usesDamaged: cwd } = at;
-    const target = query(record(cwd), "SELECT attachment_id FROM ne19_attachments LIMIT 1");
-    expect(target).toEqual([]);
-    rewrite(cwd, (database) => {
-      const payload = Buffer.from("{}");
-      const digest = createHash("sha256").update(payload).digest("hex");
-      database.prepare(`INSERT INTO ne19_attachments(attachment_id,owner_kind,run_id,family,canonical_payload,canonical_digest)
-        VALUES ('holder','run','run-p','holder',?,?)`).run(payload, digest);
-      database.prepare("INSERT INTO ne19_attachment_references VALUES ('holder',0,'run','lost',?,?)").run(payload, digest);
+  describe("deleting a damaged Run whose result another Run uses", () => {
+    const remove = (runId: string) => invokeCli(at.usesDamaged, ["run", "delete", runId, "--yes", "--json"]);
+    let attachments: ReturnType<typeof query>;
+    let before: ReturnType<typeof contents>;
+    let after: ReturnType<typeof contents>;
+    let refused: Awaited<ReturnType<typeof remove>>;
+    beforeAll(async () => {
+      const { usesDamaged: cwd } = at;
+      attachments = query(record(cwd), "SELECT attachment_id FROM ne19_attachments LIMIT 1");
+      rewrite(cwd, (database) => {
+        const payload = Buffer.from("{}");
+        const digest = createHash("sha256").update(payload).digest("hex");
+        database.prepare(`INSERT INTO ne19_attachments(attachment_id,owner_kind,run_id,family,canonical_payload,canonical_digest)
+          VALUES ('holder','run','run-p','holder',?,?)`).run(payload, digest);
+        database.prepare("INSERT INTO ne19_attachment_references VALUES ('holder',0,'run','lost',?,?)").run(payload, digest);
+      });
+      before = contents(cwd);
+      refused = await remove("run-p");
+      after = contents(cwd);
     });
-    const before = contents(cwd);
-    const remove = (runId: string) => invokeCli(cwd, ["run", "delete", runId, "--yes", "--json"]);
-    const refused = await remove("run-p");
-    expect(refused.stderr).toMatch(/^run-referenced: .*run-q/u);
-    expect(contents(cwd)).toEqual(before);
-    for (const runId of ["run-q", "run-p"]) {
-      const deleted = await remove(runId);
-      expect(deleted.code, deleted.stderr).toBe(0);
-    }
-    expect(query(record(cwd), "SELECT run_id FROM ne19_runs")).toEqual([]);
+
+    // @feature docs/feature/run/architecture/lifecycle.md
+    test("is refused, and names the Run to delete first", () => {
+      expect(attachments).toEqual([]);
+      expect(refused.stderr).toMatch(/^run-referenced: .*run-q/mu);
+      // The archive of run-q cannot be loaded without run-p, and nothing can close run-p.
+      expect(refused.stderr).toMatch(/^warning: archive-pending\n.*run-p .*run-q.*niceeval run delete run-p/u);
+      expect(after).toEqual(before);
+    });
+
+    // @feature docs/feature/run/architecture/lifecycle.md
+    test("succeeds after that Run is deleted", async () => {
+      for (const runId of ["run-q", "run-p"]) {
+        const deleted = await remove(runId);
+        expect(deleted.code, deleted.stderr).toBe(0);
+      }
+      expect(query(record(at.usesDamaged), "SELECT run_id FROM ne19_runs")).toEqual([]);
+    });
   });
 });

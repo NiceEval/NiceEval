@@ -1,9 +1,12 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { resolveJudge } from "../../packages/niceeval/src/runner/judge-config.ts";
 import { simulatedUserModelDigest } from "../../packages/niceeval/src/runner/interaction-log/capture.ts";
 import type { InteractionLogRead } from "../../packages/niceeval/src/runner/interaction-log/read.ts";
+import { InteractionRecorder } from "../../packages/niceeval/src/runner/interaction-log/recorder.ts";
 import { SOURCE_CLOSURE_BEHAVIOR } from "../../packages/niceeval/src/runner/regrade/source-closure.ts";
 import {
   createJudgeProject,
@@ -27,6 +30,43 @@ const evalFile = (body: string, fields = "") => `
 const user = (instructions: string, timeoutMs = 60_000) =>
   `await t.send("ask", { user: { instructions: ${JSON.stringify(instructions)}, timeoutMs: ${timeoutMs} }, maxReplies: 3 });`;
 
+/** Runs two Evals in turn and tells which earlier logs the process still holds when the last one is sealed. */
+async function releasedLogs(): Promise<boolean[]> {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  const cwd = await createJudgeProject("niceeval-interaction-memory-", {
+    agent: `
+      import { defineAgent } from "niceeval/adapter";
+      export default defineAgent({ name: "echo", behaviorRevision: "1", send: async () => ({ status: "completed", events: [] }) });
+    `,
+    evals: Object.fromEntries(["a", "b"].map((name) => [`${name}.eval.ts`, evalFile(`await t.send("${name}"); t.check(1, equals(1));`)])),
+    experiments: {
+      "all.ts": `
+        import { defineExperiment } from "niceeval";
+        import agent from "../agent.ts";
+        export default defineExperiment({ adapter: agent, attempts: 1 });
+      `,
+    },
+  });
+  const seal = InteractionRecorder.prototype.seal;
+  const logs: WeakRef<object>[] = [];
+  let held: boolean[] = [];
+  InteractionRecorder.prototype.seal = function (this: InteractionRecorder, redact) {
+    collect();
+    held = logs.map((log) => log.deref() !== undefined);
+    const log = seal.call(this, redact);
+    logs.push(new WeakRef(log));
+    return log;
+  };
+  try {
+    await planAndRunExperiment(cwd, "all", { config: { maxConcurrency: 1 }, rerun: "all" });
+    return held;
+  } finally {
+    InteractionRecorder.prototype.seal = seal;
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
 describe("interaction logs read back from the store", () => {
   let server: Awaited<ReturnType<typeof startModelEmulator>>;
   let cwd: string;
@@ -34,6 +74,8 @@ describe("interaction logs read back from the store", () => {
   let fullExport: string;
   const logs: Record<string, InteractionLogRead> = {};
   let otherVersion: InteractionLogRead;
+  /** Whether the log of an Eval that ended was still in memory when the last one ended. */
+  let retained: boolean[];
   let judge: ReturnType<typeof OpenAIProvider>;
 
   beforeAll(async () => {
@@ -95,6 +137,7 @@ describe("interaction logs read back from the store", () => {
         "fetches.eval.ts": evalFile(`await fetch("data:,seed");\n await t.send("go"); t.check(1, equals(1));`),
         "limits.eval.ts": `
           import { calls } from "../calls.ts";${evalFile(`calls.limit = 1; await t.send("go"); t.check(1, equals(1));`)}`,
+        "capture.eval.ts": evalFile(`await t.sandbox.runShell("echo other-capture");`),
         "late.eval.ts": evalFile(`await t.send("go"); await t.sandbox.runShell("sleep 30");`, `timeoutMs: 1_500,`),
       },
       experiments: {
@@ -107,10 +150,21 @@ describe("interaction logs read back from the store", () => {
       },
     });
     await writeFile(join(cwd, "calls.ts"), `export const calls = { limit: 5 };`);
+    retained = await releasedLogs();
+    // Stands in for a log that another version of the capture has sealed.
+    const seal = InteractionRecorder.prototype.seal;
+    const sealed = vi.spyOn(InteractionRecorder.prototype, "seal").mockImplementation(function (
+      this: InteractionRecorder,
+      redact,
+    ) {
+      const log = seal.call(this, redact);
+      const other = log.interactions.some(({ body }) => body !== null && Buffer.from(body).includes("other-capture"));
+      return other ? { ...log, captureBehavior: log.captureBehavior + 1 } : log;
+    });
     const { receipt } = await planAndRunExperiment(cwd, "all", {
       config: { maxConcurrency: 6, judgeProvider: judge },
       rerun: "all",
-    });
+    }).finally(() => sealed.mockRestore());
     const runId = receipt!.createdRunIds[0]!;
     Object.assign(logs, await readInteractionLogs(cwd, SOURCE_CLOSURE_BEHAVIOR));
     otherVersion = (await readInteractionLogs(cwd, SOURCE_CLOSURE_BEHAVIOR + 1)).whole!;
@@ -228,6 +282,19 @@ describe("interaction logs read back from the store", () => {
       state: "not-replayable",
       blocks: [{ code: "recording-incomplete", detail: "source-check", interactions: [] }],
     });
+  });
+
+  // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+  test("a log recorded by another version of the capture is not replayable", () => {
+    expect(logs.capture).toMatchObject({
+      state: "not-replayable",
+      blocks: [{ code: "recording-incomplete", detail: "capture-version", interactions: [] }],
+    });
+  });
+
+  // @feature docs/feature/replayable-grading/architecture.md#interaction-log
+  test("a published log is released before the Invocation ends", () => {
+    expect(retained).toEqual([false]);
   });
 
   // @feature docs/feature/run/cli.md#run-export

@@ -51,6 +51,7 @@ export function blockIncompleteWorkspaceAccess(
 export const interactionLogAttachment =
   (log: SealedInteractionLog) =>
   (build: RecordAttachmentSessionBuilder): InteractionLogAttachment => ({
+    captureBehavior: log.captureBehavior,
     sourceCheck: log.sourceCheck,
     replay: log.replay,
     interactions: log.interactions.map((entry) => ({
@@ -65,4 +66,8 @@ export function retainInteractionLog(result: EvalResult, log: SealedInteractionL
 }
 export function interactionLogForResult(result: EvalResult): SealedInteractionLog | undefined {
   return logsByResult.get(result);
+}
+/** Results live until the Invocation ends, and one log can hold as much as the output of its commands. */
+export function releaseInteractionLog(result: EvalResult): void {
+  logsByResult.delete(result);
 }

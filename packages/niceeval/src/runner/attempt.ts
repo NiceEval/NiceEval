@@ -162,6 +162,7 @@ import {
 import {
   commandDisplay,
   commandSensitiveValues,
+  createMatcherTextRedactor,
   createSensitiveTextRedactor,
   redactSensitiveEvidence,
   redactSensitiveText,
@@ -291,7 +292,7 @@ function machineActivityText(text: string, sensitiveValues: ReadonlySet<string>)
 
 function assertionOperandRedactor(sensitiveValues: ReadonlySet<string>): ((value: string) => string) | undefined {
   if (sensitiveValues.size === 0) return undefined;
-  return (value) => redactSensitiveText(value, sensitiveValues);
+  return createMatcherTextRedactor(sensitiveValues);
 }
 
 /**

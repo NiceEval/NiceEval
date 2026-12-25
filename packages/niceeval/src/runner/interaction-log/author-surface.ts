@@ -167,7 +167,8 @@ export const AUTHOR_SURFACE = {
 
 /**
  * Reports each read of a fact that changes while a Turn is open, before the read. Built from the same table,
- * so a new member cannot be classified as a fact and stay unobserved.
+ * so a new member cannot be classified as a fact and stay unobserved. A method also reports each call, because
+ * author code can take it from the object before the Turn starts and call it later.
  */
 export function observeFactReads<Value extends object>(
   value: Value,
@@ -176,14 +177,26 @@ export function observeFactReads<Value extends object>(
 ): Value {
   for (const [key, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(value))) {
     if (surface[key] !== "derived" && surface[key] !== "scope-grading") continue;
+    const observed = "value" in descriptor ? observeCalls(descriptor.value, onRead) : undefined;
     Object.defineProperty(value, key, {
       enumerable: descriptor.enumerable === true,
       configurable: true,
       get() {
         onRead();
-        return "value" in descriptor ? descriptor.value : descriptor.get?.call(value);
+        return "value" in descriptor ? observed : descriptor.get?.call(value);
       },
     });
   }
   return value;
 }
+
+/** A Proxy keeps the name, the length and the own properties of the method. */
+const observeCalls = (member: unknown, onRead: () => void): unknown =>
+  typeof member !== "function"
+    ? member
+    : new Proxy(member, {
+        apply(method, receiver, parameters) {
+          onRead();
+          return Reflect.apply(method, receiver, parameters) as unknown;
+        },
+      });

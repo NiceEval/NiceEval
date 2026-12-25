@@ -95,6 +95,8 @@ export class InteractionReplay implements InteractionPort {
   /** The interaction that began in this synchronous step; its operation takes the answer right after. */
   private begun: RecordedInteraction | undefined;
   private readonly pending: Pending[] = [];
+  /** Files that a read did not find. The recording layer asks for them once more after the error. */
+  private readonly missingFiles = new Set<string>();
   private releasing = false;
 
   constructor(
@@ -275,6 +277,15 @@ export class InteractionReplay implements InteractionPort {
     const nothing = async (kind: InteractionKind): Promise<void> => {
       await take(kind);
     };
+    const found = <Result extends InteractionResult<"readText"> | InteractionResult<"readBytes">>(
+      path: string,
+      result: Result,
+    ): Extract<Result, { readonly outcome: "returned" }> => {
+      if (result.outcome === "returned") return result as Extract<Result, { readonly outcome: "returned" }>;
+      this.missingFiles.add(path);
+      const { name, message, code } = result.error;
+      throw Object.assign(new Error(message), { name }, code === undefined ? {} : { code });
+    };
     const unavailable = () => new Promise<never>(() => {});
     const workdir = () => {
       const entry = this.reads[this.position]!.find(({ kind }) => kind === "workdir");
@@ -289,9 +300,12 @@ export class InteractionReplay implements InteractionPort {
       runShell: () => command("runShell"),
       runCommandOrThrow: () => commandOrThrow("runCommandOrThrow"),
       runShellOrThrow: () => commandOrThrow("runShellOrThrow"),
-      readText: async () => (await take("readText")).text,
-      readBytes: async () => Buffer.from((await take("readBytes")).base64, "base64"),
-      pathExists: async () => (await take("pathExists")).exists,
+      readText: async (path) => found(path, await take("readText")).text,
+      readBytes: async (path) => Buffer.from(found(path, await take("readBytes")).base64, "base64"),
+      pathExists: async (path) => {
+        if (this.begun?.kind !== "pathExists" && this.missingFiles.has(path)) return false;
+        return (await take("pathExists")).exists;
+      },
       writeText: () => nothing("writeText"),
       writeBytes: () => nothing("writeBytes"),
       upload: () => nothing("upload"),

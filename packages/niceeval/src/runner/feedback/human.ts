@@ -580,6 +580,7 @@ function buildDiagnosticLines(event: DurableFeedbackEvent & { type: "diagnostic"
   // 第一条给标题与 message 两行,同 code 的后续条目(哪怕 dedupeKey 不同)一律静默 ——
   // 跨用例撞上同一类状况时,读者需要的是「这类事发生了 N 次」,不是 N 段几乎相同的文字;
   // 逐 code 的次数与首条 message 由结束反馈的 WARNINGS / RECOVERY 面板汇总。
+  // 命令在 start 之前失败时没有这个面板,因此每个 key 各打印一次。
   const code = event.code ?? event.key;
   // A pre-Attempt failure already has its own terminal error block.
   if (event.data?.preAttempt === true) return [];
@@ -599,7 +600,7 @@ function buildDiagnosticLines(event: DurableFeedbackEvent & { type: "diagnostic"
     ];
   }
   const firstForCode = state.diagnostics.find((d) => (d.code ?? d.key) === code);
-  if (count > 1 || firstForCode?.key !== event.key) return [];
+  if (count > 1 || (state.planned && firstForCode?.key !== event.key)) return [];
   if (event.code === HALT_DIAGNOSTIC_CODE) {
     // 止损闸落闸:一行 error 级通知,文案已经是完整的一句话(`experiment halted
     // (dispatch-halted): <message>` / `eval halted: <message>`,见 docs/feature/

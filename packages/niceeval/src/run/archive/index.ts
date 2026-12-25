@@ -18,6 +18,7 @@ export {
   RunArchiveFileError,
   isRunArchiveReady,
   listRunArchives,
+  placeRunArchive,
   readRunArchive,
   removeRunArchive,
   removeUnfinishedRunArchives,
@@ -26,6 +27,7 @@ export {
   withdrawRunArchive,
   writeRunArchive,
   type ReadRunArchive,
+  type RunArchivePlacement,
   type RunArchiveReceipt,
   type WithdrawnRunArchive,
 } from "./files.ts";

@@ -1,7 +1,7 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test as base } from "vitest";
 import {
@@ -33,6 +33,8 @@ import {
   InteractionRecorder,
   type SealedInteractionLog,
 } from "../../packages/niceeval/src/runner/interaction-log/recorder.ts";
+import { interactionDigest } from "../../packages/niceeval/src/runner/interaction-log/sandbox.ts";
+import { makeSendFailure } from "../../packages/niceeval/src/context/send-failures.ts";
 import { SandboxCommandExitError } from "../../packages/niceeval/src/sandbox/operations.ts";
 import { createSensitiveTextRedactor } from "../../packages/niceeval/src/sandbox/redaction.ts";
 import type { CommandResult, Sandbox } from "../../packages/niceeval/src/sandbox/types.ts";
@@ -45,6 +47,8 @@ interface Harness {
   readonly files: Map<string, Uint8Array>;
   readonly baseDir: string;
   readonly signal: AbortSignal;
+  /** Values that `t.sensitiveValues()` and commands have registered. */
+  readonly registered: Set<string>;
   /** Calls the Sandbox below the author's view, as the Agent and other Sandbox operations do. */
   readonly sandbox: Sandbox;
   commandResult: (script: string) => CommandResult;
@@ -108,21 +112,24 @@ const test = base.extend<{ harness: Harness; judge: ResolvedJudgeConfig | undefi
     const files = new Map<string, Uint8Array>();
     const recorder = new InteractionRecorder();
     const abort = new AbortController();
+    const registered = new Set<string>();
     const harness = {
       recorder,
       files,
       baseDir,
       signal: abort.signal,
+      registered,
       commandResult: () => exited("ok"),
       reply: (input: TurnInput) => ({ status: "completed", events: [assistant(`reply to ${input.text}`)] }),
       seal: (secrets: readonly string[] = []) => {
         recorder.finishTest();
-        return recorder.seal(createSensitiveTextRedactor(new Set(secrets)));
+        return recorder.seal(createSensitiveTextRedactor(new Set([...registered, ...secrets])));
       },
     } as unknown as { -readonly [Key in keyof Harness]: Harness[Key] };
     harness.sandbox = memorySandbox(files, (script) => harness.commandResult(script));
     const agent = defineSandboxAgent({
       name: "memory",
+      classifySendFailure: () => ({ retryable: true, reason: "busy" }),
       install: { identity: { agent: "memory", version: "1", revision: "1" }, probe: shell("true") },
       send: async (input, ctx) => {
         // The Agent works in the same Sandbox. None of this is the author's doing.
@@ -141,8 +148,14 @@ const test = base.extend<{ harness: Harness; judge: ResolvedJudgeConfig | undefi
       log: () => {},
       resources: {} as never,
       judge,
-      redactEvidenceText: createSensitiveTextRedactor(new Set()),
-      requestEffect: (effect) => Effect.runPromise(effect),
+      redactEvidenceText: createSensitiveTextRedactor(registered),
+      requestEffect: (effect) =>
+        Effect.runPromise(
+          Effect.flatMap(Clock.Clock, (clock) =>
+            // The wait before a retry ends at once.
+            Effect.provideService(effect, Clock.Clock, Object.create(clock, { sleep: { value: () => Effect.void } })),
+          ),
+        ),
       executeStop: (effect) => Effect.runPromise(effect),
       elapsedMs: () => 12.5,
       evaluationKind: "score",
@@ -188,7 +201,10 @@ test("command output reads back exactly, whatever it contains", async ({ harness
   expect(only(log, "runShell").map(({ result }) => result)).toEqual(
     outputs.map((output) => ({ outcome: "returned", stdout: output, stderr: output, exitCode: 3 })),
   );
-  expect(Buffer.from(only(log, "readBytes")[0]!.result.base64, "base64")).toEqual(Buffer.from([0, 255, 254, 10, 13]));
+  expect(only(log, "readBytes")[0]!.result).toEqual({
+    outcome: "returned",
+    base64: Buffer.from([0, 255, 254, 10, 13]).toString("base64"),
+  });
 });
 
 // @feature docs/feature/replayable-grading/README.md#replay-identity
@@ -259,12 +275,13 @@ test("Sandbox calls keep their own form, their parameters and the error an autho
   const { sandbox } = harness.t;
   await mkdir(join(harness.baseDir, "hidden"));
   await writeFile(join(harness.baseDir, "hidden", "check.sh"), "exit 0");
+  harness.registered.add("registered-before");
   harness.commandResult = (script) => (script.startsWith("bad") ? exited("", 7, "broken") : exited("fine"));
   await sandbox.runCommand("good", ["a b"], {
     cwd: "/tmp",
     user: "root",
     timeoutMs: 5,
-    env: { TOKEN: "s3cret-value" },
+    env: { TOKEN: "Bearer s3cret-value", MODE: "fast", ACCOUNT: "registered-before" },
     sensitiveValues: ["s3cret-value"],
   });
   await sandbox.runShellOrThrow("bad").catch((error: unknown) => expect(error).toBeInstanceOf(SandboxCommandExitError));
@@ -291,9 +308,15 @@ test("Sandbox calls keep their own form, their parameters and the error an autho
   expect(recorded[0]).toMatchObject({
     params: { command: "good", args: ["a b"], options: { cwd: "/tmp", user: "root", timeoutMs: 5 } },
   });
+  // The digest of a short secret can be guessed, so a registered value leaves its name only.
+  expect(recorded[0]!.params).toHaveProperty("options.env", [
+    { name: "ACCOUNT", redacted: true },
+    { name: "MODE", value: interactionDigest("fast") },
+    { name: "TOKEN", redacted: true },
+  ]);
   expect(JSON.stringify(recorded)).not.toContain("s3cret-value");
   expect(recorded[1]!.result).toMatchObject({ outcome: "exit-error", exitCode: 7, stderr: "broken" });
-  expect(recorded[4]!.result).toEqual({ text: "text" });
+  expect(recorded[4]!.result).toEqual({ outcome: "returned", text: "text" });
   expect(recorded[8]!.result).toEqual({ ms: 12.5 });
 });
 
@@ -351,7 +374,13 @@ const refusals: Record<string, { run(harness: Harness): Promise<unknown>; secret
     expected: { code: "recording-incomplete", detail: "redacted", interactions: [1] },
   },
   "a failed read the author catches": {
-    run: ({ t }) => t.sandbox.readText("/work/none").catch(() => ""),
+    run: ({ t, files }) => {
+      files.set("/work/locked", new Uint8Array());
+      files.get = () => {
+        throw new Error("permission denied");
+      };
+      return t.sandbox.readText("/work/locked").catch(() => "");
+    },
     expected: { code: "recording-incomplete", detail: "operation-threw", interactions: [1] },
   },
   "a Turn value without a JSON form": {
@@ -382,6 +411,20 @@ const refusals: Record<string, { run(harness: Harness): Promise<unknown>; secret
       await pending;
     },
     expected: { code: "interaction-overlapped", detail: "facts-during-turn", interactions: [1] },
+  },
+  "a check taken from the Session before a send and called during it": {
+    run: async ({ t }) => {
+      const { succeeded } = t.main;
+      const pending = t.send("one");
+      succeeded();
+      await pending;
+    },
+    expected: { code: "interaction-overlapped", detail: "facts-during-turn", interactions: [1] },
+  },
+  "an environment value registered as sensitive after the command": {
+    run: ({ t }) => t.sandbox.runShell("login", { env: { TOKEN: "Bearer late-secret" } }),
+    secrets: ["late-secret"],
+    expected: { code: "recording-incomplete", detail: "redacted", interactions: [1] },
   },
   "a tool check registered during a send": {
     run: async ({ t }) => {
@@ -415,6 +458,106 @@ for (const [name, { run, secrets, expected }] of Object.entries(refusals)) {
     expect(blocks(harness.seal(secrets))).toEqual([expect.objectContaining(expected)]);
   });
 }
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("an Adapter that keeps changing the state it returns changes neither the author's Turn nor the log", async ({
+  harness,
+}) => {
+  const state = {
+    data: { calls: 0, seen: [] as string[] },
+    usage: { inputTokens: 0, outputTokens: 0 },
+    said: { type: "message" as const, role: "assistant" as const, text: "" },
+  };
+  harness.reply = ({ text }) => {
+    state.data.calls += 1;
+    state.data.seen.push(text);
+    state.usage.inputTokens += 10;
+    state.said.text = `reply ${state.data.calls}`;
+    return { status: "completed", events: [state.said], data: state.data, usage: state.usage };
+  };
+  const first = await harness.t.send("one");
+  const held = first.data;
+  await harness.t.send("two");
+  const expected = { calls: 1, seen: ["one"] };
+  expect(first.data).toEqual(expected);
+  expect(first.data).toBe(held);
+  expect(() => (held as unknown as typeof state.data).seen.push("author")).toThrow(TypeError);
+  expect(first.events).toEqual([assistant("reply 1")]);
+  const [recorded] = only(harness.seal(), "turn");
+  expect(recorded!.result).toMatchObject({
+    data: expected,
+    events: [assistant("reply 1")],
+    usage: { inputTokens: 10 },
+    usageContributions: [{ usage: { inputTokens: 10 } }],
+  });
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("the events of a call that a retry replaced stay with their Turn", async ({ harness }) => {
+  const refusal = { type: "error" as const, message: "overloaded" };
+  await harness.t.send("zero");
+  let calls = 0;
+  harness.reply = () => {
+    calls += 1;
+    if (calls <= 2)
+      throw makeSendFailure({ acceptance: "rejected", message: "busy", events: calls === 1 ? [refusal] : [] });
+    return { status: "completed", events: [assistant("done")] };
+  };
+  await harness.t.send("one");
+  expect(only(harness.seal(), "turn").map(({ result }) => result.rejectedSends)).toEqual([
+    [],
+    [
+      { sendAttempt: 0, events: [refusal] },
+      { sendAttempt: 1, events: [] },
+    ],
+  ]);
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("a Turn value without a JSON form reaches the author unchanged", async ({ harness }) => {
+  const data = { at: new Date(0) } as unknown as Turn["data"];
+  harness.reply = () => ({ status: "completed", events: [], data });
+  expect((await harness.t.send("one")).data).toBe(data);
+});
+
+// @feature docs/feature/replayable-grading/README.md#replay-identity
+test("reading a file that does not exist is recorded with the error the author got", async ({ harness }) => {
+  const { sandbox } = harness.t;
+  const errors = [await sandbox.readText("/work/none").catch((e: unknown) => e), await sandbox.readBytes("/work/none").catch((e: unknown) => e)];
+  expect(errors).toEqual([new Error("missing /work/none"), new Error("missing /work/none")]);
+  const result = { outcome: "not-found", error: { name: "Error", message: "missing /work/none" } };
+  expect(bodies(harness.seal()).map((body) => [body.kind, body.result])).toEqual([
+    ["readText", result],
+    ["readBytes", result],
+  ]);
+});
+
+// @feature docs/feature/replayable-grading/README.md#replay-identity
+test("the working directory may be read while something else is open", async ({ harness }) => {
+  const pending = harness.t.send("one");
+  expect(harness.t.sandbox.workdir).toBe("/work");
+  await pending;
+  expect(bodies(harness.seal()).map(({ kind }) => kind)).toEqual(["turn", "workdir"]);
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("nothing more is read for a log that already cannot be replayed", () => {
+  const recorder = new InteractionRecorder();
+  const reads: string[] = [];
+  const earlier = recorder.begin("pathExists", () => ({ path: "/a" }));
+  recorder.begin("startShell", () => ({}));
+  earlier.complete(() => (reads.push("result"), { exists: true }));
+  recorder.begin("pathExists", () => (reads.push("params"), { path: "/b" })).complete(() => ({ exists: true }));
+  recorder.finishTest();
+  const log = recorder.seal();
+  expect(reads).toEqual([]);
+  expect(log.interactions.map(({ kind }) => kind)).toEqual(["pathExists", "startShell", "pathExists"]);
+  expect(blocks(log)).toContainEqual({
+    code: "interaction-not-replayable",
+    detail: "background-command",
+    interactions: [2],
+  });
+});
 
 // @feature docs/feature/replayable-grading/README.md#replay-identity
 test("a checkpoint goes through recorded calls and names a new temporary file each time", async ({ harness }) => {
@@ -688,7 +831,7 @@ test("a test that never finished is not replayable, even when no interaction was
 test("a log over its size limit keeps the order and drops all content", async ({ harness }) => {
   const recorder = new InteractionRecorder({ maximumBytes: 100 });
   for (const size of [10, 200, 10])
-    recorder.begin("readText", () => ({ path: "/a" })).complete(() => ({ text: "x".repeat(size) }));
+    recorder.begin("readText", () => ({ path: "/a" })).complete(() => ({ outcome: "returned", text: "x".repeat(size) }));
   recorder.finishTest();
   const log = recorder.seal();
   expect(log.interactions).toHaveLength(3);
@@ -706,8 +849,8 @@ test("a broken recorder does not change what the author gets", async ({ harness 
   const open = recorder.begin("readText", () => {
     throw new Error("cannot read parameters");
   });
-  open.complete(() => ({ text: "" }));
-  open.complete(() => ({ text: "twice" }));
+  open.complete(() => ({ outcome: "returned", text: "" }));
+  open.complete(() => ({ outcome: "returned", text: "twice" }));
   recorder.finishTest();
   expect(blocks(recorder.seal())).toEqual([
     { code: "recording-incomplete", detail: "capture-failed", interactions: [1] },

@@ -81,6 +81,16 @@ const UNCHANGED = {
       try { await t.sandbox.runCommandOrThrow("sh", ["-c", "printf no; exit 4"]); }
       catch (error) { t.check([error.name, error.message], equals("shown in the result")); }`,
   },
+  missingFiles: {
+    body: `await t.send("go"); const seen = [];
+      for (const read of [() => t.sandbox.readText("none.txt"), () => t.sandbox.readBytes("none.txt")])
+        try { await read(); } catch (error) { seen.push(error.name, error.code ?? "no code"); }
+      t.check(seen, equals("shown in the result"));`,
+  },
+  secretEnvironment: {
+    body: `${GO} const { stdout } = await t.sandbox.runShell("printf done", { env: { API_KEY: "secret-value" }, sensitiveValues: ["secret-value"] });
+      t.check(stdout, equals("done"));`,
+  },
   stops: { body: `${GO} await t.require(turn.reply, equals("something else")); await t.send("never sent");` },
   parallel: {
     body: `await t.sandbox.writeText("slow.txt", "s"); await t.sandbox.writeText("fast.txt", "f");
@@ -90,6 +100,7 @@ const UNCHANGED = {
   },
   simulated: { body: user("You like blue") },
   retried: { body: `const turn = await t.send("flaky"); t.check(turn.reply, equals("did flaky")); t.calledTool("lookup");` },
+  retryHistory: { body: `await t.send("flaky"); t.judge("Polite?", { evidence: "history" }).gate(1);` },
   direct: { direct: true, body: `${GO} t.calledTool("lookup"); t.check(turn.usage.inputTokens, equals(7));` },
   judged: { body: `${GO} turn.judge("Polite?").gate(1); t.check(await turn.judge("Short?").require(1), equals(1));` },
 } satisfies Record<string, EvalSource>;
@@ -217,7 +228,6 @@ const BLOCKED: Readonly<Record<string, Change & { readonly judge?: string; reado
     code: "interaction-overlapped",
   },
   access: { of: "collectsAccess", body: `${GO} t.sandbox.didNotAccessWorkspace({ path: { kind: "exact", path: "secret.txt" }, actions: ["read"] });`, code: "recording-incomplete" },
-  retryHistory: { of: "retried", body: `await t.send("flaky"); t.judge("Polite?", { evidence: "history" }).gate(1);`, code: "recording-incomplete" },
   agentJudge: { of: "agentJudge", code: "sandbox-required" },
 };
 
@@ -490,7 +500,7 @@ describe("replaying recorded executions", () => {
         import { limits } from "./agent-limits.ts";
         let release;
         const released = new Promise((resolve) => { release = resolve; });
-        let rejected = false;
+        const rejected = new Set();
         export const agent = defineSandboxAgent({
           name: "scripted",
           evidenceCoverage: completeEvidenceCoverage,
@@ -502,9 +512,9 @@ describe("replaying recorded executions", () => {
           name: "direct", behaviorRevision: "1", evidenceCoverage: completeEvidenceCoverage, send,
         });
         async function send({ text }, ctx) {
-            if (text === "flaky" && !rejected) {
-              rejected = true;
-              throw makeSendFailure({ acceptance: "rejected", message: "busy" });
+            if (text === "flaky" && !rejected.has(ctx.evalId)) {
+              rejected.add(ctx.evalId);
+              throw makeSendFailure({ acceptance: "rejected", message: "busy", events: [{ type: "error", message: "try later" }] });
             }
             globalThis.regradeAgentCalls = (globalThis.regradeAgentCalls ?? 0) + 1;
             if (text === "release") release();

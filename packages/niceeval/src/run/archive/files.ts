@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, renameSync } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, rm, unlink } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzip } from "node:zlib";
@@ -234,20 +234,26 @@ async function removeDirectory(directory: string): Promise<void> {
 }
 
 /**
- * Fills a private staging directory, reads it back and renames it. An existing
- * valid archive with the same content stays untouched. Leftovers of interrupted
- * writes are removed after delivery, because one of them can belong to another
- * process that is writing the same Run; that process then finds a valid archive.
+ * Gives a finished staging directory the name of the archive. It decides whether the Run still exists and must keep
+ * a deletion out until the rename is done; `placeRunArchive` does the rename.
  */
-const deliver = Effect.fnUntraced(function* <A, E, R>(
+export type RunArchivePlacement<E, R> = (stage: string) => Effect.Effect<"placed" | "run-deleted", E, R>;
+
+/**
+ * Fills a private staging directory, reads it back and has it placed. An existing valid archive with the same
+ * content stays untouched. Leftovers of interrupted writes are removed after delivery, because one of them can
+ * belong to another process that is writing the same Run; that process then finds a valid archive and is done.
+ * Undefined when the Run was deleted meanwhile.
+ */
+const deliver = Effect.fnUntraced(function* <E, R, E2, R2>(
   root: string,
   runId: string,
-  fill: (stage: string) => Effect.Effect<A, E | RunArchiveFileError | RunArchiveInvalid, R>,
-): Effect.fn.Return<A, E | RunArchiveFileError | RunArchiveInvalid, R> {
+  fill: (stage: string) => Effect.Effect<void, E | RunArchiveFileError | RunArchiveInvalid, R>,
+  place: RunArchivePlacement<E2, R2>,
+): Effect.fn.Return<ArchivedRun | undefined, E | E2 | RunArchiveFileError | RunArchiveInvalid, R | R2> {
   const file = attempt(runId, "write");
   if (!isPortableSegment(runId))
     return yield* new RunArchiveInvalid({ runId, reason: "shape-invalid", message: "the Run ID is not a file name" });
-  const target = join(root, runId);
   yield* file(root, () => mkdir(root, { recursive: true, mode: 0o700 }));
   return yield* Effect.acquireUseRelease(
     file(root, async () => {
@@ -255,23 +261,27 @@ const deliver = Effect.fnUntraced(function* <A, E, R>(
       await mkdir(stage, { mode: 0o700 });
       return stage;
     }),
-    Effect.fnUntraced(function* (stage) {
-      const directory = join(stage, "conversations");
-      yield* file(directory, () => mkdir(directory, { mode: 0o700 }));
-      const result = yield* fill(stage);
-      yield* file(stage, async () => {
-        await syncDirectory(directory);
-        await syncDirectory(stage);
-      });
-      const { run } = yield* Effect.fromResult(verifyDirectory(stage, runId));
-      if (isCurrent(root, run)) return result;
-      yield* file(target, async () => {
-        await removeDirectory(target);
-        await rename(stage, target);
-        await syncDirectory(root);
-      }).pipe(Effect.catch((failure) => (isCurrent(root, run) ? Effect.void : Effect.fail(failure))));
-      return result;
-    }),
+    (stage) =>
+      Effect.gen(function* () {
+        const directory = join(stage, "conversations");
+        yield* file(directory, () => mkdir(directory, { mode: 0o700 }));
+        yield* fill(stage);
+        yield* file(stage, async () => {
+          await syncDirectory(directory);
+          await syncDirectory(stage);
+        });
+        const { run } = yield* Effect.fromResult(verifyDirectory(stage, runId));
+        const existing = readRunArchive(root, runId);
+        if (Result.isSuccess(existing) && existing.success.run.digest === run.digest) return run;
+        if ((yield* place(stage)) === "run-deleted") return undefined;
+        yield* file(root, () => syncDirectory(root));
+        return run;
+      }).pipe(
+        Effect.catch((failure) => {
+          const existing = readRunArchive(root, runId);
+          return Result.isSuccess(existing) ? Effect.succeed(existing.success.run) : Effect.fail(failure);
+        }),
+      ),
     (stage) =>
       Effect.promise(async () => {
         await rm(stage, { recursive: true, force: true }).catch(() => {});
@@ -280,22 +290,36 @@ const deliver = Effect.fnUntraced(function* <A, E, R>(
   );
 });
 
+/** Synchronous, and throws `RunArchiveFileError`, because it runs inside a transaction. */
+export function placeRunArchive(root: string, runId: string, stage: string): void {
+  const target = join(root, runId);
+  // Only an invalid archive is replaced. A directory cannot be renamed over another one that has files.
+  const replaced = withdrawRunArchive(root, runId);
+  try {
+    renameSync(stage, target);
+  } catch (cause) {
+    replaced.restore();
+    const facts = { runId, operation: "write", path: target, code: errorCode(cause), message: String(cause) } as const;
+    throw new RunArchiveFileError(facts);
+  }
+}
+
 export interface RunArchiveReceipt {
   /** Attempts whose conversation was collected but is above the size limit. */
   readonly omittedConversations: readonly string[];
 }
 
 /**
- * Writes the archive of one terminal Run. `conversationOf` is asked for one
- * Attempt at a time, so only one conversation is held in memory; undefined
- * means that none was collected.
+ * Writes the archive of one terminal Run. `conversationOf` is asked for one Attempt at a time, so only one
+ * conversation is held in memory; undefined means that none was collected.
  */
-export const writeRunArchive = <E, R>(
+export const writeRunArchive = <E, R, E2, R2>(
   root: string,
   content: ArchivedRunContent,
   conversationOf: (attemptId: string) => Effect.Effect<ArchivedConversation | undefined, E, R>,
+  place: RunArchivePlacement<E2, R2>,
   { maximumConversationBytes = MAX_ARCHIVE_DOCUMENT_BYTES }: { readonly maximumConversationBytes?: number } = {},
-): Effect.Effect<RunArchiveReceipt, E | RunArchiveFileError | RunArchiveInvalid, R> =>
+): Effect.Effect<RunArchiveReceipt, E | E2 | RunArchiveFileError | RunArchiveInvalid, R | R2> =>
   deliver(
     root,
     content.runId,
@@ -316,17 +340,20 @@ export const writeRunArchive = <E, R>(
         attempts.push({ ...facts, conversation: { bytes: bytes.byteLength, sha256: sha256(bytes) } });
       }
       yield* writeRunJson(stage, content.runId, yield* Effect.fromResult(encodeArchivedRun({ ...content, attempts })));
-      return {
-        omittedConversations: attempts.flatMap((item) => (item.conversationOmitted ? [item.attemptId] : [])),
-      };
     }),
+    place,
+  ).pipe(
+    Effect.map((run) => ({
+      omittedConversations: (run?.attempts ?? []).flatMap((item) => (item.conversationOmitted ? [item.attemptId] : [])),
+    })),
   );
 
 /** Writes a loaded archive again from its original bytes, including fields this version does not know. */
-export const restoreRunArchive = (
+export const restoreRunArchive = <E, R>(
   root: string,
   { run: { runId }, bytes, conversations }: ReadRunArchive,
-): Effect.Effect<void, RunArchiveFileError | RunArchiveInvalid> =>
+  place: RunArchivePlacement<E, R>,
+): Effect.Effect<void, E | RunArchiveFileError | RunArchiveInvalid, R> =>
   deliver(
     root,
     runId,
@@ -335,7 +362,8 @@ export const restoreRunArchive = (
         yield* writeConversation(stage, runId, attemptId, conversation.bytes);
       yield* writeRunJson(stage, runId, bytes);
     }),
-  );
+    place,
+  ).pipe(Effect.asVoid);
 
 const writeConversation = (stage: string, runId: string, attemptId: string, bytes: Uint8Array) => {
   const path = conversationFile(stage, attemptId);
@@ -346,11 +374,6 @@ const writeRunJson = (stage: string, runId: string, bytes: Uint8Array) => {
   const path = join(stage, "run.json");
   return attempt(runId, "write")(path, () => writePrivate(path, bytes));
 };
-
-function isCurrent(root: string, run: ArchivedRun): boolean {
-  const existing = readRunArchive(root, run.runId);
-  return Result.isSuccess(existing) && existing.success.run.digest === run.digest;
-}
 
 export interface WithdrawnRunArchive {
   /** Puts the archive back when the deletion did not commit. */

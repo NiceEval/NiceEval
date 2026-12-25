@@ -4,6 +4,11 @@ import type { InteractionParams, InteractionResult } from "../../record/family/i
 import { registeredSandboxContentSnapshotOf } from "../../sandbox/content.ts";
 import { SandboxCommandExitError } from "../../sandbox/operations.ts";
 import { resolveEvalLocalPath } from "../../sandbox/paths.ts";
+import {
+  commandSensitiveValues,
+  createSensitiveTextRedactor,
+  type RedactEvidenceText,
+} from "../../sandbox/redaction.ts";
 import type {
   BackgroundCommandOperations,
   CommandOptions,
@@ -27,7 +32,12 @@ export const interactionDigest = (value: string | Uint8Array): `sha256:${string}
 export function recordSandboxInteractions(
   sandbox: AuthorSandboxOperations,
   recorder: InteractionPort,
-  options: { readonly baseDir: string; readonly signal: AbortSignal },
+  options: {
+    readonly baseDir: string;
+    readonly signal: AbortSignal;
+    /** The values that the Attempt has registered as sensitive so far. */
+    readonly redact?: RedactEvidenceText | undefined;
+  },
 ): AuthorSandboxOperations {
   const settle = async <Value>(
     open: { readonly fail: () => void },
@@ -44,6 +54,59 @@ export function recordSandboxInteractions(
     complete(value);
     return value;
   };
+
+  type ReadKind = "readText" | "readBytes";
+  /** Evals read files that may be missing, so that one error is recorded. Providers name it differently, so ask. */
+  const readFile = async <Value>(
+    open: OpenInteraction<ReadKind>,
+    path: string,
+    run: () => Promise<Value>,
+    complete: (value: Value) => void,
+  ): Promise<Value> => {
+    let value: Value;
+    try {
+      value = await run();
+    } catch (error) {
+      const missing =
+        error instanceof Error &&
+        !options.signal.aborted &&
+        (await sandbox.pathExists(path).then(
+          (exists) => !exists,
+          () => false,
+        ));
+      if (missing) open.complete(() => ({ outcome: "not-found", error: errorFacts(error) }));
+      else open.fail();
+      throw error;
+    }
+    complete(value);
+    return value;
+  };
+
+  /** A sensitive value leaves its name only. One that is registered later is found when the log is sealed. */
+  const sensitiveIn = (commandOptions: CommandOptions | undefined) => {
+    const own = createSensitiveTextRedactor(new Set(commandSensitiveValues(commandOptions)));
+    return (value: string) => own(value) !== value || (options.redact?.(value) ?? value) !== value;
+  };
+  const commandParams = (commandOptions: CommandOptions | undefined) =>
+    encodeCommandOptions(commandOptions, sensitiveIn(commandOptions));
+  const argv = (
+    name: string,
+    args: readonly string[] | undefined,
+    commandOptions: CommandOptions | undefined,
+  ): InteractionParams<"runCommand"> => ({
+    command: name,
+    args: [...(args ?? [])],
+    options: commandParams(commandOptions),
+  });
+  const begin = <Kind extends CommandKind>(
+    kind: Kind,
+    params: () => InteractionParams<Kind>,
+    commandOptions: CommandOptions | undefined,
+  ) =>
+    recorder.begin(kind, params, undefined, () => {
+      const sensitive = sensitiveIn(commandOptions);
+      return Object.values(commandOptions?.env ?? {}).filter((value) => !sensitive(value));
+    });
 
   type CommandKind = "runCommand" | "runShell" | "runCommandOrThrow" | "runShellOrThrow";
   const command = async <Result extends CommandResult>(
@@ -108,43 +171,45 @@ export function recordSandboxInteractions(
     },
     runCommand: (name, args, commandOptions) =>
       command(
-        recorder.begin("runCommand", () => argv(name, args, commandOptions)),
+        begin("runCommand", () => argv(name, args, commandOptions), commandOptions),
         commandOptions,
         () => sandbox.runCommand(name, args, commandOptions),
       ),
     runShell: (script, commandOptions) =>
       command(
-        recorder.begin("runShell", () => ({ script, options: commandParams(commandOptions) })),
+        begin("runShell", () => ({ script, options: commandParams(commandOptions) }), commandOptions),
         commandOptions,
         () => sandbox.runShell(script, commandOptions),
       ),
     runCommandOrThrow: (name, args, commandOptions) =>
       command(
-        recorder.begin("runCommandOrThrow", () => argv(name, args, commandOptions)),
+        begin("runCommandOrThrow", () => argv(name, args, commandOptions), commandOptions),
         commandOptions,
         () => sandbox.runCommandOrThrow(name, args, commandOptions),
       ),
     runShellOrThrow: (script, commandOptions) =>
       command(
-        recorder.begin("runShellOrThrow", () => ({ script, options: commandParams(commandOptions) })),
+        begin("runShellOrThrow", () => ({ script, options: commandParams(commandOptions) }), commandOptions),
         commandOptions,
         () => sandbox.runShellOrThrow(script, commandOptions),
       ),
     readText: (path) => {
       const open = recorder.begin("readText", () => ({ path }));
-      return settle(
+      return readFile(
         open,
+        path,
         () => sandbox.readText(path),
-        (text) => open.complete(() => ({ text })),
+        (text) => open.complete(() => ({ outcome: "returned", text })),
       );
     },
     readBytes: (path) => {
       const open = recorder.begin("readBytes", () => ({ path }));
-      return settle(
+      return readFile(
         open,
         // Some Providers return a Buffer, whose methods a plain array does not have. A replay cannot know which.
+        path,
         async () => Uint8Array.from(await sandbox.readBytes(path)),
-        (bytes) => open.complete(() => ({ base64: Buffer.from(bytes).toString("base64") })),
+        (bytes) => open.complete(() => ({ outcome: "returned", base64: Buffer.from(bytes).toString("base64") })),
       );
     },
     pathExists: (path) => {
@@ -241,14 +306,11 @@ export function recordSandboxInteractions(
   } satisfies Required<AuthorSandboxOperations>);
 }
 
-const argv = (
-  command: string,
-  args: readonly string[] | undefined,
-  options: CommandOptions | undefined,
-): InteractionParams<"runCommand"> => ({ command, args: [...(args ?? [])], options: commandParams(options) });
-
 /** Destructured completely, so a new command option cannot be left out of the record unnoticed. */
-function commandParams(options: CommandOptions = {}): InteractionParams<"runCommand">["options"] {
+function encodeCommandOptions(
+  options: CommandOptions = {},
+  sensitive: (value: string) => boolean,
+): InteractionParams<"runCommand">["options"] {
   const { cwd, user, timeoutMs, stream, env, sensitiveValues, onStdout, onStderr, signal, ...unregistered } =
     options as Required<CommandOptions>;
   // Callbacks and a foreign signal block the whole log where the command starts.
@@ -264,7 +326,9 @@ function commandParams(options: CommandOptions = {}): InteractionParams<"runComm
     ...(stream === undefined ? {} : { stream }),
     env: Object.entries(env ?? {})
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-      .map(([name, value]) => ({ name, value: interactionDigest(value) })),
+      .map(([name, value]) =>
+        sensitive(value) ? { name, redacted: true as const } : { name, value: interactionDigest(value) },
+      ),
   };
 }
 
@@ -276,5 +340,14 @@ function commandResult(result: CommandResult): Omit<InteractionResult<"runComman
     exitCode,
     ...(startError === undefined ? {} : { startError }),
     ...(command === undefined ? {} : { command }),
+  };
+}
+
+function errorFacts(error: Error): Extract<InteractionResult<"readText">, { outcome: "not-found" }>["error"] {
+  const { code } = error as { readonly code?: unknown };
+  return {
+    name: error.name,
+    message: error.message,
+    ...(typeof code === "string" || typeof code === "number" ? { code } : {}),
   };
 }

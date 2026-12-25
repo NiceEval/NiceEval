@@ -1,11 +1,14 @@
 // 跨进程保证：运行环境——真实 CLI 入口对不支持的宿主提前输出诊断并退出
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { expect, test } from "vitest";
 
 const cli = fileURLToPath(new URL("../../packages/niceeval/bin/niceeval.js", import.meta.url));
 const args = ["--conditions=niceeval-source", cli, "--help"];
-const bun = await execa("bun", ["--version"], { reject: false });
+// Below a home directory, a version manager in front of bun reads that home's configuration and may refuse it.
+const outside = { cwd: tmpdir(), reject: false } as const;
+const bun = await execa("bun", ["--version"], outside);
 const nodeCommand = "Run with a supported Node.js installation: node ./node_modules/niceeval/bin/niceeval.js --help";
 
 // @feature docs/cli.md#cli-startup
@@ -13,7 +16,7 @@ test.skipIf(bun.failed && bun.code === "ENOENT")(
   "Bun receives the Node.js requirement and an executable alternative",
   async () => {
     expect(bun.exitCode, bun.stderr).toBe(0);
-    const result = await execa("bun", args, { reject: false });
+    const result = await execa("bun", args, outside);
 
     expect(result.exitCode, result.stderr).toBe(1);
     expect(result.stdout).toBe("");

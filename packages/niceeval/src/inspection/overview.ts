@@ -380,7 +380,7 @@ function analyzeAttempt(
     const score = archivedScore(archived);
     return {
       assertionsState: assertions.state,
-      evaluationKind: kind === "score" ? "points" : "pass",
+      evaluationKind: kind === "score" ? "points" : kind,
       verdict: archived.verdict,
       score:
         score.state === "not-scored"

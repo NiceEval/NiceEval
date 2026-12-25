@@ -1,10 +1,12 @@
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { withInspectionReader } from "niceeval/inspection/host";
 import { runHost } from "niceeval/run/host";
+import { createFixtureProject, type FixtureProject } from "./fixtures/adapter-trace-usage-harness/harness.ts";
 import { invokeCli } from "./fixtures/judge-harness/harness.ts";
 import { conclusionsOf, createArchiveProject, filesOf, type ArchiveProject } from "./fixtures/run-archive/project.ts";
 import { command, makeSequence, RUNS, type Command } from "./fixtures/run-publication/model.ts";
@@ -201,13 +203,12 @@ async function publishedIn(cwd: string) {
 
 const explorations = Array.from({ length: Number(process.env.NICEEVAL_PROPERTY_RUNS ?? 2) }, (_, index) => index + 1);
 
-// @feature docs/feature/result-retention/README.md#archive-roundtrip
-test.each(explorations)(
-  "the archives of two projects load into one with every published result and no deleted Run (%i)",
-  { timeout: 60_000 },
-  async () => {
+describe.each(explorations)("two projects whose archives are put together (%i)", () => {
+  let outcome: fc.RunDetails<[Command[], Command[]]>;
+
+  beforeAll(async () => {
     const history = fc.array(command, { minLength: 4, maxLength: 9, size: "max" });
-    await fc.assert(
+    outcome = await fc.check(
       fc.asyncProperty(history, history, async (...histories) => {
         const root = await mkdtemp(join(tmpdir(), "niceeval-archive-model-"));
         const merged = join(root, "merged");
@@ -246,5 +247,118 @@ test.each(explorations)(
       }),
       { numRuns: 1 },
     );
-  },
-);
+  }, 60_000);
+
+  // @feature docs/feature/result-retention/README.md#archive-roundtrip
+  test("load into one with every published result and no deleted Run", () => {
+    expect(outcome.numRuns).toBeGreaterThan(0);
+    expect(outcome.failed, fc.defaultReportMessage(outcome)).toBe(false);
+  });
+});
+
+describe("Runs of one Experiment under changing conditions", () => {
+  let project: FixtureProject;
+  const files = {
+    contract: (name: string) => `
+      import { defineAdapterContract } from "niceeval";
+      export default defineAdapterContract({ name: ${JSON.stringify(name)} });
+    `,
+    adapter: (revision: string) => `
+      import contract from "./contract.ts";
+      export default contract.implement({ name: "app", behaviorRevision: ${JSON.stringify(revision)}, create: () => ({}) });
+    `,
+    experiment: (reviewer: string) => `
+      import { defineExperiment } from "niceeval";
+      import adapter from "../adapter.ts";
+      export default defineExperiment({
+        adapter,
+        models: { default: { model: "m" }, reviewer: { model: ${JSON.stringify(reviewer)}, reasoningEffort: "high" } },
+      });
+    `,
+    evaluation: `
+      import { equals } from "niceeval/expect";
+      import contract from "../contract.ts";
+      export default contract.defineEval({ test(t) { t.check(1, equals(1)); } });
+    `,
+  };
+  const names = ["same", "contract", "revision", "models"] as const;
+  type Name = (typeof names)[number];
+  interface Seen {
+    /** Evals that the history of the latest conditions covers, oldest conditions first. */
+    readonly evals: readonly string[];
+    readonly adapter: unknown;
+  }
+  const seen: Record<"before" | "after" | "continued", Record<Name, Seen>> = {} as never;
+  let shown: Record<"before" | "after", string>;
+
+  beforeAll(async () => {
+    project = await createFixtureProject("niceeval-archive-conditions", {
+      "niceeval.config.ts": `import { defineConfig } from "niceeval"; export default defineConfig({ maxConcurrency: 1 });`,
+      "contract.ts": files.contract("first-contract"),
+      "adapter.ts": files.adapter("1"),
+      "evals/a.eval.ts": files.evaluation,
+      "evals/b.eval.ts": files.evaluation,
+      ...Object.fromEntries(names.map((name) => [`experiments/${name}.ts`, files.experiment("one")])),
+    });
+    const { cwd } = project;
+    const cli = async (...argv: readonly string[]) => {
+      const result = await invokeCli(cwd, argv);
+      expect(result.code, `${argv.join(" ")}\n${result.stdout}${result.stderr}`).toBe(0);
+      return result.stdout;
+    };
+    const read = async () =>
+      Object.fromEntries(
+        await withInspectionReader({ cwd }, (reader) =>
+          Promise.all(
+            names.map(async (name) => {
+              const { cells, adapter } = await reader.readExperimentSnapshot(name, { includeHistory: true });
+              return [name, { evals: cells.map(({ evalId }) => evalId), adapter }];
+            }),
+          ),
+        ),
+      ) as Record<Name, Seen>;
+    const again = async (name: Name, path: string, changed: string, original: string) => {
+      await writeFile(join(cwd, path), changed);
+      await cli("exp", name, "a", "--rerun", "all");
+      await writeFile(join(cwd, path), original);
+    };
+
+    for (const name of names) await cli("exp", name);
+    await cli("exp", "same", "a", "--rerun", "all");
+    await again("contract", "contract.ts", files.contract("second-contract"), files.contract("first-contract"));
+    await again("revision", "adapter.ts", files.adapter("2"), files.adapter("1"));
+    await again("models", "experiments/models.ts", files.experiment("two"), files.experiment("one"));
+    seen.before = await read();
+    // Usage of single models is not archived, so only the lines about the Adapter are compared.
+    const { runId } = JSON.parse(await cli("run", "list", "--experiment", "same", "--json")).runs[0];
+    const show = async () =>
+      (await cli("show", `run:${runId}`)).split("\n").filter((line) => line.includes("app (")).join();
+    shown = { before: await show(), after: "" };
+    await rename(join(cwd, ".niceeval/record-4.sqlite"), join(cwd, ".niceeval/record-3.sqlite"));
+    await cli("run", "upgrade");
+    seen.after = await read();
+    shown.after = await show();
+    await cli("exp", "same", "a", "--rerun", "all");
+    seen.continued = await read();
+  }, 60_000);
+  afterAll(() => project?.dispose());
+
+  // @feature docs/feature/result-retention/README.md#archive-roundtrip
+  test("keep the same history after an upgrade: neither joined nor cut by what the archive leaves out", () => {
+    expect(Object.fromEntries(names.map((name) => [name, seen.before[name].evals]))).toEqual({
+      same: ["a", "b"],
+      contract: ["a"],
+      revision: ["a"],
+      models: ["a"],
+    });
+    expect(seen.after).toEqual(seen.before);
+    expect(seen.continued).toEqual(seen.before);
+  });
+
+  // @feature docs/feature/result-retention/README.md#archive-roundtrip
+  test("show the Adapter as it was declared", () => {
+    expect(seen.after.same.adapter).toMatchObject({ name: "app", contract: "first-contract", behaviorRevision: "1" });
+    expect(shown.before).toContain("app (first-contract; revision 1)");
+    expect(shown.after).toBe(shown.before);
+  });
+});

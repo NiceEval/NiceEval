@@ -98,6 +98,7 @@ import { assertionRuntimeLimits } from "./limits.ts";
 import { numericBooleanRegistration } from "./numeric.ts";
 import { isQuantity, type Unit } from "./quantity.ts";
 import { transferFullAssertionContent } from "./full-content.ts";
+import { redactCriterion, redactMaterial, redactMatcherArtifact } from "./sealed-redaction.ts";
 import { omitUndefined } from "../shared/omit-undefined.ts";
 import { boundedSafeDiagnosticText } from "../shared/bounded-error-text.ts";
 
@@ -2345,13 +2346,30 @@ class AssertionsRuntimeImplementation {
       settlement.state === "errored" && settlement.failure !== undefined
         ? evaluatorFailureSummary(settlement.failure.cause, this.redactEvidenceText ?? redactOperandText)
         : undefined;
+    // Authors build names from values too, and every reader shows them.
+    const name = redactOperandText ?? ((value: string) => value);
     const display: AssertionDisplay = {
-      label: entry.display.label,
-      groupPath: entry.display.groupPath,
+      label: entry.display.label === undefined ? undefined : name(entry.display.label),
+      groupPath: entry.display.groupPath.map(name),
     };
     const redacted = redactEqualitySubject(settlement, redactOperandText);
-    const subject = redacted?.material ?? entry.terminalSubject?.() ?? entry.subject;
-    const material = redacted ?? this.materialFor(entry, settlement);
+    const original = redacted?.material ?? entry.terminalSubject?.() ?? entry.subject;
+    const safe = redactOperandText === undefined ? undefined : redactMaterial(original, redactOperandText);
+    const subject = safe?.material ?? original;
+    const captured = redacted ?? this.materialFor(entry, settlement);
+    const material =
+      safe === undefined || safe.fieldCount === 0
+        ? captured
+        : {
+            coverage:
+              captured.coverage.state === "complete"
+                ? { state: "partial" as const, reason: "redacted" as const }
+                : captured.coverage,
+            limitations: [...captured.limitations, { kind: "redacted" as const, fieldCount: safe.fieldCount }],
+          };
+    const evidence = this.evidenceFor(entry);
+    const criterion = entry.terminalCriterion();
+    const artifact = settlement.evidence.kind === "matcher" ? settlement.evidence.artifact : undefined;
     function observedResult(settlement: EntrySettlement): SealedAssertionEntry["observed"] {
       if (entry.kind === "boolean") {
         const snapshot = subject.kind === "snapshot" ? subject.value : undefined;
@@ -2384,14 +2402,16 @@ class AssertionsRuntimeImplementation {
       }
       return { kind: "direct-score" as const, state: "unavailable" as const };
     }
-    const evidenceMaterials = this.evidenceFor(entry);
     const judgedIn = entry.terminalJudgedIn?.();
     return {
       display,
       ...(judgedIn === undefined ? {} : { judgedIn }),
-      criterion: entry.terminalCriterion(),
+      criterion: redactOperandText === undefined ? criterion : redactCriterion(criterion, redactOperandText),
       subject,
-      evidence: evidenceMaterials,
+      evidence:
+        redactOperandText === undefined
+          ? evidence
+          : evidence.map((item) => redactMaterial(item, redactOperandText).material),
       coverage: material.coverage,
       limitations: material.limitations,
       result: this.resultFor(entry, settlement, redactOperandText ?? ((value) => value)),
@@ -2402,7 +2422,10 @@ class AssertionsRuntimeImplementation {
       },
       control: { state: "available" as const, value: entry.control },
       observed: observedResult(settlement),
-      matcherArtifact: settlement.evidence.kind === "matcher" ? settlement.evidence.artifact : undefined,
+      matcherArtifact:
+        artifact === undefined || redactOperandText === undefined
+          ? artifact
+          : redactMatcherArtifact(artifact, redactOperandText),
     };
   }
 
@@ -2464,7 +2487,7 @@ class AssertionsRuntimeImplementation {
     const baseDiagnostic = evidenceDiagnostic();
     const capturedDiagnostic =
       terminalDetail === undefined ? baseDiagnostic : { ...(baseDiagnostic ?? {}), ...terminalDetail };
-    const diagnostic = mapEvidenceText(capturedDiagnostic, this.redactEvidenceText);
+    const diagnostic = mapEvidenceText(mapEvidenceText(capturedDiagnostic, this.redactEvidenceText), redactOperandText);
     const receipt = entry.terminalReceipt() ?? settlement.receipt;
     switch (settlement.state) {
       case "matched":

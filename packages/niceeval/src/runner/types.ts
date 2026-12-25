@@ -1714,6 +1714,8 @@ export interface InvocationCompletion {
  * 断言一次)。
  */
 export interface RunFeedbackState {
+  /** False until the run starts. A command that ends before has no closing panel to count repeated codes. */
+  readonly planned: boolean;
   /** Draft 期的 Experiment → Run 映射；Human 只在 receipt 确认对应 Run 已发布后使用。 */
   runIdsByExperiment: ReadonlyMap<string, string>;
   displayNames: ReadonlyMap<string, string>;

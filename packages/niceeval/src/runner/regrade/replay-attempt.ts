@@ -9,7 +9,7 @@ import type { AgentWorkspaceDiff } from "../../assertions/workspace-diff.ts";
 import { createAssertFirstEvalContext } from "../../context/assert-first.ts";
 import { EvalSkipped } from "../../context/control-flow.ts";
 import type { AttemptNotesCollector } from "../../context/notes.ts";
-import type { SealedSessionFacts } from "../../context/session.ts";
+import type { RejectedSend, SealedSessionFacts } from "../../context/session.ts";
 import type { SimulatedUserConversation } from "../../simulated-user/binding.ts";
 import { createNiceEvalCredentials } from "../../credentials/index.ts";
 import type { JudgePromptCache } from "../../judge/prompt-cache.ts";
@@ -238,10 +238,8 @@ const sessionFacts = (replay: InteractionReplay): SealedSessionFacts => ({
       turnId: turn.turnId as TurnId,
       items: (turn.observed as { readonly items: readonly ObservedSourceEvent[] }).items,
       usageContributions: turn.usageContributions as readonly AgentUsageContribution[],
+      rejectedSends: turn.rejectedSends as readonly RejectedSend[],
     };
-  },
-  retryHistoryMissing: () => {
-    replay.stop({ code: "recording-incomplete", summary: "the events of a rejected Agent call were not kept" });
   },
 });
 
