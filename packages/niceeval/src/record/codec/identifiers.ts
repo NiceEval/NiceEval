@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import {
   ATTEMPT_ID_BRAND,
+  GRADING_ID_BRAND,
   ARTIFACT_ID_BRAND,
   CANONICAL_PROJECT_RELATIVE_PATH_BRAND,
   EVAL_ID_BRAND,
@@ -14,13 +15,13 @@ import {
   isSha256Digest,
   isUtcMillis,
   RECORD_BLOB_KEY_BRAND,
-  RECORD_ID_BRAND,
   RUN_ID_BRAND,
   SHA256_DIGEST_BRAND,
   SLOT_ID_BRAND,
   SOURCE_ITEM_ID_BRAND,
   UTC_MILLIS_BRAND,
   type AttemptId,
+  type GradingId,
   type ArtifactId,
   type CanonicalProjectRelativePath,
   type EvalId,
@@ -28,7 +29,6 @@ import {
   type ExperimentId,
   type FileChangeId,
   type RecordBlobKey,
-  type RecordId,
   type RunId,
   type Sha256Digest,
   type SlotId,
@@ -43,10 +43,6 @@ const PortableSegmentTextSchema = Schema.String.check(
   }),
 );
 
-export const RecordIdSchema: Schema.Codec<RecordId, string> = PortableSegmentTextSchema.pipe(
-  Schema.brand(RECORD_ID_BRAND),
-);
-
 export const RunIdSchema: Schema.Codec<RunId, string> = PortableSegmentTextSchema.pipe(Schema.brand(RUN_ID_BRAND));
 
 export const SlotIdSchema: Schema.Codec<SlotId, string> = PortableSegmentTextSchema.pipe(Schema.brand(SLOT_ID_BRAND));
@@ -54,6 +50,10 @@ export const SlotIdSchema: Schema.Codec<SlotId, string> = PortableSegmentTextSch
 export const AttemptIdSchema: Schema.Codec<AttemptId, string> = PortableSegmentTextSchema.pipe(
   Schema.brand(ATTEMPT_ID_BRAND),
 );
+
+export const GradingIdSchema: Schema.Codec<GradingId, string> = Schema.String.check(
+  Schema.isPattern(/^[0-9A-HJKMNP-TV-Z]{6}$/u),
+).pipe(Schema.brand(GRADING_ID_BRAND));
 
 const RecordDomainIdentitySchema = Schema.String.check(
   Schema.makeFilter(isRecordDomainIdentity, {

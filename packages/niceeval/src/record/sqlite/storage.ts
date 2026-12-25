@@ -2,7 +2,7 @@
 // @concord-implements docs/feature/result-retention/architecture.md
 import { createHash } from "node:crypto";
 import { parseAttemptLocator } from "../../attempt-locator.ts";
-import { ATTEMPT_OUTCOMES } from "../model/core.ts";
+import { ATTEMPT_OUTCOMES, GRADING_CAUSES } from "../model/core.ts";
 import { RUN_ABSENCE_REASONS } from "../../run/protocol.ts";
 import {
   ATTACHMENT_INVENTORY_HANDLE,
@@ -91,7 +91,7 @@ import {
 export { readCollectionItemPage, readContentChunkPage } from "./pages.ts";
 
 const BINDING_ACTIONS = ["executed", "regraded", "carried", "accepted"] as const;
-const GRADING_CAUSES = ["executed", "replayed", "judge-only"] as const;
+
 const OWNER_KINDS = ["run", "attempt", "grading"] as const;
 const RUN_SOURCES = ["executed", "archive"] as const;
 

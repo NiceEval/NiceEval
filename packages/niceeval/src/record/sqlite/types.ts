@@ -7,7 +7,7 @@ export const RECORD_SQLITE_MAX_PAGE_ROWS = 64;
 export const RECORD_SQLITE_MAX_PAGE_BYTES = 4 * 1024 * 1024;
 export const RECORD_SQLITE_VALIDATION_DEADLINE_MS = 30_000;
 export type RecordOwnerKind = import("../model/core.ts").RecordAttachmentOwner;
-export type GradingCause = "executed" | "replayed" | "judge-only";
+export type GradingCause = import("../model/core.ts").GradingCause;
 export type BindingAction = "executed" | "regraded" | "carried" | "accepted";
 
 export interface PersistedSlot {

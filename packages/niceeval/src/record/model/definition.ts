@@ -5,15 +5,19 @@ import {
   EvalIdSchema,
   ExecutionIdentityDigestSchema,
   ExperimentIdSchema,
-  RecordIdSchema,
+  GradingIdSchema,
+  Sha256DigestSchema,
   RunIdSchema,
   SlotIdSchema,
   UtcMillisSchema,
 } from "../codec/identifiers.ts";
-import { ATTEMPT_OUTCOMES, MEMBERSHIP_ACTIONS_WITH_ATTEMPT, MEMBERSHIP_ACTIONS_WITHOUT_ATTEMPT } from "./core.ts";
+import {
+  ATTEMPT_OUTCOMES,
+  GRADING_CAUSES,
+  MEMBERSHIP_ACTIONS_WITH_ATTEMPT, MEMBERSHIP_ACTIONS_WITHOUT_ATTEMPT } from "./core.ts";
 import { RunAbsenceReasonSchema } from "../../run/protocol.ts";
 import { RunContextSchema } from "./run-context.ts";
-import { validateAttemptDocument, validateMemberDocument, validateRunDocument } from "./validation.ts";
+import { validateMemberDocument, validateRunDocument } from "./validation.ts";
 import type { RecordIssue } from "../errors/record-errors.ts";
 import { boundedSafeTextSchema } from "../family/source-receipt/codec.ts";
 import { MAX_DIAGNOSTIC_SUMMARY_BYTES } from "../family/source-receipt/limits.ts";
@@ -62,6 +66,8 @@ export const RecordAttemptRefDefinition = defineRecordCore({
 
 export const RecordAttemptRefSchema = RecordAttemptRefDefinition.schema;
 
+const RecordGradingRefSchema = Schema.Struct({ runId: RunIdSchema, gradingId: GradingIdSchema });
+
 const RecordSlotIdentityCurrentSchema = Schema.Struct({
   slotId: SlotIdSchema,
   evalId: EvalIdSchema,
@@ -76,22 +82,12 @@ export const RecordSlotIdentityDefinition = defineRecordCore({
 
 export const RecordSlotIdentitySchema = RecordSlotIdentityDefinition.schema;
 
-const RecordDocumentCurrentSchema = Schema.Struct({
-  recordId: RecordIdSchema,
-});
-
-/** The exact versionless root header definition. */
-export const RecordDocumentDefinition = defineRecordCore({
-  schema: RecordDocumentCurrentSchema,
-  limits: RecordCoreDocumentLimits,
-});
-
 const RunDocumentCurrentSchema = Schema.Struct({
   runId: RunIdSchema,
   experimentId: ExperimentIdSchema,
   context: RunContextSchema,
   startedAt: UtcMillisSchema,
-  completedAt: UtcMillisSchema,
+  completedAt: Schema.optionalKey(UtcMillisSchema),
   expectedSlots: Schema.Array(RecordSlotIdentitySchema),
 }).pipe(
   Schema.check(
@@ -102,7 +98,7 @@ const RunDocumentCurrentSchema = Schema.Struct({
   ),
 );
 
-/** Current sealed `run.json`; its contextual and ordering axioms live in this Schema. */
+/** Contextual and ordering axioms live in this Schema. */
 export const RunDocumentDefinition = defineRecordCore({
   schema: RunDocumentCurrentSchema,
   limits: {
@@ -120,6 +116,7 @@ const MemberDocumentCurrentSchema = Schema.Union([
     slotId: SlotIdSchema,
     action: Schema.Literals(MEMBERSHIP_ACTIONS_WITH_ATTEMPT),
     attempt: RecordAttemptRefSchema,
+    grading: RecordGradingRefSchema,
   }),
   Schema.Struct({
     slotId: SlotIdSchema,
@@ -136,7 +133,7 @@ const MemberDocumentCurrentSchema = Schema.Union([
   ),
 );
 
-/** Current `members/<SlotId>.json`; action/reference coupling lives in this Schema. */
+/** Action/reference coupling lives in this Schema. */
 export const MemberDocumentDefinition = defineRecordCore({
   schema: MemberDocumentCurrentSchema,
   limits: RecordCoreDocumentLimits,
@@ -144,7 +141,6 @@ export const MemberDocumentDefinition = defineRecordCore({
 
 export const MemberDocumentSchema = MemberDocumentDefinition.schema;
 
-const SkipReasonSchema = boundedSafeTextSchema(MAX_DIAGNOSTIC_SUMMARY_BYTES);
 const AttemptDocumentCurrentSchema = Schema.Struct({
   attemptId: AttemptIdSchema,
   originRunId: RunIdSchema,
@@ -152,38 +148,24 @@ const AttemptDocumentCurrentSchema = Schema.Struct({
   evalId: EvalIdSchema,
   executionIdentityDigest: ExecutionIdentityDigestSchema,
   outcome: AttemptOutcomeSchema,
-  terminal: Schema.optional(
-    Schema.Union([
-      Schema.Struct({ kind: Schema.Literal("explicit-skip"), reason: SkipReasonSchema }),
-      Schema.Struct({ kind: Schema.Literal("cancelled") }),
-    ]),
-  ),
-  explicitSkipReason: Schema.optionalKey(SkipReasonSchema),
-  skipReasonTruncated: Schema.optionalKey(Schema.Literal(true)),
-}).pipe(
-  Schema.check(
-    Schema.makeFilter((value) => schemaFilterIssues(validateAttemptDocument(value)), {
-      identifier: "RecordAttemptDocumentInvariant",
-      description: "an Attempt document satisfying its local invariant",
-    }),
-    Schema.makeFilter(
-      (value) =>
-        (value.outcome === "cancelled" ? value.explicitSkipReason === undefined : value.terminal === undefined) &&
-        (value.skipReasonTruncated === undefined ||
-          value.terminal?.kind === "explicit-skip" ||
-          value.explicitSkipReason !== undefined),
-      {
-        identifier: "RecordAttemptTerminalInvariant",
-        description: "terminal facts paired with their outcome and truncation status",
-      },
-    ),
-  ),
-);
+});
 
-/** Current immutable `attempt.json`; aggregate ownership is checked by Record Core. */
+/** Aggregate ownership is checked where the Run is read. */
 export const AttemptDocumentDefinition = defineRecordCore({
   schema: AttemptDocumentCurrentSchema,
   limits: RecordCoreDocumentLimits,
 });
 
 export const AttemptDocumentSchema = AttemptDocumentDefinition.schema;
+
+export const GradingDocumentSchema = Schema.Struct({
+  attemptId: AttemptIdSchema,
+  gradingId: GradingIdSchema,
+  runId: RunIdSchema,
+  gradingIdentityDigest: Sha256DigestSchema,
+  cause: Schema.Literals(GRADING_CAUSES),
+  baseGradingId: Schema.UndefinedOr(GradingIdSchema),
+  skip: Schema.UndefinedOr(
+    Schema.Struct({ reason: boundedSafeTextSchema(MAX_DIAGNOSTIC_SUMMARY_BYTES), truncated: Schema.Boolean }),
+  ),
+});

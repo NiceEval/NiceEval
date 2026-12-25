@@ -9,7 +9,7 @@ export * from "./validate.ts";
 
 /** The current logical fact only; durable revision is composed separately. */
 export const assertionsRecordAttachment = defineRecordAttachment({
-  owner: RecordOwner.attempt,
+  owner: RecordOwner.grading,
   family: "niceeval.assertions",
   schema: AssertionsAttachmentSchema,
   validate: validateAssertionsAttachment,

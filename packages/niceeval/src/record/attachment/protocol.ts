@@ -107,7 +107,7 @@ export interface RecordAttachmentReference<_Definition extends AnyDefinition, Va
   readonly [referenceTypeId]: typeof referenceTypeId;
 }
 function validOwner(value: unknown): value is RecordAttachmentOwner {
-  return value === "run" || value === "attempt";
+  return value === "run" || value === "attempt" || value === "grading";
 }
 function invalid(cause?: unknown): never {
   throw new RecordAttachmentSpiDefinitionError("invalid-family-definition", cause);

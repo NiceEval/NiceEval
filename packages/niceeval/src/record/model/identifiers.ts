@@ -4,10 +4,10 @@ import type { Brand } from "effect";
  * Brand identifiers are deliberately package-local names. Their runtime values
  * remain portable strings; construction belongs to the exact codecs.
  */
-export const RECORD_ID_BRAND = "@niceeval/record/RecordId" as const;
 export const RUN_ID_BRAND = "@niceeval/record/RunId" as const;
 export const SLOT_ID_BRAND = "@niceeval/record/SlotId" as const;
 export const ATTEMPT_ID_BRAND = "@niceeval/record/AttemptId" as const;
+export const GRADING_ID_BRAND = "@niceeval/record/GradingId" as const;
 export const UTC_MILLIS_BRAND = "@niceeval/record/UtcMillis" as const;
 export const EXPERIMENT_ID_BRAND = "@niceeval/record/ExperimentId" as const;
 export const EVAL_ID_BRAND = "@niceeval/record/EvalId" as const;
@@ -19,10 +19,11 @@ export const ARTIFACT_ID_BRAND = "@niceeval/record/ArtifactId" as const;
 export const RECORD_BLOB_KEY_BRAND = "@niceeval/record/RecordBlobKey" as const;
 export const CANONICAL_PROJECT_RELATIVE_PATH_BRAND = "@niceeval/record/CanonicalProjectRelativePath" as const;
 
-export type RecordId = string & Brand.Brand<typeof RECORD_ID_BRAND>;
 export type RunId = string & Brand.Brand<typeof RUN_ID_BRAND>;
 export type SlotId = string & Brand.Brand<typeof SLOT_ID_BRAND>;
 export type AttemptId = string & Brand.Brand<typeof ATTEMPT_ID_BRAND>;
+/** Six Crockford characters, unique within one Attempt. */
+export type GradingId = string & Brand.Brand<typeof GRADING_ID_BRAND>;
 export type UtcMillis = number & Brand.Brand<typeof UTC_MILLIS_BRAND>;
 /** A durable Experiment identity. It is not a host path or a display label. */
 export type ExperimentId = string & Brand.Brand<typeof EXPERIMENT_ID_BRAND>;

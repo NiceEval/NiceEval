@@ -16,6 +16,7 @@ export const RUN_ABSENCE_REASONS = [
   "stopped-by-failure",
   "interrupted-before-publication",
   "dispatch-failed",
+  "execution-not-requested",
 ] as const;
 
 export const RunAbsenceReasonSchema = Schema.Literals(RUN_ABSENCE_REASONS);
@@ -23,7 +24,7 @@ export const RunAbsenceReasonSchema = Schema.Literals(RUN_ABSENCE_REASONS);
 export const RunPendingPublicationSchema = Schema.Struct({ state: Schema.Literal("pending") });
 export const RunPublishedPublicationSchema = Schema.Struct({
   state: Schema.Literal("published"),
-  action: Schema.Literals(["executed", "carried", "accepted"]),
+  action: Schema.Literals(["executed", "regraded", "carried", "accepted"]),
   attemptId: Schema.String,
   attemptLocator: Schema.String,
   originRunId: Schema.String,
