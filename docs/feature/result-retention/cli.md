@@ -28,7 +28,7 @@ niceeval run upgrade [--dry] [--json]
 | `store-in-use` | 另一个进程仍打开旧库，先结束它；或旧库带有未合并的写入，先用写出它的版本完成或恢复运行。消息说明是哪一种 |
 | `archive-missing` | 旧库没有归档，不能升级。把旧库移出项目后重新运行 |
 | `store-newer` | 结果库由更新的格式写出。升级 NiceEval，不能用旧版本替换它 |
-| `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试 |
+| `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试。只有对话损坏时，删除该对话文件即可保留成绩 |
 | `upgrade-target-exists` | 保留旧库的文件名已被占用，命令不覆盖它 |
 | `run-archive-delete-failed` | 已删除 Run 的归档清理失败。修复目录权限后重试 |
 | `store-unreadable` | 旧库损坏，不能读取删除标记。恢复旧库文件后重试 |
