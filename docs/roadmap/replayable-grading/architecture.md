@@ -1,71 +1,149 @@
 # 可重评分 Eval —— 架构
 
-完整 Assertion 语义在 [Assertions](../../feature/assertions/README.md)。Replayable Grading 只从 sealed Execution source 与当前 GradingDefinition private input 建立新的评分；它不重新进入被测 Agent 或 live Sandbox。
+Experiment Host 拥有两种身份的比较与处理选择。Runner 拥有交互记录与重放。Assertions 拥有判分事实。
+Run Core 拥有执行与判分的发布，表结构见[结果库](../result-retention/data-model.md)。
 
-## Execution source
+## 为什么以重放为准
 
-Execution graph 保存 Session/Turn input 与 reply、Action occurrence/result、显式 captured custom material、provenance、可信终态与 ExecutionOutcome。每个 source 使用 graph-scoped semantic ref；seal 后不能修改、补采或跨 graph 重解释。
+`test(t)` 把消息与断言写在同一个函数中，后一轮消息可以取决于前一轮结果。静态分析无法把任意函数切成执行和判分两半。
 
-GradingDefinition 通过具名 Turn ref 和封闭 selector 选择 source。没有隐式 `last` / `current`、Session snapshot、跨 Attachment blob ref 或“沿用旧 Assertion 的 material”。缺失 source、incomplete collection 或无法隔离的 result 按 [Judge Material coverage](../judge-runtimes-material/architecture.md#绑定coverage-与顺序) 成为 unavailable。
+| 做法 | 结论 |
+| --- | --- |
+| 重放 `test(t)`，逐次核对交互 | 采用。现有写法不变，执行是否相同由事实核对 |
+| 作者把 Eval 拆成执行函数与判分函数 | 不采用。每个 Eval 都要改写，判分函数读取外部状态时仍会出错 |
+| 只重判能证明只读封存材料的断言 | 不采用。断言的输入由任意代码算出，新旧断言之间也没有可靠对应 |
 
-当前 definition 的 rubric、anchors、reference/custom bytes 与受管 loader 是 evaluator private inputs。它们不从历史 Record 执行源码，也不访问 live workspace 或任意 evidence network。
+源码完全相同时不需要重放。此时只有 Judge 部分变化，直接用封存材料[重新求值 Judge](#只重新求值-judge)。
 
-## JudgeEvaluation 与 GradingClaim
+## 两种身份
 
-Judge Evaluation 是 evaluator occurrence，拥有 MaterialBindingManifest、presented/investigation closure 与 Decision。Grading Claim 引用一个 Evaluation，再拥有 subject/check identity、AssertionResult、evaluation kind、threshold、score contribution 与 control policy。
+现有执行指纹拆成两份摘要，都在同一次规划中算出：
 
-```text
-Execution source refs + current evaluator private inputs
-                         │
-                         ▼
-                   JudgeEvaluation
-                         │
-                         ▼
-                    GradingClaim
-```
+| 输入 | 执行身份 | 判分身份 |
+| --- | --- | --- |
+| Adapter、模型、reasoning effort、flags、Agent 安装 | 是 | |
+| Sandbox 计划、Fixture、Plugin、Experiment 模块图 | 是 | |
+| Eval ID、Eval Group，以及 Eval 定义中 `test` 以外会影响执行或采集的字段 | 是 | |
+| 模拟用户行为 | 是 | |
+| Eval 源码图 | | 是 |
+| Eval 的 loader 数据、criteria、private 文件 | | 是 |
+| Judge 模型、Provider、超时与普通 Judge、Agent Judge 行为 | | 是 |
+| 评估算法与 Faithfulness 行为 | | 是 |
 
-`evaluatorPrivateInputDigest` 只纳入 rubric、anchors、Decision protocol、definition reference/custom bytes 与 loader identity。它进入 manifest 和 Judge Evaluation reuse identity。
+Eval 源码、loader 数据和上传文件也会影响执行。重放逐次核对消息、上传内容与命令，因此影响执行的变化会表现为交互不一致。
 
-GradingDefinition identity/version 与 claim policy digest 纳入 evaluation kind、threshold、score contribution 和 control。这两个值只进入 Grading Claim identity。
+源码图不再进入执行身份，所以 `diff`、tags、metadata 与 workspaceAccess 等字段必须逐项写入执行身份。
+新增 Eval 字段时，未声明归属的字段默认进入执行身份。超时仍按现有规则单独判断。
 
-因此只改 threshold、score 或 control 会创建新 Claim，并复用完整旧 Evaluation。改 material、reference、rubric、runtime、安全协议、workspace capability 或 batch composition 必须创建新 Evaluation。
+Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函数内部的变化。
+此时执行身份额外包含完整的 Eval 源码图，源码变化直接重跑。由受管 action 组成的 Sandbox layer 已有内容身份，不受此限。
 
-若存在纳入整个 GradingDefinition 的宽 digest，它不能参与 Evaluation reuse。
+## 处理选择
 
-`--force` 在相同 eligibility identity 下创建新的 Evaluation occurrence 和 Claim，并保存 forced provenance。随机 evaluator 可以在相同 reuse identity 下存在多个 occurrence；identity 表示复用资格，不冒充 Decision 的内容决定性。
+来源位置先按[现有规则](../../feature/experiments/architecture/cache.md#project-targetv2-的-source-barrier)选出，再依次判断：
 
-Claim 使用下面的穷尽持久语义：
+1. 执行身份不同、执行没有完成，或执行时长不合格：`run`。
+2. 两种身份都相同，判分完整：`reuse`。
+3. 源码与数据相同，差异只在 Judge，或 Judge 没有给出结果：重新求值 Judge，标为 `regrade`。
+4. 源码、数据或评估算法不同：满足[能否重放](#能否重放)的条件时标为 `regrade`，否则 `run`。
+
+判分出错不影响执行是否合格。执行自身的 `errored`、`cancelled` 与 `interrupted` 不能重判。
+
+## 交互记录 {#execution-source}
+
+`niceeval.interaction-log` 是 Attempt 的固定 family，与执行一起封存。它按开始次序保存每次交互的种类、参数、结果与起止次序。
+
+| 交互 | 种类 | 重放时的核对 |
+| --- | --- | --- |
+| `newSession`、`send`、`sendFile`、`respond`、`respondAll`、模拟用户轮次 | 推进 | Session、文本、附件摘要、回答与选项都相同 |
+| `runCommand`、`runShell` 及其 `OrThrow` 形式 | 推进 | 命令、参数、cwd、用户、环境变量与超时都相同 |
+| `writeText`、`writeBytes`、`upload*` | 推进 | 目标路径、文件树、权限与内容摘要都相同 |
+| `readText`、`readBytes`、`pathExists`、`workdir` | 读取 | 同一推进位置曾对同一路径做过同种读取 |
+| Agent Judge 会话 | 读取 | 定义、模型、材料与推进位置都相同，且结果完整 |
+| `startCommand`、`startShell`、`download*` | 不可重放 | 出现即重跑 |
+
+推进类交互必须与记录逐项相同，数量也相同。读取类交互可以减少、重复或在同一推进位置内换序，不能新增。
+两个推进类交互在时间上重叠时，记录不能确定 Sandbox 当时的状态，该 Attempt 不可重放。
+
+命令结果保存完整 stdout、stderr 与退出码；Turn 保存完整事件、`data`、状态、用量与证据覆盖。
+现有 `niceeval.agent-turns` 只保存摘要，`niceeval.sandbox-commands` 会去除控制字符，两者都不能代替交互记录。
+
+环境变量只保存名称与值的摘要。其它内容按[现有规则](../../feature/run/architecture/observability-attachments.md)脱敏。
+任何一项因脱敏、采集失败或存储限制而与真实值不同时，整份记录标为不可重放，并保存原因。
+
+## 能否重放
+
+以下条件必须全部成立。条件一与条件二在执行时和重放前各检查一次；执行时的结论随交互记录封存。
+
+1. **源码封闭。** Eval 可达的项目内模块只能使用纯 ECMAScript 内建对象。
+   可导入的外部模块限于 NiceEval 作者入口，以及 `node:assert`、`node:path`、`node:url`、`node:util`、`node:buffer`。
+   时间、随机数、网络、进程、定时器、`globalThis`、动态求值与其它 package 都使源码不封闭。
+2. **不与 Agent 共享可变状态。** Eval 与 Experiment 或 Adapter 共用的模块，顶层只能有函数、类型和原始字面量常量。
+   经 `agent.defineEval` 取得业务对象的 Eval 不可重放，因为业务对象随原执行结束。
+3. **交互记录完整。** 没有不可重放的交互，也没有重叠的推进类交互。
+4. **重放一致。** 全部交互按上表核对通过，`test(t)` 正常结束或由断言停止。
+5. **材料足够。** 新断言读取的用量、工作区变化或访问证据在原执行中已完整采集。
+
+封闭检查使用允许清单，不认识的名称视为不封闭。它防止无意读取外部状态，不防御刻意绕过检查的代码。
+作者没有豁免开关：错误的声明会产生错误分数，多跑一次只多花一次费用。
+
+## 重放
+
+每次重放使用新的模块实例。`t.model`、`t.flags`、`elapsedMs`、`usage`、`observability` 与工作区变化都来自封存事实。
+`progress`、`log` 与 `diagnostic` 不产生输出；`onCleanup` 回调不执行，因为原执行已经收尾。
+
+断言停止使后续消息不再发送时，剩余的推进类交互没有被消费，结果是 `interaction-missing`，必须重跑。
+原执行因断言提前停止，而新判据允许继续时，新的消息没有记录，同样必须重跑。
+
+重放在得出不一致时立即停止，不发布判分。已发生的 Judge 用量计入本次 Invocation，随后该位置按 `run` 处理。
+
+## 只重新求值 Judge
+
+源码与数据相同时，Host 从旧判分读取 Judge entry 的封存材料，不运行 `test(t)`。其余 entry 原样引用。
+它适用于不封闭的 Eval，所以 Judge 故障恢复不依赖重放条件。
+
+以下 entry 改走重放；不能重放时重跑：
+
+- 作者代码等待过它的结果，结果可能影响了后续消息；
+- 它由自定义 `defineScoreMatch` 回调求值；
+- 它的封存材料经过脱敏。
+
+Agent Judge 只能沿用相同定义的完整结果。定义变化或上次失败时需要原 Sandbox，因此重跑。
+
+## 判分与 Judge 求值 {#judgeevaluation-与-gradingclaim}
+
+一份判分包含全部 Assertion entry、Note、Judge 用量、Verdict 所需事实，以及下列来源：
 
 ```ts
-interface GradingClaim {
-  readonly id: GradingClaimRef;
-  readonly gradingDefinitionIdentity: string;
-  readonly gradingDefinitionVersion: string;
-  readonly executionSubjectRef: ExecutionSubjectRef;
-  readonly checkDeclarationIdentity: string;
-  readonly evaluationKind: "pass" | "score";
-  readonly assertionPolicy: AssertionPolicy;
-  readonly judgeEvaluationRef: JudgeEvaluationRef;
-  readonly assertionResult: AssertionResult;
+interface GradingDocument {
+  readonly gradingId: string;
+  readonly attempt: { readonly originRunId: string; readonly attemptId: string };
+  readonly gradingIdentityDigest: string;
+  readonly cause: "executed" | "replayed" | "judge-only";
+  /** 重判时必有，指向被比较的上一份判分。 */
+  readonly baseGradingId?: string;
 }
 ```
 
-Assertion label 是展示字段，不改变 Judge Evaluation。它是否改变 Claim 的展示 identity，沿 [Assertion](../../feature/assertions/README.md) 的现有规则处理。
+重放时，Judge 的定义、模型、行为与材料摘要都和上一份判分相同，且上次结果完整，就引用原结果。
+这样修改一条判据不会重新抽取其它 Judge 的随机结果，也不会重复付费。只改阈值或分值不调用 Judge。
 
-## projection
+判分写入后不可修改。新判分不删除、不覆盖旧判分，也不改变旧 Run 中的 Verdict。
 
-Pass grading 使用 Boolean condition 与 thresholded measurement 折叠 Verdict。Score grading 累加显式
-score contribution。Record-only Assertion 的问题只保留 Issue；参与 score 的 Assertion 或 control Assertion
-不可用时，grading 保存 `partialScore` 并不可排名。
+## 当前判分的选择 {#gradingrun-与-gradedsample}
 
-每个 Claim 以精确 semantic ref 指向具体 sealed graph subject，并以 `JudgeEvaluationRef` 引用完整旧 Evaluation。引用不复制 evidence，也不借用其它 owner 的 blob。
+Planned attempt binding 同时引用 Attempt 与一份判分。历史 Run 永远显示它自己绑定的判分。
+重判由新的 Run 发布，新 binding 的 action 是 `regraded`，引用原 Attempt 和新判分。
 
-## GradingRun 与 GradedSample
+当前结果继续使用来源规则选出的 binding，不在多份判分中按时间或分数挑选。
+两种身份相同而 action 为 `regraded` 的结果，后续按 `reuse` 沿用。
 
-GradingRun 是对一个 Experiment Run 的 `SampleManifest` 执行或复用全部 Grading 的持久批次。SampleManifest 固定候选分母、每个成员的 Execution graph ref、carry provenance 与 coverage；历史重评不能按时间猜当前成员。
+新判分与 binding 在同一事务发布，取得同一个 revision。事务前中断时，旧结果不变，未发布判分由恢复清除。
 
-每个 GradedSample 保存所选 Execution、Judge Evaluation refs、Grading Claims 与 `GradingResult`。GradingResult 按 pass 或 score evaluation kind 判别，与 ExecutionOutcome 分开：Pass 结果可以折叠 Verdict；Score 结果只有累计 score、partialScore 与 ranking eligibility。
+## 调度
 
-## 读取
+`exp` 先完成重判，再派发 Agent。`earlyExit`、预算与缺口都以新判分计算。
+重判使用 Judge 并发限制，不占用 Agent 或 Sandbox 名额，费用计入 Invocation 的 Judge 用量。
 
-`show` 与 `view` 从所选 GradingRun 的 sealed Claims 离线投影，不重新运行 evaluator。机器与人用读取面分别显示声明、已定位 source、已交付材料与调查项；未启动 evaluator 时不伪造 presentation。
+Judge 仍不可用时，新判分如实保存 unavailable 或 errored，位置保持缺口。下次运行再次只求值失败的 Judge。
+同一 Invocation 不因此启动 Agent。

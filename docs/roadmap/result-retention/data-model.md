@@ -1,0 +1,83 @@
+# 结果库的数据模型
+
+结果库是项目唯一的 `.niceeval/record.sqlite`。每项事实只存一次，Run、Slot、Member 与封口清单不再各有副本。
+格式标记使用下一个整数；归档、判分与本页的表结构在同一次格式变更中启用。
+
+## 实体
+
+```text
+Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N Grading
+                          └─ 0..1 Absence           ▲              ▲
+                                                    └── Binding 同时引用二者
+```
+
+| 表 | 每行保存 | 写入时机 |
+| --- | --- | --- |
+| `runs` | 身份、Invocation、Experiment、冻结的 Run Context、writer generation、终态、`created_revision`、`close_revision`、`seal_digest` | 创建一次，收口时更新终态 |
+| `planned_attempts` | Slot ID、次序、Eval ID、Attempt 序号、执行身份、判分身份 | 随 Run 创建，之后不变 |
+| `attempts` | 身份、locator、origin Slot、generation、阶段、outcome、`closure_digest`、`published_revision` | 开始时建立，发布时冻结 |
+| `gradings` | 身份、Attempt、所属 Run、判分身份、来源、上一份判分、阶段、`closure_digest`、`published_revision` | 判分时建立，发布时冻结 |
+| `bindings` | Slot、Attempt、判分、action、`binding_revision` | 发布或沿用时写一次 |
+| `absences` | Slot、原因、`absence_revision` | Run 收口时写一次 |
+| `attachments`、`contents`、`content_chunks` | owner 为 Run、Attempt 或判分的 family 事实 | 随 owner 写入 |
+
+`recoveries`、删除标记与发布时钟沿用现有含义。Invocation、锁、租约与 State 表不受影响。
+
+不存在 Slot、Member 或 publication closure 的第二份 JSON：
+
+- 完整计划由 `planned_attempts` 读取；
+- Member 由 `bindings` 与 `absences` 合并得到；
+- Run Context 在创建时冻结，运行中的读取直接使用 `runs`；
+- 未收口 Run 的结束时间为空，不用最近一次发布的时间代替。
+
+`niceeval.assertions`、`niceeval.judge-usage` 与 `niceeval.attempt-note` 的 owner 是判分，其它 Attempt family 的 owner 是执行。
+
+## 写入量
+
+记计划位置数为 P，本 Run 新执行的 Attempt 数为 A。创建 Run 写 P 行计划。
+每次发布只写自己的 Attempt、判分、binding 与附件，不重写其它位置。收口写终态与缺失原因。
+
+因此元数据写入总量与 P + A 成正比，单次发布的元数据写入量与 P 无关。
+
+## 发布与 cutoff
+
+Attempt 与它的首份判分在一个短事务中发布，取得同一个 revision：
+
+1. 验证 barrier 为 `open`、Run 为 `active`、generation 匹配，目标 Slot 没有 binding 或 absence；
+2. 验证附件完整，且 `closure_digest` 与事务外算出的结果一致；
+3. 把 Attempt 与判分从 `sealing` 改为 `published`；
+4. 写入 binding，推进发布时钟。
+
+重判只发布新的判分与 binding，引用已发布的 Attempt。沿用只写 binding，引用已发布的 Attempt 与判分。
+
+一项事实在 `PublicationCutoff` 可见，当且仅当它自己的 revision 不大于 cutoff，且所属 Run 没有在 cutoff 前删除。
+Run 收口、binding 与判分分别比较自己的 revision。晚于 cutoff 的收口仍显示为 `active`，晚于 cutoff 的 binding 仍显示为 `pending`。
+
+## 未发布隔离
+
+阶段只有 `staging`、`sealing` 与 `published`，且只能前进。公开读取只连接 `published` 行，不提供读取其它阶段的参数。
+每次写入都在事务内核对 generation。已发布的 Attempt、判分及其附件由数据库触发器拒绝修改。
+
+## 封口
+
+`closure_digest` 覆盖 owner 的核心字段与按 family 排序的附件摘要。附件摘要覆盖正文、引用和各 Content 的长度与摘要。
+`seal_digest` 覆盖 Run Context、全部计划、binding 引用的 closure、缺失原因和 Run 附件。
+
+验证时按同一次序从行数据重算。库中不保存逐行的封口清单，也不为每个 chunk 增加清单行。
+
+## 中断恢复
+
+恢复沿用[现有 owner 取证规则](../../feature/run/architecture/lifecycle.md#崩溃与-recovery)：
+
+1. 第一笔事务提升 generation，使旧 writer 的后续写入全部失败；
+2. 删除该 Run 中没有发布的 Attempt、判分及其附件；
+3. 第二笔事务为没有 binding 的 Slot 写入 `interrupted-before-publication`，计算封口并把 Run 改为 `interrupted`。
+
+已发布的行在发布时已经完整，恢复不重建 Run、Slot 或 Member。任何一步中断后都可以从第一步重试。
+
+## 引用与删除
+
+判分属于发布它的 Run。删除 Run 时检查其 Attempt 与判分是否被其它 Run 的 binding 引用；存在引用则零删除并列出依赖。
+因此重判后仍被新 Run 引用的原执行不能被单独删除。
+
+导入与导出按同一组表复制所选 Run、被引用的 Attempt 与判分。相同 ID 而摘要不同即为冲突，整次导入回滚。

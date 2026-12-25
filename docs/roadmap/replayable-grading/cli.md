@@ -1,20 +1,85 @@
 # 可重评分 Eval —— CLI
 
-## 命令
+重判不增加顶层命令。`niceeval exp` 自动选择沿用、重判或重跑。
+
+## 参数
 
 ```sh
-niceeval judge replay --run <run-id> --judge <judge-id> [--json]
-niceeval judge calibrate --judge <judge-id> --run <run-id> [--labels <file>] [--json]
+niceeval exp <experiment-selector> [<eval-prefix>...] [--regrade auto|only|all] [--dry] [--json]
 ```
 
-重评分命令选择一份 sealed execution graph 与一个明确版本的 GradingDefinition，并写入新的 immutable
-grading claim。旧 Attempt 和旧 claim 保持可读；命令不改写它们。
+| 写法 | 可沿用的位置 | 可重判的位置 | 必须重跑的位置 |
+| --- | --- | --- | --- |
+| `--regrade auto`，默认 | 沿用 | 重判 | 运行 Agent |
+| `--regrade only` | 沿用 | 重判 | 保留为缺口 |
+| `--regrade all` | 重新求值全部 Judge | 重判，且不引用旧 Judge 结果 | 保留为缺口 |
 
-Pass 读取面显示 Execution、Verdict 和检查项。Score 读取面显示 Execution、Score 和评分项；没有
-Verdict、Pass / Fail、总分或百分比。缺失可重评分输入时显示对应 Issue，不以 `0` 补齐。
+`only` 与 `all` 保证不启动 Agent 和 Sandbox。它们与 `--rerun` 互斥，同时传入时以退出码 2 拒绝。
+`--rerun failed` 与 `--rerun all` 仍表示重新运行 Agent。
 
-`judge calibrate` 面向裁判标准校准（见 [TUT-7](../../user-story.md#唐诗涵在发布前确认助教-agent-符合标准)）。它在指定 Run 的历史执行材料上独立运行新裁判，并与标注标签比对。
-输出混淆矩阵、过严与过宽偏差，以及裁判与人工标注的一致率，用于在发布门禁前评估裁判有效性。
+重放得出不一致时，`auto` 在同一 Invocation 中改为运行 Agent，仍受预算约束；另外两种写法把该位置保留为缺口。
 
-机器输出带 claim identity、execution ref、evaluationKind 和与之匹配的 pass 或 score projection，供后续
-离线解释和审计。
+## 预览
+
+`--dry` 对源码封闭的 Eval 执行重放，不调用 Judge、Agent 或 Sandbox，也不写入结果。
+后续消息取决于尚未求值的 Judge 时，该行显示 `may need a run`。
+
+`--dry --json` 的每个位置增加以下字段：
+
+```ts
+type PlannedAction =
+  | { readonly state: "reuse" }
+  | {
+      readonly state: "regrade";
+      readonly method: "replay" | "judge-only";
+      readonly judgeCalls: { readonly atMost: number };
+      readonly mayNeedRun: boolean;
+      readonly deltas: readonly IdentityDelta[];
+    }
+  | { readonly state: "execute"; readonly regradeBlocked?: RegradeBlocked };
+
+interface RegradeBlocked {
+  readonly code: RegradeBlockedCode;
+  readonly summary: string;
+  readonly source?: { readonly path: string; readonly line: number };
+}
+```
+
+`IdentityDelta` 使用[现有差异结构](../../feature/experiments/architecture/cache.md#差异说明)。
+执行身份本身不同时没有 `regradeBlocked`，原因由差异说明给出。
+
+## 不能重判的原因
+
+| code | 人读说明 |
+| --- | --- |
+| `interaction-changed` | 第几条消息、命令或上传与记录不同 |
+| `interaction-missing` | 当前 Eval 少做了哪一次交互 |
+| `interaction-unrecorded` | 当前 Eval 需要哪一次没有记录的消息、命令或读取 |
+| `interaction-overlapped` | 哪两次交互同时进行 |
+| `interaction-not-replayable` | 使用了哪个后台命令或下载 |
+| `source-not-closed` | 哪个文件的哪一行读取时间、网络、文件或外部 package |
+| `state-shared-with-agent` | 哪个模块同时被 Agent 使用，或 Eval 使用了业务对象 |
+| `recording-incomplete` | 哪项记录经过脱敏、采集失败或没有保存 |
+| `sandbox-required` | 哪个 Agent Judge 需要原 Sandbox |
+| `replay-failed` | `test(t)` 在重放中抛出的错误 |
+
+人读输出每组只写第一处不一致，并给出位置。全部差异保留在 `--json` 中。
+
+## 读取多份判分
+
+Attempt locator 后加判分 ID 指向一份确定的判分，例如 `@1K1P0VJAPVJ12/7F3K2M`。
+判分 ID 是六个大写 Crockford 字符，在同一 Attempt 内唯一。
+
+```sh
+niceeval show @1K1P0VJAPVJ12
+niceeval show @1K1P0VJAPVJ12/7F3K2M
+```
+
+只写 Attempt locator 时显示执行时的判分，并列出其它判分。结果表与 `Next` 对重判结果始终给出带判分 ID 的 locator。
+重判结果标注 `regraded`，详情同时显示原 Verdict、新 Verdict 与变化的 Assertion。
+
+`compare` 使用两侧 Run 各自绑定的判分。同一 Attempt 出现在两侧时标为同一次执行，它的差异只说明判据变化。
+
+## 退出码
+
+重判得到的 Verdict 按现有 `exp` 规则决定退出码。`--regrade only` 或 `all` 留下缺口时，退出码与预算耗尽留下缺口时相同。

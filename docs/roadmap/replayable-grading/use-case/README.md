@@ -1,6 +1,4 @@
-# Replayable Grading 用例
+# 可重评分 Eval 的用户路径
 
-本目录把 Replayable Eval 的核心契约放回真实作者流程验证：执行可以跨越多个 Turn、Session、HITL 和 Sandbox 操作，而评分仍然能从已封口 Execution graph 重新求值，不重跑 Agent。
-
-- [多轮、HITL 与 Sandbox](multi-turn-hitl.md)：作者如何逐个绑定具名 Turn，并在多 Session 场景保留各自的局部顺序。
-- [历史重评](historical-regrade.md)：当前 checkout 如何以新评分逻辑重评历史 execution，以及为什么历史模块不作可执行回退。
+- [修改判据后只重判](change-criteria.md)：改正一条写错的判据，保留付费执行的结果。
+- [从 Judge 故障恢复](recover-judge-outage.md)：Judge 恢复后只补失败的评分，也可在已有对话上更换 Judge 模型。

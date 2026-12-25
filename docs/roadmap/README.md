@@ -28,7 +28,8 @@ Roadmap 与 Feature、Design 候选共用 [Feature Design Package](../_template/
 - 已取消的 Report 图表语义内核 —— 保留已取消方向的裁决归档，不定义 terminal、web 或 static 交付面。
 - [Record blob 透明分段与存取](record-blob-storage/README.md) —— 让 Record Host 隐藏大 blob 的流式写入、物理分段、校验与 Attachment 内去重。
 - [Record 库存](record-inventory/README.md) —— 盘点 receipt 交付前中断留下的 Run。
-- [可重评分 Eval](replayable-grading/README.md) —— 分离多轮 Execution 与只读 Grading，并对 sealed Record 独立重判。
+- [可重评分 Eval](replayable-grading/README.md) —— 分开执行身份与判分身份，用已封存的交互重判，不重跑 Agent。
+- [结果保留](result-retention/README.md) —— 收口的 Run 另存长期可读的归档，并把结果库收敛为一份 Run 模型。
 - [Sandbox Cache](sandbox-cache/README.md) —— 统一 Docker Image 声明与 Provider Cache 生命周期。
 - [Sandbox Prepare](sandbox-prepare/README.md) —— 收拢 checkout、Fixture 内容传输与官方命令的瞬时重试。
 - [托管 Nested Docker：Runloop](nested-docker-runloop/README.md) —— 用同一 capability、capacity 与 recovery 契约准入第二 Provider。
