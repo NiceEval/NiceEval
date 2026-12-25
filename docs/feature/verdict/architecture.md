@@ -1,6 +1,7 @@
 # Verdict 与 AssertionResult
 
-Verdict 是 read-side 对一个 Attempt 的 Core `outcome`、sealed Assertions 和显式 skip 的确定性折叠。它只在读取这些源事实时产生，不单独保存。
+Verdict 是 read-side 对一个 Attempt 的 Core `outcome`、一份[判分](../replayable-grading/architecture.md#判分)的 sealed Assertions 和显式 skip 的确定性折叠。
+它在读取这些源事实时产生，结果库不单独保存。由[归档](../result-retention/architecture.md#载入)载入的 Run 直接采用归档中的结论。
 
 ## 终态折叠
 
@@ -61,13 +62,13 @@ Score Eval 的显式 gate 失败时，`score` 固定为正式 `0` 并直接计�
 
 ## 唯一 owner 与读时失败
 
-Core Attempt 是 execution outcome 的唯一 owner，固定 `niceeval.assertions` family（persistence revision `3`）是 assertion result 与 score facts 的唯一 owner。Diagnostics 属于固定 Observability；其它固定 families 仍各自拥有 file changes、sources 与 artifacts。它们共同构成读取 Verdict 所需的固定 owner。
+Core Attempt 是 execution outcome 的唯一 owner，判分拥有的 `niceeval.assertions` family 是 assertion result 与 score facts 的唯一 owner。同一 Attempt 的每份判分各自折叠，不互相覆盖。Diagnostics 属于固定 Observability；其它固定 families 仍各自拥有 file changes、sources 与 artifacts。它们共同构成读取 Verdict 所需的固定 owner。
 
 折叠前必须能读取 Core Attempt 和 sealed Assertions。任一非 available 的 Assertions 读取状态都不是领域 Verdict，也不能被替换成 `passed` 或 `scored`；planner 必须形成 gap。`errored`、`cancelled` 与 `interrupted` Attempt 也必须按其真实 Core outcome 折叠，不能由 assertions 洗成 `passed` 或 `scored`。
 
 ## Planner 与 Reports
 
-reuse planning 从 frozen `RecordWriteSession.view` 读取 Core Attempt、Assertions 和 Observability。它以同一折叠得到 Pass Eval 的 `passed` / `failed` 或 Score Eval 的完整 `scored` 后，才可继续比较 Core combined execution identity 与真实 Observability duration；缺失、partial、unsupported 或 invalid timing 一律不能采用。
+reuse planning 从 frozen `RecordWriteSession.view` 读取 Core Attempt、Assertions 和 Observability。它以同一折叠得到 Pass Eval 的 `passed` / `failed` 或 Score Eval 的完整 `scored` 后，才可继续比较执行身份、判分身份与真实 Observability duration；缺失、partial、unsupported 或 invalid timing 一律不能采用。
 
 Reports 通过声明的读模型显示由相同源事实折叠的 Verdict、相关 Assertion、Score 与 diagnostic，并将已取得的值写成闭合的 `niceeval.report-document/v1`。它经公开读取面取得事实，而不是猜测 execution outcome。
 

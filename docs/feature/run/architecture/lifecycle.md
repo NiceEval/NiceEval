@@ -11,6 +11,7 @@ Invocation starts
   → claim case locks at execution admission
   → publish origin/reference plannedAttempt bindings independently
   → close Run: terminal state + absence reasons
+  → write the Run archive
   → return InvocationReceipt at one PublicationCutoff
 ```
 
@@ -50,7 +51,7 @@ Judge collector 在应用 create 前创建；新的已执行 Attempt 即使 crea
 
 Attempt 终止先关闭所有 entry admission 与打开的传输 capability，再触发 abort。
 在既有有界释放期限内收拢 transport 资源后冻结账本；同次 Assertions 预发布结果将 entryIndex 绑定为正式 entryId。
-Assertions 与 Judge 附件在同一 Attempt publication closure 中提交；费用完整性不依赖 QA 判定或审计正文是否可读。
+Assertions 与 Judge 附件属于同一份判分，与 Attempt 在同一 publication 中提交；费用完整性不依赖 QA 判定或审计正文是否可读。
 传输的首次回执截止、entry 局部超时和释放上限由 [Judge 生命周期](../../judge/architecture.md#judge-传输生命周期) 拥有。
 
 ## 崩溃与 recovery
@@ -81,7 +82,7 @@ Linux 与 Darwin 是提供这种证据的平台，两者使用同一判定规则
 
 它以两阶段、可重试的 `active → recovering → interrupted` 收口。
 第一笔短事务 fence owner generation、写入精确 recovery actor，并清除仅属该 owner 的未发布 aggregate。
-遗留 aggregate 完成闭包校验与 seal 后，第二笔短事务重验 actor/generation、写 recovery receipt，并把 Run 与 pending-Planned attempt absence reasons 共同收口。
+第二笔短事务重验 actor/generation、写 recovery receipt，并把 Run 与 pending-Planned attempt absence reasons 共同收口。
 
 绑定 State 时，这笔事务先按 [State 事实终结](../../experiments/data-model.md#状态事实终结) 对账并终结全部 execution，再写同一 cutoff 的 Run 终态。
 集合 recovery 必须调用这个 Run recovery actor；Run recovery 不释放 State 租约，也不执行 Experiment after。
@@ -98,16 +99,15 @@ Session 与这个 Run 的终态共同提交；取证不足或事务失败时共�
 仍存活或无法证明已终止的 owner 保持原锁，不因另一个 Run 的恢复被接管。
 Session 终结不释放 State 租约；租约仍由既有的显式集合 recovery 完成 after 与整组释放。
 
-恢复先 fence writer generation，再清除未发布数据，并由既有的 metadata、closure verification、分批 Seal inventory 与 seal publication 路径封口遗留 aggregate。
-已发布 Attempt 的 closure 与 identity 保持不变；缺失 Planned attempt 只形成 absence Member，不补造 Attempt。Run 和 Session 终态只在 aggregate 已封口后提交。
+恢复先 fence writer generation，再清除未发布数据，然后从行数据计算封口摘要。步骤见[中断恢复](../../result-retention/data-model.md#中断恢复)。
+已发布 Attempt 的 closure 与 identity 保持不变；缺失 Planned attempt 只写 absence，不补造 Attempt。封口摘要与 Run、Session 终态在同一事务提交。
 
-终态 Run 的 exact recover 可以修复遗留 open aggregate 或活动 Session；没有残留时仍以 `run-terminal` 拒绝。
-这种修复保持原 Run state、completedAt、publication cutoff、absence 与 Attempt，返回原有终态；维护 actor 只取得遗留 aggregate 的封口权限，不重新开放 Attempt publication。
-所有 Run 都已终态且所属 aggregate 已封口时，才可在精确 owner 终止证明下终结 Session。
+终态 Run 的 exact recover 可以终结遗留的活动 Session；没有残留时仍以 `run-terminal` 拒绝。
+这种修复保持原 Run state、completedAt、publication cutoff、absence 与 Attempt，返回原有终态，不重新开放 Attempt publication。
+所有 Run 都已终态时，才可在精确 owner 终止证明下终结 Session。
 
 恢复保留已发布 Attempt 的完整传递引用闭包，以及已经持久化的 Run 附件。
 缺失历史附件时拒绝恢复，诊断列出 Run、Attempt 与缺失 family；不能从当前 worktree 重建历史。
-只有遗留 recovery receipt 与未被 recovery generation fence 的 open aggregate 共同证明旧恢复路径时，诊断才说明旧版本 recover 的数据丢失故障。
 
 任一步崩溃留下 `recovering`，只能由新的精确 recovery actor 重试，不能把它猜回 active 或 free。证据不足时 fail closed；没有 TTL、heartbeat expiry 或“看起来很久”接管。
 
@@ -128,6 +128,6 @@ owner 仍在运行时等它正常收口；owner 已终止时先对该 Run 执行
 删除在 canonical `.niceeval/record.sqlite` 的一个事务中验证引用、删除可删 rows 并发布 tombstone。
 事务前 crash 不改变事实；事务提交后，新的 PublicationCutoff 不再读取该 Run。删除不产生另一份 SQLite。
 
-Record open 只接受当前格式标记与精确 schema。旧格式明确拒绝，保留原件并提示重跑或删除存储。
+Record open 只接受当前格式标记与精确 schema。格式不符时明确拒绝，保留原件并提示[移走存储](../../result-retention/cli.md#结果库格式不符)。
 未知格式、损坏数据或无法证明安全的旧 locks / sessions 均拒绝打开并保留原件，不尝试迁移或自动清空。
 checkpoint、空间回收、generation lease 与 staging GC 都由内部 adapter 管理，不形成 maintenance 命令。

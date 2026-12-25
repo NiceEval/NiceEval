@@ -1083,45 +1083,45 @@ NiceEval 自己维护、供用户审阅 Run、Attempt 与证据的本机 SPA；�
 
 ## 可重评分 Eval {#replayable-eval}
 
-Roadmap 候选：用独立 execution 与 grading definition 保存完整多轮证据，并允许只对 sealed Execution graph 重新评分
+封存一次执行的全部交互，使判据、Judge 或评分故障变化后只重新判分、不重跑被测 Agent 的能力
 
-契约：[可重评分 Eval](roadmap/replayable-grading/README.md)
+契约：[可重评分 Eval](feature/replayable-grading/README.md)
 
 其它写法：`Replayable Eval`。
 
-## Execution graph {#execution-graph}
+## 交互记录 {#interaction-log}
 
-Roadmap 候选：保存一次 replayable Agent 执行的 Session、Turn、Action、显式材料、provenance 与 ExecutionOutcome 的 sealed semantic source graph
+Attempt 的 `niceeval.interaction-log` family：按开始次序封存 `test(t)` 对 Agent 与 Sandbox 的每次交互、参数和完整结果，供重判逐项核对
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#execution-source)
+契约：[可重评分 Eval 架构](feature/replayable-grading/architecture.md#interaction-log)
 
-## Grading {#grading}
+其它写法：`Interaction log`。
 
-Roadmap 候选：当前 GradingDefinition 对一份 sealed Execution graph 复用或产生 Judge Evaluation，再建立不可变 Grading Claim
+## 判分 {#grading}
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#judgeevaluation-与-gradingclaim)
+对一个 Attempt 的一次不可变评分，包含全部 Assertion entry、Note、Judge 用量与来源；同一 Attempt 可以有多份判分
 
-## GradingRun {#grading-run}
+契约：[可重评分 Eval 架构](feature/replayable-grading/architecture.md#判分)
 
-Roadmap 候选：对一个 Experiment Run 已写入 Record 的 SampleManifest 执行或复用全部 Grading 的持久批次
+其它写法：`Grading`。
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#gradingrun-与-gradedsample)
+## 判分身份 {#grading-identity}
 
-## GradingResult {#grading-result}
+决定已有判分能否沿用的输入摘要，包含 Eval 源码、数据、Judge 与评估算法；它与执行身份分开比较
 
-Roadmap 候选：单项 Grading 按 pass 或 score evaluation kind 判别的终态，与 ExecutionOutcome 分开保存
+契约：[可重评分 Eval 架构](feature/replayable-grading/architecture.md#两种身份)
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#gradingrun-与-gradedsample)
+其它写法：`gradingIdentityDigest`。
 
-## SampleManifest {#sample-manifest}
+## Run 归档 {#run-archive}
 
-Roadmap 候选：一个 Experiment Run 写入 Record 的候选分母、Execution graph 引用、carry provenance 与 coverage
+收口的 Run 在 `.niceeval/archive/` 中的稳定 JSON 文件，保存成绩、身份与用量，供后续 NiceEval 版本查看、比较和沿用
 
-契约：[Replayable Architecture](roadmap/replayable-grading/architecture.md#gradingrun-与-gradedsample)
+契约：[结果保留](feature/result-retention/README.md)
 
 ## Judge Material View {#judge-material-view}
 
-Roadmap 候选：从受管 Execution 或 Grading definition source 创建、只能绑定到 recipe input 的私有品牌 Judge 输入句柄
+Roadmap 候选：从受管 Execution 或 Eval definition source 创建、只能绑定到 recipe input 的私有品牌 Judge 输入句柄
 
 契约：[Judge Material Library](roadmap/judge-runtimes-material/library.md)
 

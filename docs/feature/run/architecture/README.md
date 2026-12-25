@@ -4,6 +4,7 @@ Run Core 拥有 Run、expected Planned attempt、Planned attempt binding、Attem
 Experiment 拥有计划、absence reason 与复用资格；Inspection 拥有固定 cutoff 下的读取和聚合。SQLite adapter
 实现事务与持久化，但不进入公开领域 API。
 物理分块、command 重试、短事务与公平写入由 [SQLite 存储与资源生命周期](storage.md) 定义。
+表、实体关系与封口摘要由[结果库的数据模型](../../result-retention/data-model.md)定义。
 
 ## Canonical Record 与运行中状态
 
@@ -13,6 +14,7 @@ teardown obligation、Run close、recovery 与 deletion 也写入这一份 Proje
 
 产品与内部 adapter 都不得为 Run、Attempt、publication 或 Coordination 建立第二份 SQLite、sidecar 或逐文件锁。
 中间态由行状态、Run writer generation 与 project barrier 隔离，不由文件边界隔离。
+收口后写出的 [Run 归档](../../result-retention/architecture.md)不是第二份工作存储：运行、恢复与当前格式的读取都不使用它。
 
 未发布 aggregate 的所有可变行都携带 `runId`、`attemptId` 与 `writerGeneration`。每次 mutation 在数据库事务内验证 project
 barrier 为 `open`、Run 为 `active`、generation 匹配，并要求 Attempt 为 `staging` 或 `sealing`。任一条件不符都返回具名失败；
@@ -58,20 +60,21 @@ Attempt Core 的 `outcome` 为 `completed`、`errored`、`cancelled` 或 `interr
 两个位置的原因都在 Attempt 封存时按已登记的敏感值脱敏，使用 256 UTF-8 字节的诊断文本预算。裁剪时保存 `skipReasonTruncated: true`。
 
 这些可选字段属于现有 Core JSON。历史 payload 保留原始字节，读取规则见 [Verdict 架构](../../verdict/architecture.md#core-终态的读取)。
-SQLite 布局、Record 格式标记、`executionIdentityDigest`、`slotId` 与 locator 沿用原规则。
+它们不影响 `executionIdentityDigest`、`slotId` 与 locator。
 
 ## Attempt publication
 
 origin publication 是一个短事务。它必须同时：
 
 1. 验证 Run 仍为 `active`、writer generation 匹配且 Planned attempt 为空；
-2. 提交 immutable Attempt closure 与 `AttemptPublicationIdentity`；
-3. 写入该 Planned attempt 的 origin binding；
+2. 提交 immutable Attempt closure、它的首份判分与 `AttemptPublicationIdentity`；
+3. 写入该 Planned attempt 的 origin binding，同时引用 Attempt 与判分；
 4. 取得单调 publication revision。
 
-事务前先在短事务中增量写入 aggregate，并在事务外流式形成 closure manifest 与 digest。
+事务前先在短事务中增量写入 aggregate，并在事务外流式计算 closure digest。
+digest 由行数据按固定次序得出，不另存 manifest。
 
-publication transaction 验证 Run 仍为 `active`、writer generation 匹配、Attempt 为 `sealing`、manifest 与引用闭包完整、
+publication transaction 验证 Run 仍为 `active`、writer generation 匹配、Attempt 为 `sealing`、digest 与引用闭包完整、
 Planned attempt 为空。随后一次 `BEGIN IMMEDIATE` 冻结 aggregate、提交 `AttemptPublicationIdentity` 与 origin binding，
 并取得同一个 revision。
 该 revision 同时进入项目级 publication cutoff；Inspection 不需要等待 Run teardown，便可在固定 cutoff 下读取完整 closure。
@@ -79,8 +82,9 @@ Planned attempt 为空。随后一次 `BEGIN IMMEDIATE` 冻结 aggregate、提�
 事务前崩溃时公开结果没有该 Attempt；提交后崩溃时公开结果完整包含它。迟到 append、旧 generation、重复 publish 与 command
 retry 都不能修改已发布 closure。
 
-carry 与 accept 不复制 Attempt。reference binding transaction 只允许引用已经发布、且通过当次 policy 资格检查的
-Attempt。该事务在目标空 Planned attempt 原子写入 `{ attemptId, originRunId, originSlotId, publicationIdentity, action }`。
+carry、accept 与重判不复制 Attempt。reference binding transaction 只允许引用已经发布、且通过当次 policy 资格检查的
+Attempt。该事务在目标空 Planned attempt 原子写入 `{ attemptId, gradingId, originRunId, originSlotId, publicationIdentity, action }`。
+action 为 `regraded` 时，同一事务发布新判分；其它引用只指向已发布的判分。
 origin publication 与 reference binding 竞争同一个 Planned attempt CAS，恰有一个可以成功。origin Run 是否已经收口不改变
 Attempt identity；即使 origin Run 仍为 `active`，已发布 Attempt 也可以被引用。
 
@@ -132,26 +136,27 @@ generation 都绑定同一 cutoff；无法在当前 generation 继续时返回 r
 | 读取 | 访问路径 | 使用者 |
 |---|---|---|
 | 固定 cutoff | publication clock 单行 | 全部 Inspection 与 reuse planning |
-| exact Run | run resource 主键 | `run.get`、`show run:<run-id>`、reuse source |
+| exact Run | Run 主键 | `run.get`、`show run:<run-id>`、reuse source |
 | exact locator | `(attempt_locator, origin_run_id, attempt_id)` | Attempt operation、显式采用 |
-| Experiment 的 Run | Run 行的 `(experiment_id, run_id)` | `experiment.get` |
-| Experiment 的 source 候选 | run resource 的 `(experiment_id, created_revision, run_id)` | reuse source barrier |
-| 逻辑位置的最近 Run | expected Planned attempt 的 `(eval_id, attempt_ordinal, run_id)`，与上一行联用 | reuse source barrier |
+| Experiment 的 Run | Run 的 `(experiment_id, created_revision, run_id)` | `experiment.get` |
+| Experiment 的 source 候选 | 同上 | reuse source barrier |
+| 逻辑位置的最近 Run | Planned attempt 的 `(eval_id, attempt_ordinal, run_id)`，与上一行联用 | reuse source barrier |
 | 全量 Run 列表 | `(created_revision, run_id)` | `run.list`、当前 Results |
 
-每个 Run 行都有 typed `experiment_id`；读取不按 Core JSON 回退筛选。没有 run resource 的历史 Run 只经 Run 行索引被发现。
+每个 Run 行都有 typed `experiment_id`；读取不按 JSON 正文筛选。
 索引只保存身份与可见性，不保存 Inspection result、聚合指标或 policy 判断。
 
 ## 删除不变量
 
 Run 只拥有自己的 origin Attempts，不拥有引用来的 Attempt。删除只接受 exact 终态 Run；`active` Run 必须先经
 有证据的 recovery 收口。delete 与 reference binding 共用序列化边界，并在事务内重验目标 Run 与所有 origin
-Attempts 的 incoming references。
+Attempts、判分的 incoming references。
 
 reference 先提交时，delete 拒绝并列出依赖 Run 与 AttemptLocator；delete 先提交时，后续 binding 返回
 `source-run-deleted`。删除 reference-only binding 不影响 origin Attempt。v1 不提供 force 或 cascade。
 
 成功删除在 canonical SQLite 的一个事务中移除该 Run 的可删 rows，并发布带 revision 的 deletion tombstone。
+提交后删除该 Run 的归档；中途崩溃由下一次写打开补删。
 事务回滚时公开事实不变；提交后新 cutoff 不再看到该 Run 或其 origin Attempts。删除始终保持 reference 检查的线性化边界，
 不建立 private database、不替换 canonical 文件。
 
@@ -193,19 +198,20 @@ source adapter 只以文件只读方式捕获到私有目录，不让 SQLite 打
 整个 Record 只有存储本身的一个格式标记。reader、writer 与 maintenance 在读取事实或执行写入前核对它。
 标记形如 `niceeval.record.<n>`，`<n>` 是递增整数；当前 schema 的任何对象、列或约束变化都必须递增它，使旧存储在格式核对处被拒绝，而不是落到 schema allowlist 的不匹配错误。
 表名前缀是固定的命名空间，不表示格式版本，也不随标记改变。
-标记不符时明确说明数据由旧版 NiceEval 写入，需要重跑或删除该存储；原文件保持不变。
-不存在的路径通过原子 bootstrap transaction 初始化；并发创建者只能接受完整提交的当前 schema。
+标记不符时明确拒绝，给出移走该存储的命令与可载入的归档数；原文件保持不变。
+消息与后续步骤见[结果库格式不符](../../result-retention/cli.md#结果库格式不符)。
+不存在的路径通过原子 bootstrap transaction 初始化，并在同一事务中载入已有归档；并发创建者只能接受完整提交的当前 schema。
 
 当前 schema、owner、Content、引用与 publication closure 仍逐项校验。格式标记不能代替完整性校验。
 官方 family 不各自声明 persistence revision 或 schemaVersion；第三方 persistence 保留自己的独立契约。
-不提供历史 baseline、兼容 decoder、备份、迁移链或迁移命令。
+结果库不提供历史 baseline、兼容 decoder、备份、迁移链或迁移命令。跨版本读取只由归档承担。
 
 ## 展示 Note 的持久化
 
-`niceeval.attempt-note` family 随 Attempt publication 保存 Note 列表。
+`niceeval.attempt-note` family 由判分拥有，随判分发布保存 Note 列表。
 每项含 `label`、零起始且连续的 `sequence`、JSON `value` 与可选 `unit`；顺序与调用顺序一致。
 它与 Assertions 分开保存，不参与 Verdict、score、coverage 或 Assertion 数量。
-当前格式的 Attempt 没有该 family 时读取为空列表，不补造 Note；旧 Record 格式在读取前拒绝。
+当前格式的判分没有该 family 时读取为空列表，不补造 Note；旧 Record 格式在读取前拒绝。
 
 ## State 的持久事实与 portable gate
 

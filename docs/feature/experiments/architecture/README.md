@@ -171,17 +171,17 @@ owner evidence，并更换 recovery id 与 actor。free 的 `previous` 必须与
 
 具名 reuse planning（`project-target/v2`）接收当前目标、固定 cutoff 的已发布事实与本次 policy。它按
 [Reuse planning](cache.md#project-targetv2-的-source-barrier) 选择 source barrier，先判定每个位置的适用性，
-再形成 `reuse | execute` 动作。只读计划不分配 Invocation、Run 或 Planned attempt ID。
+再形成 `reuse | regrade | execute` 动作。只读计划不分配 Invocation、Run 或 Planned attempt ID。
 
-invocation coordinator 持有完整的 `ExecutionReusePlan`。planner/scheduler 只接收 execute 子序列，不能访问
-Record 或重做资格判断。writer 最后接收 target、reuse intents 和 executed outcomes：reuse 与实际执行位置
+invocation coordinator 持有完整的 `ExecutionReusePlan`。Host 先完成 [regrade](../../replayable-grading/architecture.md#调度)。
+planner/scheduler 只接收 execute 子序列，不能访问 Record 或重做资格判断。writer 最后接收 target、reuse intents 和 executed outcomes：reuse 与实际执行位置
 都写相同的 Member 形状；前者成为 reference，后者连同新 Attempt 成为 origin。
 
 reference Member 的永久 Core 保存：
 
 - 当前 Run 与 Planned attempt identity；
-- 被采用的 `{ originRunId, attemptId }`；
-- `carried` 或 `accepted` action。
+- 被采用的 `{ originRunId, attemptId, gradingId }`；
+- `carried`、`accepted` 或 `regraded` action。
 
 没有已发布 Attempt 的 Planned attempt 不创建 Member。active Run 中它是 pending。Run close 时只能从以下闭集选择
 absence reason：`early-exit-satisfied | budget-exhausted | stopped-by-failure |

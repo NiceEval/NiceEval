@@ -45,7 +45,7 @@ interface RegradeBlocked {
 }
 ```
 
-`IdentityDelta` 使用[现有差异结构](../../feature/experiments/architecture/cache.md#差异说明)。
+`IdentityDelta` 使用[现有差异结构](../experiments/architecture/cache.md#差异说明)。
 执行身份本身不同时没有 `regradeBlocked`，原因由差异说明给出。
 
 ## 不能重判的原因

@@ -65,6 +65,8 @@ Roadmap 与 Design 候选也使用这套正文文件；Feature 与 Roadmap 的�
 - [Inspection](inspection/README.md)：固定 operation、闭合结果与 `show` 读取。
 - [Judge](judge/README.md)：裁判模型配置、调用与 unavailable。
 - [Plugins](plugins/README.md)：带稳定身份的生命周期组合语法。
+- [可重评分 Eval](replayable-grading/README.md)：判据或 Judge 变化后用封存的交互重判，不重跑 Agent。
+- [结果保留](result-retention/README.md)：Run 归档、升级后的旧成绩与结果库数据模型。
 - [Run](run/README.md)：Run 生命周期、Attempt publication 与精确引用。
 - [Sandbox](sandbox/README.md)：隔离的执行资源。
 - [State](state/README.md)：跨 Attempt 保留的 Sandbox 状态，按 cohort 隔离，并在 Run 中写明每条 Attempt 的状态起点。

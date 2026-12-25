@@ -63,7 +63,7 @@ byte length，再把 bounded chunks 交给 storage worker。读取时 `byteLengt
 admission，`stream` 才读取 chunk rows。
 
 source navigation 用 durable `turnId`、`sourceItemId`、digest 与坐标连接 origin Run facts。reference 不授予 Content capability，
-也不复制 origin Attachment。Attempt、Run、family 与 logical identity 必须由 generic Seal inventory 穷尽验证。
+也不复制 origin Attachment。Attempt、Run、family 与 logical identity 必须由[封口摘要](../../result-retention/data-model.md#封口)穷尽覆盖。
 
 ## Reader-side views
 

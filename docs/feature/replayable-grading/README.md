@@ -31,7 +31,7 @@ Run
 - **执行**：发给 Agent 的消息、Agent 的回复、Sandbox 操作及其结果。它由执行身份标识。
 - **判分**：全部 Assertion、Judge 结果、Verdict 或 Score。它由判分身份标识，一次执行可以有多份判分。
 
-执行时，`t` 上的每次交互连同结果写入[交互记录](architecture.md#execution-source)。
+执行时，`t` 上的每次交互连同结果写入[交互记录](architecture.md#interaction-log)。
 重判以当前源码再次运行 `test(t)`，由交互记录回答每一次交互。Agent 与 Sandbox 都不启动。
 
 当前源码要求的交互与记录不一致时，记录不能代表这份源码的执行，该 Attempt 必须重跑。
@@ -54,10 +54,32 @@ Run
 
 ## 范围
 
-本方向不恢复 Sandbox，也不保存工作区快照。它不把旧判分改写成新判分，也不让作者声明“这段代码可以重放”。
-绑定 State 的位置沿用[现有规则](../../feature/state/architecture.md#结果携带)，每次真实执行。
+重判不恢复 Sandbox，也不保存工作区快照。它不把旧判分改写成新判分，也不让作者声明“这段代码可以重放”。
+绑定 State 的位置沿用[现有规则](../state/architecture.md#结果携带)，每次真实执行。
 
 结果的长期保存与库表由[结果保留](../result-retention/README.md)拥有。
+
+## 性质
+
+### 重判等于重跑判分 {#regrade-equivalence}
+
+观察重判所得 Verdict、Score 与逐项断言。对同一次执行，它们与当前源码在原执行现场直接判分的结果相同；不能保证相同时不发布判分。
+动作包括生成任意轮次、命令与断言，修改判据、消息、上传内容或次序，并加入时间、随机数与共享模块状态。
+
+### 重判不启动 Agent {#regrade-no-agent}
+
+观察 Agent、Sandbox 与 Judge 的调用次数。标为 `regrade` 的位置不启动 Agent 或 Sandbox，只产生必要的 Judge 调用。
+动作包括改判据、改阈值、换 Judge 模型、使 Judge 失败后恢复，并组合 `--regrade` 的三种写法。
+
+### 旧判分不变 {#grading-immutable}
+
+观察旧 Run 与旧判分的公开读取。任何次数的重判、中断或并发重判之后，它们的内容不变，新判分要么完整可读，要么不存在。
+动作包括连续重判、在发布前后终止进程，以及删除被引用的 Run。
+
+### 身份分类 {#identity-classification}
+
+观察 `--dry --json` 的动作与差异。影响执行的输入变化时必为 `execute`；只影响判分的输入变化时为 `regrade`，或带原因的 `execute`；两者都不会显示为 `reuse`。
+动作包括逐项改变 Eval、Experiment、Sandbox 与 Judge 的公开字段。
 
 ## 入口
 

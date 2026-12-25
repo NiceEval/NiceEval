@@ -8,4 +8,4 @@
 - [LLM Judge](../judge-runtimes-llm/README.md) —— 用 provider profile、判分 recipe 与静态判分图执行原生模型判定。
 - [Agent Judge](../judge-runtimes-agent/README.md) —— 让独立 Direct 或 Sandbox Agent 在授权 workspace 与受管工具范围内调查证据。
 
-两种 runtime 都只产生 Judge Evaluation；Grading Claim 把它投影为 AssertionResult。Attempt 生命周期与最终四态折叠仍由 [Assertions](../../feature/assertions/README.md) 和 [Verdict](../../feature/verdict/README.md) 拥有。
+两种 runtime 都只产生 Judge Evaluation；[判分](../../feature/replayable-grading/architecture.md#判分)把它投影为 AssertionResult。Attempt 生命周期与最终四态折叠仍由 [Assertions](../../feature/assertions/README.md) 和 [Verdict](../../feature/verdict/README.md) 拥有。

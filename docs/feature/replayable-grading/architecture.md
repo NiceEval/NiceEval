@@ -17,7 +17,7 @@ Run Core 拥有执行与判分的发布，表结构见[结果库](../result-rete
 
 ## 两种身份
 
-现有执行指纹拆成两份摘要，都在同一次规划中算出：
+每个目标位置有两份摘要，在同一次规划中算出：
 
 | 输入 | 执行身份 | 判分身份 |
 | --- | --- | --- |
@@ -33,14 +33,14 @@ Run Core 拥有执行与判分的发布，表结构见[结果库](../result-rete
 Eval 源码、loader 数据和上传文件也会影响执行。重放逐次核对消息、上传内容与命令，因此影响执行的变化会表现为交互不一致。
 
 源码图不再进入执行身份，所以 `diff`、tags、metadata 与 workspaceAccess 等字段必须逐项写入执行身份。
-新增 Eval 字段时，未声明归属的字段默认进入执行身份。超时仍按现有规则单独判断。
+新增的 Eval 字段或行为计数没有声明归属时，默认进入执行身份。超时仍按现有规则单独判断。
 
 Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函数内部的变化。
 此时执行身份额外包含完整的 Eval 源码图，源码变化直接重跑。由受管 action 组成的 Sandbox layer 已有内容身份，不受此限。
 
 ## 处理选择
 
-来源位置先按[现有规则](../../feature/experiments/architecture/cache.md#project-targetv2-的-source-barrier)选出，再依次判断：
+来源位置先按[现有规则](../experiments/architecture/cache.md#project-targetv2-的-source-barrier)选出，再依次判断：
 
 1. 执行身份不同、执行没有完成，或执行时长不合格：`run`。
 2. 两种身份都相同，判分完整：`reuse`。
@@ -49,7 +49,7 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 
 判分出错不影响执行是否合格。执行自身的 `errored`、`cancelled` 与 `interrupted` 不能重判。
 
-## 交互记录 {#execution-source}
+## 交互记录 {#interaction-log}
 
 `niceeval.interaction-log` 是 Attempt 的固定 family，与执行一起封存。它按开始次序保存每次交互的种类、参数、结果与起止次序。
 
@@ -66,9 +66,9 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 两个推进类交互在时间上重叠时，记录不能确定 Sandbox 当时的状态，该 Attempt 不可重放。
 
 命令结果保存完整 stdout、stderr 与退出码；Turn 保存完整事件、`data`、状态、用量与证据覆盖。
-现有 `niceeval.agent-turns` 只保存摘要，`niceeval.sandbox-commands` 会去除控制字符，两者都不能代替交互记录。
+`niceeval.agent-turns` 只保存摘要，`niceeval.sandbox-commands` 会去除控制字符，两者都不能代替交互记录。
 
-环境变量只保存名称与值的摘要。其它内容按[现有规则](../../feature/run/architecture/observability-attachments.md)脱敏。
+环境变量只保存名称与值的摘要。其它内容按[现有规则](../run/architecture/observability-attachments.md)脱敏。
 任何一项因脱敏、采集失败或存储限制而与真实值不同时，整份记录标为不可重放，并保存原因。
 
 ## 能否重放
@@ -110,7 +110,7 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 
 Agent Judge 只能沿用相同定义的完整结果。定义变化或上次失败时需要原 Sandbox，因此重跑。
 
-## 判分与 Judge 求值 {#judgeevaluation-与-gradingclaim}
+## 判分
 
 一份判分包含全部 Assertion entry、Note、Judge 用量、Verdict 所需事实，以及下列来源：
 
@@ -130,7 +130,7 @@ interface GradingDocument {
 
 判分写入后不可修改。新判分不删除、不覆盖旧判分，也不改变旧 Run 中的 Verdict。
 
-## 当前判分的选择 {#gradingrun-与-gradedsample}
+## 当前判分的选择
 
 Planned attempt binding 同时引用 Attempt 与一份判分。历史 Run 永远显示它自己绑定的判分。
 重判由新的 Run 发布，新 binding 的 action 是 `regraded`，引用原 Attempt 和新判分。

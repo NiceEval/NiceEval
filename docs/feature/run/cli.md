@@ -140,7 +140,7 @@ interface RunRecoverOrphanedDocument {
 导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。
 加上 `--public` 时，进一步裁剪重型内部附件族、原始断言大块 material 与锁文件或超大文件 diff。
 同时对保留载荷与源码正文做密钥与宿主机路径脱敏（默认采集 `.env`，可用 `--env-file <file>` 指定）并执行 fail-closed 泄漏检查；显式传入的 `--env-file` 不存在或为目录时直接拒绝。
-导出器重算全部 digest、inventory 与 Run seal；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 [Inspection SDK](../inspection/library.md#high-level-reader) 无差别打开。
+导出器重算全部 closure digest 与 Run seal digest；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 [Inspection SDK](../inspection/library.md#high-level-reader) 无差别打开。
 
 `--out <file>` 默认保护已有文件：目标路径已存在时立即返回 `record-command-conflict` 且零覆盖，交付时以原子无覆盖方式落盘。
 传入 `--overwrite` 后，导出器在同文件系统同级临时目录完成写入与只读完整性验证，再原子替换 `--out` 并清除陈旧的 `-wal` 与 `-shm` 伴随文件。
@@ -155,9 +155,9 @@ interface RunRecoverOrphanedDocument {
 
 canonical Record 固定为项目内 `.niceeval/record.sqlite`。受控退出会自动 close writer、checkpoint、truncate WAL，并以内建
 只读验证通过后才成功。portable gate 仅由正在收尾的 Invocation 发起，且任何 active work 都会完整拒绝；该文件本身即可直接复制或归档。
-跨机器分片汇合使用 `run import`，离线审计交付选定子集使用 `run export`；无需手工运行 `clean` 或 `migrate` 命令。
+跨机器分片汇合使用 `run import`，离线审计交付选定子集使用 `run export`；不存在 `clean` 或 `migrate` 命令。
 
 `show`、`compare`、`run list` 与 `view` 可以直接读取当前格式的 portable Record，无需先运行评估。
-旧格式拒绝打开，并提示重跑或清理存储；原件不被改写。
+格式不符时拒绝打开，并提示[移走存储](../result-retention/cli.md#结果库格式不符)；原件不被改写。
 `show --record <file>` 的外部输入必须是已交付、无并发修改的单文件 Record。未知格式、非空 WAL、损坏文件或无法证明的 owner 状态明确拒绝。
 项目 operational 读取保留当前格式的实时事实；输入选择、原件保护与失败边界统一见 [格式准入](architecture/README.md#格式准入)。

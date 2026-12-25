@@ -1,10 +1,10 @@
 # 用 Judge Graph 评估多项材料
 
-在 Grading callback 内，把需要的材料作为具名槽交给一个静态 recipe。配方内部可以检查多个维度，并以版本化、确定性规则产生一个最终 measurement。
+在 `test(t)` 内，把需要的材料作为具名槽交给一个静态 recipe。配方内部可以检查多个维度，并以版本化、确定性规则产生一个最终 measurement。
 
 ```ts
-const turn = g.turn("answer");
-const reference = g.material.referenceText({
+const turn = await t.send("退款期限是多久？");
+const reference = t.material.referenceText({
   name: "expected-answer",
   text: "回答应给出结论、依据与可执行步骤。",
 });
@@ -18,7 +18,7 @@ const check = judge.check({
   },
 });
 
-g.judge.llm(check).gate(0.8).label("答案质量");
+t.judge.llm(check).gate(0.8).label("答案质量");
 ```
 
 这在 Pass Eval 中登记一条 condition。Score Eval 使用同一 handle 的 `.score(5)`，不复制 recipe，也不启动第二个 evaluator。

@@ -44,13 +44,14 @@ labels 以 `labels: cohort=baseline, size=3` 这样的摘要显示；没有标�
 ### `--dry`
 
 `--dry` 在固定 cutoff 运行 `project-target/v2`，展示 policy identity、effective options、
-每个目标位置的当前 reuse / gap，以及本次 reuse / execute 动作。完整人读形态见
+每个目标位置的当前 reuse / gap，以及本次 reuse / regrade / execute 动作。
+重判动作与不能重判的原因见[预览](../../replayable-grading/cli.md#预览)。完整人读形态见
 [dry plan 输出案例](output/dry-plan.md)。
 
 人读原因使用 [Inspection 的人读短语](../../inspection/cli.md#当前-results)；不打印 `gap` 或原因码。
 同一行的相同原因聚合为 `Not run yet ×4`，不同原因分别计数；机器计划保留逐位置的完整原因与 issues。
 
-reuse planning 先精确比较当前与历史 Core expected Planned attempt 的组合 `executionIdentityDigest`，并要求历史 Core
+reuse planning 先精确比较当前与历史 Core expected Planned attempt 的 `executionIdentityDigest` 与 `gradingIdentityDigest`，并要求历史 Core
 Attempt outcome 为 `completed`。它从 Assertions 折叠可采用 Verdict，再从 Observability 读取完整真实 timing。
 source 按每个逻辑位置的 Run create publication revision 选择，包含 pending 与空位置，不回扫更旧 Run。
 完整 scored 同样可以沿用；Pass Verdict 与 Score 结果不互相转换。
@@ -59,7 +60,7 @@ Assertions/Observability 缺失、partial、损坏或不支持，或 timing 超�
 的具名 gap。它不会猜成“从未运行”或 duration `0`。
 
 `identity-mismatch` 与 `adoption-unproven` 位置附带[具名差异或不可解释诊断](../architecture/cache.md#差异说明)，例如 `config:judge.model`
-或 `identity-domain-changed`。NiceEval 升级引起的身份差异按[身份域变更](../architecture/cache.md#niceeval-身份域变更)直接沿用，或说明必须重跑的变更名。
+或 `identity-domain-changed`。NiceEval 升级引起的身份差异按[身份域变更](../architecture/cache.md#niceeval-身份域变更)说明必须重判或重跑的变更名。
 
 `--dry` 不建立 Invocation 或 Run。它在一个固定 `PublicationCutoff` 下读取已发布 Attempt；已发布只表示可读，是否可沿用仍由当次 policy 判定。
 与相同目标的 `project.get` 相比，运行选项只能改变执行动作；`--rerun all` 不把 covered 位置改成当前 gap。
@@ -434,6 +435,7 @@ CI 用退出状态判断门禁，使用 `--junit` 输出平台注解。JUnit 由
 
 argv、配置发现或 selector 无法形成 Invocation 时，命令以非零状态输出 `error:`。有限且确定的语法错误可以附
 `usage:`，有对应公开说明时可以附 `docs:`；不输出猜测性的 `fix:`。因为尚未建立 `invocationId`，这类错误没有 receipt。
+| 重判 | `--regrade` | 选择自动重判、只重判或全部重新求值 Judge，见[重判参数](../../replayable-grading/cli.md#参数) |
 
 ## 相关阅读
 

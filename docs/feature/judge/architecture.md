@@ -341,8 +341,8 @@ pi 依赖的可达版本由既有依赖闭包身份追踪；影响执行的适�
 评审中读到的文件与模型输出是结果事实，不追加入执行前 identity。
 
 新增 ScoreMatch 类型不能仅靠运行时登记的 digest 声称 Eval 已正确重规划；规划端须从既有源码闭包和声明配置捕获定义输入。
-Agent Judge、普通 Judge 与模拟用户各保留一个不能由文本表达的行为计数，只进入依赖该能力的 Eval 身份。
-系统提示、工具说明、提交 Schema 与内置判据按实际内容求摘要；变更后的受影响 Eval 重新执行。
+Agent Judge、普通 Judge 与模拟用户各保留一个不能由文本表达的行为计数，只进入依赖该能力的 Eval 身份。前两者进入判分身份，模拟用户进入执行身份。
+系统提示、工具说明、提交 Schema 与内置判据按实际内容求摘要；变更后的受影响 Eval 按[处理选择](../replayable-grading/architecture.md#处理选择)重判或重跑。
 NiceEval 组件变化由 [身份 manifest](../experiments/architecture/cache.md#niceeval-身份域变更)解释，不要求历史身份重建。
 
 历史结果保持原解释，不能因新 reader 支持 Agent Judge 就重写历史 measurement 或材料。
@@ -556,8 +556,8 @@ Query call 保留 entryId，客户端通过当前 Attempt locator 与 entryId �
 
 ### 持久形状
 
-Attempt family `niceeval.judge-usage` 使用当前 exact payload，沿用 Record family 存储，不改写历史应用 usage family。
-附件通过现有 attachment manifest/body 事务随 Attempt 发布；官方 family 的格式准入由 Record 统一拥有。
+判分 family `niceeval.judge-usage` 使用当前 exact payload，沿用 Record family 存储，不改写应用 usage family。
+每份判分只登记自己发起的调用；重判引用旧 Judge 结果时不重复计费。附件随[判分](../replayable-grading/architecture.md#判分)发布；官方 family 的格式准入由 Record 统一拥有。
 
 ```ts
 interface JudgeUsageCall {

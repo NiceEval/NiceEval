@@ -1,7 +1,7 @@
 # 结果库的数据模型
 
-结果库是项目唯一的 `.niceeval/record.sqlite`。每项事实只存一次，Run、Slot、Member 与封口清单不再各有副本。
-格式标记使用下一个整数；归档、判分与本页的表结构在同一次格式变更中启用。
+结果库是项目唯一的 `.niceeval/record.sqlite`。Run、计划位置、Attempt 与判分的每项事实都只存一次。
+格式标记为 `niceeval.record.4`，它同时启用交互记录、判分、归档与本页的表结构。其它标记一律拒绝打开。
 
 ## 实体
 
@@ -13,15 +13,16 @@ Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N
 
 | 表 | 每行保存 | 写入时机 |
 | --- | --- | --- |
-| `runs` | 身份、Invocation、Experiment、冻结的 Run Context、writer generation、终态、`created_revision`、`close_revision`、`seal_digest` | 创建一次，收口时更新终态 |
+| `runs` | 身份、Invocation、Experiment、冻结的 Run Context、writer generation、终态、`created_revision`、`close_revision`、`seal_digest`、来源 `executed` 或 `archive` | 创建一次，收口时更新终态 |
 | `planned_attempts` | Slot ID、次序、Eval ID、Attempt 序号、执行身份、判分身份 | 随 Run 创建，之后不变 |
 | `attempts` | 身份、locator、origin Slot、generation、阶段、outcome、`closure_digest`、`published_revision` | 开始时建立，发布时冻结 |
 | `gradings` | 身份、Attempt、所属 Run、判分身份、来源、上一份判分、阶段、`closure_digest`、`published_revision` | 判分时建立，发布时冻结 |
 | `bindings` | Slot、Attempt、判分、action、`binding_revision` | 发布或沿用时写一次 |
 | `absences` | Slot、原因、`absence_revision` | Run 收口时写一次 |
-| `attachments`、`contents`、`content_chunks` | owner 为 Run、Attempt 或判分的 family 事实 | 随 owner 写入 |
+| `attachments`、`attachment_references`、`collection_items`、`contents`、`content_chunks` | owner 为 Run、Attempt 或判分的 family 事实 | 随 owner 写入 |
 
-`recoveries`、删除标记与发布时钟沿用现有含义。Invocation、锁、租约与 State 表不受影响。
+`recoveries`、删除标记与发布时钟沿用[Run 架构](../run/architecture/README.md)的含义。
+Invocation、锁、租约与 State 表的形状由各自的 owner 定义，指向 Run、Slot 或 Attempt 的外键改为引用本页的表。
 
 不存在 Slot、Member 或 publication closure 的第二份 JSON：
 
@@ -31,6 +32,17 @@ Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N
 - 未收口 Run 的结束时间为空，不用最近一次发布的时间代替。
 
 `niceeval.assertions`、`niceeval.judge-usage` 与 `niceeval.attempt-note` 的 owner 是判分，其它 Attempt family 的 owner 是执行。
+
+## 协调行
+
+`record_metadata` 只保存格式标记、storage generation、创建时间、`barrier_state` 与 portable generation、revision。
+Record 自身没有领域正文，因此不保存 Core payload 与摘要。
+
+`barrier_state` 单独决定能否写入，取值为 `open`、`draining` 与 `portable`。只有 `open` 接受普通写入。
+`draining` 期间，协调行保存 gate owner 的 ID、nonce、host、PID、boot ID 与进程启动标识，供崩溃后证明 owner 已终止。
+
+gate 只由收尾的 Invocation 直接进入 `draining`。不存在先请求、后激活的第二种 barrier，也没有它的状态、请求时间、截止时间与租约。
+writer admission 的 ticket、deadline 与租约不受影响。
 
 ## 写入量
 
@@ -67,7 +79,7 @@ Run 收口、binding 与判分分别比较自己的 revision。晚于 cutoff 的
 
 ## 中断恢复
 
-恢复沿用[现有 owner 取证规则](../../feature/run/architecture/lifecycle.md#崩溃与-recovery)：
+恢复沿用[现有 owner 取证规则](../run/architecture/lifecycle.md#崩溃与-recovery)：
 
 1. 第一笔事务提升 generation，使旧 writer 的后续写入全部失败；
 2. 删除该 Run 中没有发布的 Attempt、判分及其附件；
