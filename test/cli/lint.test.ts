@@ -675,3 +675,41 @@ ${body}
   const files = decodeLintDocument(result.stdout).diagnostics.map((item) => item.file);
   expect([...new Set(files)]).toEqual(["evals/branch.eval.ts", "evals/guessed.eval.ts"]);
 });
+
+/** Diagnostics of one rule as `file:line`, for projects that hold a hit and its counterexamples side by side. */
+async function ruleHits(cwd: string, rule: string) {
+  const result = await runLint(cwd, ["--rule", rule, "--json"]);
+  return decodeLintDocument(result.stdout).diagnostics;
+}
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("a definition factory is reported once, and a suppressed file leaves the count", async () => {
+  const wrapped = (factory: string, from: string, comment = "") =>
+    `import { ${factory} } from "${from}";\n${comment}export default ${factory}("a");\n`;
+  const files = {
+    "evals/shared/scale.ts": "export const scale = (name: string) => name;\n",
+    "evals/a.eval.ts": wrapped("scale", "./shared/scale.ts"),
+    "evals/b.eval.ts": wrapped("scale", "./shared/scale"),
+    "evals/nested/c.eval.ts": wrapped("scale", "../shared/scale.ts"),
+    // The same name from another module is another factory.
+    "evals/z.eval.ts": wrapped("scale", "./shared/other.ts"),
+  };
+  const hits = await ruleHits(await createTempProject(files), "taste/wrapped-definition");
+  expect(hits.map((item) => item.file)).toEqual(["evals/a.eval.ts", "evals/z.eval.ts"]);
+  expect(hits[0]?.message).toContain("Other files using it: 2.");
+  expect(hits[1]?.message).not.toContain("Other files");
+
+  const suppressed = await ruleHits(
+    await createTempProject({
+      ...files,
+      "evals/a.eval.ts": wrapped(
+        "scale",
+        "./shared/scale.ts",
+        "// niceeval-lint-disable-next-line taste/wrapped-definition\n",
+      ),
+    }),
+    "taste/wrapped-definition",
+  );
+  expect(suppressed.map((item) => item.file)).toEqual(["evals/b.eval.ts", "evals/z.eval.ts"]);
+  expect(suppressed[0]?.message).toContain("Other files using it: 1.");
+});

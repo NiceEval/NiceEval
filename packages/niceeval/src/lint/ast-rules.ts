@@ -14,7 +14,6 @@ import {
   callArguments,
   calleeName,
   collectTopLevelConsts,
-  defaultExportNode,
   fluentMethodChain,
   hasDefaultExport,
   identifierName,
@@ -46,8 +45,6 @@ export interface LintSourceInput {
   readonly enabledRules: ReadonlySet<LintRuleId>;
   readonly parsed?: PreParsedSource | undefined;
 }
-
-const DIRECT_DEFINITION_CALLEES = new Set(["defineEval", "defineScoreEval", "defineExperiment", "defineEvalGroup"]);
 
 const SCORE_DEFINITION_CALLEES = new Set(["defineScoreEval"]);
 const EVAL_DEFINITION_CALLEES = new Set(["defineEval", "defineScoreEval"]);
@@ -374,25 +371,6 @@ function extractTestParamNames(testFn: SyntaxNode): {
     contextParam: identifierName(params[0]),
     rowParam: identifierName(params[1]),
   };
-}
-
-function isObjectFromEntriesMap(raw: unknown, topLevelConsts: ReadonlyMap<string, SyntaxNode>): boolean {
-  const node = unwrap(raw);
-  if (node?.type !== "CallExpression") return false;
-  const callee = unwrap(node.callee);
-  if (
-    callee?.type !== "MemberExpression" ||
-    identifierName(callee.object) !== "Object" ||
-    uncomputedMemberProperty(callee) !== "fromEntries"
-  ) {
-    return false;
-  }
-  const arg0 = unwrap(callArguments(node)[0]);
-  const resolvedArg0 =
-    arg0?.type === "Identifier" && typeof arg0.name === "string" ? (topLevelConsts.get(arg0.name) ?? arg0) : arg0;
-  if (resolvedArg0?.type !== "CallExpression") return false;
-  const innerCallee = unwrap(resolvedArg0.callee);
-  return innerCallee?.type === "MemberExpression" && uncomputedMemberProperty(innerCallee) === "map";
 }
 
 function isHitlRespondPayload(raw: unknown, localConsts: ReadonlyMap<string, SyntaxNode>): boolean {
@@ -1117,66 +1095,6 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       detail,
       "Use export default defineEval({...}) / defineScoreEval({...}) so niceeval discovers this eval.",
     );
-  }
-
-  // Rule: taste/wrapped-definition (eval, eval-group, and experiment entries)
-  if (input.kind === "eval" || input.kind === "eval-group" || input.kind === "experiment") {
-    const stmt = defaultExportNode(program);
-    if (stmt !== undefined) {
-      const rawDecl = unwrap(stmt.declaration);
-      const resolvedDecl =
-        rawDecl?.type === "Identifier" && typeof rawDecl.name === "string"
-          ? (topLevelConstInits.get(rawDecl.name) ?? rawDecl)
-          : rawDecl;
-      if (resolvedDecl?.type === "CallExpression") {
-        const callee = unwrap(resolvedDecl.callee);
-        let direct = false;
-        let isDefineExperiment = false;
-        if (callee?.type === "Identifier" && typeof callee.name === "string") {
-          direct = DIRECT_DEFINITION_CALLEES.has(callee.name);
-          isDefineExperiment = callee.name === "defineExperiment";
-        } else if (callee?.type === "MemberExpression") {
-          const prop = uncomputedMemberProperty(callee);
-          direct =
-            prop !== undefined && (DIRECT_DEFINITION_CALLEES.has(prop) || prop === "map" || prop === "fromEntries");
-          isDefineExperiment = prop === "defineExperiment";
-        }
-        if (!direct && input.kind === "eval" && isObjectFromEntriesMap(resolvedDecl, topLevelConstInits)) {
-          direct = true;
-        }
-
-        if (!direct) {
-          const targetName = calleeName(resolvedDecl) ?? "factory";
-          const expected =
-            input.kind === "experiment"
-              ? "defineExperiment({...})"
-              : input.kind === "eval-group"
-                ? "defineEvalGroup({...})"
-                : "defineEval({...}) or defineScoreEval({...})";
-          emit(
-            "taste/wrapped-definition",
-            stmt.start,
-            `Default export wraps the ${input.kind} definition inside ${targetName}(...).`,
-            `Expand ${expected} directly in the entry file so readers see the full definition without jumping through a factory.`,
-          );
-        } else if (isDefineExperiment) {
-          const arg0 = unwrap(callArguments(resolvedDecl)[0]);
-          const resolvedArg0 =
-            arg0?.type === "Identifier" && typeof arg0.name === "string"
-              ? (topLevelConstInits.get(arg0.name) ?? arg0)
-              : arg0;
-          if (resolvedArg0?.type === "CallExpression") {
-            const factoryName = calleeName(resolvedArg0) ?? "factory";
-            emit(
-              "taste/wrapped-definition",
-              resolvedArg0.start,
-              `defineExperiment() receives a factory call ${factoryName}(...) instead of an inline object literal.`,
-              "Write defineExperiment({ ... }) directly with explicit fields instead of hiding config inside a factory call.",
-            );
-          }
-        }
-      }
-    }
   }
 
   // Config-file rules: config/non-declarative-env-load, config/hardcoded-remote-url, config/judge-missing-context-window

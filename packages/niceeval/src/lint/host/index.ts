@@ -22,6 +22,7 @@ import {
 } from "../cross-file.ts";
 import { detectDuplicateExperiments, type ParsedExperimentEntry } from "../duplicates.ts";
 import { parseSuppressions, type SuppressionIndex } from "../suppressions.ts";
+import { lintWrappedDefinitions, type DefinitionEntry } from "../wrapped-definitions.ts";
 
 const SKIP_DIRS = new Set(["node_modules", "dist"]);
 const HELPER_SKIP_SUBDIRS = new Set(["fixtures", "fixture", "tests", "__tests__"]);
@@ -590,7 +591,26 @@ function lint(input: LintRequest): Effect.Effect<LintResult, LintError> {
       }),
     );
 
-    // 4. Pure static Docker Compose YAML checks for referenced compose files
+    // 4. One report per definition factory, however many entry files call it
+    if (enabledRules.has("taste/wrapped-definition")) {
+      const definitions: DefinitionEntry[] = [];
+      for (const loaded of selectedLoaded) {
+        if (!loaded.ok) continue;
+        const { kind, absolutePath, relativePath } = loaded.file;
+        if (kind !== "eval" && kind !== "eval-group" && kind !== "experiment") continue;
+        definitions.push({
+          absolutePath,
+          relativePath,
+          kind,
+          source: loaded.source,
+          program: loaded.program,
+          suppressions: loaded.suppressions,
+        });
+      }
+      diagnostics.push(...lintWrappedDefinitions(definitions));
+    }
+
+    // 5. Pure static Docker Compose YAML checks for referenced compose files
     const composeSources: ComposeReferenceSource[] = [];
     for (const loaded of selectedLoaded) {
       if (!loaded.ok) continue;

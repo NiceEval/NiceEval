@@ -73,7 +73,7 @@ niceeval lint --help
 | `taste/manual-collection-count` | [T-17](../../taste.md#t-17) | `.check(items.filter(...).length, ...)` 或局部 `.filter()` 计数而非 `countWhere` |
 | `taste/boolean-collapsed-check` | [T-9](../../taste.md#t-9) | 把比较或谓词折叠为布尔后配 `equals(true/false)` / `isTrue()` / `isFalse()`，或 `t.score(cond ? 1 : 0)` |
 | `taste/redundant-succeeded-label` | [T-23](../../taste.md#t-23) | `*.succeeded()` 链上写复读方法名的 `.label()` |
-| `taste/wrapped-definition` | [T-35](../../taste.md#t-35) | 入口默认导出包在自定义工厂函数里，或向 `defineExperiment(...)` 传入工厂调用 |
+| `taste/wrapped-definition` | [T-35](../../taste.md#t-35) | 入口默认导出包在自定义工厂函数里，或向 `defineExperiment(...)` 传入工厂调用；[同一个工厂只报一条](#同一个工厂只报一条) |
 | `taste/loop-registered-assertions` | [T-37](../../taste.md#t-37) | 在 `for...of`、`for` 或 `.forEach()` 遍历静态数组时登记断言或裁判检查 |
 | `taste/manual-waiting-loop` | [T-39](../../taste.md#t-39) | 手写 `status === "waiting"` 分支或在其中调用 `.respond()`；或回答了同一 `test(t)` 从未用 `requireInputRequest` 断言、也未写明 `{ request, optionId }` 的请求 |
 | `taste/judge-protocol-in-rubric` | [T-39](../../taste.md#t-39) | `.judge()` 含 `Y/N` 协议词或 0-1 口述打分，或无 `anchors` 的 `.grade()` 含 0-1 口述打分 |
@@ -84,6 +84,13 @@ niceeval lint --help
 | `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()` |
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
 | `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
+
+### 同一个工厂只报一条
+
+`taste/wrapped-definition` 按工厂函数合并：多个入口文件调用同一个工厂时，只在按路径排序的第一个文件报一条，说明里写出其它文件数。
+两个文件从同一模块导入同名函数，才算同一个工厂；各自文件内声明的同名函数分别报告。
+
+抑制注释只排除它所在的文件。第一个文件写了抑制注释后，诊断移到下一个未抑制的文件，其它文件数不计入已抑制的文件。
 
 ## 抑制注释
 
