@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { compactAssertionSummary, stripControl } from "../../assertions/display.ts";
 import type { FailedAssertion } from "../../assertions/types.ts";
 import type { SourceLoc } from "../../shared/types.ts";
-import { encodeAttemptLocator } from "../../attempt-locator.ts";
+import { encodeGradedLocator } from "../../attempt-locator.ts";
 import type { EvalResult, InvocationSummary, Reporter } from "../../types.ts";
 import type { ReusedAttemptResult } from "../types.ts";
 import { attemptTerminalOf, scoreOutcomeOf, verdictForTerminal } from "../../record/fact-record.ts";
@@ -95,15 +95,28 @@ function freshCase(result: EvalResult): JUnitCase {
 
 /** A reused Attempt counts like a fresh one, but took no time here and names where its result came from. */
 function reusedCase(reused: ReusedAttemptResult): JUnitCase {
-  const failed = reused.verdict === "failed";
-  const locator = encodeAttemptLocator(reused.source.attemptId);
+  const { failedAssertions } = reused;
+  const verdict = reused.verdict === "scored" ? "passed" : reused.verdict;
+  const locator = encodeGradedLocator(reused.source.grading);
+  function outcome(): string {
+    switch (verdict) {
+      case "failed":
+        return problem("failure", assertionsMessage(failedAssertions), failedAssertions);
+      case "errored":
+        return problem("error", assertionsMessage(failedAssertions, "a Judge gave no result"), failedAssertions);
+      case "skipped":
+        return "<skipped/>";
+      case "passed":
+        return "";
+    }
+  }
   return {
     name: caseName(reused.target.evalId, reused.adapter, reused.model),
     durationMs: 0,
-    verdict: failed ? "failed" : "passed",
+    verdict,
     content:
       `<properties><property name="reused" value="true"/><property name="source-locator" value="${xmlText(locator)}"/></properties>` +
-      (failed ? problem("failure", assertionsMessage(reused.failedAssertions), reused.failedAssertions) : ""),
+      outcome(),
   };
 }
 

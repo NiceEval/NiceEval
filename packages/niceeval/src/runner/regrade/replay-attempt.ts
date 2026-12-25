@@ -14,7 +14,7 @@ import type { SimulatedUserConversation } from "../../simulated-user/binding.ts"
 import { createNiceEvalCredentials } from "../../credentials/index.ts";
 import type { JudgePromptCache } from "../../judge/prompt-cache.ts";
 import type { AgentUsageContribution } from "../../o11y/eval-usage.ts";
-import type { JudgeUsageCollector } from "../../o11y/judge-usage.ts";
+import type { JudgeCalls } from "../../o11y/judge-usage.ts";
 import type { ObservedSourceEvent } from "../../o11y/observed.ts";
 import type { RecordReadSession } from "../../record/host/index.ts";
 import type { ReadableAttempt } from "../../record/host/types.ts";
@@ -22,6 +22,7 @@ import type { SessionScopeId, TurnId } from "../../record/family/source-receipt/
 import { createSensitiveTextRedactor, redactSensitiveText } from "../../sandbox/redaction.ts";
 import type { Sandbox } from "../../sandbox/types.ts";
 import { captureLoc, createSourceRegistry } from "../../source-loc.ts";
+import type { SourceArtifact } from "../../shared/types.ts";
 import type { Agent, PriceOverride, Turn } from "../../types.ts";
 import { makeAssertFirstAttemptBridge } from "../assert-first-bridge.ts";
 import { sealAttemptAssertions } from "../assertions.ts";
@@ -45,7 +46,7 @@ export interface ReplayInput {
   readonly workspaceDiff: AgentWorkspaceDiff | undefined;
   readonly judge: ResolvedJudgeConfig | undefined;
   readonly priorJudgeResults: PriorJudgeResults | undefined;
-  readonly judgeUsage: JudgeUsageCollector | undefined;
+  readonly judgeUsage: JudgeCalls | undefined;
   readonly judgePromptCache?: JudgePromptCache | undefined;
   readonly pricing: Record<string, PriceOverride> | undefined;
   readonly signal: AbortSignal;
@@ -58,6 +59,7 @@ export type ReplayResult =
       readonly notes: ReturnType<AttemptNotesCollector["snapshot"]>;
       readonly skipReason: string | undefined;
       readonly sources: RunnerAttemptSourceCaptureSnapshot;
+      readonly sourceFiles: readonly SourceArtifact[];
     }
   | { readonly state: "blocked"; readonly blocks: readonly [RegradeBlock, ...RegradeBlock[]] };
 
@@ -208,6 +210,11 @@ export const replayAttempt = (input: ReplayInput): Effect.Effect<ReplayResult> =
         notes: state.notes.snapshot(),
         skipReason: skipReason === undefined ? undefined : redactSensitiveText(skipReason, sensitiveValues),
         sources: sources.snapshot(),
+        sourceFiles: registry.artifacts({
+          path: evalDef.source.path,
+          content: evalDef.source.content,
+          role: "entry",
+        }),
       };
     }).pipe(
       Effect.scoped,

@@ -92,7 +92,7 @@ function buildAssertionsCapture(
       });
 }
 
-function sourceSiteInputs(sites: readonly AssertionSourceSite[]): readonly AssertionSourceSiteInput[] {
+export function sourceSiteInputs(sites: readonly AssertionSourceSite[]): readonly AssertionSourceSiteInput[] {
   return sites.map((site) => ({
     entryId: site.entryId,
     sourceOrder: site.sourceOrder,

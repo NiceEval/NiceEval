@@ -11,7 +11,14 @@ export function judgeUsageForResult(
   entryIds: readonly AssertionEntryId[],
 ): JudgeUsageAttachment | undefined {
   const value = captures.get(result);
-  if (value === undefined) return undefined;
+  return value === undefined ? undefined : bindJudgeUsage(value, entryIds);
+}
+
+/** Replaces the entry positions that a collector counts by with the IDs of the sealed entries. */
+export function bindJudgeUsage(
+  value: JudgeUsageAttachment,
+  entryIds: readonly AssertionEntryId[],
+): JudgeUsageAttachment {
   return {
     ...value,
     calls: value.calls.map((call) => {

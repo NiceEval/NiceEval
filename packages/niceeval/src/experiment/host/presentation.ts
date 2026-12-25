@@ -28,7 +28,7 @@ export function assembleInvocationCompletion(state: RunFeedbackState): Invocatio
     } else if (code === "fail-fast") {
       unstarted += diagnostic.count;
       failFastSkipped += diagnostic.count;
-    } else if (code === "dispatch-halted") {
+    } else if (code === "dispatch-halted" || code === "execution-not-requested") {
       const halted = typeof diagnostic.data?.unstarted === "number" ? diagnostic.data.unstarted : 0;
       unstarted += halted;
       haltedSkipped += halted;

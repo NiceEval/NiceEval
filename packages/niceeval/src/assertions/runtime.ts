@@ -1085,7 +1085,7 @@ class AssertionsRuntimeImplementation {
   private readonly executeStop: AssertionStopExecutor;
   private readonly judge: ResolvedJudgeConfig | undefined;
   private readonly signal: AbortSignal | undefined;
-  private readonly judgeUsage: import("../o11y/judge-usage.ts").JudgeUsageCollector | undefined;
+  private readonly judgeUsage: import("../o11y/judge-usage.ts").JudgeCalls | undefined;
   private readonly judgePromptCache: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   private readonly redactEvidenceText: RedactEvidenceText | undefined;
   private readonly judgeTiming: import("../runner/timing.ts").TimingRecorder | undefined;
@@ -1095,7 +1095,7 @@ class AssertionsRuntimeImplementation {
     executeStop: AssertionStopExecutor,
     judge: ResolvedJudgeConfig | undefined,
     signal: AbortSignal | undefined,
-    judgeUsage?: import("../o11y/judge-usage.ts").JudgeUsageCollector,
+    judgeUsage?: import("../o11y/judge-usage.ts").JudgeCalls,
     judgeTiming?: import("../runner/timing.ts").TimingRecorder,
     judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache,
     redactEvidenceText?: RedactEvidenceText,
@@ -1823,8 +1823,15 @@ class AssertionsRuntimeImplementation {
     }
   }
 
-  private stopBoolean(entry: AssertionEntry): Effect.Effect<unknown, AssertionStopError> {
+  /** Settles the entry whose result author code waits for. */
+  private settleForAuthor(entry: AssertionEntry): Effect.Effect<EntrySettlement> {
     return this.settleThrough(entry).pipe(
+      Effect.tap(() => Effect.sync(() => this.judgeUsage?.awaited?.(entry.index, entry.display.label))),
+    );
+  }
+
+  private stopBoolean(entry: AssertionEntry): Effect.Effect<unknown, AssertionStopError> {
+    return this.settleForAuthor(entry).pipe(
       Effect.flatMap((settlement) => {
         if (settlement.state === "matched") return Effect.succeed(settlement.value);
         return Effect.fail(this.latchStop(entry, settlement));
@@ -1833,7 +1840,7 @@ class AssertionsRuntimeImplementation {
   }
 
   private stopMeasurement(entry: AssertionEntry): Effect.Effect<number, AssertionStopError> {
-    return this.settleThrough(entry).pipe(
+    return this.settleForAuthor(entry).pipe(
       Effect.flatMap((settlement) => {
         if (
           settlement.state === "measured" &&
@@ -2744,7 +2751,7 @@ export function createAssertionsRuntime(input: {
   readonly executeStop: AssertionStopExecutor;
   readonly judge: ResolvedJudgeConfig | undefined;
   readonly signal: AbortSignal | undefined;
-  readonly judgeUsage: import("../o11y/judge-usage.ts").JudgeUsageCollector | undefined;
+  readonly judgeUsage: import("../o11y/judge-usage.ts").JudgeCalls | undefined;
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;
@@ -2755,7 +2762,7 @@ export function createAssertionsRuntime(input: {
   readonly executeStop: AssertionStopExecutor;
   readonly judge: ResolvedJudgeConfig | undefined;
   readonly signal: AbortSignal | undefined;
-  readonly judgeUsage: import("../o11y/judge-usage.ts").JudgeUsageCollector | undefined;
+  readonly judgeUsage: import("../o11y/judge-usage.ts").JudgeCalls | undefined;
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;
@@ -2766,7 +2773,7 @@ export function createAssertionsRuntime(input: {
   readonly executeStop: AssertionStopExecutor;
   readonly judge: ResolvedJudgeConfig | undefined;
   readonly signal: AbortSignal | undefined;
-  readonly judgeUsage: import("../o11y/judge-usage.ts").JudgeUsageCollector | undefined;
+  readonly judgeUsage: import("../o11y/judge-usage.ts").JudgeCalls | undefined;
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;

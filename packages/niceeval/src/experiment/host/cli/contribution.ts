@@ -31,10 +31,12 @@ import { formatIdentityExplanation } from "../../../runner/feedback/identity-exp
 import type {
   ExperimentHostDryComparison,
   ExperimentHostDryPlan,
+  ExperimentHostDrySlot,
   ExperimentHostError,
   ExperimentHostJsonValue,
   ExperimentHostSelectionProblem,
 } from "../types.ts";
+import type { RegradeBlocked } from "../../../runner/regrade/position.ts";
 import { evalHost } from "../../../eval/host/index.ts";
 import { browsableExperimentPaths } from "../../../shared/aggregate.ts";
 import {
@@ -107,6 +109,7 @@ export const EXP_NORMAL_CLI_OPTIONS = Object.freeze({
   json: option("boolean", "Write the command's machine document or event stream."),
   dry: optionalTier("Preview without running: check, plan (default) or steps.", "plan", ["plan", "check", "steps"]),
   rerun: optionalTier("Require failed or all targets to run again.", "failed", ["failed", "all"], true),
+  regrade: option("string", "Grade earlier results again: auto (default), only or all; only and all start no Agent."),
   "keep-sandbox": optionalTier("Keep failed or all finished Sandboxes.", "failed", ["failed", "all"]),
   "pause-on-failure": option("boolean", "Pause failed Attempts before cleanup for native debugging."),
   "no-pause": option("boolean", "Disable failure pauses configured by the project."),
@@ -183,6 +186,9 @@ Run options:
   --budget <usd>                 set the Invocation budget
   --tag <tag>                    select only Evals with this tag
   --rerun[=failed|all]           require selected targets to run again
+  --regrade <auto|only|all>      auto: grade earlier results again where possible, otherwise run (default)
+                                  only: never start an Agent or Sandbox
+                                  all: like only, and ask every Judge again
   --keep-sandbox[=failed|all]    retain selected finished Sandboxes
   --pause-on-failure            wait for Enter before cleaning up failed Attempts
   --no-pause                    disable configured failure pauses
@@ -212,6 +218,8 @@ const ACCEPT_HELP = `Accept exact historical results into a new Run:
   niceeval exp accept @<locator>... [--to <experiment-id>] [--dry]
   niceeval exp accept --run <run-id> [--dry]
   niceeval exp accept --run <run-id> --to <experiment-id> [--dry] [--json]
+
+@<attempt> accepts the grading made during the execution; @<attempt>/<grading> accepts a later one.
 
 Options:
   --run <run-id>        accept one exact source Run
@@ -587,6 +595,8 @@ function dryRows(
     readonly attempt: number;
     readonly state: "reused" | "gap";
     readonly comparisons: readonly ExperimentHostDryComparison[];
+    readonly action: ExperimentHostDrySlot["action"];
+    readonly regradeBlocks: readonly RegradeBlocked[] | undefined;
     readonly reason: string | undefined;
     readonly scope: string | undefined;
     readonly issues: readonly ExperimentHostJsonValue[] | undefined;
@@ -628,6 +638,8 @@ function dryRows(
       evalGroupIndex,
       state: slot.state === "reuse" ? "reused" : "gap",
       comparisons: slot.comparisons,
+      action: slot.action,
+      regradeBlocks: slot.state === "gap" && slot.regradeBlocks.length > 0 ? slot.regradeBlocks : undefined,
       reason: slot.state === "gap" ? slot.reason : undefined,
       scope: slot.state === "gap" ? slot.scope : undefined,
       issues: slot.state === "gap" && slot.reason === "dynamic-module-unresolved" ? slot.issues : undefined,
@@ -666,7 +678,11 @@ function dryRows(
 }
 
 function dryText(
-  plan: Parameters<typeof dryRows>[0] & Pick<ExperimentHostDryPlan, "recoverablePairs" | "groups" | "beforeCache">,
+  plan: Parameters<typeof dryRows>[0] &
+    Pick<
+      ExperimentHostDryPlan,
+      "recoverablePairs" | "groups" | "beforeCache" | "regradePolicy" | "regradeJudgeCalls" | "judgeHeadersNotCompared"
+    >,
   shape: {
     readonly totalAttempts: number;
     readonly evals: number;
@@ -680,6 +696,7 @@ function dryText(
   const lines = [
     `plan: ${shape.totalAttempts} attempts · ${shape.evals} evals × ${shape.configurations} experiments · attempts ${shape.attempts}`,
     ...(reused === 0 ? [] : [`using earlier results: ${reused}/${shape.totalAttempts}`]),
+    ...regradeLines(plan),
     `plugins: ${pluginCount} lifecycle hooks`,
   ];
   if (plan.beforeCache !== undefined) {
@@ -715,7 +732,8 @@ function dryText(
         if (readback?.verdict.state === "available") return readback.verdict.value;
         return undefined;
       }
-      const reason = dryReasonText(slot.reason, explanations.get(slot.attempt)?.[0], previousVerdict());
+      const why = dryReasonText(slot.reason, explanations.get(slot.attempt)?.[0], previousVerdict());
+      const reason = slot.action.state === "regrade" ? regradeText(why, slot.action) : why;
       reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
     }
     const parts = [
@@ -732,6 +750,14 @@ function dryText(
       lines.push(`  workspace access  ${row.workspaceAccess.collection} · agent workspace · post-run`);
     }
     const shownDetails = new Set<string>();
+    for (const { action } of gaps) {
+      if (action.state !== "execute" || action.regradeBlocked === undefined) continue;
+      const { code, summary, source } = action.regradeBlocked;
+      const place = source === undefined ? "" : ` at ${source.path}:${source.line}`;
+      const detail = `cannot be graded again (${code}): ${summary}${place}`;
+      if (!shownDetails.has(detail)) lines.push(`  ${detail}`);
+      shownDetails.add(detail);
+    }
     for (const slot of gaps) {
       if (
         slot.reason !== "identity-mismatch" &&
@@ -760,6 +786,41 @@ function dryText(
   return `${lines.join("\n")}\n`;
 }
 
+function regradeLines(
+  plan: Pick<ExperimentHostDryPlan, "slots" | "regradePolicy" | "regradeJudgeCalls" | "judgeHeadersNotCompared">,
+): readonly string[] {
+  const { atMost, unbounded } = plan.regradeJudgeCalls;
+  const count = (state: ExperimentHostDrySlot["action"]["state"]) =>
+    plan.slots.filter(({ action }) => action.state === state).length;
+  const regrades = count("regrade");
+  const gaps = plan.regradePolicy === "auto" ? 0 : count("execute");
+  return [
+    ...(regrades === 0 ? [] : [`grading again: ${regrades}/${plan.slots.length} · ${judgeCallLimit(atMost)}`]),
+    ...unbounded.map(
+      ({ evalId, assertions }) =>
+        `  no limit: ${evalId} · ${assertions.map(({ label, criterion, ordinal }) => label ?? `${criterion} (check ${ordinal + 1})`).join(", ")}`,
+    ),
+    ...(gaps === 0
+      ? []
+      : [`--regrade ${plan.regradePolicy}: ${gaps} attempts need an Agent and stay without a result`]),
+    ...(plan.judgeHeadersNotCompared
+      ? ["Judge header values are not compared; use --rerun if a changed header selects another model"]
+      : []),
+  ];
+}
+
+const judgeCallLimit = (atMost: number | null): string =>
+  atMost === null ? "no limit on Judge calls" : `at most ${atMost} Judge ${atMost === 1 ? "call" : "calls"}`;
+
+function regradeText(
+  why: string,
+  { method, judgeCalls, mayNeedRun }: Extract<ExperimentHostDrySlot["action"], { readonly state: "regrade" }>,
+): string {
+  const how = method === "replay" ? "replays test(t)" : "asks only the Judge";
+  const calls = judgeCallLimit(judgeCalls.atMost);
+  return `${why.replace("Needs rerun:", "Needs regrade:")} (${how}, ${calls}${mayNeedRun ? ", may need a run" : ""})`;
+}
+
 function dryReasonText(reason: string | undefined, summary: string | undefined, verdict: string | undefined): string {
   switch (reason) {
     case "no-source-run":
@@ -772,7 +833,11 @@ function dryReasonText(reason: string | undefined, summary: string | undefined, 
     case "identity-mismatch":
       return `Needs rerun: ${summary ?? "configuration changed"}`;
     case "grading-identity-mismatch":
-      return `Needs regrade: ${summary ?? "grading changed"}`;
+      return `Needs rerun: ${summary ?? "grading changed"}`;
+    case "regrade-requested":
+      return "Needs rerun: --regrade all";
+    case "verdict-ineligible":
+      return `Needs rerun: last result ${verdict ?? "is not usable"}`;
     case "outcome-ineligible":
       return `Needs rerun: last attempt ${verdict ?? "did not complete successfully"}`;
     case "score-incomplete":
@@ -793,7 +858,7 @@ function dryReasonText(reason: string | undefined, summary: string | undefined, 
 }
 
 function dryJson(
-  plan: Parameters<typeof dryRows>[0] & Pick<ExperimentHostDryPlan, "groups" | "beforeCache">,
+  plan: Parameters<typeof dryRows>[0] & Pick<ExperimentHostDryPlan, "groups" | "beforeCache" | "regradeJudgeCalls">,
   shape: {
     readonly totalAttempts: number;
     readonly evals: number;
@@ -810,6 +875,7 @@ function dryJson(
     configs: shape.configurations,
     attempts: shape.attempts,
     reused: plan.slots.filter((slot) => slot.state === "reuse").length,
+    regradeJudgeCalls: plan.regradeJudgeCalls,
     matrix: dryRows(plan),
     groups: plan.groups.map((group) => ({
       ...group,
@@ -890,6 +956,7 @@ function overrides(values: Record<string, string | boolean | string[] | undefine
     true,
   );
   const rerun = enumFlag(values.rerun, "--rerun", ["failed", "all"]);
+  const regrade = enumFlag(values.regrade, "--regrade", ["auto", "only", "all"]);
   const keepSandbox = enumFlag(values["keep-sandbox"], "--keep-sandbox", ["failed", "all"]);
   const sandboxBeforeCache = enumFlag(values["sandbox-before-cache"], "--sandbox-before-cache", ["use", "bypass"]);
   return {
@@ -900,6 +967,7 @@ function overrides(values: Record<string, string | boolean | string[] | undefine
     maxBuildConcurrency,
     maxBeforeCacheConcurrency,
     rerun,
+    regrade,
     keepSandbox,
     ...pauseOverride(),
     sandboxBeforeCache,
@@ -988,6 +1056,14 @@ function runExperiments(input: ExpInput) {
         );
       return yield* dry === "check" ? checkSelection(input) : showSteps(input);
     }
+    const overridden = overrides(input.values);
+    if ((overridden.regrade === "only" || overridden.regrade === "all") && overridden.rerun !== undefined) {
+      yield* write(
+        "stderr",
+        `error: --regrade ${overridden.regrade} never starts an Agent, so it cannot be combined with --rerun.\n`,
+      );
+      return 2;
+    }
     const { invocation, config } = yield* factsAndConfig();
     const planned = yield* Effect.result(
       experimentHost.invocation.plan({
@@ -995,7 +1071,7 @@ function runExperiments(input: ExpInput) {
         config,
         ...selection(input.positionals, exactExperiments(input)),
         ...(typeof input.values.tag === "string" ? { tag: input.values.tag } : {}),
-        overrides: overrides(input.values),
+        overrides: overridden,
         preview: dry !== undefined,
       }),
     );
@@ -1082,6 +1158,10 @@ function runExperiments(input: ExpInput) {
                 profile === "human"
                   ? undefined
                   : (event) => terminal.feedback.stdout.write(`${JSON.stringify(event)}\n`),
+              onRegrade: (results) =>
+                terminal.feedback.stderr.write(
+                  `Grading ${results} earlier ${results === 1 ? "result" : "results"} again before any Agent starts.\n`,
+                ),
             },
             ...(typeof input.values.junit === "string" ? { junitPath: input.values.junit } : {}),
           });

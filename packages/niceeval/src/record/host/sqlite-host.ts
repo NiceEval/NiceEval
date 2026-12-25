@@ -414,6 +414,7 @@ function pinnedRead<A>(read: () => A): Effect.Effect<A, SqliteRecordError> {
 const readers = new WeakMap<RecordReadSession, ReaderRuntime>();
 const runSessions = new WeakMap<object, RunRuntime>();
 const attemptSessions = new WeakMap<object, AttemptRuntime>();
+const gradingSessions = new WeakMap<object, GradingRuntime>();
 const selectedAttemptCapabilities = new WeakMap<
   SelectedAttemptRef,
   { readonly root: RecordRoot; readonly lifecycle: ReaderLifecycle }
@@ -475,15 +476,19 @@ export function bindPlanningReference(
   return bindReference(rootPath, { ...input, reference: published, deadlineEpochMs: deadline() });
 }
 
+/** Selects the origin Run of an Attempt and, for a later grading, every closed Run that binds one of its gradings. */
 export function selectPlanningLocator(
   reader: RecordReadSession,
   locator: string,
+  laterGrading: boolean,
 ): Effect.Effect<RecordSelection, RecordReaderReadError> {
   return Effect.gen(function* () {
     const runtime = readers.get(reader);
     if (runtime === undefined || runtime.lifecycle.closed)
       return yield* Effect.fail(new RecordReaderClosed({ code: "record-reader-closed" }));
-    const candidates = yield* pinnedRead(() => runtime.session.findAttemptLocatorCandidates(locator, 256, false));
+    const candidates = yield* pinnedRead(() =>
+      runtime.session.findAttemptLocatorCandidates(locator, 256, laterGrading),
+    );
     const runIds = yield* Schema.decodeUnknownEffect(Schema.Array(RunIdSchema))([
       ...new Set(candidates.candidates.map((candidate) => candidate.runId)),
     ]).pipe(Effect.mapError(() => new RecordHandleInvalid({ code: "record-handle-invalid" })));
@@ -674,19 +679,19 @@ interface SourcesAppendState {
 const sourcesAppendState = new WeakMap<RunRuntime, SourcesAppendState>();
 
 /** Package-private Sources append. Ordinary attachment writers remain write-once. */
-export function appendRunSourcesBeforeAttempt(
+export function appendRunSources(
   session: RunWriteSession,
-  attemptSession: AttemptWriteSession,
+  writer: AttemptWriteSession | GradingWriteSession,
   value: SourcesAttachmentBuild,
 ): Effect.Effect<void, RecordWriteError> {
   const run = runSessions.get(session);
-  const attempt = attemptSessions.get(attemptSession);
-  if (run === undefined || attempt === undefined || attempt.run !== run) return Effect.fail(recordWriterClosed());
+  const user = attemptSessions.get(writer) ?? gradingSessions.get(writer);
+  if (run === undefined || user === undefined || user.run !== run) return Effect.fail(recordWriterClosed());
   return run.lock
     .withPermits(1)(
       Effect.gen(function* () {
         yield* assertRunOpen(run);
-        if (attempt.state !== "open") return yield* Effect.fail(recordWriterClosed());
+        if (user.state !== "open") return yield* Effect.fail(recordWriterClosed());
         const persistence = resolvePersistence(run.catalog, sourcesRecordAttachment, "run");
         if (Result.isFailure(persistence)) return yield* Effect.fail(persistence.failure);
         const prepared = yield* prepareStreamingRecordAttachment({ definition: sourcesRecordAttachment, value });
@@ -723,11 +728,12 @@ export function appendRunSourcesBeforeAttempt(
           });
         }
         if (additions.length === 0 && previous !== undefined) return;
+        const gradingId = user.owner.kind === "grading" ? user.owner.gradingId : undefined;
         const targetId = attachmentIdentity({ kind: "run", runId: run.runId }, sourcesRecordAttachment.family);
-        const stagingId = attachmentIdentity(attempt.owner, sourcesRecordAttachment.family);
+        const stagingId = attachmentIdentity(user.owner, sourcesRecordAttachment.family);
         for (const [attachmentId, ownerKind, ownerAttemptId] of [
           [targetId, "run", undefined],
-          [stagingId, "attempt", attempt.owner.attemptId],
+          [stagingId, user.owner.kind, user.owner.attemptId],
         ] as const)
           yield* withWriteAdmission(run.coordination, run.root, (deadlineEpochMs) =>
             run.client.admitAttachment({
@@ -736,7 +742,7 @@ export function appendRunSourcesBeforeAttempt(
               attachmentId,
               ownerKind,
               ownerAttemptId,
-              ownerGradingId: undefined,
+              ownerGradingId: ownerKind === "grading" ? gradingId : undefined,
               family: sourcesRecordAttachment.family,
               familyRevision: persistence.success.revision,
               deadlineEpochMs,
@@ -768,7 +774,8 @@ export function appendRunSourcesBeforeAttempt(
           run.client.appendRunSources({
             runId: run.runId,
             writerGeneration: run.writerGeneration,
-            attemptId: attempt.owner.attemptId,
+            attemptId: user.owner.attemptId,
+            gradingId,
             stagingAttachmentId: stagingId,
             expectedLogicalIdentity: previous?.logicalIdentity,
             attachment: metadata,
@@ -1537,7 +1544,7 @@ function createGrading(
 function makeGradingSession(grading: GradingRuntime): GradingWriteSession {
   const { run, owner } = grading;
   const { write } = definitionWriter(grading);
-  return Object.freeze({
+  const session: GradingWriteSession = Object.freeze({
     attemptId: owner.attemptId,
     gradingId: owner.gradingId,
     [gradingWriteSessionBrand]: () => undefined,
@@ -1573,6 +1580,8 @@ function makeGradingSession(grading: GradingRuntime): GradingWriteSession {
         ),
       ),
   });
+  gradingSessions.set(session, grading);
+  return session;
 }
 /** Resolves a definition for this owner and writes its value once. */
 function definitionWriter(writer: OwnerWriter) {

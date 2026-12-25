@@ -449,7 +449,8 @@ function cachedFileEffect(
   });
 }
 
-function streamHashEffect(path: string): Effect.Effect<string, FingerprintFileError> {
+/** Digest of the bytes of one file, as a manifest records it. */
+export function streamHashEffect(path: string): Effect.Effect<string, FingerprintFileError> {
   return Effect.scoped(
     Effect.acquireRelease(
       Effect.try({

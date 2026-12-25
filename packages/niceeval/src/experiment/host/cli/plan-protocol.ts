@@ -1,10 +1,10 @@
-import { IdentityExplanationSchema } from "../../../runner/manifest.ts";
+import { IdentityDeltaSchema, IdentityExplanationSchema } from "../../../runner/manifest.ts";
 import { StateExecutionBindingSchema } from "../../../state/protocol.ts";
 import { Schema } from "effect";
 import { ExperimentOutputFields } from "./output-protocol.ts";
 
 export const EXP_PLAN_FORMAT = "niceeval.exp-plan";
-export const EXP_PLAN_VERSION = 5;
+export const EXP_PLAN_VERSION = 6;
 
 /** Shared strict comparison shape for every dry-plan projection. */
 export const ExecutionComparisonSchema = Schema.Struct({
@@ -116,6 +116,36 @@ export const BeforeCacheDrySummarySchema = Schema.Struct({
   warnings: Schema.Array(BeforeCacheDryWarningSchema),
 });
 
+const RegradeBlockedSchema = Schema.Struct({
+  code: Schema.String,
+  summary: Schema.String,
+  source: Schema.optional(Schema.Struct({ path: Schema.String, line: Schema.Number })),
+});
+
+const PlannedActionSchema = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("reuse") }),
+  Schema.Struct({
+    state: Schema.Literal("regrade"),
+    method: Schema.Literals(["replay", "judge-only"]),
+    judgeCalls: Schema.Struct({ atMost: Schema.NullOr(Schema.Number) }),
+    mayNeedRun: Schema.Boolean,
+    deltas: Schema.Array(IdentityDeltaSchema),
+  }),
+  Schema.Struct({ state: Schema.Literal("execute"), regradeBlocked: Schema.optional(RegradeBlockedSchema) }),
+]);
+
+const RegradeJudgeCallsSchema = Schema.Struct({
+  atMost: Schema.NullOr(Schema.Number),
+  unbounded: Schema.Array(
+    Schema.Struct({
+      evalId: Schema.String,
+      assertions: Schema.Array(
+        Schema.Struct({ ordinal: Schema.Number, label: Schema.optional(Schema.String), criterion: Schema.String }),
+      ),
+    }),
+  ),
+});
+
 /** The complete machine document emitted by `niceeval exp --dry --json`. */
 export const ExpPlanDocumentSchema = Schema.Struct({
   format: Schema.Literal(EXP_PLAN_FORMAT),
@@ -125,6 +155,7 @@ export const ExpPlanDocumentSchema = Schema.Struct({
   configs: Schema.Number,
   attempts: Schema.Number,
   reused: Schema.Number,
+  regradeJudgeCalls: RegradeJudgeCallsSchema,
   matrix: Schema.Array(
     Schema.Struct({
       ...ExperimentOutputFields,
@@ -144,6 +175,9 @@ export const ExpPlanDocumentSchema = Schema.Struct({
           evalGroupId: Schema.optional(Schema.String),
           evalGroupIndex: Schema.optional(Schema.Number),
           state: Schema.Literals(["reused", "gap"]),
+          action: PlannedActionSchema,
+          /** Every reason that prevents a new grading; `action.regradeBlocked` is the first. */
+          regradeBlocks: Schema.optional(Schema.Array(RegradeBlockedSchema)),
           comparisons: Schema.Array(ExecutionComparisonSchema),
           issues: Schema.optional(
             Schema.Array(

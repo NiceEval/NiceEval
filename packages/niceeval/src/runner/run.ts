@@ -20,6 +20,8 @@ import { ProjectStateDatabase } from "../record/sqlite/project-state-database.ts
 import { exportRuns } from "../run/host/transfer.ts";
 import type { SealedAttemptAssertions } from "../assertions/api.ts";
 import { cacheKey, planProjectTarget } from "./fingerprint.ts";
+import { regradeBeforeDispatch, regradePositionsOf } from "./regrade/before-dispatch.ts";
+import { isRegradable } from "./regrade/position.ts";
 import { SandboxStateFailure, type DurableGroupState, type StateFeedback } from "../state/execution.ts";
 import type { AttemptState, StateExecution } from "../state/protocol.ts";
 import { OtelReceiverPool } from "../o11y/otlp/turn-otel.ts";
@@ -105,7 +107,12 @@ import {
   waitForOrphanedStateLeaseSetEffect,
   type SharedStateLeaseEffectClaim,
 } from "./shared-state-lease.ts";
-import { openRunnerRecordCoordinator, prepareRunnerRecordReuse, type RunnerRecordAttempt } from "./record.ts";
+import {
+  openRunnerRecordCoordinator,
+  prepareRunnerRecordReuse,
+  type PlannedPosition,
+  type RunnerRecordAttempt,
+} from "./record.ts";
 import { bindRunnerRunObservabilityDiagnostics } from "./source-receipts/runtime.ts";
 import { sandboxReusePoolDescriptor } from "./sandbox-reuse.ts";
 import { resolveProjectDisplayName } from "../sandbox/project-name.ts";
@@ -159,10 +166,10 @@ function beforeCacheActivityLabel(event: BeforeCachePreparationActivityEvent): s
 
 /** 反馈层的 attempt 身份 + 展示 label,两个 sink.ts lifecycle 调用点共用,避免各自手写
  *  同一组字段(见 memory 的 live-who-key-mismatch-freezes-rows —— 手写副本漏改是真实事故源)。 */
-function feedbackIdentity(a: Attempt): AttemptRef {
+function feedbackIdentity(a: PlannedPosition): AttemptRef {
   return { experimentId: a.run.experimentId, evalId: a.evalDef.id, attempt: a.attempt };
 }
-function feedbackWho(a: Attempt): string {
+function feedbackWho(a: PlannedPosition): string {
   return runWho({
     agentName: a.run.adapter?.name ?? "",
     model: a.run.model,
@@ -377,6 +384,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         renamedExecutionsByKey,
         attemptIdentitiesByKey: targetPlan.attemptIdentitiesByKey,
         rerun: opts.rerun,
+        regrade: opts.regrade,
         keepSandbox: opts.keepSandbox,
       });
 
@@ -398,8 +406,64 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         targetPlan.stateByPair.size === 0 ? undefined : (yield* projectStateDatabase.bind(caseLockRoot)).sharedState;
       const carriedAttemptsByKey = recordCoordinator.carriedAttemptsByKey;
 
-      const reusedReadbacks = yield* recordCoordinator.readCarriedResults();
+      // budget 护栏:只按「已完成 attempt 的价目表估算成本」判断,不做预测性节流。observed
+      // usage.costUSD 不参与 budget。之前的实现会按
+      // 「平均成本 × 在飞数」预扣,快到顶就让还没起飞的 attempt 排队等——这在探测阶段(还没有任何
+      // 成本样本时)等价于把同一 budgetKey 的并发摁到一个很小的数,且完全没有文档承诺过这个副作用
+      // (`apps/docs-site/zh/tutorials/write-experiment.mdx` 对 `budget` 的描述只有一句「这一格配置的预算
+      // 上限」)。新语义:已完成 attempt 的花费加总一旦到顶,就不再放新 attempt 起飞(已经在飞的
+      // 照常跑完,不会被中途打断);到顶之前不做任何预测性限流,并发完全由 globalSem / runSem 决定。
+      // 代价是「已花 + 在飞未结算」的总花费可能短暂超出 budget——这是有意识的取舍:budget 是防止
+      // 无限烧钱的安全网,不是精确计费闸,不应该反过来限制吞吐。
+      interface BudgetState {
+        spent: number;
+        unenforceableWarned: boolean;
+        /** 因这个 budgetKey 预算到顶而未派发的 attempt 累计数——反馈层 "budget-exhausted" 事件
+         *  (见 sink.ts 的 `BudgetExhaustedInput`)要求 emitter 自己维护这个累计值,reducer 不推导。 */
+        unstartedCount: number;
+      }
+      const budgetStates = new Map<string, BudgetState>();
+      const budgetState = (key: string): BudgetState => {
+        let s = budgetStates.get(key);
+        if (!s) {
+          s = { spent: 0, unenforceableWarned: false, unstartedCount: 0 };
+          budgetStates.set(key, s);
+        }
+        return s;
+      };
+
       const runsByExperimentId = new Map(opts.agentRuns.map((run) => [run.experimentId, run] as const));
+      const unpricedRegrades = new Set<string>();
+      const regradePositions = regradePositionsOf({
+        slots: recordCoordinator.reusePlan.gaps,
+        runs: opts.agentRuns,
+        evals: opts.evals,
+        judges: resolvedJudgesByKey,
+        manifests: targetPlan.manifestsByKey,
+      });
+      if (regradePositions.length > 0) opts.onRegrade?.(regradePositions.length);
+      yield* regradeBeforeDispatch({
+        recordRoot,
+        coordinator: recordCoordinator,
+        positions: regradePositions,
+        settings: {
+          projectRoot: opts.projectRoot,
+          policy: opts.regrade ?? "auto",
+          pricing: opts.config.pricing,
+          signal: opts.signal ?? new AbortController().signal,
+        },
+        concurrency: opts.maxConcurrency,
+        budgetExhausted: ({ budget, experimentId }) =>
+          budget !== undefined && budgetState(experimentId).spent >= budget,
+        charge: ({ experimentId }, { usd, complete }) => {
+          budgetState(experimentId).spent += usd;
+          if (!complete) unpricedRegrades.add(experimentId);
+        },
+      });
+      const reusedReadbacks = [
+        ...(yield* recordCoordinator.readCarriedResults()),
+        ...(yield* Effect.scoped(recordCoordinator.readRegradedResults())),
+      ];
       const runForReusedAttempt = (readback: (typeof reusedReadbacks)[number]): AgentRun => {
         const run = runsByExperimentId.get(readback.target.experimentId);
         if (run === undefined) {
@@ -479,11 +543,17 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
           );
         }
       }
-      const runnableLanes = lanes
+      const remainingLanes = lanes
         .map((lane) =>
           lane.filter(({ run, i, evalDef }) => !carriedAttemptsByKey.get(cacheKey(run, evalDef.id))?.has(i)),
         )
         .filter((lane) => lane.length > 0);
+      const startsAgents = (opts.regrade ?? "auto") === "auto";
+      const runnableLanes = startsAgents ? remainingLanes : [];
+      /** Positions that need an Agent which this Invocation must not start. */
+      const withheld = startsAgents
+        ? []
+        : remainingLanes.flat().map(({ run, i, evalDef }) => ({ run, evalDef, attempt: i }));
       // LPT 仍作为 wave 内的稳定 tie-breaker：超时预算更长的 lane（如重型安装/RSI 题）先入同一波，
       // 避免重题排到最后形成单格长尾；预算相同时再按关键路径较长的 Experiment 排序。每一波最多仍
       // 只给每条 lane 一个新机会，不能再把整条长 Run 堆到其它 Group 前面。
@@ -935,31 +1005,6 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         passedKeys.add(attemptGroupKey(run, readback.target.evalId));
       }
 
-      // budget 护栏:只按「已完成 attempt 的价目表估算成本」判断,不做预测性节流。observed
-      // usage.costUSD 不参与 budget。之前的实现会按
-      // 「平均成本 × 在飞数」预扣,快到顶就让还没起飞的 attempt 排队等——这在探测阶段(还没有任何
-      // 成本样本时)等价于把同一 budgetKey 的并发摁到一个很小的数,且完全没有文档承诺过这个副作用
-      // (`apps/docs-site/zh/tutorials/write-experiment.mdx` 对 `budget` 的描述只有一句「这一格配置的预算
-      // 上限」)。新语义:已完成 attempt 的花费加总一旦到顶,就不再放新 attempt 起飞(已经在飞的
-      // 照常跑完,不会被中途打断);到顶之前不做任何预测性限流,并发完全由 globalSem / runSem 决定。
-      // 代价是「已花 + 在飞未结算」的总花费可能短暂超出 budget——这是有意识的取舍:budget 是防止
-      // 无限烧钱的安全网,不是精确计费闸,不应该反过来限制吞吐。
-      interface BudgetState {
-        spent: number;
-        unenforceableWarned: boolean;
-        /** 因这个 budgetKey 预算到顶而未派发的 attempt 累计数——反馈层 "budget-exhausted" 事件
-         *  (见 sink.ts 的 `BudgetExhaustedInput`)要求 emitter 自己维护这个累计值,reducer 不推导。 */
-        unstartedCount: number;
-      }
-      const budgetStates = new Map<string, BudgetState>();
-      const budgetState = (key: string): BudgetState => {
-        let s = budgetStates.get(key);
-        if (!s) {
-          s = { spent: 0, unenforceableWarned: false, unstartedCount: 0 };
-          budgetStates.set(key, s);
-        }
-        return s;
-      };
       const budgetReported = new Set<string>();
 
       // reporter 的 onEvalComplete 要「每个 attempt 完成即时触发」(保流式输出),又不能让
@@ -1372,6 +1417,33 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         list.push(record);
         experimentDiagnostics.set(input.experimentId, list);
       };
+      const warnBudgetUnenforceable = (budgetKey: string, reason: string): void => {
+        const message = `budget for ${budgetKey}: ${reason}. Only known costs count toward the budget.`;
+        reportDiagnostic({
+          key: `budget-unenforceable:${budgetKey}`,
+          code: "budget-unenforceable",
+          severity: "warning",
+          message,
+          data: { budgetKey },
+          identity: undefined,
+        });
+        recordExperimentDiagnostic({
+          experimentId: budgetKey,
+          code: "budget-unenforceable",
+          level: "warning",
+          message,
+          phase: "eval.run",
+          data: { budgetKey },
+          command: undefined,
+          dedupeKey: undefined,
+          affectedSlotIds: undefined,
+        });
+      };
+      for (const experimentId of unpricedRegrades) {
+        if (runsByExperimentId.get(experimentId)?.budget === undefined) continue;
+        budgetState(experimentId).unenforceableWarned = true;
+        warnBudgetUnenforceable(experimentId, "grading again called a Judge without a cost estimate");
+      }
 
       for (const warning of replacementWarnings) {
         for (const experimentId of warning.experimentIds)
@@ -3024,6 +3096,84 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         }
       }
 
+      const skipSatisfied = (a: PlannedPosition) =>
+        Effect.gen(function* () {
+          recordCoordinator.markNotDispatched(a, "early-exit-satisfied");
+          yield* reportMutex.withPermits(1)(
+            emitReporterEvent(reporters, {
+              type: "invocation:earlyExit",
+              evalId: a.evalDef.id,
+              experimentId: a.run.experimentId,
+            }),
+          );
+          reportAttemptLifecycle({
+            type: "attempt:early-exit",
+            at: Date.now(),
+            identity: feedbackIdentity(a),
+            who: feedbackWho(a),
+          });
+        });
+      const skipOverBudget = (a: PlannedPosition, budget: number) =>
+        Effect.gen(function* () {
+          const budgetKey = a.run.experimentId;
+          const s = budgetState(budgetKey);
+          recordCoordinator.markNotDispatched(a, "budget-exhausted");
+          if (!budgetReported.has(budgetKey)) {
+            budgetReported.add(budgetKey);
+            yield* reportMutex.withPermits(1)(
+              emitReporterEvent(reporters, { type: "invocation:budgetExceeded", budget, spent: s.spent }),
+            );
+          }
+          // 反馈层:对每一个因预算到顶而不派发的 attempt 各发一次(与上面的
+          // attempt:early-exit 同构),让 RunFeedbackState 的 queued/completed 计数与
+          // cli.ts 的 assembleRunCompletion() 都能感知到「有 attempt 因预算未派发」——
+          // 上面 emitReporterEvent 的 invocation:budgetExceeded 只对旧版 Reporter 接口每
+          // budgetKey 报一次,不满足反馈层「每个未派发 attempt 各一条」的计数契约,两者
+          // 独立并存。只在挂靠 experiment 时报(budget-exhausted 事件要求真实
+          // experimentId;裸 run 不产出这类永久事件,与 locator 的省略规则一致)。
+          if (a.run.experimentId) {
+            s.unstartedCount += 1;
+            reportBudgetExhausted({
+              experimentId: a.run.experimentId,
+              spent: s.spent,
+              unstarted: s.unstartedCount,
+            });
+          }
+        });
+      let notRequested = 0;
+      /** `--regrade only` and `all` leave a gap where an Agent would have to run. */
+      const reportWithheld = (a: PlannedPosition) =>
+        Effect.gen(function* () {
+          const { run, evalDef } = a;
+          if (evalDef.evaluationKind === "pass" && run.earlyExit && passedKeys.has(attemptGroupKey(run, evalDef.id)))
+            return yield* skipSatisfied(a);
+          const stopped = recordCoordinator.reusePlan.gaps.some(
+            (slot) =>
+              isRegradable(slot) &&
+              slot.experimentId === run.experimentId &&
+              slot.evalId === evalDef.id &&
+              slot.attempt === a.attempt,
+          );
+          if (stopped && run.budget !== undefined && budgetState(run.experimentId).spent >= run.budget)
+            return yield* skipOverBudget(a, run.budget);
+          recordCoordinator.markNotDispatched(a, "execution-not-requested");
+          notRequested += 1;
+          reportAttemptLifecycle({
+            type: "attempt:early-exit",
+            at: Date.now(),
+            identity: feedbackIdentity(a),
+            who: feedbackWho(a),
+          });
+          reportDiagnostic({
+            key: "execution-not-requested",
+            code: "execution-not-requested",
+            severity: "warning",
+            message: `positions that need an Agent stay without a result because of --regrade ${opts.regrade}. Run without --regrade to fill them.`,
+            identity: undefined,
+            data: { unstarted: notRequested },
+          });
+        });
+
       // 所有 Slot 都先成为轻量 coordination fiber。执行资源仍由实验闸、globalSem 与
       // provider lane 严格有界；但 sharedState / predecessor / lock 等待绝不能占住一个
       // 有限 forEach worker，否则同 key waiter 会饿死持有者的后继 Slot，形成环形等待。
@@ -3039,762 +3189,725 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
       // 外部 AbortSignal 以一个 Effect interrupt race 接入本 Scope。中断仍返回 Exit，
       // 于是可以保留部分汇总；非中断缺陷照常向上交给 adapter edge。
       let interrupted = false;
-      const dispatchEffect = Effect.forEach(
-        attempts,
-        (a) => {
-          const budgetKey = a.run.experimentId ?? a.run.adapter?.name ?? "";
-          const caseState = caseStateOf(a);
+      const dispatchEffect = Effect.forEach(withheld, reportWithheld, { discard: true })
+        .pipe(
+          Effect.andThen(
+            Effect.forEach(
+              attempts,
+              (a) => {
+                const budgetKey = a.run.experimentId ?? a.run.adapter?.name ?? "";
+                const caseState = caseStateOf(a);
 
-          // preflight:「要不要开始跑」的许可判断(首过即停 + budget 上限检查)。两类判断都是
-          // 即时返回、不做任何等待,所以放在授位之后没有「占着全局并发槽位干等」的问题;放在
-          // 派发时刻(而不是排队时刻)判,读到的是这一刻最新的通过集与已花费。
-          const preflight = Effect.gen(function* () {
-            // 首过即停:只由 passed 触发(errored 不中止其余样本,见 docs/feature/experiments/
-            // architecture.md「调度接口」)。
-            if (a.evalDef.evaluationKind === "pass" && a.run.earlyExit && passedKeys.has(a.key)) {
-              cancelReuseAttempt(a);
-              recordCoordinator.markNotDispatched(a, "early-exit-satisfied");
-              yield* reportMutex.withPermits(1)(
-                emitReporterEvent(reporters, {
-                  type: "invocation:earlyExit",
-                  evalId: a.evalDef.id,
-                  experimentId: a.run.experimentId,
-                }),
-              );
-              reportAttemptLifecycle({
-                type: "attempt:early-exit",
-                at: Date.now(),
-                identity: feedbackIdentity(a),
-                who: feedbackWho(a),
-              });
-              return false;
-            }
+                // preflight:「要不要开始跑」的许可判断(首过即停 + budget 上限检查)。两类判断都是
+                // 即时返回、不做任何等待,所以放在授位之后没有「占着全局并发槽位干等」的问题;放在
+                // 派发时刻(而不是排队时刻)判,读到的是这一刻最新的通过集与已花费。
+                const preflight = Effect.gen(function* () {
+                  // 首过即停:只由 passed 触发(errored 不中止其余样本,见 docs/feature/experiments/
+                  // architecture.md「调度接口」)。
+                  if (a.evalDef.evaluationKind === "pass" && a.run.earlyExit && passedKeys.has(a.key)) {
+                    cancelReuseAttempt(a);
+                    yield* skipSatisfied(a);
+                    return false;
+                  }
 
-            // run 级 fail-fast:确定性错误(同一 code 在同一 key 连续复现)已识别 → 停止派发,
-            // 未派发计入 unstarted(结论落 incomplete,不伪装成全绿;与首过即停互不混用)。
-            const failFast = failFastKeys.get(a.key);
-            if (failFast !== undefined) {
-              cancelReuseAttempt(a);
-              recordCoordinator.markNotDispatched(a, "stopped-by-failure");
-              failFast.skipped += 1;
-              reportAttemptLifecycle({
-                type: "attempt:early-exit",
-                at: Date.now(),
-                identity: feedbackIdentity(a),
-                who: feedbackWho(a),
-              });
-              reportDiagnostic({
-                key: `fail-fast:${a.key}`,
-                code: "fail-fast",
-                severity: "warning",
-                message:
-                  `error ${failFast.code} recurred consecutively on ${a.evalDef.id}; treating it as deterministic and skipping the remaining attempts for this config (fail-fast).`.trimEnd(),
-                identity: feedbackIdentity(a),
-                data: {
-                  evalId: a.evalDef.id,
-                  code: failFast.code,
-                  ...(a.run.experimentId ? { experimentId: a.run.experimentId } : {}),
-                },
-              });
-              return false;
-            }
+                  // run 级 fail-fast:确定性错误(同一 code 在同一 key 连续复现)已识别 → 停止派发,
+                  // 未派发计入 unstarted(结论落 incomplete,不伪装成全绿;与首过即停互不混用)。
+                  const failFast = failFastKeys.get(a.key);
+                  if (failFast !== undefined) {
+                    cancelReuseAttempt(a);
+                    recordCoordinator.markNotDispatched(a, "stopped-by-failure");
+                    failFast.skipped += 1;
+                    reportAttemptLifecycle({
+                      type: "attempt:early-exit",
+                      at: Date.now(),
+                      identity: feedbackIdentity(a),
+                      who: feedbackWho(a),
+                    });
+                    reportDiagnostic({
+                      key: `fail-fast:${a.key}`,
+                      code: "fail-fast",
+                      severity: "warning",
+                      message:
+                        `error ${failFast.code} recurred consecutively on ${a.evalDef.id}; treating it as deterministic and skipping the remaining attempts for this config (fail-fast).`.trimEnd(),
+                      identity: feedbackIdentity(a),
+                      data: {
+                        evalId: a.evalDef.id,
+                        code: failFast.code,
+                        ...(a.run.experimentId ? { experimentId: a.run.experimentId } : {}),
+                      },
+                    });
+                    return false;
+                  }
 
-            const budget = a.run.budget;
-            if (budget !== undefined) {
-              // 只看已完成 attempt 的价目表估算成本(见上方 BudgetState 注释；observed
-              // usage.costUSD 不参与),到顶就跳过新 attempt,
-              // 没到顶就立即放行——不等待、不做预测性节流。
-              const s = budgetState(budgetKey);
-              if (s.spent >= budget) {
-                cancelReuseAttempt(a);
-                recordCoordinator.markNotDispatched(a, "budget-exhausted");
-                if (!budgetReported.has(budgetKey)) {
-                  budgetReported.add(budgetKey);
-                  yield* reportMutex.withPermits(1)(
-                    emitReporterEvent(reporters, { type: "invocation:budgetExceeded", budget, spent: s.spent }),
-                  );
-                }
-                // 反馈层:对每一个因预算到顶而不派发的 attempt 各发一次(与上面的
-                // attempt:early-exit 同构),让 RunFeedbackState 的 queued/completed 计数与
-                // cli.ts 的 assembleRunCompletion() 都能感知到「有 attempt 因预算未派发」——
-                // 上面 emitReporterEvent 的 invocation:budgetExceeded 只对旧版 Reporter 接口每
-                // budgetKey 报一次,不满足反馈层「每个未派发 attempt 各一条」的计数契约,两者
-                // 独立并存。只在挂靠 experiment 时报(budget-exhausted 事件要求真实
-                // experimentId;裸 run 不产出这类永久事件,与 locator 的省略规则一致)。
-                if (a.run.experimentId) {
-                  s.unstartedCount += 1;
-                  reportBudgetExhausted({
-                    experimentId: a.run.experimentId,
-                    spent: s.spent,
-                    unstarted: s.unstartedCount,
-                  });
-                }
-                return false;
-              }
-            }
-            return true;
-          });
+                  const budget = a.run.budget;
+                  if (budget !== undefined) {
+                    // 只看已完成 attempt 的价目表估算成本(见上方 BudgetState 注释；observed
+                    // usage.costUSD 不参与),到顶就跳过新 attempt,
+                    // 没到顶就立即放行——不等待、不做预测性节流。
+                    const s = budgetState(budgetKey);
+                    if (s.spent >= budget) {
+                      cancelReuseAttempt(a);
+                      yield* skipOverBudget(a, budget);
+                      return false;
+                    }
+                  }
+                  return true;
+                });
 
-          // body:许可链全部通过之后才跑,真正的执行段。
-          const body = (globalSlot: GlobalSlotHold, experimentSlot: GlobalSlotHold) =>
-            Effect.gen(function* () {
-              const providerQueueSlot = {
-                release: globalSlot.release.pipe(Effect.andThen(experimentSlot.release)),
-                reacquire: experimentSlot.reacquire.pipe(Effect.andThen(globalSlot.reacquire)),
-              };
-              // 合并全局信号与本 eval 的首过即停信号:任一 abort → 本 attempt 的信号 abort。
-              const evalAc = evalAbortControllers.get(a.key);
-              const attemptSignal = AbortSignal.any([
-                recordFatalController.signal,
-                ...(evalAc === undefined ? [] : [evalAc.signal]),
-                ...(opts.signal === undefined ? [] : [opts.signal]),
-              ]);
-              // BuildKey / CaseKey 已在 Attempt.plan 的 physical completion state 中确定；
-              // 这里只把协调器执行结果作为必填运行输入传给 materializer，不回写 Attempt。
-              const buildLocators = buildLocatorsByAttempt.get(buildUseKey(a)) ?? new Map<BuildKey, JsonValue>();
+                // body:许可链全部通过之后才跑,真正的执行段。
+                const body = (globalSlot: GlobalSlotHold, experimentSlot: GlobalSlotHold) =>
+                  Effect.gen(function* () {
+                    const providerQueueSlot = {
+                      release: globalSlot.release.pipe(Effect.andThen(experimentSlot.release)),
+                      reacquire: experimentSlot.reacquire.pipe(Effect.andThen(globalSlot.reacquire)),
+                    };
+                    // 合并全局信号与本 eval 的首过即停信号:任一 abort → 本 attempt 的信号 abort。
+                    const evalAc = evalAbortControllers.get(a.key);
+                    const attemptSignal = AbortSignal.any([
+                      recordFatalController.signal,
+                      ...(evalAc === undefined ? [] : [evalAc.signal]),
+                      ...(opts.signal === undefined ? [] : [opts.signal]),
+                    ]);
+                    // BuildKey / CaseKey 已在 Attempt.plan 的 physical completion state 中确定；
+                    // 这里只把协调器执行结果作为必填运行输入传给 materializer，不回写 Attempt。
+                    const buildLocators = buildLocatorsByAttempt.get(buildUseKey(a)) ?? new Map<BuildKey, JsonValue>();
 
-              // 派发前的确定性失败不派发 agent、不建沙箱。
-              // 这类 Slot 没有 origin Attempt，因而会使 V1 draft 保持 incomplete；不能为它
-              // 伪造一个没有 sealed Assertions 的 Member。
-              const expLc = expLifecycles.get(a.run);
-              const setupFailure =
-                expLc === undefined
-                  ? Option.none<AttemptError>()
-                  : (() => {
-                      const state = expLc.state;
-                      function setupOutcome() {
-                        switch (state._tag) {
-                          case "Active":
-                          case "TearingDown":
-                            return setupOutcomeOf(state.setup);
-                          case "TornDown":
-                            return state.setup;
-                          default:
+                    // 派发前的确定性失败不派发 agent、不建沙箱。
+                    // 这类 Slot 没有 origin Attempt，因而会使 V1 draft 保持 incomplete；不能为它
+                    // 伪造一个没有 sealed Assertions 的 Member。
+                    const expLc = expLifecycles.get(a.run);
+                    const setupFailure =
+                      expLc === undefined
+                        ? Option.none<AttemptError>()
+                        : (() => {
+                            const state = expLc.state;
+                            function setupOutcome() {
+                              switch (state._tag) {
+                                case "Active":
+                                case "TearingDown":
+                                  return setupOutcomeOf(state.setup);
+                                case "TornDown":
+                                  return state.setup;
+                                default:
+                                  return undefined;
+                              }
+                            }
+                            const outcome = setupOutcome();
+                            if (outcome === undefined) {
+                              throw new Error(`Experiment setup has no outcome in lifecycle state ${state._tag}.`);
+                            }
+                            return outcome._tag === "Failed" ? Option.some(outcome.error) : Option.none<AttemptError>();
+                          })();
+                    const buildFailure = buildFailureByPair.get(cacheKey(a.run, a.evalDef.id));
+                    const beforeCacheFailure = beforeCachePreparation.failuresByPair.get(cacheKey(a.run, a.evalDef.id));
+                    let blockedError: AttemptError | undefined = recordFatalController.signal.aborted
+                      ? {
+                          code: "record-invocation-fatal",
+                          message: "A prior Record Attempt reservation failed; no further Attempt may start.",
+                          origin: attemptOrigin("sandbox.queue"),
+                        }
+                      : Option.isSome(setupFailure)
+                        ? setupFailure.value
+                        : beforeCacheFailure !== undefined
+                          ? errorFromThrown(beforeCacheFailure, "sandbox.prepare")
+                          : buildFailure !== undefined
+                            ? buildFailure
+                            : undefined;
+                    if (blockedError !== undefined) cancelReuseAttempt(a, true);
+                    if (Option.isSome(setupFailure)) {
+                      recordPreDispatchFailure(
+                        a,
+                        setupFailure.value,
+                        "experiment-setup-failed",
+                        "experiment.setup",
+                        "before",
+                      );
+                    } else if (beforeCacheFailure !== undefined) {
+                      let failureId = prefixFailureIds.get(beforeCacheFailure);
+                      if (failureId === undefined) {
+                        failureId = prefixFailureIds.size;
+                        prefixFailureIds.set(beforeCacheFailure, failureId);
+                      }
+                      recordPreDispatchFailure(
+                        a,
+                        errorFromThrown(beforeCacheFailure, "sandbox.prepare"),
+                        "sandbox-before-cache-failed",
+                        "sandbox.queue",
+                        String(failureId),
+                      );
+                    } else if (buildFailure !== undefined) {
+                      recordPreDispatchFailure(
+                        a,
+                        buildFailure,
+                        "sandbox-build-failed",
+                        "sandbox.queue",
+                        buildFailure.origin.scope === "run" ? buildFailure.origin.timingNodeId : a.evalDef.id,
+                      );
+                    }
+
+                    // A scheduler-admitted Attempt owns a durable identity before any
+                    // attempt-owned sandbox, Agent, or Eval work begins. Reservation
+                    // failure is invocation-fatal at the Record publish gate.
+                    function initialLifecyclePhase(): LifecyclePhase {
+                      switch (a.run.adapter?.kind) {
+                        case "custom":
+                          return "attempt.setup";
+                        case "sandbox":
+                          return "sandbox.queue";
+                        default:
+                          return "eval.run";
+                      }
+                    }
+                    const initialPhase = initialLifecyclePhase();
+                    const stateBound = targetPlan.stateByPair.has(cacheKey(a.run, a.evalDef.id));
+                    let reservationAttempted = false;
+                    let reservedRecordAttempt: RunnerRecordAttempt | undefined;
+                    let attemptState: AttemptState | undefined;
+                    const reserveRecordAttempt = Effect.gen(function* () {
+                      reservationAttempted = true;
+                      const reservation = yield* Effect.result(recordCoordinator.reserveAttempt(a));
+                      if (Result.isFailure(reservation)) {
+                        recordFatalController.abort();
+                        blockedError = {
+                          ...errorFromThrown(reservation.failure, initialPhase),
+                          code: "record-attempt-reservation-failed",
+                        };
+                        cancelReuseAttempt(a, true);
+                      } else {
+                        reservedRecordAttempt = reservation.success;
+                        a.locator = reservation.success.locator;
+                        a.attemptId = reservation.success.attemptId;
+                      }
+                    });
+                    if (!stateBound && blockedError === undefined) yield* reserveRecordAttempt;
+
+                    let attemptStarted = false;
+                    let providerQueued = false;
+                    const startAttempt = (phase: LifecyclePhase): Effect.Effect<void> =>
+                      Effect.uninterruptible(
+                        Effect.suspend(() => {
+                          if (attemptStarted) return Effect.void;
+                          attemptStarted = true;
+                          return reportMutex
+                            .withPermits(1)(
+                              emitReporterEvent(reporters, {
+                                type: "eval:start",
+                                eval: { id: a.evalDef.id },
+                                adapter: adapterIdentity(a.run.adapter),
+                                model: a.run.model,
+                                attempt: a.attempt,
+                                experimentId: a.run.experimentId,
+                              }),
+                            )
+                            .pipe(
+                              Effect.andThen(
+                                Effect.sync(() => {
+                                  reportAttemptLifecycle({
+                                    type: "attempt:start",
+                                    at: Date.now(),
+                                    identity: feedbackIdentity(a),
+                                    who: feedbackWho(a),
+                                    phase,
+                                  });
+                                }),
+                              ),
+                            );
+                        }),
+                      );
+                    const queueForProvider = (reason: "provider-capacity"): Effect.Effect<void> =>
+                      Effect.sync(() => {
+                        if (attemptStarted || providerQueued) return;
+                        providerQueued = true;
+                        reportAttemptLifecycle({
+                          type: "attempt:queued",
+                          at: Date.now(),
+                          identity: feedbackIdentity(a),
+                          who: feedbackWho(a),
+                          reason,
+                        });
+                      });
+                    const providerAdmission = {
+                      queued: queueForProvider,
+                      granted: stateBound ? Effect.void : startAttempt("sandbox.create"),
+                      slot: providerQueueSlot,
+                    };
+                    const startRestoredAttempt = (state: DurableGroupState) =>
+                      Effect.uninterruptible(
+                        Effect.gen(function* () {
+                          yield* reserveRecordAttempt;
+                          if (blockedError !== undefined) return yield* Effect.fail(new Error(blockedError.message));
+                          attemptState = state.context();
+                          yield* startAttempt("sandbox.create");
+                        }),
+                      );
+                    const poolSelection: ReusePoolSelection =
+                      blockedError === undefined ? yield* reusePoolFor(a) : { _tag: "Fresh" };
+                    // A State Group acquires and restores its Sandbox before admitting an Attempt.
+                    // Once admitted, an acquisition failure uses the regular Attempt seal.
+                    let sealedEvaluation: SealedAttemptAssertions | undefined;
+                    const completed = yield* Effect.scoped(
+                      Effect.gen(function* () {
+                        const leased =
+                          poolSelection._tag === "Reuse"
+                            ? Result.match(
+                                yield* Effect.result(
+                                  poolSelection.pool.acquire(
+                                    resolveAttemptTimeout(a.run, a.evalDef, opts.config)?.timeoutMs,
+                                    buildLocators,
+                                    providerAdmission,
+                                    {
+                                      attemptId: a.attemptId,
+                                      evalId: a.evalDef.id,
+                                      sandboxLabels: a.run.sandboxLabels,
+                                    },
+                                    stateBound ? startRestoredAttempt : undefined,
+                                  ),
+                                ),
+                                {
+                                  onFailure: (error) => ({ _tag: "Failed" as const, error }),
+                                  onSuccess: (lease) => {
+                                    acquiredReuseAttempts.add(a);
+                                    return { _tag: "Acquired" as const, lease };
+                                  },
+                                },
+                              )
+                            : { _tag: "NotRequested" as const };
+                        const lease = leased._tag === "Acquired" ? leased.lease : undefined;
+                        let enteredStateAgent = false;
+                        // 租借失败归 `sandbox.create` 阶段:池把「创建实例 + 跑 SandboxLayer setup + 确认寿命」
+                        // 打包成一次借出,调度器这一侧只知道这条 attempt 没能拿到可用实例。
+                        let leaseError: AttemptError | undefined;
+                        if (leased._tag === "Failed") {
+                          leaseError = errorFromThrown(leased.error, "sandbox.create");
+                          cancelReuseAttempt(a, true);
+                          const declaration = attemptFailureDeclaration("sandbox.create", leased.error);
+                          if (declaration) closeHaltGate(a, declaration);
+                          if (stateBound && !reservationAttempted) {
+                            const gate = evalGroupUnavailableGateOf(a);
+                            if (gate === undefined)
+                              return yield* Effect.die(new Error("State Attempt has no Eval Group."));
+                            const failure = leased.error instanceof SandboxStateFailure ? leased.error : undefined;
+                            const code =
+                              failure === undefined
+                                ? "state-sandbox-acquire-failed"
+                                : (failure.code ?? "state-restore-failed");
+                            stateExecutionFailure ??=
+                              failure ?? new SandboxStateFailure("prepare-failed", false, leased.error);
+                            recordEvalGroupPhysicalFailure(a, "sandbox.create", leased.error, {
+                              error: leaseError,
+                              code,
+                            });
+                            accountEvalGroupUnavailable(a, gate);
                             return undefined;
+                          }
+                          // This Attempt did start its physical acquisition and is therefore recorded below
+                          // as an errored result. The Group policy only decides what a later slot may do.
+                          recordEvalGroupPhysicalFailure(a, "sandbox.create", leased.error);
+                        }
+                        const failedBeforeDispatch = blockedError ?? leaseError;
+                        if (
+                          !providerQueued &&
+                          !attemptStarted &&
+                          (failedBeforeDispatch !== undefined || lease !== undefined || a.plan._tag === "Direct")
+                        ) {
+                          yield* startAttempt(initialPhase);
+                        }
+                        const recordedAttempt = a;
+                        const experiment = experimentRunInfo(a.run, a.plan, a.sandboxPlansByEval, opts.config, a.judge);
+                        const runId = runIds.get(a.run.experimentId);
+                        const evaluated = blockedError
+                          ? ({
+                              id: a.evalDef.id,
+                              ...(a.evalDef.description === undefined ? {} : { description: a.evalDef.description }),
+                              experimentId: a.run.experimentId,
+                              ...(experiment === undefined ? {} : { experiment }),
+                              adapter: adapterIdentity(a.run.adapter),
+                              ...(a.run.model === undefined ? {} : { model: a.run.model }),
+                              verdict: "errored",
+                              fingerprint: a.fingerprint,
+                              evaluationAlgorithm: EVALUATION_ALGORITHM,
+                              attempt: a.attempt,
+                              startedAt: new Date().toISOString(),
+                              durationMs: 0,
+                              failedAssertions: [],
+                              evaluationKind: a.evalDef.evaluationKind,
+                              ...(a.evalDef.evaluationKind === "score"
+                                ? { scoreResult: scoreFactOutcomeForAttemptError(blockedError) }
+                                : {}),
+                              evidenceCoverage: a.run.agent?.evidenceCoverage ?? adapterEvidenceUnavailable,
+                              error: blockedError,
+                            } satisfies EvalResult)
+                          : yield* runAttemptEffect(recordedAttempt, attemptOptions, sandboxSem, {
+                              invocationCredentials,
+                              onPhase: (phase) => {
+                                for (const reg of reporters) {
+                                  if (!reg.reporter.onEvent) continue;
+                                  try {
+                                    void Promise.resolve(
+                                      reg.reporter.onEvent({
+                                        type: "attempt:phase",
+                                        evalId: a.evalDef.id,
+                                        experimentId: a.run.experimentId,
+                                        attempt: a.attempt,
+                                        phase,
+                                      }),
+                                    ).catch(() => undefined);
+                                  } catch {
+                                    // Phase telemetry is best-effort and must never interrupt the attempt.
+                                  }
+                                }
+                                if (phase !== "agent.run" || enteredStateAgent || lease?.state === undefined) return;
+                                enteredStateAgent = true;
+                                lease.state.markAttemptEntered();
+                              },
+                              runId,
+                              attachmentScope: invocationScope,
+                              buildLocators,
+                              preparedBeforeCache: beforeCachePreparation.preparedByPair.get(
+                                cacheKey(a.run, a.evalDef.id),
+                              ),
+                              observeAttemptBeforeCache,
+                              stateBound: lease?.state !== undefined,
+                              runTiming,
+                              parentSignal: attemptSignal,
+                              invocationSignal: opts.signal,
+                              concurrencySlot: globalSlot,
+                              providerAdmission,
+                              acquisitionError: leaseError,
+                              reusedSandbox: lease
+                                ? {
+                                    resourceSandbox: lease.resourceSandbox,
+                                    sandbox: lease.sandbox,
+                                    reuseSandbox: lease.reuseSandbox,
+                                    reuseOrdinal: lease.reuseOrdinal,
+                                    materializedCase: lease.materializedCase,
+                                  }
+                                : undefined,
+                              // 止损闸的消费点:attempt 封口读终局失败的空间轴。scope 经这条**封口回执**
+                              // 到达调度器,不走错误通道向上传播——attempt fiber 的 E 保持 never,`errored`
+                              // 仍是 eval runner 的合法结果而不是调度失败(architecture.md「Effect 边界」)。
+                              onFailureClass: (declaration) => closeHaltGate(a, declaration),
+                              onEnvironmentIncomplete: haltInvocationForEnvironment,
+                              onSandboxCleanupFailure: (failure: SandboxCleanupFailure) => {
+                                recordSandboxCleanupFailure(a.run, failure);
+                              },
+                              onSealedEvaluation: (sealed) =>
+                                Effect.sync(() => {
+                                  sealedEvaluation = sealed;
+                                }).pipe(
+                                  Effect.andThen(recordCoordinator.noteSealedOrMarkIncomplete(recordedAttempt, sealed)),
+                                ),
+                              onInterruptedResult: (result) =>
+                                Effect.gen(function* () {
+                                  // Attempt cleanup has closed capture admission and the
+                                  // assertion callback has supplied the final execution
+                                  // outcome. Publish through the same coordinator before
+                                  // the Attempt restores interruption and halts dispatch.
+                                  const published = yield* recordCoordinator.completeAttemptOrMarkIncomplete(
+                                    a,
+                                    result,
+                                    attemptState,
+                                  );
+                                  if (published !== undefined) result.locator = published.locator;
+                                  result.failedAssertions = failedAssertionsOf(result, sealedEvaluation);
+                                  results.push(result);
+                                  reportAttemptLifecycle({
+                                    type: "attempt:complete",
+                                    at: Date.now(),
+                                    identity: feedbackIdentity(a),
+                                    who: feedbackWho(a),
+                                    verdict: result.verdict,
+                                    tokenCount: undefined,
+                                    estimatedCostUSD: undefined,
+                                  });
+                                }),
+                            });
+                        if (lease) {
+                          // Attempt 的 Eval/Agent 收尾已在 runAttemptEffect 内完成；reset 失败会淘汰实例，
+                          // 本条结果如实保留，后续派发创建替代实例。
+                          // Only the typed plugin resource prepare code carries physical-resource
+                          // unavailability. An author SandboxLayer prepare command can also fail at
+                          // `sandbox.prepare`, but it must not retire a pool or trip this Group gate.
+                          if (evaluated.error?.code === "plugin-resource-prepare-failed") {
+                            recordEvalGroupPhysicalFailure(a, "sandbox.prepare", new Error(evaluated.error.message));
+                          }
+                          const mustRetire = reuseResultRequiresRetirement(evaluated);
+                          yield* lease.commit(mustRetire ? { _tag: "Retire" } : { _tag: "Reset" });
+                        }
+                        return {
+                          result: evaluated,
+                        };
+                      }),
+                    );
+                    // Reset/finalizer failures belong to the physical Group instance and
+                    // only affect later slots; they never rewrite the sealed Attempt.
+                    if (poolSelection._tag === "Reuse") {
+                      for (const failure of poolSelection.pool.drainRuntimeFailures()) {
+                        recordEvalGroupPhysicalFailure(a, failure.stage, failure.error);
+                      }
+                    }
+                    if (completed === undefined) return;
+                    const { result } = completed;
+                    // A provider-capacity failure can terminate directly from queued;
+                    // every other executed path retains the historical start/complete
+                    // pairing even if it failed before reaching provider admission.
+                    if (!attemptStarted && !providerQueued) yield* startAttempt(initialPhase);
+                    // A never-started blocked Slot has no origin Attempt. A reserved
+                    // setup/lease failure still closes its origin Attempt with the
+                    // errored result, without inventing unavailable rich families.
+                    let locator: string | undefined;
+                    if (reservedRecordAttempt !== undefined) {
+                      const recordAttempt = yield* recordCoordinator.completeAttemptOrMarkIncomplete(
+                        a,
+                        result,
+                        attemptState,
+                      );
+                      if (recordAttempt !== undefined) {
+                        locator = recordAttempt.locator;
+                        result.locator = locator;
+                      }
+                    } else if (!reservationAttempted) {
+                      recordCoordinator.markNotDispatched(a, "stopped-by-failure");
+                    }
+                    // 唯一出口覆盖每一个真正执行过的 Attempt。正常路径与 attempt:start 配对；provider
+                    // reservation 在 grant 前终结时则直接 queued→verdict，不能伪造瞬时 running。
+                    reportAttemptLifecycle({
+                      type: "attempt:complete",
+                      at: Date.now(),
+                      identity: feedbackIdentity(a),
+                      who: feedbackWho(a),
+                      verdict: result.verdict,
+                      tokenCount:
+                        result.usage === undefined
+                          ? undefined
+                          : (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0),
+                      estimatedCostUSD: result.estimatedCostUSD,
+                    });
+                    if (a.run.budget !== undefined) {
+                      const s = budgetState(budgetKey);
+                      if (result.estimatedCostUSD !== undefined) {
+                        s.spent += result.estimatedCostUSD;
+                      } else if (
+                        !s.unenforceableWarned &&
+                        result.phases?.some((phase) => phase.children?.some((child) => child.key === "agent.turn"))
+                      ) {
+                        // A setup failure without an Agent turn gives no evidence about missing Agent cost.
+                        s.unenforceableWarned = true;
+                        warnBudgetUnenforceable(budgetKey, "an attempt ran the agent without a cost estimate");
+                      }
+                    }
+
+                    if (a.evalDef.evaluationKind === "pass" && result.verdict === "passed") {
+                      passedKeys.add(a.key);
+                      lastErrorCode.delete(a.key);
+                      evalAc?.abort(); // 让同 key 并发 attempt 尽早退出
+                    } else if (a.evalDef.evaluationKind === "pass" && a.run.earlyExit && passedKeys.has(a.key)) {
+                      // 并发情况:同 key 另一个 attempt 已通过后本 attempt 才完成(被 abort 后产出
+                      // errored),不计入结果。
+                      return;
+                    } else if (result.verdict === "errored" && !blockedError) {
+                      // errored 不中止其余样本(基建可能自愈);只有同一错误 code 连续复现才判定为
+                      // 确定性错误,进 run 级 fail-fast 停止派发(不 abort 已在飞的 attempt)。
+                      // 派发前确定性失败(实验级 setup 失败、判分预检失败)的合成结果不进 fail-fast:
+                      // 它不派发 agent、零成本,契约是受影响的「所有」attempt 逐条记 errored 进报告,
+                      // 不该被止损机制截短。
+                      const code = result.error?.code ?? "unexpected-error";
+                      const prev = lastErrorCode.get(a.key);
+                      const streak = prev?.code === code ? prev.streak + 1 : 1;
+                      lastErrorCode.set(a.key, { code, streak });
+                      if (streak >= 2 && !failFastKeys.has(a.key)) {
+                        failFastKeys.set(a.key, { code, skipped: 0 });
+                      }
+                    } else {
+                      lastErrorCode.delete(a.key);
+                    }
+
+                    result.failedAssertions = failedAssertionsOf(result, sealedEvaluation);
+                    results.push(result);
+                    // 反馈层的永久失败通知(见 sink.ts 的 FailureInput / docs/feature/experiments/
+                    // cli.md「什么动态更新,什么逐条追加」表的「failed / errored + locator」行)——
+                    // 只在拿到 locator 时报(裸 run 没有 locator,不产出这类事件,与上面 result.locator
+                    // 的省略规则一致),且只报真正计入 results 的 attempt(上面的并发去重分支已经
+                    // return 掉、不会走到这里,不会为一条被丢弃的重复 attempt 误报失败)。
+                    if (locator) {
+                      const failure = failureDetailFromResult(result, a.run.displayName);
+                      if (failure) reportFailure(failure);
+                    }
+                    yield* reportMutex.withPermits(1)(
+                      // 每个 reporter 单独兜错:一个写文件失败 / 自定义 reporter 抛错只记 diagnostic,
+                      // 不让一个回调中断其它回调或后续 attempt。
+                      Effect.forEach(
+                        reporters,
+                        (reg) => runReporter(reg, "onEvalComplete", () => reg.reporter.onEvalComplete?.(result)),
+                        { concurrency: "unbounded", discard: true },
+                      ),
+                    );
+                    // 和上面的 onEvalComplete 同一把 reportMutex:两条回调路径都要串行化,否则并发
+                    // attempt 各自触发的 eval:complete 会绕开 permit=1 直接并发跑,和文档承诺的
+                    // 「报告回调串行化」不一致。
+                    yield* reportMutex.withPermits(1)(emitReporterEvent(reporters, { type: "eval:complete", result }));
+                  });
+                // ③ 全局并发位 → sharedState（如声明，先于 Eval lock）→ 派发时刻试锁 → preflight
+                // → 实验级 setup → provider/Sandbox/body。
+                // 独占串行 provider:同一 provider 名的所有 attempt 共享一把 permit=1 的锁。
+                // sharedState 获取与 Experiment setup 都是宿主协调，不能让等待者占着该 Provider lane；
+                // permit 只包真正触及 provider、Sandbox 与 Attempt body 的执行段。
+                const exclusiveSem = exclusiveSemFor(a.plan);
+                const arriveAtDispatchWave = dispatchWaveArrive.get(a)!;
+                const dispatch = (experimentSlot: GlobalSlotHold) =>
+                  withGlobalSlot(haltAwait(a), (slot) =>
+                    Effect.gen(function* () {
+                      yield* arriveAtDispatchWave;
+                      // 拿到位子的这一刻再问一次闸:排在独占 provider 锁 / 实验闸本地信号量上的那段等待
+                      // 不在上面的竞速覆盖范围里(竞速只包全局位),闸可能正是在那段时间落下的。
+                      if (checkDispatchHalt(a).halted) return { kind: "recheck" } as const;
+                      // sharedState 的等待不得先占 Eval lock 或全局并发位，也不得运行 setup / 创建
+                      // Sandbox。拿到租约后这个 Invocation 仍继续自己在本轮已形成的 plan，不采用别的
+                      // Run 在等待期间发布的 attempt。
+                      if (hasLease(a.run)) {
+                        const proceed = yield* preflight;
+                        if (!proceed) return { kind: "done" } as const;
+                        authorizedReuseAttempts.add(a);
+                        yield* slot.release;
+                        yield* ensureExperimentSetup(a);
+                        yield* slot.reacquire;
+                      }
+                      // 派发时刻取锁:授位之后才试,非阻塞。撞上别人持有的新鲜锁就把这个位子连同实验闸
+                      // 名额一起还回去(返回 "suspend"),由外层转入 elsewhere 挂起;位子当场空出来,
+                      // 排队中的下一条没被锁的用例接手。
+                      if (caseState) {
+                        const outcome = yield* tryAcquireCase(caseState);
+                        if (outcome.kind === "busy") return { kind: "suspend", window: outcome.window } as const;
+                        const allowsAutomaticCarry =
+                          a.run.adapter?.kind !== "custom" || a.run.adapter.behaviorRevision !== undefined;
+                        if (
+                          !hasLease(a.run) &&
+                          allowsAutomaticCarry &&
+                          (yield* recordCoordinator.adoptLatePublishedAttempt(a))
+                        ) {
+                          return { kind: "done" } as const;
                         }
                       }
-                      const outcome = setupOutcome();
-                      if (outcome === undefined) {
-                        throw new Error(`Experiment setup has no outcome in lifecycle state ${state._tag}.`);
+                      if (!hasLease(a.run)) {
+                        const proceed = yield* preflight;
+                        if (!proceed) return { kind: "done" } as const;
+                        authorizedReuseAttempts.add(a);
                       }
-                      return outcome._tag === "Failed" ? Option.some(outcome.error) : Option.none<AttemptError>();
-                    })();
-              const buildFailure = buildFailureByPair.get(cacheKey(a.run, a.evalDef.id));
-              const beforeCacheFailure = beforeCachePreparation.failuresByPair.get(cacheKey(a.run, a.evalDef.id));
-              let blockedError: AttemptError | undefined = recordFatalController.signal.aborted
-                ? {
-                    code: "record-invocation-fatal",
-                    message: "A prior Record Attempt reservation failed; no further Attempt may start.",
-                    origin: attemptOrigin("sandbox.queue"),
-                  }
-                : Option.isSome(setupFailure)
-                  ? setupFailure.value
-                  : beforeCacheFailure !== undefined
-                    ? errorFromThrown(beforeCacheFailure, "sandbox.prepare")
-                    : buildFailure !== undefined
-                      ? buildFailure
-                      : undefined;
-              if (blockedError !== undefined) cancelReuseAttempt(a, true);
-              if (Option.isSome(setupFailure)) {
-                recordPreDispatchFailure(
-                  a,
-                  setupFailure.value,
-                  "experiment-setup-failed",
-                  "experiment.setup",
-                  "before",
-                );
-              } else if (beforeCacheFailure !== undefined) {
-                let failureId = prefixFailureIds.get(beforeCacheFailure);
-                if (failureId === undefined) {
-                  failureId = prefixFailureIds.size;
-                  prefixFailureIds.set(beforeCacheFailure, failureId);
-                }
-                recordPreDispatchFailure(
-                  a,
-                  errorFromThrown(beforeCacheFailure, "sandbox.prepare"),
-                  "sandbox-before-cache-failed",
-                  "sandbox.queue",
-                  String(failureId),
-                );
-              } else if (buildFailure !== undefined) {
-                recordPreDispatchFailure(
-                  a,
-                  buildFailure,
-                  "sandbox-build-failed",
-                  "sandbox.queue",
-                  buildFailure.origin.scope === "run" ? buildFailure.origin.timingNodeId : a.evalDef.id,
-                );
-              }
-
-              // A scheduler-admitted Attempt owns a durable identity before any
-              // attempt-owned sandbox, Agent, or Eval work begins. Reservation
-              // failure is invocation-fatal at the Record publish gate.
-              function initialLifecyclePhase(): LifecyclePhase {
-                switch (a.run.adapter?.kind) {
-                  case "custom":
-                    return "attempt.setup";
-                  case "sandbox":
-                    return "sandbox.queue";
-                  default:
-                    return "eval.run";
-                }
-              }
-              const initialPhase = initialLifecyclePhase();
-              const stateBound = targetPlan.stateByPair.has(cacheKey(a.run, a.evalDef.id));
-              let reservationAttempted = false;
-              let reservedRecordAttempt: RunnerRecordAttempt | undefined;
-              let attemptState: AttemptState | undefined;
-              const reserveRecordAttempt = Effect.gen(function* () {
-                reservationAttempted = true;
-                const reservation = yield* Effect.result(recordCoordinator.reserveAttempt(a));
-                if (Result.isFailure(reservation)) {
-                  recordFatalController.abort();
-                  blockedError = {
-                    ...errorFromThrown(reservation.failure, initialPhase),
-                    code: "record-attempt-reservation-failed",
-                  };
-                  cancelReuseAttempt(a, true);
-                } else {
-                  reservedRecordAttempt = reservation.success;
-                  a.locator = reservation.success.locator;
-                  a.attemptId = reservation.success.attemptId;
-                }
-              });
-              if (!stateBound && blockedError === undefined) yield* reserveRecordAttempt;
-
-              let attemptStarted = false;
-              let providerQueued = false;
-              const startAttempt = (phase: LifecyclePhase): Effect.Effect<void> =>
-                Effect.uninterruptible(
-                  Effect.suspend(() => {
-                    if (attemptStarted) return Effect.void;
-                    attemptStarted = true;
-                    return reportMutex
-                      .withPermits(1)(
-                        emitReporterEvent(reporters, {
-                          type: "eval:start",
-                          eval: { id: a.evalDef.id },
-                          adapter: adapterIdentity(a.run.adapter),
-                          model: a.run.model,
-                          attempt: a.attempt,
-                          experimentId: a.run.experimentId,
-                        }),
-                      )
-                      .pipe(
-                        Effect.andThen(
-                          Effect.sync(() => {
-                            reportAttemptLifecycle({
-                              type: "attempt:start",
-                              at: Date.now(),
-                              identity: feedbackIdentity(a),
-                              who: feedbackWho(a),
-                              phase,
-                            });
-                          }),
-                        ),
-                      );
-                  }),
-                );
-              const queueForProvider = (reason: "provider-capacity"): Effect.Effect<void> =>
-                Effect.sync(() => {
-                  if (attemptStarted || providerQueued) return;
-                  providerQueued = true;
-                  reportAttemptLifecycle({
-                    type: "attempt:queued",
-                    at: Date.now(),
-                    identity: feedbackIdentity(a),
-                    who: feedbackWho(a),
-                    reason,
-                  });
-                });
-              const providerAdmission = {
-                queued: queueForProvider,
-                granted: stateBound ? Effect.void : startAttempt("sandbox.create"),
-                slot: providerQueueSlot,
-              };
-              const startRestoredAttempt = (state: DurableGroupState) =>
-                Effect.uninterruptible(
-                  Effect.gen(function* () {
-                    yield* reserveRecordAttempt;
-                    if (blockedError !== undefined) return yield* Effect.fail(new Error(blockedError.message));
-                    attemptState = state.context();
-                    yield* startAttempt("sandbox.create");
-                  }),
-                );
-              const poolSelection: ReusePoolSelection =
-                blockedError === undefined ? yield* reusePoolFor(a) : { _tag: "Fresh" };
-              // A State Group acquires and restores its Sandbox before admitting an Attempt.
-              // Once admitted, an acquisition failure uses the regular Attempt seal.
-              let sealedEvaluation: SealedAttemptAssertions | undefined;
-              const completed = yield* Effect.scoped(
-                Effect.gen(function* () {
-                  const leased =
-                    poolSelection._tag === "Reuse"
-                      ? Result.match(
-                          yield* Effect.result(
-                            poolSelection.pool.acquire(
-                              resolveAttemptTimeout(a.run, a.evalDef, opts.config)?.timeoutMs,
-                              buildLocators,
-                              providerAdmission,
-                              {
-                                attemptId: a.attemptId,
-                                evalId: a.evalDef.id,
-                                sandboxLabels: a.run.sandboxLabels,
-                              },
-                              stateBound ? startRestoredAttempt : undefined,
-                            ),
-                          ),
-                          {
-                            onFailure: (error) => ({ _tag: "Failed" as const, error }),
-                            onSuccess: (lease) => {
-                              acquiredReuseAttempts.add(a);
-                              return { _tag: "Acquired" as const, lease };
-                            },
-                          },
-                        )
-                      : { _tag: "NotRequested" as const };
-                  const lease = leased._tag === "Acquired" ? leased.lease : undefined;
-                  let enteredStateAgent = false;
-                  // 租借失败归 `sandbox.create` 阶段:池把「创建实例 + 跑 SandboxLayer setup + 确认寿命」
-                  // 打包成一次借出,调度器这一侧只知道这条 attempt 没能拿到可用实例。
-                  let leaseError: AttemptError | undefined;
-                  if (leased._tag === "Failed") {
-                    leaseError = errorFromThrown(leased.error, "sandbox.create");
-                    cancelReuseAttempt(a, true);
-                    const declaration = attemptFailureDeclaration("sandbox.create", leased.error);
-                    if (declaration) closeHaltGate(a, declaration);
-                    if (stateBound && !reservationAttempted) {
-                      const gate = evalGroupUnavailableGateOf(a);
-                      if (gate === undefined) return yield* Effect.die(new Error("State Attempt has no Eval Group."));
-                      const failure = leased.error instanceof SandboxStateFailure ? leased.error : undefined;
-                      const code =
-                        failure === undefined
-                          ? "state-sandbox-acquire-failed"
-                          : (failure.code ?? "state-restore-failed");
-                      stateExecutionFailure ??=
-                        failure ?? new SandboxStateFailure("prepare-failed", false, leased.error);
-                      recordEvalGroupPhysicalFailure(a, "sandbox.create", leased.error, { error: leaseError, code });
-                      accountEvalGroupUnavailable(a, gate);
-                      return undefined;
-                    }
-                    // This Attempt did start its physical acquisition and is therefore recorded below
-                    // as an errored result. The Group policy only decides what a later slot may do.
-                    recordEvalGroupPhysicalFailure(a, "sandbox.create", leased.error);
-                  }
-                  const failedBeforeDispatch = blockedError ?? leaseError;
-                  if (
-                    !providerQueued &&
-                    !attemptStarted &&
-                    (failedBeforeDispatch !== undefined || lease !== undefined || a.plan._tag === "Direct")
-                  ) {
-                    yield* startAttempt(initialPhase);
-                  }
-                  const recordedAttempt = a;
-                  const experiment = experimentRunInfo(a.run, a.plan, a.sandboxPlansByEval, opts.config, a.judge);
-                  const runId = runIds.get(a.run.experimentId);
-                  const evaluated = blockedError
-                    ? ({
-                        id: a.evalDef.id,
-                        ...(a.evalDef.description === undefined ? {} : { description: a.evalDef.description }),
-                        experimentId: a.run.experimentId,
-                        ...(experiment === undefined ? {} : { experiment }),
-                        adapter: adapterIdentity(a.run.adapter),
-                        ...(a.run.model === undefined ? {} : { model: a.run.model }),
-                        verdict: "errored",
-                        fingerprint: a.fingerprint,
-                        evaluationAlgorithm: EVALUATION_ALGORITHM,
-                        attempt: a.attempt,
-                        startedAt: new Date().toISOString(),
-                        durationMs: 0,
-                        failedAssertions: [],
-                        evaluationKind: a.evalDef.evaluationKind,
-                        ...(a.evalDef.evaluationKind === "score"
-                          ? { scoreResult: scoreFactOutcomeForAttemptError(blockedError) }
-                          : {}),
-                        evidenceCoverage: a.run.agent?.evidenceCoverage ?? adapterEvidenceUnavailable,
-                        error: blockedError,
-                      } satisfies EvalResult)
-                    : yield* runAttemptEffect(recordedAttempt, attemptOptions, sandboxSem, {
-                        invocationCredentials,
-                        onPhase: (phase) => {
-                          for (const reg of reporters) {
-                            if (!reg.reporter.onEvent) continue;
-                            try {
-                              void Promise.resolve(
-                                reg.reporter.onEvent({
-                                  type: "attempt:phase",
-                                  evalId: a.evalDef.id,
-                                  experimentId: a.run.experimentId,
-                                  attempt: a.attempt,
-                                  phase,
-                                }),
-                              ).catch(() => undefined);
-                            } catch {
-                              // Phase telemetry is best-effort and must never interrupt the attempt.
-                            }
-                          }
-                          if (phase !== "agent.run" || enteredStateAgent || lease?.state === undefined) return;
-                          enteredStateAgent = true;
-                          lease.state.markAttemptEntered();
-                        },
-                        runId,
-                        attachmentScope: invocationScope,
-                        buildLocators,
-                        preparedBeforeCache: beforeCachePreparation.preparedByPair.get(cacheKey(a.run, a.evalDef.id)),
-                        observeAttemptBeforeCache,
-                        stateBound: lease?.state !== undefined,
-                        runTiming,
-                        parentSignal: attemptSignal,
-                        invocationSignal: opts.signal,
-                        concurrencySlot: globalSlot,
-                        providerAdmission,
-                        acquisitionError: leaseError,
-                        reusedSandbox: lease
-                          ? {
-                              resourceSandbox: lease.resourceSandbox,
-                              sandbox: lease.sandbox,
-                              reuseSandbox: lease.reuseSandbox,
-                              reuseOrdinal: lease.reuseOrdinal,
-                              materializedCase: lease.materializedCase,
-                            }
-                          : undefined,
-                        // 止损闸的消费点:attempt 封口读终局失败的空间轴。scope 经这条**封口回执**
-                        // 到达调度器,不走错误通道向上传播——attempt fiber 的 E 保持 never,`errored`
-                        // 仍是 eval runner 的合法结果而不是调度失败(architecture.md「Effect 边界」)。
-                        onFailureClass: (declaration) => closeHaltGate(a, declaration),
-                        onEnvironmentIncomplete: haltInvocationForEnvironment,
-                        onSandboxCleanupFailure: (failure: SandboxCleanupFailure) => {
-                          recordSandboxCleanupFailure(a.run, failure);
-                        },
-                        onSealedEvaluation: (sealed) =>
-                          Effect.sync(() => {
-                            sealedEvaluation = sealed;
-                          }).pipe(
-                            Effect.andThen(recordCoordinator.noteSealedOrMarkIncomplete(recordedAttempt, sealed)),
-                          ),
-                        onInterruptedResult: (result) =>
-                          Effect.gen(function* () {
-                            // Attempt cleanup has closed capture admission and the
-                            // assertion callback has supplied the final execution
-                            // outcome. Publish through the same coordinator before
-                            // the Attempt restores interruption and halts dispatch.
-                            const published = yield* recordCoordinator.completeAttemptOrMarkIncomplete(
-                              a,
-                              result,
-                              attemptState,
-                            );
-                            if (published !== undefined) result.locator = published.locator;
-                            result.failedAssertions = failedAssertionsOf(result, sealedEvaluation);
-                            results.push(result);
-                            reportAttemptLifecycle({
-                              type: "attempt:complete",
-                              at: Date.now(),
-                              identity: feedbackIdentity(a),
-                              who: feedbackWho(a),
-                              verdict: result.verdict,
-                              tokenCount: undefined,
-                              estimatedCostUSD: undefined,
-                            });
-                          }),
+                      if (!hasLease(a.run) && (a.run.setup || a.run.teardown || hasAgentHostServices(a.run))) {
+                        // 实验级 setup:第一个通过派发许可的 attempt 真正执行,其余等同一个 memoized
+                        // Effect completion（作者 setup 失败收进 lc.setupFailed，由 body 合成 errored 结果）。
+                        // 等它的时候让出全局并发位(docs/runner.md「调度:有界并发」——内部等待一律让位,
+                        // 慢启动的 setup 不许饿死同批其它实验),回来再重新拿位。实验闸名额不让。
+                        yield* slot.release;
+                        yield* ensureExperimentSetup(a);
+                        yield* slot.reacquire;
+                      }
+                      const recheck = { kind: "recheck" } as const;
+                      const physicalBody = Effect.gen(function* () {
+                        if (checkDispatchHalt(a).halted) return recheck;
+                        yield* body(slot, experimentSlot);
+                        return { kind: "done" } as const;
                       });
-                  if (lease) {
-                    // Attempt 的 Eval/Agent 收尾已在 runAttemptEffect 内完成；reset 失败会淘汰实例，
-                    // 本条结果如实保留，后续派发创建替代实例。
-                    // Only the typed plugin resource prepare code carries physical-resource
-                    // unavailability. An author SandboxLayer prepare command can also fail at
-                    // `sandbox.prepare`, but it must not retire a pool or trip this Group gate.
-                    if (evaluated.error?.code === "plugin-resource-prepare-failed") {
-                      recordEvalGroupPhysicalFailure(a, "sandbox.prepare", new Error(evaluated.error.message));
+                      if (exclusiveSem === undefined) return yield* physicalBody;
+                      // Race the halt against both waits before dispatch. Once the
+                      // physical body starts, it keeps the lane through cleanup.
+                      yield* slot.release;
+                      return yield* Effect.scopedWith((laneScope) =>
+                        Effect.raceFirst(
+                          exclusiveSem
+                            .takeScoped(1)
+                            .pipe(Scope.provide(laneScope), Effect.andThen(slot.reacquire), Effect.as(true)),
+                          haltAwait(a).pipe(Effect.as(false)),
+                        ).pipe(Effect.flatMap((ready) => (ready ? physicalBody : Effect.succeed(recheck)))),
+                      );
+                    }),
+                  );
+
+                // 许可链的循环外壳:撞锁挂起的用例解决后从 ① 重新走一遍(实验闸名额与全局位都要
+                // 重新取,不能拿着别人在等的名额干等)。
+                const pipeline = Effect.gen(function* () {
+                  const startupRecovery = startupRecoveryCompletions.get(a.run);
+                  if (startupRecovery !== undefined) yield* Deferred.await(startupRecovery);
+                  // Group predecessor has settled before this pipeline begins. A physical failure in
+                  // that predecessor therefore gates this still-queued slot before build, a provider
+                  // acquire, resource materialization, or a global dispatch permit.
+                  const unavailable = evalGroupUnavailableGateOf(a);
+                  if (unavailable?.stopped) {
+                    accountEvalGroupUnavailable(a, unavailable);
+                    return;
+                  }
+                  // ⓪ 逐 BuildKey 放行:只等本 eval 引用的那几个 key,不引用任何 key 的 attempt
+                  // 立刻进入许可链。等在这里不占全局并发位,慢构建因此不挡住同批别的 eval。
+                  yield* Deferred.await(preparationReady.get(cacheKey(a.run, a.evalDef.id))!);
+                  yield* awaitBuildsFor(a);
+                  for (;;) {
+                    // ① 止损闸:落闸 → 本 attempt 不派发,计 unstarted(完成状态因此落 incomplete)。
+                    const halt = checkDispatchHalt(a);
+                    if (halt.halted) {
+                      cancelReuseAttempt(a);
+                      accountDispatchHalted(a, halt.gate);
+                      return;
                     }
-                    const mustRetire = reuseResultRequiresRetirement(evaluated);
-                    yield* lease.commit(mustRetire ? { _tag: "Retire" } : { _tag: "Reset" });
+                    // ② Invocation 内实验闸 → ③ 全局位 → sharedState / 生命周期协调 → Eval lock
+                    // → exclusive provider permit（如声明）→ body。
+                    const outcome = yield* withExperimentGate(a, dispatch);
+                    if (outcome.kind === "done") return;
+                    // 许可获取被落下的闸打断:许可已随作用域归还,回到 ① 让上面的检查点记账。
+                    if (outcome.kind === "recheck") continue;
+                    // ② ③ 已随作用域归还。挂起等锁:不占并发位、计入 elsewhere;锁释放或过期后
+                    // 按原优先级回到派发队列(下一轮循环)。
+                    yield* outcome.window;
                   }
-                  return {
-                    result: evaluated,
-                  };
-                }),
-              );
-              // Reset/finalizer failures belong to the physical Group instance and
-              // only affect later slots; they never rewrite the sealed Attempt.
-              if (poolSelection._tag === "Reuse") {
-                for (const failure of poolSelection.pool.drainRuntimeFailures()) {
-                  recordEvalGroupPhysicalFailure(a, failure.stage, failure.error);
-                }
-              }
-              if (completed === undefined) return;
-              const { result } = completed;
-              // A provider-capacity failure can terminate directly from queued;
-              // every other executed path retains the historical start/complete
-              // pairing even if it failed before reaching provider admission.
-              if (!attemptStarted && !providerQueued) yield* startAttempt(initialPhase);
-              // A never-started blocked Slot has no origin Attempt. A reserved
-              // setup/lease failure still closes its origin Attempt with the
-              // errored result, without inventing unavailable rich families.
-              let locator: string | undefined;
-              if (reservedRecordAttempt !== undefined) {
-                const recordAttempt = yield* recordCoordinator.completeAttemptOrMarkIncomplete(a, result, attemptState);
-                if (recordAttempt !== undefined) {
-                  locator = recordAttempt.locator;
-                  result.locator = locator;
-                }
-              } else if (!reservationAttempted) {
-                recordCoordinator.markNotDispatched(a, "stopped-by-failure");
-              }
-              // 唯一出口覆盖每一个真正执行过的 Attempt。正常路径与 attempt:start 配对；provider
-              // reservation 在 grant 前终结时则直接 queued→verdict，不能伪造瞬时 running。
-              reportAttemptLifecycle({
-                type: "attempt:complete",
-                at: Date.now(),
-                identity: feedbackIdentity(a),
-                who: feedbackWho(a),
-                verdict: result.verdict,
-                tokenCount:
-                  result.usage === undefined
-                    ? undefined
-                    : (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0),
-                estimatedCostUSD: result.estimatedCostUSD,
-              });
-              if (a.run.budget !== undefined) {
-                const s = budgetState(budgetKey);
-                if (result.estimatedCostUSD !== undefined) {
-                  s.spent += result.estimatedCostUSD;
-                } else if (
-                  !s.unenforceableWarned &&
-                  result.phases?.some((phase) => phase.children?.some((child) => child.key === "agent.turn"))
-                ) {
-                  // A setup failure without an Agent turn gives no evidence about missing Agent cost.
-                  s.unenforceableWarned = true;
-                  const message = `budget for ${budgetKey}: an attempt ran the agent without a cost estimate. Only known costs count toward the budget.`;
-                  reportDiagnostic({
-                    key: `budget-unenforceable:${budgetKey}`,
-                    code: "budget-unenforceable",
-                    severity: "warning",
-                    message,
-                    data: { budgetKey },
-                    identity: undefined,
-                  });
-                  recordExperimentDiagnostic({
-                    experimentId: a.run.experimentId,
-                    code: "budget-unenforceable",
-                    level: "warning",
-                    message,
-                    phase: "eval.run",
-                    data: { budgetKey },
-                    command: undefined,
-                    dedupeKey: undefined,
-                    affectedSlotIds: undefined,
-                  });
-                }
-              }
-
-              if (a.evalDef.evaluationKind === "pass" && result.verdict === "passed") {
-                passedKeys.add(a.key);
-                lastErrorCode.delete(a.key);
-                evalAc?.abort(); // 让同 key 并发 attempt 尽早退出
-              } else if (a.evalDef.evaluationKind === "pass" && a.run.earlyExit && passedKeys.has(a.key)) {
-                // 并发情况:同 key 另一个 attempt 已通过后本 attempt 才完成(被 abort 后产出
-                // errored),不计入结果。
-                return;
-              } else if (result.verdict === "errored" && !blockedError) {
-                // errored 不中止其余样本(基建可能自愈);只有同一错误 code 连续复现才判定为
-                // 确定性错误,进 run 级 fail-fast 停止派发(不 abort 已在飞的 attempt)。
-                // 派发前确定性失败(实验级 setup 失败、判分预检失败)的合成结果不进 fail-fast:
-                // 它不派发 agent、零成本,契约是受影响的「所有」attempt 逐条记 errored 进报告,
-                // 不该被止损机制截短。
-                const code = result.error?.code ?? "unexpected-error";
-                const prev = lastErrorCode.get(a.key);
-                const streak = prev?.code === code ? prev.streak + 1 : 1;
-                lastErrorCode.set(a.key, { code, streak });
-                if (streak >= 2 && !failFastKeys.has(a.key)) {
-                  failFastKeys.set(a.key, { code, skipped: 0 });
-                }
-              } else {
-                lastErrorCode.delete(a.key);
-              }
-
-              result.failedAssertions = failedAssertionsOf(result, sealedEvaluation);
-              results.push(result);
-              // 反馈层的永久失败通知(见 sink.ts 的 FailureInput / docs/feature/experiments/
-              // cli.md「什么动态更新,什么逐条追加」表的「failed / errored + locator」行)——
-              // 只在拿到 locator 时报(裸 run 没有 locator,不产出这类事件,与上面 result.locator
-              // 的省略规则一致),且只报真正计入 results 的 attempt(上面的并发去重分支已经
-              // return 掉、不会走到这里,不会为一条被丢弃的重复 attempt 误报失败)。
-              if (locator) {
-                const failure = failureDetailFromResult(result, a.run.displayName);
-                if (failure) reportFailure(failure);
-              }
-              yield* reportMutex.withPermits(1)(
-                // 每个 reporter 单独兜错:一个写文件失败 / 自定义 reporter 抛错只记 diagnostic,
-                // 不让一个回调中断其它回调或后续 attempt。
-                Effect.forEach(
-                  reporters,
-                  (reg) => runReporter(reg, "onEvalComplete", () => reg.reporter.onEvalComplete?.(result)),
-                  { concurrency: "unbounded", discard: true },
-                ),
-              );
-              // 和上面的 onEvalComplete 同一把 reportMutex:两条回调路径都要串行化,否则并发
-              // attempt 各自触发的 eval:complete 会绕开 permit=1 直接并发跑,和文档承诺的
-              // 「报告回调串行化」不一致。
-              yield* reportMutex.withPermits(1)(emitReporterEvent(reporters, { type: "eval:complete", result }));
-            });
-          // ③ 全局并发位 → sharedState（如声明，先于 Eval lock）→ 派发时刻试锁 → preflight
-          // → 实验级 setup → provider/Sandbox/body。
-          // 独占串行 provider:同一 provider 名的所有 attempt 共享一把 permit=1 的锁。
-          // sharedState 获取与 Experiment setup 都是宿主协调，不能让等待者占着该 Provider lane；
-          // permit 只包真正触及 provider、Sandbox 与 Attempt body 的执行段。
-          const exclusiveSem = exclusiveSemFor(a.plan);
-          const arriveAtDispatchWave = dispatchWaveArrive.get(a)!;
-          const dispatch = (experimentSlot: GlobalSlotHold) =>
-            withGlobalSlot(haltAwait(a), (slot) =>
-              Effect.gen(function* () {
-                yield* arriveAtDispatchWave;
-                // 拿到位子的这一刻再问一次闸:排在独占 provider 锁 / 实验闸本地信号量上的那段等待
-                // 不在上面的竞速覆盖范围里(竞速只包全局位),闸可能正是在那段时间落下的。
-                if (checkDispatchHalt(a).halted) return { kind: "recheck" } as const;
-                // sharedState 的等待不得先占 Eval lock 或全局并发位，也不得运行 setup / 创建
-                // Sandbox。拿到租约后这个 Invocation 仍继续自己在本轮已形成的 plan，不采用别的
-                // Run 在等待期间发布的 attempt。
-                if (hasLease(a.run)) {
-                  const proceed = yield* preflight;
-                  if (!proceed) return { kind: "done" } as const;
-                  authorizedReuseAttempts.add(a);
-                  yield* slot.release;
-                  yield* ensureExperimentSetup(a);
-                  yield* slot.reacquire;
-                }
-                // 派发时刻取锁:授位之后才试,非阻塞。撞上别人持有的新鲜锁就把这个位子连同实验闸
-                // 名额一起还回去(返回 "suspend"),由外层转入 elsewhere 挂起;位子当场空出来,
-                // 排队中的下一条没被锁的用例接手。
-                if (caseState) {
-                  const outcome = yield* tryAcquireCase(caseState);
-                  if (outcome.kind === "busy") return { kind: "suspend", window: outcome.window } as const;
-                  const allowsAutomaticCarry =
-                    a.run.adapter?.kind !== "custom" || a.run.adapter.behaviorRevision !== undefined;
-                  if (
-                    !hasLease(a.run) &&
-                    allowsAutomaticCarry &&
-                    (yield* recordCoordinator.adoptLatePublishedAttempt(a))
-                  ) {
-                    return { kind: "done" } as const;
-                  }
-                }
-                if (!hasLease(a.run)) {
-                  const proceed = yield* preflight;
-                  if (!proceed) return { kind: "done" } as const;
-                  authorizedReuseAttempts.add(a);
-                }
-                if (!hasLease(a.run) && (a.run.setup || a.run.teardown || hasAgentHostServices(a.run))) {
-                  // 实验级 setup:第一个通过派发许可的 attempt 真正执行,其余等同一个 memoized
-                  // Effect completion（作者 setup 失败收进 lc.setupFailed，由 body 合成 errored 结果）。
-                  // 等它的时候让出全局并发位(docs/runner.md「调度:有界并发」——内部等待一律让位,
-                  // 慢启动的 setup 不许饿死同批其它实验),回来再重新拿位。实验闸名额不让。
-                  yield* slot.release;
-                  yield* ensureExperimentSetup(a);
-                  yield* slot.reacquire;
-                }
-                const recheck = { kind: "recheck" } as const;
-                const physicalBody = Effect.gen(function* () {
-                  if (checkDispatchHalt(a).halted) return recheck;
-                  yield* body(slot, experimentSlot);
-                  return { kind: "done" } as const;
                 });
-                if (exclusiveSem === undefined) return yield* physicalBody;
-                // Race the halt against both waits before dispatch. Once the
-                // physical body starts, it keeps the lane through cleanup.
-                yield* slot.release;
-                return yield* Effect.scopedWith((laneScope) =>
-                  Effect.raceFirst(
-                    exclusiveSem
-                      .takeScoped(1)
-                      .pipe(Scope.provide(laneScope), Effect.andThen(slot.reacquire), Effect.as(true)),
-                    haltAwait(a).pipe(Effect.as(false)),
-                  ).pipe(Effect.flatMap((ready) => (ready ? physicalBody : Effect.succeed(recheck)))),
+                const waveReady = dispatchWaveReady.get(a) ?? Effect.void;
+                const wavePipeline = waveReady.pipe(Effect.flatMap(() => pipeline));
+                const predecessor = groupedPredecessors.get(a);
+                const orderedPipeline =
+                  predecessor === undefined ? wavePipeline : predecessor.pipe(Effect.flatMap(() => wavePipeline));
+                // 实验级 teardown / sharedState lease 结算:每个 attempt 收尾(含被 preflight 跳过、被中断的、被用例锁
+                // 被 preflight 跳过、被中断的)都从身份集合移除；最后一个触发 ExperimentDef.teardown。ensuring
+                // 在中断路径同样执行，重复 finalizer 也不会让状态下溢。
+                const settleOwnedLifecycles = Effect.gen(function* () {
+                  yield* settleGroupLaneAttempt(a);
+                  if (a.run.setup || a.run.teardown || hasLease(a.run) || hasAgentHostServices(a.run)) {
+                    yield* settleExperimentAttempt(a).pipe(Effect.orDie);
+                  }
+                });
+                const withExpLifecycle = orderedPipeline.pipe(Effect.ensuring(settleOwnedLifecycles));
+                // 用例锁释放:这个 key 的全部 attempt(真实派发的与被 late-carry 跳过的)都 settle 后
+                // 删锁,与上面的实验级 teardown 计数同一种「逐 attempt 收尾时递减,归零触发」模式,
+                // 挂在最外层确保晚于实验级 teardown 计数结算(docs「用例全部 attempt 收尾(含沙箱销毁)
+                // 后删除自己的锁」)。
+                const withCaseLifecycle = !caseState
+                  ? withExpLifecycle
+                  : withExpLifecycle.pipe(Effect.ensuring(releaseCaseLockIfDone(caseState, a.attempt)));
+                const withWaveLifecycle = withCaseLifecycle.pipe(
+                  Effect.ensuring(releaseBuildUsesFor(a)),
+                  Effect.ensuring(arriveAtDispatchWave),
                 );
-              }),
-            );
-
-          // 许可链的循环外壳:撞锁挂起的用例解决后从 ① 重新走一遍(实验闸名额与全局位都要
-          // 重新取,不能拿着别人在等的名额干等)。
-          const pipeline = Effect.gen(function* () {
-            const startupRecovery = startupRecoveryCompletions.get(a.run);
-            if (startupRecovery !== undefined) yield* Deferred.await(startupRecovery);
-            // Group predecessor has settled before this pipeline begins. A physical failure in
-            // that predecessor therefore gates this still-queued slot before build, a provider
-            // acquire, resource materialization, or a global dispatch permit.
-            const unavailable = evalGroupUnavailableGateOf(a);
-            if (unavailable?.stopped) {
-              accountEvalGroupUnavailable(a, unavailable);
-              return;
+                if (predecessor === undefined) return withWaveLifecycle;
+                const releaseSuccessor = groupedReleases.get(a)!;
+                return withWaveLifecycle.pipe(Effect.ensuring(releaseSuccessor));
+              },
+              { concurrency: "unbounded", discard: true },
+            ),
+          ),
+        )
+        .pipe(
+          // 中断(用户 Ctrl+C):finalizer 已在中断过程中跑完(容器已停),这里只是把它咽下,
+          // 好让流程走到 summarize / onInvocationComplete,用已完成的 results 出一份部分汇总,而不是抛栈。
+          // 判据是 `isInterruptedOnly` 而不是 `isInterrupted`:一条 fiber 的缺陷会连带中断兄弟 fiber,
+          // 合成的 cause 里同时有 die 与 interrupt,`isInterrupted` 对它同样为真——按它咽下等于把
+          // 真·缺陷的正文吞掉、冒充成用户中断(退出码 130),正是
+          // memory/experiment-fatal-presented-as-user-interrupt.md 的现象。
+          Effect.catchCause((cause) => {
+            if (Cause.hasInterruptsOnly(cause)) {
+              interrupted = true;
+              return Effect.void;
             }
-            // ⓪ 逐 BuildKey 放行:只等本 eval 引用的那几个 key,不引用任何 key 的 attempt
-            // 立刻进入许可链。等在这里不占全局并发位,慢构建因此不挡住同批别的 eval。
-            yield* Deferred.await(preparationReady.get(cacheKey(a.run, a.evalDef.id))!);
-            yield* awaitBuildsFor(a);
-            for (;;) {
-              // ① 止损闸:落闸 → 本 attempt 不派发,计 unstarted(完成状态因此落 incomplete)。
-              const halt = checkDispatchHalt(a);
-              if (halt.halted) {
-                cancelReuseAttempt(a);
-                accountDispatchHalted(a, halt.gate);
-                return;
-              }
-              // ② Invocation 内实验闸 → ③ 全局位 → sharedState / 生命周期协调 → Eval lock
-              // → exclusive provider permit（如声明）→ body。
-              const outcome = yield* withExperimentGate(a, dispatch);
-              if (outcome.kind === "done") return;
-              // 许可获取被落下的闸打断:许可已随作用域归还,回到 ① 让上面的检查点记账。
-              if (outcome.kind === "recheck") continue;
-              // ② ③ 已随作用域归还。挂起等锁:不占并发位、计入 elsewhere;锁释放或过期后
-              // 按原优先级回到派发队列(下一轮循环)。
-              yield* outcome.window;
-            }
-          });
-          const waveReady = dispatchWaveReady.get(a) ?? Effect.void;
-          const wavePipeline = waveReady.pipe(Effect.flatMap(() => pipeline));
-          const predecessor = groupedPredecessors.get(a);
-          const orderedPipeline =
-            predecessor === undefined ? wavePipeline : predecessor.pipe(Effect.flatMap(() => wavePipeline));
-          // 实验级 teardown / sharedState lease 结算:每个 attempt 收尾(含被 preflight 跳过、被中断的、被用例锁
-          // 被 preflight 跳过、被中断的)都从身份集合移除；最后一个触发 ExperimentDef.teardown。ensuring
-          // 在中断路径同样执行，重复 finalizer 也不会让状态下溢。
-          const settleOwnedLifecycles = Effect.gen(function* () {
-            yield* settleGroupLaneAttempt(a);
-            if (a.run.setup || a.run.teardown || hasLease(a.run) || hasAgentHostServices(a.run)) {
-              yield* settleExperimentAttempt(a).pipe(Effect.orDie);
-            }
-          });
-          const withExpLifecycle = orderedPipeline.pipe(Effect.ensuring(settleOwnedLifecycles));
-          // 用例锁释放:这个 key 的全部 attempt(真实派发的与被 late-carry 跳过的)都 settle 后
-          // 删锁,与上面的实验级 teardown 计数同一种「逐 attempt 收尾时递减,归零触发」模式,
-          // 挂在最外层确保晚于实验级 teardown 计数结算(docs「用例全部 attempt 收尾(含沙箱销毁)
-          // 后删除自己的锁」)。
-          const withCaseLifecycle = !caseState
-            ? withExpLifecycle
-            : withExpLifecycle.pipe(Effect.ensuring(releaseCaseLockIfDone(caseState, a.attempt)));
-          const withWaveLifecycle = withCaseLifecycle.pipe(
-            Effect.ensuring(releaseBuildUsesFor(a)),
-            Effect.ensuring(arriveAtDispatchWave),
-          );
-          if (predecessor === undefined) return withWaveLifecycle;
-          const releaseSuccessor = groupedReleases.get(a)!;
-          return withWaveLifecycle.pipe(Effect.ensuring(releaseSuccessor));
-        },
-        { concurrency: "unbounded", discard: true },
-      ).pipe(
-        // 中断(用户 Ctrl+C):finalizer 已在中断过程中跑完(容器已停),这里只是把它咽下,
-        // 好让流程走到 summarize / onInvocationComplete,用已完成的 results 出一份部分汇总,而不是抛栈。
-        // 判据是 `isInterruptedOnly` 而不是 `isInterrupted`:一条 fiber 的缺陷会连带中断兄弟 fiber,
-        // 合成的 cause 里同时有 die 与 interrupt,`isInterrupted` 对它同样为真——按它咽下等于把
-        // 真·缺陷的正文吞掉、冒充成用户中断(退出码 130),正是
-        // memory/experiment-fatal-presented-as-user-interrupt.md 的现象。
-        Effect.catchCause((cause) => {
-          if (Cause.hasInterruptsOnly(cause)) {
-            interrupted = true;
-            return Effect.void;
-          }
-          return Effect.failCause(cause); // 非中断的意外缺陷:照常抛出
-        }),
-      );
+            return Effect.failCause(cause); // 非中断的意外缺陷:照常抛出
+          }),
+        );
       const releaseBuildSources = Effect.tryPromise({
         try: async () => {
           const sources = new Set(runningBuilds?.sources.values() ?? []);

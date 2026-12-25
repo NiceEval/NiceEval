@@ -25,7 +25,8 @@ import type { SessionListDocument, SessionShowDocument } from "../../runner/sess
 import type { CurrentReuseReadbackSnapshot } from "../../runner/reuse-readback.ts";
 import type { BeforeCachePreparationSummary } from "../../runner/before-cache-preparation.ts";
 import type { BeforeCacheDrySummary } from "../../runner/before-cache-dry-analysis.ts";
-import type { ExecutionPolicyIdentity } from "../../runner/reuse-plan.ts";
+import type { ExecutionPolicyIdentity, RegradePolicy } from "../../runner/reuse-plan.ts";
+import type { PlannedAction, RegradeBlocked, UnboundedAssertion } from "../../runner/regrade/position.ts";
 
 /** Restricts Host protocol data to JSON values; functions, undefined and live service instances cannot cross this boundary. */
 export type ExperimentHostJsonValue =
@@ -243,6 +244,8 @@ export interface ExperimentHostRunOverrides {
   readonly timeoutMs?: number | undefined;
   readonly budget?: number | undefined;
   readonly rerun?: "failed" | "all" | undefined;
+  /** How positions whose grading does not apply are handled. `only` and `all` never start an Agent or a Sandbox. */
+  readonly regrade?: "auto" | "only" | "all" | undefined;
   readonly keepSandbox?: "failed" | "all" | undefined;
   readonly pauseOnFailure?: boolean | undefined;
   readonly maxConcurrency?: number | undefined;
@@ -325,6 +328,7 @@ export type ExperimentHostDrySlot =
         readonly sourceRunId: string;
       };
       readonly comparisons: readonly ExperimentHostDryComparison[];
+      readonly action: { readonly state: "reuse" };
     }
   | {
       readonly state: "gap";
@@ -333,7 +337,17 @@ export type ExperimentHostDrySlot =
       readonly scope: "slot" | "experiment" | "target";
       readonly issues: readonly ExperimentHostJsonValue[];
       readonly comparisons: readonly ExperimentHostDryComparison[];
+      readonly action: Exclude<PlannedAction, { readonly state: "reuse" }>;
+      /** Every reason that prevents a new grading. */
+      readonly regradeBlocks: readonly RegradeBlocked[];
     };
+
+/** The upper bound of all Judge calls that the previewed gradings make. */
+export interface RegradeJudgeCalls {
+  /** Null when some Judge has no call limit. */
+  readonly atMost: number | null;
+  readonly unbounded: readonly { readonly evalId: string; readonly assertions: readonly UnboundedAssertion[] }[];
+}
 
 /** Describes current target reuse and gaps with pinned readbacks; it is a preview of applicability rather than a new Run result. */
 export interface ExperimentHostDryPlan {
@@ -348,6 +362,10 @@ export interface ExperimentHostDryPlan {
   }[];
   readonly policy: ExecutionPolicyIdentity;
   readonly slots: readonly ExperimentHostDrySlot[];
+  readonly regradePolicy: RegradePolicy;
+  readonly regradeJudgeCalls: RegradeJudgeCalls;
+  /** Some Judge sends configured headers. Their values are not recorded, so a changed value reuses old results. */
+  readonly judgeHeadersNotCompared: boolean;
   readonly readbacks: readonly CurrentReuseReadbackSnapshot[];
   readonly lockedPairs: readonly string[];
   readonly recoverablePairs: readonly string[];
@@ -382,6 +400,8 @@ export interface ExperimentHostInvocationPlanRequest extends ExperimentHostSelec
 export interface ExperimentHostInvocationFeedback {
   readonly coordinator: FeedbackCoordinator;
   readonly observeState?: ((event: import("../../state/protocol.ts").StateEvent) => void) | undefined;
+  /** Called before earlier results are graded again, which happens before the coordinator starts. */
+  readonly onRegrade?: ((results: number) => void) | undefined;
 }
 
 /** Executes an already prepared Host plan with optional cancellation and feedback; do not reconstruct the opaque plan from display output. */

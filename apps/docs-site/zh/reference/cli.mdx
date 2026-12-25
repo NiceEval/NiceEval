@@ -46,6 +46,8 @@ description: "用 show 和 view 读取运行记录。"
 | `source-attachment-invalid` | 所需附件内容无效 | 保留记录，用 `niceeval show @<locator>` 取证并报告 |
 | `reuse-contract-mismatch` | 沿用契约不同 | 核对 `--dry --json` 中的比较项，再重跑 |
 | `identity-mismatch` | 当前执行身份与来源不同 | 阅读具体差异；必要时用 `niceeval exp accept @<locator> --dry` 检查采用资格，否则重跑 |
+| `grading-identity-mismatch` | 执行身份相同，判据、Judge 模型或只用于判分的数据变了 | 看 `--dry` 的动作：能重判时直接运行，不会启动 Agent；否则按给出的原因处理 |
+| `regrade-requested` | 本次 `--regrade all` 要求重新询问 Judge | 符合意图就执行；希望沿用时去掉该选项 |
 | `duration-domain-mismatch` | 历史耗时与当前超时规则使用不同的计量域 | 用 `niceeval show @<locator> timing` 核对，再重跑 |
 | `timeout-exceeded` | 历史执行耗时超过当前超时限制 | 核对当前 `timeout`；用 `timing` 查看耗时，确认限制后重跑 |
 | `attempt-outcome-ineligible` | 历史执行状态不符合沿用条件 | 用 `niceeval show @<locator>` 排查执行问题，再重跑 |
@@ -57,6 +59,22 @@ description: "用 show 和 view 读取运行记录。"
 | `rerun-requested` | 本次 `--rerun` 主动要求执行 | 符合意图就执行；希望沿用时去掉 `--rerun` 再预览 |
 | `sandbox-retention-requested` | 本次 `--keep-sandbox` 要求真实执行 | 符合意图就执行；希望沿用时去掉该选项再预览 |
 | `unknown` | 没有可显示的原因代码 | 用 `--dry --json` 保存明细并报告，不猜测原因 |
+
+### 只重新判分
+
+只改判据、Judge 模型或判分数据时，`niceeval exp` 用保存的交互重新判分，不运行 Agent。改了发给 Agent 的消息、Agent 配置或 Sandbox 时仍要重跑。
+
+| 写法 | 能重新判分 | 必须运行 Agent |
+| --- | --- | --- |
+| `--regrade auto`，默认 | 重新判分 | 运行 |
+| `--regrade only` | 重新判分 | 留下缺口，退出码非 0 |
+| `--regrade all` | 重新判分，并再次询问全部 Judge | 留下缺口，退出码非 0 |
+
+`only` 与 `all` 不启动 Agent 和 Sandbox，不能与 `--rerun` 同用。重新判分的 Judge 费用计入 `--budget`。
+先用 `--dry` 查看 Judge 调用总数上限；预览不调用 Judge。不能重新判分时，它给出原因和源码位置。
+Judge 请求头的值不保存，也不参与比较。更换请求头后要重新得到结果时，使用 `--rerun`。
+
+原判分保留不变。新判分的 locator 形如 `@<attempt>/<判分 ID>`，`niceeval exp accept` 也接受它。
 
 ### `--dry` 差异摘要
 

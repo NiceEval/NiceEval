@@ -25,6 +25,8 @@ import { projectTargetPolicyIdentity, type ExecutionReusePlanSlot } from "../../
 import { runEvals } from "../../runner/run.ts";
 import { checkBeforeCacheUserDatabase } from "../../runner/before-cache-preflight.ts";
 import { analyzeBeforeCacheDryPlan } from "../../runner/before-cache-dry-analysis.ts";
+import { previewRegrades, regradePositionsOf } from "../../runner/regrade/before-dispatch.ts";
+import type { RegradePreview, UnboundedAssertion } from "../../runner/regrade/position.ts";
 import { UserDatabaseUnsupported } from "../../user-database/errors.ts";
 import { readCaseLockEffect } from "../../runner/lock.ts";
 import { exactProcessState } from "../../runner/node-process-identity.ts";
@@ -63,6 +65,7 @@ import type {
   ExperimentHostDryComparison,
   ExperimentHostDryPlan,
   ExperimentHostDrySlot,
+  RegradeJudgeCalls,
   ExperimentHostOperation,
   ExperimentHostExperimentSummary,
   ExperimentHostInvocationPlan,
@@ -549,6 +552,9 @@ function dryPlan(
   stateGroups: ExperimentHostDryPlan["groups"],
   workspaceAccess: ExperimentHostDryPlan["workspaceAccess"],
   beforeCache: ExperimentHostDryPlan["beforeCache"],
+  regrade: Pick<ExperimentHostDryPlan, "regradePolicy" | "judgeHeadersNotCompared"> & {
+    readonly previews: ReadonlyMap<ExecutionReusePlanSlot, RegradePreview>;
+  },
 ): ExperimentHostDryPlan {
   const projected: ExperimentHostDrySlot[] = slots.map((slot) => {
     const evalGroup = evalGroups.get(slot.evalId);
@@ -573,8 +579,10 @@ function dryPlan(
           sourceRunId: slot.source.sourceBarrier.runId,
         },
         comparisons: comparisonOf(slot),
+        action: { state: "reuse" as const },
       };
     }
+    const preview = regrade.previews.get(slot);
     return {
       state: "gap" as const,
       target,
@@ -582,10 +590,16 @@ function dryPlan(
       scope: slot.scope,
       issues: slot.issues.map((issue) => jsonSnapshot(issue) ?? {}),
       comparisons: comparisonOf(slot),
+      action:
+        preview === undefined || preview.action.state === "reuse" ? { state: "execute" as const } : preview.action,
+      regradeBlocks: preview?.blocks ?? [],
     };
   });
   return {
     displayNames,
+    regradePolicy: regrade.regradePolicy,
+    regradeJudgeCalls: regradeJudgeCallsOf(regrade.previews),
+    judgeHeadersNotCompared: regrade.judgeHeadersNotCompared,
     ...(workspaceAccess === undefined || workspaceAccess.size === 0 ? {} : { workspaceAccess }),
     groups: stateGroups,
     policy: projectTargetPolicyIdentity,
@@ -594,6 +608,28 @@ function dryPlan(
     lockedPairs,
     recoverablePairs,
     ...(beforeCache === undefined ? {} : { beforeCache }),
+  };
+}
+
+function regradeJudgeCallsOf(previews: ReadonlyMap<ExecutionReusePlanSlot, RegradePreview>): RegradeJudgeCalls {
+  let atMost: number | null = 0;
+  const unbounded = new Map<string, Map<number, UnboundedAssertion>>();
+  for (const [{ evalId }, { action, unbounded: assertions }] of previews) {
+    if (action.state !== "regrade") continue;
+    const count = action.judgeCalls.atMost;
+    atMost = atMost === null || count === null ? null : atMost + count;
+    for (const assertion of assertions) {
+      const known = unbounded.get(evalId) ?? new Map<number, UnboundedAssertion>();
+      known.set(assertion.ordinal, assertion);
+      unbounded.set(evalId, known);
+    }
+  }
+  return {
+    atMost,
+    unbounded: [...unbounded].map(([evalId, known]) => ({
+      evalId,
+      assertions: [...known.values()].sort((left, right) => left.ordinal - right.ordinal),
+    })),
   };
 }
 
@@ -707,6 +743,7 @@ export function planInvocation(
         renamedExecutionsByKey: target.renamedExecutionsByKey,
         attemptIdentitiesByKey: target.attemptIdentitiesByKey,
         rerun: overrides.rerun,
+        regrade: overrides.regrade,
         keepSandbox: overrides.keepSandbox,
       });
       const previewStartedAt = input.preview === true ? yield* Clock.currentTimeMillis : undefined;
@@ -783,6 +820,30 @@ export function planInvocation(
                         ),
                       ),
                       analyzeBeforeCacheDryPlan(target, reusePlan),
+                      {
+                        regradePolicy: overrides.regrade ?? "auto",
+                        judgeHeadersNotCompared: [...target.resolvedJudgesByKey.values()].some(
+                          (judge) =>
+                            Object.keys(judge?.headers ?? {}).length + Object.keys(judge?.headersEnv ?? {}).length > 0,
+                        ),
+                        previews: yield* previewRegrades({
+                          recordRoot: root.success,
+                          positions: regradePositionsOf({
+                            slots: reusePlan.gaps,
+                            runs: prepared.runs,
+                            evals: prepared.selected.evals,
+                            judges: target.resolvedJudgesByKey,
+                            manifests: target.manifestsByKey,
+                          }),
+                          settings: {
+                            projectRoot: input.cwd,
+                            policy: overrides.regrade ?? "auto",
+                            pricing: config.pricing,
+                            signal: new AbortController().signal,
+                          },
+                          concurrency: maxConcurrency,
+                        }),
+                      },
                     );
                   }),
               }),
@@ -999,8 +1060,10 @@ export function runInvocation(
               recordRoot: state.recordRoot,
               keepSandbox: state.overrides.keepSandbox,
               observeState: input.feedback?.observeState,
+              onRegrade: input.feedback?.onRegrade,
               pauseOnFailure: state.overrides.pauseOnFailure,
               rerun: state.overrides.rerun,
+              regrade: state.overrides.regrade,
               session,
               signal: input.signal,
               onCurrentRecordReusePlan: (current) =>

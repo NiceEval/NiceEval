@@ -18,6 +18,7 @@ import {
   projectTargetPolicyIdentity,
   type ExecutionDurationLimit,
   type ProjectTargetPolicy,
+  type RegradePolicy,
   type TargetRun,
   type TargetSlot,
 } from "../reuse-plan.ts";
@@ -60,6 +61,7 @@ export interface RunnerRecordReusePreparationInput {
   readonly renamedExecutionsByKey: ReadonlyMap<string, (experimentId: string) => string | undefined> | undefined;
   readonly attemptIdentitiesByKey: ReadonlyMap<string, AttemptIdentity>;
   readonly rerun: "failed" | "all" | undefined;
+  readonly regrade: RegradePolicy | undefined;
   readonly keepSandbox: "failed" | "all" | undefined;
 }
 
@@ -220,6 +222,7 @@ export function prepareRunnerRecordReuse(
         identity: projectTargetPolicyIdentity,
         reuseContract: runnerReuseContract,
         rerun: input.rerun ?? "none",
+        regrade: input.regrade ?? "auto",
         keepSandbox: input.keepSandbox !== undefined,
       },
       slotsByKey: new Map(slotsByKey),

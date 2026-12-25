@@ -77,11 +77,12 @@ export function readRecordedAssertions(reader: RecordReadSession, attempt: Reada
   return reader.read(attempt.grading.owner, NiceEvalRecordAttachments.assertions);
 }
 
-/** Explains a recorded failed Attempt from its Assertions. */
+/** Explains a recorded failed or errored Attempt from its Assertions. */
 export function readFailedAssertions(
   reader: RecordReadSession,
   attempt: ReadableAttempt,
   assertions: Extract<RecordedAssertions, { readonly state: "available" }> | ArchivedResult,
+  terminal: FailedTerminal,
 ) {
   return Effect.gen(function* () {
     if ("grading" in assertions)
@@ -97,7 +98,7 @@ export function readFailedAssertions(
             location: undefined,
           }),
         );
-    const failed = assertions.value.entries.filter((entry) => decided(entry, "failed"));
+    const failed = assertions.value.entries.filter((entry) => decided(entry, terminal));
     if (failed.length === 0) return [];
     const turns = yield* reader.read(attempt.owner, NiceEvalRecordAttachments.agentTurns);
     const reason =

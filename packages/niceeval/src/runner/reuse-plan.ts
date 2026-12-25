@@ -6,6 +6,7 @@
 import type { IdentityManifestEntry } from "../record/family/identity-manifests/schema.ts";
 import type { AttemptIdentity, IdentityOwner } from "./identity-ownership.ts";
 import type { IdentityExplanation, RecordedIdentityInputs } from "./manifest.ts";
+import { isJudgeEntry } from "./regrade/stored-grading.ts";
 import { compareRecordedIdentity, type IdentityComparison } from "./identity-comparison.ts";
 import { readRecordedIdentityInputs } from "./identity-explanation-read.ts";
 import { Effect, Result, Schema } from "effect";
@@ -145,7 +146,15 @@ export type ExecutionGapReason =
   | "adapter-behavior-revision-required"
   | "stateful-input"
   | "rerun-requested"
+  | "regrade-requested"
   | "sandbox-retention-requested";
+
+/** The execution of a gap still applies, so its grading may be made again instead of running the Agent. */
+export interface RegradeBasis {
+  /** What changed in the grading identity; undefined when nothing did and the recorded grading is incomplete. */
+  readonly explanation: IdentityExplanation | undefined;
+  readonly verdict: AssertionsVerdict;
+}
 
 export type ExecutionGapScope = "slot" | "experiment" | "target";
 
@@ -163,6 +172,7 @@ export interface ExecutionSourceBarrier {
 
 export interface ExecutionReuseEffectiveOptions {
   readonly rerun: "none" | "failed" | "all";
+  readonly regrade: RegradePolicy;
   readonly keepSandbox: boolean;
   readonly reuseContract: ExecutionIdentity;
 }
@@ -245,6 +255,7 @@ export type CurrentSlotAssessment<Target extends CurrentTargetSlot, Source exten
         readonly issues: readonly PlanningIssue[];
         readonly sourceBarrier: ExecutionSourceBarrier | undefined;
         readonly candidate: Source | undefined;
+        readonly regrade: RegradeBasis | undefined;
         readonly comparisons: readonly ExecutionComparison[];
       }
   );
@@ -324,8 +335,12 @@ export interface ProjectTargetPolicy {
   readonly identity: ExecutionPolicyIdentity;
   readonly reuseContract: ExecutionIdentity;
   readonly rerun: "none" | "failed" | "all";
+  readonly regrade: RegradePolicy;
   readonly keepSandbox: boolean;
 }
+
+/** `auto` also runs positions, `only` never does, and `all` never does and asks every Judge again. */
+export type RegradePolicy = "auto" | "only" | "all";
 
 export interface ExecutionReusePlanSlotBase extends TargetSlot {
   readonly comparisons: readonly ExecutionComparison[];
@@ -344,6 +359,7 @@ export interface ExecutionGapSlot extends ExecutionReusePlanSlotBase {
   readonly issues: readonly PlanningIssue[];
   readonly sourceBarrier: ExecutionSourceBarrier | undefined;
   readonly candidate: ExecutionReusePlanSource | undefined;
+  readonly regrade: RegradeBasis | undefined;
 }
 
 export type ExecutionReusePlanSlot = ReusePlanSlot | ExecutionGapSlot;
@@ -417,6 +433,7 @@ export function validateProjectTargetReusePlanInput(input: {
     readonly identity?: unknown;
     readonly reuseContract?: unknown;
     readonly rerun?: unknown;
+    readonly regrade?: unknown;
     readonly keepSandbox?: unknown;
   };
   if (
@@ -430,6 +447,7 @@ export function validateProjectTargetReusePlanInput(input: {
   if (
     !isExecutionIdentity(policy.reuseContract) ||
     !isRerunOption(policy.rerun) ||
+    !["auto", "only", "all"].includes(policy.regrade as string) ||
     typeof policy.keepSandbox !== "boolean"
   ) {
     return invalidPlan("policy-input-invalid");
@@ -803,13 +821,18 @@ export function assessCurrentTargetSlot<
         },
         readInputs: (runId) => input.readIdentityInputs(runId, input.target.evalId),
       });
-    const identityGap = (reason: ExecutionGapReason, compared: IdentityComparison) =>
+    const identityGap = (
+      reason: ExecutionGapReason,
+      compared: IdentityComparison,
+      regrade: RegradeBasis | undefined = undefined,
+    ) =>
       gapSlot(input.target, {
         reason,
         scope: "slot",
         issues: [],
         sourceBarrier,
         candidate,
+        regrade,
         comparisons: identityComparisons(compared, reason === "grading-identity-mismatch" ? ["execution"] : []),
       });
     if (input.target.executionIdentityDigest !== expected.executionIdentityDigest)
@@ -900,7 +923,19 @@ export function assessCurrentTargetSlot<
         ],
       });
     }
-    if (!gradingApplies) return identityGap("grading-identity-mismatch", compared);
+    const readDuration = executionDuration(input, readAttempt.value, archived);
+    const rerun = input.policy.rerun === "all" || (input.policy.rerun === "failed" && verdict === "failed");
+    /** An execution that would be reused with another grading. The Attempt of an archive has nothing to grade again. */
+    const regradeBasis = Effect.gen(function* () {
+      if (archived !== undefined || input.policy.rerun === "all" || input.policy.keepSandbox) return undefined;
+      if ((yield* readDuration).failure !== undefined) return undefined;
+      const { grading: relation } = compared;
+      return {
+        explanation: gradingApplies || relation.kind === "same" ? undefined : relation.explanation,
+        verdict,
+      } satisfies RegradeBasis;
+    });
+    if (!gradingApplies) return identityGap("grading-identity-mismatch", compared, yield* regradeBasis);
     if (input.target.evaluationKind === "score" && verdict !== "skipped") {
       const score = recorded === undefined ? undefined : foldRecordedAttemptScore(recorded);
       const complete =
@@ -914,6 +949,7 @@ export function assessCurrentTargetSlot<
           issues: [],
           sourceBarrier,
           candidate,
+          regrade: yield* regradeBasis,
           comparisons: [
             ...explainedIdentity,
             comparison("niceeval.assertions", "assertion-verdict", "available", "ineligible", "score-incomplete"),
@@ -927,66 +963,23 @@ export function assessCurrentTargetSlot<
         issues: [],
         sourceBarrier,
         candidate,
+        regrade: verdict === "skipped" ? undefined : yield* regradeBasis,
         comparisons: [...explainedIdentity, verdictComparison(verdict, "ineligible")],
       });
     }
-    const activities = archived === undefined ? yield* input.readActivities(readAttempt.value) : undefined;
-    if (activities !== undefined && activities.state !== "available") {
-      const problem = attachmentProblem(activities);
-      return gapSlot(input.target, {
-        reason: problem.reason,
-        scope: "slot",
-        issues: problem.issues,
-        sourceBarrier,
-        candidate,
-        comparisons: [
-          ...explainedIdentity,
-          comparison(
-            "niceeval.runner-activities",
-            "execution-duration",
-            problem.state,
-            "not-comparable",
-            problem.reason,
-          ),
-        ],
-      });
-    }
-    const durationRead =
-      activities === undefined ? archivedDuration(archived!) : readAttemptExecutionDuration(activities.value);
-    if (durationRead.state !== "available") {
-      return gapSlot(input.target, {
-        reason: "source-attachment-unavailable",
-        scope: "slot",
-        issues: [],
-        sourceBarrier,
-        candidate,
-        comparisons: [
-          ...explainedIdentity,
-          comparison(
-            "niceeval.runner-activities",
-            "execution-duration",
-            "unavailable",
-            "not-comparable",
-            durationRead.reason,
-          ),
-        ],
-      });
-    }
-    const duration = durationComparison({
-      source: durationRead.duration,
-      target: input.target.timeout,
-    });
+    const duration = yield* readDuration;
     if (duration.failure !== undefined) {
+      const { reason, issues, comparison: compared } = duration.failure;
       return gapSlot(input.target, {
-        reason: duration.failure,
+        reason,
         scope: "slot",
-        issues: [],
+        issues,
         sourceBarrier,
         candidate,
-        comparisons: [...explainedIdentity, duration.comparison],
+        comparisons: [...explainedIdentity, compared],
       });
     }
-    if (input.policy.rerun === "all" || (input.policy.rerun === "failed" && verdict === "failed")) {
+    if (rerun) {
       return gapSlot(input.target, {
         reason: "rerun-requested",
         scope: "slot",
@@ -1006,6 +999,16 @@ export function assessCurrentTargetSlot<
         comparisons: [...explainedIdentity, verdictComparison(verdict, "match"), duration.comparison],
       });
     }
+    if (input.policy.regrade === "all" && assertions?.value.entries.some(isJudgeEntry))
+      return gapSlot(input.target, {
+        reason: "regrade-requested",
+        scope: "slot",
+        issues: [],
+        sourceBarrier,
+        candidate,
+        regrade: yield* regradeBasis,
+        comparisons: [...explainedIdentity, verdictComparison(verdict, "match"), duration.comparison],
+      });
     return {
       ...input.target,
       state: "reuse" as const,
@@ -1018,6 +1021,49 @@ export function assessCurrentTargetSlot<
         duration.comparison,
       ],
     };
+  });
+}
+
+/** Whether the recorded execution fits the current timeout. */
+function executionDuration<Attempt extends CurrentAssessmentAttempt, Error>(
+  input: {
+    readonly target: CurrentTargetSlot;
+    readonly readActivities: (
+      attempt: Attempt,
+    ) => Effect.Effect<RecordAttachmentRead<AttemptExecutionTimingFacts>, Error>;
+  },
+  attempt: Attempt,
+  archived: ArchivedResult | undefined,
+) {
+  return Effect.gen(function* () {
+    const activities = archived === undefined ? yield* input.readActivities(attempt) : undefined;
+    const unavailable = (
+      reason: ExecutionGapReason,
+      issues: readonly RecordIssue[],
+      state: ExecutionComparisonSourceState,
+      detail: string,
+    ) => ({
+      comparison: undefined,
+      failure: {
+        reason,
+        issues,
+        comparison: comparison("niceeval.runner-activities", "execution-duration", state, "not-comparable", detail),
+      },
+    });
+    if (activities !== undefined && activities.state !== "available") {
+      const problem = attachmentProblem(activities);
+      return unavailable(problem.reason, problem.issues, problem.state, problem.reason);
+    }
+    const read =
+      activities === undefined ? archivedDuration(archived!) : readAttemptExecutionDuration(activities.value);
+    if (read.state !== "available") return unavailable("source-attachment-unavailable", [], "unavailable", read.reason);
+    const compared = durationComparison({ source: read.duration, target: input.target.timeout });
+    return compared.failure === undefined
+      ? { comparison: compared.comparison, failure: undefined }
+      : {
+          comparison: undefined,
+          failure: { reason: compared.failure, issues: [] as readonly RecordIssue[], comparison: compared.comparison },
+        };
   });
 }
 
@@ -1237,6 +1283,7 @@ interface GapSlotInput<Source extends CurrentAssessmentSource> {
   readonly comparisons: readonly ExecutionComparison[];
   readonly sourceBarrier: ExecutionSourceBarrier | undefined;
   readonly candidate: Source | undefined;
+  readonly regrade?: RegradeBasis | undefined;
 }
 
 function gapSlot<Target extends CurrentTargetSlot>(
@@ -1268,6 +1315,7 @@ function gapSlot<Target extends CurrentTargetSlot, Source extends CurrentAssessm
     ],
     sourceBarrier: input.sourceBarrier,
     candidate: input.candidate,
+    regrade: input.regrade,
     comparisons: input.comparisons,
   };
   return result;
@@ -1276,6 +1324,7 @@ function gapSlot<Target extends CurrentTargetSlot, Source extends CurrentAssessm
 function effectiveOptions(policy: ProjectTargetPolicy): ExecutionReuseEffectiveOptions {
   return {
     rerun: policy.rerun,
+    regrade: policy.regrade,
     keepSandbox: policy.keepSandbox,
     reuseContract: {
       domain: policy.reuseContract.domain,

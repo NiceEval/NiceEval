@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import type { AttemptId } from "./record/index.ts";
+import type { GradingDocument } from "./record/model/core.ts";
 
 /** Canonical, human-facing alias for one exact durable AttemptId. */
 export type AttemptLocator = string & { readonly __brand: "AttemptLocator" };
@@ -135,4 +136,24 @@ function sha256(input: Uint8Array): Uint8Array {
   const digestView = new DataView(digest.buffer);
   state.forEach((word, index) => digestView.setUint32(index * 4, word));
   return digest;
+}
+
+/** An Attempt locator, optionally followed by `/` and the ID of one of its gradings. */
+export const GRADED_LOCATOR_PATTERN = /^(@1[0-9A-HJKMNP-TV-Z]{12})(?:\/([0-9A-HJKMNP-TV-Z]{6}))?$/;
+
+export interface GradedLocator {
+  readonly attempt: AttemptLocator;
+  /** Absent for the grading made during the execution. */
+  readonly gradingId: string | undefined;
+}
+
+export function parseGradedLocator(input: string): GradedLocator | undefined {
+  const match = GRADED_LOCATOR_PATTERN.exec(input);
+  return match === null ? undefined : { attempt: match[1] as AttemptLocator, gradingId: match[2] };
+}
+
+/** The locator that opens exactly this grading. The short form always means the grading made during the execution. */
+export function encodeGradedLocator(grading: Pick<GradingDocument, "attemptId" | "gradingId" | "cause">): string {
+  const attempt = encodeAttemptLocator(grading.attemptId);
+  return grading.cause === "executed" ? attempt : `${attempt}/${grading.gradingId}`;
 }

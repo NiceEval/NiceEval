@@ -39,6 +39,8 @@ export function resolveAttemptLocator(input: {
   readonly reader: RecordReadSession;
   readonly selection: RecordSelection;
   readonly locator: AttemptLocator;
+  /** Absent for the grading made during the execution. */
+  readonly gradingId?: string | undefined;
 }): Effect.Effect<AttemptLocatorResolution, RecordReaderReadError> {
   return Effect.gen(function* () {
     let first: LocatorMatch | undefined;
@@ -50,6 +52,7 @@ export function resolveAttemptLocator(input: {
         // Record states, but neither admits an exact Attempt capability.
         if (member.document.attempt === null || member.attempt === undefined) continue;
         if (encodeAttemptLocator(member.attempt.attemptId) !== input.locator) continue;
+        if (input.gradingId !== undefined && member.attempt.grading.gradingId !== input.gradingId) continue;
         const current: LocatorMatch = {
           run: runRef,
           slotId: member.document.slotId,

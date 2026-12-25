@@ -1,3 +1,4 @@
+import { parseGradedLocator } from "../attempt-locator.ts";
 import { createHash } from "node:crypto";
 import { isSourceOnlyChange } from "./manifest.ts";
 import type { ExecutionComparison } from "./reuse-plan.ts";
@@ -128,7 +129,9 @@ function explicitError(code: ExplicitAdoptionError["code"], message: string): Ex
 function assertUniqueLocators(locators: readonly string[]): Effect.Effect<void, ExplicitAdoptionError> {
   return Effect.sync(() => {
     const seen = new Set<string>();
-    for (const locator of locators) {
+    for (const text of locators) {
+      // One position cannot take two gradings of the same Attempt.
+      const locator = parseGradedLocator(text)?.attempt ?? text;
       if (seen.has(locator)) {
         return false;
       }
@@ -144,7 +147,7 @@ function assertUniqueLocators(locators: readonly string[]): Effect.Effect<void, 
               locators.length === 0 ? "adoption-target-invalid" : "adoption-batch-locator-duplicate",
               locators.length === 0
                 ? "Explicit adoption requires at least one complete Attempt locator."
-                : "One explicit adoption locator was supplied more than once.",
+                : "One Attempt was supplied more than once.",
             ),
           ),
     ),

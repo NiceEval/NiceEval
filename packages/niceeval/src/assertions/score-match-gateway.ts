@@ -801,6 +801,10 @@ export function prepareManagedScoreMatch(input: {
         calls.push(reused);
         return Effect.succeed(JSON.parse(reused.result.output) as PrimitiveResult<K>);
       }
+      if (input.usage?.withhold !== undefined) {
+        input.usage.withhold({ name: options.name, audit: audit(), answeredCalls: calls.length });
+        return reject(failure("unavailable", "judge-not-asked", "A preview does not call the Judge"));
+      }
       const responseCap =
         profile.protocol.kind === "chat-completions"
           ? Math.min(profile.maxResponseBytes, responseByteCap(profile.protocol.maxOutputTokens))

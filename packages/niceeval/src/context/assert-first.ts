@@ -221,7 +221,7 @@ export interface AssertFirstCoreContextDeps extends AttemptSensitiveValuesDeps {
   readonly onCleanup: AssertFirstCoreTestContext["onCleanup"];
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
-  readonly judgeUsage?: import("../o11y/judge-usage.ts").JudgeUsageCollector | undefined;
+  readonly judgeUsage?: import("../o11y/judge-usage.ts").JudgeCalls | undefined;
   readonly readUsage?: (() => EvalUsage) | undefined;
   readonly elapsedMs?: (() => number) | undefined;
   readonly model?: string | undefined;
@@ -271,7 +271,7 @@ export interface AssertFirstContextDeps extends AttemptSensitiveValuesDeps {
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
   readonly captureSimulatedUser?: ((activity: SimulatedUserActivity) => Promise<void>) | undefined;
   readonly deadlineAt?: number | undefined;
-  readonly judgeUsage?: import("../o11y/judge-usage.ts").JudgeUsageCollector | undefined;
+  readonly judgeUsage?: import("../o11y/judge-usage.ts").JudgeCalls | undefined;
   readonly agent: Agent;
   readonly agentApp?: object | undefined;
   readonly sandbox: Sandbox;

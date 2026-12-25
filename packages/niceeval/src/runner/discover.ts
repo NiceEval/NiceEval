@@ -366,30 +366,39 @@ function isFileEntryName(name: string): boolean {
 function collectEvalEntries(evalsDir: string, root: string): Effect.Effect<readonly EvalEntry[], DiscoveryError> {
   return walkFiles(evalsDir, root, (name) => isFileEntryName(name) || isFolderEntryName(name), true).pipe(
     Effect.flatMap((files) => {
-      const entries = files.map((file): EvalEntry => {
-        const name = basename(file);
-        if (isFolderEntryName(name)) {
-          const relDir = relative(evalsDir, dirname(file)).split(sep).join("/");
-          return {
-            file,
-            baseId: folderEntryBaseId(relDir === "" ? "." : relDir),
-            kind: "folder",
-          };
-        }
-        return {
-          file,
-          baseId: relative(evalsDir, file)
-            .replace(/\.eval\.tsx?$/, "")
-            .split(sep)
-            .join("/"),
-          kind: "file",
-        };
-      });
-      return collectAll(entries, (entry) =>
-        declaredIdOfFile(entry.file, root).pipe(Effect.map((id) => ({ ...entry, baseId: id ?? entry.baseId }))),
-      );
+      return collectAll(files, (file) => evalEntryOf(file, evalsDir, root));
     }),
   );
+}
+
+function evalEntryOf(file: string, evalsDir: string, root: string): Effect.Effect<EvalEntry, DiscoveryError> {
+  const directory = relative(evalsDir, dirname(file)).split(sep).join("/");
+  const entry: EvalEntry = isFolderEntryName(basename(file))
+    ? { file, baseId: folderEntryBaseId(directory === "" ? "." : directory), kind: "folder" }
+    : {
+        file,
+        baseId: relative(evalsDir, file)
+          .replace(/\.eval\.tsx?$/, "")
+          .split(sep)
+          .join("/"),
+        kind: "file",
+      };
+  return declaredIdOfFile(file, root).pipe(Effect.map((id) => ({ ...entry, baseId: id ?? entry.baseId })));
+}
+
+/** The Evals of one entry file, loaded into the modules of `generation` alone and without their Eval Group. */
+export function loadEvalEntry(
+  projectRoot: string,
+  file: string,
+  generation: FreshImportGeneration,
+): Effect.Effect<readonly DiscoveredEval[], DiscoveryError> {
+  const root = canonicalProjectRoot(projectRoot);
+  return Effect.gen(function* () {
+    enterLoaderDiscoveryHost();
+    const entry = yield* evalEntryOf(file, join(root, "evals"), root);
+    const discovered = yield* discoverEvalEntry(entry, root, generation.import, generation.modules);
+    return yield* propagateLoaderProvenance([discovered], root, generation.modules);
+  });
 }
 
 function validDatasetKey(key: string): boolean {

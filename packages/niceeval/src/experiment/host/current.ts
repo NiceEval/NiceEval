@@ -145,6 +145,7 @@ export const prepareCurrentTarget = Effect.fn("ExperimentHost.prepareCurrentTarg
       renamedExecutionsByKey: planned.renamedExecutionsByKey,
 
       rerun: undefined,
+      regrade: undefined,
       keepSandbox: undefined,
     });
     const slots: CurrentTargetSlot[] = [];

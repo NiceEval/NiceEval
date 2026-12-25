@@ -28,10 +28,10 @@ niceeval exp <experiment-selector> [<eval-prefix>...] [--regrade auto|only|all] 
 interface RegradeJudgeCalls {
   /** 任一 Judge 没有调用上限时为 null。 */
   readonly atMost: number | null;
-  /** 没有调用上限的断言，按 Eval 分组；ordinal 是断言在判分中的登记次序。 */
+  /** 没有调用上限的断言，按 Eval 分组；ordinal 是断言在判分中的登记次序，从 0 开始；criterion 是判据种类。 */
   readonly unbounded: readonly {
     readonly evalId: string;
-    readonly assertions: readonly { readonly ordinal: number; readonly label?: string }[];
+    readonly assertions: readonly { readonly ordinal: number; readonly label?: string; readonly criterion: string }[];
   }[];
 }
 ```
@@ -52,6 +52,12 @@ type PlannedAction =
       readonly deltas: readonly IdentityDelta[];
     }
   | { readonly state: "execute"; readonly regradeBlocked?: RegradeBlocked };
+
+/** 位置的 `action`；`regradeBlocks` 列出全部原因，`regradeBlocked` 是第一项。 */
+interface PlannedSlot {
+  readonly action: PlannedAction;
+  readonly regradeBlocks?: readonly RegradeBlocked[];
+}
 
 interface RegradeBlocked {
   readonly code: RegradeBlockedCode;

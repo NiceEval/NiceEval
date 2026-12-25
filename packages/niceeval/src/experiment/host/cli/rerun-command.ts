@@ -27,6 +27,8 @@ const REPEATED = {
   "keep-sandbox": false,
   // The suggestion always reruns failures only.
   rerun: false,
+  // It excludes --rerun: only and all never start an Agent.
+  regrade: false,
   // Output and preview choices belong to one command.
   junit: false,
   json: false,

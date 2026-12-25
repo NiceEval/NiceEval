@@ -357,6 +357,8 @@ export interface AppendRunSourcesInput {
   readonly runId: string;
   readonly writerGeneration: string;
   readonly attemptId: string;
+  /** Set when a regrade needs the Sources; its Attempt then belongs to an earlier Run. */
+  readonly gradingId: string | undefined;
   readonly stagingAttachmentId: string;
   readonly expectedLogicalIdentity: string | undefined;
   readonly attachment: FinalizedAttachmentMetadata;

@@ -69,10 +69,10 @@ export interface RunnerAttemptSourceCapture {
 const sourceCaptureByResult = new WeakMap<object, RunnerAttemptSourceCaptureSnapshot>();
 
 /** The sealed EvalResult is the package-internal capability bridge into the Record producer. */
-export function retainRunnerAttemptSourceCapture(
-  result: EvalResult,
+export function retainRunnerAttemptSourceCapture<Carrier extends Pick<EvalResult, "sources">>(
+  result: Carrier,
   snapshot: RunnerAttemptSourceCaptureSnapshot,
-): EvalResult {
+): Carrier {
   sourceCaptureByResult.set(result, snapshot);
   return result;
 }

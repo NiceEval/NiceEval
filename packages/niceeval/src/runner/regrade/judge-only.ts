@@ -24,7 +24,7 @@ import {
 } from "../../assertions/score-match-audit.ts";
 import type { ResolvedJudgeConfig } from "../../assertions/types.ts";
 import type { JudgePromptCache } from "../../judge/prompt-cache.ts";
-import type { JudgeUsageCollector } from "../../o11y/judge-usage.ts";
+import type { JudgeCalls } from "../../o11y/judge-usage.ts";
 import { builtinContextWindow } from "../../o11y/builtin-models.ts";
 import type { RedactEvidenceText } from "../../sandbox/redaction.ts";
 import { replyModelIdentity, type JudgeConfigIdentity } from "../config-identity.ts";
@@ -199,7 +199,7 @@ export const evaluateJudgeOnly = Effect.fn("regrade.judgeOnly")(function* (input
   readonly judge: ResolvedJudgeConfig | undefined;
   readonly signal: AbortSignal | undefined;
   /** Counts calls by position among the evaluated entries, in the order of the returned keys. */
-  readonly judgeUsage: JudgeUsageCollector | undefined;
+  readonly judgeUsage: JudgeCalls | undefined;
   readonly judgeTiming?: TimingRecorder | undefined;
   readonly judgePromptCache?: JudgePromptCache | undefined;
   readonly redactEvidenceText?: RedactEvidenceText | undefined;

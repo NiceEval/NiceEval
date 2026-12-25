@@ -214,6 +214,18 @@ export function judgeConfigIdentity(judge: ResolvedJudgeConfig | undefined): Jud
       };
 }
 
+/** The Judge configuration that `configIdentityPaths` wrote into a manifest. */
+export function judgeConfigFromPaths(config: Readonly<globalThis.Record<string, JsonValue>>): JudgeConfigIdentity {
+  const judge: globalThis.Record<string, unknown> = {};
+  for (const [path, value] of Object.entries(config)) {
+    const [group, field, nested] = path.split(".");
+    if (group !== "judgeRuntime" || field === undefined) continue;
+    judge[field] = nested === undefined ? value : { ...(judge[field] as object | undefined), [nested]: value };
+  }
+  if (Object.keys(judge).length === 0) return { _tag: "Unconfigured" };
+  return { _tag: "Configured", ...judge } as unknown as JudgeConfigIdentity;
+}
+
 /** Judge settings that never reach the text a simulated user writes. */
 const NOT_IN_REPLIES = ["credential", "timeoutMs"] as const;
 

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { AssertionEntryIdSchema } from "../assertions/record/codec.ts";
 import type { JudgeUsageAttachment, JudgeUsageCall } from "../record/family/judge-usage/schema.ts";
+import type { ScoreMatchAuditAny } from "../assertions/score-match-audit.ts";
 import type { PriceOverride } from "../runner/types.ts";
 import { normalizeJudgeUsageResponse } from "./judge-usage-receipt.ts";
 import { createJudgeCallPriceReceipts } from "./judge-call-price.ts";
@@ -20,6 +21,18 @@ export interface JudgeUsageTransmission {
 export interface JudgeUsageEntry {
   begin(input: TransmissionInput): JudgeUsageTransmission | undefined;
   close(): void;
+  /** Present when nothing may be sent: called for a question that no earlier result answers. */
+  withhold?(question: {
+    readonly name: string;
+    readonly audit: ScoreMatchAuditAny;
+    readonly answeredCalls: number;
+  }): void;
+}
+/** Where the Judge calls of one Attempt are counted. */
+export interface JudgeCalls {
+  forEntry(entryIndex: number): JudgeUsageEntry;
+  /** Author code is about to continue with the result of this entry. */
+  awaited?(entryIndex: number, label: string | undefined): void;
 }
 interface PendingCall {
   call: JudgeUsageCall;
@@ -35,7 +48,7 @@ const emptyReceipt: JudgeUsageCall["receipt"] = {
 const completeCollection = { state: "complete" as const, limitations: [] as const };
 
 /** One Attempt owns admission, receipt cuts and all transport cleanup promises. */
-export class JudgeUsageCollector {
+export class JudgeUsageCollector implements JudgeCalls {
   private readonly rows: PendingCall[] = [];
   private readonly callIds = new Set<string>();
   private readonly entries = new Map<number, { closed: boolean; rows: PendingCall[] }>();

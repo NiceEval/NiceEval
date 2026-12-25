@@ -1390,6 +1390,10 @@ export interface RunOptions<_RecordError = never, _RecordRequirements = never> {
   pauseOnFailure: boolean | undefined;
   /** --rerun 的本次调用携带口径。 */
   rerun: "failed" | "all" | undefined;
+  /** `--regrade`; `only` and `all` never start an Agent or a Sandbox. */
+  regrade?: import("./reuse-plan.ts").RegradePolicy | undefined;
+  /** Called once when earlier results are about to be graded again. */
+  onRegrade?: ((results: number) => void) | undefined;
   /** `--accept` 本次授权跨过的差异 selector(`config:<字段路径>` 等)。 */
   accept?: readonly string[] | undefined;
   /**

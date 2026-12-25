@@ -1,5 +1,5 @@
 import { compactAssertionSummary, stripControl, summaryText } from "../../assertions/display.ts";
-import { encodeAttemptLocator } from "../../attempt-locator.ts";
+import { encodeGradedLocator } from "../../attempt-locator.ts";
 import type { EvalResult, FailedAssertion, PrimaryFactSummary } from "../../types.ts";
 import { firstLine } from "../../util.ts";
 import { attemptTerminalOf } from "../../shared/verdict.ts";
@@ -90,15 +90,16 @@ export function failureDetailFromCurrentReusedAttempt(
   readback: CurrentReusedAttemptReadback,
   run: Pick<AgentRun, "adapter" | "model" | "experimentId" | "displayName">,
 ): FailureDetail | undefined {
-  if (readback.verdict !== "failed") return undefined;
+  const { verdict } = readback;
+  if (verdict !== "failed" && verdict !== "errored") return undefined;
   const fact = primaryAssertion(readback.failedAssertions);
   const diagnostic = readback.executionErrors.state === "available" ? readback.executionErrors.value[0] : undefined;
   function failureReason(): string {
     if (fact !== undefined) return compactAssertionSummary(fact);
-    return diagnostic === undefined ? summaryText(readback.verdict) : executionErrorReason(diagnostic.summary);
+    return diagnostic === undefined ? summaryText(verdict) : executionErrorReason(diagnostic.summary);
   }
   return {
-    locator: encodeAttemptLocator(readback.source.attemptId),
+    locator: encodeGradedLocator(readback.source.grading),
     identity: {
       experimentId: readback.target.experimentId,
       evalId: readback.target.evalId,
@@ -110,7 +111,7 @@ export function failureDetailFromCurrentReusedAttempt(
       experimentId: run.experimentId,
       displayName: run.displayName,
     }),
-    verdict: "failed",
+    verdict,
     reason: failureReason(),
     fact,
     phase: undefined,

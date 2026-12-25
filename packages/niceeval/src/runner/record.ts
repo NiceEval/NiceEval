@@ -1,7 +1,9 @@
 import { attemptObservabilityPublication } from "./record/observability-publication.ts";
 import { attemptNotesForResult } from "./attempt-notes.ts";
 import { agentInstallFactsForResult } from "./agent-install-facts.ts";
-import { judgeUsageForResult } from "./judge-usage.ts";
+import { bindJudgeUsage, judgeUsageForResult } from "./judge-usage.ts";
+import { isRegradable, type GradingDraft, type RegradableSlot } from "./regrade/position.ts";
+import type { JudgeUsageAttachment } from "../record/family/judge-usage/schema.ts";
 import { createHash } from "node:crypto";
 
 import { Cause, Effect, Result, Exit, Option, Schema, Semaphore, Stream } from "effect";
@@ -11,11 +13,7 @@ import type { SealedAttemptAssertions } from "../assertions/api.ts";
 import type { AssertionsProducerError } from "../assertions/record/producer.ts";
 import { NiceEvalRecordAttachments } from "../record/family/catalog.ts";
 import { recordHost } from "../record/host/runtime.ts";
-import {
-  appendRunSourcesBeforeAttempt,
-  bindPlanningReference,
-  discardAttemptWriteSession,
-} from "../record/host/sqlite-host.ts";
+import { appendRunSources, bindPlanningReference, discardAttemptWriteSession } from "../record/host/sqlite-host.ts";
 import type { AttemptWriteSession, RunWriteSession } from "../record/host/types.ts";
 import { RecordEntropy } from "../record/platform/services.ts";
 import { RunIdSchema } from "../record/codec/identifiers.ts";
@@ -34,6 +32,7 @@ import {
   createRun,
   currentPublicationCutoff,
   publishExecution,
+  publishRegrade as publishRegradeToRun,
   createRunWriterGeneration,
   type PublicationCutoff,
   type RunAbsenceReason,
@@ -53,6 +52,7 @@ import {
   type CurrentReusedAttemptReadback,
   type CurrentReuseReadback,
   type CurrentReuseReadbackPlanInvalid,
+  readRegradedAttempt,
 } from "./reuse-readback.ts";
 import {
   createRunnerTurnContextsAttachment,
@@ -133,6 +133,9 @@ export interface RunnerRecordAttempt {
 }
 
 export type RecordAttemptLocator = AttemptLocator;
+
+/** Identifies one planned position of an Experiment. */
+export type PlannedPosition = Pick<Attempt, "run" | "evalDef" | "attempt">;
 
 function createAttemptCostAttachment(result: EvalResult): AttemptCostAttachment {
   const receipt = getPricingEstimateReceipt(result);
@@ -299,7 +302,18 @@ export interface RunnerRecordCoordinator {
     result: EvalResult,
     attemptState?: AttemptState,
   ) => Effect.Effect<RunnerRecordAttempt | undefined, never, ProjectStateDatabase>;
-  readonly markNotDispatched: (attempt: Attempt, reason: RunAbsenceReason) => void;
+  readonly markNotDispatched: (attempt: PlannedPosition, reason: RunAbsenceReason) => void;
+  /** Publishes another grading of an earlier execution as the result of this position. */
+  readonly publishRegrade: (
+    position: PlannedPosition,
+    draft: GradingDraft,
+    judgeUsage: JudgeUsageAttachment,
+  ) => Effect.Effect<void, RunnerRecordWriteError, ProjectStateDatabase>;
+  readonly readRegradedResults: () => Effect.Effect<
+    readonly CurrentReusedAttemptReadback[],
+    RecordReaderOpenError | RecordReaderReadError | CurrentReuseReadbackPlanInvalid,
+    import("effect").Scope.Scope | import("../coordination/record-leases.ts").RecordCoordination | ProjectStateDatabase
+  >;
   readonly publish: (
     completedAt: number,
     mode: "normal" | "interrupted",
@@ -672,9 +686,9 @@ export function openRunnerRecordCoordinator<E>(input: {
       if (!writeFailuresByRun.has(recordRun)) writeFailuresByRun.set(recordRun, error);
     };
     const lock = yield* Semaphore.make(1);
-    const runForAttempt = (attempt: Attempt): RunnerRecordRun | undefined => byRun.get(attempt.run);
+    const runForAttempt = (attempt: PlannedPosition): RunnerRecordRun | undefined => byRun.get(attempt.run);
     const targetForAttempt = (
-      attempt: Attempt,
+      attempt: PlannedPosition,
     ):
       | {
           readonly recordRun: RunnerRecordRun;
@@ -820,11 +834,7 @@ export function openRunnerRecordCoordinator<E>(input: {
               issue: sourcePlan.failure,
             });
           }
-          yield* appendRunSourcesBeforeAttempt(
-            targetSlot.recordRun.session,
-            active.session,
-            sourcePlan.success.sources,
-          );
+          yield* appendRunSources(targetSlot.recordRun.session, active.session, sourcePlan.success.sources);
           const sourceSites = sourcePlan.success.sourceSitesBySlot.get(targetSlot.slotId);
           const closedAssertions = createRunnerAssertionsAttachment(active.sealed!, {
             entryIds: assertions.success.entryIds,
@@ -994,6 +1004,52 @@ export function openRunnerRecordCoordinator<E>(input: {
         });
       });
 
+    const regraded: RegradableSlot[] = [];
+    const publishRegrade: RunnerRecordCoordinator["publishRegrade"] = (position, draft, judgeUsage) => {
+      const target = targetForAttempt(position);
+      return lock
+        .withPermits(1)(
+          // An unpublished grading would keep its Run from closing.
+          Effect.uninterruptible(
+            Effect.gen(function* () {
+              if (target === undefined || !isRegradable(target.plan)) return yield* Effect.fail(attemptInvalid());
+              const { recordRun, slotId, plan } = target;
+              if (recordRun.gapActions.get(slotId) !== "pending") return yield* Effect.fail(attemptInvalid());
+              const { attemptId, origin, reference } = plan.candidate;
+              const grading = yield* recordRun.session.createRegrade({
+                attemptId,
+                baseGradingId: reference.grading.gradingId,
+                cause: draft.cause,
+                gradingIdentityDigest: plan.identity.grading,
+              });
+              if (draft.sources !== undefined) yield* appendRunSources(recordRun.session, grading, draft.sources);
+              yield* grading.records.write(NiceEvalRecordAttachments.assertions, draft.assertions);
+              yield* grading.records.write(
+                NiceEvalRecordAttachments.judgeUsage,
+                bindJudgeUsage(judgeUsage, draft.entryIds),
+              );
+              yield* grading.records.write(NiceEvalRecordAttachments.attemptNotes, draft.notes);
+              const { closureDigest } = yield* grading.complete({ skip: draft.skip });
+              yield* publishRegradeToRun(rootPath, {
+                runId: String(recordRun.session.runId),
+                writerGeneration: recordRun.writerGeneration,
+                slotId: String(slotId),
+                originRunId: String(origin.runId),
+                attemptId: String(attemptId),
+                gradingId: String(grading.gradingId),
+                gradingClosureDigest: closureDigest,
+                deadlineEpochMs: Date.now() + 30_000,
+              }).pipe(Effect.mapError((cause) => attemptPublicationFailed(encodeAttemptLocator(attemptId), cause)));
+              recordRun.gapActions.set(slotId, "executed");
+              regraded.push(plan);
+              const key = cacheKey(position.run, position.evalDef.id);
+              carriedAttemptsByKey.set(key, new Set([...(carriedAttemptsByKey.get(key) ?? []), position.attempt]));
+            }),
+          ),
+        )
+        .pipe(Effect.tapError((error) => Effect.sync(() => noteFailure(error, target?.recordRun))));
+    };
+
     const attachRunFacts = (
       recordRun: RunnerRecordRun,
       _mode: "normal" | "interrupted",
@@ -1039,9 +1095,7 @@ export function openRunnerRecordCoordinator<E>(input: {
       writerGenerationFor: (experimentId) =>
         openedRuns.find(({ plan }) => plan.run.experimentId === experimentId)?.writerGeneration,
       publicationCutoff: () => currentPublicationCutoff(rootPath),
-      carriedAttemptsByKey: new Map(
-        [...carriedAttemptsByKey].map(([key, attempts]) => [key, new Set(attempts)] as const),
-      ),
+      carriedAttemptsByKey,
       adoptLatePublishedAttempt,
       reserveAttempt,
       noteSealedOrMarkIncomplete,
@@ -1065,7 +1119,17 @@ export function openRunnerRecordCoordinator<E>(input: {
           Effect.ensuring(Effect.sync(() => releaseInteractionLog(result))),
           Effect.ensuring(Effect.promise(() => releaseAdapterAttachments(result))),
         ),
-      markNotDispatched: (attempt: Attempt, reason: RunAbsenceReason) => {
+      publishRegrade,
+      readRegradedResults: () =>
+        regraded.length === 0
+          ? Effect.succeed([])
+          : Effect.gen(function* () {
+              const reader = yield* recordHost.openRead({ root: input.recordRoot });
+              return yield* Effect.forEach(regraded, (slot) => readRegradedAttempt({ reader, slot }), {
+                concurrency: 1,
+              });
+            }),
+      markNotDispatched: (attempt: PlannedPosition, reason: RunAbsenceReason) => {
         const targetSlot = targetForAttempt(attempt);
         if (
           targetSlot !== undefined &&

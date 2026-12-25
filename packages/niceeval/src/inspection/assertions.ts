@@ -678,7 +678,8 @@ function projectEntry(
   }
 }
 
-function observedMeasurement(value: RecordedAssertionFactValue): number | undefined {
+/** The number that was sealed for a measured entry. */
+export function observedMeasurement(value: RecordedAssertionFactValue): number | undefined {
   if (value.kind !== "fields") return undefined;
   const fields = new Map(value.fields.map((field) => [field.label, field.value]));
   const kind = fields.get("kind");

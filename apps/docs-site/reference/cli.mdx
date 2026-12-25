@@ -46,6 +46,8 @@ When `locked` also appears, wait for the lock holder to finish before assessing 
 | `source-attachment-invalid` | A required attachment has invalid contents | Preserve the records, collect evidence with `niceeval show @<locator>`, and report it |
 | `reuse-contract-mismatch` | The reuse contracts differ | Check the comparison items in `--dry --json`, then rerun |
 | `identity-mismatch` | The current execution identity differs from the source | Read the specific differences; if needed, check adoption eligibility with `niceeval exp accept @<locator> --dry`, otherwise rerun |
+| `grading-identity-mismatch` | The execution identity is the same, but criteria, the Judge model, or data used only for grading changed | Read the action in `--dry`: when the result can be graded again, run without starting the Agent; otherwise follow the stated reason |
+| `regrade-requested` | This invocation's `--regrade all` asks every Judge again | Execute if intended; to reuse results, remove the option |
 | `duration-domain-mismatch` | Historical duration and current timeout rules use different measurement domains | Inspect duration with `niceeval show @<locator> timing`, then rerun |
 | `timeout-exceeded` | Historical execution exceeded the current timeout | Check the current `timeout`; inspect duration with `timing`, confirm the limit, then rerun |
 | `attempt-outcome-ineligible` | The historical execution outcome is ineligible for reuse | Diagnose execution issues with `niceeval show @<locator>`, then rerun |
@@ -57,6 +59,22 @@ When `locked` also appears, wait for the lock holder to finish before assessing 
 | `rerun-requested` | This invocation explicitly requests execution with `--rerun` | Execute if intended; to reuse results, remove `--rerun` and preview again |
 | `sandbox-retention-requested` | This invocation's `--keep-sandbox` requires actual execution | Execute if intended; to reuse results, remove the option and preview again |
 | `unknown` | No displayable reason code is available | Save details with `--dry --json` and report it; do not guess the reason |
+
+### Grade again without running the Agent
+
+When only criteria, the Judge model, or grading data changed, `niceeval exp` grades the saved interactions again and does not run the Agent. A changed message to the Agent, Agent configuration, or Sandbox still needs a rerun.
+
+| Option | Can be graded again | Needs the Agent |
+| --- | --- | --- |
+| `--regrade auto`, default | Grades again | Runs |
+| `--regrade only` | Grades again | Leaves a gap and exits nonzero |
+| `--regrade all` | Grades again and asks every Judge again | Leaves a gap and exits nonzero |
+
+`only` and `all` never start an Agent or a Sandbox and cannot be combined with `--rerun`. Judge costs of a new grading count toward `--budget`.
+Use `--dry` first to see the upper bound of Judge calls; the preview calls no Judge. When a result cannot be graded again, it gives the reason and the source location.
+Judge header values are neither saved nor compared. After changing a header, use `--rerun` to get new results.
+
+The original grading stays unchanged. A new grading has a locator such as `@<attempt>/<grading-id>`, which `niceeval exp accept` also takes.
 
 ### `--dry` difference summaries
 

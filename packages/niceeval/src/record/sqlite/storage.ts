@@ -454,7 +454,7 @@ export function finalizeAttachment(connection: RecordDatabase, input: FinalizeAt
   });
 }
 
-/** Install a Sources manifest and its newly staged Content together, before Attempt publication. */
+/** Install a Sources manifest and its newly staged Content together, before the Attempt or grading is published. */
 export function appendRunSources(connection: RecordDatabase, input: AppendRunSourcesInput): void {
   const { attachment } = input;
   const targetId = recordAttachmentId({
@@ -466,9 +466,9 @@ export function appendRunSources(connection: RecordDatabase, input: AppendRunSou
   });
   const stagingId = recordAttachmentId({
     runId: input.runId,
-    owner: "attempt",
+    owner: input.gradingId === undefined ? "attempt" : "grading",
     attemptId: input.attemptId,
-    gradingId: undefined,
+    gradingId: input.gradingId,
     family: "niceeval.sources",
   });
   if (attachment.attachmentId !== targetId || input.stagingAttachmentId !== stagingId)
@@ -481,17 +481,23 @@ export function appendRunSources(connection: RecordDatabase, input: AppendRunSou
   );
   withImmediateTransaction(connection, input.deadlineEpochMs, "append-run-sources", () => {
     assertRunFence(connection, input.runId, input.writerGeneration, "append-run-sources");
-    const attempt = recordStatement(connection, "SELECT phase FROM ne19_attempts WHERE run_id=? AND attempt_id=?").get(
-      input.runId,
-      input.attemptId,
-    );
+    const owner =
+      input.gradingId === undefined
+        ? recordStatement(connection, "SELECT phase FROM ne19_attempts WHERE run_id=? AND attempt_id=?").get(
+            input.runId,
+            input.attemptId,
+          )
+        : recordStatement(
+            connection,
+            "SELECT phase FROM ne19_gradings WHERE run_id=? AND attempt_id=? AND grading_id=?",
+          ).get(input.runId, input.attemptId, input.gradingId);
     const previous = recordStatement(
       connection,
       "SELECT logical_identity FROM ne19_attachments WHERE attachment_id=?",
     ).get(targetId);
     if (
-      attempt === undefined ||
-      text(attempt, "phase") !== "staging" ||
+      owner === undefined ||
+      text(owner, "phase") !== "staging" ||
       previous === undefined ||
       optionalText(previous, "logical_identity") !== input.expectedLogicalIdentity
     )

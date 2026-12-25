@@ -23,7 +23,12 @@ import { normalizeExternalCause, type ExternalCause } from "../shared/external-c
 import { adapterIdentity } from "../adapter.ts";
 import { modelRolesToWire } from "../model-roles.ts";
 
-import { encodeAttemptLocator, parseAttemptLocator, type AttemptLocator } from "../attempt-locator.ts";
+import {
+  encodeAttemptLocator,
+  encodeGradedLocator,
+  parseGradedLocator,
+  type GradedLocator,
+} from "../attempt-locator.ts";
 import { resolveAttemptLocator } from "../attempt-locator-resolution.ts";
 import {
   EXECUTION_DURATION_DOMAIN,
@@ -162,13 +167,12 @@ export interface AdoptionProject {
 
 export interface ExplicitAttemptLocator {
   readonly text: string;
-  readonly locator: AttemptLocator;
   readonly attemptId: SelectedAttemptRef["attemptId"];
 }
 
 interface ParsedExplicitAttemptLocator {
   readonly text: string;
-  readonly locator: AttemptLocator;
+  readonly locator: GradedLocator;
 }
 
 export interface ResolvedAdoptionAttempt {
@@ -295,24 +299,23 @@ function slotKey(evalId: string, attempt: number): string {
 }
 
 function attemptLocatorFor(attemptId: SelectedAttemptRef["attemptId"]): ExplicitAttemptLocator {
-  const locator = encodeAttemptLocator(attemptId);
-  return { text: locator, locator, attemptId };
+  return { text: encodeAttemptLocator(attemptId), attemptId };
 }
 
-/** Strict v1 parser accepts only the current canonical short locator. */
+/** Accepts the canonical Attempt locator, optionally with the ID of one of its gradings. */
 export function parseExplicitAttemptLocator(
   value: string,
 ): Effect.Effect<ParsedExplicitAttemptLocator, ExplicitAdoptionError> {
-  const parsed = parseAttemptLocator(value);
-  if (!parsed.valid) {
+  const parsed = parseGradedLocator(value);
+  if (parsed === undefined) {
     return Effect.fail(
       adoptionError(
         "adoption-locator-malformed",
-        "An explicit adoption locator must match @1 followed by 12 canonical uppercase Crockford characters.",
+        "An explicit adoption locator must match @1 followed by 12 canonical uppercase Crockford characters, optionally followed by / and a grading ID of 6 such characters.",
       ),
     );
   }
-  return Effect.succeed({ text: value, locator: parsed.locator });
+  return Effect.succeed({ text: value, locator: parsed });
 }
 
 /** Adoption writes only to the discovered project's canonical Record. */
@@ -712,11 +715,16 @@ export function resolveExplicitAttemptLocator(
 ): Effect.Effect<ResolvedAdoptionAttempt, ExplicitAdoptionReadError> {
   return Effect.gen(function* () {
     const parsed = yield* parseExplicitAttemptLocator(text);
-    const selected = yield* selectPlanningLocator(reader, parsed.locator);
+    const selected = yield* selectPlanningLocator(
+      reader,
+      parsed.locator.attempt,
+      parsed.locator.gradingId !== undefined,
+    );
     const resolved = yield* resolveAttemptLocator({
       reader,
       selection: selected,
-      locator: parsed.locator,
+      locator: parsed.locator.attempt,
+      gradingId: parsed.locator.gradingId,
     });
     if (resolved.kind === "not-found") {
       return yield* Effect.fail(
@@ -736,7 +744,6 @@ export function resolveExplicitAttemptLocator(
     }
     return yield* resolveAdoptionAttempt(reader, resolved.attempt, {
       text: parsed.text,
-      locator: parsed.locator,
       attemptId: resolved.attempt.attemptId,
     });
   });
@@ -802,7 +809,7 @@ export function resolveAdoptionAttempt(
       );
     return {
       reference,
-      locator: sourceLocator,
+      locator: locator ?? { ...sourceLocator, text: encodeGradedLocator(attemptRead.value.grading.document) },
       attempt,
       origin: {
         runId: originRun.value.document.runId,

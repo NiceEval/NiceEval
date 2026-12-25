@@ -1,6 +1,6 @@
 import { Effect, Result } from "effect";
 
-import { encodeAttemptLocator } from "../attempt-locator.ts";
+import { encodeGradedLocator } from "../attempt-locator.ts";
 import type { FailedAssertion } from "../assertions/types.ts";
 import type { RecordIssue } from "../record/errors/record-errors.ts";
 import type {
@@ -11,6 +11,7 @@ import type {
 } from "../record/host/types.ts";
 import { NiceEvalRecordAttachments } from "../record/family/catalog.ts";
 import type { RecordAttachmentRead as CanonicalRecordAttachmentRead } from "../record/model/read-state.ts";
+import type { GradingDocument } from "../record/model/core.ts";
 import type { RecordReaderReadError } from "../record/reader/errors.ts";
 import { foldRecordedAttemptScore, type ScorePayload, type ScorePayloadBuildError } from "../eval/record/score.ts";
 import { foldRecordedAttemptVerdict } from "../eval/record/verdict.ts";
@@ -32,7 +33,8 @@ export interface CurrentReusedAttemptReadback {
   readonly state: "reused";
   readonly target: CurrentReusedAttemptTarget;
   readonly source: CurrentReusedAttemptSource;
-  readonly verdict: "passed" | "failed" | "scored";
+  /** Only a position that was graded again in this Invocation can be errored or skipped. */
+  readonly verdict: Verdict;
   /** Why a failed Attempt failed, for display; reuse eligibility never reads it. */
   readonly failedAssertions: readonly FailedAssertion[];
   readonly score: CurrentReusedAttemptScore;
@@ -62,6 +64,8 @@ export interface CurrentReusedAttemptTarget {
 export interface CurrentReusedAttemptSource {
   readonly attempt: SelectedAttemptRef;
   readonly attemptId: ExecutionReusePlanSource["attemptId"];
+  /** The grading that this readback describes. */
+  readonly grading: Pick<GradingDocument, "attemptId" | "gradingId" | "cause">;
   readonly origin: ExecutionReusePlanSource["origin"];
   readonly sourceBarrier: ExecutionReusePlanSource["sourceBarrier"];
   readonly evaluationKind: ExecutionReusePlanSource["evaluationKind"];
@@ -269,30 +273,62 @@ export function readCurrentReusedAttempt(input: {
   readonly slot: ReusePlanSlot;
 }): Effect.Effect<CurrentReusedAttemptReadback, RecordReaderReadError | CurrentReuseReadbackPlanInvalid> {
   return Effect.gen(function* () {
-    const attempt = yield* readSourceAttempt({ reader: input.reader, source: input.slot.source });
-    const details = yield* detailsFor({
-      reader: input.reader,
-      attempt,
-      evaluationKind: input.slot.source.evaluationKind,
-    });
+    const { reader, slot } = input;
+    const attempt = yield* readSourceAttempt({ reader, source: slot.source });
+    const readback = yield* readBoundAttempt({ reader, attempt, slot, source: slot.source });
+    return readback.verdict === "errored" || readback.verdict === "skipped"
+      ? yield* Effect.fail(invalid("source-verdict-ineligible"))
+      : readback;
+  });
+}
+
+/** Reads a position that this Invocation graded again from the Run that published the grading. */
+export function readRegradedAttempt(input: {
+  readonly reader: RecordReadSession;
+  readonly slot: TargetSlot & { readonly candidate: ExecutionReusePlanSource };
+}): Effect.Effect<CurrentReusedAttemptReadback, RecordReaderReadError | CurrentReuseReadbackPlanInvalid> {
+  return Effect.gen(function* () {
+    const { reader, slot } = input;
+    const { runRefs } = yield* reader.selectRuns({ runIds: [slot.runId], includePublishedActive: true });
+    const run = runRefs[0] === undefined ? undefined : yield* reader.readRun(runRefs[0]);
+    const member =
+      run?.state === "available"
+        ? run.value.members.find(({ document }) => document.slotId === slot.slotId)
+        : undefined;
+    if (member?.attempt === undefined) return yield* Effect.fail(invalid("source-attempt-unavailable"));
+    const attempt = yield* reader.readAttempt(member.attempt);
+    if (attempt.state !== "available") return yield* Effect.fail(invalid("source-attempt-unavailable"));
+    return yield* readBoundAttempt({ reader, attempt: attempt.value, slot, source: slot.candidate });
+  });
+}
+
+function readBoundAttempt({
+  reader,
+  attempt,
+  slot,
+  source,
+}: {
+  readonly reader: RecordReadSession;
+  readonly attempt: ReadableAttempt;
+  readonly slot: TargetSlot;
+  readonly source: ExecutionReusePlanSource;
+}): Effect.Effect<CurrentReusedAttemptReadback, RecordReaderReadError | CurrentReuseReadbackPlanInvalid> {
+  return Effect.gen(function* () {
+    const details = yield* detailsFor({ reader, attempt, evaluationKind: source.evaluationKind });
     const { recorded } = details;
     if (("state" in recorded && recorded.state !== "available") || details.assertions.state !== "available") {
       return yield* Effect.fail(invalid("source-verdict-unavailable"));
     }
-    if (
-      details.assertions.value !== "passed" &&
-      details.assertions.value !== "failed" &&
-      details.assertions.value !== "scored"
-    ) {
-      return yield* Effect.fail(invalid("source-verdict-ineligible"));
-    }
+    const verdict = details.assertions.value;
     const failedAssertions =
-      details.assertions.value === "failed" ? yield* readFailedAssertions(input.reader, attempt, recorded) : [];
+      verdict === "failed" || verdict === "errored"
+        ? yield* readFailedAssertions(reader, attempt, recorded, verdict)
+        : [];
     return {
       state: "reused" as const,
-      target: targetOf(input.slot),
-      source: sourceOf(input.slot.source),
-      verdict: details.assertions.value,
+      target: targetOf(slot),
+      source: sourceOf(source, attempt),
+      verdict,
       failedAssertions,
       score: details.score,
       executionErrors: details.executionErrors,
@@ -314,7 +350,7 @@ export function readCurrentReuseCandidate(input: {
       return {
         state: "prior" as const,
         target: targetOf(input.slot),
-        source: sourceOf(source),
+        source: sourceOf(source, attempt),
         verdict: details.assertions,
         score: details.score,
         executionErrors: details.executionErrors,
@@ -425,10 +461,11 @@ function targetOf(slot: TargetSlot): CurrentReusedAttemptTarget {
   };
 }
 
-function sourceOf(source: ExecutionReusePlanSource): CurrentReusedAttemptSource {
+function sourceOf(source: ExecutionReusePlanSource, { grading }: ReadableAttempt): CurrentReusedAttemptSource {
   return {
     attempt: source.attempt,
     attemptId: source.attemptId,
+    grading: grading.document,
     origin: source.origin,
     sourceBarrier: source.sourceBarrier,
     evaluationKind: source.evaluationKind,
@@ -448,7 +485,7 @@ function targetSnapshotOf(target: CurrentReusedAttemptTarget): CurrentReusedAtte
 function sourceSnapshotOf(source: CurrentReusedAttemptSource): CurrentReusedAttemptSourceSnapshot {
   return {
     attemptId: String(source.attemptId),
-    locator: encodeAttemptLocator(source.attemptId),
+    locator: encodeGradedLocator(source.grading),
     origin: { runId: String(source.origin.runId), slotId: String(source.origin.slotId) },
     sourceBarrier: {
       runId: String(source.sourceBarrier.runId),
