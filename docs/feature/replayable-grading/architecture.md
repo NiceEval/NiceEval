@@ -135,6 +135,11 @@ Agent Judge 可以写 Sandbox。它开始后还有任何其它交互时，删去
 例如另一个 Eval 把共享的 `limits.maxCalls` 从 5 改成 1，本 Eval 只在断言中读取它：原判分按 1 判，交互没有差别，重放按 5 判。
 
 每次重放使用新的模块实例。`t.model`、`t.flags`、`t.main` 的只读会话成员与工作区变化都来自封存事实。
+重放重新登记全部断言，每条都得到新的 `entryId`，不保留原值。
+
+并行读取按原记录的结束次序返回结果，因此 `Promise.all` 中按完成次序收集的代码得到相同的数组。
+等待 Judge 结果时另有读取或另一项 Judge 等待尚未返回，它们的完成次序没有记录，原因是 `interaction-overlapped`，必须重跑。
+
 `progress`、`log` 与 `diagnostic` 不产生输出；`onCleanup` 回调不执行，因为原执行已经收尾。
 
 断言停止使后续消息不再发送时，剩余的推进类交互没有被消费，结果是 `interaction-missing`，必须重跑。
@@ -145,6 +150,7 @@ Agent Judge 可以写 Sandbox。它开始后还有任何其它交互时，删去
 ## 只重新求值 Judge
 
 源码与数据相同时，Host 从旧判分读取 Judge entry 的封存材料，不运行 `test(t)`。其余 entry 原样复制。
+全部 entry 保留原 `entryId`，包括重新求值的 Judge，因此两份判分可以逐条对应。
 它适用于不封闭的 Eval，所以 Judge 故障恢复不依赖重放条件。
 `defineJudge` 的 0 或 1 与 `defineGrade` 的连续刻度使用相同规则。
 
