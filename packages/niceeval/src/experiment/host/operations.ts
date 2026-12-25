@@ -827,7 +827,7 @@ function multiplexFeedbackSink(
   feedback: FeedbackSink | undefined,
   session: SessionTracker | undefined,
   isFeedbackStarted: () => boolean,
-): FeedbackSink & { readonly deliverEarlyDiagnostics: () => void } {
+): FeedbackSink & { readonly takeEarlyDiagnostics: () => readonly DiagnosticInput[] } {
   /** Problems found while the plan is made, such as an archive that cannot be written. */
   let early: DiagnosticInput[] = [];
   const forward = <A extends unknown[]>(method: (sink: FeedbackSink, ...args: A) => void, ...args: A): void => {
@@ -844,9 +844,10 @@ function multiplexFeedbackSink(
       if (isFeedbackStarted()) feedback?.diagnostic(input);
       else early.push(input);
     },
-    deliverEarlyDiagnostics: () => {
-      for (const input of early) feedback?.diagnostic(input);
+    takeEarlyDiagnostics: () => {
+      const taken = early;
       early = [];
+      return taken;
     },
     interrupted: () => forward((sink) => sink.interrupted()),
     reporterError: (input) => forward((sink, value) => sink.reporterError(value), input),
@@ -1022,7 +1023,7 @@ export function runInvocation(
                     reusedFailures: current.reusedFailures,
                   });
                   feedbackStarted = true;
-                  sink.deliverEarlyDiagnostics();
+                  for (const diagnostic of sink.takeEarlyDiagnostics()) feedback.diagnostic(diagnostic);
                 }),
             }).pipe(
               Effect.tapError((cause) =>
@@ -1032,6 +1033,12 @@ export function runInvocation(
               ),
             ),
           (deactivate) => Effect.sync(deactivate),
+        ).pipe(
+          Effect.onError(() =>
+            feedback === undefined || feedbackStarted
+              ? Effect.void
+              : Effect.promise(() => feedback.finishUnstarted(sink.takeEarlyDiagnostics())),
+          ),
         );
         const summary = completedSummary;
         if (summary === undefined) {

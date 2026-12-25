@@ -435,6 +435,8 @@ receipt 不复制 locator、Verdict、usage、cost 或 Attempt 计数。需要�
 普通 `exp --json` 输出当前进程的 NDJSON 反馈，最后恰好一条 receipt。显式 sharedState recovery 明确拒绝
 `--json`，因为它不建立 Invocation 或 receipt，也没有 NDJSON 形状。完整形态见
 [NDJSON 输出案例](output/json-stream.md)。
+
+规划期间发现的问题在 `start` 之后输出。命令在 `start` 之前失败时，已发现的问题仍各输出一次 `warning`，此时没有 `start` 与 receipt，失败原因写入 stderr。
 如果 [UserDatabase 预检失败](#user-database-startup-error)，命令只输出启动错误。
 
 末尾 terminal envelope 的 `summary.inputTokens` 与 `summary.outputTokens` 只汇总本次真实执行的 Attempt，不重复计入沿用结果。
