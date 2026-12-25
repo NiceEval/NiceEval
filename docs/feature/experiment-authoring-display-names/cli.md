@@ -64,9 +64,9 @@ interface InspectionRunSummaryV1 extends ExperimentRunOutputV1 {
 }
 ```
 
-`niceeval.exp` 的 plan、progress 与 result 事件，以及 `niceeval.exp-plan` v5 使用 `ExperimentOutputFieldsV1`。
+`niceeval.exp` 的 plan、progress 与 result 事件，以及 `niceeval.exp-plan` v6 使用 `ExperimentOutputFieldsV1`。
 `exp --json` 的 `start` 事件以 `format: "niceeval.exp"`、`schemaVersion: 1` 标记事件流，并列出所选 Experiment 的 ID 与展示名称。
-`exp --dry --json` 的单一计划文档以 `format: "niceeval.exp-plan"`、`schemaVersion: 5` 标记版本。
+`exp --dry --json` 的单一计划文档以 `format: "niceeval.exp-plan"`、`schemaVersion: 6` 标记版本。
 reuse action、prior locator 与 explanation 的形状唯一由 [缓存与携带](../experiments/architecture/cache.md) 定义。
 这两个 schema 不复制第二套计划决定。
 

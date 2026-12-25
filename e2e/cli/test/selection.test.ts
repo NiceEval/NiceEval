@@ -13,7 +13,7 @@ test("Eval 前缀只选择命中的 Eval", async () => {
 
     expect(receipt.exitCode, receipt.diagnostic()).toBe(0);
     const plan = decodeExpPlanDocument(receipt.json());
-    expect(plan).toMatchObject({ format: "niceeval.exp-plan", schemaVersion: 5 });
+    expect(plan).toMatchObject({ format: "niceeval.exp-plan", schemaVersion: 6 });
     expect(plan.matrix.map(({ experimentId, displayName, evalId }) => [experimentId, displayName, evalId])).toEqual([
       ["normal", "normal", "greet/hello"],
     ]);
