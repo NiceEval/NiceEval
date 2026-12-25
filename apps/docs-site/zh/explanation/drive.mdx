@@ -38,6 +38,17 @@ adapter 返回后运行器立刻按声明校验：`data` 不匹配，本轮直�
 `turn.succeeded()` 只看这一轮：检查这一轮的 `status`，以及是否卡在未回答的 HITL 请求上。后面几轮依赖前一轮成功时，`await turn.succeeded().orStop()`。
 </Tip>
 
+### 失败的 Turn
+
+驱动方法得到 `status: "failed"` 的 Turn 时，评估用例默认立即失败并停止。`send`、`sendFile`、`respond`、`respondAll` 和模拟用户的 `reply`、`continue` 都是如此。要继续检查失败的 Turn，在最后一个参数里放行：
+
+```ts
+const turn = await t.send("读取不存在的订单。", { allowFailed: true });
+t.check(turn.status, equals("failed"));
+
+await t.respond({ request, optionId: "approve" }, { allowFailed: true });
+```
+
 ## 带文件的一轮 —— `t.sendFile()`
 
 `t.sendFile(path, text?)` 读一个本地文件(相对评估用例所在目录),按扩展名推断 MIME 类型,把它作为 data URL 附加到这一轮的输入里：
@@ -103,7 +114,7 @@ t.calledTool("send_email").label("已发送");
 
 `t.requireInputRequest(filter)` 把一个待处理的 HITL 请求变成可检查、可回应的具体值。如果匹配到 0 个或超过 1 个待处理请求就会抛出,所以尽量把能填的 filter 字段都填上(`id` / `prompt` / `display` / `action` / `optionIds` / `input`)来消歧。
 
-`t.respond(...)` 回答它并发出下一轮;每个参数是一条回答。字符串形式只用于当前恰好有一个待处理请求的情况;多个请求并停时必须用 `{ request, optionId }` 或 `{ request, text }` 显式指名,不能靠参数顺序猜。在底层它只是又一次普通的 `send`:回答文本进 `input.text`,同时以结构化形式逐条进 `input.responses`。命中请求选项的回答带 `{ requestId, optionId }`,自由文本回答带 `{ requestId, text }`,adapter 不用解析文本,按 `requestId` 就能对上"哪个回答给哪个请求"。每种回答到 Adapter 长什么样,见[不同回答的入参](/zh/explanation/adapter#不同回答的入参)。
+`t.respond(answers, options?)` 回答它并发出下一轮;`answers` 是一条回答,或多条回答组成的数组。字符串形式只用于当前恰好有一个待处理请求的情况;多个请求并停时必须在数组里用 `{ request, optionId }` 或 `{ request, text }` 显式指名,不能靠参数顺序猜。在底层它只是又一次普通的 `send`:回答文本进 `input.text`,同时以结构化形式逐条进 `input.responses`。命中请求选项的回答带 `{ requestId, optionId }`,自由文本回答带 `{ requestId, text }`,adapter 不用解析文本,按 `requestId` 就能对上"哪个回答给哪个请求"。每种回答到 Adapter 长什么样,见[不同回答的入参](/zh/explanation/adapter#不同回答的入参)。
 
 如果当前轮有多个同类待处理请求、都该给同一个答案(比如逐个批准一批文件改动),用 `t.respondAll(optionId)` 一次性处理,不用挨个解。`optionId` 会先对每条待处理请求校验——不在请求的 `options` 里就直接抛错,打错的字不会被静默当成别的答案发出去：
 

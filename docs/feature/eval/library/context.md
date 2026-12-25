@@ -16,17 +16,39 @@ const otherTurn = await other.send("查旧金山天气");
 
 | API | 用法 |
 |---|---|
-| `await t.send(input, options?)` | 发送字符串或结构化消息，等待稳定后返回 Turn；传入 `{ user, maxReplies? }` 时在 `waiting` 期间自动由模拟用户代答 |
-| `await t.sendFile(path, text?)` | 把项目内本地文件读成 `InputFile`（`filename` / `mimeType` / `dataBase64`）随本轮 `input.files` 发送，MIME 按扩展名推断 |
+| `await t.send(input, options?)` | 发送字符串或结构化消息，等待稳定后返回 Turn；传入 `{ user, maxReplies? }` 时在 `waiting` 期间自动由模拟用户代答；失败 Turn 见[失败 Turn](#失败-turn) |
+| `await t.sendFile(path, text?, options?)` | 把项目内本地文件读成 `InputFile`（`filename` / `mimeType` / `dataBase64`）随本轮 `input.files` 发送，MIME 按扩展名推断 |
 | `t.requireInputRequest(filter?)` | 要求最近一轮恰好有一个匹配的待输入请求，并返回它。`filter` 的字段全集是 `{ id?: string \| RegExp; prompt?: string \| RegExp; display?: string \| RegExp; action?: string \| RegExp; input?: JsonMatch; optionIds?: string[] }`：`prompt` 匹配请求向用户展示的提问文本，`action` 匹配请求的动作名（审批类请求即被审批的工具名，见 [Adapter · 返回待输入请求](../../adapters/library/sessions-and-hitl.md)），`id` / `display` 匹配请求的稳定 id 与展示摘要；`input` 使用与 `calledTool` 相同的递归 JSON 匹配语义（对象部分匹配、数组逐项匹配、任意层可用 `RegExp` / 动态谓词）；`optionIds` 要求请求恰好提供这组选项（集合完全一致，顺序无关） |
-| `await t.respond(...responses)` | 回答指定请求，并作为同一 session 的下一轮发送 |
-| `await t.respondAll(optionId)` | 用一个 option 回答当前 session 的全部待处理请求 |
+| `await t.respond(answers, options?)` | 回答指定请求，并作为同一 session 的下一轮发送。`answers` 是一条回答（字符串或 `{ request, optionId \| text }`），或由 `{ request, ... }` 组成的数组 |
+| `await t.respondAll(optionId, options?)` | 用一个 option 回答当前 session 的全部待处理请求 |
 | `t.newSession()` | 创建独立 session；它的事件仍进入 `t.*` 的 attempt 聚合 |
 | `t.user(definitionOrInstructions)` | 让一个扮演用户的 agent 读被测 agent 的提问并回答（支持 `reply` / `continue`），见 [模拟用户](simulated-user.md) |
 | `t.sensitiveValues(...values)` | 登记本 Attempt 要在落盘证据中替换为 `<redacted>` 的凭据原文，见下文[登记敏感值](#登记敏感值) |
 
 session 上的同名 API 只读写该 session，不影响主 session 的 resume 状态。
 Turn 不继续驱动会话；下一轮仍从 `t` 或对应 session 调用。
+
+## 失败 Turn
+
+驱动方法返回的 Turn 是 `status: "failed"` 时，默认登记 `turn.succeeded()` 并立即停止 `test(t)`，后面的代码不执行。
+`t` 与 session 上的 `send`、`sendFile`、`respond`、`respondAll`，以及模拟用户的 `reply`、`continue` 都遵守这条规则。
+
+要继续检查失败 Turn 时，在最后一个 `options` 参数里写 `allowFailed: true`：
+
+```ts
+await t.send(input, { allowFailed: true });
+await t.sendFile(path, text, { allowFailed: true });
+await t.respond({ request, optionId: "approve" }, { allowFailed: true });
+await t.respond(requests.map((request) => ({ request, optionId: "approve" })), { allowFailed: true });
+await t.respondAll("approve", { allowFailed: true });
+await user.reply(turn, { allowFailed: true });
+await user.continue(turn, { maxReplies: 4, allowFailed: true });
+```
+
+- 放行后不登记断言，方法照常返回失败 Turn，由作者自己检查。
+- 一次调用只检查它最后得到的 Turn，至多登记一条断言。`send({ user })` 与 `continue` 的中间续答不单独登记。
+- 断言的源码位置是作者 `await` 这次驱动的位置。
+- `respond` 的多条回答放进一个数组，第二个参数只接受 `options`。把第二条回答写成第二个参数会抛出 `TypeError`，不发送任何回答。
 
 ## 登记敏感值
 

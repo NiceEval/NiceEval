@@ -6,6 +6,7 @@ import { AttemptNotesCollector } from "./notes.ts";
 import { bindSimulatedUser, isBoundUserHandle } from "../simulated-user/binding.ts";
 import {
   SimulatedUserError,
+  type DriveOptions,
   type SendOptions,
   type UserDefinition,
   type UserHandle,
@@ -299,6 +300,18 @@ export interface AssertFirstContextDeps extends AttemptSensitiveValuesDeps {
 type RuntimeKind = "pass" | "score";
 type AssertFirstRespondAnswer = { readonly request: InputRequest } & AnswerValue;
 
+/** Rejects a second answer passed in the options position, which would otherwise be dropped silently. */
+function assertRespondOptions(options: unknown, extra: readonly unknown[]): void {
+  const valid =
+    options === undefined ||
+    (typeof options === "object" && options !== null && Object.keys(options).every((key) => key === "allowFailed"));
+  if (!valid || extra.length > 0) {
+    throw new TypeError(
+      "respond() accepts (answer, options?) or ([answer, ...], options?). Pass several answers as one array.",
+    );
+  }
+}
+
 export interface JudgePresetMethods<Kind extends RuntimeKind, Context = unknown> {
   closeQA<T>(
     selector: MaterialMatch<Context, T>,
@@ -480,10 +493,13 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind>
     input: string | { readonly text: string; readonly files?: readonly InputFile[] },
     options?: SendOptions<Kind>,
   ): Promise<AssertFirstTurnHandle<Kind>>;
-  sendFile(path: string, text?: string): Promise<AssertFirstTurnHandle<Kind>>;
+  sendFile(path: string, text?: string, options?: DriveOptions): Promise<AssertFirstTurnHandle<Kind>>;
   requireInputRequest(filter?: InputRequestFilter): InputRequest;
-  respond(...responses: readonly (string | AssertFirstRespondAnswer)[]): Promise<AssertFirstTurnHandle<Kind>>;
-  respondAll(optionId: string): Promise<AssertFirstTurnHandle<Kind>>;
+  respond(
+    answers: string | AssertFirstRespondAnswer | readonly AssertFirstRespondAnswer[],
+    options?: DriveOptions,
+  ): Promise<AssertFirstTurnHandle<Kind>>;
+  respondAll(optionId: string, options?: DriveOptions): Promise<AssertFirstTurnHandle<Kind>>;
   readonly evaluationKind: Kind;
   readonly reply: string;
   readonly sessionId: string | undefined;
@@ -585,10 +601,13 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = AgentJudgePresetM
     input: string | { readonly text: string; readonly files?: readonly InputFile[] | undefined },
     options?: SendOptions<Kind>,
   ): Promise<AssertFirstTurnHandle<Kind>>;
-  sendFile(path: string, text?: string): Promise<AssertFirstTurnHandle<Kind>>;
+  sendFile(path: string, text?: string, options?: DriveOptions): Promise<AssertFirstTurnHandle<Kind>>;
   requireInputRequest(filter?: InputRequestFilter): InputRequest;
-  respond(...responses: readonly (string | AssertFirstRespondAnswer)[]): Promise<AssertFirstTurnHandle<Kind>>;
-  respondAll(optionId: string): Promise<AssertFirstTurnHandle<Kind>>;
+  respond(
+    answers: string | AssertFirstRespondAnswer | readonly AssertFirstRespondAnswer[],
+    options?: DriveOptions,
+  ): Promise<AssertFirstTurnHandle<Kind>>;
+  respondAll(optionId: string, options?: DriveOptions): Promise<AssertFirstTurnHandle<Kind>>;
   readonly reply: string;
   readonly sessionId: string | undefined;
   readonly events: readonly StreamEvent[];
@@ -2922,6 +2941,20 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       });
   };
 
+  /**
+   * The only failed-Turn rule. Every author-facing drive method returns through
+   * it exactly once, after its last Turn. Those methods must stay `async` and
+   * `await` this call: the registered Assertion takes its source location from
+   * the async stack, which a bare `return promise` would cut off.
+   */
+  const settleDrive = async <Kind extends RuntimeKind>(
+    turn: AssertFirstTurnHandle<Kind>,
+    options: DriveOptions | undefined,
+  ): Promise<AssertFirstTurnHandle<Kind>> => {
+    if (turn.status === "failed" && options?.allowFailed !== true) await turn.succeeded().require();
+    return turn;
+  };
+
   const makeSession = <Kind extends RuntimeKind>(scope: SessionScopeState): AssertFirstSessionHandle<Kind> => {
     const session = scope.session;
     const sessionCalls = (): ManagedToolCalls<"session"> =>
@@ -3044,6 +3077,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
                     : sendEffect<Kind>(scope, answer.text, undefined, answer.responses);
                 return deps.requestEffect(operation);
               },
+              settle: settleDrive,
             },
             {
               signal: deps.signal,
@@ -3089,19 +3123,17 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
                 : sessionHandle.user(options.user);
             let count = 0;
             while (turn.status === "waiting" && count < maxReplies) {
-              turn = await bound.reply(turn);
+              // The rule applies once, to the last Turn of this send.
+              turn = await bound.reply(turn, { allowFailed: true });
               count += 1;
             }
           }
-          if (turn.status === "failed" && options?.allowFailed !== true) {
-            await turn.succeeded().require();
-          }
-          return turn;
+          return await settleDrive(turn, options);
         },
-        sendFile: (path: string, text?: string) => {
+        async sendFile(path: string, text?: string, options?: DriveOptions) {
           const loc = captureLoc({ registry: deps.sourceRegistry });
           scope.queuedDrives += 1;
-          return deps
+          const turn = await deps
             .requestEffect(
               readInputFileEffect(path).pipe(
                 Effect.flatMap((file) => sendEffect<Kind>(scope, text ?? "", [file], undefined, loc)),
@@ -3110,27 +3142,35 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
             .finally(() => {
               scope.queuedDrives--;
             });
+          return await settleDrive(turn, options);
         },
         requireInputRequest: (filter?: InputRequestFilter) => requireInputRequest(session, filter),
-        async respond(...responses: readonly (string | AssertFirstRespondAnswer)[]) {
+        async respond(
+          answers: string | AssertFirstRespondAnswer | readonly AssertFirstRespondAnswer[],
+          options?: DriveOptions,
+          ...extra: readonly unknown[]
+        ) {
+          assertRespondOptions(options, extra);
+          const responses = [answers].flat() as readonly (string | AssertFirstRespondAnswer)[];
           if (responses.length === 0) throw new Error("respond() requires at least one answer");
           const built = buildRespondInput(session, responses);
           session.pendingInputRequests.length = 0;
-          return send<Kind>(scope, built.text, undefined, built.responses);
+          return await settleDrive(await send<Kind>(scope, built.text, undefined, built.responses), options);
         },
-        async respondAll(optionId: string) {
+        async respondAll(optionId: string, options?: DriveOptions) {
           if (session.pendingInputRequests.length === 0) {
             throw new Error("There is no pending input request to answer");
           }
           const requests = session.pendingInputRequests.slice();
           for (const request of requests) validateOptionId(request, optionId);
           session.pendingInputRequests.length = 0;
-          return send<Kind>(
+          const turn = await send<Kind>(
             scope,
             requests.map(() => optionId).join("\n"),
             undefined,
             requests.map((request) => ({ requestId: requireRequestId(request), optionId })),
           );
+          return await settleDrive(turn, options);
         },
         evaluationKind: deps.evaluationKind as Kind,
         get reply() {

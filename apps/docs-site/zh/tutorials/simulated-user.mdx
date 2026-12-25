@@ -76,8 +76,8 @@ export default defineEval({
 
 | 成员 | 用途 |
 | --- | --- |
-| `user.reply(turn)` | 向当前 `turn` 发送单次模拟用户回复（同时支持 `waiting` 请求与普通文本轮次） |
-| `user.continue(turn, { maxReplies })` | 先回复当前 `turn`，若后续仍进入 `waiting` 则继续应答，直到结束或达到上限 |
+| `user.reply(turn)` | 向当前 `turn` 发送单次模拟用户回复（同时支持 `waiting` 请求与普通文本轮次）。得到失败的 Turn 时默认使评估用例失败并停止，传 `{ allowFailed: true }` 放行 |
+| `user.continue(turn, { maxReplies, allowFailed })` | 先回复当前 `turn`，若后续仍进入 `waiting` 则继续应答，直到结束或达到上限。失败的 Turn 处理方式同上 |
 | `user.replyCount` | 该模拟用户累计完成的回复次数 |
 | `user.turns` | 按顺序记录由该模拟用户触发产生的所有 Turn 句柄 |
 

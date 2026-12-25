@@ -200,7 +200,7 @@ send(
 #### `sendFile`
 
 ```ts
-sendFile(path: string, text?: string): Promise<TurnHandle<Kind>>;
+sendFile(path: string, text?: string, options?: DriveOptions): Promise<TurnHandle<Kind>>;
 ```
 
 #### `requireInputRequest`
@@ -212,13 +212,16 @@ requireInputRequest(filter?: InputRequestFilter): InputRequest;
 #### `respond`
 
 ```ts
-respond(...responses: readonly (string | InputAnswer)[]): Promise<TurnHandle<Kind>>;
+respond(
+  answers: string | InputAnswer | readonly InputAnswer[],
+  options?: DriveOptions,
+): Promise<TurnHandle<Kind>>;
 ```
 
 #### `respondAll`
 
 ```ts
-respondAll(optionId: string): Promise<TurnHandle<Kind>>;
+respondAll(optionId: string, options?: DriveOptions): Promise<TurnHandle<Kind>>;
 ```
 
 #### `reply`
@@ -622,7 +625,7 @@ Agent 场景可以用 `turn.closeQA(question)`、`session.closeQA(question)` 和
 ```ts
 const turn = await t.send("检查变更");
 if (turn.inputRequests.length > 0) {
-  await t.respond(...turn.inputRequests.map(request => ({ request, optionId: "approve" })));
+  await t.respond(turn.inputRequests.map(request => ({ request, optionId: "approve" })));
 }
 ```
 

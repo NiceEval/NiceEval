@@ -225,6 +225,10 @@ export default defineDataset({
 
 观察发送次数、Turn 与公开错误。仅在可证实未受理且错误可重试时再次发送，失败 Turn 保留为领域终态。动作包括在受理前后制造故障并取消。
 
+### 失败 Turn {#failed-turn}
+
+观察 Verdict、断言列表与断言源码位置。任何驱动方法得到失败 Turn 时，总是只登记一条指向作者调用处的断言并停止，除非该次调用显式放行。动作包括切换驱动方法、主子会话与放行选项。
+
 ### Application 生命周期 {#application-lifecycle}
 
 观察Application 资源、Assertion 与终态。部分创建失败或取消后最终释放已取得资源，迟到 Assertion 不改写结果。动作包括切换实现并在创建各阶段失败或取消。

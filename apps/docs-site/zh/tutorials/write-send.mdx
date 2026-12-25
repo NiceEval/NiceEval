@@ -424,7 +424,7 @@ export default defineExperiment({
 | `t.send(text)` | 一次 `send` | `input.text`。`ctx.session` 是这条会话线的自有状态 |
 | `t.sendFile(path, text?)` | 一次 `send` | 同上，外加 `input.files`（base64 的 `InputFile[]`）。按应用接口的方式放进请求体，不支持多模态就忽略 |
 | `t.newSession()` | 不直接触发 `send` | 开第二条会话线。这条线上的第一次 `send` 拿到**全空的**状态，和整个评估用例的第一次 `send` 一样 |
-| `t.respond(...answers)` | 一次**普通的** `send` | `input.text` = 回答文本。`input.responses` 逐请求一条 `{ requestId, optionId }`（自由文本回答则是 `{ requestId, text }`）。还是同一条线、同一份状态 |
+| `t.respond(answers)` | 一次**普通的** `send` | `input.text` = 回答文本。`input.responses` 逐请求一条 `{ requestId, optionId }`（自由文本回答则是 `{ requestId, text }`）。还是同一条线、同一份状态 |
 | `t.respondAll(optionId)` | 一次**普通的** `send` | 同上，每条待处理请求各一条回答。`optionId` 已在评估用例侧对每条请求校验过存在，写错直接抛，不会静默传给应用 |
 
 ## 相关阅读
