@@ -34,49 +34,49 @@
       "from": "examples/zh/tier1/ai-sdk-v7",
       "to": "examples/zh/tier2/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "74ef24e784260476c947fcf01ebb20ef70db5339"
+      "baseTree": "b232e7155581a374d3e3ee500a0cc1de87b2c961"
     },
     {
       "from": "examples/zh/tier1/codex-sdk",
       "to": "examples/zh/tier2/codex-sdk",
       "contract": "overlay",
-      "baseTree": "d04611932855818a1f1f6196d2000fca8a9c8ef0"
+      "baseTree": "0a5704e3ae2cd3023b873a31f0d8d791935f63a0"
     },
     {
       "from": "examples/zh/tier1/langgraph",
       "to": "examples/zh/tier2/langgraph",
       "contract": "overlay",
-      "baseTree": "b1192dbf32703b87d495a2b46b2d0a6af304d0f0"
+      "baseTree": "f211b9ae4f0e1cbe3c52c33dc0b77864da1853fa"
     },
     {
       "from": "examples/zh/tier2/ai-sdk-v7",
       "to": "examples/zh/tier3/ai-sdk-v7",
       "contract": "overlay",
-      "baseTree": "93041befb3a44e60b3c8cc736e1ffc8298fbf341"
+      "baseTree": "58f7f10b5a89bd6f490b9ead2261df89ced8d8bf"
     },
     {
       "from": "examples/zh/tier2/codex-sdk",
       "to": "examples/zh/tier3/codex-sdk",
       "contract": "overlay",
-      "baseTree": "356db02d16707ebec58fb08f0e47e566850d4966"
+      "baseTree": "afa3ed77d95566a78f9c51e702e6185eef8732e9"
     },
     {
       "from": "examples/zh/tier2/langgraph",
       "to": "examples/zh/tier3/langgraph",
       "contract": "overlay",
-      "baseTree": "303fcd0ef5b8f726ef73addb6984e843bd640f10"
+      "baseTree": "9fccf1f0fe5e8d8a09268f24d2ffc3c2734b650b"
     },
     {
       "from": "examples/zh/tier1/claude-sdk",
       "to": "examples/zh/tier3/claude-sdk",
       "contract": "overlay",
-      "baseTree": "2cf4197043a9d28d8fca91f094bc16637a0181d5"
+      "baseTree": "646c7059d4ed66c38a6e9ebafcee13f7956f24fd"
     },
     {
       "from": "examples/zh/tier1/pi-sdk",
       "to": "examples/zh/tier3/pi-sdk",
       "contract": "overlay",
-      "baseTree": "498125905c5b6d5084ffb6602b9220d2942ef608"
+      "baseTree": "374bb07609235052c52d9ef8b3c82fb1ce5c5424"
     }
   ]
 }
