@@ -29,7 +29,7 @@ export type UnfinishedRun = Extract<ReadableRunResource, { readonly state: "acti
 export const closeAbandonedRun = Effect.fnUntraced(function* (
   recordStorageRoot: string,
   run: UnfinishedRun,
-  { settleDamagedState }: { readonly settleDamagedState: boolean },
+  options: { readonly settleDamagedState: boolean; readonly deadlineEpochMs?: number },
 ) {
   const { runId } = run;
   const now = yield* DateTime.now;
@@ -59,8 +59,8 @@ export const closeAbandonedRun = Effect.fnUntraced(function* (
     expectedWriterGeneration: run.writerGeneration,
     recoveryWriterGeneration: generation,
     completedAt: DateTime.formatIso(now),
-    deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
-    settleDamagedState,
+    deadlineEpochMs: options.deadlineEpochMs ?? DateTime.toEpochMillis(now) + 30_000,
+    settleDamagedState: options.settleDamagedState,
   });
   activeRecoveries.add(actorProof);
   return yield* mutation.pipe(

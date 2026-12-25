@@ -40,7 +40,7 @@ import type { RunImportReceipt } from "../storage/transfer.ts";
 import { RunDeleteError, RunReadError, RunRecoverError } from "../host/index.ts";
 import { upgradeProjectStore, type RunUpgradeReceipt } from "../host/upgrade.ts";
 import { InvalidRunArchives } from "../archive/index.ts";
-import { RunArchiveNotices, type RunArchiveNotice } from "../archive/notices.ts";
+import { isProgress, RunArchiveNotices, type RunArchiveNotice } from "../archive/notices.ts";
 
 const help = (summary: string) => Object.freeze({ summary, visibility: "public" as const });
 const option = (value: CliOptionDefinition): CliOptionDefinition => Object.freeze(value);
@@ -249,14 +249,14 @@ const collectNotices = Effect.gen(function* () {
   const output = yield* CliOutput;
   const warnings: RunWarning[] = [];
   const report = ({ code, message, runId, data }: RunArchiveNotice) => {
-    if (code !== "archives-loaded")
+    if (!isProgress(code))
       warnings.push({
         code,
         message,
         ...(runId === undefined ? {} : { runId }),
         ...(data === undefined ? {} : { data }),
       });
-    const text = code === "archives-loaded" ? message : `warning: ${code}\n${message}`;
+    const text = isProgress(code) ? message : `warning: ${code}\n${message}`;
     return output.writeStderr(`${text}\n`).pipe(Effect.ignore);
   };
   const field = (): WarningsField => (warnings.length === 0 ? {} : { warnings });
