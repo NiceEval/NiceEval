@@ -66,7 +66,7 @@ beforeAll(async () => {
   expect(preview.code, preview.stderr).toBe(0);
   const plan = decodeExpPlanDocument(JSON.parse(preview.stdout));
   expect(plan.groups).toEqual([]);
-  expect(plan.matrix[0]?.slots[0]?.reason).toBe("identity-mismatch");
+  expect(plan.matrix[0]?.slots[0]?.reason).toBe("grading-identity-mismatch");
 });
 
 afterAll(async () => {
@@ -91,8 +91,8 @@ test.for([1, 2])("exp dry reports project-relative identity changes for the inje
         throw new Error(`Expected a dry plan, got ${JSON.stringify(planned)}`);
       }
       const slot = planned.dry.slots[0];
-      expect(slot?.state === "gap" && slot.reason).toBe("identity-mismatch");
-      const change = slot?.comparisons.find(({ recordedClaim }) => recordedClaim === "execution-identity")?.explanation;
+      expect(slot?.state === "gap" && slot.reason).toBe("grading-identity-mismatch");
+      const change = slot?.comparisons.find(({ recordedClaim }) => recordedClaim === "grading-identity")?.explanation;
       expect(change?.kind === "changed" && change.deltas.map(({ selector }) => selector)).toEqual(["data:input.txt"]);
       const readback = planned.dry.readbacks[0];
       if (readback?.state !== "prior" || readback.sourceFiles.state !== "available") {

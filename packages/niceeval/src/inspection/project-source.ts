@@ -1,5 +1,4 @@
 import { sourceHashesForIdentity } from "./sources.ts";
-import { explainIdentityMismatch } from "../runner/manifest.ts";
 import { publicationCutoffIdentity } from "../run/storage/cutoff.ts";
 import { resolve } from "node:path";
 import { Effect, Result } from "effect";
@@ -234,10 +233,9 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
         },
         catch: inspectionSourceError,
       }),
-    readIdentityComparison: (run, current) =>
+    readIdentityInputs: (runId, evalId) =>
       Effect.try({
         try: () => {
-          const runId = run.document.runId;
           const loaded = runsById.get(runId);
           let manifests = manifestsByRun.get(runId);
           const archived = loaded === undefined ? undefined : archivedRunOf(loaded);
@@ -264,7 +262,7 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
             );
             manifestsByRun.set(runId, manifests);
           }
-          const historical = manifests.get(current.evalId);
+          const historical = manifests.get(evalId);
           const sources =
             historical !== undefined || loaded === undefined
               ? undefined
@@ -277,15 +275,7 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
               /* Unreadable Sources cannot explain a delta. */
             }
           }
-          return {
-            historical,
-            explanation: explainIdentityMismatch({
-              historical,
-              current: current.identityManifest,
-              context: run.document.context,
-              source,
-            }),
-          };
+          return { manifest: historical, context: loaded?.run.context, sourceHashes: source };
         },
         catch: inspectionSourceError,
       }),

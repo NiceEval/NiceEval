@@ -1731,7 +1731,7 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
     });
 
     // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-    test("project.get reports an identity-mismatch gap after changing the Eval", async () => {
+    test("project.get reports a grading-identity-mismatch gap after changing the Eval", async () => {
       const changedPath = join(cwd, "evals", "changed.eval.ts");
       await writeFile(changedPath, (await readFile(changedPath, "utf8")).replace("current", "modified-current"));
       await withCurrentProject(cwd, (facts) => {
@@ -1741,7 +1741,7 @@ describe("exact read and comparison: current project gaps, pending barriers, sou
         }).project;
         const changedSlot = passProj.plannedAttempts.find((slot) => slot.evalId === "changed")!;
         expect(changedSlot).toMatchObject({
-          state: "gap", reason: "identity-mismatch", previous: null, latestAttempt: null,
+          state: "gap", reason: "grading-identity-mismatch", previous: null, latestAttempt: null,
         });
         const reference = selectInspectionOperation(facts, {
           kind: "project.get",

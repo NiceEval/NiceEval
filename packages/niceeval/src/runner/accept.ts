@@ -235,7 +235,7 @@ function prepareAcceptPreflight(input: {
 }
 
 // Bind the entire selection, including unchanged members, to the reviewed origin and target.
-// The display uses shortened hashes. Authorization always uses the full execution digests.
+// The display uses shortened hashes. Authorization always uses the full execution and grading digests.
 function sourceConfirmation(preflight: AcceptPreflight, runId?: string): string | undefined {
   const members = preflight.groups.flatMap((group) => group.members);
   if (!members.some((member) => member.comparisons.some((c) => isSourceOnlyChange(c.explanation)))) return undefined;
@@ -245,10 +245,13 @@ function sourceConfirmation(preflight: AcceptPreflight, runId?: string): string 
         source.origin.runId,
         source.attempt.attemptId,
         source.executionIdentityDigest,
+        source.grading.gradingId,
+        source.grading.gradingIdentityDigest,
         target.experimentId,
         target.evalId,
         target.attempt,
         target.executionIdentityDigest,
+        target.identity.grading,
       ]),
     )
     .sort();
@@ -275,7 +278,7 @@ function projectAcceptPreview(preflight: AcceptPreflight): readonly AcceptedAtte
       experimentId: group.target.experimentId,
       evalId: member.target.evalId,
       attempt: member.target.attempt,
-      fingerprint: member.target.inputIdentity.value,
+      fingerprint: member.target.identity.execution,
       comparisons: member.comparisons,
     })),
   );
@@ -361,7 +364,7 @@ function receiptsForAccept(input: {
           slotId: memberReceipt.slotId,
           locator: member.locator,
           sourceLocator: member.locator,
-          fingerprint: member.target.inputIdentity.value,
+          fingerprint: member.target.identity.execution,
         });
       }
       if (membersByLocator.size !== group.members.length) {

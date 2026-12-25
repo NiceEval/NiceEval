@@ -1,4 +1,3 @@
-import { executionDigestForExperiment, type RenameIdentityTarget } from "./rename-identity.ts";
 // Identity explanations are detached, credential-free planning values.
 // Contract: docs/feature/experiments/architecture/cache.md, “差异说明”.
 import * as Schema from "effect/Schema";
@@ -6,13 +5,7 @@ import type { JsonValue } from "../types.ts";
 import type { RunContext } from "../record/model/run-context.ts";
 import { IdentityJsonSchema, type IdentityManifestEntry } from "../record/family/identity-manifests/schema.ts";
 import type { IdentityDelta, IdentityDiagnosticFact, IdentityExplanation } from "./identity-explanation-schema.ts";
-import {
-  behaviorOwner,
-  configOwner,
-  evalFieldOwner,
-  type AttemptIdentity,
-  type IdentityOwner,
-} from "./identity-ownership.ts";
+import { behaviorOwner, configOwner, evalFieldOwner, type IdentityOwner } from "./identity-ownership.ts";
 import { isReplyModelPath } from "./config-identity.ts";
 import { summarizeStructuredIdentityChange } from "./identity-summary.ts";
 
@@ -171,45 +164,6 @@ export function unexplainedIdentity(
   };
 }
 
-/** Called only for unequal Core execution digests; equality never needs a manifest. */
-export function explainIdentityMismatch(input: {
-  readonly historical: IdentityManifestEntry | undefined;
-  readonly current: IdentityManifestEntry | undefined;
-  readonly context: RunContext | undefined;
-  readonly source: Readonly<Record<string, string>> | undefined;
-}): IdentityExplanation {
-  if (input.historical === undefined || input.current === undefined) {
-    return unexplainedIdentity(
-      "identity-manifest-missing",
-      "The historical identity manifest is missing; only persisted context and matching source paths can be compared.",
-      input.current === undefined
-        ? undefined
-        : legacyIdentityDeltas({
-            current: input.current,
-            context: input.context,
-            source: input.source,
-          }),
-      [
-        "Physical plan, managed data, remaining configuration, and NiceEval identity cannot be compared without the identity manifest.",
-      ],
-    );
-  }
-  const deltas = identityDeltas(input.historical, input.current);
-  const niceevalChanged = deltas.some((delta) => delta.selector.startsWith("niceeval:"));
-  if (niceevalChanged)
-    return unexplainedIdentity(
-      "niceeval-identity-changed",
-      "NiceEval identity changed. Rerun the affected experiments.",
-      deltas,
-    );
-  if (deltas.length > 0) return { kind: "changed", deltas: [deltas[0]!, ...deltas.slice(1)] as const };
-  return unexplainedIdentity(
-    "niceeval-identity-changed",
-    "NiceEval identity calculation changed. Rerun the affected experiments.",
-    deltas,
-  );
-}
-
 /** The identities a named difference belongs to. */
 function ownersOf({ selector }: IdentityDelta, sides: readonly IdentityManifestEntry[]): readonly IdentityOwner[] {
   const split = selector.indexOf(":");
@@ -231,51 +185,57 @@ function ownersOf({ selector }: IdentityDelta, sides: readonly IdentityManifestE
   return (["execution", "grading"] as const).filter((owner) => owners.includes(owner) || owners.includes("both"));
 }
 
-export interface IdentifiedAttempt {
-  readonly identity: AttemptIdentity;
-  readonly identityManifest: IdentityManifestEntry | undefined;
+/** What one Run recorded about the inputs of an Eval. */
+export interface RecordedIdentityInputs {
+  readonly manifest: IdentityManifestEntry | undefined;
+  readonly context: RunContext | undefined;
+  /** Only read when the manifest is missing. */
+  readonly sourceHashes: Readonly<Record<string, string>> | undefined;
 }
 
-/** Digests decide equality; manifests only name what differs under each identity. */
-export function compareAttemptIdentities(
-  historical: IdentifiedAttempt,
-  current: IdentifiedAttempt,
-): Readonly<Record<IdentityOwner, IdentityExplanation>> {
-  const from = historical.identityManifest;
-  const to = current.identityManifest;
+/** Digests decide equality. Called for unequal digests of one identity, to name what differs under it. */
+export function explainIdentityMismatch(
+  owner: IdentityOwner,
+  recorded: RecordedIdentityInputs,
+  current: IdentityManifestEntry | undefined,
+): IdentityExplanation {
+  const from = recorded.manifest;
+  if (from === undefined || current === undefined) {
+    return unexplainedIdentity(
+      "identity-manifest-missing",
+      "The historical identity manifest is missing; only persisted context and matching source paths can be compared.",
+      current === undefined
+        ? undefined
+        : legacyIdentityDeltas({ current, context: recorded.context, source: recorded.sourceHashes }),
+      [
+        "Physical plan, managed data, remaining configuration, and NiceEval identity cannot be compared without the identity manifest.",
+      ],
+    );
+  }
   // `eval` values also sit in the source graph, so only the split comparison names them.
-  const deltas =
-    from === undefined || to === undefined
-      ? undefined
-      : [...identityDeltas(from, to), ...faceDeltas("eval", from.eval ?? {}, to.eval ?? {})];
-  const compare = (owner: IdentityOwner): IdentityExplanation => {
-    if (historical.identity[owner] === current.identity[owner]) return { kind: "match", via: [`${owner}-identity`] };
-    if (from === undefined || to === undefined || deltas === undefined)
-      return unexplainedIdentity("identity-manifest-missing", "The recorded inputs are missing.");
-    const [first, ...rest] = deltas.filter((delta) => ownersOf(delta, [from, to]).includes(owner));
-    return first === undefined
-      ? unexplainedIdentity("niceeval-identity-changed", "NiceEval calculates this identity differently.")
-      : { kind: "changed", deltas: [first, ...rest] };
-  };
-  return { execution: compare("execution"), grading: compare("grading") };
+  const deltas = [...identityDeltas(from, current), ...faceDeltas("eval", from.eval ?? {}, current.eval ?? {})].filter(
+    (delta) => ownersOf(delta, [from, current]).includes(owner),
+  );
+  if (deltas.some((delta) => delta.selector.startsWith("niceeval:")))
+    return unexplainedIdentity(
+      "niceeval-identity-changed",
+      "NiceEval identity changed. Rerun the affected experiments.",
+      deltas,
+    );
+  const [first, ...rest] = deltas;
+  return first === undefined
+    ? unexplainedIdentity(
+        "niceeval-identity-changed",
+        "NiceEval identity calculation changed. Rerun the affected experiments.",
+        deltas,
+      )
+    : { kind: "changed", deltas: [first, ...rest] };
 }
 
-/** Review is scoped to one logical position. Missing manifests yield an unexplained difference. */
+/** A changed file and the values of `tags` or `metadata` written in it, which an operator can review. */
 export function isSourceOnlyChange(explanation: IdentityExplanation | undefined): boolean {
-  return explanation?.kind === "changed" && explanation.deltas.every((delta) => delta.selector.startsWith("source:"));
-}
-
-/** Finite rename proof uses only the current frozen fingerprint recipe. */
-export function executionDigestForManifestOrigin(
-  target: RenameIdentityTarget & { readonly identityManifest: IdentityManifestEntry | undefined },
-  experimentId: string,
-  historical: IdentityManifestEntry | undefined,
-): string | undefined {
-  if (
-    historical !== undefined &&
-    target.identityManifest !== undefined &&
-    canonical(historical.niceeval) !== canonical(target.identityManifest.niceeval)
-  )
-    return undefined;
-  return executionDigestForExperiment(target, experimentId);
+  if (explanation?.kind !== "changed") return false;
+  const sources = explanation.deltas.filter(({ selector }) => selector.startsWith("source:"));
+  const values = explanation.deltas.filter(({ selector }) => selector === "eval:tags" || selector === "eval:metadata");
+  return sources.length > 0 && sources.length + values.length === explanation.deltas.length;
 }

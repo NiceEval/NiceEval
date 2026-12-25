@@ -29,6 +29,7 @@ export const ComparisonAttachmentSchema = Schema.Literals(COMPARISON_ATTACHMENTS
 export type ComparisonAttachment = Schema.toType<typeof ComparisonAttachmentSchema>["Type"];
 export const RECORDED_ATTEMPT_CLAIMS = [
   "execution-identity",
+  "grading-identity",
   "attempt-outcome",
   "assertion-verdict",
   "execution-duration",

@@ -47,6 +47,7 @@
     "current.reason.pending": "Running",
     "current.reason.not-published": "Run did not finish",
     "current.reason.identity-mismatch": "Needs rerun: {{changes}}",
+    "current.reason.grading-identity-mismatch": "Needs regrade: {{changes}}",
     "current.reason.outcome-ineligible": "Needs rerun: last attempt was ineligible",
     "current.reason.score-incomplete": "Needs rerun: score incomplete",
     "current.reason.evidence-unavailable": "Needs rerun: evidence missing",

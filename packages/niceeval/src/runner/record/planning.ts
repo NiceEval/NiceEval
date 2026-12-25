@@ -17,7 +17,6 @@ import { EXECUTION_DURATION_DOMAIN } from "../../eval/record/eligibility.ts";
 import {
   projectTargetPolicyIdentity,
   type ExecutionDurationLimit,
-  type ExecutionIdentity,
   type ProjectTargetPolicy,
   type TargetRun,
   type TargetSlot,
@@ -42,11 +41,8 @@ import type { ExecutionIdentityDigest, ExperimentId, RunId, UtcMillis } from "..
 export interface RunnerRecordReuseSlotInput {
   readonly reuseEligibility: ModuleReuseEligibility | { readonly kind: "stateful-input" };
   readonly identityManifest: IdentityManifestEntry | undefined;
-  /** The Record stores the grading digest; reuse still compares the combined digest. */
   readonly identity: AttemptIdentity;
-  readonly renameFingerprint: (experimentId: string) => string | undefined;
-  readonly inputIdentity: ExecutionIdentity;
-  readonly configIdentity: ExecutionIdentity;
+  readonly renamedExecution: (experimentId: string) => string | undefined;
   readonly timeout: ExecutionDurationLimit | undefined;
 }
 
@@ -59,11 +55,9 @@ export interface RunnerRecordReusePreparationInput {
   readonly evals: readonly DiscoveredEval[];
   readonly runs: readonly AgentRun[];
   readonly config: Pick<Config, "timeoutMs">;
-  readonly plannedFingerprints: ReadonlyMap<string, string>;
   readonly manifestsByKey: ReadonlyMap<string, EvalManifest> | undefined;
   readonly preparedPairsByKey: ReadonlyMap<string, import("../sandbox-selection.ts").PreparedRunPair> | undefined;
-  readonly renameFingerprintsByKey: ReadonlyMap<string, (experimentId: string) => string | undefined> | undefined;
-  readonly plannedConfigHashes: ReadonlyMap<string, string>;
+  readonly renamedExecutionsByKey: ReadonlyMap<string, (experimentId: string) => string | undefined> | undefined;
   readonly attemptIdentitiesByKey: ReadonlyMap<string, AttemptIdentity>;
   readonly rerun: "failed" | "all" | undefined;
   readonly keepSandbox: "failed" | "all" | undefined;
@@ -183,12 +177,8 @@ function executionIdentityDigest(input: {
     experimentId: input.run.experimentId,
     evalId: input.eval.id,
     attempt: input.attempt,
-    input: { domain: input.reuse.inputIdentity.domain, value: input.reuse.inputIdentity.value },
-    config: { domain: input.reuse.configIdentity.domain, value: input.reuse.configIdentity.value },
-    timeout:
-      input.reuse.timeout === undefined
-        ? null
-        : { domain: input.reuse.timeout.domain, milliseconds: input.reuse.timeout.milliseconds },
+    execution: input.reuse.identity.execution,
+    timeout: input.reuse.timeout,
   });
   return decodeId({ schema: ExecutionIdentityDigestSchema, value, kind: "digest" });
 }
@@ -201,14 +191,11 @@ export function prepareRunnerRecordReuse(
     for (const run of input.runs) {
       for (const evalDef of selectedEvalsForRun(input.evals, run)) {
         const key = cacheKey(run, evalDef.id);
-        const fingerprint = input.plannedFingerprints.get(key);
-        const configHash = input.plannedConfigHashes.get(key);
         const identity = input.attemptIdentitiesByKey.get(key);
-        if (fingerprint === undefined || configHash === undefined || identity === undefined) {
+        if (identity === undefined) {
           return Effect.fail({ code: "runner-record-target-input-missing" as const, key });
         }
         const timeout = resolveAttemptTimeout(run, evalDef, input.config);
-        const renameFingerprint = input.renameFingerprintsByKey?.get(key) ?? (() => undefined);
         const manifest = input.manifestsByKey?.get(key);
         slotsByKey.set(key, {
           reuseEligibility:
@@ -217,15 +204,7 @@ export function prepareRunnerRecordReuse(
               : moduleReuseEligibility(evalDef, run.experimentExecutionSource?.unresolved),
           identityManifest: manifest === undefined ? undefined : identityManifestEntry(evalDef.id, manifest),
           identity,
-          renameFingerprint,
-          inputIdentity: {
-            domain: "niceeval.input/fingerprint",
-            value: fingerprint,
-          },
-          configIdentity: {
-            domain: "niceeval.config/identity",
-            value: configHash,
-          },
+          renamedExecution: input.renamedExecutionsByKey?.get(key) ?? (() => undefined),
           timeout:
             timeout === undefined
               ? undefined
@@ -350,9 +329,7 @@ export function targetForRunnerRecordRun(input: {
           executionIdentityDigest: entry.slot.executionIdentityDigest,
           identityManifest: entry.reuse.identityManifest,
           identity: entry.reuse.identity,
-          inputIdentity: entry.reuse.inputIdentity,
-          configIdentity: entry.reuse.configIdentity,
-          renameFingerprint: entry.reuse.renameFingerprint,
+          renamedExecution: entry.reuse.renamedExecution,
           timeout: entry.reuse.timeout,
           reuseEligibility:
             entry.reuse.reuseEligibility.kind !== "stateful-input" &&

@@ -87,9 +87,9 @@ export function selectInspectionProject(
       evalId: slot.evalId as InspectionProjectResult["plannedAttempts"][number]["evalId"],
       attemptOrdinal: slot.attempt,
     };
-    const explanation = slot.comparisons.find(
-      (comparison) => comparison.recordedClaim === "execution-identity" && comparison.explanation !== undefined,
-    )?.explanation;
+    // The mismatch that decided the gap comes first; an accepted difference only explains a reuse.
+    const explained = slot.comparisons.filter(({ explanation }) => explanation !== undefined);
+    const explanation = (explained.find(({ result }) => result === "mismatch") ?? explained[0])?.explanation;
     if (slot.state === "reuse")
       return {
         ...position,
@@ -268,6 +268,8 @@ function gapReason(
       return "not-published";
     case "identity-mismatch":
       return "identity-mismatch";
+    case "grading-identity-mismatch":
+      return "grading-identity-mismatch";
     case "attempt-outcome-ineligible":
     case "verdict-ineligible":
       return "outcome-ineligible";

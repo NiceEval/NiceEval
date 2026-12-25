@@ -78,11 +78,11 @@ Inspection 消费这个冻结输入并关闭当前指标；终端与浏览器不
 | `state` | 字段 |
 | --- | --- |
 | `reuse` | `sourceRunId`、`locator`、`relation`、`action`，均指向已发布 Member 及其 exact Attempt；经身份域变更沿用时另有 `explanation`。 |
-| `gap` | `reason`、`issues`、可空 `sourceRunId`、`latestAttempt`、`previous`；`latestAttempt` 为 `null` 或含 `locator` 与可空 `verdict`。`previous` 为 `null` 或仅含 `sourceRunId`、`locator` 的历史入口。`reason` 为 `identity-mismatch` 或 `adoption-unproven` 时另有 `explanation`，为 `applicability-unknown` 时另有 `blocker`。 |
+| `gap` | `reason`、`issues`、可空 `sourceRunId`、`latestAttempt`、`previous`；`latestAttempt` 为 `null` 或含 `locator` 与可空 `verdict`。`previous` 为 `null` 或仅含 `sourceRunId`、`locator` 的历史入口。`reason` 为 `identity-mismatch`、`grading-identity-mismatch` 或 `adoption-unproven` 时另有 `explanation`，为 `applicability-unknown` 时另有 `blocker`。 |
 
 `latestAttempt` 指向不能计入当前结果的最近 Attempt：执行身份与当前目标一致但不能计入，例如执行出错或超时；或者身份无法比较。
 它不是历史参照，因此不需要 `includeHistory`，也不进入覆盖数、判定计数或分数。
-`identity-mismatch`、`adoption-unproven`、`stateful-input` 与没有已发布 Attempt 的位置为 `null`。
+`identity-mismatch`、`grading-identity-mismatch`、`adoption-unproven`、`stateful-input` 与没有已发布 Attempt 的位置为 `null`。
 
 规划当前目标时，某些位置可能算不出执行身份，例如 Docker 没有运行。这些位置的 reason 为 `applicability-unknown`，其余位置照常比较。
 `blocker` 含 `code`、`summary` 与 `actions`，说明原因和处理办法，只在该 reason 下出现且必须出现。`latestAttempt` 是该位置最近一次已发布的 Attempt，`sourceRunId` 是它所在的 Run。
@@ -95,7 +95,7 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 `reason` 只允许以下值：
 
 - `no-result`、`pending`、`not-published`；
-- `identity-mismatch`、`outcome-ineligible`、`score-incomplete`；
+- `identity-mismatch`、`grading-identity-mismatch`、`outcome-ineligible`、`score-incomplete`；
 - `evidence-unavailable`、`timeout-exceeded`、`adoption-unproven`、`stateful-input`、`dynamic-module-unresolved`、`applicability-unknown`。
 
 人读输出不印 reason 代码，也不出现 `gap` 一词，按下表写成读者能直接理解的英文短语；`--json` 仍交付原始 reason。有差异说明时，短语后直接接变化摘要，例如 `Needs rerun: candidateVersion changed (0.20.1-canary.123 → 0.21.0)`。
@@ -106,6 +106,7 @@ reuse 分支只在 `kind: "match"` 时出现，`via` 列出所用的身份域变
 | `pending` | `Running` |
 | `not-published` | `Run did not finish` |
 | `identity-mismatch` | `Needs rerun: <变化摘要>` |
+| `grading-identity-mismatch` | `Needs regrade: <变化摘要>` |
 | `outcome-ineligible` | `Needs rerun: last attempt was ineligible` |
 | `score-incomplete` | `Needs rerun: score incomplete` |
 | `evidence-unavailable` | `Needs rerun: evidence missing` |

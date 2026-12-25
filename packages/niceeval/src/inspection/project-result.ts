@@ -32,6 +32,7 @@ export const InspectionProjectGapReasonSchema = Schema.Literals([
   "pending",
   "not-published",
   "identity-mismatch",
+  "grading-identity-mismatch",
   "outcome-ineligible",
   "dynamic-module-unresolved",
   "score-incomplete",
@@ -73,7 +74,9 @@ export const InspectionProjectPlannedAttemptSchema = Schema.Union([
   }).check(
     Schema.makeFilter(
       (value) =>
-        ((value.reason !== "identity-mismatch" && value.reason !== "adoption-unproven") ||
+        ((value.reason !== "identity-mismatch" &&
+          value.reason !== "grading-identity-mismatch" &&
+          value.reason !== "adoption-unproven") ||
           value.explanation !== undefined) &&
         (value.reason === "applicability-unknown") === (value.blocker !== undefined),
     ),

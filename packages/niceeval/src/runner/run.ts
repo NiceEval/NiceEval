@@ -350,7 +350,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         plannedConfigHashes,
         resolvedJudgesByKey,
         plannedFingerprints,
-        renameFingerprintsByKey,
+        renamedExecutionsByKey,
       } = targetPlan;
 
       // Plugin link produces one effective immutable AgentRun per source Run. All
@@ -374,9 +374,7 @@ export function runEvals<AttachmentError, AttachmentRequirements>(
         evals: opts.evals,
         runs: opts.agentRuns,
         config: opts.config,
-        plannedFingerprints,
-        renameFingerprintsByKey,
-        plannedConfigHashes,
+        renamedExecutionsByKey,
         attemptIdentitiesByKey: targetPlan.attemptIdentitiesByKey,
         rerun: opts.rerun,
         keepSandbox: opts.keepSandbox,

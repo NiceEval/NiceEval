@@ -457,15 +457,17 @@ function acceptText(
 }
 
 function identityExplanationLines(comparisons: readonly ExperimentHostDryComparison[]): string[] {
-  return comparisons.flatMap(function comparisonExplanation(comparison) {
-    if (comparison.recordedClaim !== "execution-identity" || comparison.explanation === undefined) return [];
-    if (comparison.explanation.kind === "unexplained") return [comparison.explanation.diagnostic.summary];
-    if (comparison.explanation.kind === "changed")
-      return comparison.explanation.deltas.flatMap((delta) =>
-        formatIdentityExplanation({ kind: "changed", deltas: [delta] }),
-      );
-    return formatIdentityExplanation(comparison.explanation);
-  });
+  const lines = ["mismatch", "match"].flatMap((result) =>
+    comparisons.flatMap(function comparisonExplanation({ explanation, ...comparison }) {
+      if (explanation === undefined || comparison.result !== result) return [];
+      if (explanation.kind === "unexplained") return [explanation.diagnostic.summary];
+      if (explanation.kind === "changed")
+        return explanation.deltas.flatMap((delta) => formatIdentityExplanation({ kind: "changed", deltas: [delta] }));
+      return formatIdentityExplanation(explanation);
+    }),
+  );
+  // One file can belong to both identities.
+  return [...new Set(lines)];
 }
 
 function sourceReviewText(digest: string): string {
@@ -731,7 +733,12 @@ function dryText(
     }
     const shownDetails = new Set<string>();
     for (const slot of gaps) {
-      if (slot.reason !== "identity-mismatch" && slot.reason !== "adoption-unproven") continue;
+      if (
+        slot.reason !== "identity-mismatch" &&
+        slot.reason !== "grading-identity-mismatch" &&
+        slot.reason !== "adoption-unproven"
+      )
+        continue;
       const details = explanations.get(slot.attempt)?.slice(1) ?? [];
       if (details.length > 0) {
         for (const detail of details) {
@@ -764,6 +771,8 @@ function dryReasonText(reason: string | undefined, summary: string | undefined, 
       return "Run did not finish";
     case "identity-mismatch":
       return `Needs rerun: ${summary ?? "configuration changed"}`;
+    case "grading-identity-mismatch":
+      return `Needs regrade: ${summary ?? "grading changed"}`;
     case "outcome-ineligible":
       return `Needs rerun: last attempt ${verdict ?? "did not complete successfully"}`;
     case "score-incomplete":

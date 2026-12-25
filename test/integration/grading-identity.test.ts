@@ -7,7 +7,8 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { experimentHost } from "niceeval/experiment/host";
 import { OpenAIProvider } from "niceeval/judge";
 import { prepareCurrentTarget } from "../../packages/niceeval/src/experiment/host/current.ts";
-import { compareAttemptIdentities } from "../../packages/niceeval/src/runner/manifest.ts";
+import { compareRecordedIdentity, type IdentityRelation } from "../../packages/niceeval/src/runner/identity-comparison.ts";
+import type { RunId, Sha256Digest } from "../../packages/niceeval/src/record/model/identifiers.ts";
 import { createRecordProject } from "./fixtures/record-harness/project.ts";
 
 const BASE = {
@@ -136,6 +137,26 @@ async function currentSlot(changes: Partial<Project> = {}) {
   return (await planSlots())[0]!;
 }
 
+type Slot = Awaited<ReturnType<typeof currentSlot>>;
+/** The comparison that every reader uses, as if `before` had been recorded. */
+function compareSlots(before: Slot, after: Slot) {
+  const { experimentId, evalId, attempt, executionIdentityDigest, identity, identityManifest: manifest } = before;
+  const runId = "recorded" as RunId;
+  const compared = Effect.runSync(
+    compareRecordedIdentity({
+      current: after,
+      currentContext: undefined,
+      recorded: {
+        ...{ runId, experimentId, evalId, attempt, context: undefined, executionIdentityDigest },
+        grading: { runId, gradingIdentityDigest: identity.grading as Sha256Digest },
+      },
+      readInputs: () => Effect.succeed({ manifest, context: undefined, sourceHashes: undefined }),
+    }),
+  );
+  const named = (relation: IdentityRelation) => (relation.kind === "same" ? { kind: "match" as const } : relation.explanation);
+  return { execution: named(compared.execution), grading: named(compared.grading) };
+}
+
 const identify = async (changes?: Partial<Project>) => (await currentSlot(changes)).identity;
 
 beforeAll(async () => {
@@ -249,7 +270,7 @@ test("combined changes never cancel out, and undoing them restores both identiti
 test.for(Object.keys(USERS))("a new Judge model reruns an Eval only when it writes user replies (%s)", async (user) => {
   const before = await currentSlot({ user });
   const after = await currentSlot({ user, judge: "judge-b" });
-  const { execution, grading } = compareAttemptIdentities(before, after);
+  const { execution, grading } = compareSlots(before, after);
   const named = { kind: "changed", deltas: [{ selector: "config:judgeRuntime.model" }] };
   expect(grading).toMatchObject(named);
   expect(execution).toMatchObject(user === "none" || user === "account" ? { kind: "match" } : named);
@@ -339,7 +360,7 @@ test("an Eval with an opaque lifecycle function runs again when its source chang
 // @feature docs/feature/replayable-grading/README.md#identity-classification
 test("a difference is named under the identity it belongs to", async () => {
   const compare = async (from: Partial<Project>, to: Partial<Project>) => {
-    const { execution, grading } = compareAttemptIdentities(await currentSlot(from), await currentSlot(to));
+    const { execution, grading } = compareSlots(await currentSlot(from), await currentSlot(to));
     const names = (result: typeof execution) =>
       result.kind === "changed" ? result.deltas.map((delta) => delta.selector) : result.kind;
     return { execution: names(execution), grading: names(grading) };

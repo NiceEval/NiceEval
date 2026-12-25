@@ -4,10 +4,12 @@
 
 import { getExperimentExecutionSource } from "./experiment-modules.ts";
 import { archivedDuration, readArchivedResult } from "./archived-result.ts";
-import { readIdentityExplanation, readIdentityManifests } from "./identity-explanation-read.ts";
+import type { GradingDocument } from "../record/model/core.ts";
+import type { AttemptIdentity } from "./identity-ownership.ts";
+import { compareRecordedIdentity, type IdentityComparison, type IdentityRelation } from "./identity-comparison.ts";
+import { readIdentityManifests, readRecordedIdentityInputs } from "./identity-explanation-read.ts";
 import { formatIdentityExplanation } from "./feedback/identity-explanation.ts";
 import { moduleReuseEligibility } from "./module-graph.ts";
-import { executionDigestForManifestOrigin, isSourceOnlyChange, type IdentityExplanation } from "./manifest.ts";
 import type { ExecutionComparison } from "./reuse-plan.ts";
 import { identityManifestEntry } from "./identity-manifests.ts";
 import type { IdentityManifestEntry, IdentityManifestsAttachment } from "../record/family/identity-manifests/schema.ts";
@@ -27,7 +29,6 @@ import {
   EXECUTION_DURATION_DOMAIN,
   readAttemptExecutionDuration,
   type DurationLimit,
-  type EqualityToken,
 } from "../eval/record/eligibility.ts";
 import { foldRecordedAttemptVerdict, type VerdictState } from "../eval/record/verdict.ts";
 import { recordHost } from "../record/host/runtime.ts";
@@ -86,9 +87,6 @@ import { resolveAttemptTimeout, resolveRunTimeout } from "./timeout.ts";
 import { resolveSandboxBeforeCache } from "./types.ts";
 import type { AgentRun, Config, DiscoveredEval, DiscoveredExperiment } from "./types.ts";
 
-/** Shared domains emitted by the current ProjectTarget producer. */
-export const ADOPTION_INPUT_IDENTITY_DOMAIN = "niceeval.input/fingerprint";
-export const ADOPTION_CONFIG_IDENTITY_DOMAIN = "niceeval.config/identity";
 const ADOPTION_TARGET_SLOT_SEPARATOR = "\u0000";
 
 export type ExplicitAdoptionIntent = "accept" | "rename";
@@ -187,6 +185,8 @@ export interface ResolvedAdoptionAttempt {
   readonly originEvalId: string;
   readonly originAttempt: number;
   readonly executionIdentityDigest: ExecutionIdentityDigest;
+  /** The grading that the locator names. */
+  readonly grading: Pick<GradingDocument, "runId" | "gradingId" | "gradingIdentityDigest">;
 }
 
 export interface CurrentAdoptionSlot {
@@ -194,17 +194,15 @@ export interface CurrentAdoptionSlot {
   readonly sourceReviewable: boolean;
   readonly identityManifest: IdentityManifestEntry | undefined;
   readonly evaluationKind: "pass" | "score";
-  readonly renameFingerprint: (experimentId: string) => string | undefined;
+  readonly renamedExecution: (experimentId: string) => string | undefined;
   readonly slotId: SlotId;
   readonly experimentId: string;
   readonly evalId: string;
   /** Durable Slot identity; `attempt` remains the caller-facing selector. */
   readonly attemptOrdinal: number;
   readonly attempt: number;
-  readonly inputIdentity: EqualityToken;
-  readonly configIdentity: EqualityToken;
+  readonly identity: AttemptIdentity;
   readonly executionIdentityDigest: ExecutionIdentityDigest;
-  readonly gradingIdentityDigest: string;
   readonly timeout: DurationLimit | undefined;
 }
 
@@ -422,8 +420,7 @@ function currentTargetSlotIdentity(input: {
   readonly experimentId: string;
   readonly evalId: string;
   readonly attempt: number;
-  readonly inputIdentity: EqualityToken;
-  readonly configIdentity: EqualityToken;
+  readonly execution: string;
   readonly timeout: DurationLimit | undefined;
 }): Effect.Effect<
   {
@@ -435,15 +432,7 @@ function currentTargetSlotIdentity(input: {
   ExplicitAdoptionError
 > {
   return Effect.gen(function* () {
-    const digestValue = slotExecutionIdentityDigestHex({
-      experimentId: input.experimentId,
-      evalId: input.evalId,
-      attempt: input.attempt,
-      input: input.inputIdentity,
-      config: input.configIdentity,
-      timeout:
-        input.timeout === undefined ? null : { domain: input.timeout.domain, milliseconds: input.timeout.milliseconds },
-    });
+    const digestValue = slotExecutionIdentityDigestHex(input);
     const digest = yield* decodeBrandedId(
       ExecutionIdentityDigestSchema,
       digestValue,
@@ -472,12 +461,10 @@ function currentTargetSlotIdentity(input: {
 }
 
 interface CurrentTargetPair {
-  readonly gradingIdentityDigest: string;
+  readonly identity: AttemptIdentity;
   readonly identityManifest: IdentityManifestEntry;
-  readonly renameFingerprint: (experimentId: string) => string | undefined;
+  readonly renamedExecution: (experimentId: string) => string | undefined;
   readonly pair: PreparedRunPair;
-  readonly inputIdentity: EqualityToken;
-  readonly configIdentity: EqualityToken;
   readonly timeout: DurationLimit | undefined;
 }
 
@@ -574,10 +561,8 @@ export function prepareCurrentAdoptionTarget(input: {
     );
     const plannedPairs: CurrentTargetPair[] = [];
     for (const pair of pairs) {
-      const fingerprint = projectPlan.plannedFingerprints.get(pair.key);
-      const configHash = projectPlan.plannedConfigHashes.get(pair.key);
       const identity = projectPlan.attemptIdentitiesByKey.get(pair.key);
-      if (fingerprint === undefined || configHash === undefined || identity === undefined) {
+      if (identity === undefined) {
         return yield* Effect.fail(
           adoptionError(
             "adoption-target-planning-failed",
@@ -591,20 +576,11 @@ export function prepareCurrentAdoptionTarget(input: {
           adoptionError("adoption-target-invalid", `Current timeout for "${pair.evalDef.id}" is invalid.`),
         );
       }
-      const renameFingerprint = projectPlan.renameFingerprintsByKey.get(pair.key) ?? (() => undefined);
       plannedPairs.push({
         identityManifest: identityManifestEntry(pair.evalDef.id, projectPlan.manifestsByKey.get(pair.key)!),
-        renameFingerprint,
-        gradingIdentityDigest: identity.grading,
+        renamedExecution: projectPlan.renamedExecutionsByKey.get(pair.key) ?? (() => undefined),
+        identity,
         pair,
-        inputIdentity: {
-          domain: ADOPTION_INPUT_IDENTITY_DOMAIN,
-          value: fingerprint,
-        },
-        configIdentity: {
-          domain: ADOPTION_CONFIG_IDENTITY_DOMAIN,
-          value: configHash,
-        },
         timeout:
           timeout === undefined
             ? undefined
@@ -642,8 +618,7 @@ export function prepareCurrentAdoptionTarget(input: {
           experimentId: experiment.id,
           evalId: evalDef.id,
           attempt,
-          inputIdentity: planned.inputIdentity,
-          configIdentity: planned.configIdentity,
+          execution: planned.identity.execution,
           timeout: planned.timeout,
         });
         if (seenSlots.has(identity.slotId)) {
@@ -662,16 +637,14 @@ export function prepareCurrentAdoptionTarget(input: {
             (run.adapter?.kind !== "custom" || run.adapter.behaviorRevision !== undefined),
           evaluationKind: planned.pair.evalDef.evaluationKind,
           identityManifest: planned.identityManifest,
-          renameFingerprint: planned.renameFingerprint,
+          renamedExecution: planned.renamedExecution,
           slotId: identity.slotId,
           experimentId: experiment.id,
           evalId: evalDef.id,
           attemptOrdinal: identity.attemptOrdinal,
           attempt,
-          inputIdentity: planned.inputIdentity,
-          configIdentity: planned.configIdentity,
+          identity: planned.identity,
           executionIdentityDigest: identity.executionIdentityDigest,
-          gradingIdentityDigest: planned.gradingIdentityDigest,
           timeout: planned.timeout,
         };
         slots.push(targetSlot);
@@ -685,7 +658,7 @@ export function prepareCurrentAdoptionTarget(input: {
         evalId: Schema.decodeUnknownSync(EvalIdSchema)(slot.evalId),
         attemptOrdinal: slot.attemptOrdinal,
         executionIdentityDigest: slot.executionIdentityDigest,
-        gradingIdentityDigest: slot.gradingIdentityDigest,
+        gradingIdentityDigest: slot.identity.grading,
       }))
       .sort(function compareSlots(left, right) {
         if (left.slotId < right.slotId) return -1;
@@ -841,6 +814,7 @@ export function resolveAdoptionAttempt(
       originEvalId: originSlot.evalId,
       originAttempt: originSlot.attemptOrdinal,
       executionIdentityDigest: originSlot.executionIdentityDigest,
+      grading: attemptRead.value.grading.document,
     };
   });
 }
@@ -942,21 +916,51 @@ export function readAdoptionExecutionDuration(
   });
 }
 
-function executionIdentityComparison(input: {
-  readonly source: ExecutionIdentityDigest;
-  readonly target: ExecutionIdentityDigest;
-  readonly explanation: IdentityExplanation | undefined;
-}): ExecutionComparison {
-  const reason = input.source === input.target ? "execution-identity-match" : "execution-identity-mismatch";
-  return {
+function identityComparisons(compared: IdentityComparison): readonly ExecutionComparison[] {
+  const compare = (claim: "execution-identity" | "grading-identity", relation: IdentityRelation) => ({
     attachment: "core" as const,
-    recordedClaim: "execution-identity" as const,
+    recordedClaim: claim,
     sourceState: "available" as const,
-    result:
-      input.explanation?.kind === "match" || reason.endsWith("-match") ? ("match" as const) : ("mismatch" as const),
-    reason,
-    explanation: input.explanation,
-  };
+    result: relation.kind === "same" || relation.kind === "renamed" ? ("match" as const) : ("mismatch" as const),
+    reason: `${claim}-${relation.kind === "same" ? "match" : "mismatch"}`,
+    explanation:
+      relation.kind === "same"
+        ? undefined
+        : relation.kind === "renamed"
+          ? { kind: "match" as const, via: ["experiment-rename/v1"] as const }
+          : relation.explanation,
+  });
+  return [compare("execution-identity", compared.execution), compare("grading-identity", compared.grading)];
+}
+
+/** Explicit adoption compares through the same function as reuse; only reading the recorded inputs differs. */
+function compareSource(
+  reader: RecordReadSession,
+  target: CurrentAdoptionTarget,
+  slot: CurrentAdoptionSlot,
+  source: ResolvedAdoptionAttempt,
+): Effect.Effect<IdentityComparison, ExplicitAdoptionReadError> {
+  return compareRecordedIdentity({
+    current: slot,
+    currentContext: target.context,
+    recorded: {
+      runId: source.origin.runId,
+      experimentId: source.originExperimentId,
+      evalId: source.originEvalId,
+      attempt: source.originAttempt,
+      context: source.originContext,
+      executionIdentityDigest: source.executionIdentityDigest,
+      grading: source.grading,
+    },
+    readInputs: (runId) =>
+      Effect.gen(function* () {
+        const selected = yield* reader.selectRuns({ runIds: [runId], includePublishedActive: true });
+        const run = selected.runRefs[0] === undefined ? undefined : yield* reader.readRun(selected.runRefs[0]);
+        if (run?.state !== "available")
+          return yield* Effect.fail(sourceCoreInvalid(`Run ${runId} of the source Attempt is unavailable.`));
+        return yield* readRecordedIdentityInputs({ reader, run: run.value, evalId: slot.evalId });
+      }),
+  });
 }
 
 function durationComparison(input: { readonly source: DurationLimit; readonly target: DurationLimit | undefined }): {
@@ -1052,49 +1056,18 @@ export function prepareExplicitAdoptionMember(input: {
       );
     }
     const samePosition = input.source.originEvalId === target.evalId && input.source.originAttempt === target.attempt;
-    const sameIdentity = input.source.executionIdentityDigest === target.executionIdentityDigest;
-    let explanation: IdentityExplanation | undefined;
-    let historicalManifest: IdentityManifestEntry | undefined;
-    if (!sameIdentity) {
-      const selected = yield* input.reader.selectRuns({ runIds: [input.source.origin.runId] });
-      const origin = selected.runRefs[0] === undefined ? undefined : yield* input.reader.readRun(selected.runRefs[0]);
-      if (origin?.state !== "available")
-        return yield* Effect.fail(sourceCoreInvalid("The exact origin Run is unavailable."));
-      const compared = yield* readIdentityExplanation({
-        reader: input.reader,
-        historical: origin.value,
-        evalId: target.evalId,
-        current: target.identityManifest,
-      });
-      historicalManifest = compared.historical;
-      explanation = compared.explanation;
-    }
-    const pureRename =
-      input.source.originExperimentId !== target.experimentId &&
-      hasProvenNoExperimentHooks(input.target.context) &&
-      hasProvenNoExperimentHooks(input.source.originContext) &&
-      executionDigestForManifestOrigin(target, input.source.originExperimentId, historicalManifest) ===
-        input.source.executionIdentityDigest;
-    if (pureRename) {
-      explanation = { kind: "match", via: ["experiment-rename/v1"] };
-    }
-    const sourceReview =
-      input.intent === "accept" &&
-      input.source.originExperimentId === target.experimentId &&
-      target.sourceReviewable &&
-      isSourceOnlyChange(explanation);
-    if (!samePosition || (!sameIdentity && !pureRename && !sourceReview)) {
+    const compared = yield* compareSource(input.reader, input.target, target, input.source);
+    const adoptable = (relation: IdentityRelation): boolean =>
+      relation.kind === "source-only"
+        ? input.intent === "accept" && target.sourceReviewable
+        : relation.kind !== "different";
+    if (!samePosition || !adoptable(compared.execution) || !adoptable(compared.grading)) {
+      const owner = adoptable(compared.execution) && samePosition ? "grading" : "execution";
       return yield* Effect.fail(
         new ExplicitAdoptionError(
           "accept-ineligible",
-          `Source locator "${input.source.locator.text}" has changed or unproven execution identity. Run the current target instead.`,
-          [
-            executionIdentityComparison({
-              source: input.source.executionIdentityDigest,
-              target: target.executionIdentityDigest,
-              explanation,
-            }),
-          ],
+          `Source locator "${input.source.locator.text}" has changed or unproven ${owner} identity. Run the current target instead.`,
+          identityComparisons(compared),
         ),
       );
     }
@@ -1148,11 +1121,7 @@ export function prepareExplicitAdoptionMember(input: {
         reason: "attempt-completed",
         explanation: undefined,
       },
-      executionIdentityComparison({
-        source: input.source.executionIdentityDigest,
-        target: target.executionIdentityDigest,
-        explanation,
-      }),
+      ...identityComparisons(compared),
       {
         attachment: "niceeval.assertions" as const,
         recordedClaim: "assertion-verdict" as const,
@@ -1534,18 +1503,14 @@ export function prepareWholeRunAdoptionMembers(input: {
         );
       if (source.originEvalId !== sourceSlot.evalId || source.originAttempt !== sourceSlot.attemptOrdinal)
         return yield* Effect.fail(sourceCoreInvalid("Source Member does not retain its exact origin position."));
-      if (input.intent === "rename" && targetSlot.executionIdentityDigest !== sourceSlot.executionIdentityDigest) {
-        const identity = yield* readIdentityExplanation({
-          reader: input.reader,
-          historical: run.value,
-          evalId: targetSlot.evalId,
-          current: targetSlot.identityManifest,
-        });
-        if (
-          executionDigestForManifestOrigin(targetSlot, input.sourceRun.experimentId, identity.historical) !==
-          sourceSlot.executionIdentityDigest
-        ) {
-          const explanation = identity.explanation;
+      if (input.intent === "rename") {
+        const compared = yield* compareSource(input.reader, input.target, targetSlot, source);
+        const changed = (["execution", "grading"] as const).find(
+          (owner) => compared[owner].kind === "different" || compared[owner].kind === "source-only",
+        );
+        if (changed !== undefined) {
+          const relation = compared[changed];
+          const explanation = relation.kind === "same" ? undefined : relation.explanation;
           const summary =
             explanation?.kind === "changed"
               ? formatIdentityExplanation(explanation)[0]
@@ -1553,18 +1518,9 @@ export function prepareWholeRunAdoptionMembers(input: {
                 ? explanation.diagnostic.summary
                 : undefined;
           const guidance = `To adopt only the unchanged Attempts into "${input.target.experimentId}", pass their locators to niceeval exp accept @<locator>... --to ${input.target.experimentId}.`;
-          const detail =
-            summary !== undefined
-              ? `Source locator ${source.locator.text} has changed or unprovable execution identity (${summary}); rename cannot adopt it. ${guidance}`
-              : `Source locator ${source.locator.text} has changed or unprovable execution identity; rename cannot adopt it. ${guidance}`;
+          const detail = `Source locator ${source.locator.text} has changed or unprovable ${changed} identity${summary === undefined ? "" : ` (${summary})`}; rename cannot adopt it. ${guidance}`;
           return yield* Effect.fail(
-            new ExplicitAdoptionError("rename-identity-mismatch", detail, [
-              executionIdentityComparison({
-                source: sourceSlot.executionIdentityDigest,
-                target: targetSlot.executionIdentityDigest,
-                explanation,
-              }),
-            ]),
+            new ExplicitAdoptionError("rename-identity-mismatch", detail, identityComparisons(compared)),
           );
         }
       }

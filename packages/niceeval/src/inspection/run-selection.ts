@@ -14,7 +14,12 @@ export function positionKey(id: string, evalId: string, ordinal: number) {
 }
 
 export function isSuperseded(slot: FrozenProjectInput["assessments"][number]) {
-  return slot.state === "gap" && (slot.reason === "identity-mismatch" || slot.reason === "adoption-unproven");
+  return (
+    slot.state === "gap" &&
+    (slot.reason === "identity-mismatch" ||
+      slot.reason === "grading-identity-mismatch" ||
+      slot.reason === "adoption-unproven")
+  );
 }
 
 function summary(run: ReadableRunResource): RunSummary {

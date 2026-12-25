@@ -524,6 +524,7 @@ export function selectPlanningSources(reader: RecordReadSession, positions: read
     }
     const members = new Map<RunId, ReadableRun["members"]>();
     const ids = new Set(sourceIds);
+    const witnessIds = new Set<string>();
     for (const resource of resources) {
       const runId = yield* Schema.decodeUnknownEffect(RunIdSchema)(resource.runId).pipe(
         Effect.mapError(() => new RecordHandleInvalid({ code: "record-handle-invalid" })),
@@ -564,7 +565,10 @@ export function selectPlanningSources(reader: RecordReadSession, positions: read
               bindingRevision: publication.bindingRevision,
             }),
           );
-          for (const witness of witnesses) ids.add(witness);
+          for (const witness of witnesses) {
+            ids.add(witness);
+            witnessIds.add(witness);
+          }
         }
         bindings.push({
           document: decoded.success,
@@ -578,6 +582,14 @@ export function selectPlanningSources(reader: RecordReadSession, positions: read
         });
       }
       members.set(runId, bindings);
+    }
+    // The planned grading identity of a witness is only in its Run resource. Without it the witness proves nothing.
+    const witnesses: RunResourcePage["runs"][number][] = [];
+    for (const id of witnessIds) {
+      if (sourceIds.includes(id)) continue;
+      const read = yield* Effect.result(pinnedRead(() => runtime.session.readRunResource(id)));
+      if (Result.isFailure(read) && !planningCorruption(read.failure)) return yield* Effect.fail(read.failure);
+      if (Result.isSuccess(read) && read.success !== undefined) witnesses.push(read.success);
     }
     // A legacy barrier's members can reference origins outside this Experiment.
     const selections: RecordSelection[] = [];
@@ -646,7 +658,7 @@ export function selectPlanningSources(reader: RecordReadSession, positions: read
     };
     return {
       selection,
-      resources,
+      resources: [...resources, ...witnesses],
       members,
       issuesByExperiment,
       experimentByRun,

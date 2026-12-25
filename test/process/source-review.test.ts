@@ -83,7 +83,7 @@ test.each(["run", "locator"])("source review binds the selected %s and survives 
     await writeFile(join(cwd, "unrelated.ts"), "export const toc = true;");
     expect(await current()).toMatchObject({ state: "reuse", source: { attemptLocator: locator } });
     await writeFile(helper, "const value = 7; export { value as points };");
-    expect(await current()).toMatchObject({ state: "gap", reason: "identity-mismatch" });
+    expect(await current()).toMatchObject({ state: "gap", reason: "grading-identity-mismatch" });
     const key = await preview();
     const request = { cwd, config: {}, runId };
     const locators = { cwd, config: {}, locators: [locator] };
@@ -115,7 +115,7 @@ test.each(["run", "locator"])("source review binds the selected %s and survives 
     expect(shownAfterCarry.exitCode, shownAfterCarry.stderr).toBe(0);
     expect(shownAfterCarry.stdout).toContain("Source-reviewed");
     await writeFile(helper, "export const points = 8;");
-    expect(await current()).toMatchObject({ state: "gap", reason: "identity-mismatch" });
+    expect(await current()).toMatchObject({ state: "gap", reason: "grading-identity-mismatch" });
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

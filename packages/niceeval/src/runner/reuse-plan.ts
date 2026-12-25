@@ -4,14 +4,10 @@
 // @concord-implements docs/feature/experiments/use-case/rerun-all.md
 
 import type { IdentityManifestEntry } from "../record/family/identity-manifests/schema.ts";
-import type { AttemptIdentity } from "./identity-ownership.ts";
-import {
-  executionDigestForManifestOrigin,
-  explainIdentityMismatch,
-  isSourceOnlyChange,
-  type IdentityExplanation,
-} from "./manifest.ts";
-import { readIdentityExplanation, type HistoricalIdentityComparison } from "./identity-explanation-read.ts";
+import type { AttemptIdentity, IdentityOwner } from "./identity-ownership.ts";
+import type { IdentityExplanation, RecordedIdentityInputs } from "./manifest.ts";
+import { compareRecordedIdentity, type IdentityComparison } from "./identity-comparison.ts";
+import { readRecordedIdentityInputs } from "./identity-explanation-read.ts";
 import { Effect, Result, Schema } from "effect";
 import { RecordIntegrityFailure } from "../record/reader/errors.ts";
 import { SqliteRecordError } from "../record/sqlite/errors.ts";
@@ -25,7 +21,6 @@ import { RecordSlotIdentitySchema } from "../record/codec/core.ts";
 import type { ReadableRunResource } from "../run/storage/types.ts";
 import { foldRecordedAttemptScore } from "../eval/record/score.ts";
 import { archivedDuration, readArchivedResult, type ArchivedResult } from "./archived-result.ts";
-import { hasProvenNoExperimentHooks } from "./rename-identity.ts";
 import type { ModuleReuseEligibility } from "./module-graph.ts";
 
 import type { RecordIssue } from "../record/errors/record-errors.ts";
@@ -139,6 +134,7 @@ export type ExecutionGapReason =
   | "source-attachment-invalid"
   | "reuse-contract-mismatch"
   | "identity-mismatch"
+  | "grading-identity-mismatch"
   | "duration-domain-mismatch"
   | "timeout-exceeded"
   | "attempt-outcome-ineligible"
@@ -190,9 +186,9 @@ export interface TargetRun {
  */
 export interface TargetSlot {
   readonly identityManifest: IdentityManifestEntry | undefined;
-  /** Digests of the two identities; reuse still compares `executionIdentityDigest`. */
+  /** Digests of the two identities. `executionIdentityDigest` also covers the position and the timeout. */
   readonly identity: AttemptIdentity;
-  readonly renameFingerprint: (experimentId: string) => string | undefined;
+  readonly renamedExecution: (experimentId: string) => string | undefined;
   readonly runId: RunId;
   readonly slotId: SlotId;
   readonly experimentId: string;
@@ -200,8 +196,6 @@ export interface TargetSlot {
   readonly attempt: number;
   readonly evaluationKind: EvaluationKind;
   readonly executionIdentityDigest: ExecutionIdentityDigest;
-  readonly inputIdentity: ExecutionIdentity;
-  readonly configIdentity: ExecutionIdentity;
   readonly timeout: ExecutionDurationLimit | undefined;
   /** Current-only eligibility facts never enter execution identity material. */
   readonly reuseEligibility:
@@ -614,27 +608,12 @@ function planTargetSlot(input: {
         input.reader.read(attempt.owner, NiceEvalRecordAttachments.runnerActivities.attempt),
         "runner-activities",
       ),
-    readIdentityComparison: (run, target) => {
-      const historical = input.byRunId.get(run.document.runId);
-      // Lifecycle-only Runs can already contain bindings to published origin
-      // Attempts, but do not yet have a sealed Run Core or attachment owner.
-      // Their missing historical identity is not a readable owner capability.
-      if (historical === undefined)
-        return Effect.succeed({
-          historical: undefined,
-          explanation: explainIdentityMismatch({
-            historical: undefined,
-            current: target.identityManifest,
-            context: run.document.context,
-            source: undefined,
-          }),
-        });
-      return readIdentityExplanation({
-        reader: input.reader,
-        historical,
-        evalId: target.evalId,
-        current: target.identityManifest,
-      });
+    readIdentityInputs: (runId) => {
+      const run = input.byRunId.get(runId);
+      // A Run without a sealed Core has no attachment owner to read from.
+      return run === undefined
+        ? Effect.succeed({ manifest: undefined, context: undefined, sourceHashes: undefined })
+        : readRecordedIdentityInputs({ reader: input.reader, run, evalId: input.target.evalId });
     },
     sourceFor: (attempt, sourceBarrier) => {
       return candidateFor({
@@ -680,10 +659,7 @@ export interface CurrentAssessmentInput<
   readonly selectionHasProblem: boolean;
   readonly selectionProblemScope: ExecutionGapScope | undefined;
   readonly coreIssues: readonly RecordIssue[];
-  readonly readIdentityComparison: (
-    run: CurrentAssessmentRun<Ref>,
-    target: Target,
-  ) => Effect.Effect<HistoricalIdentityComparison, Error>;
+  readonly readIdentityInputs: (runId: RunId, evalId: string) => Effect.Effect<RecordedIdentityInputs, Error>;
   readonly readAttempt: (ref: Ref) => Effect.Effect<RecordCoreRead<Attempt>, Error>;
   /** The sealed conclusion of an Attempt that was loaded from an archive, which has no Assertions or Activities. */
   readonly readArchivedResult: (attempt: Attempt) => Effect.Effect<ArchivedResult | undefined, Error>;
@@ -811,99 +787,72 @@ export function assessCurrentTargetSlot<
       });
     }
     const candidate = input.sourceFor(readAttempt.value, sourceBarrier);
-    let identityComparison = comparison("core", "execution-identity", "available", "match", "execution-identity-match");
-    const compareRun = (run: CurrentAssessmentRun<Ref>) => input.readIdentityComparison(run, input.target);
-    if (input.target.executionIdentityDigest !== expected.executionIdentityDigest) {
-      const sourceIdentity = yield* compareRun(sourceRun);
-      const explanation = sourceIdentity.explanation;
-      return gapSlot(input.target, {
-        reason: "identity-mismatch",
+    const grading = readAttempt.value.grading.document;
+    const compareWith = (run: CurrentAssessmentRun<Ref>, slot: RecordSlotIdentity) =>
+      compareRecordedIdentity({
+        current: input.target,
+        currentContext: sourceRun.document.context,
+        recorded: {
+          runId: run.document.runId,
+          experimentId: run.document.experimentId,
+          evalId: slot.evalId,
+          attempt: slot.attemptOrdinal,
+          context: run.document.context,
+          executionIdentityDigest: slot.executionIdentityDigest,
+          grading,
+        },
+        readInputs: (runId) => input.readIdentityInputs(runId, input.target.evalId),
+      });
+    const identityGap = (reason: ExecutionGapReason, compared: IdentityComparison) =>
+      gapSlot(input.target, {
+        reason,
         scope: "slot",
         issues: [],
         sourceBarrier,
         candidate,
-        comparisons: [identityMismatchComparison(explanation)],
+        comparisons: identityComparisons(compared, reason === "grading-identity-mismatch" ? ["execution"] : []),
       });
+    if (input.target.executionIdentityDigest !== expected.executionIdentityDigest)
+      return identityGap("identity-mismatch", yield* compareWith(sourceRun, expected));
+    const compared = yield* compareWith(originRun!, originExpected);
+    /** An earlier `exp accept` or `exp rename` of this Attempt into the current target. */
+    const accepted = (sameGrading: boolean): boolean =>
+      member.bindingRevision !== undefined &&
+      input.runs.some((run) => {
+        if (run.document.experimentId !== input.target.experimentId) return false;
+        const slot = run.document.expectedSlots.find(
+          (slot) => slot.evalId === input.target.evalId && slot.attemptOrdinal === input.target.attempt,
+        );
+        if (slot === undefined || slot.executionIdentityDigest !== input.target.executionIdentityDigest) return false;
+        const planned = run.lifecycle?.slots.find(({ slotId }) => slotId === slot.slotId)?.gradingIdentityDigest;
+        if (sameGrading && planned !== input.target.identity.grading) return false;
+        return run.members.some(
+          ({ document: entry, bindingRevision }) =>
+            entry.slotId === slot.slotId &&
+            entry.action === "accepted" &&
+            entry.attempt?.originRunId === candidate.origin.runId &&
+            entry.attempt.attemptId === candidate.attemptId &&
+            (!sameGrading || entry.grading?.gradingId === grading.gradingId) &&
+            bindingRevision !== undefined &&
+            bindingRevision <= member.bindingRevision!,
+        );
+      });
+    if (compared.execution.kind !== "same") {
+      const { explanation } = compared.execution;
+      if (compared.execution.kind === "different" || !accepted(false))
+        return identityGap(
+          compared.execution.kind === "different" &&
+            explanation.kind === "unexplained" &&
+            explanation.diagnostic.code === "niceeval-identity-changed"
+            ? "identity-mismatch"
+            : "adoption-unproven",
+          compared,
+        );
     }
-    if (originExpected.executionIdentityDigest !== input.target.executionIdentityDigest) {
-      const originIdentity = yield* compareRun(originRun!);
-      const explanation = originIdentity.explanation;
-      const mismatch = identityMismatchComparison(explanation);
-      const samePosition =
-        originExpected.evalId === input.target.evalId && originExpected.attemptOrdinal === input.target.attempt;
-      const reviewedSource =
-        samePosition &&
-        originRun!.document.experimentId === input.target.experimentId &&
-        isSourceOnlyChange(explanation);
-      const pureRename =
-        samePosition &&
-        executionDigestForManifestOrigin(input.target, originRun!.document.experimentId, originIdentity.historical) ===
-          originExpected.executionIdentityDigest;
-      const domainBlocked =
-        explanation.kind === "unexplained" && explanation.diagnostic.code === "niceeval-identity-changed";
-      if (!pureRename && !reviewedSource)
-        return gapSlot(input.target, {
-          reason: domainBlocked ? "identity-mismatch" : "adoption-unproven",
-          scope: "slot",
-          issues: [],
-          sourceBarrier,
-          candidate,
-          comparisons: [mismatch],
-        });
-      if (
-        pureRename &&
-        (sourceRun.document.context === undefined ||
-          originRun!.document.context === undefined ||
-          !hasProvenNoExperimentHooks(sourceRun.document.context) ||
-          !hasProvenNoExperimentHooks(originRun!.document.context))
-      )
-        return gapSlot(input.target, {
-          reason: "adoption-unproven",
-          scope: "slot",
-          issues: [],
-          sourceBarrier,
-          candidate,
-          comparisons: [mismatch],
-        });
-      let witnessed = false;
-      if (member.bindingRevision !== undefined)
-        for (const run of input.runs) {
-          if (run.document.experimentId !== input.target.experimentId) continue;
-          const witnessSlot = run.document.expectedSlots.find(
-            (slot) => slot.evalId === input.target.evalId && slot.attemptOrdinal === input.target.attempt,
-          );
-          if (
-            witnessSlot === undefined ||
-            !run.members.some(
-              (entry) =>
-                entry.document.slotId === witnessSlot.slotId &&
-                entry.document.action === "accepted" &&
-                entry.document.attempt?.originRunId === candidate.origin.runId &&
-                entry.document.attempt.attemptId === candidate.attemptId &&
-                entry.bindingRevision !== undefined &&
-                entry.bindingRevision <= member.bindingRevision!,
-            )
-          )
-            continue;
-          if (witnessSlot.executionIdentityDigest === input.target.executionIdentityDigest) {
-            witnessed = true;
-            break;
-          }
-        }
-      if (!witnessed)
-        return gapSlot(input.target, {
-          reason: "adoption-unproven",
-          scope: "slot",
-          issues: [],
-          sourceBarrier,
-          candidate,
-          comparisons: [mismatch],
-        });
-      identityComparison = reviewedSource
-        ? { ...identityComparison, explanation: { kind: "match", via: ["source-review/v1"] } }
-        : mismatch;
-    }
-    const explainedIdentity = identityComparison.explanation === undefined ? [] : [identityComparison];
+    const gradingApplies =
+      compared.grading.kind === "same" || (compared.grading.kind === "source-only" && accepted(true));
+    const identities = identityComparisons(compared, ["execution", "grading"]);
+    const explainedIdentity = identities.filter(({ explanation }) => explanation !== undefined);
     const archived = yield* input.readArchivedResult(readAttempt.value);
     const assertions = archived === undefined ? yield* input.readAssertions(readAttempt.value) : undefined;
     if (assertions !== undefined && assertions.state !== "available") {
@@ -951,6 +900,7 @@ export function assessCurrentTargetSlot<
         ],
       });
     }
+    if (!gradingApplies) return identityGap("grading-identity-mismatch", compared);
     if (input.target.evaluationKind === "score" && verdict !== "skipped") {
       const score = recorded === undefined ? undefined : foldRecordedAttemptScore(recorded);
       const complete =
@@ -1062,7 +1012,7 @@ export function assessCurrentTargetSlot<
       adoption: "carried" as const,
       source: candidate,
       comparisons: [
-        identityComparison,
+        ...identities,
         comparison("core", "attempt-outcome", "available", "match", "attempt-completed"),
         verdictComparison(verdict, "match"),
         duration.comparison,
@@ -1173,11 +1123,31 @@ function attachmentProblem(
   }
 }
 
-function identityMismatchComparison(explanation: IdentityExplanation): ExecutionComparison {
-  return {
-    ...comparison("core", "execution-identity", "available", "mismatch", "identity-mismatch"),
-    explanation,
-  };
+/** `adopted` lists the identities whose source changes an operator accepted as equivalent. */
+function identityComparisons(
+  compared: IdentityComparison,
+  adopted: readonly IdentityOwner[],
+): readonly ExecutionComparison[] {
+  return (["execution", "grading"] as const).map((owner): ExecutionComparison => {
+    const claim = `${owner}-identity` as const;
+    const relation = compared[owner];
+    if (relation.kind === "same") return comparison("core", claim, "available", "match", `${claim}-match`);
+    if (relation.kind === "source-only" && adopted.includes(owner))
+      return {
+        ...comparison("core", claim, "available", "match", `${claim}-match`),
+        explanation: { kind: "match", via: ["source-review/v1"] },
+      };
+    return {
+      ...comparison(
+        "core",
+        claim,
+        "available",
+        "mismatch",
+        owner === "execution" ? "identity-mismatch" : "grading-identity-mismatch",
+      ),
+      explanation: relation.explanation,
+    };
+  });
 }
 
 function verdictComparison(
@@ -1362,8 +1332,9 @@ function isTargetSlot(value: unknown): value is TargetSlot {
       (slot.reuseEligibility?.kind === "dynamic-module-unresolved" && Array.isArray(slot.reuseEligibility.facts))) &&
     typeof slot.executionIdentityDigest === "string" &&
     isSha256Digest(slot.executionIdentityDigest) &&
-    isExecutionIdentity(slot.inputIdentity) &&
-    isExecutionIdentity(slot.configIdentity) &&
+    typeof slot.identity === "object" &&
+    isSha256Digest(slot.identity.execution) &&
+    isSha256Digest(slot.identity.grading) &&
     (slot.timeout === undefined || isExecutionDurationLimit(slot.timeout))
   );
 }

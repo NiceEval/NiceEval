@@ -47,6 +47,7 @@
     "current.reason.pending": "正在运行",
     "current.reason.not-published": "运行没有完成",
     "current.reason.identity-mismatch": "需要重跑：{{changes}}",
+    "current.reason.grading-identity-mismatch": "需要重判：{{changes}}",
     "current.reason.outcome-ineligible": "需要重跑：上次尝试不能计入",
     "current.reason.score-incomplete": "需要重跑：得分不完整",
     "current.reason.evidence-unavailable": "需要重跑：缺少证据",

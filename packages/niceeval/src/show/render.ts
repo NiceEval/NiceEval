@@ -421,6 +421,8 @@ function gapReasonSummary(gap: ProjectGap, changes: string): string {
       return "Run did not finish";
     case "identity-mismatch":
       return `Needs rerun: ${changes || "inputs changed"}`;
+    case "grading-identity-mismatch":
+      return `Needs regrade: ${changes || "grading changed"}`;
     case "outcome-ineligible":
       return "Needs rerun: last attempt was ineligible";
     case "score-incomplete":

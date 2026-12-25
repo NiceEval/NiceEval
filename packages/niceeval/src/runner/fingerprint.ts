@@ -135,7 +135,7 @@ export function fingerprintWithManifest(
   {
     fingerprint: string;
     manifest: EvalManifest;
-    renameFingerprint: (experimentId: string) => string | undefined;
+    renamedExecution: (experimentId: string) => string | undefined;
     attemptIdentity: AttemptIdentity;
   },
   FingerprintPlanningFailure
@@ -179,7 +179,7 @@ function fingerprintPreparedPair(
   {
     fingerprint: string;
     manifest: EvalManifest;
-    renameFingerprint: (experimentId: string) => string | undefined;
+    renamedExecution: (experimentId: string) => string | undefined;
     attemptIdentity: AttemptIdentity;
   },
   FingerprintPlanningFailure
@@ -368,27 +368,27 @@ function fingerprintPreparedPair(
     });
     return yield* Effect.try({
       try: () => {
-        const frozenPayload = copyFingerprintInput(payload);
-        const fingerprint = hash(frozenPayload);
-        const attemptIdentity = { execution: hash(executionInputs), grading: hash(gradingInputs) };
+        const fingerprint = hash(copyFingerprintInput(payload));
+        const frozenExecution = copyFingerprintInput(executionInputs);
+        const attemptIdentity = { execution: hash(frozenExecution), grading: hash(gradingInputs) };
         const pairPlanForExperiment = captureLinkedRunRenameFingerprintIdentity(pair.plan);
         const originalExperimentId = pair.run.experimentId;
         const capturedPairPlan = pairPlanForExperiment(originalExperimentId);
-        const pairPlanMatchesFingerprintInput =
-          capturedPairPlan !== undefined && stableJson(capturedPairPlan) === stableJson(frozenPayload.pairPlan);
+        const pairPlanMatchesIdentityInput =
+          capturedPairPlan !== undefined && stableJson(capturedPairPlan) === stableJson(frozenExecution.pairPlan);
         const hasOpaqueExperimentBehavior =
           pair.run.setup !== undefined ||
           pair.run.teardown !== undefined ||
           [...pair.plugin.groupLifecycles, ...pair.plugin.evalLifecycles].some(
             (lifecycle) => lifecycle.setup !== undefined || lifecycle.teardown !== undefined,
           );
-        const renameFingerprint = (experimentId: string): string | undefined => {
-          if (experimentId === originalExperimentId) return fingerprint;
-          if (!pairPlanMatchesFingerprintInput || hasOpaqueExperimentBehavior) return undefined;
+        const renamedExecution = (experimentId: string): string | undefined => {
+          if (experimentId === originalExperimentId) return attemptIdentity.execution;
+          if (!pairPlanMatchesIdentityInput || hasOpaqueExperimentBehavior) return undefined;
           const pairPlan = pairPlanForExperiment(experimentId);
-          return pairPlan === undefined ? undefined : hash({ ...frozenPayload, pairPlan });
+          return pairPlan === undefined ? undefined : hash({ ...frozenExecution, pairPlan });
         };
-        return { fingerprint, manifest, renameFingerprint, attemptIdentity };
+        return { fingerprint, manifest, renamedExecution, attemptIdentity };
       },
       catch: (cause) => fingerprintPlanningError("configuration", cause),
     });
@@ -495,7 +495,7 @@ export interface ProjectTargetPlan {
   readonly plannedConfigHashes: ReadonlyMap<string, string>;
   readonly resolvedJudgesByKey: ReadonlyMap<string, ResolvedJudgeConfig | undefined>;
   readonly plannedFingerprints: ReadonlyMap<string, string>;
-  readonly renameFingerprintsByKey: ReadonlyMap<string, (experimentId: string) => string | undefined>;
+  readonly renamedExecutionsByKey: ReadonlyMap<string, (experimentId: string) => string | undefined>;
   readonly manifestsByKey: ReadonlyMap<string, EvalManifest>;
   readonly attemptIdentitiesByKey: ReadonlyMap<string, AttemptIdentity>;
   /** 仅供本地 watcher；不会序列化进 Target/report。 */
@@ -560,7 +560,7 @@ export function planPreparedProjectTarget(
     });
     const sourceCache = createFingerprintSourceCache();
     const plannedFingerprints = new Map<string, string>();
-    const renameFingerprintsByKey = new Map<string, (experimentId: string) => string | undefined>();
+    const renamedExecutionsByKey = new Map<string, (experimentId: string) => string | undefined>();
     const manifestsByKey = new Map<string, EvalManifest>();
     const attemptIdentitiesByKey = new Map<string, AttemptIdentity>();
     const plannedConfigHashes = new Map<string, string>();
@@ -600,7 +600,7 @@ export function planPreparedProjectTarget(
             );
           }
           runConfigHashes.set(pair.run.experimentId, runConfigHash);
-          const { fingerprint, manifest, renameFingerprint, attemptIdentity } = yield* fingerprintWithManifest(
+          const { fingerprint, manifest, renamedExecution, attemptIdentity } = yield* fingerprintWithManifest(
             pair,
             sourceCache,
             currentFingerprintProjection(pair, identity),
@@ -608,7 +608,7 @@ export function planPreparedProjectTarget(
           );
           plannedConfigHashes.set(pair.key, resultConfigHash);
           plannedFingerprints.set(pair.key, fingerprint);
-          renameFingerprintsByKey.set(pair.key, renameFingerprint);
+          renamedExecutionsByKey.set(pair.key, renamedExecution);
           manifestsByKey.set(pair.key, manifest);
           attemptIdentitiesByKey.set(pair.key, attemptIdentity);
           const bucket = targetEvals.get(pair.run.experimentId) ?? [];
@@ -664,7 +664,7 @@ export function planPreparedProjectTarget(
       plannedConfigHashes: readonlyMapSnapshot(plannedConfigHashes),
       resolvedJudgesByKey: readonlyMapSnapshot(resolvedJudgesByKey),
       plannedFingerprints: readonlyMapSnapshot(plannedFingerprints),
-      renameFingerprintsByKey: readonlyMapSnapshot(renameFingerprintsByKey),
+      renamedExecutionsByKey: readonlyMapSnapshot(renamedExecutionsByKey),
       manifestsByKey: readonlyMapSnapshot(manifestsByKey),
       attemptIdentitiesByKey: readonlyMapSnapshot(attemptIdentitiesByKey),
       watchInputs: [...watchInputs].sort(),

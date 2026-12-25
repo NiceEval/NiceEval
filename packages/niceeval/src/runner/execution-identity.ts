@@ -15,36 +15,24 @@ export function hashIdentityPayload(value: unknown): string {
   return createHash("sha256").update(stableIdentityJson(value)).digest("hex");
 }
 
-/**
- * Stable JSON for one Slot's execution identity. Object-key order is fixed so
- * ambient insertion cannot change the Core digest.
- */
-export function slotExecutionIdentityInput(input: {
+/** One planned position. `execution` is its execution identity; the grading identity is stored next to this digest. */
+export interface SlotExecutionInput {
   readonly experimentId: string;
   readonly evalId: string;
   readonly attempt: number;
-  readonly input: { readonly domain: string; readonly value: string };
-  readonly config: { readonly domain: string; readonly value: string };
-  readonly timeout: null | { readonly domain: string; readonly milliseconds: number };
-}): string {
-  return JSON.stringify({
+  readonly execution: string;
+  readonly timeout: { readonly domain: string; readonly milliseconds: number } | undefined;
+}
+
+/** SHA-256 hex. Key order is fixed, so insertion order cannot change the Core digest. */
+export function slotExecutionIdentityDigestHex(input: SlotExecutionInput): string {
+  const { timeout } = input;
+  const recipe = JSON.stringify({
     experimentId: input.experimentId,
     evalId: input.evalId,
     attempt: input.attempt,
-    input: { domain: input.input.domain, value: input.input.value },
-    config: { domain: input.config.domain, value: input.config.value },
-    timeout: input.timeout,
+    execution: input.execution,
+    timeout: timeout === undefined ? null : { domain: timeout.domain, milliseconds: timeout.milliseconds },
   });
-}
-
-/** SHA-256 hex of {@link slotExecutionIdentityInput}. */
-export function slotExecutionIdentityDigestHex(input: {
-  readonly experimentId: string;
-  readonly evalId: string;
-  readonly attempt: number;
-  readonly input: { readonly domain: string; readonly value: string };
-  readonly config: { readonly domain: string; readonly value: string };
-  readonly timeout: null | { readonly domain: string; readonly milliseconds: number };
-}): string {
-  return createHash("sha256").update(slotExecutionIdentityInput(input), "utf8").digest("hex");
+  return createHash("sha256").update(recipe, "utf8").digest("hex");
 }

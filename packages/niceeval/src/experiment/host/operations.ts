@@ -704,10 +704,8 @@ export function planInvocation(
         evals: prepared.selected.evals,
         runs: prepared.runs,
         config: { timeoutMs: config.timeoutMs },
-        plannedFingerprints: target.plannedFingerprints,
-        renameFingerprintsByKey: target.renameFingerprintsByKey,
+        renamedExecutionsByKey: target.renamedExecutionsByKey,
         attemptIdentitiesByKey: target.attemptIdentitiesByKey,
-        plannedConfigHashes: target.plannedConfigHashes,
         rerun: overrides.rerun,
         keepSandbox: overrides.keepSandbox,
       });

@@ -141,10 +141,8 @@ export const prepareCurrentTarget = Effect.fn("ExperimentHost.prepareCurrentTarg
       evals: prepared.selected.evals,
       runs,
       config: input.config,
-      plannedFingerprints: planned.plannedFingerprints,
-      plannedConfigHashes: planned.plannedConfigHashes,
       attemptIdentitiesByKey: planned.attemptIdentitiesByKey,
-      renameFingerprintsByKey: planned.renameFingerprintsByKey,
+      renamedExecutionsByKey: planned.renamedExecutionsByKey,
 
       rerun: undefined,
       keepSandbox: undefined,
@@ -159,9 +157,8 @@ export const prepareCurrentTarget = Effect.fn("ExperimentHost.prepareCurrentTarg
               experimentId: run.experimentId,
               evalId: definition.id,
               attempt,
-              input: slotInput.inputIdentity,
-              config: slotInput.configIdentity,
-              timeout: slotInput.timeout ?? null,
+              execution: slotInput.identity.execution,
+              timeout: slotInput.timeout,
             }),
           );
           slots.push({
@@ -217,7 +214,7 @@ export const prepareCurrentTarget = Effect.fn("ExperimentHost.prepareCurrentTarg
       .update(
         JSON.stringify({
           experiments,
-          slots: slots.map(({ renameFingerprint: _rename, ...slot }) => slot),
+          slots: slots.map(({ renamedExecution: _rename, ...slot }) => slot),
           ...(unplanned.length === 0 ? {} : { unplanned }),
         }),
       )

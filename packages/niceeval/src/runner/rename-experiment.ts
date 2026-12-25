@@ -212,7 +212,7 @@ export function planExperimentRename(input: ExperimentRenameOptions) {
                 attempt: entry.attempt,
                 sourceLocator: entry.member.locator,
                 targetExperimentId: input.newId,
-                fingerprint: entry.member.target.inputIdentity.value,
+                fingerprint: entry.member.target.identity.execution,
               })),
             }),
           ),
@@ -344,7 +344,7 @@ function renamedReceipt(input: {
         sourceLocator: entry.member.locator,
         // A reference has no new Attempt; the exact source locator remains it.
         locator: entry.member.locator,
-        fingerprint: entry.member.target.inputIdentity.value,
+        fingerprint: entry.member.target.identity.execution,
         verdict: entry.member.verdict,
         renamedFrom: {
           experimentId: input.oldId,

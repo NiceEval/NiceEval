@@ -332,7 +332,7 @@ flags 与 Plugin identity，以及 Sources 中与当前源码闭包同路径文�
 缺少 manifest 时不能证明有限等价，digest 不同就重新执行。
 
 `recordedClaim` 为 `execution-identity` 且 `result` 为 `mismatch` 的 `ExecutionComparison` 必须带 `explanation`。
-`identity-mismatch` 与 `adoption-unproven` 因此总能说明差在哪里，不只给出 reason code。
+`identity-mismatch`、`grading-identity-mismatch` 与 `adoption-unproven` 因此总能说明差在哪里，不只给出 reason code。
 普通缺口比较当前目标与 source expected Planned attempt。source 已与当前一致而 exact origin 不同时，比较当前目标与 origin Run；
 多跳 carried 链同样直达 exact origin，不比较中间的 reference Run。
 
@@ -525,6 +525,7 @@ source expected Planned attempt 与当前目标 identity 相同后，还要验�
 origin identity 相同时直接按普通资格检查；不同时必须有该 origin 与当前目标之间的有效 adopted Member：
 
 - 见证 Member 的 action 为 `accepted`，其逻辑位置、target execution digest 与 exact origin ref 都匹配；
+- 所引用的判分与当前目标的判分身份不同时，见证还须引用同一份判分，且见证 Run 当时计划的判分身份与当前目标相同；
 - 见证在当前 cutoff 内可读，其 Member publication 不晚于 source Member；source 自身为 accepted 时允许两者相同；
 - 每次均从 exact origin 与当前冻结输入重新验证上面的有限规则，不能只信历史 action；
 - Core、质量结果、timing 与当前 policy 的其它 gate 仍全部通过。

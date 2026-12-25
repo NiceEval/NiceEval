@@ -9,7 +9,13 @@ export const EXP_PLAN_VERSION = 5;
 /** Shared strict comparison shape for every dry-plan projection. */
 export const ExecutionComparisonSchema = Schema.Struct({
   attachment: Schema.Literals(["core", "niceeval.assertions", "niceeval.runner-activities"]),
-  recordedClaim: Schema.Literals(["execution-identity", "attempt-outcome", "assertion-verdict", "execution-duration"]),
+  recordedClaim: Schema.Literals([
+    "execution-identity",
+    "grading-identity",
+    "attempt-outcome",
+    "assertion-verdict",
+    "execution-duration",
+  ]),
   sourceState: Schema.Literals(["available", "unavailable", "unsupported", "invalid"]),
   result: Schema.Literals(["match", "mismatch", "ineligible", "not-comparable"]),
   reason: Schema.String,
@@ -17,7 +23,7 @@ export const ExecutionComparisonSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (comparison) =>
-      comparison.recordedClaim !== "execution-identity" ||
+      (comparison.recordedClaim !== "execution-identity" && comparison.recordedClaim !== "grading-identity") ||
       comparison.result !== "mismatch" ||
       comparison.explanation !== undefined,
   ),
