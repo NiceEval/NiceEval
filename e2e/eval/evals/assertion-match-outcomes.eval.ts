@@ -107,10 +107,10 @@ export default defineScoreEval({
     t.check(measured(ms(512), { unavailable: "missing" }), between(ms(100), ms(500)))
       .recordOnly()
       .label("units.between:mismatched");
-    t.check({ state: "lower-bound", value: 512, unit: "ms" }, between(ms(100), ms(500)))
+    t.check({ state: "lower-bound", value: 512, unit: "ms", provenance: undefined }, between(ms(100), ms(500)))
       .recordOnly()
       .label("units.partial:mismatched");
-    t.check({ state: "lower-bound", value: 200, unit: "ms" }, between(ms(100), ms(500)))
+    t.check({ state: "lower-bound", value: 200, unit: "ms", provenance: undefined }, between(ms(100), ms(500)))
       .recordOnly()
       .label("units.partial:unavailable");
     // Runtime must also reject incompatible units when JavaScript bypasses TypeScript.
@@ -168,13 +168,13 @@ export default defineScoreEval({
       .label("filterWhere.mapEach:mismatched");
     t.check(
       { actors },
-      mapValue("actors at end", (value) => value.actors, countWhere(selected, equals(2))),
+      mapValue("actors at end", (value: { actors: typeof actors }) => value.actors, countWhere(selected, equals(2))),
     )
       .score(1)
       .label("mapValue:matched");
     t.check(
       { actors },
-      mapValue("actors at end", (value) => value.actors, countWhere(selected, equals(1))),
+      mapValue("actors at end", (value: { actors: typeof actors }) => value.actors, countWhere(selected, equals(1))),
     )
       .score(1)
       .label("mapValue:mismatched");

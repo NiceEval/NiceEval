@@ -27,11 +27,18 @@ export type AssertionInspectionCheckpoint = (
   entryId: string,
 ) => void | Promise<void>;
 
-export function assertionEntry(document: InspectionSuccessDocumentFor<"attempt.assertion.detail">, diagnostic: string) {
-  if (!("entry" in document.assertion)) {
-    throw new Error(`Expected a recorded Assertion detail\n\n${diagnostic}`);
+export function recordedAssertion(
+  document: InspectionSuccessDocumentFor<"attempt.assertion.detail">,
+  diagnostic: string,
+) {
+  if (!("entry" in document.assertion) || "projection" in document.assertion) {
+    throw new Error(`Expected a full recorded Assertion detail\n\n${diagnostic}`);
   }
-  return document.assertion.entry;
+  return document.assertion;
+}
+
+export function assertionEntry(document: InspectionSuccessDocumentFor<"attempt.assertion.detail">, diagnostic: string) {
+  return recordedAssertion(document, diagnostic).entry;
 }
 
 export async function inspectAssertion(
