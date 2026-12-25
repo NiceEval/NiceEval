@@ -50,7 +50,7 @@ test.concurrent("invocation show 显示清洗并按 Unicode 截断的探测原�
           const { session } = decodeSessionShowDocument(shown.json());
           if (!("experiments" in session)) throw new Error("active invocation missing");
           const text = session.experiments
-            .flatMap((item) => item.activeAttempts ?? [])
+            .flatMap((item) => ("activeAttempts" in item ? item.activeAttempts : []))
             .find((item) => item.phase === "agent.install")?.detail?.text;
           return text?.startsWith("probe miss:") ? text : undefined;
         },

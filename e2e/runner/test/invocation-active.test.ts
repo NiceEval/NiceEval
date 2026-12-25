@@ -38,13 +38,12 @@ test.concurrent("另一个终端查看运行中 Attempt 的阶段、最近活动
                 });
                 expect(result.exitCode, result.diagnostic()).toBe(0);
                 const doc = decodeSessionShowDocument(result.json<unknown>());
-                if (!("experiments" in doc.session)) throw new Error("Active Invocation is not readable");
+                if (!("experiments" in doc.session) || doc.session.status !== "active")
+                  throw new Error("Active Invocation is not readable");
                 const experiment = only(doc.session.experiments, () => true);
                 expect(experiment.attempts).toEqual([]);
                 expect(Array.isArray(experiment.activeAttempts)).toBe(true);
-                return experiment.activeAttempts?.find(
-                  (item) => item.detail?.text === "Waiting for inspection release",
-                );
+                return experiment.activeAttempts.find((item) => item.detail?.text === "Waiting for inspection release");
               },
               { timeoutMs: 15_000, intervalMs: 100, label: "owner activity persisted" },
             );

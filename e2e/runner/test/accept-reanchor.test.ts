@@ -1,7 +1,7 @@
 // Regression note: memory/accept-source-run-diverges-from-project-current-identity.md
 // rerun: pnpm e2e test --repo runner -- --run test/accept-reanchor.test.ts
 
-import { only } from "@niceeval/testkit";
+import { only, type ExpEvalEvent } from "@niceeval/testkit";
 import { decodeExpPlanDocument } from "niceeval/experiment/host";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,7 +28,7 @@ test("审阅变更后 accept 以 reference Member 采用旧 Attempt，保留 ver
       expect(initialStart).toMatchObject({ event: "start", total: 2, reused: 0 });
       const initialEval = only(
         initialEvents,
-        (event) => event.event === "eval" && event.evalId === "accept/accept-target",
+        (event): event is ExpEvalEvent => event.event === "eval" && event.evalId === "accept/accept-target",
         initial.diagnostic(),
       );
       expect(initialEval).toMatchObject({
