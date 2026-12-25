@@ -481,7 +481,9 @@ test("an Adapter that keeps changing the state it returns changes neither the au
   const expected = { calls: 1, seen: ["one"] };
   expect(first.data).toEqual(expected);
   expect(first.data).toBe(held);
-  expect(() => (held as unknown as typeof state.data).seen.push("author")).toThrow(TypeError);
+  // The author owns the value; the log was written before.
+  (held as unknown as typeof state.data).seen.unshift("author");
+  expect(first.data).toEqual({ calls: 1, seen: ["author", "one"] });
   expect(first.events).toEqual([assistant("reply 1")]);
   const [recorded] = only(harness.seal(), "turn");
   expect(recorded!.result).toMatchObject({
@@ -511,6 +513,35 @@ test("the events of a call that a retry replaced stay with their Turn", async ({
       { sendAttempt: 1, events: [] },
     ],
   ]);
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("an author who sorts turn.data in place leaves the log in the original order", async ({ harness }) => {
+  harness.reply = () => ({ status: "completed", events: [], data: [3, 1, 2] });
+  const { data } = await harness.t.send("one");
+  expect((data as number[]).sort()).toEqual([1, 2, 3]);
+  const replayed = only(harness.seal(), "turn")[0]!.result.data as number[];
+  expect(replayed).toEqual([3, 1, 2]);
+  // A replay gives the author the logged value, and the same code gets the same result from it.
+  expect(replayed.sort()).toEqual(data);
+});
+
+// @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+test("an Adapter that empties its event list before a retry does not empty the log", async ({ harness }) => {
+  const events: Turn["events"][number][] = [];
+  const usage = { inputTokens: 0, outputTokens: 0 };
+  harness.reply = () => {
+    const first = usage.inputTokens === 0;
+    events.length = 0;
+    usage.inputTokens += 5;
+    if (!first) return { status: "completed", events: [assistant("done")] };
+    events.push({ type: "error", message: "overloaded" });
+    throw makeSendFailure({ acceptance: "rejected", message: "busy", events, usage });
+  };
+  await harness.t.send("one");
+  const [turn] = only(harness.seal(), "turn");
+  expect(turn!.result.rejectedSends).toEqual([{ sendAttempt: 0, events: [{ type: "error", message: "overloaded" }] }]);
+  expect(turn!.result.usageContributions[0]).toMatchObject({ usage: { inputTokens: 5 } });
 });
 
 // @feature docs/feature/replayable-grading/README.md#regrade-equivalence

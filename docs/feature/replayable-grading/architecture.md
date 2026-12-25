@@ -91,8 +91,8 @@ Agent Judge 可以写 Sandbox。它开始后还有任何其它交互时，删去
 `test(t)` 没有结束，例如超时或准备失败时，记录视为不完整。
 
 命令结果保存完整 stdout、stderr 与退出码；Turn 保存完整事件、`data`、状态、用量与证据覆盖，以及被重试取代的每次 Agent 调用的事件。
-Turn 在 Adapter 返回时取一份快照，作者与记录共用它，Adapter 之后修改自己的对象不影响两者。
-作者得到的 `turn.data` 是深冻结的。它没有精确的 JSON 形式时，作者得到原对象，该 Attempt 不可重放。
+Turn 在 Adapter 返回或抛出发送错误时取一份快照，Adapter 之后修改自己的对象不影响作者与记录。
+记录在作者得到 Turn 之前编码，因此作者可以原地修改 `turn.data`，记录仍是原值。`data` 没有精确的 JSON 形式时，作者得到原对象，该 Attempt 不可重放。
 
 `niceeval.agent-turns` 只保存摘要，`niceeval.sandbox-commands` 会去除控制字符，两者都不能代替交互记录。
 
