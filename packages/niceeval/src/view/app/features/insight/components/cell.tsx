@@ -105,6 +105,7 @@ export type Cell =
       readonly verdict: Verdict | undefined;
     }
   | { readonly kind: "text"; readonly text: string; readonly detail: string | undefined }
+  | { readonly kind: "link"; readonly text: string; readonly href: string; readonly title: string }
   | { readonly kind: "notApplicable" }
   | {
       readonly kind: "missing";
@@ -228,6 +229,8 @@ export function formatCellText(cell: Cell | undefined, locale?: ReportLocale): s
     }
     case "text":
       return cell.detail ? `${cell.text}\n  ${cell.detail}` : cell.text;
+    case "link":
+      return cell.text;
     case "locator": {
       const mark = cell.verdict !== undefined ? `${verdictMark(cell.verdict)} ` : "";
       return `${mark}${cell.locator}`;

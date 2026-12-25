@@ -57,10 +57,7 @@ export default defineExperiment({
         await runLink.evaluate((element) => element.scrollIntoView({ block: "center" }));
         await runLink.click();
         await expect(
-          page.getByRole("heading", {
-            name: `Run membership · Failing preparation [run-before-error] · ${runId}`,
-            exact: true,
-          }),
+          page.getByRole("heading", { name: "Run · Failing preparation [run-before-error]", exact: true }),
         ).toBeVisible();
         const errors = page.getByRole("region", { name: "Run errors", exact: true });
         await expect(errors).toBeVisible();

@@ -288,7 +288,7 @@ function passRateMetric(metric: OverviewMetric): MetricValue<number> {
   return { ...projectMetric(metric), unit: "%" };
 }
 
-function projectMetric(metric: OverviewMetric): MetricValue<number> {
+export function projectMetric(metric: OverviewMetric): MetricValue<number> {
   return {
     value: metric.value ?? undefined,
     state: metric.state,
