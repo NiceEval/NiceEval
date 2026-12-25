@@ -102,9 +102,22 @@ Delete it with: niceeval run delete 01JZ8Q4M
 ```
 
 缺失的附件属于 Run 自身时，该行以 `Run` 代替 Attempt locator。
-`--json` 的错误带 `runId` 与 `missing: [{ attemptLocator?, family }]`。
+`run recover <run-id> --json` 把这次拒绝作为 document 写到 stdout，由 `decodeRunDocument` 严格解码，退出码仍为 1：
 
-`run delete` 仅在这次核对仍然失败，且旧 owner 已证明终止时接受它。确认提示写明该 Run 损坏，以及将一并删除的已发布 Attempt 数。
+```ts
+interface RunDamagedDocument {
+  readonly operation: "run.recover";
+  readonly outcome: "failed";
+  readonly error: {
+    readonly code: "run-damaged";
+    readonly runId: string;
+    /** 附件属于 Run 自身时没有 attemptLocator。 */
+    readonly missing: readonly { readonly attemptLocator?: string; readonly family: string }[];
+  };
+}
+```
+
+`run delete` 仅在这次核对仍然失败，且旧 owner 已证明终止时接受它；不能证明时返回 `run-owner-termination-unproven`。确认提示写明该 Run 损坏，以及将一并删除的已发布 Attempt 数。
 可以正常恢复的 Run 仍要先 recover。被其它 Run 引用时照常返回依赖并零删除；NiceEval 从不自动删除损坏的 Run。
 
 exact `run recover` 也接受留有 open aggregate 或活动 Session 的终态 Run，只修复残留，保留原终态与已发布事实；没有残留时拒绝。

@@ -20,9 +20,16 @@ import { bytes, integer, optionalText, text, type Row } from "../../record/sqlit
 import { withImmediateTransaction } from "../../record/sqlite/transaction.ts";
 import { currentRevision } from "./active-run.ts";
 import { RunStorageError } from "./errors.ts";
+import type { RunImportSkip } from "../protocol.ts";
 import { publicAttachmentWriter, type PublicExportConfig } from "./public-export.ts";
 
 export type { PublicExportConfig } from "./public-export.ts";
+
+export interface RunImportReceipt {
+  readonly imported: readonly string[];
+  readonly alreadyPresent: readonly string[];
+  readonly skipped: readonly RunImportSkip[];
+}
 
 function checkDeadline(deadline: number): void {
   if (Date.now() >= deadline)
@@ -249,17 +256,51 @@ function merge(
   });
 }
 
-export function importRunsOnConnection(target: RecordDatabase, path: string, deadline: number) {
+/**
+ * Runs that cannot leave the source: archives, which have no complete evidence, unfinished Runs, and every Run that
+ * refers to a skipped one. The target may hold a skipped Run already, but its content need not be the same.
+ */
+function skippedRuns(source: RecordDatabase, deadline: number): readonly RunImportSkip[] {
+  const reasons = new Map<string, "archived" | "active" | "references-skipped">();
+  for (const row of recordStatement(
+    source,
+    "SELECT run_id,source FROM ne19_runs WHERE source='archive' OR terminal_state IS NULL",
+  ).iterate())
+    reasons.set(text(row, "run_id"), text(row, "source") === "archive" ? "archived" : "active");
+  const dependents = recordStatement(
+    source,
+    `SELECT b.run_id FROM ne19_bindings b JOIN ne19_attempts a ON a.attempt_id=b.attempt_id WHERE a.run_id=?
+    UNION SELECT b.run_id FROM ne19_bindings b
+    JOIN ne19_gradings g ON g.attempt_id=b.attempt_id AND g.grading_id=b.grading_id WHERE g.run_id=?`,
+  );
+  const because = new Map<string, string[]>();
+  // The loop also visits the Runs it adds.
+  for (const runId of reasons.keys()) {
+    checkDeadline(deadline);
+    for (const row of dependents.all(runId, runId)) {
+      const dependent = text(row, "run_id");
+      if (dependent === runId) continue;
+      if (!reasons.has(dependent)) reasons.set(dependent, "references-skipped");
+      because.set(dependent, [...(because.get(dependent) ?? []), runId]);
+    }
+  }
+  return [...reasons.keys()].sort().map((runId) => {
+    const reason = reasons.get(runId)!;
+    return reason === "references-skipped" ? { runId, reason, because: because.get(runId)!.sort() } : { runId, reason };
+  });
+}
+
+export function importRunsOnConnection(target: RecordDatabase, path: string, deadline: number): RunImportReceipt {
   const source = openRecordReader(path);
   try {
     source.db.exec("BEGIN");
-    const selected = recordStatement(
-      source,
-      "SELECT run_id FROM ne19_runs WHERE terminal_state IS NOT NULL ORDER BY run_id",
-    )
+    const skipped = skippedRuns(source, deadline);
+    const excluded = new Set(skipped.map(({ runId }) => runId));
+    const selected = recordStatement(source, "SELECT run_id FROM ne19_runs ORDER BY run_id")
       .all()
-      .map((row) => text(row, "run_id"));
-    return merge(source, target, selected, deadline);
+      .map((row) => text(row, "run_id"))
+      .filter((runId) => !excluded.has(runId));
+    return { ...merge(source, target, selected, deadline), skipped };
   } finally {
     closeRecordDatabase(source);
   }

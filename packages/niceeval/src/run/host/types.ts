@@ -1,4 +1,5 @@
 import { Data, type Effect } from "effect";
+import type { MissingAttachment } from "../../record/sqlite/closure.ts";
 import type { RunStorageCommandError } from "../storage/sqlite.ts";
 import type { PublicationCutoff, RunDetail, RunState, RunSummary } from "../protocol.ts";
 
@@ -83,6 +84,7 @@ export class RunDeleteError extends Data.TaggedError("RunDeleteError")<{
     | "run-referenced"
     | "run-lease-recovery-required"
     | "run-session-recovery-required"
+    | "run-owner-termination-unproven"
     | "run-lifecycle-adapter-unavailable"
     | "run-delete-failed";
   readonly message: string;
@@ -99,9 +101,12 @@ export class RunRecoverError extends Data.TaggedError("RunRecoverError")<{
     | "run-owner-active"
     | "run-owner-termination-unproven"
     | "run-lifecycle-adapter-unavailable"
+    | "run-damaged"
     | "run-recover-failed";
   readonly message: string;
   readonly cause: RunStorageCommandError | undefined;
+  /** Only for `run-damaged`: what the Run needs to close, and which published Attempt needs it. */
+  readonly missing?: readonly MissingAttachment[];
 }> {}
 
 /** Provides lazy Node Host operations for listing, reading, deleting and recovering Runs; each execution owns and closes its resources. */

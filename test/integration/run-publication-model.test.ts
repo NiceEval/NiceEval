@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -20,6 +21,10 @@ const { AttemptIdSchema, ExperimentIdSchema, GradingIdSchema, RunIdSchema, SlotI
   require("./src/record/codec/identifiers.ts") as typeof import("../../packages/niceeval/src/record/codec/identifiers.ts");
 // No public command stops between two storage steps, so the sequences drive the storage contract directly.
 const storage = require("./src/run/storage/sqlite.ts") as typeof import("../../packages/niceeval/src/run/storage/sqlite.ts");
+const { runSealDigest, verifyAllClosedRuns } =
+  require("./src/record/sqlite/closure.ts") as typeof import("../../packages/niceeval/src/record/sqlite/closure.ts");
+const { closeRecordDatabase, openRecordReader } =
+  require("./src/record/sqlite/database.ts") as typeof import("../../packages/niceeval/src/record/sqlite/database.ts");
 const { observeRunWriterTermination } =
   require("./src/run/storage/owner-identity.ts") as typeof import("../../packages/niceeval/src/run/storage/owner-identity.ts");
 
@@ -179,7 +184,7 @@ function makeSequence(rootPath: string) {
   /** Returns true when rows left the store. */
   const remove = Effect.fn(function* (runId: string) {
     const result = yield* Effect.result(
-      storage.deleteRun(rootPath, { runId, deadlineEpochMs: Date.now() + 30_000 }),
+      storage.deleteRun(rootPath, { runId, deletedAt: AT, deadlineEpochMs: Date.now() + 30_000 }),
     );
     const run = runs.get(runId);
     const dependents = [...runs].filter(([id, other]) => id !== runId && (
@@ -424,4 +429,207 @@ test("the store itself refuses to change or drop the plan and bindings of an act
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+describe("importing a store whose Runs cannot all be copied", () => {
+  const record = (cwd: string) => join(cwd, ".niceeval", "record-4.sqlite");
+  const cwds: string[] = [];
+  afterAll(() => Promise.all(cwds.map((cwd) => rm(cwd, { recursive: true, force: true }))));
+
+  async function storeWith(steps: readonly Command[]) {
+    const cwd = await project();
+    cwds.push(cwd);
+    if (steps.length > 0) await append(cwd, steps);
+    return cwd;
+  }
+  const append = (cwd: string, steps: readonly Command[]) =>
+    Effect.runPromise(Effect.gen(function* () {
+      const { apply } = makeSequence(join(cwd, ".niceeval"));
+      for (const next of steps) yield* apply(next);
+    }).pipe(Effect.scoped, Effect.provide(NodeRecordLive)));
+  const executed = (runId: string) => [step("create", runId), step("execute", runId), step("close", runId)];
+  /** `source` picks among the results of other Runs, in creation order. */
+  const using = (kind: "carry" | "regrade", runId: string, source: number) =>
+    [step("create", runId), { ...step(kind, runId), source }, step("close", runId)];
+
+  /** Edits rows the store protects, as only `run upgrade` or damage would leave them. */
+  function rewrite(cwd: string, edit: (database: DatabaseSync) => void) {
+    const database = new DatabaseSync(record(cwd));
+    try {
+      const triggers = database.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger'").all();
+      for (const { name } of triggers) database.exec(`DROP TRIGGER "${String(name)}"`);
+      edit(database);
+      for (const trigger of triggers) database.exec(String(trigger.sql));
+    } finally {
+      database.close();
+    }
+  }
+  function archive(cwd: string, runId: string) {
+    rewrite(cwd, (database) => database.prepare(
+      "UPDATE ne19_runs SET source='archive',writer_generation=NULL,initial_writer_generation=NULL WHERE run_id=?",
+    ).run(runId));
+    const reader = openRecordReader(record(cwd));
+    const seal = runSealDigest(reader, runId, { state: "completed", completedAt: AT });
+    closeRecordDatabase(reader);
+    rewrite(cwd, (database) => database.prepare("UPDATE ne19_runs SET seal_digest=? WHERE run_id=?").run(seal, runId));
+  }
+
+  const chain = [...executed("run-a"), ...using("regrade", "run-b", 0), ...using("carry", "run-c", 1), ...executed("run-d")];
+  const unfinished = [
+    step("create", "run-p"), step("execute", "run-p"), ...using("carry", "run-q", 0), ...executed("run-n"),
+  ];
+  const plans = {
+    archived: chain, empty: [], repeated: [], holdingA: executed("run-a"),
+    unfinished, unfinishedTarget: [],
+    usesDamaged: [step("create", "run-p"), step("execute", "run-p"), ...using("carry", "run-q", 0)], onlyActive: [step("create", "run-p")], untouched: [],
+    conflictSource: [...executed("run-a"), ...executed("run-d")],
+    damagedSource: [...executed("run-a"), ...executed("run-d")], conflicting: executed("run-d"),
+    deleted: [...executed("run-d"), step("delete", "run-d")], other: executed("run-n"),
+    busy: executed("run-a"), busyTarget: [],
+  } satisfies Record<string, readonly Command[]>;
+  let at: Record<keyof typeof plans, string>;
+  beforeAll(async () => {
+    at = Object.fromEntries(await Promise.all(
+      Object.entries(plans).map(async ([name, steps]) => [name, await storeWith(steps)]),
+    )) as typeof at;
+    archive(at.archived, "run-a");
+    archive(at.conflictSource, "run-a");
+    archive(at.damagedSource, "run-a");
+    rewrite(at.damagedSource, (database) =>
+      database.exec("UPDATE ne19_runs SET completed_at='2000-01-01T00:00:00.000Z' WHERE run_id='run-d'"));
+  });
+
+  async function importInto(cwd: string, from: string) {
+    const result = await invokeCli(cwd, ["run", "import", record(from), "--json"]);
+    return { ...result, document: result.stdout === "" ? undefined : JSON.parse(result.stdout) };
+  }
+  const contents = (cwd: string) => [
+    query(record(cwd), "SELECT * FROM ne19_runs ORDER BY run_id"),
+    query(record(cwd), "SELECT * FROM ne19_bindings ORDER BY run_id"),
+    query(record(cwd), "SELECT * FROM ne19_run_publication_clock"),
+  ];
+  function expectSound(cwd: string) {
+    const reader = openRecordReader(record(cwd));
+    try {
+      expect(() => verifyAllClosedRuns(reader)).not.toThrow();
+    } finally {
+      closeRecordDatabase(reader);
+    }
+  }
+
+  // @feature docs/feature/run/architecture/storage.md
+  test.each(["empty", "holdingA"] as const)("skips an archive and everything that refers to it (target: %s)", async (target) => {
+    const { archived: from, [target]: into } = at;
+    const skipped = [
+      { runId: "run-a", reason: "archived" },
+      { runId: "run-b", reason: "references-skipped", because: ["run-a"] },
+      { runId: "run-c", reason: "references-skipped", because: ["run-a", "run-b"] },
+    ];
+    const result = await importInto(into, from);
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.document).toEqual({
+      operation: "run.import",
+      outcome: "imported",
+      counts: { imported: 1, alreadyPresent: 0, skipped: 3 },
+      imported: ["run-d"],
+      alreadyPresent: [],
+      skipped,
+    });
+    expectSound(into);
+  });
+
+  // @feature docs/feature/run/cli.md
+  test("changes nothing when repeated, and says why it still skips", async () => {
+    const { archived: from, repeated: into } = at;
+    await importInto(into, from);
+    const complete = contents(into);
+    const human = await invokeCli(into, ["run", "import", record(from)]);
+    expect(human.code).toBe(0);
+    expect(human.stdout).toContain("Imported 0 Runs; already present 1; skipped 3.");
+    expect(human.stdout).toContain("run-c  references-skipped (run-a, run-b)");
+    expect(human.stdout).toContain("Keep the source Record.");
+    expect(contents(into)).toEqual(complete);
+  });
+
+  // @feature docs/feature/run/architecture/storage.md
+  test("copies an unfinished Run and its dependents once it has closed", async () => {
+    const { unfinished: from, unfinishedTarget: into } = at;
+    expect((await importInto(into, from)).document).toMatchObject({
+      imported: ["run-n"],
+      skipped: [
+        { runId: "run-p", reason: "active" },
+        { runId: "run-q", reason: "references-skipped", because: ["run-p"] },
+      ],
+    });
+    await Effect.runPromise(storage.closeRun(join(from, ".niceeval"), {
+      runId: "run-p", writerGeneration: deadWriter, deadlineEpochMs: Date.now() + 30_000,
+      state: "completed", completedAt: AT, absences: [{ slotId: "run-p-second", reason: "early-exit-satisfied" }],
+    }).pipe(Effect.scoped, Effect.provide(NodeRecordLive)));
+    expect((await importInto(into, from)).document).toMatchObject({
+      imported: ["run-p", "run-q"], alreadyPresent: ["run-n"], skipped: [],
+    });
+    expectSound(into);
+  });
+
+  // @feature docs/feature/run/cli.md
+  test("fails when it leaves the target without any Run of the source", async () => {
+    const { onlyActive, untouched: into } = at;
+    const result = await importInto(into, onlyActive);
+    expect(result.code).toBe(1);
+    expect(result.document).toMatchObject({ outcome: "nothing-imported", counts: { imported: 0, skipped: 1 } });
+    expect((await invokeCli(into, ["run", "import", record(onlyActive)])).stdout).toContain("No Runs were imported.");
+  });
+
+  // @feature docs/feature/run/architecture/storage.md
+  test.each([
+    ["conflictSource", "conflicting", "run-id-collision"],
+    ["conflictSource", "deleted", "run-id-collision"],
+    ["damagedSource", "other", "record-seal-incomplete"],
+  ] as const)("a skipped Run does not hide that the import must fail (%s into %s)", async (source, target, code) => {
+    const { [source]: from, [target]: into } = at;
+    const before = contents(into);
+    const refused = await importInto(into, from);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain(code);
+    expect(contents(into)).toEqual(before);
+  });
+
+  // @feature docs/feature/run/cli.md
+  test("asks the user to finish the source's own writes first", async () => {
+    const { busy: from, busyTarget: into } = at;
+    const writer = new DatabaseSync(record(from));
+    try {
+      writer.exec("PRAGMA journal_mode=WAL; BEGIN; PRAGMA user_version=0; COMMIT");
+      const refused = await importInto(into, from);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toMatch(/^import-source-in-use: /u);
+      expect(refused.stderr).toContain("niceeval run recover --orphaned");
+    } finally {
+      writer.close();
+    }
+  });
+
+  // @feature docs/feature/run/architecture/lifecycle.md
+  test("a damaged Run is deleted only after the Runs that use its result", async () => {
+    const { usesDamaged: cwd } = at;
+    const target = query(record(cwd), "SELECT attachment_id FROM ne19_attachments LIMIT 1");
+    expect(target).toEqual([]);
+    rewrite(cwd, (database) => {
+      const payload = Buffer.from("{}");
+      const digest = createHash("sha256").update(payload).digest("hex");
+      database.prepare(`INSERT INTO ne19_attachments(attachment_id,owner_kind,run_id,family,canonical_payload,canonical_digest)
+        VALUES ('holder','run','run-p','holder',?,?)`).run(payload, digest);
+      database.prepare("INSERT INTO ne19_attachment_references VALUES ('holder',0,'run','lost',?,?)").run(payload, digest);
+    });
+    const before = contents(cwd);
+    const remove = (runId: string) => invokeCli(cwd, ["run", "delete", runId, "--yes", "--json"]);
+    const refused = await remove("run-p");
+    expect(refused.stderr).toMatch(/^run-referenced: .*run-q/u);
+    expect(contents(cwd)).toEqual(before);
+    for (const runId of ["run-q", "run-p"]) {
+      const deleted = await remove(runId);
+      expect(deleted.code, deleted.stderr).toBe(0);
+    }
+    expect(query(record(cwd), "SELECT run_id FROM ne19_runs")).toEqual([]);
+  });
 });

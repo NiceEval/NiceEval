@@ -58,6 +58,7 @@ import {
   createRunOnConnection,
   currentPublicationCutoffOnConnection,
   deleteRunOnConnection,
+  readRunDamageOnConnection,
   publishExecutionOnConnection,
   publishRegradeOnConnection,
   readRunResourceOnConnection,
@@ -106,6 +107,7 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
       return (
         request.command._tag !== "run-cutoff" &&
         request.command._tag !== "run-read" &&
+        request.command._tag !== "run-damage" &&
         request.command._tag !== "run-export" &&
         request.command._tag !== "run-list"
       );
@@ -250,6 +252,8 @@ function executeRun(connection: RecordDatabase, command: RunCommand): StorageWor
       return closeRunOnConnection(connection, command.input);
     case "run-recover":
       return recoverRunOnConnection(connection, command.input);
+    case "run-damage":
+      return readRunDamageOnConnection(connection, command.runId);
     case "run-delete":
       return deleteRunOnConnection(connection, command.input);
     case "run-read":

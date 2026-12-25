@@ -1,5 +1,7 @@
 import { importRuns, exportRuns } from "../host/transfer.ts";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
+import { RunStorageError } from "../storage/errors.ts";
+import { resolve } from "node:path";
 import { Effect, Result, Schema } from "effect";
 import type { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 
@@ -16,7 +18,18 @@ import { cliFailureDisplay } from "../../cli/feature-failure.ts";
 import { normalizeExternalCause, type ExternalCause } from "../../shared/external-cause.ts";
 import { canonicalJsonValue } from "../../inspection/canonical.ts";
 import { rawRunHost } from "../host/runtime.ts";
-import { RunStateSchema, type RunListDocument, type RunRecoverOrphanedDocument, type RunState } from "../protocol.ts";
+import {
+  RunStateSchema,
+  type RunDamagedDocument,
+  type RunImportDocument,
+  type RunListDocument,
+  type RunRecoverOrphanedDocument,
+  type RunState,
+} from "../protocol.ts";
+import type { MissingAttachment } from "../../record/sqlite/closure.ts";
+import { readRunDamage } from "../storage/index.ts";
+import { projectStoreExists, recordSqlitePath } from "../../record/sqlite/project-store.ts";
+import type { RunImportReceipt } from "../storage/transfer.ts";
 import { RunDeleteError, RunReadError, RunRecoverError } from "../host/index.ts";
 
 const help = (summary: string) => Object.freeze({ summary, visibility: "public" as const });
@@ -103,8 +116,8 @@ function runFailureDisplay(cause: RunCliCause, json: boolean): string | undefine
     case "RunRecoverError":
       return `${json ? `${cause.code}: ` : ""}${cause.message}\n`;
     case "SqliteRecordError": {
-      const remote = normalizeExternalCause(cause.cause);
-      const code = remote._tag === "Error" && remote.name.startsWith("run-") ? remote.name : cause.code;
+      const code = cause.cause instanceof RunStorageError ? cause.cause.code : cause.code;
+      if (code === "import-source-in-use" && !json) return `error: ${code}\n${cause.message}\n`;
       return `${json ? `${code}: ` : ""}${cause.message}\n`;
     }
     case "Error":
@@ -165,6 +178,89 @@ function ownerReasonText(reason: string): string {
   }
 }
 
+function importDocument({ imported, alreadyPresent, skipped }: RunImportReceipt): RunImportDocument {
+  const outcome = imported.length > 0 ? "imported" : alreadyPresent.length > 0 ? "already-present" : "nothing-imported";
+  return {
+    operation: "run.import",
+    outcome,
+    counts: { imported: imported.length, alreadyPresent: alreadyPresent.length, skipped: skipped.length },
+    imported,
+    alreadyPresent,
+    skipped,
+  };
+}
+
+function importSummary({ outcome, counts, skipped }: RunImportDocument): string {
+  const heading =
+    outcome === "nothing-imported"
+      ? `No Runs were imported.${counts.skipped === 0 ? "" : ` Skipped ${counts.skipped}.`}`
+      : `Imported ${counts.imported} Runs; already present ${counts.alreadyPresent}; skipped ${counts.skipped}.`;
+  return `${[
+    heading,
+    ...skipped.map(
+      (run) =>
+        `  ${run.runId}  ${run.reason}${run.reason === "references-skipped" ? ` (${run.because.join(", ")})` : ""}`,
+    ),
+    ...(counts.skipped === 0 ? [] : ["The skipped Runs were not copied. Keep the source Record."]),
+  ].join("\n")}\n`;
+}
+
+function importFailure(path: string, cause: SqliteRecordError): SqliteRecordError {
+  if (cause.code !== "import-source-in-use") return cause;
+  return new SqliteRecordError(
+    cause.code,
+    cause.operation,
+    `${path} has writes that are not merged into the file yet.
+Wait for its runs to finish, then import again.
+If a run there was killed, first run in that project: niceeval run recover --orphaned`,
+    { cause: cause.cause },
+  );
+}
+
+function damageText(runId: string, missing: readonly MissingAttachment[]): string {
+  return `${runId} cannot be closed because attachments it needs are missing:
+${missing.map(({ attemptLocator, family }) => `  ${attemptLocator === undefined ? "Run" : `@${attemptLocator.replace(/^@/u, "")}`}: ${family}`).join("\n")}
+Other Runs are unaffected and new experiments can start. Until this Run is deleted:
+  the project Record cannot be opened with --record;
+  Runs that use its results cannot be exported;
+  Runs whose results it uses cannot be deleted.
+Delete it with: niceeval run delete ${runId}
+`;
+}
+
+function recoverOne(cwd: string, runId: string, json: boolean) {
+  return Effect.gen(function* () {
+    const result = yield* Effect.result(rawRunHost.recover({ cwd, runId }));
+    if (Result.isSuccess(result)) {
+      const receipt = result.success;
+      if (json) yield* writeJson({ operation: "run.recover", ...receipt });
+      else yield* write("stdout", `Recovered Run ${receipt.runId} as ${receipt.state}.\n`);
+      return 0;
+    }
+    const cause = result.failure;
+    if (cause.code !== "run-damaged") return yield* Effect.fail(failure("recover", cause, json));
+    const missing = cause.missing ?? [];
+    if (json)
+      yield* writeJson({
+        operation: "run.recover",
+        outcome: "failed",
+        error: { code: "run-damaged", runId, missing },
+      } satisfies RunDamagedDocument);
+    else yield* write("stderr", `error: run-damaged\n${damageText(runId, missing)}`);
+    return 1;
+  });
+}
+
+/** Undefined unless the Run is unfinished and can never close. */
+function damageOf(cwd: string, runId: string) {
+  const root = resolve(cwd, ".niceeval");
+  if (!projectStoreExists(recordSqlitePath(root))) return Effect.succeed(undefined);
+  return readRunDamage(root, runId).pipe(
+    Effect.map((damage) => (damage === undefined || damage.missing.length === 0 ? undefined : damage)),
+    Effect.mapError((cause) => failure("delete", cause)),
+  );
+}
+
 function recoverySummary(items: RunRecoverOrphanedDocument["items"]): string {
   const groups = new Map<string, { outcome: string; reason: string; count: number }>();
   for (const item of items) {
@@ -196,6 +292,8 @@ function recoveryFailureText(reason: string | undefined): string {
       return "owner termination could not be proved";
     case "run-lifecycle-adapter-unavailable":
       return "Run recovery is unavailable";
+    case "run-damaged":
+      return "attachments the Run needs are missing";
     default:
       return "recovery could not be completed";
   }
@@ -247,19 +345,12 @@ Usage:
           return yield* usage("niceeval run import requires one Record file.");
         }
         const receipt = yield* importRuns(facts.cwd, parsed.positionals[1]!).pipe(
-          Effect.mapError((cause) => failure("import", cause, json)),
+          Effect.mapError((cause) => failure("import", importFailure(parsed.positionals[1]!, cause), json)),
         );
-        if (json)
-          yield* writeJson({
-            operation: "run.import",
-            outcome: receipt.imported.length === 0 ? "already-present" : "imported",
-            ...receipt,
-          });
-        else
-          yield* write(
-            "stdout",
-            `Imported ${receipt.imported.length} Runs; already-present ${receipt.alreadyPresent.length}.\n`,
-          );
+        const document = importDocument(receipt);
+        if (json) yield* writeJson(document);
+        else yield* write("stdout", importSummary(document));
+        return document.outcome === "nothing-imported" ? 1 : 0;
       } else {
         const rawRunIds = parsed.values.run;
         const rawExperiments = parsed.values.experiment;
@@ -433,21 +524,22 @@ Usage:
         const confirmed = yield* confirmation
           .confirm(`Recover Run ${runId} as interrupted?`)
           .pipe(Effect.mapError((cause) => failure("confirm recovery", cause)));
-        if (confirmed) {
-          const receipt = yield* rawRunHost
-            .recover({ cwd: facts.cwd, runId })
-            .pipe(Effect.mapError((cause) => failure("recover", cause, json)));
-          yield* write("stdout", `Recovered Run ${receipt.runId} as ${receipt.state}.\n`);
-          return 0;
-        }
+        if (confirmed) return yield* recoverOne(facts.cwd, runId, json);
       }
+      const damage = action === "delete" ? yield* damageOf(facts.cwd, runId) : undefined;
       if (json) {
         yield* writeJson({
           operation: `run.${action}`,
           outcome: "confirmation-required",
           runId,
+          ...(damage === undefined ? {} : { damaged: true, publishedAttempts: damage.publishedAttempts }),
         });
       } else {
+        if (damage !== undefined)
+          yield* write(
+            "stderr",
+            `Run ${runId} is damaged and cannot be closed. Deleting it also deletes its ${damage.publishedAttempts} published Attempts.\n`,
+          );
         yield* write(
           "stderr",
           `Run ${runId} is selected for ${action}. Review it, then rerun with --yes.
@@ -469,17 +561,7 @@ Usage:
         );
       return 0;
     }
-    const receipt = yield* rawRunHost
-      .recover({ cwd: facts.cwd, runId })
-      .pipe(Effect.mapError((cause) => failure("recover", cause, json)));
-    if (json) yield* writeJson({ operation: "run.recover", ...receipt });
-    else
-      yield* write(
-        "stdout",
-        `Recovered Run ${receipt.runId} as ${receipt.state}.
-`,
-      );
-    return 0;
+    return yield* recoverOne(facts.cwd, runId, json);
   });
 }
 

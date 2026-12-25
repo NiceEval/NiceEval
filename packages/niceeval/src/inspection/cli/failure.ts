@@ -142,6 +142,7 @@ export function inspectionSourceFailureDetail(cause: InspectionSourceError): Ins
     correction,
   });
   switch (failure._tag) {
+    case "import-source-in-use":
     case "record-write-busy":
       return detail("inspection-operation-failed", "retry");
     case "record-resource-limit-exceeded":

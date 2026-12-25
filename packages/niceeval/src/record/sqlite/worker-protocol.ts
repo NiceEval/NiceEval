@@ -119,6 +119,7 @@ export type RunCommand =
   | { readonly _tag: "run-bind-reference"; readonly input: import("../../run/storage/types.ts").BindReferenceInput }
   | { readonly _tag: "run-close"; readonly input: import("../../run/storage/types.ts").CloseRunInput }
   | { readonly _tag: "run-recover"; readonly input: import("../../run/storage/types.ts").RecoverRunInput }
+  | { readonly _tag: "run-damage"; readonly runId: string }
   | { readonly _tag: "run-delete"; readonly input: import("../../run/storage/types.ts").DeleteRunInput }
   | {
       readonly _tag: "run-read";
@@ -195,6 +196,7 @@ export const StorageWorkerFailureSchema = Schema.Union([
         attemptLocator: Schema.String,
       }),
     ),
+    missing: Schema.Array(Schema.Struct({ attemptLocator: Schema.optionalKey(Schema.String), family: Schema.String })),
   }),
 ]);
 
@@ -213,6 +215,7 @@ export function encodeStorageWorkerFailure(cause: unknown, operation: string): S
       message: cause.message,
       stack: cause.stack,
       dependencies: cause.dependencies,
+      missing: cause.missing,
     };
   }
   if (cause instanceof SqliteRecordError) {
@@ -239,7 +242,7 @@ export function encodeStorageWorkerFailure(cause: unknown, operation: string): S
 export function decodeStorageWorkerFailure(failure: StorageWorkerFailure): SqliteRecordError | RunStorageError {
   const error =
     failure._tag === "RunStorageError"
-      ? new RunStorageError(failure.code, failure.message, failure.dependencies)
+      ? new RunStorageError(failure.code, failure.message, failure.dependencies, failure.missing)
       : new SqliteRecordError(failure.code, failure.operation, failure.message, { cause: failure.cause });
   Object.defineProperty(error, "stack", { value: failure.stack, configurable: true, writable: true });
   return error;

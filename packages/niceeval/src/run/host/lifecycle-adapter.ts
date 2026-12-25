@@ -79,11 +79,18 @@ function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandE
           return new RunDeleteError({
             operation: "delete",
             code: "run-active",
-            message: `Run ${runId} is active and cannot be deleted.`,
+            message: cause.message,
             cause,
           });
         case "run-lease-recovery-required":
           return new RunDeleteError({ operation: "delete", code: reason._tag, message: cause.message, cause });
+        case "recovery-evidence-required":
+          return new RunDeleteError({
+            operation: "delete",
+            code: "run-owner-termination-unproven",
+            message: cause.message,
+            cause,
+          });
         case "run-session-recovery-required":
           return new RunDeleteError({
             operation: "delete",
@@ -93,6 +100,7 @@ function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandE
           });
         case "run-id-collision":
         case "run-archived":
+        case "run-damaged":
         case "writer-generation-mismatch":
         case "slot-not-found":
         case "slot-already-bound":
@@ -101,7 +109,6 @@ function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandE
         case "source-run-deleted":
         case "absence-coverage-invalid":
         case "run-state-mismatch":
-        case "recovery-evidence-required":
         case "publication-cutoff-restart-required":
         case "run-storage-invalid":
           break;
@@ -148,6 +155,14 @@ function recoverFailure(runId: string, cause: RunRecoverError | RunStorageComman
             code: "run-recover-failed",
             message: `Run ${runId} changed before recovery could fence its writer.`,
             cause,
+          });
+        case "run-damaged":
+          return new RunRecoverError({
+            operation: "recover",
+            code: "run-damaged",
+            message: `Run ${runId} cannot be closed because attachments it needs are missing.`,
+            cause,
+            missing: cause.missing,
           });
         case "run-id-collision":
         case "run-archived":
@@ -203,13 +218,21 @@ export const sqliteRunLifecycleAdapter: RunLifecycleAdapter = Object.freeze({
     return Effect.flatMap(DateTime.now, (now) =>
       Effect.gen(function* () {
         // Deleting an already deleted Run succeeds and changes nothing.
-        yield* deleteRun(root, { runId, deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000 });
+        yield* deleteRun(root, {
+          runId,
+          deletedAt: DateTime.formatIso(now),
+          deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
+        });
         return { runId, state: "deleted" as const };
       }).pipe(Effect.mapError((cause) => deleteFailure(runId, cause))),
     );
   },
   recover: ({ cwd, runId }: { readonly cwd: string; readonly runId: string }) =>
-    recoverAtRoot(storageRoot(cwd), runId, false),
+    Effect.map(recoverAtRoot(storageRoot(cwd), runId, false), ({ state }) => {
+      // Only lease recovery leaves a damaged Run unfinished; here it fails instead.
+      if (state === "active" || state === "recovering") throw new Error(`Run ${runId} stayed ${state} after recovery.`);
+      return { runId, state };
+    }),
 });
 
 // Lease recovery reuses the Run-owned actor and keeps its ProjectDatabase
@@ -314,14 +337,15 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
         recoveryWriterGeneration: generation,
         completedAt: DateTime.formatIso(now),
         deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
+        settleDamagedState: leaseRecovery,
       });
       activeRecoveries.add(actorProof);
-      yield* mutation.pipe(
+      const closed = yield* mutation.pipe(
         Effect.ensuring(Effect.sync(() => activeRecoveries.delete(actorProof))),
         Effect.uninterruptible,
       );
       if (!leaseRecovery) yield* (yield* ProjectStateDatabase).closeInvocationPortable(root);
-      return { runId, state: "interrupted" as const };
+      return { runId, state: closed?.state ?? run.state };
     }).pipe(Effect.mapError((cause) => recoverFailure(runId, cause))),
   );
 }

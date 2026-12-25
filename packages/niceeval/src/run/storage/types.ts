@@ -114,6 +114,8 @@ interface RecoverRunBase {
   readonly recoveryWriterGeneration: string;
   readonly completedAt: string;
   readonly deadlineEpochMs: number;
+  /** Lease recovery: settle the State of a damaged Run and leave the Run as it is, instead of failing. */
+  readonly settleDamagedState?: boolean;
 }
 
 export type RecoverRunInput = RecoverRunBase &
@@ -129,6 +131,7 @@ export interface RecoverRunReceipt extends RunMutationReceipt {
 
 export interface DeleteRunInput {
   readonly runId: string;
+  readonly deletedAt: string;
   readonly deadlineEpochMs: number;
 }
 

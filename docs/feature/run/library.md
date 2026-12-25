@@ -50,6 +50,8 @@ interface RunListRequest {
 正常领域拒绝不作为 defect 抛出，也不改写既有 Run 事实。
 租约集合尚未释放时，delete 通过 RunDeleteError 返回 `run-lease-recovery-required`；与 [CLI 删除规则](cli.md) 相同。
 删除最后一个未删除的 Run 而 Session 仍未终结时，返回 `run-session-recovery-required`，规则同上。
+恢复[损坏的 Run](cli.md#损坏的-run) 时，`RunRecoverError` 的 code 是 `run-damaged`，`missing` 列出缺失的附件。
+删除它而旧 owner 不能证明已终止时，`RunDeleteError` 的 code 是 `run-owner-termination-unproven`。
 `run-archive-delete-failed` 表示归档目录不能移除，Run 与归档都没有改变。
 
 `RunRecoverReceipt` 返回 `{ runId: string, state: "completed" | "interrupted" | "failed" }`。

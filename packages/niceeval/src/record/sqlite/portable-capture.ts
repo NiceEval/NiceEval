@@ -49,13 +49,20 @@ async function sidecarStat(path: string): Promise<BigIntStats | undefined> {
   }
 }
 
-async function inspectPortableSidecars(sourcePath: string, rejectAny: boolean): Promise<void> {
+/** The source has, or gets, writes outside its main file. `run import` tells the user how to finish them. */
+type BusySourceCode = "record-database-invalid" | "import-source-in-use";
+
+async function inspectPortableSidecars(sourcePath: string, rejectAny: boolean, busy: BusySourceCode): Promise<void> {
   for (const suffix of SIDECAR_SUFFIXES) {
     const sidecarPath = `${sourcePath}${suffix}`;
     const metadata = await sidecarStat(sidecarPath);
     if (metadata === undefined) continue;
     if (rejectAny || (suffix !== "-shm" && metadata.size !== 0n)) {
-      fail(`Record is not a single-file portable input because sidecar ${sidecarPath} is present`);
+      throw sqliteError(
+        busy,
+        "capture-record",
+        `Record is not a single-file portable input because sidecar ${sidecarPath} is present`,
+      );
     }
   }
 }
@@ -104,6 +111,7 @@ export async function captureSingleFileRecord(
   generationPath: string,
   deadlineEpochMs: number,
   rejectAnySidecar: boolean,
+  busy: BusySourceCode = "record-database-invalid",
 ): Promise<void> {
   checkDeadline(deadlineEpochMs, "capture startup");
   const sourceName = basename(sourcePath);
@@ -120,7 +128,7 @@ export async function captureSingleFileRecord(
   let source: Awaited<ReturnType<typeof open>> | undefined;
   let generation: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    await inspectPortableSidecars(sourcePath, rejectAnySidecar);
+    await inspectPortableSidecars(sourcePath, rejectAnySidecar, busy);
     source = await open(sourcePath, constants.O_RDONLY | constants.O_NOFOLLOW);
     const before = await source.stat({ bigint: true });
     if (!before.isFile() || before.isSymbolicLink()) fail("Record source is not a regular file");
@@ -166,11 +174,11 @@ export async function captureSingleFileRecord(
     }
     const after = await source.stat({ bigint: true });
     await pathIdentity(sourcePath, after);
-    await inspectPortableSidecars(sourcePath, rejectAnySidecar);
+    await inspectPortableSidecars(sourcePath, rejectAnySidecar, busy);
     if (watchFailure !== undefined) fail("Record source directory watch failed during capture", watchFailure);
-    if (sidecarChanged) fail("Record sidecar changed during single-file capture");
+    if (sidecarChanged) throw sqliteError(busy, "capture-record", "Record sidecar changed during single-file capture");
     if (!sameIdentity(before, after) || firstHash.digest("hex") !== secondHash.digest("hex")) {
-      fail("Record source changed during its bounded two-pass capture");
+      throw sqliteError(busy, "capture-record", "Record source changed during its bounded two-pass capture");
     }
     checkDeadline(deadlineEpochMs, "capture completion");
   } catch (cause) {

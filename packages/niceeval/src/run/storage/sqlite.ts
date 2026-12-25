@@ -17,7 +17,12 @@ import {
   readInvocationOnConnection,
   recoverFinishedInvocationOnConnection,
 } from "../../record/sqlite/coordination-repository.ts";
-import { requireSealableRun, runSealDigest } from "../../record/sqlite/closure.ts";
+import {
+  missingAttachments,
+  requireSealableRun,
+  runSealDigest,
+  type MissingAttachment,
+} from "../../record/sqlite/closure.ts";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import { SqliteRecordError, sqliteError } from "../../record/sqlite/errors.ts";
 import { integer, oneOf, optionalText, text, type Row } from "../../record/sqlite/rows.ts";
@@ -475,31 +480,21 @@ function finishRun(
   return { runId: run.runId, cutoff: cutoffAt(connection, revision) };
 }
 
-/** Published content that needs a missing Run Attachment cannot be closed, so recovery must stop before writing. */
-function assertPublishedRecoveryDependencies(connection: RecordDatabase, runId: string): void {
-  const missing = recordStatement(
+export interface RunDamage {
+  /** Empty when recovery can close the Run. */
+  readonly missing: readonly MissingAttachment[];
+  readonly publishedAttempts: number;
+}
+
+/** Undefined for a Run that is closed or does not exist. */
+export function readRunDamageOnConnection(connection: RecordDatabase, runId: string): RunDamage | undefined {
+  const run = runHeader(connection, runId);
+  if (run === undefined || run.terminalState !== undefined) return undefined;
+  const count = recordStatement(
     connection,
-    `WITH RECURSIVE dependencies(attempt_id,family) AS (
-      SELECT a.attempt_id,ref.target_family FROM ne19_attachments a
-      JOIN ne19_attachment_references ref ON ref.attachment_id=a.attachment_id
-      WHERE a.run_id=? AND ref.target_owner_kind='run' AND CASE a.owner_kind
-        WHEN 'attempt' THEN (SELECT phase FROM ne19_attempts WHERE attempt_id=a.attempt_id)='published'
-        WHEN 'grading' THEN (SELECT phase FROM ne19_gradings
-          WHERE attempt_id=a.attempt_id AND grading_id=a.grading_id)='published'
-        ELSE FALSE END
-      UNION
-      SELECT d.attempt_id,ref.target_family FROM dependencies d JOIN ne19_attachments a ON a.family=d.family
-      JOIN ne19_attachment_references ref ON ref.attachment_id=a.attachment_id
-      WHERE a.run_id=? AND a.owner_kind='run' AND ref.target_owner_kind='run'
-    ) SELECT d.attempt_id,d.family FROM dependencies d LEFT JOIN ne19_attachments a
-      ON a.run_id=? AND a.owner_kind='run' AND a.family=d.family AND a.canonical_payload IS NOT NULL
-      WHERE a.attachment_id IS NULL ORDER BY d.attempt_id,d.family`,
-  ).all(runId, runId, runId);
-  if (missing.length === 0) return;
-  const details = missing.map((row) => `${text(row, "attempt_id")}: ${text(row, "family")}`).join(", ");
-  throw invalid(
-    `Run ${runId} has published Attempts with missing Run attachment dependencies (${details}). The remaining Record cannot reconstruct the missing data.`,
-  );
+    "SELECT count(*) count FROM ne19_attempts WHERE run_id=? AND phase='published'",
+  ).get(runId)!;
+  return { missing: missingAttachments(connection, runId), publishedAttempts: integer(count, "count") };
 }
 
 /** Bind the Host's per-Run proof to the current OS process without persisting the proof itself. */
@@ -517,8 +512,32 @@ function discardUnpublished(connection: RecordDatabase, runId: string): void {
   ).run(runId);
 }
 
-/** Commits the new fence first. A crash after it leaves an exact recovery actor the next recovery can prove dead. */
-function beginRecovery(connection: RecordDatabase, input: Exclude<RecoverRunInput, { mode: "terminal" }>): string {
+/**
+ * A damaged Run can never close, so recovery stops before its first write. Lease recovery still settles the Run's
+ * State, because the lease set must become free before the user can delete the Run.
+ */
+function stopAtDamage(connection: RecordDatabase, input: Exclude<RecoverRunInput, { mode: "terminal" }>): boolean {
+  const missing = missingAttachments(connection, input.runId);
+  if (missing.length === 0) return false;
+  if (input.settleDamagedState !== true)
+    throw new RunStorageError(
+      "run-damaged",
+      `Run ${input.runId} cannot be closed because attachments it needs are missing`,
+      [],
+      missing,
+    );
+  finishRunStateRecovery(connection, input.runId, input.recoveryWriterGeneration, nextRevision(connection));
+  return true;
+}
+
+/**
+ * Commits the new fence first. A crash after it leaves an exact recovery actor the next recovery can prove dead.
+ * Returns undefined when a damaged Run stays unfinished.
+ */
+function beginRecovery(
+  connection: RecordDatabase,
+  input: Exclude<RecoverRunInput, { mode: "terminal" }>,
+): string | undefined {
   const run = runHeader(connection, input.runId);
   if (run === undefined) throw new RunStorageError("run-not-found", `Run ${input.runId} does not exist`);
   if (run.terminalState !== undefined)
@@ -539,8 +558,7 @@ function beginRecovery(connection: RecordDatabase, input: Exclude<RecoverRunInpu
       recoveryWriterGeneration(input.actorProof) !== run.writerGeneration
     )
       throw new RunStorageError("writer-generation-mismatch", `Run ${input.runId} recovery actor changed`);
-    assertPublishedRecoveryDependencies(connection, input.runId);
-    return text(actor, "evidence_observed_at");
+    return stopAtDamage(connection, input) ? undefined : text(actor, "evidence_observed_at");
   }
   if (input.expectedWriterGeneration === input.recoveryWriterGeneration)
     throw new RunStorageError("recovery-evidence-required", "Recovery must advance to a distinct writer generation");
@@ -554,7 +572,7 @@ function beginRecovery(connection: RecordDatabase, input: Exclude<RecoverRunInpu
       "recovery-evidence-required",
       `Run ${input.runId} owner termination could not be revalidated`,
     );
-  assertPublishedRecoveryDependencies(connection, input.runId);
+  if (stopAtDamage(connection, input)) return undefined;
   recordStatement(connection, "UPDATE ne19_runs SET writer_generation=? WHERE run_id=?").run(
     input.recoveryWriterGeneration,
     input.runId,
@@ -623,6 +641,7 @@ export function recoverRunOnConnection(
   const completedAt = withImmediateTransaction(connection, input.deadlineEpochMs, "begin-run-recovery", () =>
     beginRecovery(connection, input),
   );
+  if (completedAt === undefined) return undefined;
   return withImmediateTransaction(connection, input.deadlineEpochMs, "finish-run-recovery", () => {
     const run = runHeader(connection, input.runId);
     if (run?.terminalState !== undefined || run?.writerGeneration !== input.recoveryWriterGeneration)
@@ -668,11 +687,26 @@ function incomingReferences(connection: RecordDatabase, runId: string): readonly
     }));
 }
 
+/** An unfinished Run may only be deleted when recovery can never close it and nobody is writing or recovering it. */
+function requireDeletableDamage(connection: RecordDatabase, run: RunHeader): void {
+  if (missingAttachments(connection, run.runId).length === 0)
+    throw new RunStorageError("run-not-active", `Run ${run.runId} is active. Recover it before deleting it.`);
+  const writer = observeRunWriterTermination(run.writerGeneration!);
+  if (writer.state === "active")
+    throw new RunStorageError("run-not-active", `Run ${run.runId} still has a live writer and cannot be deleted.`);
+  if (writer.state !== "terminated")
+    throw new RunStorageError(
+      "recovery-evidence-required",
+      `Run ${run.runId} is damaged, but its owner could not be proved to have stopped.`,
+    );
+}
+
 // @concord-code
 // @concord-implements docs/feature/run/architecture/README.md
 // @concord-implements docs/feature/run/architecture/lifecycle.md
 export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteRunInput): DeleteRunReceipt {
   requireIdentity(input.runId, "runId");
+  requireIsoInstant(input.deletedAt, "deletedAt");
   return withImmediateTransaction(connection, input.deadlineEpochMs, "delete-run", () => {
     const deleted = deletionRevision(connection, input.runId);
     if (deleted !== undefined)
@@ -680,8 +714,8 @@ export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteR
     reopenProjectDatabaseOnConnection(connection);
     const run = runHeader(connection, input.runId);
     if (run === undefined) throw new RunStorageError("run-not-found", `Run ${input.runId} does not exist`);
-    if (run.terminalState === undefined)
-      throw new RunStorageError("run-not-active", `Run ${input.runId} is active and cannot be deleted`);
+    const damaged = run.terminalState === undefined;
+    if (damaged) requireDeletableDamage(connection, run);
     const heldLease = recordStatement(
       connection,
       "SELECT 1 FROM state_lease_set WHERE run_id=? AND phase IN ('active','recovering')",
@@ -700,7 +734,8 @@ export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteR
           SELECT 1 FROM ne19_runs r WHERE r.invocation_id=s.invocation_id AND r.run_id<>?
         )`,
     ).get(run.invocationId, input.runId);
-    if (unfinishedSessionWithoutSibling !== undefined) {
+    // Recovery cannot finish the Session of a damaged Run, so this deletion does it below.
+    if (unfinishedSessionWithoutSibling !== undefined && !damaged) {
       throw new RunStorageError(
         "run-session-recovery-required",
         `Run ${input.runId} is the last remaining Run of unfinished Invocation Session ${run.invocationId}.`,
@@ -714,6 +749,7 @@ export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteR
         dependencies,
       );
     }
+    if (damaged) recoverRunCaseLocksOnConnection(connection, input.runId);
     const revision = nextRevision(connection);
     // The tombstone comes first: it is what lets the triggers release closed rows to the cascade.
     recordStatement(connection, "INSERT INTO ne19_run_tombstones(run_id,deletion_revision) VALUES (?,?)").run(
@@ -721,6 +757,8 @@ export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteR
       revision,
     );
     recordStatement(connection, "DELETE FROM ne19_runs WHERE run_id=?").run(input.runId);
+    if (damaged)
+      recoverFinishedInvocationOnConnection(connection, run.invocationId, input.deletedAt, input.deadlineEpochMs);
     return { runId: input.runId, cutoff: cutoffAt(connection, revision), alreadyDeleted: false };
   });
 }
@@ -924,6 +962,7 @@ export function bindReference(recordStorageRoot: string, input: BindReferenceInp
 export function closeRun(recordStorageRoot: string, input: CloseRunInput) {
   return runCommand<RunMutationReceipt>(recordStorageRoot, { _tag: "run-close", input });
 }
+/** Undefined when nothing was closed: no residue in a terminal Run, or a damaged Run left as it is. */
 export function recoverRun(recordStorageRoot: string, input: RecoverRunInput) {
   return runCommand<RecoverRunReceipt | undefined>(recordStorageRoot, { _tag: "run-recover", input });
 }
@@ -931,6 +970,9 @@ export function deleteRun(recordStorageRoot: string, input: DeleteRunInput) {
   return runCommand<DeleteRunReceipt>(recordStorageRoot, { _tag: "run-delete", input });
 }
 
+export function readRunDamage(recordStorageRoot: string, runId: string) {
+  return runCommand<RunDamage | undefined>(recordStorageRoot, { _tag: "run-damage", runId });
+}
 export function readRunResource(recordStorageRoot: string, runId: string, cutoff?: PublicationCutoff) {
   return runCommand<ReadableRunResource | undefined>(recordStorageRoot, {
     _tag: "run-read",

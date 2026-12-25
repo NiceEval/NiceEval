@@ -241,6 +241,22 @@ export function runSealDigest(
   return addAttachments(connection, hash, { kind: "run", runId });
 }
 
+/** `a` is the referring Attachment and `ref` its reference. */
+const REFERENCE_MISSING = `NOT CASE ref.target_owner_kind
+  WHEN 'run' THEN EXISTS (SELECT 1 FROM ne19_attachments t WHERE t.run_id=a.run_id AND t.owner_kind='run'
+    AND t.family=ref.target_family AND t.canonical_payload IS NOT NULL)
+  WHEN 'attempt' THEN a.owner_kind!='run' AND EXISTS (SELECT 1 FROM ne19_attachments t
+    WHERE t.attempt_id=a.attempt_id AND t.grading_id IS NULL
+    AND t.family=ref.target_family AND t.canonical_payload IS NOT NULL)
+  ELSE a.owner_kind='grading' AND EXISTS (SELECT 1 FROM ne19_attachments t
+    WHERE t.attempt_id=a.attempt_id AND t.grading_id=a.grading_id
+    AND t.family=ref.target_family AND t.canonical_payload IS NOT NULL) END`;
+
+/** `c` is a Content. Chunk lengths come from row headers, so this never loads Content bytes. */
+const CONTENT_INCOMPLETE = `(c.chunk_count IS NULL OR
+  c.chunk_count!=(SELECT count(*) FROM ne19_content_chunks k WHERE k.content_id=c.content_id) OR
+  c.byte_length!=(SELECT coalesce(sum(length(k.bytes)),0) FROM ne19_content_chunks k WHERE k.content_id=c.content_id))`;
+
 /**
  * A Run Attachment refers only to its Run. An Attempt refers to its Run and itself. A grading refers to the Run
  * that published it, its Attempt and itself, never to the Run that executed the Attempt.
@@ -256,15 +272,7 @@ function requireReferences(
     connection,
     `SELECT a.family,ref.target_owner_kind,ref.target_family FROM ne19_attachments a
     JOIN ne19_attachment_references ref ON ref.attachment_id=a.attachment_id
-    WHERE ${sql} ${targets === "own" ? "AND ref.target_owner_kind!='run'" : ""} AND NOT CASE ref.target_owner_kind
-      WHEN 'run' THEN EXISTS (SELECT 1 FROM ne19_attachments t WHERE t.run_id=a.run_id AND t.owner_kind='run'
-        AND t.family=ref.target_family AND t.canonical_payload IS NOT NULL)
-      WHEN 'attempt' THEN a.owner_kind!='run' AND EXISTS (SELECT 1 FROM ne19_attachments t
-        WHERE t.attempt_id=a.attempt_id AND t.grading_id IS NULL
-        AND t.family=ref.target_family AND t.canonical_payload IS NOT NULL)
-      ELSE a.owner_kind='grading' AND EXISTS (SELECT 1 FROM ne19_attachments t
-        WHERE t.attempt_id=a.attempt_id AND t.grading_id=a.grading_id
-        AND t.family=ref.target_family AND t.canonical_payload IS NOT NULL) END LIMIT 1`,
+    WHERE ${sql} ${targets === "own" ? "AND ref.target_owner_kind!='run'" : ""} AND ${REFERENCE_MISSING} LIMIT 1`,
   ).get(...parameters);
   if (missing !== undefined)
     incomplete(
@@ -273,16 +281,12 @@ function requireReferences(
     );
 }
 
-/** Chunk lengths come from row headers, so this never loads Content bytes. */
 function requireCompleteContents(connection: RecordDatabase, owner: Owner): void {
   const { sql, parameters } = ownedBy(owner);
   const broken = recordStatement(
     connection,
     `SELECT a.family,c.logical_handle FROM ne19_attachments a JOIN ne19_contents c ON c.attachment_id=a.attachment_id
-    WHERE ${sql} AND (c.chunk_count IS NULL OR
-      c.chunk_count!=(SELECT count(*) FROM ne19_content_chunks k WHERE k.content_id=c.content_id) OR
-      c.byte_length!=(SELECT coalesce(sum(length(k.bytes)),0) FROM ne19_content_chunks k WHERE k.content_id=c.content_id))
-    LIMIT 1`,
+    WHERE ${sql} AND ${CONTENT_INCOMPLETE} LIMIT 1`,
   ).get(...parameters);
   if (broken !== undefined)
     incomplete("seal-closure", `${text(broken, "family")} Content ${text(broken, "logical_handle")} is incomplete`);
@@ -298,6 +302,38 @@ export function requireSealableOwner(connection: RecordDatabase, owner: Exclude<
 export function requireSealableRun(connection: RecordDatabase, runId: string): void {
   requireReferences(connection, { kind: "written-by", runId }, "all");
   requireCompleteContents(connection, { kind: "run", runId });
+}
+
+export interface MissingAttachment {
+  /** Absent when the Run itself owns the Attachment that needs it. */
+  readonly attemptLocator?: string;
+  readonly family: string;
+}
+
+/**
+ * What keeps an unfinished Run from ever closing: families that its published results or finished Run Attachments
+ * need, and their incomplete Contents. Unpublished rows do not count, because recovery discards them.
+ */
+export function missingAttachments(connection: RecordDatabase, runId: string): readonly MissingAttachment[] {
+  const kept = `a.run_id=? AND CASE a.owner_kind
+    WHEN 'run' THEN a.canonical_payload IS NOT NULL
+    WHEN 'attempt' THEN (SELECT phase FROM ne19_attempts WHERE attempt_id=a.attempt_id)='published'
+    ELSE (SELECT phase FROM ne19_gradings WHERE attempt_id=a.attempt_id AND grading_id=a.grading_id)='published' END`;
+  return recordStatement(
+    connection,
+    `SELECT (SELECT attempt_locator FROM ne19_attempts WHERE attempt_id=m.attempt_id) attempt_locator,m.family FROM (
+      SELECT a.attempt_id,ref.target_family family FROM ne19_attachments a
+      JOIN ne19_attachment_references ref ON ref.attachment_id=a.attachment_id
+      WHERE ${kept} AND ${REFERENCE_MISSING}
+      UNION SELECT a.attempt_id,a.family FROM ne19_attachments a
+      JOIN ne19_contents c ON c.attachment_id=a.attachment_id WHERE ${kept} AND ${CONTENT_INCOMPLETE}
+    ) m ORDER BY 1,2`,
+  )
+    .all(runId, runId)
+    .map((row) => {
+      const attemptLocator = optionalText(row, "attempt_locator");
+      return { ...(attemptLocator === undefined ? {} : { attemptLocator }), family: text(row, "family") };
+    });
 }
 
 export function requireAttemptLocator(attemptId: string, locator: string, operation: string): void {

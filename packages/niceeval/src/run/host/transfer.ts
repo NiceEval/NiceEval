@@ -7,7 +7,7 @@ import { collectEnvRedactionSecrets } from "../../inspection/reader.ts";
 import { startExternalRecordImport } from "../../record/sqlite/external-record-import.ts";
 import { ProjectStateDatabase } from "../../record/sqlite/project-state-database.ts";
 import { SqliteRecordError } from "../../record/sqlite/errors.ts";
-import type { PublicExportConfig } from "../storage/transfer.ts";
+import type { PublicExportConfig, RunImportReceipt } from "../storage/transfer.ts";
 import { isProjectStoreFile, recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 export interface ExportRunsOptions {
@@ -123,7 +123,7 @@ export const importRuns = Effect.fn("run.import")(function* (cwd: string, path: 
       const deadlineEpochMs = Date.now() + 60_000;
       const capture = yield* Effect.acquireRelease(
         Effect.try({
-          try: () => startExternalRecordImport(resolve(cwd, path), deadlineEpochMs),
+          try: () => startExternalRecordImport(resolve(cwd, path), deadlineEpochMs, "run-import"),
           catch: transferFailure,
         }),
         (handle) => Effect.promise(() => handle.close()),
@@ -133,7 +133,7 @@ export const importRuns = Effect.fn("run.import")(function* (cwd: string, path: 
       const facets = yield* service.bind(resolve(cwd, ".niceeval"));
       return yield* Effect.tryPromise({
         try: () =>
-          facets.run.execute<{ imported: readonly string[]; alreadyPresent: readonly string[] }>({
+          facets.run.execute<RunImportReceipt>({
             _tag: "run-import",
             path: generation.path,
             deadlineEpochMs,

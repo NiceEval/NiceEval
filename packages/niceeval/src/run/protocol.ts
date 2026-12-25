@@ -102,11 +102,28 @@ export const RunGetDocumentSchema = Schema.Struct({
   run: RunDetailSchema,
 });
 
+/** Why a Run was not imported; `because` names the skipped Runs it refers to directly. */
+export const RunImportSkipSchema = Schema.Union([
+  Schema.Struct({ runId: Schema.String, reason: Schema.Literals(["archived", "active"]) }),
+  Schema.Struct({
+    runId: Schema.String,
+    reason: Schema.Literal("references-skipped"),
+    because: Schema.Array(Schema.String),
+  }),
+]);
+
 export const RunImportDocumentSchema = Schema.Struct({
   operation: Schema.Literal("run.import"),
-  outcome: Schema.Literals(["imported", "already-present"]),
+  outcome: Schema.Literals(["imported", "already-present", "nothing-imported"]),
+  counts: Schema.Struct({
+    imported: NonNegativeIntegerSchema,
+    alreadyPresent: NonNegativeIntegerSchema,
+    skipped: NonNegativeIntegerSchema,
+  }),
   imported: Schema.Array(Schema.String),
   alreadyPresent: Schema.Array(Schema.String),
+  /** Runs that stay only in the source Record. */
+  skipped: Schema.Array(RunImportSkipSchema),
 });
 export const RunExportDocumentSchema = Schema.Struct({
   operation: Schema.Literal("run.export"),
@@ -134,7 +151,19 @@ export const RunRecoverDocumentSchema = Schema.Struct({
   state: Schema.Literals(["completed", "interrupted", "failed"]),
 });
 
+/** Decode the refusal to recover a Run that can never close. */
+export const RunDamagedDocumentSchema = Schema.Struct({
+  operation: Schema.Literal("run.recover"),
+  outcome: Schema.Literal("failed"),
+  error: Schema.Struct({
+    code: Schema.Literal("run-damaged"),
+    runId: Schema.String,
+    missing: Schema.Array(Schema.Struct({ attemptLocator: Schema.optionalKey(Schema.String), family: Schema.String })),
+  }),
+});
+
 export const RunDocumentSchema = Schema.Union([
+  RunDamagedDocumentSchema,
   RunRecoverDocumentSchema,
   RunImportDocumentSchema,
   RunExportDocumentSchema,
@@ -157,6 +186,12 @@ export type RunSummary = Schema.Schema.Type<typeof RunSummarySchema>;
 export type RunDetail = Schema.Schema.Type<typeof RunDetailSchema>;
 /** Pins a Record identity and publication revision for consistent reads; it is not a wall-clock timestamp. */
 export type PublicationCutoff = Schema.Schema.Type<typeof PublicationCutoffSchema>;
+/** Reports what `run import` copied, already had, and left in the source Record. */
+export type RunImportDocument = Schema.Schema.Type<typeof RunImportDocumentSchema>;
+/** Reports that a Run can never close, with the attachments it needs. */
+export type RunDamagedDocument = Schema.Schema.Type<typeof RunDamagedDocumentSchema>;
+/** Names a Run that `run import` left in the source Record, and why. */
+export type RunImportSkip = Schema.Schema.Type<typeof RunImportSkipSchema>;
 /** Carries a page of Run summaries and optional continuation; Run creation makes an active Run discoverable before Attempts finish. */
 export type RunListDocument = Schema.Schema.Type<typeof RunListDocumentSchema>;
 /** Read the owner state and observation time attached to a nonterminal Run. */
