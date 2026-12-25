@@ -12,6 +12,7 @@
 ## 能做什么
 
 - **断言缺陷检查**：发现漏 `await` 的 `.require()`、误 `await` 同步断言链、Score Eval 中未声明用途的检查、非计分题调用 `.score()`、`mapValue(..., isDefined())`、常量假断言与用量缺失补零等确定错误（[T-9](../../taste.md#t-9)、[T-23](../../taste.md#t-23)）。
+- **无效检查提示**：发现照抄题面就能通过的回复检查（[T-27](../../taste.md#t-27)）。
 - **配置与安全检查**：发现 `niceeval.config.ts` 中的顶层 `loadEnvFile()`、硬编码远端上报地址、自定义 `baseUrl` 缺少 `contextWindow`、向提示词或文件写入插值敏感环境变量，以及 Docker Compose 固定容器名、端口冲突与根挂载泄题（[T-10](../../taste.md#t-10)、[T-13](../../taste.md#t-13)）。
 - **品味反模式提示**：发现条件登记与动态权重或标签、布尔折叠检查、缺失证据强转、截断或预筛裁判材料、单条 `grade` 列表、手写 `waiting` 循环、`Y/N` 协议词、手写计时、`git diff` 命令、预热 `.chat()` 与跨文件隐藏断言（[T-17](../../taste.md#t-17)、[T-26](../../taste.md#t-26)、[T-35](../../taste.md#t-35)、[T-38](../../taste.md#t-38)、[T-39](../../taste.md#t-39)）。
 - **跨文件静态检查**：纯静态比对重复 Experiment、检测混用通过制与计分制的 Eval Group 或 Experiment、发现 Experiment `timeoutMs` 截断 Eval 超时，以及检查局部覆盖适配器上的 `judge(..., { evidence })`（[T-7](../../taste.md#t-7)、[T-9](../../taste.md#t-9)、[T-13](../../taste.md#t-13)）。

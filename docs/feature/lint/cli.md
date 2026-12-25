@@ -60,6 +60,7 @@ niceeval lint --help
 | `assertion/nullable-equals-expected` | [T-9](../../taste.md#t-9) | 未配 `isDefined()` 且无回退值的 `equals(foo?.bar)` 可空预期值 |
 | `assertion/conditional-registration` | [T-7](../../taste.md#t-7) | `test(t)` 中 `if` 登记 `.score()` / `.gate()` 缺少匹配 `else`，或分支静态 `.label()` 不一致 |
 | `assertion/dynamic-label` | [T-12](../../taste.md#t-12) | `test(t)` 中 `.label()` 使用三元式或插值运行期表达式（允许顶层常量表达式） |
+| `assertion/answer-in-prompt` | [T-27](../../taste.md#t-27) | 对某一轮回复的 `includes(...)` 或 `pattern(...)` 检查，用[同一轮的题面](#题面已含答案)就能通过 |
 | `assertion/dynamic-score-weight` | [T-7](../../taste.md#t-7) | `.score(w)` 或 `t.score(v, { weight: w })` 的权重由条件表达式或条件变量动态决定 |
 | `assertion/dynamic-grade-criteria` | [T-11](../../taste.md#t-11) | `.judge()` 或 `.grade()` 的判据使用三元条件动态切换 |
 | `eval/unchecked-sandbox-setup` | [T-8](../../taste.md#t-8) | `test(t)` 中独立调用 `t.sandbox.runShell()` / `runCommand()` 却丢弃退出码 |
@@ -84,6 +85,17 @@ niceeval lint --help
 | `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()` |
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
 | `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
+
+### 题面已含答案
+
+`assertion/answer-in-prompt` 只比较同一轮的题面与回复。照抄题面就能通过的检查，分不清 Agent 是做完了事，还是只重复了请求。
+
+- 检查对象是这一轮的回复：`turn.reply`，或最近一次发送之后的 `t.main.reply`、`session.reply`。命令输出、文件内容等其它值不检查。
+- 预期写成静态字符串或正则字面量才比较。`and(...)` 要求每一项都能由题面满足，`or(...)` 只需一项，`not(...)` 不参与。
+- 题面里的插值按未知处理，匹配不跨过插值。
+- 前几轮说过的事实不算：先告诉名字、下一轮再问，考的正是记忆。带 `user` 的发送由模拟用户续答，也不比较。
+
+从题面里提取或选择答案的题，改用 `equals(...)` 检查完整回复，或让题面之外的事实决定答案。
 
 ### 同一个工厂只报一条
 
@@ -110,7 +122,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 40 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 41 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

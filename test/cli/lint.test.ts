@@ -713,3 +713,63 @@ test("a definition factory is reported once, and a suppressed file leaves the co
   expect(suppressed.map((item) => item.file)).toEqual(["evals/b.eval.ts", "evals/z.eval.ts"]);
   expect(suppressed[0]?.message).toContain("Other files using it: 1.");
 });
+
+/** One Eval file whose `test(t)` holds `body`; the hit line is found by its trailing `// hit` marker. */
+function evalFile(body: string, imports = "", definition = "defineEval") {
+  return `import { ${definition} } from "niceeval";\n${imports}export default ${definition}({\n  async test(t) {\n${body}\n  },\n});\n`;
+}
+
+/** Every line marked `// hit` must be reported, and no other line may be. */
+async function expectMarkedHits(files: Readonly<Record<string, string>>, rule: string) {
+  const hits = await ruleHits(await createTempProject(files), rule);
+  const expected = Object.entries(files).flatMap(([file, source]) =>
+    source.split("\n").flatMap((line, index) => (line.includes("// hit") ? [`${file}:${index + 1}`] : [])),
+  );
+  expect(hits.map((item) => `${item.file}:${item.line}`).toSorted()).toEqual(expected.toSorted());
+  expect(hits.every((item) => item.severity === "warning")).toBe(true);
+  return hits;
+}
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("a reply check is reported only when the prompt of the same Turn already satisfies it", async () => {
+  const imports = `import { and, equals, includes, not, or, pattern } from "niceeval/expect";\nconst PROMPT = "Run echo marker-926";\n`;
+  await expectMarkedHits(
+    {
+      "evals/echo.eval.ts": evalFile(
+        `    const turn = await t.send(PROMPT);
+    t.check(turn.reply, includes("marker-926")); // hit
+    t.check(t.main.reply, pattern(/MARKER-\\d+/i)); // hit
+    await t.require(turn.reply, and(includes("marker"), pattern(/926/))); // hit
+    const reply = turn.reply;
+    t.check(reply, or(includes("elsewhere"), includes("echo"))); // hit
+    t.check((await t.send({ text: "say blue" })).reply, includes("blue")); // hit
+    const other = t.newSession();
+    await other.send(\`Order \${t.model} is red\`);
+    t.check(other.reply, includes("is red")); // hit`,
+        imports,
+      ),
+      "evals/earned.eval.ts": evalFile(
+        `    await t.send("My name is Ada");
+    const recall = await t.send("What is my name?");
+    t.check(recall.reply, includes("Ada"));
+    t.check(t.main.reply, includes("Ada"));
+    const turn = await t.send(PROMPT);
+    const output = await t.sandbox.runShell("cat out.txt");
+    t.check(output.stdout, includes("marker-926"));
+    t.check(await t.sandbox.readText("out.txt"), includes("marker-926"));
+    t.check(turn.reply, and(includes("marker-926"), includes("done")));
+    t.check(turn.reply, not(includes("marker-926")));
+    t.check(turn.reply, equals("marker-926"));
+    const split = await t.send(\`left \${t.model} right\`);
+    t.check(split.reply, pattern(/left.*right/));
+    t.check(split.reply, pattern(/right$/));
+    const guided = await t.send("Ask me for the colour blue", { user: "blue" });
+    t.check(guided.reply, includes("blue"));
+    if (t.model) await t.send("The code is violet");
+    t.check(t.main.reply, includes("violet"));`,
+        imports,
+      ),
+    },
+    "assertion/answer-in-prompt",
+  );
+});

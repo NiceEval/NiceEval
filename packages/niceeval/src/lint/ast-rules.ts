@@ -29,6 +29,8 @@ import {
   unwrap,
 } from "./ast-utils.ts";
 import { compareDiagnostics, ruleMeta, type LintDiagnostic, type LintRuleId } from "./catalog.ts";
+import { lintAnswerInPrompt } from "./answer-in-prompt.ts";
+import { collectInlineEvalTests, type EmitDiagnostic } from "./eval-body.ts";
 import { isSuppressed, parseSuppressions, type SuppressionIndex } from "./suppressions.ts";
 
 export type LintFileKind = "eval" | "eval-group" | "experiment" | "config" | "helper";
@@ -2151,6 +2153,18 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
 
     for (const child of childNodes(node)) walk(child, ctx);
   };
+
+  for (const inlineTest of collectInlineEvalTests(program)) {
+    const emitAs =
+      (ruleId: LintRuleId): EmitDiagnostic =>
+      (offset, message, suggestion) =>
+        emit(ruleId, offset, message, suggestion);
+    lintAnswerInPrompt({
+      eval: inlineTest,
+      topLevelConsts: topLevelConstInits,
+      emit: emitAs("assertion/answer-in-prompt"),
+    });
+  }
 
   walkBlock(topLevelStatements, {
     inScoreEval: false,

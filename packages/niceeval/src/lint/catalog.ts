@@ -19,6 +19,7 @@ export type LintRuleId =
   | "assertion/dynamic-score-weight"
   | "assertion/dynamic-grade-criteria"
   | "assertion/judge-evidence-partial-coverage"
+  | "assertion/answer-in-prompt"
   | "eval/missing-default-export"
   | "eval/unchecked-sandbox-setup"
   | "config/judge-missing-context-window"
@@ -310,6 +311,12 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     tasteRef: "T-38",
     summary:
       "Pass context via defineJudgeAgent/session instructions instead of calling .chat() warmup turns in test(t).",
+  }),
+  Object.freeze({
+    id: "assertion/answer-in-prompt",
+    defaultSeverity: "warning",
+    tasteRef: "T-27",
+    summary: "A reply check looks for text that the same Turn's prompt already contains.",
   }),
 ]);
 
