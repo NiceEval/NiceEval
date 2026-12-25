@@ -1,4 +1,4 @@
-export const RECORD_SQLITE_FORMAT = "niceeval.record.3";
+export const RECORD_SQLITE_FORMAT = "niceeval.record.4";
 export const RECORD_SQLITE_CHUNK_BYTES = 256 * 1024;
 export const RECORD_SQLITE_MAX_PUBLISH_ROWS = 4_096;
 export const RECORD_SQLITE_MAX_PUBLISH_BYTES = 8 * 1024 * 1024;
@@ -7,68 +7,62 @@ export const RECORD_SQLITE_MAX_PAGE_ROWS = 64;
 export const RECORD_SQLITE_MAX_PAGE_BYTES = 4 * 1024 * 1024;
 export const RECORD_SQLITE_VALIDATION_DEADLINE_MS = 30_000;
 export type RecordOwnerKind = import("../model/core.ts").RecordAttachmentOwner;
-export type SealEntryKind =
-  | "record"
-  | "run"
-  | "slot"
-  | "member"
-  | "attempt"
-  | "attachment"
-  | "attachment-reference"
-  | "collection-item"
-  | "content"
-  | "content-chunk";
+export type GradingCause = "executed" | "replayed" | "judge-only";
+export type BindingAction = "executed" | "regraded" | "carried" | "accepted";
 
 export interface PersistedSlot {
   readonly slotId: string;
   readonly ordinal: number;
-  readonly coreBytes: Uint8Array;
-  readonly coreDigest: string;
+  readonly evalId: string;
+  readonly attemptOrdinal: number;
+  readonly executionIdentityDigest: string;
+  readonly gradingIdentityDigest: string;
 }
 
 export interface PersistedAttempt {
   readonly attemptId: string;
   /** Canonical, persisted 60-bit locator projection. It is intentionally non-unique. */
   readonly attemptLocator: string;
-  readonly coreBytes: Uint8Array;
-  readonly coreDigest: string;
-  readonly publicationIdentity:
-    | {
+  readonly slotId: string;
+  readonly outcome: import("../model/core.ts").AttemptOutcome;
+  readonly closureDigest: string;
+  readonly publishedRevision: number;
+}
+
+export interface PersistedSkip {
+  readonly reason: string;
+  readonly truncated: boolean;
+}
+
+/** One grading published by this Run; its Attempt can belong to another Run. */
+export interface PersistedGrading {
+  readonly attemptId: string;
+  readonly gradingId: string;
+  readonly gradingIdentityDigest: string;
+  readonly cause: GradingCause;
+  readonly baseGradingId: string | undefined;
+  readonly skip: PersistedSkip | undefined;
+  readonly closureDigest: string;
+  readonly publishedRevision: number;
+}
+
+export type PersistedMember =
+  | {
+      readonly slotId: string;
+      readonly action: BindingAction;
+      readonly bindingRevision: number;
+      readonly attempt: {
         readonly originRunId: string;
         readonly attemptId: string;
-        readonly revision: number;
-      }
-    | undefined;
-}
-
-interface PersistedMemberBase {
-  readonly slotId: string;
-  readonly coreBytes: Uint8Array;
-  readonly coreDigest: string;
-}
-
-export type PersistedMember = PersistedMemberBase &
-  (
-    | { readonly action: "not-dispatched" | "interrupted" }
-    | {
-        readonly action: "executed" | "carried" | "accepted";
-        readonly attempt: {
-          readonly originRunId: string;
-          readonly attemptId: string;
-          /** Legacy sealed facts have no publication or binding revision. */
-          readonly publication:
-            | {
-                readonly identity: {
-                  readonly originRunId: string;
-                  readonly attemptId: string;
-                  readonly revision: number;
-                };
-                readonly bindingRevision: number;
-              }
-            | undefined;
-        };
-      }
-  );
+        readonly publishedRevision: number;
+      };
+      readonly grading: { readonly runId: string; readonly gradingId: string };
+    }
+  | {
+      readonly slotId: string;
+      readonly absenceReason: import("../../run/protocol.ts").RunAbsenceReason;
+      readonly absenceRevision: number;
+    };
 
 export interface PersistedAttachmentReference {
   readonly ordinal: number;
@@ -91,15 +85,10 @@ export interface PersistedContentChunk {
   readonly chunkDigest: string;
 }
 
-export interface SealEntry {
-  readonly kind: SealEntryKind;
-  readonly logicalIdentity: string;
-  readonly digest: string;
-}
-
 export interface SealedRunSummary {
   readonly runId: string;
-  readonly writerGeneration: string;
+  /** Absent for a Run rebuilt from its archive. */
+  readonly writerGeneration: string | undefined;
   readonly startedAt: string;
   readonly logicalSealIdentity: string;
   readonly slotCount: number;
@@ -108,7 +97,6 @@ export interface SealedRunSummary {
   readonly attachmentCount: number;
   readonly contentCount: number;
   readonly contentByteLength: number;
-  readonly sealEntryCount: number;
 }
 
 export interface SealedRunCutoff {
@@ -196,33 +184,10 @@ export interface StageContentBatchInput {
   )[];
 }
 
-export interface StageRunCoreInput {
-  readonly runId: string;
-  readonly writerGeneration: string;
-  readonly startedAt: string;
-  readonly recordCoreBytes: Uint8Array;
-  readonly recordCoreDigest: string;
-  readonly runCoreBytes: Uint8Array;
-  readonly runCoreDigest: string;
-  readonly slots: readonly PersistedSlot[];
-  readonly attempts: readonly PersistedAttempt[];
-  readonly members: readonly PersistedMember[];
-  readonly attachments: readonly FinalizedAttachmentClosure[];
-  readonly contentsAlreadyStaged?: true;
-  readonly deadlineEpochMs: number;
-}
-
-export interface BeginRunInput {
-  readonly experimentId: string;
-  readonly runId: string;
-  readonly writerGeneration: string;
-  readonly startedAt: string;
-  readonly deadlineEpochMs: number;
-}
-
 export interface AdmitAttemptInput {
   readonly runId: string;
   readonly writerGeneration: string;
+  readonly slotId: string;
   readonly attemptId: string;
   readonly attemptLocator: string;
   readonly deadlineEpochMs: number;
@@ -235,13 +200,54 @@ export interface DiscardAttemptInput {
   readonly deadlineEpochMs: number;
 }
 
+export interface AdmitGradingInput {
+  readonly runId: string;
+  readonly writerGeneration: string;
+  readonly attemptId: string;
+  readonly gradingId: string;
+  readonly gradingIdentityDigest: string;
+  readonly cause: GradingCause;
+  readonly baseGradingId: string | undefined;
+  readonly deadlineEpochMs: number;
+}
+
+export interface DiscardGradingInput {
+  readonly runId: string;
+  readonly writerGeneration: string;
+  readonly attemptId: string;
+  readonly gradingId: string;
+  readonly deadlineEpochMs: number;
+}
+
+export interface SealAttemptInput {
+  readonly runId: string;
+  readonly writerGeneration: string;
+  readonly attemptId: string;
+  readonly outcome: import("../model/core.ts").AttemptOutcome;
+  readonly deadlineEpochMs: number;
+}
+
+export interface SealGradingInput {
+  readonly runId: string;
+  readonly writerGeneration: string;
+  readonly attemptId: string;
+  readonly gradingId: string;
+  readonly skip: PersistedSkip | undefined;
+  readonly deadlineEpochMs: number;
+}
+
+/** The frozen content a publication transaction must match. */
+export interface SealedClosure {
+  readonly closureDigest: string;
+}
+
 export interface AdmitAttachmentInput {
   readonly runId: string;
   readonly writerGeneration: string;
   readonly attachmentId: string;
   readonly ownerKind: RecordOwnerKind;
-  readonly ownerRunId: string;
   readonly ownerAttemptId: string | undefined;
+  readonly ownerGradingId: string | undefined;
   readonly family: string;
   readonly familyRevision: number | undefined;
   readonly deadlineEpochMs: number;
@@ -266,35 +272,11 @@ export interface FinalizedAttachmentMetadata {
   readonly contents: readonly PersistedContentMetadata[];
 }
 
-export interface FinalizedAttachmentClosure extends FinalizedAttachmentMetadata {
-  readonly ownerKind: RecordOwnerKind;
-  readonly ownerRunId: string;
-  readonly ownerAttemptId: string | undefined;
-  readonly family: string;
-  readonly familyRevision: number | undefined;
-}
-
-export interface RunFinalization {
+export interface FinalizeAttachmentInput {
   readonly runId: string;
   readonly writerGeneration: string;
-  readonly logicalSealIdentity: string;
-  readonly sealEntryCount: number;
-}
-
-export interface PreparedRunFinalization extends RunFinalization {
-  readonly mutationSequence: number;
-}
-
-export interface PrepareRunFinalizationInput {
-  readonly runId: string;
-  readonly writerGeneration: string;
+  readonly attachment: FinalizedAttachmentMetadata;
   readonly deadlineEpochMs: number;
-}
-
-export interface FenceRunFinalizationInput extends PrepareRunFinalizationInput {
-  readonly mutationSequence: number;
-  readonly expectedLogicalSealIdentity: string;
-  readonly expectedSealEntryCount: number;
 }
 
 export interface StageAttachmentReferencesInput {
@@ -313,29 +295,6 @@ export interface StageCollectionItemsInput {
   readonly deadlineEpochMs: number;
 }
 
-export interface SealRunInput {
-  readonly runId: string;
-  readonly writerGeneration: string;
-  readonly expectedLogicalSealIdentity: string;
-  readonly deadlineEpochMs: number;
-}
-
-export interface StageSealEntriesInput {
-  readonly runId: string;
-  readonly writerGeneration: string;
-  readonly expectedLogicalSealIdentity: string;
-  readonly startOrdinal: number;
-  readonly maximumRows: number;
-  readonly deadlineEpochMs: number;
-}
-
-export interface StageSealEntriesResult {
-  readonly nextOrdinal: number | null;
-  readonly stagedCount: number;
-}
-
-/** Internal receipt for the storage worker's private generation primitive. */
-
 export interface PersistedContentMetadata {
   readonly contentId: string;
   readonly logicalHandle: string;
@@ -347,8 +306,10 @@ export interface PersistedContentMetadata {
 export interface SealedAttachmentDocument {
   readonly attachmentId: string;
   readonly ownerKind: RecordOwnerKind;
+  /** The Run that wrote it; for a grading, the Run that published the grading. */
   readonly ownerRunId: string;
   readonly ownerAttemptId: string | undefined;
+  readonly ownerGradingId: string | undefined;
   readonly family: string;
   readonly familyRevision: number | undefined;
   readonly logicalIdentity: string;
@@ -367,17 +328,20 @@ export interface SealedAttachmentMetadata extends Omit<SealedAttachmentDocument,
 }
 
 export interface SealedRunCore {
-  readonly createdRevision: number | undefined;
   readonly runId: string;
-  readonly writerGeneration: string;
+  readonly source: "executed" | "archive";
+  readonly createdRevision: number;
+  readonly invocationId: string;
+  readonly experimentId: string;
+  readonly contextBytes: Uint8Array;
+  readonly writerGeneration: string | undefined;
   readonly startedAt: string;
+  /** Absent while the Run is still active. */
+  readonly completedAt: string | undefined;
   readonly logicalSealIdentity: string;
-  readonly recordCoreBytes: Uint8Array;
-  readonly recordCoreDigest: string;
-  readonly runCoreBytes: Uint8Array;
-  readonly runCoreDigest: string;
   readonly slots: readonly PersistedSlot[];
   readonly attempts: readonly PersistedAttempt[];
+  readonly gradings: readonly PersistedGrading[];
   readonly members: readonly PersistedMember[];
   readonly attachments: readonly SealedAttachmentMetadata[];
 }
