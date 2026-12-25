@@ -150,9 +150,9 @@ function AssertionsAndSource({
   const sources = useInspectionQuery(attemptOperation("attempt.sources", locator));
   const trace = useInspectionQuery(attemptOperation("attempt.trace", locator));
   const labels = new Map(
-    attempt.assertions.entries.map(({ entryId, display }) => [
+    attempt.assertions.entries.map(({ entryId, title, display }) => [
       entryId,
-      [...display.groupPath, display.label ?? entryId].join(" > "),
+      [...display.groupPath, title].join(" > "),
     ]),
   );
   const rows = assertionRows(assertions.data?.assertions ?? [], labels);

@@ -2,6 +2,7 @@
 // @concord-implements docs/feature/inspection/README.md
 // @concord-implements docs/feature/assertions/README.md
 export { AssertionContentReferenceSchema } from "./assertion-content.ts";
+import { assertionTitle } from "../assertions/record/title.ts";
 import { InspectionExecutionTraceError, type ExecutionTraceDetailResult } from "./execution-traces.ts";
 import {
   readAgentJudgeAudit,
@@ -731,7 +732,7 @@ function projectCheck(entry: AssertionEntry): InspectionJson {
   const expected = policyExpected(entry.policy);
   const observed = entry.evaluation.observed;
   return diagnosticNode(
-    entry.display.label ?? entry.entryId,
+    assertionTitle(entry),
     entry.decision.result,
     expected,
     observed,

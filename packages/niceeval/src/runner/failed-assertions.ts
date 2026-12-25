@@ -11,10 +11,8 @@ import type {
   AssertionCriterionRecordOuter,
   AssertionEntryOuter,
   AssertionFactValue,
-  BoundedJsonObject,
-  BuiltInCriterion,
-  WritableCriterionEnvelope,
 } from "../assertions/record/model.ts";
+import { assertionTitle, builtInCriterion, type Criterion } from "../assertions/record/title.ts";
 import type { FailedAssertion } from "../assertions/types.ts";
 import { NiceEvalRecordAttachments } from "../record/family/catalog.ts";
 import type { ReadableAttempt, RecordReadSession } from "../record/host/types.ts";
@@ -24,7 +22,6 @@ import type { RunnerAttemptSourceCaptureSnapshot } from "./source-producer.ts";
 import type { EvalResult } from "./types.ts";
 
 type FailedTerminal = Extract<Verdict, "failed" | "errored">;
-type Criterion = WritableCriterionEnvelope | BoundedJsonObject;
 type ProjectedEntry = Pick<
   AssertionEntryOuter<unknown>,
   "display" | "evaluation" | "decision" | "policy" | "explanationRetention"
@@ -126,19 +123,17 @@ function failedAssertion(
   },
 ): FailedAssertion {
   const criterion = entry.criterion.state === "available" ? entry.criterion.value : undefined;
+  const title = assertionTitle(entry);
+  const { matcher, expected, received } = comparison(entry, criterion, context.status);
   return {
-    title: entry.display.label ?? (criterion === undefined ? "Assertion" : criterionTitle(criterion)),
-    ...comparison(entry, criterion, context.status),
+    title,
+    // An unlabelled value check is named after its matcher, which its message repeats.
+    matcher: matcher?.startsWith(`${title} `) ? matcher.slice(title.length + 1) : matcher,
+    expected,
+    received,
     reason: context.reason,
     location: context.location,
   };
-}
-
-function builtIn(criterion: Criterion | undefined): BuiltInCriterion | undefined {
-  // The Record codec has already checked the data of every built-in criterion.
-  return criterion !== undefined && "kind" in criterion && criterion.kind === "builtin"
-    ? (criterion as unknown as BuiltInCriterion)
-    : undefined;
 }
 
 function comparison(
@@ -146,7 +141,7 @@ function comparison(
   criterion: Criterion | undefined,
   status: string | undefined,
 ): Pick<FailedAssertion, "matcher" | "expected" | "received"> {
-  const known = builtIn(criterion);
+  const known = builtInCriterion(criterion);
   if (known?.id === "scope-status") {
     return {
       matcher: undefined,
@@ -184,43 +179,4 @@ function field(value: AssertionFactValue | undefined, label: string): string | u
   const found = value.fields.find((candidate) => candidate.label === label)?.value;
   if (found?.kind === "text") return found.text;
   return found?.kind === "value" && found.value !== null ? String(found.value) : undefined;
-}
-
-function criterionTitle(criterion: Criterion): string {
-  const known = builtIn(criterion);
-  if (known === undefined)
-    return "name" in criterion && typeof criterion.name === "string" ? criterion.name : "Assertion";
-  switch (known.id) {
-    case "scope-status":
-      return known.data.assertion === "succeeded"
-        ? `${known.data.scope} succeeded`
-        : `${known.data.scope} had no failed actions`;
-    case "value-match":
-    case "numeric-comparison":
-      return "value matched";
-    case "occurrence":
-      return `${known.data.scope} ${known.data.occurrence} ${known.data.assertion}`;
-    case "judge-measurement":
-    case "llm-measurement":
-    case "agent-judge-measurement":
-      return known.data.name;
-    case "sandbox-change-scope":
-      return "changes stayed within allowed paths";
-    case "sandbox-unchanged-within":
-      return "protected paths stayed unchanged";
-    case "sandbox-diff-paths":
-      return known.data.operation === "in-diff"
-        ? "pattern appeared in changed paths"
-        : "pattern absent from changed paths";
-    case "sandbox-in-diff":
-      return "pattern appeared in agent changes";
-    case "sandbox-workspace-access":
-      return known.data.polarity === "accessed"
-        ? `accessed workspace (${known.data.summary})`
-        : `did not access workspace (${known.data.summary})`;
-    case "sandbox-result":
-      return known.data.operation.replaceAll("-", " ");
-    case "direct-score":
-      return "direct score";
-  }
 }

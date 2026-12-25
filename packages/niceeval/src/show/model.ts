@@ -183,7 +183,7 @@ export interface AttemptView {
     readonly state: SourceState;
     readonly entries: readonly {
       readonly entryId: string;
-      readonly label: string | undefined;
+      readonly title: string;
       readonly groupPath: readonly string[];
     }[];
   };
@@ -421,7 +421,7 @@ export function projectAttempt(
       entries: value.assertions.entries.map((entry) => ({
         entryId: entry.entryId,
         groupPath: entry.display.groupPath,
-        label: entry.display.label,
+        title: entry.title,
       })),
     },
     evidenceCoverage: value.evidenceCoverage,

@@ -3,6 +3,7 @@
 // @concord-implements docs/feature/inspection/use-case/inspection-check-completeness.md
 // @concord-implements docs/feature/inspection/use-case/inspection-compare-quality-cost.md
 // @concord-implements docs/feature/insight/README.md
+import { assertionTitle } from "../assertions/record/title.ts";
 import { assertionCursor } from "./assertion-page.ts";
 import { inspectionLinks } from "./links.ts";
 import { inspectRunPresentation } from "./experiment-presentation.ts";
@@ -802,7 +803,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
       const assertions = readInspectionAssertions(resolved);
       const labels = new Map(
         assertions.state === "available"
-          ? assertions.value.entries.map((entry) => [String(entry.entryId), entry.display.label] as const)
+          ? assertions.value.entries.map((entry) => [String(entry.entryId), assertionTitle(entry)] as const)
           : [],
       );
       const timing = {
@@ -1484,6 +1485,7 @@ function assertionIndex(
     state: "available",
     entries: assertions.value.entries.map((entry) => ({
       entryId: entry.entryId,
+      title: assertionTitle(entry),
       display: {
         ...(entry.display.label === undefined ? {} : { label: entry.display.label }),
         groupPath: entry.display.groupPath,

@@ -60,6 +60,13 @@ measurement 的 `minimum` 必须是有限 `[0,1]` 数值。连续 Match 和 `Jud
 
 `.require()` 不能被 optional 豁免；`unavailable` 或 `errored` 会停止并让 Attempt `errored`。只停止而不 gate 的写法不存在：需要保留已得分数时，用普通 `if` 返回。共享 stop latch 不会被 `catch`、换 Turn 或换 Session 清除；它不承诺终止任意 JavaScript 或已经发出的外部 I/O。
 
+### 没有标签时的名称 {#默认名称}
+
+没有 `.label()` 的 Assertion 由已记录的判据得到名称，包含断言种类与关键参数，例如 `turn succeeded`、
+`includes("4")`、`turn called toolMatch("search") at least 2 times`。终端、JUnit、`show` 与 View 使用同一个名称，过长时截短。
+
+名称只在读取时生成，不写入 Record，不进入执行身份或判分身份，也不参与[断言矩阵](../../inspection/cli.md)的对齐。需要稳定对比的 Assertion 仍应写 `.label()`。
+
 ## 两种 Eval
 
 `defineEval` 创建 Pass Eval。Boolean condition 默认 required 且参与 Verdict，既有 `.optional()` 例外保持。measurement 用 `.gate(minimum)` 或 `.require(minimum)` 形成质量门，只供诊断时写 `.recordOnly()`；都不写会[报错](../README.md#每个结果都要有用途)。Pass context 不提供 `t.score` 或 handle `.score`。

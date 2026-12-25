@@ -1368,7 +1368,7 @@ export function renderAttempt(
             { maxWidth: 40, header: "Group" },
           ],
           rows: value.assertions.entries.map((entry) => [
-            entry.label ?? entry.entryId,
+            entry.title,
             entry.entryId,
             entry.groupPath.length === 0 ? "root" : entry.groupPath.join(" / "),
           ]),

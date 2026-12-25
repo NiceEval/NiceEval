@@ -187,7 +187,7 @@ Insight 的历史 Results 调用同一个 `overview.get` result meaning，当前
 ## 从 Attempt outline 下钻到一项详情
 
 `attempt.get` 是 Attempt 首页：它交付身份、Verdict、score、Assertion Evidence、coverage 与 limitations。
-它列出 Assertion `entryId`／display，并逐项声明 section 状态。section 包括 assertions、trace、sources、diff、
+它列出 Assertion `entryId`、`title` 与 display（`title` 的取值见 [Assertion 名称](../assertions/library/README.md#默认名称)），并逐项声明 section 状态。section 包括 assertions、trace、sources、diff、
 artifacts、timing、usage、commands 与 diagnostics，状态为 `available | not-recorded | partial | unavailable`。
 需要看一项 Assertion 的完整调试依据时按稳定 `entryId` 读取：
 
