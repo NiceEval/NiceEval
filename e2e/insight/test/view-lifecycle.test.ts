@@ -19,7 +19,8 @@ test.concurrent("view 接受对象地址，帮助显示统一选择语法且 pla
     async ({ commands: { niceeval } }) => {
       const help = await niceeval.run(["view", "--help"]);
       expect(help.exitCode, help.diagnostic()).toBe(0);
-      expect(help.stdout).toContain("niceeval view [@<locator> | exp:<id>... | run:<id>...]");
+      for (const address of ["run:<id>...", "exp:<id>...", "@<locator>"])
+        expect(help.stdout).toContain(`\n  niceeval view ${address}\n`);
       expect(help.stdout).not.toContain("@<attempt-locator>");
 
       const produced = await niceeval.run(["exp", "main", "--rerun", "all", "--json"]);
