@@ -1,6 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/cli.md
 // @concord-implements docs/feature/inspection/architecture.md#run-inspection-insight
+import { isDeepStrictEqual } from "node:util";
 import { uncountedVerdicts } from "../inspection/uncounted-verdicts.ts";
 import type { AgentJudgeTrace } from "../assertions/agent-judge-audit.ts";
 import { assertionRoleLabel, assertionRoleCounts, assertionVerdictLine } from "../assertions/display.ts";
@@ -1083,7 +1084,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
             { maxWidth: 12, header: "Verdict" },
             { maxWidth: 16, header: "Score" },
             { maxWidth: 14, header: "State" },
-            { maxWidth: 16, header: "Attempt" },
+            { maxWidth: 24, header: "Attempt" },
           ],
           rows: value.members.map((member) => [
             member.evalId,
@@ -1131,7 +1132,10 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
               key: "Outcome",
               value: member.execution.state === "recorded" ? member.execution.outcome : "not recorded",
             },
-            { key: "Verdict", value: member.verdict ?? "not recorded" },
+            {
+              key: "Verdict",
+              value: `${member.verdict ?? "not recorded"}${member.replacedVerdict === undefined || member.replacedVerdict === (member.verdict ?? null) ? "" : ` (was ${member.replacedVerdict ?? "not recorded"})`}`,
+            },
             {
               key: "Score",
               value: `${metric(member.score)}${member.verdict === "scored" && member.score.state === "available" && member.score.value !== undefined ? " (scored)" : ""}`,
@@ -1298,7 +1302,10 @@ export function renderAttempt(
             { key: "Attempt", value: value.attemptId },
             { key: "Planned attempt", value: value.plannedAttemptId },
             { key: "Outcome", value: value.outcome },
-            { key: "Verdict", value: value.verdict ?? "not available" },
+            {
+              key: "Verdict",
+              value: `${value.verdict ?? "not available"}${value.gradingChange === null || value.gradingChange.verdict.from === (value.verdict ?? null) ? "" : ` (was ${value.gradingChange.verdict.from ?? "not available"})`}`,
+            },
             ...(value.verdict === "errored"
               ? [
                   {
@@ -1331,9 +1338,19 @@ export function renderAttempt(
             ...(value.stoppedAt?.state !== "available" || value.stoppedAt.value === null
               ? []
               : [{ key: "Stopped", value: `Stopped at ${value.stoppedAt.value.label}; later steps did not run` }]),
-            { key: "Score", value: score(value.score, value.verdict) },
+            {
+              key: "Score",
+              value: `${score(value.score, value.verdict)}${
+                value.gradingChange === null ||
+                value.gradingChange.score.from.state === "not-scored" ||
+                isDeepStrictEqual(value.gradingChange.score.from, value.gradingChange.score.to)
+                  ? ""
+                  : ` (was ${score(value.gradingChange.score.from, value.gradingChange.verdict.from ?? undefined)})`
+              }`,
+            },
           ],
         },
+        ...gradingBlocks(value),
         ...attemptDiagnosticBlocks(value, record),
         ...agentInstallBlocks(value.agentInstall),
         {
@@ -1412,6 +1429,69 @@ export function renderAttempt(
       ],
     },
   ]);
+}
+
+const GRADING_CAUSES = {
+  executed: "made during the execution",
+  replayed: "by replaying the recorded execution",
+  "judge-only": "by asking the Judge again",
+} as const;
+const gradingSource = ({ cause, runId }: Pick<AttemptView["grading"], "cause" | "runId">) =>
+  cause === "executed" ? GRADING_CAUSES.executed : `regraded in run:${runId} ${GRADING_CAUSES[cause]}`;
+
+/** Where a later grading came from, what it changed, and which other gradings can be opened. */
+function gradingBlocks(value: AttemptView): TerminalPanelContentBlock[] {
+  const { grading, gradingChange: change, otherGradings } = value;
+  const blocks: TerminalPanelContentBlock[] = [];
+  const divider = (title: string) => blocks.push({ meta: undefined, attachNext: false, kind: "divider", title });
+  const table = (columns: readonly string[], rows: string[][], total: number) => {
+    blocks.push({
+      overflow: "wrap",
+      kind: "table",
+      columns: columns.map((header) => ({ maxWidth: 60, header })),
+      rows: rows.slice(0, EXAMPLE_LIMIT),
+    });
+    if (total > EXAMPLE_LIMIT)
+      blocks.push({ kind: "keyValue", entries: [{ key: "More", value: `${total - EXAMPLE_LIMIT}; use --json` }] });
+  };
+  if (grading.cause !== "executed") {
+    divider("Grading");
+    blocks.push({
+      kind: "keyValue",
+      entries: [
+        { key: "Grading", value: `${grading.gradingId} · ${gradingSource(grading)}` },
+        { key: "Compared with", value: change === null ? "deleted grading" : change.base },
+      ],
+    });
+  }
+  if (change !== null) {
+    divider(`Changed assertions (${change.assertions.length})`);
+    const side = (result: (typeof change.assertions)[number]["from"]) =>
+      result === null
+        ? undefined
+        : `${result.result}${result.earned === null ? "" : ` (${fmt(result.earned)} points)`}`;
+    const text = ({ change: kind, from, to }: (typeof change.assertions)[number]) =>
+      kind === "changed" ? `${side(from)} -> ${side(to)}` : `${kind}: ${side(to ?? from)}`;
+    if (change.assertions.length > 0)
+      table(
+        ["Assertion", "Change"],
+        change.assertions.map((item) => [[...item.groupPath, item.title].join(" / "), text(item)]),
+        change.assertions.length,
+      );
+  }
+  if (otherGradings.length > 0) {
+    divider(`Other gradings (${otherGradings.length})`);
+    table(
+      ["Attempt", "Verdict", "Source"],
+      otherGradings.map((other) => [
+        other.locator,
+        `${other.verdict ?? "not available"}${other.score.state === "complete" ? ` ${fmt(other.score.earned)}/${fmt(other.score.possible)}` : ""}`,
+        gradingSource(other),
+      ]),
+      otherGradings.length,
+    );
+  }
+  return blocks;
 }
 
 const VISIBLE_FAILED_GATES = 5;

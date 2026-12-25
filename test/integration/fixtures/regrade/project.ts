@@ -63,12 +63,12 @@ export async function createRegradeProject(): Promise<string> {
 
 /**
  * Publishes a finished Run that grades every Attempt of `sourceRunId` again with the Assertions of `donorRunId`.
- * `carriedFrom` instead publishes a Run that reuses the results of an earlier regraded Run.
+ * With `open`, the Run stays active after its last result. `carriedFrom` instead publishes a Run that reuses the results of an earlier regraded Run.
  */
 export function publishRegradedRun(
   cwd: string,
   input:
-    | { readonly sourceRunId: string; readonly donorRunId: string; readonly cause?: "replayed" | "judge-only" }
+    | { readonly sourceRunId: string; readonly donorRunId: string; readonly cause?: "replayed" | "judge-only"; readonly open?: boolean }
     | { readonly carriedFrom: string },
 ): Promise<string> {
   const rootPath = join(cwd, ".niceeval");
@@ -146,6 +146,7 @@ export function publishRegradedRun(
           ...fence(), slotId, originRunId, attemptId, gradingId: grading.gradingId, gradingClosureDigest: closureDigest,
         });
       }
+      if ("open" in input && input.open === true) return runId;
       yield* storage.closeRun(rootPath, { ...fence(), state: "completed", completedAt: new Date().toISOString(), absences: [] });
       return runId;
     }).pipe(Effect.scoped, Effect.provide(NodeRecordLive)) as import("effect").Effect.Effect<string, unknown>,

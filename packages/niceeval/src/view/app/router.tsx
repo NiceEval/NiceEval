@@ -259,9 +259,13 @@ export async function createViewRouter(unmountRoot: () => void) {
         },
         { path: "run/:runId", element: null, loader: loadRoute((params) => ["run", required(params, "runId")]) },
         {
-          path: "attempt/:locator",
+          path: "attempt/:attempt/:grading?",
           element: null,
-          loader: loadRoute((params) => ["attempt", required(params, "locator")]),
+          loader: loadRoute((params) => [
+            "attempt",
+            required(params, "attempt"),
+            ...(params.grading === undefined ? [] : [params.grading]),
+          ]),
         },
         { path: "*", loader: () => replace(currentDefaultRoute()) },
       ],

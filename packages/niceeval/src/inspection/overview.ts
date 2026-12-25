@@ -736,6 +736,7 @@ function overviewPublication(selected: SelectedSlot): InspectionOverviewMember["
     attemptLocator: resolved.locator,
     originRunId: member.attempt.originRunId,
     originPlannedAttemptId: resolved.attempt.slotId,
+    gradingId: member.grading.gradingId,
   };
 }
 

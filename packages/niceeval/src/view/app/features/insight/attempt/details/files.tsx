@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useInspectionQuery } from "../../data/index.ts";
 import { attemptOperation } from "../../data/operations.ts";
 import { Loaded } from "../../components/section.tsx";
+import { attemptHref } from "../../../../../attempt-route.ts";
 
 export function AttemptFileChanges({
   locator,
@@ -130,9 +131,7 @@ export function Artifacts({
           <ul>
             {value.value.artifacts.map((item) => (
               <li key={item.artifactId}>
-                <a
-                  href={`#/attempt/${encodeURIComponent(locator.startsWith("@") ? locator.slice(1) : locator)}?aspect=artifacts&id=${encodeURIComponent(item.artifactId)}`}
-                >
+                <a href={attemptHref(locator, { aspect: "artifacts", id: item.artifactId })}>
                   {item.label} · {item.mediaType} · {item.byteLength} bytes
                 </a>
               </li>

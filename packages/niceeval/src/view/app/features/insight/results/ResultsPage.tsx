@@ -17,6 +17,7 @@ import { ExperimentCosts } from "./ExperimentCosts.tsx";
 import { ExperimentResults } from "./experiment-table/index.tsx";
 import { resultsQueryOptions } from "./load.ts";
 import { closeOverview, overviewData, type ClosedOverview, type ResultsPageModel } from "./model.ts";
+import { attemptHref } from "../../../../attempt-route.ts";
 
 type ResultsTarget = Extract<InsightTarget, { readonly kind: "group" | "experiment" }>;
 
@@ -275,7 +276,10 @@ function AssertionMatrix({ experimentIds }: { readonly experimentIds: readonly s
                         ? cell.entries.map((entry) => (
                             <a
                               key={entry.entryId}
-                              href={`#/attempt/${encodeURIComponent(evaluation.columns[index]!.locator!.replace(/^@/, ""))}?aspect=assertions&id=${entry.entryId}`}
+                              href={attemptHref(evaluation.columns[index]!.locator!, {
+                                aspect: "assertions",
+                                id: entry.entryId,
+                              })}
                             >
                               {entry.result}{" "}
                             </a>

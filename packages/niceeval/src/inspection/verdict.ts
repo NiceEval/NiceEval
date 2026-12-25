@@ -1,10 +1,10 @@
 import { assertionTitle } from "../assertions/record/title.ts";
 import { foldRecordedAttemptVerdict, type VerdictState } from "../eval/record/verdict.ts";
 import { recordedAttemptExecutionFailed } from "../eval/record/sealed-assertion.ts";
-import type { AssertionFactValue } from "../assertions/record/model.ts";
+import type { AssertionFactValue, GateDisposition, ScoreContribution } from "../assertions/record/model.ts";
 import type { InspectionAttemptResult } from "./results.ts";
 import type { InspectionJson } from "./codec.ts";
-import { archivedGradingOf } from "./archived.ts";
+import { archivedGradingOf, archivedScore } from "./archived.ts";
 import { readInspectionAssertions, type ResolvedInspectionAttempt } from "./facts.ts";
 
 export function attemptVerdict(
@@ -194,4 +194,56 @@ function retainedFailureCode(value: AssertionFactValue): string | undefined {
     if (code !== undefined) return code;
   }
   return undefined;
+}
+
+/** The Verdict and score that one grading decided. */
+export function summarizeAttempt(
+  resolved: ResolvedInspectionAttempt,
+  assertions = readInspectionAssertions(resolved),
+): Pick<InspectionAttemptResult, "verdict" | "score"> {
+  const archived = archivedGradingOf(resolved);
+  return {
+    verdict: attemptVerdict(resolved, assertions) ?? null,
+    score:
+      archived === undefined
+        ? assertionScore(
+            assertions.state === "available" ? assertions.value.entries : [],
+            assertions.state === "available" ? assertions.value.evaluationKind : undefined,
+          )
+        : archivedScore(archived),
+  };
+}
+
+export function assertionScore(
+  entries: readonly {
+    readonly contribution: ScoreContribution;
+    readonly decision: { readonly gate: GateDisposition };
+  }[],
+  evaluationKind?: "pass" | "score",
+): InspectionAttemptResult["score"] {
+  let possible = 0;
+  let rawEarned = 0;
+  let scored = 0;
+  let unavailable = 0;
+  let hasGateFailure = false;
+  for (const { contribution, decision } of entries) {
+    if (decision.gate === "failed") hasGateFailure = true;
+    if (contribution.state === "earned") {
+      possible += contribution.points;
+      rawEarned += contribution.earned;
+      scored += 1;
+    } else if (contribution.state === "unavailable") {
+      possible += contribution.points;
+      unavailable += 1;
+    }
+  }
+  if (scored === 0 && unavailable === 0) {
+    if (evaluationKind === "score") {
+      return { state: "complete" as const, earned: 0, rawEarned: 0, zeroedByGate: hasGateFailure, possible: 0 };
+    }
+    return { state: "not-scored" as const };
+  }
+  if (unavailable > 0) return { state: "unavailable" as const, earned: rawEarned, possible, unavailable };
+  const zeroedByGate = hasGateFailure;
+  return { state: "complete" as const, earned: zeroedByGate ? 0 : rawEarned, rawEarned, zeroedByGate, possible };
 }

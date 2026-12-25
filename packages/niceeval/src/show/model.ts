@@ -141,6 +141,8 @@ export interface RunView {
     readonly evalId: string;
     readonly attemptOrdinal: number;
     readonly locator: string | undefined;
+    /** Verdict of the grading that a regraded result replaced. */
+    readonly replacedVerdict: Verdict | null | undefined;
     readonly state: MembershipAction | "pending";
     readonly execution:
       | { readonly state: "not-recorded" }
@@ -170,6 +172,9 @@ export interface AttemptView {
   readonly originRunId: string;
   readonly experimentId: string;
   readonly score: ScoredValue;
+  readonly grading: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["grading"];
+  readonly gradingChange: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["gradingChange"];
+  readonly otherGradings: InspectionSuccessDocumentFor<"attempt.get">["attempt"]["otherGradings"];
   readonly sections: {
     readonly assertions: SectionState;
     readonly sources: SectionState;
@@ -369,6 +374,7 @@ export function projectRun(document: InspectionSuccessDocumentFor<"run.get">): R
       evalId: member.evalId,
       attemptOrdinal: member.attemptOrdinal,
       locator: member.publication.state === "published" ? member.publication.attemptLocator : undefined,
+      replacedVerdict: member.replacedGrading?.verdict,
       state: member.state,
       execution:
         member.relation === null || member.outcome === null
@@ -407,6 +413,9 @@ export function projectAttempt(
     originRunId: value.core.originRunId,
     experimentId: value.originRun.experimentId,
     score: value.score,
+    grading: value.grading,
+    gradingChange: value.gradingChange,
+    otherGradings: value.otherGradings,
     sections: {
       assertions: value.sections.assertions.state,
       sources: value.sections.sources.state,

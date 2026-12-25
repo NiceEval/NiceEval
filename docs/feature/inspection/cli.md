@@ -34,6 +34,19 @@ agent 只需要知道 `niceeval show --json`，之后顺着每份 document 的 [
 `@<locator>` 指执行时的判分。成绩、断言、Note 与 Judge 用量取自 locator 指定的判分；执行、改动、源码、计时与产物属于 Attempt，不随判分变化。
 重判得到的判分总以带判分 ID 的 locator 输出，后来的 Run 沿用它时也一样。判分不存在时，命令失败并列出该 Attempt 已有的判分。
 
+`attempt.get` 用以下字段说明判分。`run.get` 不列出其它判分，因此重判不会改变旧 Run 的 JSON。
+
+| 字段 | 内容 |
+| --- | --- |
+| `grading` | 当前判分的 `gradingId`、所在的 `runId`、`cause`（`executed`、`replayed` 或 `judge-only`）与可空的 `baseGradingId` |
+| `gradingChange` | 与上一份判分相比的 Verdict、得分和变化的断言；执行时的判分为 `null`，上一份已删除时也为 `null` |
+| `otherGradings` | 同一 Attempt 的其它判分，按发布次序排列；没有时为空数组 |
+
+变化的断言写为 `changed`、`added` 或 `removed`。有名称的断言按分组与名称对应，没有名称的按判据种类对应，因此只改阈值而结果不变时不算变化。
+同一判据在两份判分中的数量不同时，无法判断哪一条是新增的，全部列为移除与新增。
+
+`run.get` 中由重判得到的位置，`state` 为 `regraded`，`publication` 带 `gradingId`，`replacedGrading` 给出被取代判分的 locator 与 Verdict。
+
 ### Attempt 的方面与 ID
 
 | 方面 | operation | ID 前缀（可省略方面词） |

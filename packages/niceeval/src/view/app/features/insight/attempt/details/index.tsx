@@ -18,7 +18,7 @@ import { Commands, Turns } from "./conversation.tsx";
 import { ExecutionTrace } from "./execution-trace.tsx";
 import { Artifacts, AttemptFileChanges } from "./files.tsx";
 import { Disclosure, Loaded } from "../../components/section.tsx";
-import { AttemptSummary, RecordingDetails } from "./summary.tsx";
+import { AttemptSummary, Gradings, RecordingDetails } from "./summary.tsx";
 import { AttemptUsage, ExternalUsage } from "./usage.tsx";
 
 const NO_POSITIONS: AttemptSources["positions"] = new Map();
@@ -44,6 +44,7 @@ export function AttemptDetails({
   return (
     <Col className={undefined}>
       <AttemptSummary attempt={attempt} locale={locale} />
+      <Gradings attempt={attempt} locale={locale} />
       <VerdictCauses attempt={attempt} />
       <Diagnostics attempt={attempt} />
       {shows("assertions", "source") ? (

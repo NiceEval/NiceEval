@@ -104,4 +104,84 @@ describe("results of a regraded Run", () => {
     expect(flat((await compare(again, regraded)).stdout)).toContain("graded with different criteria on the two sides");
     expect(await difference(original, again)).toMatchObject({ criteriaChangedEvalIds: [] });
   });
+
+  // @feature docs/feature/replayable-grading/cli.md
+  test("a regraded Attempt names its earlier grading, the changed Assertions and the other gradings", async () => {
+    const attemptOf = async (locator: string) =>
+      ((await showJsonDocuments(cwd, [locator]))[0] as InspectionSuccessDocumentFor<"attempt.get">).attempt;
+    const short = locatorOf(await readRun(original), "billing/refund");
+    const graded = locatorOf(await readRun(regraded), "billing/refund");
+    const later = await attemptOf(graded);
+    expect(later.grading).toMatchObject({ runId: regraded, cause: "replayed" });
+    // The unlabelled check only got another limit, so it is the same Assertion with the same result.
+    expect(later.gradingChange).toMatchObject({
+      base: short,
+      verdict: { from: "failed", to: "passed" },
+      assertions: [
+        { title: "Refund amount is correct", change: "changed", from: { result: "failed" }, to: { result: "passed" } },
+        { title: "Currency is named", change: "added", from: null, to: { result: "passed" } },
+      ],
+    });
+    expect(later.otherGradings).toMatchObject([{ locator: short, runId: original, cause: "executed", verdict: "failed" }]);
+    const first = await attemptOf(short);
+    expect(first).toMatchObject({ grading: { cause: "executed", baseGradingId: null }, gradingChange: null });
+    expect(first.otherGradings).toMatchObject([{ locator: graded, runId: regraded, cause: "replayed", verdict: "passed" }]);
+    const text = flat((await invokeCli(cwd, ["show", graded])).stdout);
+    expect(text).toContain("Verdict passed (was failed)");
+    expect(text).toContain(`regraded in run:${regraded} by replaying the recorded execution`);
+    expect(text).toContain("Refund amount is correct failed -> passed");
+    const unchanged = locatorOf(await readRun(regraded), "greeting");
+    expect((await invokeCli(cwd, ["show", unchanged])).stdout).not.toContain("(was ");
+  });
+
+  // @feature docs/feature/replayable-grading/cli.md
+  test("a Run marks its regraded results and names the verdict they replaced", async () => {
+    const slot = ({ run: { plannedAttempts } }: typeof before) => plannedAttempts.find(({ evalId }) => evalId === "billing/refund")!;
+    const short = locatorOf(await readRun(original), "billing/refund");
+    const value = slot(await readRun(regraded));
+    expect(value).toMatchObject({
+      state: "regraded",
+      publication: { action: "regraded", originRunId: original },
+      replacedGrading: { locator: short, verdict: "failed" },
+    });
+    expect(value.publication).toMatchObject({ attemptLocator: `${short}/${(value.publication as { gradingId: string }).gradingId}` });
+    const reused = slot(await readRun(carried));
+    expect(reused.state).toBe("carried");
+    expect(reused.replacedGrading).toBeUndefined();
+    const text = flat((await invokeCli(cwd, ["show", `run:${regraded}`])).stdout);
+    expect(text).toContain("Verdict passed (was failed)");
+  });
+
+  // Nested so that its Runs are written after the tests above, which list every grading.
+  describe("with a second regrade in a Run that is still active", () => {
+    let middle: string;
+    let graded: string;
+    let earlier: string;
+    const read = async () => flat((await invokeCli(cwd, ["show", graded])).stdout);
+
+    beforeAll(async () => {
+      const donorRunId = await run("donor");
+      middle = await publishRegradedRun(cwd, { sourceRunId: again, donorRunId });
+      const active = await publishRegradedRun(cwd, { sourceRunId: middle, donorRunId, cause: "judge-only", open: true });
+      graded = locatorOf(await readRun(active), "billing/refund");
+      earlier = locatorOf(await readRun(middle), "billing/refund");
+    }, 60_000);
+
+    // @feature docs/feature/replayable-grading/cli.md
+    test("the new grading opens before its Run finishes", async () => {
+      const text = await read();
+      expect(text).toContain("by asking the Judge again");
+      expect(text).toContain(`Compared with ${earlier}`);
+      expect(text).toContain("Changed assertions (0)");
+    });
+
+    // @feature docs/feature/replayable-grading/cli.md
+    test("the new grading still opens after its earlier grading was deleted", async () => {
+      const deleted = await invokeCli(cwd, ["run", "delete", middle, "--yes"]);
+      expect(deleted.code, deleted.stderr).toBe(0);
+      const text = await read();
+      expect(text).toContain("Compared with deleted grading");
+      expect(text).not.toContain("Changed assertions");
+    });
+  });
 });

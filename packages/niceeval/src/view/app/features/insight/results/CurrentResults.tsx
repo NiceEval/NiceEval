@@ -15,6 +15,7 @@ import {
   type ClosedOverview,
   type CurrentResultRow,
 } from "./model.ts";
+import { attemptHref } from "../../../../attempt-route.ts";
 
 type Project = InspectionSuccessDocumentFor<"project.get">["project"];
 type ProjectSlot = Project["plannedAttempts"][number];
@@ -26,10 +27,6 @@ function metricText(value: Metric, locale: Locale, partial: string, unit: string
       ? metricStateText(value.state, locale)
       : formatMetricScalar(value.value, unit, undefined, locale);
   return value.state === "partial" ? `${number} (${partial})` : number;
-}
-
-function attemptHref(locator: string): string {
-  return `#/attempt/${encodeURIComponent(locator.startsWith("@") ? locator.slice(1) : locator)}`;
 }
 
 function isSourceReviewedSlot(slot: ProjectSlot): boolean {

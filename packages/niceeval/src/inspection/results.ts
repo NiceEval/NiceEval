@@ -40,6 +40,7 @@ import { CurrencyCodeSchema } from "../record/family/source-receipt/codec.ts";
 
 import {
   ExperimentIdSchema,
+  GradingIdSchema,
   RunIdSchema,
   Sha256DigestSchema,
   SourceItemIdSchema,
@@ -358,6 +359,50 @@ export const InspectionScoredValueSchema = Schema.Union([
 ]);
 export type InspectionScoredValue = Schema.Schema.Type<typeof InspectionScoredValueSchema>;
 const VerdictSchema = Schema.NullOr(Schema.Literals(["passed", "failed", "scored", "errored", "skipped"]));
+const GradingCauseSchema = Schema.Literals(["executed", "replayed", "judge-only"]);
+const GradedAssertionSchema = Schema.Struct({
+  entryId: Schema.String,
+  result: Schema.Literals(["passed", "failed", "measured", "unavailable", "errored"]),
+  /** Null for an Assertion without points. */
+  earned: Schema.NullOr(Schema.Number),
+});
+const GradingFields = {
+  /** The grading that the Verdict, score, Assertions, notes and Judge usage come from. */
+  grading: Schema.Struct({
+    gradingId: GradingIdSchema,
+    runId: RunIdSchema,
+    cause: GradingCauseSchema,
+    baseGradingId: Schema.NullOr(GradingIdSchema),
+  }),
+  /** Null for the grading made during the execution, or when the base grading was deleted. */
+  gradingChange: Schema.NullOr(
+    Schema.Struct({
+      base: Schema.String,
+      verdict: Schema.Struct({ from: VerdictSchema, to: VerdictSchema }),
+      score: Schema.Struct({ from: InspectionScoredValueSchema, to: InspectionScoredValueSchema }),
+      /** Assertions that were added, removed, or have another result. */
+      assertions: Schema.Array(
+        Schema.Struct({
+          groupPath: Schema.Array(Schema.String),
+          title: Schema.String,
+          change: Schema.Literals(["changed", "added", "removed"]),
+          from: Schema.NullOr(GradedAssertionSchema),
+          to: Schema.NullOr(GradedAssertionSchema),
+        }),
+      ),
+    }),
+  ),
+  /** The remaining gradings of this Attempt, in publication order. */
+  otherGradings: Schema.Array(
+    Schema.Struct({
+      locator: Schema.String,
+      runId: RunIdSchema,
+      cause: GradingCauseSchema,
+      verdict: VerdictSchema,
+      score: InspectionScoredValueSchema,
+    }),
+  ),
+} as const;
 const AttemptCoverageFactSchema = Schema.Struct({
   channel: Schema.Literals(["events", "actions", "messages", "usage", "status", "data"]),
   status: Schema.Literals(["complete", "partial", "unavailable"]),
@@ -490,6 +535,7 @@ export const InspectionAttemptResultSchema = Schema.Struct({
   sections: SectionsSchema,
   verdict: VerdictSchema,
   score: InspectionScoredValueSchema,
+  ...GradingFields,
   evidenceCoverage: Schema.Array(AttemptCoverageFactSchema),
   limitations: Schema.Array(AttemptLimitationSchema),
 });
@@ -1572,6 +1618,8 @@ const RunOverviewMemberSchema = Schema.Struct({
   state: Schema.Literals(["executed", "regraded", "carried", "accepted", "not-dispatched", "interrupted", "pending"]),
   relation: Schema.NullOr(Schema.Literals(["origin", "reference"])),
   outcome: Schema.NullOr(Schema.Literals(["completed", "errored", "cancelled", "interrupted"])),
+  /** The grading that a regraded result replaced; absent when it was deleted. */
+  replacedGrading: Schema.optionalKey(Schema.Struct({ locator: Schema.String, verdict: VerdictSchema })),
   coverage: RunOverviewCoverageSchema,
   usage: RunOverviewUsageSchema,
   limitations: Schema.Array(RunOverviewMemberLimitationSchema),

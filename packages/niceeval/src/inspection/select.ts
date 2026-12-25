@@ -7,7 +7,7 @@ import { assertionTitle } from "../assertions/record/title.ts";
 import { assertionCursor } from "./assertion-page.ts";
 import { showCommand } from "./addressing.ts";
 import { inspectionLinks } from "./links.ts";
-import { archivedAttemptOf, archivedGradingOf, archivedScore } from "./archived.ts";
+import { archivedAttemptOf } from "./archived.ts";
 import { inspectRunPresentation } from "./experiment-presentation.ts";
 import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
 import { stoppedAssertion } from "./stop.ts";
@@ -27,7 +27,10 @@ import { combineTotalUsageCosts, summarizeJudgeUsage } from "../o11y/judge-usage
 import { pageTotalUsageCosts } from "../o11y/cost-gaps.ts";
 
 import { encodeAttemptLocator, encodeGradedLocator } from "../attempt-locator.ts";
-import { attemptFailedGates, attemptVerdict, attemptVerdictCauses } from "./verdict.ts";
+import { attemptGradingFacts, baseGradingOf } from "./gradings.ts";
+import { attemptFailedGates, attemptVerdictCauses, summarizeAttempt } from "./verdict.ts";
+import { GradingIdSchema } from "../record/codec/identifiers.ts";
+export { assertionScore } from "./verdict.ts";
 import type { AssertionCoverage, AssertionLimitation } from "../assertions/record/model.ts";
 import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../record/family/current.ts";
 import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
@@ -555,7 +558,7 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
       const resolved = requireAttemptFromSource(source, operation.kind, operation.locator);
       return {
         ...resultMetadata(source, operation.kind, attemptRuns(resolved), [], [], [operation.locator]),
-        attempt: decodeRequiredResult(operation.kind, InspectionAttemptResultSchema, attemptDetail(resolved)),
+        attempt: decodeRequiredResult(operation.kind, InspectionAttemptResultSchema, attemptDetail(source, resolved)),
       };
     }
     case "attempt.assertions": {
@@ -1364,23 +1367,6 @@ export function selectInspectionAttemptSummary(
   });
 }
 
-function summarizeAttempt(
-  resolved: ResolvedInspectionAttempt,
-  assertions: ReturnType<typeof readInspectionAssertions>,
-): Pick<InspectionAttemptResult, "verdict" | "score"> {
-  const archived = archivedGradingOf(resolved);
-  return {
-    verdict: attemptVerdict(resolved, assertions) ?? null,
-    score:
-      archived === undefined
-        ? assertionScore(
-            assertions.state === "available" ? assertions.value.entries : [],
-            assertions.state === "available" ? assertions.value.evaluationKind : undefined,
-          )
-        : archivedScore(archived),
-  };
-}
-
 function traceAttachments(resolved: ResolvedInspectionAttempt): AttemptTraceAttachments {
   const attemptCost = attemptAttachment(resolved, NiceEvalRecordAttachments.attemptCost.family);
   const models = resolved.origin.run.context.execution.models;
@@ -1406,7 +1392,7 @@ function traceAttachments(resolved: ResolvedInspectionAttempt): AttemptTraceAtta
 
 // @concord-code
 // @concord-implements docs/feature/inspection/library.md#attempt-install-facts
-function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptResult {
+function attemptDetail(source: InspectionFactSource, resolved: ResolvedInspectionAttempt): InspectionAttemptResult {
   const assertions = readInspectionAssertions(resolved);
   const { skip } = resolved.grading.document;
   const summary = summarizeAttempt(resolved, assertions);
@@ -1452,6 +1438,7 @@ function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptRe
     assertions: assertionIndex(assertions),
     sections: attemptSections(resolved),
     ...summary,
+    ...attemptGradingFacts(source, resolved),
     evidenceCoverage: attemptEvidenceCoverage(resolved),
     limitations: attemptLimitations(resolved, assertions.state === "available" ? assertions.value.entries : []),
   };
@@ -1650,6 +1637,7 @@ function runDetail(
             attemptLocator: resolved?.locator ?? binding.attemptLocator,
             originRunId: binding.originRunId,
             originPlannedAttemptId: binding.originSlotId,
+            gradingId: decodeRequiredResult("run.get", GradingIdSchema, binding.gradingId),
           };
         if (binding.state === "absent") return { state: "absent", reason: binding.reason };
         return { state: "pending" };
@@ -1753,6 +1741,8 @@ function runDetail(
           : "invalid";
       }
       const usage = projectAttemptUsage(traceAttachments(resolved));
+      const replaced =
+        targetMember.action === "regraded" ? baseGradingOf(selectedResource.source, resolved) : undefined;
       const memberLimitations: Member["limitations"] = [
         ...coverageLimitations.map((detail) => ({ kind: "coverage" as const, detail })),
         ...usage.limitations.map((detail) => ({ kind: "usage" as const, detail })),
@@ -1766,6 +1756,9 @@ function runDetail(
           state: targetMember.action,
           relation: resolved.attempt.originRunId === value.runId ? "origin" : "reference",
           outcome: resolved.attempt.outcome,
+          ...(replaced === undefined
+            ? {}
+            : { replacedGrading: { locator: replaced.locator, verdict: summarizeAttempt(replaced).verdict } }),
           coverage: {
             state: coverageState(),
             facts: coverageFacts,
@@ -1843,40 +1836,6 @@ function aggregateRunOverviewState(
   if (states.every((state) => state === "not-archived")) return "not-archived";
   if (states.every((state) => state === "invalid")) return "invalid";
   return "partial";
-}
-
-export function assertionScore(
-  entries: readonly {
-    readonly contribution: import("../assertions/record/model.ts").ScoreContribution;
-    readonly decision: { readonly gate: import("../assertions/record/model.ts").GateDisposition };
-  }[],
-  evaluationKind?: "pass" | "score",
-): InspectionAttemptResult["score"] {
-  let possible = 0;
-  let rawEarned = 0;
-  let scored = 0;
-  let unavailable = 0;
-  let hasGateFailure = false;
-  for (const { contribution, decision } of entries) {
-    if (decision.gate === "failed") hasGateFailure = true;
-    if (contribution.state === "earned") {
-      possible += contribution.points;
-      rawEarned += contribution.earned;
-      scored += 1;
-    } else if (contribution.state === "unavailable") {
-      possible += contribution.points;
-      unavailable += 1;
-    }
-  }
-  if (scored === 0 && unavailable === 0) {
-    if (evaluationKind === "score") {
-      return { state: "complete" as const, earned: 0, rawEarned: 0, zeroedByGate: hasGateFailure, possible: 0 };
-    }
-    return { state: "not-scored" as const };
-  }
-  if (unavailable > 0) return { state: "unavailable" as const, earned: rawEarned, possible, unavailable };
-  const zeroedByGate = hasGateFailure;
-  return { state: "complete" as const, earned: zeroedByGate ? 0 : rawEarned, rawEarned, zeroedByGate, possible };
 }
 
 function attemptEvidenceCoverage(resolved: ResolvedInspectionAttempt): InspectionAttemptResult["evidenceCoverage"] {

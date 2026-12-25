@@ -32,6 +32,7 @@ import { startExternalRecordImport } from "../../record/sqlite/external-record-i
 import { ProjectConfiguration, type ProjectConfigurationService } from "../../cli/project-configuration.ts";
 import { openCurrentProjectSource } from "../../inspection/project-source.ts";
 import { projectInput } from "../../inspection/project-input.ts";
+import { attemptRoute } from "../attempt-route.ts";
 import { ViewBrowser } from "../browser.ts";
 import { renderViewLifecycleEvent } from "../protocol.ts";
 import { buildViewGeneration } from "../render.ts";
@@ -179,7 +180,7 @@ function runView(argv: readonly string[]): Effect.Effect<number, Error, Requirem
           Effect.mapError((cause) => (cause instanceof CliFeatureError ? cause : failure("validate selection", cause))),
         );
       function selectedEntryPath(): string {
-        if (address.locator !== undefined) return `/attempt/${encodeURIComponent(address.locator.slice(1))}`;
+        if (address.locator !== undefined) return attemptRoute(address.locator);
         const [experimentId] = address.experimentIds;
         if (address.experimentIds.length === 1 && experimentId !== undefined)
           return `/experiment/${encodeURIComponent(experimentId)}`;
