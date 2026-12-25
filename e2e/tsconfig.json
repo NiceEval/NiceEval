@@ -1,0 +1,27 @@
+{
+  "extends": "../packages/niceeval/tsconfig.json",
+  "compilerOptions": {
+    // Scenarios install NiceEval on their own. These paths check them against the workspace source instead,
+    // and keep an older local install in a scenario directory out of the result.
+    "customConditions": ["niceeval-source"],
+    "paths": {
+      "niceeval": ["../packages/niceeval/src/index.ts"],
+      "niceeval/adapter": ["../packages/niceeval/src/agents/index.ts"],
+      "niceeval/expect": ["../packages/niceeval/src/expect/index.ts"],
+      "niceeval/inspection": ["../packages/niceeval/src/inspection/public.ts"],
+      "niceeval/judge": ["../packages/niceeval/src/judge/index.ts"],
+      "niceeval/reporters": ["../packages/niceeval/src/runner/reporters/index.ts"],
+      "niceeval/sandbox": ["../packages/niceeval/src/sandbox/index.ts"],
+      "@niceeval/testkit": ["../packages/testkit/src/index.ts"],
+      "effect": ["../node_modules/effect/dist/index.d.ts"],
+      "effect/*": ["../node_modules/effect/dist/*.d.ts"]
+    },
+    "types": ["node"],
+    "erasableSyntaxOnly": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  // Scenarios join this list once they have no type errors.
+  "include": ["eval/**/*.ts", "eval-built/**/*.ts"],
+  "exclude": ["**/node_modules"]
+}

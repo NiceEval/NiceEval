@@ -171,9 +171,9 @@ test.concurrent("值与连续 Match 登记可审阅的检查结果", async () =>
       let latest: {
         stage: "prepare" | "invoke" | "observe" | "outcome";
         operation: string;
-        entryId?: string;
-        detailIndex?: number;
-        detailTotal?: number;
+        entryId?: string | undefined;
+        detailIndex?: number | undefined;
+        detailTotal?: number | undefined;
       } = { stage: "prepare", operation: "case" };
       let stageStartedAt = startedAt;
       let commandCount = 0;
