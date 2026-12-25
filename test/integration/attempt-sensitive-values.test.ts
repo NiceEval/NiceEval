@@ -285,7 +285,7 @@ describe("names of Assertions that contain a registered value", () => {
   let titles: readonly string[];
   let stored: Record<"record" | "archive", string>;
   beforeAll(async () => {
-    const { cwd, results, store, archive, cli, dispose } = await createArchiveProject("niceeval-sensitive-labels", {
+    const { results, store, archive, cli, dispose } = await createArchiveProject("niceeval-sensitive-labels", {
       "evals/named.eval.ts": `
         import { equals } from "niceeval/expect";
         import agent from "../agent.ts";
