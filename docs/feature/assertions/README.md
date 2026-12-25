@@ -166,6 +166,9 @@ Score Eval 使用 `handle.score(points)` 或 `t.score(points)` 写明贡献。�
 - 条件不满足后，继续登记检查会因停止状态而抛错；这个错误由漏写 `await` 引起，不另记为 `errored`。作者代码的其它错误照常为 `errored`。
 
 漏写 `await` 的 `t.group()` 同样在结束时等待；它失败时给出同一警告，组内的作者错误使 Attempt 为 `errored`。
+漏写 `await` 的 `t.send()`、`respond()`、`respondAll()`、`sendFile()` 与模拟用户的 `reply()`、`continue()` 也在结束时等待，无论成败都给出同一警告。Turn 失败按正常等待时的规则判定，Agent 或参数的错误使 Attempt 为 `errored`。
+`test(t)` 因作者错误、`.require()` 或 `t.skip()` 提前结束时，不再等待这些 Turn。
+
 `const check = handle.require()` 之后再 `await check` 是正常写法，不警告。
 
 影响只限于所在的 Attempt，同批其它 Eval 不受影响。作者自己创建的 Promise（没有等待的 `async` 函数、`.then()` 的返回值）不在此列，由作者负责等待。

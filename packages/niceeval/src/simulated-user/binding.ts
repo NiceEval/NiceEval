@@ -26,6 +26,8 @@ export interface SimulatedUserSession<Kind extends "pass" | "score"> {
   ): { drive(answer: SimulatedUserAnswer): Promise<TurnHandle<Kind>>; readonly fail: () => void };
   /** Applies the Session's failed-Turn rule to the last Turn of one public call. */
   settle(turn: TurnHandle<Kind>, options: DriveOptions | undefined): Promise<TurnHandle<Kind>>;
+  /** Keeps a public call the author did not `await` inside its Attempt. */
+  drive<Value>(method: string, run: () => Promise<Value>): Promise<Value>;
 }
 
 /** The pi owner retains conversation history, but never drives an Agent Session. */
@@ -192,23 +194,23 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
       deps.onFactRead();
       return Object.freeze([...producedTurns]);
     },
-    async reply(turn: TurnHandle<Kind>, options?: DriveOptions): Promise<TurnHandle<Kind>> {
-      return await session.settle(await replyOnce(turn), options);
-    },
-    async continue(initialTurn: TurnHandle<Kind>, loopOptions?: ContinueUserOptions): Promise<TurnHandle<Kind>> {
-      const maxReplies = loopOptions?.maxReplies ?? 6;
-      if (!Number.isSafeInteger(maxReplies) || maxReplies < 0) {
-        throw new TypeError("user.continue() maxReplies must be a non-negative safe integer.");
-      }
-      if (maxReplies === 0) return initialTurn;
-      let current = await replyOnce(initialTurn);
-      let count = 1;
-      while (current.status === "waiting" && count < maxReplies) {
-        current = await replyOnce(current);
-        count += 1;
-      }
-      return await session.settle(current, loopOptions);
-    },
+    reply: (turn: TurnHandle<Kind>, options?: DriveOptions): Promise<TurnHandle<Kind>> =>
+      session.drive("user.reply()", async () => await session.settle(await replyOnce(turn), options)),
+    continue: (initialTurn: TurnHandle<Kind>, loopOptions?: ContinueUserOptions): Promise<TurnHandle<Kind>> =>
+      session.drive("user.continue()", async () => {
+        const maxReplies = loopOptions?.maxReplies ?? 6;
+        if (!Number.isSafeInteger(maxReplies) || maxReplies < 0) {
+          throw new TypeError("user.continue() maxReplies must be a non-negative safe integer.");
+        }
+        if (maxReplies === 0) return initialTurn;
+        let current = await replyOnce(initialTurn);
+        let count = 1;
+        while (current.status === "waiting" && count < maxReplies) {
+          current = await replyOnce(current);
+          count += 1;
+        }
+        return await session.settle(current, loopOptions);
+      }),
   });
   BOUND_USERS.add(handle);
   return handle;

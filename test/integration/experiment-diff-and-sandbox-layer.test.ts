@@ -98,6 +98,7 @@ describe("sandboxLayer variadic shorthand, Experiment default diff, and User API
         assertCurrent: () => ({ sessionId: "s1", turnId: `t-${turnIndex}` }),
         acquire: () => () => {},
         settle: async (turn) => turn,
+        drive: async (_method, run) => await run(),
         begin: () => ({
           async drive() {
             turnIndex += 1;

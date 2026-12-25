@@ -22,6 +22,16 @@ const PASS = {
     `  await t.check(1, equals(2)).require();`,
     `});`,
   ],
+  "send-failed": [`t.send("fail"); // MISSING`, `await setTimeout(200);`, `t.check(1, equals(1));`],
+  "send-failed-last": [`t.send("fail"); // MISSING`],
+  "send-ok": [`t.send("go"); // MISSING`],
+  "send-allowed": [`await t.send("fail", { allowFailed: true });`],
+  "send-awaited": [`await t.send("fail");`],
+  "send-later": [`const turns = [t.newSession().send("go"), t.newSession().send("go")];`, `await Promise.all(turns);`],
+  "send-threw": [`t.send("throw"); // MISSING`],
+  "send-file": [`t.sendFile("missing.png"); // MISSING`],
+  respond: [`t.respond("yes"); // MISSING`],
+  "respond-all": [`t.respondAll("yes"); // MISSING`],
   "group-threw": [`t.group("steps", async () => { throw new Error("group failure"); }); // MISSING`],
 };
 const SCORE = {
@@ -81,7 +91,10 @@ beforeAll(async () => {
         `import adapter from "../adapter.ts";`,
         `import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";`,
         `const agent = defineAgent({ name: "quiet", evidenceCoverage: completeEvidenceCoverage,`,
-        `  send: async () => ({ status: "completed", events: [] }) });`,
+        `  send: async ({ text }) => {`,
+        `    if (text === "throw") throw new Error("agent failure");`,
+        `    return { status: text === "fail" ? "failed" : "completed", events: [] };`,
+        `  } });`,
         `export default defineExperiment({ adapter: ${target}, evals: ${JSON.stringify(Object.keys(evals))}, attempts: 1 });`,
       ].join("\n"),
     );
@@ -124,6 +137,9 @@ test.each([
   ["group", "failed"],
   ["adapter-unmet", "failed"],
   ["satisfied", "passed"],
+  ["send-failed", "failed"],
+  ["send-failed-last", "failed"],
+  ["send-ok", "passed"],
   ["score-unmet", "scored"],
 ])("%s keeps its own verdict %s and names the line that misses await", (id, expected) => {
   expect(verdict(id)).toBe(expected);
@@ -136,9 +152,13 @@ test.each([
 test.each([
   ["threw", "author failure"],
   ["group-threw", "group failure"],
+  ["send-threw", "agent failure"],
+  ["send-file", "missing.png"],
+  ["respond", "exactly one pending input request"],
+  ["respond-all", "no pending input request"],
 ])("%s reports the author's own error", (id, message) => {
   expect(verdict(id)).toBe("errored");
-  expect(reason(id)).toBe(message);
+  expect(reason(id)).toContain(message);
   expect(warnings(id)).toHaveLength(1);
 });
 
@@ -147,7 +167,10 @@ test("Evals beside a missing await still finish, and a Promise awaited later is 
   expect(verdict("normal")).toBe("passed");
   expect(verdict("later")).toBe("passed");
   expect(verdict("caught")).toBe("failed");
-  for (const id of ["normal", "later", "caught"]) expect(warnings(id)).toEqual([]);
+  expect(verdict("send-later")).toBe("passed");
+  expect(verdict("send-allowed")).toBe("passed");
+  expect(verdict("send-awaited")).toBe("failed");
+  for (const id of ["normal", "later", "caught", "send-later", "send-allowed", "send-awaited"]) expect(warnings(id)).toEqual([]);
   expect(runs.map(({ code }) => code)).toEqual([1, 0, 1]);
 });
 

@@ -1091,6 +1091,11 @@ class AssertionsRuntimeImplementation {
     readonly location: SourceLoc | undefined;
     readonly promise: AuthorPromise<unknown>;
   }[] = [];
+  private readonly drives: {
+    readonly method: string;
+    readonly location: SourceLoc | undefined;
+    readonly promise: AuthorPromise<unknown>;
+  }[] = [];
   private closing = false;
   private closingReason: "attempt-sealing" | "attempt-interrupted" = "attempt-sealing";
   private sealStarted = false;
@@ -1861,14 +1866,24 @@ class AssertionsRuntimeImplementation {
     }
   }
 
-  /** Waits for every `.require()` and group the author did not, including ones started meanwhile. */
-  async settleUnawaited(): Promise<UnawaitedControls> {
+  trackDrive<Value>(method: string, location: SourceLoc | undefined, source: Promise<Value>): Promise<Value> {
+    const promise = AuthorPromise.track(source);
+    this.drives.push({ method, location, promise });
+    return promise;
+  }
+
+  /**
+   * Waits for every `.require()`, group and, with `includeDrives`, Turn the author did not, including
+   * ones started meanwhile.
+   */
+  async settleUnawaited(includeDrives: boolean): Promise<UnawaitedControls> {
     const seen = new Set<AuthorPromise<unknown>>();
     let stopped = false;
     let failure: UnawaitedControls["failure"];
-    const failedGroups = new Set<AuthorPromise<unknown>>();
+    const failed = new Set<AuthorPromise<unknown>>();
+    const started = () => (includeDrives ? [...this.groups, ...this.drives] : this.groups);
     for (;;) {
-      const next = [...this.requires.values(), ...this.groups.map((group) => group.promise)].find(
+      const next = [...this.requires.values(), ...started().map(({ promise }) => promise)].find(
         (promise) => promise !== undefined && !promise.consumed && !seen.has(promise),
       );
       if (next === undefined) break;
@@ -1876,7 +1891,7 @@ class AssertionsRuntimeImplementation {
       try {
         await next.settled();
       } catch (error) {
-        failedGroups.add(next);
+        failed.add(next);
         if (isAssertionStop(error) || (isStopLatchedClosure(error) && this.stopped !== undefined)) stopped = true;
         else if (!(error instanceof AssertionAuthoringClosedError)) failure ??= { error };
       }
@@ -1901,9 +1916,15 @@ class AssertionsRuntimeImplementation {
     }
     for (const { title, location, promise } of this.groups) {
       // A finished group changed nothing; only a failed one hid something from the author.
-      if (promise.consumed || !failedGroups.has(promise)) continue;
+      if (promise.consumed || !failed.has(promise)) continue;
       messages.push(
         `Missing await${at(location)}: later steps did not wait for t.group(${JSON.stringify(title)}), which failed. Add await before the call.`,
+      );
+    }
+    for (const { method, location, promise } of includeDrives ? this.drives : []) {
+      if (promise.consumed) continue;
+      messages.push(
+        `Missing await${at(location)}: later steps did not wait for ${method}${failed.has(promise) ? ", which failed" : ""}. Add await before the call.`,
       );
     }
     return { messages, stop: stopped ? this.stopped : undefined, failure };
@@ -2763,12 +2784,23 @@ export function unusedAssertionsError(
   return runtime === undefined ? undefined : sourceCaptureRuntime(runtime)?.unusedAssertions();
 }
 
+/** @internal Wraps the Promise of an author-facing method that drives a Turn. */
+export function trackAuthorDrive<Value>(
+  runtime: AssertionsRuntime<"pass" | "score">,
+  method: string,
+  location: SourceLoc | undefined,
+  source: Promise<Value>,
+): Promise<Value> {
+  return sourceCaptureRuntime(runtime)?.trackDrive(method, location, source) ?? source;
+}
+
 /** @internal Called once when `test(t)` ends, before the Attempt closes authoring. */
 export function settleUnawaitedControls(
   runtime: AssertionsRuntime<"pass" | "score"> | undefined,
+  includeDrives: boolean,
 ): Promise<UnawaitedControls | undefined> {
   const implementation = runtime === undefined ? undefined : sourceCaptureRuntime(runtime);
-  return implementation?.settleUnawaited() ?? Promise.resolve(undefined);
+  return implementation?.settleUnawaited(includeDrives) ?? Promise.resolve(undefined);
 }
 
 /** @internal Detached immutable journal for the Runner source producer. */
