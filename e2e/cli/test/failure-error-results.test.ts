@@ -1,6 +1,6 @@
 // rerun: pnpm e2e test --repo cli -- --run test/failure-error-results.test.ts
 
-import { only } from "@niceeval/testkit";
+import { defined, only } from "@niceeval/testkit";
 import { expect, test } from "vitest";
 import { cliE2E } from "./context.ts";
 
@@ -58,9 +58,18 @@ test.concurrent("大型 Assertions document 完整发布并保持成功退出", 
 
       expect(result.exitCode, result.diagnostic()).toBe(0);
       expect(result.stderr).toBe("");
-      expect(result.stdout).toContain("Gates 4096 pass");
+      expect(result.stdout).toContain("1 passed · 0 failed · 0 errored");
+      // docs/feature/experiments/cli/README.md: exp does not list passing Assertions; show reads them.
+      expect(result.stdout).not.toContain("界");
       expect(result.stderr).not.toContain("niceeval error:");
       expect(result.stdout).not.toContain("niceeval error:");
+
+      const run = await niceeval.run(["show", defined(result.stdout.match(/show: niceeval show (run:\S+)/u))[1]!]);
+      expect(run.exitCode, run.diagnostic()).toBe(0);
+      const [locator] = defined(run.stdout.match(/@[0-9A-Z]{13}/u), run.diagnostic());
+      const assertions = await niceeval.run(["show", locator, "assertions"]);
+      expect(assertions.exitCode, assertions.diagnostic()).toBe(0);
+      expect(assertions.stdout).toContain("Gates 4096 pass");
     },
   );
 });
