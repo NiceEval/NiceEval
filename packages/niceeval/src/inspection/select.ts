@@ -314,7 +314,13 @@ function experimentResults(source: InspectionFactSource, ids: readonly string[],
     );
     if (assessments.length !== positions.size || assessments.some(isSuperseded)) {
       const overview = aggregateProjectPositions(current, new Set(ids), assessments, matching);
-      const retained = new Set(assessments.filter((slot) => !isSuperseded(slot)).map((slot) => slot.experimentId));
+      // A position that could not be planned still belongs to the recorded plan.
+      const unplanned = current.target.unplanned.filter((slot) =>
+        positions.has(positionKey(slot.experimentId, slot.evalId, slot.attempt)),
+      );
+      const retained = new Set(
+        [...assessments.filter((slot) => !isSuperseded(slot)), ...unplanned].map((slot) => slot.experimentId),
+      );
       return { matching: matching.filter(({ run }) => retained.has(run.experimentId)), selected, overview };
     }
   }

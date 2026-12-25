@@ -349,7 +349,10 @@ function referenceSummary(project: InspectionProjectResult, attempts: ReferenceA
     {
       kind: "keyValue",
       entries: [
-        { key: "Previous attempts", value: `${previous.length} of ${project.coverage.gaps} needing a run` },
+        {
+          key: "Previous attempts",
+          value: `${previous.length} of ${project.coverage.gaps - undeterminedCount(project)} needing a run`,
+        },
         {
           key: "Verdicts",
           value: (pass.length === 0
@@ -403,6 +406,8 @@ function changedSelectorSummary(gaps: readonly ProjectGap[]): string {
   return visible.join(", ");
 }
 
+const CANNOT_TELL = "Cannot tell if it still applies";
+
 function gapReasonSummary(gap: ProjectGap, changes: string): string {
   const reason: string = gap.reason;
   switch (reason) {
@@ -426,6 +431,8 @@ function gapReasonSummary(gap: ProjectGap, changes: string): string {
       return "Needs rerun: source could not be resolved";
     case "stateful-input":
       return "Reruns every time: uses state";
+    case "applicability-unknown":
+      return CANNOT_TELL;
     default:
       return "Needs rerun: evidence missing";
   }
@@ -443,6 +450,55 @@ function projectGaps(project: InspectionProjectResult, experimentId: string): Pr
   );
 }
 
+const isUndetermined = (gap: ProjectGap): boolean => gap.reason === "applicability-unknown";
+
+/** Positions that a new Run would fill. Undetermined positions wait for their blocker, not for a rerun. */
+function gapsToRun(project: InspectionProjectResult, experimentId: string): ProjectGap[] {
+  return projectGaps(project, experimentId).filter((gap) => !isUndetermined(gap));
+}
+
+function undeterminedCount(project: InspectionProjectResult): number {
+  return project.plannedAttempts.filter((slot) => slot.state === "gap" && isUndetermined(slot)).length;
+}
+
+/** Counts undetermined positions per Experiment, then states each distinct blocker once. */
+function undeterminedPanel(project: InspectionProjectResult): TerminalBlock[] {
+  const byExperiment = project.experiments.flatMap(({ experimentId }) => {
+    const gaps = projectGaps(project, experimentId).filter(isUndetermined);
+    return gaps.length === 0 ? [] : [{ experimentId, gaps }];
+  });
+  if (byExperiment.length === 0) return [];
+  const blockers = new Map(
+    byExperiment.flatMap(({ gaps }) =>
+      gaps.flatMap(({ blocker }) => (blocker === undefined ? [] : [[JSON.stringify(blocker), blocker] as const])),
+    ),
+  );
+  return [
+    {
+      meta: undefined,
+      footerCommand: undefined,
+      capWidth: true,
+      kind: "panel",
+      title: CANNOT_TELL,
+      blocks: [
+        ...byExperiment.map(({ experimentId, gaps }) => ({
+          meta: undefined,
+          attachNext: false,
+          kind: "divider" as const,
+          title: `${experimentId}  ${gaps.length} cannot tell`,
+        })),
+        ...[...blockers.values()].map(({ summary, actions }) => ({
+          kind: "keyValue" as const,
+          entries: [
+            { key: "Cause", value: summary },
+            ...actions.map((action, index) => ({ key: index === 0 ? "Fix" : "", value: action })),
+          ],
+        })),
+      ],
+    },
+  ];
+}
+
 function isSourceReviewedSlot(slot: InspectionProjectResult["plannedAttempts"][number]): boolean {
   return (
     slot.state === "reuse" && slot.explanation?.kind === "match" && slot.explanation.via.includes("source-review/v1")
@@ -457,11 +513,9 @@ function projectSourceReviewedCount(project: InspectionProjectResult, experiment
 
 export function currentProjectNextCommands(project: InspectionProjectResult): readonly string[] {
   const experiments = project.experiments
-    .filter((experiment) => experiment.denominator.missing > 0)
-    .sort(
-      (left, right) =>
-        right.denominator.missing - left.denominator.missing || left.experimentId.localeCompare(right.experimentId),
-    );
+    .map(({ experimentId }) => ({ experimentId, count: gapsToRun(project, experimentId).length }))
+    .filter(({ count }) => count > 0)
+    .sort((left, right) => right.count - left.count || left.experimentId.localeCompare(right.experimentId));
   const count = experiments.length > 3 ? 2 : 3;
   const commands = experiments.slice(0, count).map((experiment) => `niceeval exp ${experiment.experimentId} --dry`);
   if (experiments.length > 3)
@@ -474,7 +528,7 @@ export function renderCurrentExperimentNeedsRun(project: InspectionProjectResult
   const blocks: TerminalBlock[] = [];
   if (project.coverage.gaps === 0) return "";
   for (const experiment of project.experiments) {
-    const gaps = projectGaps(project, experiment.experimentId);
+    const gaps = gapsToRun(project, experiment.experimentId);
     if (gaps.length === 0) continue;
     const first = gaps[0]!;
     const key = explanationKey(first.explanation);
@@ -514,7 +568,7 @@ export function renderCurrentExperimentNeedsRun(project: InspectionProjectResult
       ],
     });
   }
-  return terminal(blocks);
+  return terminal([...blocks, ...undeterminedPanel(project)]);
 }
 
 export function renderOverview(
@@ -530,6 +584,10 @@ export function renderOverview(
   const displayNames = sharedExperimentDisplayNames(selectedRuns);
   const all = options.all;
   const current = options.source.kind === "current" ? options.source.project : undefined;
+  const cannotTell = current === undefined ? 0 : undeterminedCount(current);
+  const needRun = current === undefined ? 0 : current.coverage.gaps - cannotTell;
+  // A zero is only worth stating when nothing else explains the missing results.
+  const showNeedRun = needRun > 0 || cannotTell === 0;
   const sourceReviewedTotal = current === undefined ? 0 : projectSourceReviewedCount(current);
   function resultsTitle(): string {
     if (current !== undefined) return "Current results";
@@ -558,7 +616,8 @@ export function renderOverview(
                       },
                     ]
                   : []),
-                { key: "Need a run", value: String(current.coverage.gaps) },
+                ...(showNeedRun ? [{ key: "Need a run", value: String(needRun) }] : []),
+                ...(cannotTell > 0 ? [{ key: "Cannot tell", value: String(cannotTell) }] : []),
                 {
                   key: "Verdicts",
                   value: aggregateVerdictSummary(value.totals),
@@ -610,7 +669,10 @@ export function renderOverview(
                     { maxWidth: 40, header: "Adapter" },
                     { maxWidth: 40, header: "Model" },
                   ]
-                : [{ maxWidth: 40, header: "Need a run" }]),
+                : [
+                    ...(showNeedRun ? [{ maxWidth: 40, header: "Need a run" }] : []),
+                    ...(cannotTell > 0 ? [{ maxWidth: 40, header: "Cannot tell" }] : []),
+                  ]),
               ...(showPassRate ? [{ maxWidth: 40, header: "Pass rate" }] : []),
               ...(showScore ? [{ maxWidth: 40, header: "Score" }] : []),
             ],
@@ -624,10 +686,15 @@ export function renderOverview(
                 ...(current === undefined
                   ? [adapterValue(experiment.adapter), executionValue(experiment.model)]
                   : [
-                      String(
-                        current.experiments.find(({ experimentId }) => experimentId === experiment.experimentId)!
-                          .denominator.missing,
-                      ),
+                      ...(showNeedRun ? [String(gapsToRun(current, experiment.experimentId).length)] : []),
+                      ...(cannotTell > 0
+                        ? [
+                            String(
+                              projectGaps(current, experiment.experimentId).length -
+                                gapsToRun(current, experiment.experimentId).length,
+                            ),
+                          ]
+                        : []),
                     ]),
                 ...(showPassRate ? [passRate(experiment.aggregate.passRate)] : []),
                 ...(showScore ? [metric(experiment.aggregate.score)] : []),
@@ -639,7 +706,7 @@ export function renderOverview(
     });
   }
   if (current !== undefined) {
-    if (current.coverage.gaps > 0)
+    if (needRun > 0)
       blocks.push({
         meta: undefined,
         footerCommand: undefined,
@@ -647,7 +714,7 @@ export function renderOverview(
         kind: "panel",
         title: "Need a run",
         blocks: current.experiments.flatMap((experiment): TerminalPanelContentBlock[] => {
-          const gaps = projectGaps(current, experiment.experimentId);
+          const gaps = gapsToRun(current, experiment.experimentId);
           if (gaps.length === 0) return [];
           return [
             {
@@ -659,6 +726,7 @@ export function renderOverview(
           ];
         }),
       });
+    blocks.push(...undeterminedPanel(current));
     if (all)
       for (const experiment of value.experiments)
         blocks.push({
@@ -3304,6 +3372,7 @@ export type ComparisonAttempt = Pick<AttemptView, "verdict" | "score" | "totalCo
 type ComparisonAttempts = ReadonlyMap<string, ComparisonAttempt>;
 
 const COST_DIGITS = 4;
+const EXAMPLE_LIMIT = 10;
 
 /** Mean recorded cost per currency, as integers of 10^-places so money never passes through binary floats. */
 function meanCosts(attempts: readonly ComparisonAttempt[], places: number): ReadonlyMap<string, bigint> | undefined {
@@ -3510,17 +3579,22 @@ function evalBlocks({ evalDifference, left, right }: Comparison, attempts: Compa
       cell(candidate, value?.rightMean),
       value === undefined ? "not compared" : signed(value.difference),
       costs([evalId]),
-      `${example(baseline, "passed")} ${example(candidate, "failed")}`,
     ];
   };
   const changed = evalDifference.evals.filter(({ difference }) => difference !== 0);
-  const unchanged = evalDifference.evals.filter(({ difference }) => difference === 0).map(({ evalId }) => evalId);
-  const rows = [
-    ...changed
-      .sort((a, b) => a.difference / a.possible - b.difference / b.possible || a.evalId.localeCompare(b.evalId))
-      .map((value) => row(value.evalId, value)),
-    ...unpaired.map((evalId) => row(evalId)),
-  ];
+  const same = evalDifference.evals.filter(({ difference }) => difference === 0);
+  const unchanged = same.map(({ evalId }) => evalId);
+  const incomplete = same.filter(({ rightMean, possible }) => rightMean < possible).map(({ evalId }) => evalId);
+  const listed = incomplete.slice(0, 5).join(", ");
+  changed.sort((a, b) => a.difference / a.possible - b.difference / b.possible || a.evalId.localeCompare(b.evalId));
+  const rows = [...changed.map((value) => row(value.evalId, value)), ...unpaired.map((evalId) => row(evalId))];
+  const columns = ["Eval", "Baseline", "Candidate", "Change", "Cost change"];
+  // An empty cost column would only narrow the Eval IDs.
+  const width = rows.some((cells) => cells[4] !== "unavailable") ? 5 : 4;
+  const examples = rows.slice(0, EXAMPLE_LIMIT).map(([evalId]) => ({
+    key: evalId!,
+    value: `${example(sides.left.get(evalId!) ?? [], "passed")}  ${example(sides.right.get(evalId!) ?? [], "failed")}`,
+  }));
   return [
     { meta: undefined, attachNext: false, kind: "divider", title: "Changed Evals, largest drop first" },
     ...(rows.length === 0
@@ -3528,11 +3602,8 @@ function evalBlocks({ evalDifference, left, right }: Comparison, attempts: Compa
       : [
           {
             kind: "table" as const,
-            columns: ["Eval", "Baseline", "Candidate", "Change", "Cost change", "Example Attempts"].map((header) => ({
-              maxWidth: 40,
-              header,
-            })),
-            rows,
+            columns: columns.slice(0, width).map((header) => ({ maxWidth: 40, header })),
+            rows: rows.map((cells) => cells.slice(0, width)),
             overflow: "wrap" as const,
           },
         ]),
@@ -3544,8 +3615,35 @@ function evalBlocks({ evalDifference, left, right }: Comparison, attempts: Compa
           key: "Unchanged",
           value: unchanged.length === 0 ? "0" : `${unchanged.length}; mean cost change ${costs(unchanged)}`,
         },
+        ...(incomplete.length === 0
+          ? []
+          : [
+              {
+                key: "Unchanged below full",
+                value: `${incomplete.length}: ${listed}${incomplete.length > 5 ? `, +${incomplete.length - 5} more` : ""}`,
+              },
+            ]),
       ],
     },
+    ...(examples.length === 0
+      ? []
+      : [
+          {
+            meta: undefined,
+            attachNext: false,
+            kind: "divider" as const,
+            title: "Attempts to open: baseline, candidate",
+          },
+          {
+            kind: "keyValue" as const,
+            entries: [
+              ...examples,
+              ...(rows.length > examples.length
+                ? [{ key: "More", value: `${rows.length - examples.length} Evals; use --json` }]
+                : []),
+            ],
+          },
+        ]),
   ];
 }
 

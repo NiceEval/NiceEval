@@ -113,7 +113,8 @@ afterAll(async () => {
 
 describe("Docker build platform", () => {
   type Run = Awaited<ReturnType<typeof runWithDocker>>;
-  let unanswered: Record<"show" | "dry", Run>;
+  let unanswered: Record<"show" | "dry" | "experiment" | "json", Run>;
+  let platformRunId: string;
   let exactReads: Record<"runs" | "run" | "record" | "locator", Run>;
   let daemonError: Run;
   let missingCli: Run;
@@ -122,21 +123,23 @@ describe("Docker build platform", () => {
 
   beforeAll(async () => {
     const dry = ["exp", "platform", "--dry"];
-    const [hangShow, hangDry, hangRuns, ...others] = await Promise.all([
+    const [hangShow, hangDry, hangExperiment, hangJson, hangRuns, ...others] = await Promise.all([
       runWithDocker("hang-show", UNRESPONSIVE, ["show"]),
       runWithDocker("hang-dry", UNRESPONSIVE, dry),
+      runWithDocker("hang-experiment", UNRESPONSIVE, ["show", "exp:platform"]),
+      runWithDocker("hang-json", UNRESPONSIVE, ["show", "exp:platform", "--json"]),
       runWithDocker("hang-runs", UNRESPONSIVE, ["show", "runs", "--json"]),
       runWithDocker("daemon-error", DAEMON_ERROR, dry),
       runWithDocker("missing-cli", undefined, dry),
       runWithDocker("pinned", UNRESPONSIVE, ["show"], "linux/amd64"),
       runWithDocker("healthy", "echo linux/arm64", dry),
     ]);
-    unanswered = { show: hangShow, dry: hangDry };
-    const runId = (JSON.parse(hangRuns.stdout) as { runs: { runId: string; experimentId: string }[] }).runs.find(
+    unanswered = { show: hangShow, dry: hangDry, experiment: hangExperiment, json: hangJson };
+    platformRunId = (JSON.parse(hangRuns.stdout) as { runs: { runId: string; experimentId: string }[] }).runs.find(
       (run) => run.experimentId === "platform",
     )!.runId;
     const [run, record] = await Promise.all([
-      runWithDocker("hang-run", UNRESPONSIVE, ["show", `run:${runId}`]),
+      runWithDocker("hang-run", UNRESPONSIVE, ["show", `run:${platformRunId}`]),
       runWithDocker("hang-record", UNRESPONSIVE, ["show", "--record", ".niceeval/record.sqlite"]),
     ]);
     const locator = await runWithDocker("hang-locator", UNRESPONSIVE, ["show", /@\w+/u.exec(run.stdout)![0]]);
@@ -148,16 +151,36 @@ describe("Docker build platform", () => {
   test.each(["show", "dry"] as const)("%s ends with the cause when Docker never answers", (name) => {
     const result = unanswered[name];
     expect(result.timedOut, result.output).toBe(false);
-    if (name === "show") {
-      expect(result.exitCode, result.output).toBe(0);
-      expect(result.output).toContain("direct");
-    } else {
-      expect(result.exitCode, result.output).not.toBe(0);
-      expect(result.output).toContain("Docker did not respond within");
-      expect(result.output).toContain("DOCKER_DEFAULT_PLATFORM");
-    }
+    if (name === "show") expect(result.exitCode, result.output).toBe(0);
+    else expect(result.exitCode, result.output).not.toBe(0);
+    expect(result.output).toContain("Docker did not respond within");
+    expect(result.output).toContain("DOCKER_DEFAULT_PLATFORM");
     expect(result.calls).toHaveLength(1);
     expect(processExists(Number(result.calls[0]!.split(" ")[0]))).toBe(false);
+  });
+
+  // @feature docs/feature/inspection/cli.md#当前-results
+  test("show keeps recorded results readable and other Experiments current while Docker never answers", () => {
+    const { output } = unanswered.show;
+    expect(output).toMatch(/Up to date\s+3\/6/u);
+    expect(output).toMatch(/Cannot tell\s+3/u);
+    expect(output).toContain("Cannot tell if it still applies");
+    expect(output).not.toContain("Need a run");
+    expect(output).not.toContain("Needs rerun");
+    expect(output.split("Docker did not respond within")).toHaveLength(2);
+  });
+
+  // @feature docs/feature/inspection/cli.md#当前-results
+  test("show exp:<id> keeps the recorded plan and explains why its results are undetermined", () => {
+    const { output, exitCode } = unanswered.experiment;
+    expect(exitCode, output).toBe(0);
+    expect(output).toMatch(/Observed\s+3\/3/u);
+    expect(output).toContain("platform  3 cannot tell");
+    expect(output).not.toContain("Need a run");
+    expect(output.split("Docker did not respond within")).toHaveLength(2);
+    // JSON names the Runs that the recorded results came from.
+    const document = JSON.parse(unanswered.json.stdout.split("\n")[0]!) as { selection: { selectedRunIds: string[] } };
+    expect(document.selection.selectedRunIds).toEqual([platformRunId]);
   });
 
   // @feature docs/feature/inspection/cli.md#当前-results

@@ -211,7 +211,11 @@ describe("compare evidence and failed Attempt causes", () => {
     for (const id of QUESTIONS) expect(worse.stdout).toContain(id);
     expect(worse.stdout).toContain("-100.0");
     expect(worse.stdout).toContain(`-- run:${runs.worse} --max-drop 5 --json`);
+  });
 
+  // @feature docs/feature/inspection/README.md#comparison-evidence
+  test("--max-drop text marks a passing comparison that left results out", async () => {
+    const flat = (text: string) => text.replace(/\s+/gu, " ");
     const broken = await runCli(cwd, ["compare", runs.base!, "--", runs.broken!, "--max-drop", "100"]);
     expect(broken.code, broken.stderr).toBe(0);
     expect(flat(broken.stdout)).toContain("incomplete: some Attempts or Evals were not compared");
@@ -236,6 +240,11 @@ describe("compare evidence and failed Attempt causes", () => {
       left: { ...byRun.left, experimentIds: ["base"] },
       right: { ...byRun.right, experimentIds: ["worse"] },
     });
+  });
+
+  // @feature docs/feature/inspection/README.md#exact-read-and-comparison
+  test("compare mixes a Run and an Experiment", async () => {
+    const byRun = await comparison(cwd, runs.base!, "--", runs.worse!);
     const mixed = await comparison(cwd, runs.base!, "--", "exp:worse");
     expect(mixed.evalDifference).toEqual(byRun.evalDifference);
   });
@@ -262,6 +271,10 @@ describe("compare evidence and failed Attempt causes", () => {
       expect(text.stdout).toBe("");
       expect(text.stderr).toContain(id);
     }
+  });
+
+  // @feature docs/feature/inspection/README.md#exact-read-and-comparison
+  test("compare --json names an Experiment without usable results", async () => {
     const json = await runCli(cwd, ["compare", "exp:base", "--", "exp:never-run", "--json"]);
     expect(json.code).not.toBe(0);
     expect(decode(json.stdout)).toMatchObject({
