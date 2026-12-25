@@ -26,9 +26,9 @@ export type MetricState =
   | "unsupported"
   | "migration-required";
 
-export type MetricBasis = "attempt" | "eval" | "run" | "pair" | "slot";
+type MetricBasis = "attempt" | "eval" | "run" | "pair" | "slot";
 
-export interface EvidenceRef {
+interface EvidenceRef {
   readonly identity: {
     readonly kind: "attempt";
     readonly locator: AttemptLocator;
@@ -36,13 +36,7 @@ export interface EvidenceRef {
 }
 
 /** Inspection issues are closed JSON and deliberately remain producer-owned opaque evidence. */
-export type MetricIssue =
-  | null
-  | boolean
-  | number
-  | string
-  | readonly MetricIssue[]
-  | { readonly [key: string]: MetricIssue };
+type MetricIssue = null | boolean | number | string | readonly MetricIssue[] | { readonly [key: string]: MetricIssue };
 
 /** A closed metric cell. Extra producer-owned fields remain structurally compatible. */
 export interface MetricValue<Value = number> {
@@ -58,7 +52,7 @@ export interface MetricValue<Value = number> {
 }
 
 /** 判定计票:passed / failed / scored / errored / skipped。 */
-export interface VerdictCounts {
+interface VerdictCounts {
   readonly passed: number;
   readonly failed: number;
   readonly scored?: number;

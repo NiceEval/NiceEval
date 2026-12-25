@@ -4,7 +4,7 @@ import { cx, type ReportLocale } from "./shared.ts";
 import { rowStateLabel } from "./matcher-filter-debugger.tsx";
 import { useAssertionTraceRow, useTraceReveal } from "./matcher-trace-overlay.tsx";
 
-export interface TurnTraceProps {
+interface TurnTraceProps {
   readonly turns: readonly ConversationTurn[];
   readonly locale: ReportLocale;
   /** Renders the full detail of one row's items; mounted only while the row is open. */

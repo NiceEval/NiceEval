@@ -2,7 +2,7 @@ import { Children, type ReactElement, type ReactNode } from "react";
 
 import { cx } from "./shared.ts";
 
-export interface LayoutProps {
+interface LayoutProps {
   readonly children: ReactNode | undefined;
   readonly className: string | undefined;
 }

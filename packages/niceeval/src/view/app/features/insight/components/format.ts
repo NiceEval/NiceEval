@@ -3,11 +3,11 @@
 // 输入是已闭合的完整 MetricValue(value 可以缺席,state/samples/total 原样保留);
 // 这里只格式化显示字节,不重新统计、不把 null 猜成零。
 
-import type { MetricState, MetricValue, Verdict } from "./cell.tsx";
+import type { MetricState, Verdict } from "./cell.tsx";
 import { DEFAULT_REPORT_LOCALE, localeText, type ReportLocale } from "./locale.ts";
 
 /** 旧表使用的 MeasureFormat 显示覆盖词表。 */
-export type MetricFormat =
+type MetricFormat =
   | string
   | {
       readonly kind: string;
@@ -121,15 +121,6 @@ export function metricStateText(state: MetricState, locale: ReportLocale = DEFAU
     case "migration-required":
       return localeText(locale, "cell.metricMigrationRequired");
   }
-}
-
-/** Formats one complete closed MetricValue without discarding state or coverage. */
-export function formatMetricValue(metric: MetricValue, locale: ReportLocale = DEFAULT_REPORT_LOCALE): string {
-  const display =
-    metric.value === undefined
-      ? metricStateText(metric.state, locale)
-      : `${metric.source === "estimated" ? "~" : ""}${formatMetricScalar(metric.value, metric.unit, undefined, locale)}`;
-  return `${display} · ${metric.samples} / ${metric.total} ${metric.basis} · ${metric.state}`;
 }
 
 /** missing 格内建 code → locale 词典 key。词表未命中时 missingText 原样返回 code。 */

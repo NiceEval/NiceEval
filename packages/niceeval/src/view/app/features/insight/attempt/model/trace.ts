@@ -9,7 +9,7 @@ import { conversationAnchor } from "./matcher.ts";
 
 export type OutlineItem = Trace["conversation"]["items"][number];
 type DetailItem = Extract<TraceDetail, { readonly kind: "item" }>["item"];
-export type CommandDetail = Extract<TraceDetail, { readonly kind: "command" }>;
+type CommandDetail = Extract<TraceDetail, { readonly kind: "command" }>;
 
 const TURN_VERDICTS = {
   completed: "passed",

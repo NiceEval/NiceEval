@@ -5,7 +5,7 @@
 import type { AttemptLocator, MetricValue, Verdict } from "../../components/cell.tsx";
 import type { ClosedAdapterIdentity } from "../../data/adapter-identity.ts";
 
-export type EvaluationKindComposition = "pass" | "points" | "mixed";
+type EvaluationKindComposition = "pass" | "points" | "mixed";
 
 export type ExecutionValue =
   | { readonly state: "available"; readonly value: string }
@@ -17,7 +17,7 @@ export type AdapterValue =
   | { readonly state: "mixed" }
   | { readonly state: "none" };
 
-export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue };
 
 /** 一个层级共用的四枚闭合读数。 */
 export interface ExperimentMetrics {
