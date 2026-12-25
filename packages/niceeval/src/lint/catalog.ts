@@ -21,6 +21,7 @@ export type LintRuleId =
   | "assertion/judge-evidence-partial-coverage"
   | "assertion/answer-in-prompt"
   | "eval/missing-default-export"
+  | "eval/no-checks"
   | "eval/unchecked-sandbox-setup"
   | "config/judge-missing-context-window"
   | "config/non-declarative-env-load"
@@ -317,6 +318,12 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     defaultSeverity: "warning",
     tasteRef: "T-27",
     summary: "A reply check looks for text that the same Turn's prompt already contains.",
+  }),
+  Object.freeze({
+    id: "eval/no-checks",
+    defaultSeverity: "warning",
+    tasteRef: "T-13",
+    summary: "An Eval whose test(t) has no check passes every Attempt that runs to the end.",
   }),
 ]);
 

@@ -31,6 +31,7 @@ import {
 import { compareDiagnostics, ruleMeta, type LintDiagnostic, type LintRuleId } from "./catalog.ts";
 import { lintAnswerInPrompt } from "./answer-in-prompt.ts";
 import { collectInlineEvalTests, type EmitDiagnostic } from "./eval-body.ts";
+import { lintMissingChecks } from "./missing-checks.ts";
 import { isSuppressed, parseSuppressions, type SuppressionIndex } from "./suppressions.ts";
 
 export type LintFileKind = "eval" | "eval-group" | "experiment" | "config" | "helper";
@@ -2163,6 +2164,11 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       eval: inlineTest,
       topLevelConsts: topLevelConstInits,
       emit: emitAs("assertion/answer-in-prompt"),
+    });
+    lintMissingChecks({
+      eval: inlineTest,
+      scoreEval: calleeName(inlineTest.definition) === "defineScoreEval",
+      emit: emitAs("eval/no-checks"),
     });
   }
 

@@ -63,6 +63,7 @@ niceeval lint --help
 | `assertion/answer-in-prompt` | [T-27](../../taste.md#t-27) | 对某一轮回复的 `includes(...)` 或 `pattern(...)` 检查，用[同一轮的题面](#题面已含答案)就能通过 |
 | `assertion/dynamic-score-weight` | [T-7](../../taste.md#t-7) | `.score(w)` 或 `t.score(v, { weight: w })` 的权重由条件表达式或条件变量动态决定 |
 | `assertion/dynamic-grade-criteria` | [T-11](../../taste.md#t-11) | `.judge()` 或 `.grade()` 的判据使用三元条件动态切换 |
+| `eval/no-checks` | [T-13](../../taste.md#t-13) | `test(t)` 里[没有任何检查](#没有任何检查)，跑完就算通过 |
 | `eval/unchecked-sandbox-setup` | [T-8](../../taste.md#t-8) | `test(t)` 中独立调用 `t.sandbox.runShell()` / `runCommand()` 却丢弃退出码 |
 | `config/judge-missing-context-window` | [T-13](../../taste.md#t-13) | 自定义 `baseUrl` 的 `OpenAIProvider(...)` 未显式声明 `contextWindow` |
 | `config/non-declarative-env-load` | [T-13](../../taste.md#t-13) | `niceeval.config.ts` 顶层调用 `loadEnvFile()` / `process.loadEnvFile()` |
@@ -85,6 +86,26 @@ niceeval lint --help
 | `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()` |
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
 | `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
+
+### 没有任何检查
+
+没有检查的 Eval 照常运行、照常花钱，结果却与 Agent 做了什么无关：
+
+| 定义 | 跑完时的 Verdict |
+| --- | --- |
+| `defineEval` | `passed` |
+| `defineScoreEval` | `scored`，得分为 0 |
+
+只有抛错、超时，或驱动方法得到[失败 Turn](../eval/library/context.md#失败-turn)，结果才会不同。
+
+`eval/no-checks` 只看直接写在定义里的 `test(t)`。以下情况可能在别处登记检查，不报告：
+
+- 把 `t`、session、Turn 或它们的值传给另一个函数；
+- 解构 `t` 或 Turn；
+- `test(t)` 调用 `t.skip()`，或用 `throw` 自己报告问题；
+- `test` 不是就地写出的函数。
+
+`runShellOrThrow()` 一类准备命令不算检查：它失败时 Attempt 是 `errored`，不是 `failed`。
 
 ### 题面已含答案
 
@@ -122,7 +143,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 41 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 42 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

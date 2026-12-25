@@ -773,3 +773,45 @@ test("a reply check is reported only when the prompt of the same Turn already sa
     "assertion/answer-in-prompt",
   );
 });
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("an Eval without any check is reported unless other code may add one", async () => {
+  const marked = (body: string, definition = "defineEval", imports = "") =>
+    evalFile(body, imports, definition).replace(/^(export default .*)$/mu, "$1 // hit");
+  const hits = await expectMarkedHits(
+    {
+      "evals/empty-pass.eval.ts": marked(`    const turn = await t.send("fix the bug");
+    t.note("reply", turn.reply);`),
+      "evals/empty-score.eval.ts": marked(`    await t.send("fix the bug");`, "defineScoreEval"),
+      "evals/setup-only.eval.ts": marked(`    await t.sandbox.runShellOrThrow("npm test");`),
+      "evals/turn.eval.ts": evalFile(`    (await t.send("go")).succeeded();`),
+      "evals/events.eval.ts": evalFile(`    const turn = await t.send("go");
+    await t.group("safe", () => { turn.noFailedActions(); });`),
+      "evals/files.eval.ts": evalFile(`    const { sandbox } = t;
+    await t.send("go");
+    sandbox.noChanges();`),
+      "evals/score.eval.ts": evalFile("    t.score(1);", "", "defineScoreEval"),
+      "evals/helper.eval.ts": evalFile("    await expectClean(t);", `import { expectClean } from "./helper.ts";\n`),
+      "evals/helper-turn.eval.ts": evalFile(
+        `    const turn = await t.send("go");
+    expectReply(turn.reply);`,
+        `import { expectReply } from "./helper.ts";\n`,
+      ),
+      "evals/destructured.eval.ts": `import { defineEval } from "niceeval";
+export default defineEval({ async test({ send, check }) { check((await send("go")).reply, isDefined()); } });
+`,
+      "evals/skipped.eval.ts": evalFile(`    t.skip("needs a real account");`),
+      "evals/thrown.eval.ts": evalFile(`    if ((await t.send("go")).reply === "") throw new Error("empty reply");`),
+      "evals/shared-test.eval.ts": `import { defineEval } from "niceeval";
+import { test } from "./helper.ts";
+export default defineEval({ test });
+`,
+      "evals/factory.eval.ts": `import { questionnaire } from "./helper.ts";
+export default questionnaire({ async test(t) { await t.send("go"); } });
+`,
+    },
+    "eval/no-checks",
+  );
+  expect(hits.find((item) => item.file === "evals/empty-pass.eval.ts")?.message).toContain("passes");
+  expect(hits.find((item) => item.file === "evals/empty-score.eval.ts")?.message).toContain("scores 0");
+});

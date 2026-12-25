@@ -13,6 +13,7 @@
 | `src/lint/ast-rules.ts` | 纯函数单文件 AST 检查器，针对 Eval、Eval Group、Experiment、配置与本地适配器产出诊断 |
 | `src/lint/eval-body.ts` | 定位 `defineEval` / `defineScoreEval` 里直接写出的 `test(t)`，供逐个 Eval 的规则共用 |
 | `src/lint/answer-in-prompt.ts` | 把每次发送的静态题面与同一轮回复的检查对应起来，找出题面已满足的预期 |
+| `src/lint/missing-checks.ts` | 找出不登记任何 Assertion、也没有把 `t` 或 Turn 交给其它代码的 `test(t)` |
 | `src/lint/wrapped-definitions.ts` | 纯静态检查包装定义的工厂函数，按声明模块与函数名合并后每个工厂只产出一条诊断 |
 | `src/lint/duplicates.ts` | 纯静态 AST 重复 Experiment 检测器，规范化相对导入与元数据后计算路径无关摘要 |
 | `src/lint/cross-file.ts` | 纯静态跨文件检查器，覆盖混型选择、超时截断与局部覆盖适配器下的 `judge(..., { evidence })` |
