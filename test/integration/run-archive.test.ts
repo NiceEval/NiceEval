@@ -203,13 +203,12 @@ async function publishedIn(cwd: string) {
 
 const explorations = Array.from({ length: Number(process.env.NICEEVAL_PROPERTY_RUNS ?? 2) }, (_, index) => index + 1);
 
-// @feature docs/feature/result-retention/README.md#archive-roundtrip
-test.each(explorations)(
-  "the archives of two projects load into one with every published result and no deleted Run (%i)",
-  { timeout: 60_000 },
-  async () => {
+describe.each(explorations)("two projects whose archives are put together (%i)", () => {
+  let outcome: fc.RunDetails<[Command[], Command[]]>;
+
+  beforeAll(async () => {
     const history = fc.array(command, { minLength: 4, maxLength: 9, size: "max" });
-    await fc.assert(
+    outcome = await fc.check(
       fc.asyncProperty(history, history, async (...histories) => {
         const root = await mkdtemp(join(tmpdir(), "niceeval-archive-model-"));
         const merged = join(root, "merged");
@@ -248,8 +247,14 @@ test.each(explorations)(
       }),
       { numRuns: 1 },
     );
-  },
-);
+  }, 60_000);
+
+  // @feature docs/feature/result-retention/README.md#archive-roundtrip
+  test("load into one with every published result and no deleted Run", () => {
+    expect(outcome.numRuns).toBeGreaterThan(0);
+    expect(outcome.failed, fc.defaultReportMessage(outcome)).toBe(false);
+  });
+});
 
 describe("Runs of one Experiment under changing conditions", () => {
   let project: FixtureProject;
