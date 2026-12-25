@@ -51,7 +51,7 @@
 | 集成 · Library | `test/integration/` | 进程内调用公开 Library API，真实临时项目 | 1s |
 | 集成 · CLI | `test/cli/` | 进程内 CLI：同一命令程序在测试进程运行，注入 argv、cwd、环境与标准流 | 300ms |
 | E2E · 进程 | `test/process/` | 真实多进程、信号与外部程序 | 10s |
-| E2E · Docker / Linux 进程 | `test/process/` 下的 `*.docker.test.ts`、`*.linux.test.ts` | Docker 或 Incus 资源生命周期与进程边界 | 30s |
+| E2E · Docker / Linux 进程 | `test/process/` 下的 `*.docker.test.ts`、`*.linux.test.ts` | Docker 资源生命周期与进程边界 | 30s |
 | E2E · 界面 | `test/bombadil/` | Bombadil 终端与浏览器 spec | 按 spec 设定探索时长 |
 
 门禁按目录和文件后缀归层。CLI 或进程层的测试若只在验证领域情形，就下沉到 Library 集成层。
@@ -63,7 +63,7 @@
 | 类别 | 例子 |
 |---|---|
 | 进程终止与信号 | 中断回收整个进程组、teardown 在退出前完成 |
-| 外部程序与 Provider | Docker、Incus 等真实 Sandbox 的创建、准备与回收 |
+| 外部程序与 Provider | Docker 等真实 Sandbox 的创建、准备与回收 |
 | 文件与锁 | 多个 `exp` 并发写同一项目的结果存储 |
 | 运行环境 | 最小 `PATH`、真实入口的退出码、包安装后的 bin |
 | 网络 | 真实 HTTP 套接字的响应与连接回收 |

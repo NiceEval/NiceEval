@@ -14,8 +14,7 @@
 - **超时** —— 命令到点销毁流并报错;上限按[时限归属](../README.md#命令时限与实例寿命)从 attempt deadline 派生。
 
 这条路径不把 Docker API 交给 Agent。
-Agent 需要 `docker` / `compose` 时走 [Nested Docker](../../../sandbox-nested-docker/README.md) 的 Incus VM。
-`dockerAccess` socket / DinD 不是 adopted nested-Docker public path。
+`dockerAccess` 的宿主 socket 与 DinD 写法会被拒绝，见[在 Sandbox 内使用 Docker](../../README.md#docker-inside-sandbox)。
 
 ```typescript
 const sandbox = await createSandbox({ provider: "docker", runtime: "node24", timeoutMs });

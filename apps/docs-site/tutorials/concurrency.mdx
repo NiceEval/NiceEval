@@ -71,7 +71,7 @@ The number of Attempts that can run at once is decided by the following together
 | Experiment concurrency cap | `maxConcurrency` in the Experiment file | How many Attempts this one Experiment runs at once | Counted separately; values from two terminals add up |
 | Shared-state lease | `sharedState.key` in the Experiment file | The whole window from restoring the same checkpoint, through execution, to writing it back | Runs with the same key queue |
 
-Global concurrency takes its value in this order: `--max-concurrency`, then `maxConcurrency` in the config, and finally the current Sandbox Provider's recommended value (`docker` 10, `e2b` 20, `vercel` 1). The recommended value reflects limits on the Provider side. When your own Agent interface is rate-limited, lower it with `--max-concurrency`:
+Global concurrency takes its value in this order: `--max-concurrency`, then `maxConcurrency` in the config, and finally the current Sandbox Provider's recommended value (`docker` 10, `e2b` 20, `instabox` 10). The recommended value reflects limits on the Provider side. When your own Agent interface is rate-limited, lower it with `--max-concurrency`:
 
 ```bash
 pnpm exec niceeval exp compare --max-concurrency 19
@@ -128,7 +128,7 @@ When a run starts, the `PLAN` panel tells you how many lanes this run opens and 
 │ 45 attempts · 9 evals × 5 configs · concurrency 19 (from flag) · slow ≤1 │
 ```
 
-`(from flag)` means 19 came from `--max-concurrency`. When no flag was passed and the config does not set one, this shows a Provider recommendation such as `(from vercel default)`. Opening only 1 lane is not a scheduling problem; the `vercel` recommendation is 1. `slow ≤1` means this Experiment is bounded by its own cap, and raising `--max-concurrency` will not make it open more.
+`(from flag)` means 19 came from `--max-concurrency`. When no flag was passed and the config does not set one, this shows a Provider recommendation such as `(from docker default)`. `slow ≤1` means this Experiment is bounded by its own cap, and raising `--max-concurrency` will not make it open more.
 
 During the run, watch the top-line counts:
 

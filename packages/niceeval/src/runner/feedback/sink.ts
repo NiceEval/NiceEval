@@ -180,8 +180,8 @@ export function activeFeedbackSinkCount(): number {
   return activeStack.length;
 }
 
-/** 不需要去重、不进入 RunFeedbackState 的瞬时活动文本(docker 镜像拉取进度、vercel session
- *  rotate 成功通知……)。没有活跃 coordinator 时退回一行 stderr,与迁移前的裸写视觉效果一致。 */
+/** 不需要去重、不进入 RunFeedbackState 的瞬时活动文本(如 docker 镜像拉取进度)。
+ * 没有活跃 coordinator 时退回一行 stderr,与迁移前的裸写视觉效果一致。 */
 export function reportActivity(text: string): void {
   const sink = current();
   if (sink) {

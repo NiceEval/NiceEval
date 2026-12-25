@@ -1,7 +1,7 @@
 ---
 title: "预制 Sandbox 环境：让每次评估更快开始"
 sidebarTitle: "预制环境"
-description: "把系统包、Agent CLI 和大缓存做进 Docker 镜像、Vercel 快照或 E2B template，从官方基线派生；运行时缓存用 checkpoint 在 Attempt 之间延续。"
+description: "把系统包、Agent CLI 和大缓存做进 Docker 镜像、E2B template 或 Instabox 快照，从官方基线派生；运行时缓存用 checkpoint 在 Attempt 之间延续。"
 ---
 
 
@@ -11,14 +11,13 @@ description: "把系统包、Agent CLI 和大缓存做进 Docker 镜像、Vercel
 
 ```ts
 dockerSandbox({ source: { type: "image", image: "my-evals:node24" } })
-vercelSandbox({ snapshotId: "snap_abc123" })
 e2bSandbox({ template: "my-evals" })
 instaboxSandbox({ snapshotId: "sn_your_snapshot_id", lifetimeMs: 60 * 60_000 })
 ```
 
-NiceEval 只读取构建结果的 ID，不提供跨 Provider 的构建命令。Docker 镜像、Vercel 快照和 E2B template 的凭据、构建方式、发布和过期规则各不相同，构建脚本用 Provider 自己的官方工具维护，最后把 ID 或名字写进 Experiment。
+NiceEval 只读取构建结果的 ID，不提供跨 Provider 的构建命令。Docker 镜像、E2B template 和 Instabox 快照的凭据、构建方式、发布和过期规则各不相同，构建脚本用 Provider 自己的官方工具维护，最后把 ID 或名字写进 Experiment。
 
-Incus 使用管理员已导入的可信基础镜像，`image` 必须包含完整 digest；它的 Docker daemon 和独立数据盘要求见[在 Sandbox 中运行 Docker](/zh/tutorials/docker-in-docker)。OpenSandbox 引用服务端可访问的容器镜像，镜像必须以 root 启动 execd，并提供 Bash、Git；交互 Coding Agent 还需要 Node.js 24。连接配置见[连接 OpenSandbox](/zh/tutorials/sandbox-providers#连接-opensandbox)。
+OpenSandbox 引用服务端可访问的容器镜像，镜像必须以 root 启动 execd，并提供 Bash、Git；交互 Coding Agent 还需要 Node.js 24。连接配置见[连接 OpenSandbox](/zh/tutorials/sandbox-providers#连接-opensandbox)。
 
 ## 不预制也能跑
 
@@ -30,7 +29,7 @@ Incus 使用管理员已导入的可信基础镜像，`image` 必须包含完整
 
 ## 从官方基线继续构建
 
-三个内置 Provider 都可以从官方基线继续构建，不用从空白环境装 Agent。预制环境只在依赖变化时构建一次，每次构建换一个带版本号的名字。不要把构建放进每个 Attempt 都会执行的动态回调。
+Docker、E2B 和 Instabox 都可以从官方基线继续构建，不用从空白环境装 Agent。预制环境只在依赖变化时构建一次，每次构建换一个带版本号的名字。不要把构建放进每个 Attempt 都会执行的动态回调。
 
 ### E2B：从官方与公共模板派生
 
@@ -156,38 +155,6 @@ Docker Sandbox 用镜像自己声明的用户运行命令。上面的 Dockerfile
 需要非 root 用户时（比如 Claude Code 在 root 下会拒绝 `--dangerously-skip-permissions`），在 Dockerfile 里加一行 `USER node`，`node:24-slim` 自带这个用户。也可以用 `dockerSandbox({ source: { type: "image", image }, user: "node" })` 覆盖。
 
 Agent 装到别处时（比如 `~/.local/bin`），记得把那个目录加进 PATH。`dockerSandbox` 必须写明 image，稳定的 CI 引用不会变的 tag。
-
-### Vercel：从官方 runtime 拍快照
-
-Vercel 没有 E2B 那样的 template 仓库，也不用 Dockerfile。Vercel 的快照是从一台运行中的 microVM 拍下来的：用 Vercel SDK 从官方 runtime（`node24`）启动一台 Sandbox，装好 Agent CLI，调用 `.snapshot()` 拿到 `snap_...`，再交给 `vercelSandbox({ snapshotId })`：
-
-```ts title="scripts/build-vercel-snapshot.ts"
-import { Sandbox } from "@vercel/sandbox";
-
-const sandbox = await Sandbox.create({ runtime: "node24" }); // 从官方 runtime 启动 microVM
-await sandbox.runCommand({
-  cmd: "npm",
-  args: ["install", "-g", "@openai/codex@0.178.0"],
-  sudo: true, // 全局装进 /usr/local/bin，正好在 Sandbox 的 PATH 上
-});
-const { snapshotId } = await sandbox.snapshot();
-console.log(snapshotId); // snap_...
-await sandbox.stop();
-```
-
-```bash
-pnpm tsx scripts/build-vercel-snapshot.ts
-```
-
-然后在 Experiment 里引用打印出的 ID：
-
-```ts
-import { vercelSandbox } from "niceeval/sandbox";
-
-sandbox: vercelSandbox({ snapshotId: "snap_xxx" })
-```
-
-Vercel 快照不能像 E2B 那样公开发布。快照 ID 受创建它的 Team/Project 权限控制，同一个项目的成员可以复用，其他人要在自己的 Vercel Project 里重新拍一份。NiceEval 项目自己验证过、永不过期的快照是 `snap_7sIjfs71xfmVly0WEUTGhTBoMGeL`，但它不能跨账号使用。
 
 ### Instabox：保存准备好的机器
 

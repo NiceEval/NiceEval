@@ -264,10 +264,7 @@ The table below is generated from each command's own option definitions. Flags n
 | `--domain` | `niceeval docker cache inventory`, `niceeval docker cache gc` | string | Select one Docker cache domain managed by NiceEval. |
 | `--apply` | `niceeval docker cache gc` | string | Apply a previously issued Docker cache reclamation plan. |
 | `--help` | `niceeval docker` | boolean | Print help for this command. |
-| `--development` | `niceeval sandbox provider doctor`, `niceeval sandbox provider inventory`, `niceeval sandbox provider gc` | boolean | Diagnose the isolated Incus development domain instead of reference. |
 | `--json` | `niceeval sandbox` | boolean | Print sandbox maintenance output as JSON. |
-| `--apply` | `niceeval sandbox provider gc` | string | Apply an immutable Incus GC preview by plan id. |
-| `--unused-for` | `niceeval sandbox provider gc` | string | Preview Incus artifacts unused for a duration such as 30d. |
 | `--provider` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter remote snapshot cache entries by provider (instabox, e2b, opensandbox). |
 | `--project` | `niceeval sandbox cache ls`, `niceeval sandbox cache prune` | string | Filter remote snapshot cache entries by project name. |
 | `--state` | `niceeval sandbox cache ls` | string[] | Filter remote snapshot cache listing by state; repeat to include several states (ready, deleting, preparing, deleted, all). |

@@ -6,9 +6,8 @@
 - [Run CLI](feature/run/cli.md) 定义 Run 生命周期、canonical Record 交付与外部 artifact 导入。
 - [Inspection CLI](feature/inspection/cli.md) 定义 `show` 与 `compare` 的对象寻址、终端输出与机器 document。
 - [Insight CLI](feature/insight/cli.md) 定义 runtime `view` 的输入、输出与 lifecycle。
-- [Sandbox CLI](feature/sandbox/cli.md) 定义留存 Sandbox 与 provider-specific 管理入口。
-- [Nested Docker CLI](feature/sandbox-nested-docker/cli.md) 定义 Incus Provider 的 doctor、inventory 与 gc；Docker cache 与 BuildKit
-  管理由 [Docker cache CLI](roadmap/sandbox-cache-lifecycle/cli.md) 定义。
+- [Sandbox CLI](feature/sandbox/cli.md) 定义留存 Sandbox 与远端 snapshot 缓存的管理入口。
+- [Docker cache CLI](roadmap/sandbox-cache-lifecycle/cli.md) 定义 Docker cache 与 BuildKit 管理。
 - [Getting Started](getting-started.md) 定义 `init` 建立项目入口后的第一条使用路径。
 
 ## 模块边界

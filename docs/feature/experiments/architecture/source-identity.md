@@ -108,8 +108,6 @@ Group 的源码摘要、顺序、层与 onUnavailable，复用池的 scope、实
 复用池 key 的域分隔名称为 `sandbox-reuse-pool`，不附编码版本。
 
 Docker build manifest 的摘要来自 scopeId、buildKey、provider 与 inputs，不重复加入 schemaVersion。
-DinD 准备身份对实际 bootstrap、supervisor 文本与 quiesce 命令数组组成的有序 JSON tuple 取 SHA-256；
-任一执行文本变化都会改变摘要，不用手写 revision 代替。普通排版变化不改变执行文本时，摘要不变。
 
 当前目标策略的行为计数由 runner 的 `projectTargetPolicyIdentity` 唯一拥有。
 Host dry 输出直接使用该值及其类型，不能另写一个固定副本。

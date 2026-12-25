@@ -7,8 +7,6 @@
 | Provider | factory | 定位 |
 |---|---|---|
 | [Docker](docker/README.md) | `dockerSandbox`、`dockerComposeSandbox` | 本地，零云依赖；image / Dockerfile 单容器与原生 Compose case |
-| [Vercel Sandbox](vercel/README.md) | `vercelSandbox` | 云端微 VM，从 Team/Project 内的 snapshot 启动 |
-| [Incus](incus/README.md) | `incusSandbox` | 每条 Attempt 一台一次性 VM，Nested Docker 的推荐路径 |
 | [E2B](e2b/README.md) | `e2bSandbox` | 云端微 VM，从 template 启动 |
 | [OpenSandbox](opensandbox/README.md) | `openSandbox` | 经 OpenSandbox 服务 API 创建远端 Sandbox |
 | [Instabox](instabox/README.md) | `instaboxSandbox` | 从固定 snapshot 或模板创建独立 Machine |

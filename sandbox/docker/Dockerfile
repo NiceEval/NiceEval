@@ -2,8 +2,8 @@
 # repository（niceeval/codex、niceeval/claude-code、niceeval/bub、niceeval/opencode、
 # niceeval/hermes、niceeval/openclaw），使 eval 不必下载无关的 Agent 和运行时依赖。
 #
-# 这是 Docker provider 的基线配方。E2B 从 provider 官方 Agent template 派生，Vercel
-# 对运行中的 microVM 拍 snapshot；三者的构建入口见 ../README.md。
+# 这是 Docker provider 的基线配方。E2B 从 provider 官方 Agent template 派生；
+# 两者的构建入口见 ../README.md。
 #
 # Codex / Claude Code / OpenCode / OpenClaw 装到 /usr/local/bin；Bub / Hermes 按
 # Docker provider 的标准 node 用户装到 $HOME/.local。Bub 另写 NiceEval 安装规格指纹，

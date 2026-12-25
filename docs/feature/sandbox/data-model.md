@@ -79,8 +79,11 @@ UserDatabase 只有一个格式标记。新库在私有临时文件中原子建�
 清理用户库不授权删除 Provider 资源。租约、generation 与 hold 仍表达资源归属，不能因格式变化而跳过核对。
 
 格式不符时保留原库与 Provider 资源，不把原登记解释为当前格式。
-用户清理前先停止全部消费者，并在 Provider 控制台核对远端 snapshot，或通过 Docker、Incus CLI 核对 image、VM 与 disk。
+用户清理前先停止全部消费者，并在 Provider 控制台核对远端 snapshot，或通过 Docker CLI 核对 image 与容器。
 只有确认没有消费者与 hold 后，才显式清理对应资源和用户库。下一次运行从空库按当前 key 重新准备并发布。
+
+格式中保留 7 张 `incus_` 前缀的表，来自已删除的 Incus Provider。当前版本只在建库时创建、打开时核对它们，不读写其中内容。
+保留的原因是表结构属于格式的一部分：去掉它们会让已有用户库被当作旧格式拒绝，其中的远端 snapshot 登记随之失去认领。
 
 ### Invocation 预检 {#user-database-preflight}
 
@@ -93,7 +96,7 @@ UserDatabase 只有一个格式标记。新库在私有临时文件中原子建�
 
 ## 缓存格式
 
-Docker、Incus 与远端 snapshot 的缓存声明各带一个 `cacheFormat`，同时约束存储解释与 artifact 读取。
+Docker 与远端 snapshot 的缓存声明各带一个 `cacheFormat`，同时约束存储解释与 artifact 读取。
 该标记与实际 Base、准备内容及 Provider 的语义身份共同参与缓存键。格式不符时拒绝沿用，提示清理对应 artifact 并重新准备。
-Docker 与 Incus 的内部登记表由 UserDatabase 的格式标记统一保护，不另设 schema 或 admin protocol 版本。
+Docker 的内部登记表由 UserDatabase 的格式标记统一保护，不另设 schema 或 admin protocol 版本。
 第三方 Provider 的 opaque artifact 能力标识仍由其 owner 提供。

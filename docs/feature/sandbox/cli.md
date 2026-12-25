@@ -31,7 +31,7 @@ niceeval exp <experiment> [eval...] --max-before-cache-concurrency 3
 
 `bypass` 禁止 Before cache lookup 与 publication，并真实 replay 全部 eligible before。BuildKey 的 lookup/build 仍照常执行；该选择不改变 BuildKey、BeforeCacheKey、CaseKey、Attempt fingerprint 或 result identity。该 flag 只用于冷路径验收、排障与绕开本机 cache，不是强制重跑历史结果的入口。
 
-`--dry` 无论取值都只计算计划和 identity，固定显示 `cacheLookup: "not-probed"`。运行反馈在 bypass 时显示 `replay · bypass`。Before cache 只管理 NiceEval 创建并登记的 Docker image、远端 snapshot（E2B、OpenSandbox、Instabox）与 Incus prepared artifact。它不接管用户声明的 image、template、snapshot 或 trusted base。
+`--dry` 无论取值都只计算计划和 identity，固定显示 `cacheLookup: "not-probed"`。运行反馈在 bypass 时显示 `replay · bypass`。Before cache 只管理 NiceEval 创建并登记的 Docker image 与远端 snapshot（E2B、OpenSandbox、Instabox）。它不接管用户声明的 image、template 或 snapshot。
 
 `--max-before-cache-concurrency <n>` 是正整数，只临时替代本次 Invocation 的[准备图](../../concepts.md#before-cache-preparation-graph)并发上限；省略时使用 Config 的 `maxBeforeCacheConcurrency`（未配置时沿用 `maxConcurrency`）。它不改变 Attempt 并发或任何身份；某 provider lane 另有 `scheduling.lane.limit` 时，prepare 的实际并发取两个上限的交集。
 
@@ -52,7 +52,7 @@ niceeval exp local onboarding/tool-first --keep-sandbox=all    # passed 也留,�
 - 符合 CLI 输入模型:位置参数选 experiment 路径与 eval,flag 说怎么跑。
 - 留存只跳过销毁这一步：Agent teardown 与已登记 cleanup 照常执行，留下的现场是收尾完成后的状态。
   对应地，timing decoding 的 `phases` 以 `sandbox.suspend` 结尾而没有 `sandbox.stop` 条目。
-  留存提交后现场转入 provider 的休眠形态（docker 停驻容器、e2b pause、vercel stop 后可恢复），不白烧资源。
+  留存提交后现场转入 provider 的休眠形态（docker 停驻容器、e2b pause），不白烧资源。
   suspend 失败时现场保持运行并写入诊断通道，仍按留存处理，不销毁。
   语义见 [Architecture · 各 provider 的留存语义](architecture/README.md#留存keep)。
 - 被中断的 Run 不留存:留存授予发生在 Verdict 与 receipt 收敛的收尾点,Ctrl+C 时还没有 Verdict 的 Attempt 走正常销毁;此前已完成并授予留存的 Sandbox 不被中断收回。
@@ -65,7 +65,6 @@ niceeval exp local onboarding/tool-first --keep-sandbox=all    # passed 也留,�
 - `--keep-sandbox` 与 Experiment 的 [`sandboxReuse: true`](library/reuse.md) 互斥。
   复用的 Sandbox 由多条 Attempt 共享，最终现场不只属于其中一条；组合在创建 Sandbox 前报错。
   Sandbox 预热行为不变,未领用的预创建实例照常销毁。
-- `incusSandbox()` 是 DestroyOnly，与 `--keep-sandbox` 组合在创建资源前报错。nested Docker 的只读诊断入口是 [`niceeval sandbox provider doctor incus`](../sandbox-nested-docker/cli.md)，默认检查 reference domain。
 
 ### run 收尾输出
 
@@ -81,7 +80,7 @@ Human 面板直接展示底层 Provider 的原生接入与销毁命令模板：
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
-`niceeval exp --json` 在事件流追加 `kept` 事件，直接包含底层 Provider 的原生直连命令字段 `nativeCommand` 与销毁命令 `cleanCommand`；Provider 声明保留期限时另带 `expiresAt`。同一安装候选的调用方用 `niceeval/experiment/host` 的 `decodeExpKeptEvent()` 严格解码：
+`niceeval exp --json` 在事件流追加 `kept` 事件，直接包含底层 Provider 的原生直连命令字段 `nativeCommand` 与销毁命令 `cleanCommand`。同一安装候选的调用方用 `niceeval/experiment/host` 的 `decodeExpKeptEvent()` 严格解码：
 
 ```json
 {"event":"kept","locator":"@1VE05BR7061YN","evalId":"onboarding/tool-first","attempt":1,"verdict":"errored","provider":"docker","sandboxId":"a3f9c2d1","nativeCommand":"docker start a3f9c2d1 && docker exec -it a3f9c2d1 /bin/bash","cleanCommand":"docker rm -f a3f9c2d1"}
@@ -97,7 +96,7 @@ NiceEval 保持 core 中立并恪守职责边界：**NiceEval 拥有沙箱的生
 
 NiceEval 不自建中间终端代理、伪终端（PTY）隧道或 WebShell 反代。开发者或 Coding Agent 依据收尾指引直接使用底层 Provider 经工业级验证的成熟 CLI：
 
-各 Provider 的进入与排查命令见对应 Provider 页：[Docker](library/providers/docker/README.md#现场接入与回收)、[Instabox](library/providers/instabox/README.md#现场接入与回收)、[E2B](library/providers/e2b/README.md#现场接入与回收) 与 [Vercel Sandbox](library/providers/vercel/README.md#现场接入与回收)。Kubernetes / 微 VM 等其它运行环境直接调用 `kubectl exec -it <pod> -- /bin/sh` 或对应 Provider 的原生客户端。
+各 Provider 的进入与排查命令见对应 Provider 页：[Docker](library/providers/docker/README.md#现场接入与回收)、[Instabox](library/providers/instabox/README.md#现场接入与回收) 与 [E2B](library/providers/e2b/README.md#现场接入与回收)。Kubernetes / 微 VM 等其它运行环境直接调用 `kubectl exec -it <pod> -- /bin/sh` 或对应 Provider 的原生客户端。
 
 ### 2. 现场变更回放与代码比对（用 Git 与 NiceEval 落盘事实）
 
@@ -154,7 +153,6 @@ NiceEval 不自建中间终端代理或伪终端转发服务，保持 core 中�
 ## 相关阅读
 
 - [CLI 用例](use-case/README.md) —— `--keep-sandbox` 三类问题各自的全流程展示。
-- [Nested Docker CLI](../sandbox-nested-docker/cli.md) —— `doctor incus`、`--development` 与 `--dry` identity。
 - [README](README.md) —— 为什么需要沙箱、provider 统一接口。
 - [Architecture](architecture/README.md) —— 留存决策在 attempt 收尾链里的位置与各 provider 的留存语义。
 - [CLI 内部架构](../../cli.md) —— 命令分派、中断路径与「不留无主沙箱」。

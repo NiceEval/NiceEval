@@ -24,13 +24,12 @@ Before cache 让声明式 before action 形成内容寻址的前缀：命中时�
 Runner         按 BeforeCacheKey 编排：准备图 / Attempt 内 restore·capture / 真实执行
   │  只看能力标签，不按 Provider 名称分支
 Provider 能力  SandboxBeforeCacheSupport
-  ├─ RunPrepared      ── BeforeCachePreparer ──┬─ Incus：自己实现，自己的账本
-  │                                            └─ remoteSnapshotPreparer（core）
+  ├─ RunPrepared      ── BeforeCachePreparer ──── remoteSnapshotPreparer（core）
   │                                                  账本 · lease · hold · 标记 · 降级 · 回收
   │                                                  │
   │                                                  └─ BeforeCacheSnapshotDriver：E2B / OpenSandbox / Instabox
   ├─ AttemptCaptured  ── AttemptBeforeCache（由实例交出）：Docker
-  └─ Unsupported      ── 真实执行：Vercel / defineSandbox()
+  └─ Unsupported      ── 真实执行：defineSandbox()
 Provider API   template、image、snapshot、实例
 ```
 
@@ -181,19 +180,17 @@ type BeforeCacheDegradedReason =
 
 `lookup`、`materializeFrom` 与 `capture` 返回 `Degraded` 时节点结算为 `degraded`；返回错误时节点结算为 `failed`。`eligibility` 作用于单个配对：返回 `Degraded` 或错误时只影响这个配对，前者按 `degraded` 真实执行，后者让它在派发前失败；准备图的其余部分照常结算。Runner 只看这个结果，不按 Provider 名称或错误的 cause 区分。consumer 的 `materializeFrom` 自己处理回退，Base 也创建失败时返回错误，Attempt 按普通实例创建失败处理。preparer 把它能识别的全部缓存故障映射为 `Degraded`，只有 author action 失败与无法继续执行的基础设施故障返回错误。原因的含义见[远端 snapshot 的节点结算](remote-snapshot-cache.md#run-级节点结算)。
 
-Incus 直接实现这个接口并保留自己的账本。E2B、OpenSandbox 与 Instabox 只交出 `BeforeCacheSnapshotDriver`，由 core 的 `remoteSnapshotPreparer(driver)` 实现，见 [远端 snapshot Before cache](remote-snapshot-cache.md#协议归-coreprovider-只交原语)。
+E2B、OpenSandbox 与 Instabox 只交出 `BeforeCacheSnapshotDriver`，由 core 的 `remoteSnapshotPreparer(driver)` 实现，见 [远端 snapshot Before cache](remote-snapshot-cache.md#协议归-coreprovider-只交原语)。
 
 | Provider / case | capability | 前缀路径与边界 |
 |---|---|---|
 | 普通单容器 Docker，全部可变状态在 outer writable rootfs | `AttemptCaptured` | 每 Attempt 使用已验证 exact image 的私有 writable container；不进入准备图。 |
-| `incusSandbox()` nested Docker | `RunPrepared` | 发布完整、quiesced 的 prepared artifact；每个 Attempt clone 私有 writable root 与 Docker data disk。 |
 | E2B | `RunPrepared` | Base 是 template 引用当前指向的 build；full snapshot。见 [远端 snapshot Before cache](providers/e2b.md#远端-snapshot-driver)。 |
 | OpenSandbox | `RunPrepared` | digest-pinned Base 的 rootfs snapshot；不包含进程、卷或 tmpfs。见 [远端 snapshot Before cache](providers/opensandbox.md#远端-snapshot-driver)。 |
 | Instabox | `RunPrepared` | 固定 Base snapshot 之上的 root 与 `/data` 磁盘 snapshot。见 [远端 snapshot Before cache](providers/instabox.md#远端-snapshot-driver)。 |
-| Vercel Sandbox | `Unsupported` | 不声明可验证的 before-cache capture/restore coverage，真实执行。 |
 | `defineSandbox()` custom provider | `Unsupported` | NiceEval 不以结构探测推断能力。 |
 
-bind mount、tmpfs、Compose sidecar、host socket、raw / managed DinD、privileged outer container与无法完整捕获的 inner data-root 都不能冒充上述 capability。secret、runtime overlay、workspace、Attempt locator 与外部会话不进入可发布 artifact。
+bind mount、tmpfs、Compose sidecar、host socket、privileged container 与容器内 Docker daemon 的数据目录都不能冒充上述 capability。secret、runtime overlay、workspace、Attempt locator 与外部会话不进入可发布 artifact。
 
 ## 身份与验证边界
 
@@ -217,15 +214,15 @@ BeforeCacheKey[i] = hash(
 
 action fingerprint 固定为 `hash(auto, supplemental)`。`auto` 包含 family id、canonical input、规范化 `sandboxStep`、声明 state 与 immutable content identity；`cache.fingerprint` 只提供 `supplemental`。parent key 防止相同 action 从不同 Base 或祖先状态错误复用。
 
-exact Base image identity 必须是 Provider 承诺不可变的内容身份：Docker image ID、digest-pinned OCI image、Incus image fingerprint、Instabox snapshot ID 或 E2B template build ID。声明只给出可移动引用（tag、template 名、未 pin 的 image）时，Provider 必须在计算 key 前查出它当前指向的不可变身份，并在实例 ready 后确认实例来自同一身份。查不到时报 `base-image-unverified`，该配对真实 replay；前后不一致时不发布。不能用引用字符串代替内容身份：同名引用指向新内容后，旧前缀会在新 Base 上错误命中。
+exact Base image identity 必须是 Provider 承诺不可变的内容身份：Docker image ID、digest-pinned OCI image、Instabox snapshot ID 或 E2B template build ID。声明只给出可移动引用（tag、template 名、未 pin 的 image）时，Provider 必须在计算 key 前查出它当前指向的不可变身份，并在实例 ready 后确认实例来自同一身份。查不到时报 `base-image-unverified`，该配对真实 replay；前后不一致时不发布。不能用引用字符串代替内容身份：同名引用指向新内容后，旧前缀会在新 Base 上错误命中。
 
 BeforeCacheKey 不包含 cache lookup 结果、本地 image/container locator、Attempt UUID、调度额度或运行时 secret。Eval `test`、Assertion 和 Agent/test 阶段的输入变化也不进入未改变的 BeforeCacheKey。它们仍按各自 owner 改变 Attempt 与结果 identity；BuildKey 只由构建输入决定。
 
 `verified` 只有三项含义：
 
 1. 声明（`BeforeCacheDeclaration`）、BeforeCacheKey 与 provider artifact identity 双向一致；artifact receipt 使用 provider-neutral id，不把 provider locator 当 portable identity。
-2. Provider artifact 包含 action 声明 state 的全部结果；普通 Docker 是 outer writable rootfs，Incus 是完整、quiesced 的 prepared Sandbox artifact。
-3. 每个消费者从 immutable artifact 创建独立 writable state，不共享 writable layer 或 Docker data allocation。
+2. Provider artifact 包含 action 声明 state 的全部结果；普通 Docker 是 outer writable rootfs，远端 Provider 是它声明覆盖的磁盘 snapshot。
+3. 每个消费者从 immutable artifact 创建独立 writable state，不共享 writable layer。
 
 `verified` 不证明 action 业务语义正确，也不证明任意 shell、网络、时钟或随机读取具有确定性。`defineSandboxAction()` 是作者对确定性的承诺。普通 JSON 与文本由作者声明为非敏感；已知 `Secret`、credential handle 与 runtime binding 在 planning 拒绝。发布前对框架已知 secret bytes 的扫描只做纵深防御。
 
@@ -235,7 +232,7 @@ lookup 或 restore 在 action 执行前失败时，Runner 忽略不可验证的�
 
 action 成功后 capture 失败时不得再执行该 action。当前容器仍完整时，它可以继续 uncached；已无法证明完整时，Attempt 失败。任何部分恢复或部分 capture 都不会冒充 hit，也不会形成循环 cache retry。
 
-Run 级节点遵守同一原则（[T-5](../../../taste.md#t-5)）：只有 author action 在 staging 中失败时节点才是 `failed`，依赖它的配对在派发前失败。其余不能发布的情形都让节点 `degraded`：目标配对从链上最深的可用祖先开始，其余 eligible action 在 Attempt 内真实执行。远端 Provider 的结算表见 [远端 snapshot Before cache](remote-snapshot-cache.md#run-级节点结算)。Incus 遵守同一原则，unknown acceptance、identity 漂移与 orphan 的处理见 [Nested Docker Architecture](../../sandbox-nested-docker/architecture/README.md)。
+Run 级节点遵守同一原则（[T-5](../../../taste.md#t-5)）：只有 author action 在 staging 中失败时节点才是 `failed`，依赖它的配对在派发前失败。其余不能发布的情形都让节点 `degraded`：目标配对从链上最深的可用祖先开始，其余 eligible action 在 Attempt 内真实执行。远端 Provider 的结算表见 [远端 snapshot Before cache](remote-snapshot-cache.md#run-级节点结算)。
 
 取消只回收当前 private staging 与 Attempt 资源，不回滚已经完成验证并发布的 immutable Before cache artifact。下一次 Invocation 仍从最深 verified prefix 继续：取消时正在执行或尚未发布的 action 必须重新执行；已经发布的祖先 action 不得因取消而从 Base 重新执行。某个中间 action 的 canonical input、fingerprint、依赖或顺序变化时，它之前未变化的最长 verified prefix 继续命中，从该 action 起的变化层与全部后缀重新执行和发布。
 
@@ -293,7 +290,6 @@ Attempt locator 只在配对放行后实际 dispatch 时由当前 `RecordWriteSe
 
 静态 `niceeval debug` 不读取 cache，固定输出 `cacheLookup: "not-probed"`。运行反馈的闭合结果只有 `hit`、`replay`、`unsupported` 与 `degraded`；`replay` 另带 `miss | bypass` reason。Record 不保存本地 image/container locator、credential value 或 secret bytes。
 
-nested Docker 的 artifact、domain 与 fail-closed 边界见 [Nested Docker Architecture](../../sandbox-nested-docker/architecture/README.md)。原 Docker Profile 路径的最终迁移边界见[从 Docker Profile 迁移](../../sandbox-nested-docker/README.md#docker-profile-migration)。
 ## 名字与哈希内容
 
 代码与文档使用同一组名字：概念是 Before cache，类型、字段、表、诊断值与活动名都从它派生，例如 `BeforeCacheKey`、`BeforeCacheStep`、`BeforeCacheDeclaration`、`before_cache_key`、`before-cache.restore` 与 `sandbox.before-cache.prepare`。

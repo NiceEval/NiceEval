@@ -129,7 +129,7 @@ interface StagedAgentInstallContext extends AgentInstallContext {
 
 安装层拥有 staged payload、安装模式与 payload 校验;目标平台由 pair 的 `ProviderPlan` 在创建前确定。
 凭据与鉴权始终归 Adapter 的 runtime `before`,不进安装层。
-`install` 全部经主 Sandbox 的命令与文件 API 执行;安装只修改主 Sandbox,外层 DinD VM 与 sidecar 不安装 Agent、不向 Agent 暴露文件 API。
+`install` 全部经主 Sandbox 的命令与文件 API 执行;安装只修改主 Sandbox,sidecar 不安装 Agent、不向 Agent 暴露文件 API。
 
 官方内置 adapter 出厂自带配对安装层:同一个包发布,identity 里的版本常量同源,与 Prebuilt environment「命中预装与回退安装装同一版」是同一条规则。
 identity 对不上时没有配对安装层,探测 未命中的失败大声报出,不静默换一版安装。

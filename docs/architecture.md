@@ -77,7 +77,7 @@ NiceEval 的 live application SQLite 分为项目级 ProjectDatabase 与 OS-user
 它不保存 secret，也不提供 raw portable backup。
 
 UserDatabase 静态组合有限的第一方 Repository。
-它们保存 durable user state、Provider cache registry 与 Incus allocation/artifact ledger。
+它们保存 durable user state、Provider cache registry 与远端 snapshot 账本。
 user-level lease/coordination 与 credential reference 也由具名 Repository 拥有。
 
 central owner 独占路径、连接、短事务、busy deadline、maintenance lease 与原子初始化。
@@ -224,7 +224,7 @@ Feature 自己拥有子命令、有效 option、command help、human/JSON presen
 因此中央 CLI 不知道 `docker profile`、`docker cache inventory` 或 `docker cache gc` 的参数。
 
 Docker CLI contribution 和 Docker Sandbox adapter 可以依赖同一个 Docker-owned client capability；
-这不把 Docker image、BuildKit、profile 或 GC 提升为通用 Sandbox 能力。E2B、Vercel 与未来 provider 可以
+这不把 Docker image、BuildKit、profile 或 GC 提升为通用 Sandbox 能力。E2B、Instabox 与未来 provider 可以
 贡献完全不同的命令树，也可以不贡献命令。命令描述和路由保持纯函数；无状态 client 使用普通 Layer，
 真正持有连接、builder 或 finalizer 的实现才使用 scoped Layer。提供 Layer 不得使 `niceeval --help`
 或普通 core command 在启动时探测 Docker。
@@ -387,7 +387,7 @@ Direct Agent 跳过 Sandbox 创建、变更分类账与 diff 采集：
 |---|---|---|
 | **Attempt 配置**(`timeoutMs`、Judge) | CLI flag → experiment → eval → `niceeval.config.ts` → 内置默认 | eval 可以声明自己的完成条件；config 只是默认出处 |
 | **其它运行配置**(attempts、并发、预算、报告、Adapter 与 Sandbox 参数) | 按所属专题声明的层级求值 | 没有进程变量层；`--dry` 打印的求值结果就是真正生效的值 |
-| **凭据**(API key、provider token) | 进程变量,变量名由代码声明 | adapter / sandbox 工厂各自声明它的官方变量名(`ANTHROPIC_API_KEY`、`CODEX_API_KEY`、`BUB_API_KEY` + `BUB_API_BASE`、`E2B_API_KEY`、`VERCEL_API_TOKEN`)；Judge Runtime 用 `apiKeyEnv` 指定变量名。**只读自己家族那一个名字**,不跨家族回落,不做"进程变量里有哪个 key 就用哪个"的探测 |
+| **凭据**(API key、provider token) | 进程变量,变量名由代码声明 | adapter / sandbox 工厂各自声明它的官方变量名(`ANTHROPIC_API_KEY`、`CODEX_API_KEY`、`BUB_API_KEY` + `BUB_API_BASE`、`E2B_API_KEY`、`INSTABOX_API_KEY`)；Judge Runtime 用 `apiKeyEnv` 指定变量名。**只读自己家族那一个名字**,不跨家族回落,不做"进程变量里有哪个 key 就用哪个"的探测 |
 | **终端输出事实**(`NO_COLOR`、TTY) | 进程变量 | 这些描述的是"输出到哪个终端",不是 niceeval 的配置 |
 
 CLI 与 Node runtime 的人读文案是英语。浏览器 view 自己提供中英切换，不读 `niceeval.config.ts`，也不读系统 locale。

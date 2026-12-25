@@ -116,13 +116,8 @@ Provider 无法承诺的选项不进公共类型:Docker 的 build args 与 targe
 | 预制单 Sandbox | provider 起点构建结果(image / template / snapshot) | 该实例 | 无 | 对应 provider |
 | 按需构建单 Sandbox | Dockerfile / OCI context | 构建结果实例 | 无 | 声明支持构建的 provider |
 | Docker Compose | Compose + overlay | `workspaceService` 容器 | 同项目 services / network | Docker provider |
-| Nested Docker | Eval `sandboxRequirements` + Experiment `incusSandbox` | guest 工作空间 | 私有 Docker data disk | Incus Provider |
 | 云端 Compose | Compose + provider 配置 | main 容器 | Pod 或原生组网 | 声明支持的云 provider |
 | 自定义 case | 用户纯数据身份 + Sandbox creator callback | 用户返回的 Sandbox | 用户句柄 | 自定义 provider |
-
-Nested Docker V1 是 DestroyOnly：没有 `retention` 句柄，也不参与 `--keep-sandbox` 或 `sandboxReuse`。
-guest 内普通 dockerd 不是 outer Compose sidecar，也不是 raw / managed DinD。
-完整契约见 [Nested Docker](../../sandbox-nested-docker/README.md)。
 
 「provider-specific」不是少做契约:每一种公开 case 都要给齐启动、就绪、Agent 可见面、判分、证据、指纹、收尾与留存故事,只是不把不同 image、template、snapshot 或 Compose 实现伪装成同一种实现。
 
@@ -338,7 +333,6 @@ folder eval 的测试文件与构建输入共址时，Provider builder 与普通
 |---|---|---|---|
 | Docker | image | Dockerfile / context | 原生 Compose case |
 | E2B | template | 单 Dockerfile 构建成内容寻址 template | 不声明;兑现 DinD 或原生组网全部义务并通过真机契约测试后才开放 |
-| Vercel Sandbox | snapshot | 不声明 | 不声明 |
 
 云 provider 不因为「是完整 Linux VM」就自动支持云端 Compose；未通过契约测试就不声明。selector 应在运行前排除不支持的配对；若仍选中，physical planning 聚合报错并保持整个 Run 零资源，而不是把配置错误记成 `skipped`。
 没有声明 Compose 能力的 provider 仍完整支持单 Sandbox 实例；外部编排继续作为 provider 无对应实现时的用户侧退路(见 [Library · 沙箱预置放哪](../library/README.md#沙箱预置放哪))。

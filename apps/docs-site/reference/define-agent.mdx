@@ -916,7 +916,7 @@ the Compose service `user:`, the E2B template default user; see
 docs/feature/sandbox/library/README.md "Execution identity").
 
 The semantics are consistent across providers, and each provider maps them to its own native mechanism (docker: `exec --user`; E2B:
-`{ user }`; Vercel: accepts only `"root"`, mapped to `{ sudo: true }`, other values error).
+`{ user }`).
 Providers that run as root throughout treat it as a no-op; providers that cannot switch identity at all may not support it (and throw), but **the semantics of omission and
 explicit values stay consistent** and do not vary by provider.
 

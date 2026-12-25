@@ -71,7 +71,7 @@ import { Picker, Schedule } from '/snippets/widgets.jsx';
 | 实验并发上限 | 实验文件的 `maxConcurrency` | 这一个实验同时跑几个 | 各算各的，两个终端的值相加 |
 | 共享状态租约 | 实验文件的 `sharedState.key` | 同一份 checkpoint 从恢复、执行到回存的整段时间 | 同一个 key 的运行排队 |
 
-全局并发按这个顺序取值：`--max-concurrency`，其次是配置里的 `maxConcurrency`，最后是当前 Sandbox Provider 的推荐值（`docker` 10、`e2b` 20、`vercel` 1）。推荐值反映的是 Provider 那边的限制。你自己的 Agent 接口有限速时，用 `--max-concurrency` 压低：
+全局并发按这个顺序取值：`--max-concurrency`，其次是配置里的 `maxConcurrency`，最后是当前 Sandbox Provider 的推荐值（`docker` 10、`e2b` 20、`instabox` 10）。推荐值反映的是 Provider 那边的限制。你自己的 Agent 接口有限速时，用 `--max-concurrency` 压低：
 
 ```bash
 pnpm exec niceeval exp compare --max-concurrency 19
@@ -127,7 +127,7 @@ pnpm exec niceeval exp compare --max-concurrency 19
 │ 45 attempts · 9 evals × 5 configs · concurrency 19 (from flag) · slow ≤1 │
 ```
 
-`(from flag)` 表示 19 来自 `--max-concurrency`。没传 flag、配置里也没写时，这里会显示 `(from vercel default)` 这类 Provider 推荐值。只开 1 路不是调度出了问题，`vercel` 的推荐值就是 1。`slow ≤1` 表示这个实验受自己的上限限制，调大 `--max-concurrency` 也不会让它多开。
+`(from flag)` 表示 19 来自 `--max-concurrency`。没传 flag、配置里也没写时，这里会显示 `(from docker default)` 这类 Provider 推荐值。`slow ≤1` 表示这个实验受自己的上限限制，调大 `--max-concurrency` 也不会让它多开。
 
 运行中看首行计数：
 

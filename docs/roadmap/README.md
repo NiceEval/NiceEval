@@ -30,7 +30,6 @@ Roadmap 与 Feature、Design 候选共用 [Feature Design Package](../_template/
 - [Record 库存](record-inventory/README.md) —— 盘点 receipt 交付前中断留下的 Run。
 - [Sandbox Cache](sandbox-cache/README.md) —— 统一 Docker Image 声明与 Provider Cache 生命周期。
 - [Sandbox Prepare](sandbox-prepare/README.md) —— 收拢 checkout、Fixture 内容传输与官方命令的瞬时重试。
-- [托管 Nested Docker：Runloop](nested-docker-runloop/README.md) —— 用同一 capability、capacity 与 recovery 契约准入第二 Provider。
 - [Sandbox 默认停驻与回收](sandbox-retention/README.md) —— 失败类 Sandbox 的有界停驻、明确销毁、持久管理与安全 GC。
 - [Sandbox 复用反馈](sandbox-reuse-feedback/README.md) —— 补齐 Sandbox 物理复用的运行级摘要。
 - [Workspace 访问证据](workspace-access-evidence/README.md) —— 采集 Agent 进程树的可信文件操作，并提供 Attempt-scope Assertion。

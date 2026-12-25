@@ -106,10 +106,10 @@
 | 构造糖 | 便利构造 / 只负责构造数据 | 与「糖衣」同一比喻;要说的是「类只负责携带数据」,直说,比喻不出力 |  |  |
 | 条件工具 | 点名具体工具并说它随什么变:随 experiment 变的工具(如记忆助手 mempal) | 「条件」在 niceeval 里没有立过词,读者要猜指实验变体还是判分条件;抽象类名不携带信息,具体例子才携带 |  |  |
 | 物化 | 写具体动作与产物:例如「Docker 按 BuildKey 构建 image」「E2B 构建 template」「从 image / template / snapshot 启动 Sandbox」「publish() 解引用并复制 artifact」「把判断写入 coverage 字段」「按内容哈希复制到 assets/」;materializer 这类 API 名照写英文 | 口袋词:构建镜像、启动 Sandbox、复制 artifact、写结果字段与生成静态页面都能叫它,读者拿不到具体动作 |  |  |
-| 底座 | 点名具体对象:environment profile、sandbox source、sandbox case、Docker image、E2B template、Vercel snapshot 或主 Sandbox | 同一个词同时指环境声明、可复用构建结果与运行实例,会把构建期和 attempt 启动期混成一步 |  |  |
-| 底座产物 | 点名 Provider 原生对象:Docker image、E2B template 或 Vercel snapshot | 把未定义的「底座」与泛称「产物」叠在一起,仍然没有说明要构建、切换或启动的是哪一种对象 |  |  |
-| 缓存产物 | 点名缓存内容:例如 Docker image、E2B template、Vercel snapshot 或 staged payload | 没有说明缓存的是 Provider 启动输入还是 Layer 安装文件,两者的身份与失效规则不同 |  |  |
-| 制品 | 点名具体文件或对象:例如 npm tarball、Docker image、E2B template、Vercel snapshot、staged payload、Record artifact、\`agent-guide.md\` 或 \`skill.md\` | 同一个词被用来指安装包、Provider 启动输入、Record artifact 与随 npm 包分发的文档,无法判断归属、格式与生命周期 |  |  |
+| 底座 | 点名具体对象:environment profile、sandbox source、sandbox case、Docker image、E2B template、Instabox snapshot 或主 Sandbox | 同一个词同时指环境声明、可复用构建结果与运行实例,会把构建期和 attempt 启动期混成一步 |  |  |
+| 底座产物 | 点名 Provider 原生对象:Docker image、E2B template 或 Instabox snapshot | 把未定义的「底座」与泛称「产物」叠在一起,仍然没有说明要构建、切换或启动的是哪一种对象 |  |  |
+| 缓存产物 | 点名缓存内容:例如 Docker image、E2B template、Instabox snapshot 或 staged payload | 没有说明缓存的是 Provider 启动输入还是 Layer 安装文件,两者的身份与失效规则不同 |  |  |
+| 制品 | 点名具体文件或对象:例如 npm tarball、Docker image、E2B template、Instabox snapshot、staged payload、Record artifact、\`agent-guide.md\` 或 \`skill.md\` | 同一个词被用来指安装包、Provider 启动输入、Record artifact 与随 npm 包分发的文档,无法判断归属、格式与生命周期 |  |  |
 | 扇出 | 写具体传播或生成关系:例如「为每个依赖该 BuildKey 的 attempt 写入同一错误」或「从一组输入生成多条 eval」 | 这个词只表示一变多,没有说明被复制的是任务、错误、数据还是调用 |  |  |
 | 自组织 | 写实际优先级,例如「显式配置优先于约定」 | 没有说明由哪些输入、按什么规则得到结果;配置契约需要直接声明优先级 |  |  |
 | 摊薄 | 写清成本如何分配,例如「一次 Sandbox 安装由同一实例承接的多个 attempt 共用」 | 比喻没有说明被分配的是时间、费用还是固定开销,也没有说明跨哪些执行单位分配 |  |  |
@@ -126,7 +126,7 @@
 | 停轮判定 | 写清可观察行为，例如「当前 Turn 等待用户选择」 | 名词串把谁在等待、等待什么和用户下一步做什么都省略了 | apps/docs-site/zh |  |
 | 逐字节未变 | 应用代码没有改动 / 接入过程没有修改应用代码 | 实现核对口吻比用户文档需要的精度更强，却没有直接说明接入是否要求修改应用 | apps/docs-site/zh |  |
 | 门控 | 需要审批 / 由某个条件控制——写出条件与结果 | 内部抽象词省略了触发条件和用户可观察到的行为 | apps/docs-site/zh |  |
-| 沙箱 | 写 Sandbox；需要说明实现时写 Docker、Vercel 或 E2B Provider | 公开站把 Sandbox 作为固定领域对象，中文别名会让读者误以为存在另一层抽象 | apps/docs-site/zh |  |
+| 沙箱 | 写 Sandbox；需要说明实现时写 Docker、E2B 或 Instabox Provider | 公开站把 Sandbox 作为固定领域对象，中文别名会让读者误以为存在另一层抽象 | apps/docs-site/zh |  |
 | 封口 | 写读者能观察到的结果，例如「Attempt 已发布」「结果已保存」「分数已算出」 | 内部状态机用语，读者不知道封住了什么、之后能做什么 | apps/docs-site/zh |  |
 | 闭合 | 直接写结果是什么，例如「完整结果」「固定的查询结果」 | 设计契约里的限定词，对读者没有可操作的含义 | apps/docs-site/zh |  |
 | 下钻 | 写具体动作，例如「查看这个 Attempt 的对话」「展开一项工具调用」 | 界面行话，没有说明要点哪里、看到什么 | apps/docs-site/zh |  |

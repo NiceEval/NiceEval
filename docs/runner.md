@@ -70,10 +70,6 @@ receipt 只标识这次调用及其 Run。它不是第二份结果文件，也�
 
 Runner 先展开 expected Planned attempts；每个配对在自己的准备链结算后，以全局和 Experiment 范围的并发限制派发。准备节点的并发受 `maxBeforeCacheConcurrency` 与 Provider `scheduling.lane.limit` 约束，不占用 `maxConcurrency` 名额。等待并发名额的 Planned attempt 没有 Attempt，也不会占用执行资源。跨 Invocation 的 execution claim 与同一 Experiment dispatch claim 由 Coordination 决定，不由 reader 或终态决定。
 
-带 Docker profile的 DinD还要经过 watchdog跨进程准入。Runner提交 CPU、memory、PID、container和
-`ephemeralDiskBytes`完整向量；只有 watchdog同时授予容量与私有 Docker data allocation后才创建 Attempt。等待这笔
-准入不占用 Docker资源，且不能用稀疏文件 apparent size增加可授予磁盘容量。
-
 调度器先让每条独立 lane 的首槽位至少获得一次全局并发机会，再允许任一 lane 的后继槽位进入派发。首槽公平完成后，lane 只受自己的 predecessor、全局限制和 Experiment 限制约束；快 lane 不等待慢 lane 的下一槽位进入同一 wave。
 
 首过即停、预算耗尽和已声明的停止派发条件都保留 expected Planned attempt。正常停止前从未 reserved 的 Planned attempt 写作 `not-dispatched` Member，Sample 将它呈现为 `not-recorded`；Runner 不制造虚构的 Attempt 或 Verdict。依赖失败准备节点的 Planned attempt 同样不派发，错误原因由关联该 Planned attempt 的 `sandbox-before-cache-failed` Run 级诊断说明（见[执行失败分类 · 止损语义](feature/error-classification/README.md#止损语义)）。

@@ -54,7 +54,7 @@ Node / pnpm / Docker / Compose 的实际检查值、setup provenance 与 contrib
 
 `definePlugin()` 不能把这段 I/O 伪装成纯 activation。理想入口需要另一个显式的候选下载 / 锁定步骤,先把移动 tag 查成可签入或可缓存的精确 candidate identity;插件只消费完成态精确值，不能以候选查找结果建立新的持久事实。
 
-插件也不能提供 `dockerImage()`、修改 build args / target、选择 raw-privileged 或 managed-rootless DinD、设置 tmpfs 与 read-only rootfs。这些字段共同定义 template 与物理资源身份,仍由调用点的显式 template 声明拥有。
+插件也不能提供 `dockerImage()`、修改 build args / target、设置 tmpfs 与 read-only rootfs。这些字段共同定义 template 与物理资源身份,仍由调用点的显式 template 声明拥有。
 
 因此这条用例的职责线是:
 

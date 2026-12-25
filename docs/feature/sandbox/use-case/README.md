@@ -14,10 +14,6 @@
 - [按书写顺序准备多步 Sandbox](sandbox-ordered-preparation.md) —— 一条 `.before()` 链、脚本文件与带名字的进度。
 - [云 Sandbox 只准备一次](sandbox-cloud-before-cache.md) —— E2B、OpenSandbox 或 Instabox 上的一批并发 Attempt 共用一次 before 准备。
 
-## Nested Docker
-
-- [Nested Docker 用例索引](../../sandbox-nested-docker/use-case/README.md)
-
 ## `sandboxReuse: true`（Sandbox 复用）
 
 Experiment 声明 `sandboxReuse: true` 后，指纹匹配的终态 Attempt 会照常由后续 Run 沿用，不创建 Sandbox。

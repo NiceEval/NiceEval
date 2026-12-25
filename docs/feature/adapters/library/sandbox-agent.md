@@ -1,7 +1,7 @@
 # Sandbox Agent
 
 被测对象是在隔离 Sandbox 中运行的 coding-agent CLI 时，使用 `defineSandboxAgent`。
-Sandbox provider 由 experiment 选择；Adapter 不绑定 Docker、Vercel 或 E2B。
+Sandbox provider 由 experiment 选择；Adapter 不绑定 Docker、E2B 或 Instabox。
 
 ```ts
 import { completeEvidenceCoverage, defineSandboxAgent, makeSendFailure } from "niceeval/adapter";

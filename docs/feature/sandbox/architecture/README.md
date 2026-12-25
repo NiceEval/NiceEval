@@ -166,13 +166,12 @@ Sandbox 是主实例及伴随资源共有的生命周期边界，但不是每个
 超时时,它所形成的 Observability diagnostic 与 `errored` Verdict 的归属必须可见。
 diagnostic 写明三样：触发的是哪层时限（attempt deadline / 命令显式 `timeout`）、值多少、值取自四层中的哪一层。
 报错行与机器侧 `attempt.get` / `attempt.trace`、人工侧 View detail 照实交付这三样，不打一个没有归属说明的 ✗。
-provider 自身固有的会话上限(如 Vercel Sandbox 的 session 时长)不能静默充当默认值:deadline 超出它时在派发前就报告该约束,点名 provider 与上限值,不让 attempt 跑到一半被截。
+provider 自身固有的会话上限不能静默充当默认值:deadline 超出它时在派发前就报告该约束,点名 provider 与上限值,不让 attempt 跑到一半被截。
 
 Agent 的原生双向协议使用 provider-only `managedProcess` capability。它包含 argv/env/cwd、stdin bytes、单消费者 stdout/stderr 原始 chunk 流、closeStdin、wait 与 terminate。
 它不是公开 `t.sandbox` 作者 facade，也不内建 JSONL、question 或 provider schema。
 
-Docker 支持。E2B 的 2.31.0 `CommandHandle` 映射尚未通过安装后公开入口 E2E，因此与缺少双向字节流的 Vercel 一样显式拒绝，不把未经接管的实现声明成可用能力。
-Vercel Sandbox 2.2.1 没有双向 stdin 与 raw output chunk，因此明确 Unsupported。
+Docker 支持。E2B 的 2.31.0 `CommandHandle` 映射尚未通过安装后公开入口 E2E，因此显式拒绝，不把未经接管的实现声明成可用能力。
 custom Sandbox 也明确 Unsupported。Agent setup 在写配置或启动进程前抛具名 capability error，不做鸭子类型探测。
 
 managed process acquire 与 Attempt registry 登记是一个失败原子的步骤。登记或后续构造失败会立即有界 release。
@@ -200,7 +199,7 @@ attempt 的最终 `locator` 在调度前已经由当前 `RecordWriteSession` 分
 
 1. Agent teardown、已登记 cleanup 与 lifecycle teardown 先完成。
 2. Scope release 阶段执行 provider **suspend**(`sandbox.suspend` phase,其边界由 Observability timing 节点表达——e2b pause 的耗时随内存增长,不许藏在计时外)。
-3. 随后把 disposition 改成 `keep`,从本次 run 的内存收尾集合移除,并发出 `kept` 反馈(`nativeCommand`、`cleanCommand`,以及 provider 声明保留期限时的 `expiresAt`)。
+3. 随后把 disposition 改成 `keep`,从本次 run 的内存收尾集合移除,并发出 `kept` 反馈(`nativeCommand`、`cleanCommand`)。
 4. suspend 失败时追加 Observability diagnostic;现场仍留存、不销毁,但不冒充已休眠。suspend 与任何收尾步骤一样不反改 Verdict。
 
 NiceEval 不为留存现场维护私有注册表、条目状态或事后命令 lease。留存只产生两类事实:本次 Invocation 的 `kept` 反馈,以及创建期写入实例的 Provider 原生标签;实例 id 与留存状态不成为可携带 Record 事实。之后的状态查看、进入与销毁都以 Provider 原生 CLI 为准。
@@ -209,15 +208,13 @@ NiceEval 不为留存现场维护私有注册表、条目状态或事后命令 l
 
 受支持的正常返回、异常、超时和 Ctrl+C 路径保持资源受控；无法拦截的进程 `SIGKILL` 或宿主断电留下的实例，由底层 Provider 的硬超时（Server-Side TTL）或标签筛选（如 `label=niceeval`）事后回收。
 
-`nativeCommand` 是 provider 原生的进入命令，直接呈现给用户或 Coding Agent（如 `docker exec -it <id> /bin/bash` 或 `instabox ssh <id>`）；NiceEval 不自建中间终端代理或伪终端隧道，现场接入彻底委托给 Provider 原生 CLI。`expiresAt` 是现场可找回的截止时刻——provider 声明了保留期限才写(vercel 写,e2b pause 无限期保留则不写)。
+`nativeCommand` 是 provider 原生的进入命令，直接呈现给用户或 Coding Agent（如 `docker exec -it <id> /bin/bash` 或 `instabox ssh <id>`）；NiceEval 不自建中间终端代理或伪终端隧道，现场接入彻底委托给 Provider 原生 CLI。
 
 各 provider 的留存语义——suspend 把现场转入该 provider **最持久的低成本形态(休眠)**,「留下」不等于「继续跑」:
 
 - **Docker** —— suspend = `docker stop`:文件系统落盘持久、不占内存、跨 daemon 重启存活。创建容器时就不带 `AutoRemove`(留存意图必须在创建期传入),`stop()` 改为显式 stop + remove,行为等价。容器带 `niceeval.keep-candidate=true` 标签,正常 run 结束后该标签下只剩 kept 容器。停驻容器不能直接 exec,因此 `nativeCommand` 是 `docker start <id> && docker exec -it <id> /bin/bash`,`cleanCommand` 是 `docker rm -f <id>`;强杀留下的候选按[运行标识](#孤儿核对强杀路径的实例面回退)用原生命令收回。
 - 停驻的容器不会自己消失,仍是唯一需要用户主动 stop 的 provider。两个否决项:`docker pause` 不用于留存(内存驻留,daemon 重启即失,反而更脆);`docker commit` 转镜像也不用(引入第二种要管理的资源面,停驻容器已给出同等持久性)。
-- **E2B** —— suspend = `pause`:文件系统与内存整体持久化,暂停期间停止计费,现场无限期保留、可 `resume` 找回;没有自然过期时刻,`expiresAt` 不写。
-- **Vercel Sandbox** —— suspend = `stop`:sandbox 默认持久,stop 自动打一次 Run 保存文件系统,之后经 `Sandbox.get` / `getOrCreate` 恢复(SDK 原生能力);内存态不保留,唤醒后进程要重新启动。`expiresAt` 写 `keptAt` 加上 Run 的默认保留期限——`snapshotExpiration` 默认 30 天(2,592,000,000ms,从 Run 最后一次使用起算),niceeval 不改写这个参数,默认值就是留存现场实际的保留期限。
-- **Incus nested Docker** —— DestroyOnly，不参与留存。`--keep-sandbox` 与 `incusSandbox()` 组合在创建资源前报错。
+- **E2B** —— suspend = `pause`:文件系统与内存整体持久化,暂停期间停止计费,现场无限期保留、可 `resume` 找回;没有自然过期时刻。
 - **`defineSandbox` 自定义 provider** —— 不参与留存。NiceEval 无法为任意自定义实例给出可在新进程中执行的原生进入与销毁命令,留下后会成为无人能可靠回收的资源。因此 `--keep-sandbox` 与自定义 provider 组合在创建前报清晰错误。需要统一留存生命周期的 provider 应贡献为内置 provider;未来若引入可序列化、可审计的 detached cleanup 协议,再扩这条边界。
 
 `Sandbox` 接口不因留存扩大:没有 pause / detach / keep 方法——「留下」不是沙箱的能力,是 runner 的一次调度决定。是否已停驻由 `sandbox.suspend` timing 与 diagnostic 表达，`phases` 无 `sandbox.stop` 条目。
@@ -263,7 +260,7 @@ handle 或可再次写盘的回调。
 
 进程内的收尾集合与 Scope finalizer 顾及不到 `SIGKILL` / 宿主断电——没有任何代码来得及执行,正在跑的沙箱就地变成 provider 侧的无主实例。这条路径的回退不追求「杀不掉的进程也能收尾」(做不到),而是把「事后认领」做成可靠的机器动作:创建时把归属写进实例元数据,事后按归属核对与收回。
 
-- **运行标识在创建期写入。** 全部支持元数据的 Provider 都写 Run 标签 `niceeval.run_id` 与 `niceeval.created_at`,映射见 [创建标签](../library/reuse.md#两种时间不能混用)。可在同宿主核对属主进程的 Provider 另写属主标识:`host`(宿主机名)、`pid`(runner 进程)、`startedAt`(生成属主快照的时刻)。Docker 与 Compose 用容器 label(与 `niceeval.keep-candidate` / provision token 同一机制),E2B 用 SDK `metadata`(与 provision token 同通道),Incus 用实例的 `user.niceeval.*` 配置;Instabox 与 OpenSandbox 只写 Run 标签与 provision token。Vercel Sandbox 没有按元数据检索实例的通道,不参与孤儿核对——它的回退是 provider 自身的保留期限到期回收,这条差异如实写进公开文档,不伪装成全 provider 一致。
+- **运行标识在创建期写入。** 全部支持元数据的 Provider 都写 Run 标签 `niceeval.run_id` 与 `niceeval.created_at`,映射见 [创建标签](../library/reuse.md#两种时间不能混用)。可在同宿主核对属主进程的 Provider 另写属主标识:`host`(宿主机名)、`pid`(runner 进程)、`startedAt`(生成属主快照的时刻)。Docker 与 Compose 用容器 label(与 `niceeval.keep-candidate` / provision token 同一机制),E2B 用 SDK `metadata`(与 provision token 同通道),Instabox 与 OpenSandbox 只写 Run 标签与 provision token。
 - **NiceEval 不自建孤儿轮询或收回命令。** 运行标识让用户与 Coding Agent 能用 Provider 原生过滤(如 `docker ps -a --filter "label=niceeval"`)区分实例归属:同宿主且 `pid` 已不存活的实例是孤儿;属主进程仍存活的实例属于另一次运行;`host` 不匹配的实例需要人工确认。
 - **收回按 case 的实例及伴随资源整体进行**:单 Sandbox 实例只有主实例;Compose 实例的运行标识写在 project label 上,伴随容器、网络与 volume 随 project 整组销毁。case 新增资源种类(sidecar 容器、网络、volume、云端资源)时,必须让它带上同一运行标识,不允许有原生过滤看不见的残留。
 - 实验级 `setup` 起过的外部资源(隧道、共享服务、license 席位)是同一强杀路径的另一半泄漏面,回退在实验面,机制见 [Experiments · 强杀后的收尾回退](../../experiments/architecture/README.md#强杀后的收尾回退收尾登记与启动自愈)。
@@ -273,8 +270,6 @@ handle 或可再次写盘的回调。
 各内置 Provider 在统一接口之下的实例、命令、文件、受管进程与 Provider 专属 Before cache 原语见各自的架构页；公开用法见 [Library · Provider](../library/providers/README.md)。
 
 - [Docker](providers/docker.md) —— 本地，零云依赖；含原生 Compose case 与 cache inventory projection。
-- [Vercel Sandbox](providers/vercel.md) —— 云端微 VM，可弹性扩并发。
-- [Incus](providers/incus.md) —— 专用 kernel 的 nested Docker。
 - [E2B](providers/e2b.md) —— 云端微 VM。
 - [OpenSandbox](providers/opensandbox.md) —— 经服务 API 绑定远端 Sandbox，含受管进程桥接。
 - [Instabox](providers/instabox.md) —— 从固定 snapshot 创建 Machine，SSH 传输与断线续读。
@@ -283,7 +278,7 @@ handle 或可再次写盘的回调。
 
 `createSandbox()` 跨网络调用 provider 控制面,失败按两个维度分类:**性质**(瞬时还是确定性)决定要不要重试,**后果**(远端是否可能已经创建了实例)决定能不能直接重试。
 
-**性质**:瞬时失败的本质是"再等等就好"——限流(E2B/Vercel 云配额、Docker Hub 镜像拉取限流)与传输层瞬时错误;确定性失败是"配置就是错的"——模板不存在、凭据缺失、权限不足,重试没有意义,识别出即第一次抛出。两个方向的误判代价不对称:把瞬时误判成确定性,一个本可自愈的 attempt 被白白判死;把确定性误判成瞬时,只多花封顶的退避时间,最后仍如实抛出原始错误——只慢不错。分类器因此偏向宽认瞬时,并接受有界的误判代价(存在把确定性错误包装成 5xx 文案的 SDK,反例见 memory 的 sandbox-provision-ratelimit-retry 条目)。
+**性质**:瞬时失败的本质是"再等等就好"——限流(云 Provider 配额、Docker Hub 镜像拉取限流)与传输层瞬时错误;确定性失败是"配置就是错的"——模板不存在、凭据缺失、权限不足,重试没有意义,识别出即第一次抛出。两个方向的误判代价不对称:把瞬时误判成确定性,一个本可自愈的 attempt 被白白判死;把确定性误判成瞬时,只多花封顶的退避时间,最后仍如实抛出原始错误——只慢不错。分类器因此偏向宽认瞬时,并接受有界的误判代价(存在把确定性错误包装成 5xx 文案的 SDK,反例见 memory 的 sandbox-provision-ratelimit-retry 条目)。
 
 **后果**:同为瞬时,重试的安全性完全不同——
 
@@ -298,10 +293,10 @@ handle 或可再次写盘的回调。
 provider 没有按元数据检索实例的通道时:拒绝类直接指数退避重试(封顶次数 + 抖动),安全性由该 provider `create()` 的单请求形态或 kill-on-failure 保证;歧义类不重试、第一次抛出——宁可判死一个 attempt,不留一台计费的无主实例。
 
 分类分两层,都留在 sandbox/ 内、不外泄到 Adapter / Runner。
-各内置 provider 先把自己 SDK 原生的限流错误(e2b 的 `RateLimitError`、vercel 的 `APIError{ response.status: 429 }`、docker 拉镜像时 message 里的 `toomanyrequests`)归入拒绝类。
+各内置 provider 先把自己 SDK 原生的限流错误(e2b 的 `RateLimitError`、docker 拉镜像时 message 里的 `toomanyrequests`)归入拒绝类。
 provider 没认出的错误再过一遍与文件 IO 重试共用的保守瞬时分类器(见下节),由错误形态落进拒绝类或歧义类。
 
-各内置 provider 的对账通道与重试面见各自的架构页：[Docker](providers/docker.md#provisioning-对账与重试)（含 Docker Compose）、[E2B](providers/e2b.md#provisioning-对账与重试)、[Vercel Sandbox](providers/vercel.md#provisioning-对账与重试) 与 [Instabox](providers/instabox.md#provisioning-对账与重试)。
+各内置 provider 的对账通道与重试面见各自的架构页：[Docker](providers/docker.md#provisioning-对账与重试)（含 Docker Compose）、[E2B](providers/e2b.md#provisioning-对账与重试) 与 [Instabox](providers/instabox.md#provisioning-对账与重试)。
 
 重试循环由各内置 `ProviderModule<Plan>` 自己拥有。
 `runtime.ts` 只调用 plan 私绑的闭包，不维护 adapter registry:
@@ -354,7 +349,7 @@ Before cache 的身份、Provider 能力矩阵、降级规则与运行事实归�
 
 沙箱冷启动和重复安装是关键路径上的大头。优先级如下:
 
-1. 把稳定重依赖做进 Docker image、E2B template 或 Vercel snapshot;每次 attempt 只从这个起点创建。
+1. 把稳定重依赖做进 Docker image、E2B template 或 Instabox snapshot;每次 attempt 只从这个起点创建。
 2. layer 的 `before()` 按 typed inputs 自动编译 attempt occurrence；稳定重动作形成靠前的 prefix，频繁变化的配置形成靠后的 prefix。运行期资源成功取得后用 `context.onCleanup()` 登记释放。
 3. 仍有必要时再考虑 Sandbox 预热或 Sandbox 复用。
 
@@ -373,6 +368,5 @@ Sandbox 预热与 Sandbox 复用是 [Runner](../../../runner.md) 的调度职责
 - [Library](../library/README.md) —— 使用侧 API：路径、root、before action、自定义 provider。
 - [Before cache](before-cache.md) 与 [远端 snapshot Before cache](remote-snapshot-cache.md) —— 前缀身份、Provider 能力与远端 snapshot 契约。
 - [Data Model](../data-model.md) —— 远端 snapshot 账本。
-- [Nested Docker](../../sandbox-nested-docker/README.md) —— requirement、Incus VM、DestroyOnly 与 doctor。
 - [内置 Provider](#内置-provider) —— 各 Provider 的实例、命令、文件与 Before cache 原语。
 - [Runner](../../../runner.md) —— 预热与复用的调度职责。

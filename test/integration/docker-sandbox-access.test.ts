@@ -11,7 +11,7 @@ const managed = {
   resources: { cpus: 1, memoryBytes: 1024 ** 3, pidsLimit: 128, dockerDataBytes: 1024 ** 3, readOnlyRootfs: true },
 } as const;
 
-// @feature docs/feature/sandbox-nested-docker/library.md#非法组合
+// @feature docs/feature/sandbox/README.md#docker-inside-sandbox
 test("dockerSandbox names the retired Docker access option when rejecting it", () => {
   fc.assert(
     fc.property(fc.constantFrom(image, dockerfile), fc.constantFrom(socket, raw, managed), (source, legacy) => {

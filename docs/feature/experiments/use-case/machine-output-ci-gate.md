@@ -53,7 +53,7 @@ niceeval 不需要专门的 CI 档——日志页给人看,默认的人读文本
 │ ✗ @1K1P0VJAPVJ12  provider-errors/e2b  [agent]                       │
 │   error: 401 Unauthorized — Invalid API key                          │
 │   details: niceeval show @1K1P0VJAPVJ12                              │
-│ ✗ @1MEMY3VCQ6B5B  provider-errors/vercel  [agent]                    │
+│ ✗ @1MEMY3VCQ6B5B  provider-errors/instabox  [agent]                  │
 │   error: 403 Forbidden — Team access is required                     │
 │   details: niceeval show @1MEMY3VCQ6B5B                              │
 ╰──────────────────────────────────────────────────────────────────────╯

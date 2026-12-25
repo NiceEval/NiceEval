@@ -389,30 +389,6 @@ runner 私有的 git 分类账;只把参照点之后的改动放进 agent 归因
 
 其它写法：`Sandbox template`。
 
-## Sandbox 能力要求 {#sandbox-capability-requirement}
-
-Eval 对 Sandbox 必须兑现的 provider-neutral 约束；它不选择 Provider，也不创建第二个 Sandbox origin
-
-契约：[Nested Docker Architecture](feature/sandbox-nested-docker/architecture/README.md#requirement-与-capability)
-
-其它写法：`Sandbox capability requirement`。
-
-## DockerExecutionRequirement {#docker-execution-requirement}
-
-`docker/v1` 对私有 daemon、Compose、专用 kernel 与最低 Docker data 容量的穷尽要求
-
-契约：[Nested Docker Library](feature/sandbox-nested-docker/library.md#sandboxrequirements)
-
-其它写法：`Docker 执行要求`。
-
-## 专用 kernel {#dedicated-kernel-isolation}
-
-Agent 的 Docker 权限止于当前 guest kernel，不能到达宿主 daemon、kernel 或其它 Attempt
-
-契约：[Nested Docker Architecture](feature/sandbox-nested-docker/architecture/README.md#四个-owner)
-
-其它写法：`dedicated-kernel isolation`。
-
 ## Sandbox 实例 {#sandbox-instance}
 
 Provider 启动的主 Sandbox；存在 sidecar、网络或服务时，同时点名这些伴随资源
@@ -517,20 +493,6 @@ Provider 返回的独立能力句柄；主实例与伴随资源同时 suspend，
 
 其它写法：`Sandbox 留存能力`。
 
-## SandboxAllocation {#sandbox-allocation}
-
-一条 Attempt 对 Provider 实例、私有磁盘与网络的 durable ownership 事实；用 generation fencing 与期望终态支撑 detached recovery
-
-契约：[Nested Docker Architecture](feature/sandbox-nested-docker/architecture/README.md#sandboxallocation)
-
-其它写法：`Sandbox allocation`。
-
-## Docker data allocation {#docker-data-allocation}
-
-每条 Attempt 独占的 Docker data 磁盘；nested Docker 中是 guest 内独立 virtual disk，容量由 `dockerDataBytes` 声明，并绑定 SandboxAllocation 的 allocationId 与 generation
-
-契约：[Nested Docker Architecture](feature/sandbox-nested-docker/architecture/README.md#四个-owner)
-
 ## template owner {#template-owner}
 
 为当前配对提供 template 的 Eval 或 Experiment owner；它只决定 Provider 起点，不形成 action 排序墙
@@ -571,7 +533,7 @@ Provider 返回的独立能力句柄；主实例与伴随资源同时 suspend，
 
 ## Prebuilt environment {#prebuilt-environment}
 
-预装稳定依赖的 Docker image、E2B template 或 Vercel snapshot,供全新 Sandbox 直接使用
+预装稳定依赖的 Docker image、E2B template 或 Instabox snapshot,供全新 Sandbox 直接使用
 
 契约：[Prebuilt environments](feature/sandbox/library/prebuilt-environments.md)
 

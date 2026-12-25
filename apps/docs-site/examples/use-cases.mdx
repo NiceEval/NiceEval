@@ -34,7 +34,7 @@ When you build a Skill, MCP server, Plugin, or memory system for Claude Code, Co
 
 - **What to verify**: task completion improvement, reduction in model requests and token spend, and whether the Agent stays within expected paths instead of bypassing intended tools.
 - **Recommended setup**:
-  - Run built-in `claudeCodeAgent`, `codexAgent`, `ampAgent`, or `antigravityAgent` inside Docker, Instabox, E2B, or Incus VM Sandboxes.
+  - Run built-in `claudeCodeAgent`, `codexAgent`, `ampAgent`, or `antigravityAgent` inside Docker, Instabox, E2B, or OpenSandbox Sandboxes.
   - Pin the same Fixtures across two Experiments that differ only in `skills`, `plugins`, or `mcpServers` for clean A/B comparisons.
   - Use `defineScoreEval` for multi-step partial progress, add `.gate()` to zero out destructive shortcuts, and score outcomes with the project's real test suite via `t.sandbox.runCommand`.
 - **Related guides**: [Sandbox Agent](/tutorials/sandbox-agent), [Evaluate Coding Agent extensions](/examples/coding-agent-extensions), [Showcase: Obsidian Task Center](/examples/showcase-obsidian-task-center).

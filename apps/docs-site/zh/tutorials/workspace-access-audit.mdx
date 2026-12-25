@@ -59,7 +59,7 @@ export default defineEval({
 
 ## 结合工具参数与 Diff 范围守住边界
 
-OS 级工作区访问采集支持提供 Linux `strace` 能力的 Provider（如 Docker、Instabox、Incus）。配合另外两类内置断言，可以形成完整防绕路护栏：
+OS 级工作区访问采集支持提供 Linux `strace` 能力的 Provider（如 Docker、Instabox）。配合另外两类内置断言，可以形成完整防绕路护栏：
 
 ```ts
 import { defineScoreEval } from "niceeval";
@@ -90,6 +90,6 @@ export default defineScoreEval({
 
 ## 常见状态与排查
 
-- **`provider-unsupported`**：所选 Sandbox Provider 不支持 OS 级采集，或镜像中缺少 `strace`。切到支持 `strace` 的 Linux 镜像（Docker / Instabox / Incus），或在非强制场景使用 `collection: "best-effort"`。
+- **`provider-unsupported`**：所选 Sandbox Provider 不支持 OS 级采集，或镜像中缺少 `strace`。切到支持 `strace` 的 Linux 镜像（Docker / Instabox），或在非强制场景使用 `collection: "best-effort"`。
 - **`path-unresolved` / `stream-truncated`**：采集被标记为 `partial`。运行 `niceeval show @<locator> --json` 查看断言详情里的 limitation 原因，缩小无关高频文件操作或精简工作区。
 - **忘记声明 `workspaceAccess`**：直接调用 `t.sandbox.accessedWorkspace` 会在运行期报错并提示补充 `workspaceAccess` 声明。

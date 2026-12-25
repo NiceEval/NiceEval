@@ -36,7 +36,7 @@ stdin 同样按偏移交付。supervisor 把已经写进目标进程管道的 st
 
 退休时抛出的错误写明触发原因（keepalive 超时、连接被对端关闭、channel 错误、握手失败等 ssh 层给出的原因）、重连次数、进程已运行时长和已交付的字节数，随 Attempt 的 failure diagnostic 保存。错误文本不含 token。成功重连写一条 `sandbox-transport-reconnected` Observability diagnostic，带同样的原因与次数，不改变命令结果与 Verdict。Machine 因传输失败退休之后，对同一个 Sandbox 的后续命令与文件操作都以这次退休的原因失败，不把服务端返回的 404 当作首要错误交给调用方。正常退出只归还 channel。外层 Scope 最终删除实例，包含其余后代进程。
 
-文件使用原生 HTTP bytes 接口。目录上传把整棵目录打成一个归档，经一次 HTTP 写入送达，再用一条命令展开并一次设好全部权限位；命令条数与目录里的文件数、目录数无关。目录下载同样是一条归档命令加一次 HTTP 读取。归档展开失败按命令失败处理，不留下只展开了一部分却报告成功的目录。Provider 只将文件不存在解释为 false；权限与传输失败继续抛错。reuse、retention 与 Nested Docker capability 都明确 Unsupported，不以快照存在推定这些能力；Before cache 见 [远端 snapshot Before cache · Instabox](#远端-snapshot-driver)。
+文件使用原生 HTTP bytes 接口。目录上传把整棵目录打成一个归档，经一次 HTTP 写入送达，再用一条命令展开并一次设好全部权限位；命令条数与目录里的文件数、目录数无关。目录下载同样是一条归档命令加一次 HTTP 读取。归档展开失败按命令失败处理，不留下只展开了一部分却报告成功的目录。Provider 只将文件不存在解释为 false；权限与传输失败继续抛错。reuse 与 retention 都明确 Unsupported，不以快照存在推定这些能力；Before cache 见 [远端 snapshot Before cache · Instabox](#远端-snapshot-driver)。
 
 验收由安装后的公开入口驱动：校验非法配置、从固定 snapshot 创建实例、读写二进制文件、argv 特殊字符、非零退出、流式输出、双向 Agent 进程、取消与正常收尾。使用真实 API 读回 Machine 不存在和基础 snapshot 仍 ready，并回收验收专属快照。命令超过 600 秒的支持由无 HTTP exec 的传输路径保证，长时实际运行另行按成本执行。连接复用、断线续读与目录传输另有四条验收：
 
@@ -61,7 +61,7 @@ stdin 同样按偏移交付。supervisor 把已经写进目标进程管道的 st
 
 协议与 core 的捕获步骤见 [远端 snapshot Before cache](../remote-snapshot-cache.md)。Instabox driver 交出的原语：
 
-- **driver**：`preserves = { disks: ["/", "/data"], memory: false }`（默认 workdir 在 `/data/home/workspace`）；`sourceUsableAfterSnapshot = true`。retention 与 Nested Docker 仍为 Unsupported，不支持 Sandbox 复用。
+- **driver**：`preserves = { disks: ["/", "/data"], memory: false }`（默认 workdir 在 `/data/home/workspace`）；`sourceUsableAfterSnapshot = true`。retention 仍为 Unsupported，不支持 Sandbox 复用。
 - **Base 身份**：声明的 `snapshotId`（`sn_` 开头）或 `templateId`（别名 `template`，省略时默认为 `universal`）；Instabox snapshot 的内容按 ID 不可变。
 - **execution domain**：`hash("https://api.instabox.sh", sha256(API key))`。
 - **createSnapshot**：对 staging Machine 只发一次包含 root 与 `/data` 的 snapshot 保存请求，传入账本登记的唯一语义名称 `name` 及可选的结构化 `description`（不含 secret 或命令正文）。回执不明时按登记的唯一名称只读对账。获得 ID 后按 ID 轮询，校验返回的 ID 与名称，只有 `ready` 能发布。`failed` 结束等待。GET 每次读取按[只读查询原地重试](#provisioning-对账与重试)处理瞬态故障。单次读取重试耗尽且故障仍为瞬态时，间隔 5 秒继续查询，受等待预算约束。服务明确拒绝时返回 `Rejected`。

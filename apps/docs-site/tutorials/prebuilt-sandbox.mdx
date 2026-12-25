@@ -1,7 +1,7 @@
 ---
 title: "Prebuilt Sandbox Environments: Start Each Eval Faster"
 sidebarTitle: "Prebuilt Environments"
-description: "Bake system packages, Agent CLIs, and large caches into a Docker image, Vercel snapshot, or E2B template derived from an official baseline; carry run-time caches between Attempts with checkpoints."
+description: "Bake system packages, Agent CLIs, and large caches into a Docker image, E2B template, or Instabox snapshot derived from an official baseline; carry run-time caches between Attempts with checkpoints."
 ---
 
 Every Attempt starts from the same starting point. System packages, Agent CLIs, compiled binaries, and large model caches are stable, large, and identical every time. Instead of reinstalling them for every Attempt, bake them into a prebuilt environment before running evals, and let Attempts start directly from the installed environment.
@@ -10,14 +10,13 @@ Each Provider references prebuilt environments with its own field:
 
 ```ts
 dockerSandbox({ source: { type: "image", image: "my-evals:node24" } })
-vercelSandbox({ snapshotId: "snap_abc123" })
 e2bSandbox({ template: "my-evals" })
 instaboxSandbox({ snapshotId: "sn_your_snapshot_id", lifetimeMs: 60 * 60_000 })
 ```
 
-NiceEval only reads the ID of the build result and does not provide a cross-Provider build command. Docker images, Vercel snapshots, and E2B templates differ in credentials, build method, publishing, and expiry rules. Maintain build scripts with each Provider's own official tools, and finally write the ID or name into the Experiment.
+NiceEval only reads the ID of the build result and does not provide a cross-Provider build command. Docker images, E2B templates, and Instabox snapshots differ in credentials, build method, publishing, and expiry rules. Maintain build scripts with each Provider's own official tools, and finally write the ID or name into the Experiment.
 
-Incus uses a trusted base image already imported by an administrator, and `image` must include its full digest. See [Run Docker Inside a Sandbox](/tutorials/docker-in-docker) for the Docker daemon and separate data disk requirements. OpenSandbox references an image accessible to the service. The image must start execd as root and provide Bash and Git; interactive Coding Agents also require Node.js 24. See [Connect to OpenSandbox](/tutorials/sandbox-providers#connect-to-opensandbox).
+OpenSandbox references an image accessible to the service. The image must start execd as root and provide Bash and Git; interactive Coding Agents also require Node.js 24. See [Connect to OpenSandbox](/tutorials/sandbox-providers#connect-to-opensandbox).
 
 ## It runs without prebuilding too
 
@@ -29,7 +28,7 @@ Prebuilding is only for speed. The Adapter and the Sandbox each handle their own
 
 ## Continue building from the official baseline
 
-All three built-in Providers can continue building from an official baseline, so you do not install the Agent from a blank environment. A prebuilt environment is built only once when dependencies change, with a new versioned name for each build. Do not put the build in a dynamic callback that runs for every Attempt.
+Docker, E2B, and Instabox can all continue building from an official baseline, so you do not install the Agent from a blank environment. A prebuilt environment is built only once when dependencies change, with a new versioned name for each build. Do not put the build in a dynamic callback that runs for every Attempt.
 
 ### E2B: derive from official and public templates
 
@@ -155,38 +154,6 @@ A Docker Sandbox runs commands as the user the image itself declares. The Docker
 When you need a non-root user (for example, Claude Code refuses `--dangerously-skip-permissions` under root), add a line `USER node` to the Dockerfile; `node:24-slim` includes this user. You can also override it with `dockerSandbox({ source: { type: "image", image }, user: "node" })`.
 
 When the Agent is installed elsewhere (for example `~/.local/bin`), remember to add that directory to PATH. `dockerSandbox` must spell out the image, and stable CI references a tag that does not change.
-
-### Vercel: take a snapshot from the official runtime
-
-Vercel has no template repository like E2B and does not use Dockerfiles. A Vercel snapshot is taken from a running microVM: use the Vercel SDK to start a Sandbox from the official runtime (`node24`), install the Agent CLI, call `.snapshot()` to get `snap_...`, then pass it to `vercelSandbox({ snapshotId })`:
-
-```ts title="scripts/build-vercel-snapshot.ts"
-import { Sandbox } from "@vercel/sandbox";
-
-const sandbox = await Sandbox.create({ runtime: "node24" }); // Start a microVM from the official runtime
-await sandbox.runCommand({
-  cmd: "npm",
-  args: ["install", "-g", "@openai/codex@0.178.0"],
-  sudo: true, // Install globally into /usr/local/bin, which is on the Sandbox's PATH
-});
-const { snapshotId } = await sandbox.snapshot();
-console.log(snapshotId); // snap_...
-await sandbox.stop();
-```
-
-```bash
-pnpm tsx scripts/build-vercel-snapshot.ts
-```
-
-Then reference the printed ID in the Experiment:
-
-```ts
-import { vercelSandbox } from "niceeval/sandbox";
-
-sandbox: vercelSandbox({ snapshotId: "snap_xxx" })
-```
-
-Vercel snapshots cannot be published publicly the way E2B templates can. A snapshot ID is controlled by the permissions of the Team/Project that created it; members of the same project can reuse it, and others must take their own in their Vercel Project. The NiceEval project's own verified, never-expiring snapshot is `snap_7sIjfs71xfmVly0WEUTGhTBoMGeL`, but it cannot be used across accounts.
 
 ### Instabox: save a prepared machine
 

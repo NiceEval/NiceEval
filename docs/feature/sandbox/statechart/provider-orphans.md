@@ -45,7 +45,7 @@ Instabox 只有在首次创建被明确拒绝且可重试，或已确认旧 Mach
 
 | 动作 | 代码 |
 | --- | --- |
-| 发出创建 | `sandbox/runtime.ts` 的 Docker、E2B、Vercel 与自定义入口 |
+| 发出创建 | `sandbox/runtime.ts` 的 Docker、E2B 与自定义入口 |
 | 服务端分配 | `sandbox/e2b.ts` 带 metadata 与寿命创建；`sandbox/docker.ts` 带标签创建 |
 | 拒绝、应答丢失 | `sandbox/retry.ts` 的边界分类；`sandbox/e2b.ts` 的创建歧义 |
 | 拿到实例、登记收尾 | `sandbox/runtime.ts` |
