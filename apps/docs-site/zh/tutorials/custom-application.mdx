@@ -227,7 +227,7 @@ pnpm exec niceeval show @<attempt> execution <eventId>
 
 `collection.state` 描述日志是否完整，和运行有没有被取消无关。取消后仍拿到了完整日志，就写 `complete`。缺日志时写 `partial`，并在 `limitations` 里说明缺了什么，不要用空列表表示“不知道”。超出 `scopes` 采集范围的事件也保留下来，标成 `excluded`，判断不了的标成 `unknown`。提交执行日志本身不影响判分。
 
-`onCleanup` 回调有自己的时限，在里面也能提交执行日志。保存后的执行日志和附件随结果文件 `.niceeval/record.sqlite` 一起保存，查看时不会再调用应用或模型。
+`onCleanup` 回调有自己的时限，在里面也能提交执行日志。保存后的执行日志和附件随结果文件 `.niceeval/record-4.sqlite` 一起保存，查看时不会再调用应用或模型。
 
 ## 归档大附件
 

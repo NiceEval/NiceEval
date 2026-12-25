@@ -49,7 +49,7 @@ import {
 import { readFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 
 import {
   assertAssertionSubject,
@@ -148,6 +148,20 @@ import { UNCLASSIFIED_TOOL_ACTIONS_REASON } from "../o11y/command-projection.ts"
 import { captureLoc, type SourceRegistry } from "../source-loc.ts";
 import { lastAssistantText, RunSession, SessionManager, type SessionDeps } from "./session.ts";
 import { EvalSkipped } from "./control-flow.ts";
+import { isExactTurn } from "./turn-snapshot.ts";
+import {
+  InteractionValueUnsupported,
+  type InteractionParams,
+  type InteractionResult,
+} from "../record/family/interaction-log/definition.ts";
+import { AUTHOR_SURFACE, observeFactReads } from "../runner/interaction-log/author-surface.ts";
+import { simulatedUserModelDigest } from "../runner/interaction-log/capture.ts";
+import type { InteractionRecorder } from "../runner/interaction-log/recorder.ts";
+import {
+  interactionDigest,
+  recordSandboxInteractions,
+  type AuthorSandboxOperations,
+} from "../runner/interaction-log/sandbox.ts";
 import type { ConcurrencySlot } from "./send-retry.ts";
 import type { AnswerValue, InputResponse } from "../agents/types.ts";
 import { matchesJson } from "../shared/json-match.ts";
@@ -201,6 +215,7 @@ interface AttemptSensitiveValuesDeps {
 }
 
 export interface AssertFirstCoreContextDeps extends AttemptSensitiveValuesDeps {
+  readonly interactions: { readonly recorder: InteractionRecorder };
   readonly onCleanup: AssertFirstCoreTestContext["onCleanup"];
   readonly judgePromptCache?: import("../judge/prompt-cache.ts").JudgePromptCache | undefined;
   readonly judgeTiming?: import("../runner/timing.ts").TimingRecorder | undefined;
@@ -258,6 +273,8 @@ export interface AssertFirstContextDeps extends AttemptSensitiveValuesDeps {
   readonly agent: Agent;
   readonly agentApp?: object | undefined;
   readonly sandbox: Sandbox;
+  /** Records what the author exchanges with the Agent and the Sandbox, for grading again without either. */
+  readonly interactions: { readonly recorder: InteractionRecorder; readonly baseDir: string };
   /** Optional Agent-scoped Sandbox (for example wrapped by an Attempt-local workspace access collector). */
   readonly agentSandbox?: Sandbox | undefined;
   readonly workspaceAccessRequirement?: WorkspaceAccessRequirement | undefined;
@@ -1335,7 +1352,8 @@ function unavailableDiffResult(): BooleanAssertionEvaluation<void> {
 function createAssertFirstSandbox<Kind extends RuntimeKind>(input: {
   readonly agent: Agent;
   readonly agentApp?: object | undefined;
-  readonly sandbox: Sandbox;
+  /** The recorded view: an operation missing from this type cannot reach the author. */
+  readonly sandbox: AuthorSandboxOperations;
   readonly runtime: AssertionsRuntime<Kind>;
   readonly late: AssertFirstLateResult;
   readonly workspaceAccessRequirement?: WorkspaceAccessRequirement | undefined;
@@ -1985,6 +2003,8 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
   const elapsedMs = (): import("../assertions/match.ts").NumericMaterial => {
     runtime.assertAuthoringOpen();
     const value = deps.elapsedMs?.();
+    // A replay cannot measure the original moment again.
+    deps.interactions.recorder.begin("elapsedMs", () => ({})).complete(() => ({ ms: value ?? null }));
     const provenance = { source: "runtime", scope: "attempt", unit: "milliseconds", cut: "call-time" };
     return value === undefined || !Number.isFinite(value) || value < 0
       ? {
@@ -2157,7 +2177,17 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       scope: "attempt",
       pricing: deps.pricing,
     });
-  const core = createAssertFirstCoreContext({ ...deps, readUsage: readAttemptUsage });
+  const { recorder } = deps.interactions;
+  // Only the author's view records. The Agent keeps its own reference to the same Sandbox.
+  const authorSandbox = recordSandboxInteractions(deps.sandbox, recorder, {
+    baseDir: deps.interactions.baseDir,
+    signal: deps.signal,
+    redact: deps.redactEvidenceText,
+  });
+  const core = createAssertFirstCoreContext({
+    ...deps,
+    readUsage: readAttemptUsage,
+  });
   const runtime = core.state.assertions;
   const check = core.context.check;
   const judge = core.context.judge;
@@ -2697,7 +2727,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const { maxTokens, maxCost } = usageBudgetMethods(runtime as AssertionsRuntime<Kind>, readTurnUsage);
     const windowSandbox = createAssertFirstSandbox({
       agent: deps.agent,
-      sandbox: deps.sandbox,
+      sandbox: authorSandbox,
       runtime: runtime as AssertionsRuntime<Kind>,
       late: state.late,
       // An unbound Turn has no send window; its diff Assertions stay unavailable rather than reading all windows.
@@ -2769,18 +2799,76 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     return handle;
   };
 
+  type TurnInteraction = {
+    readonly complete: (turn: () => InteractionResult<"turn">) => void;
+    readonly fail: () => void;
+  };
+  let repliedUsers = 0;
+  const freezeObserved = <Value extends object>(
+    surface: Parameters<typeof observeFactReads>[1],
+    value: Value,
+  ): Readonly<Value> => Object.freeze(observeFactReads(value, surface, () => recorder.observeFacts()));
+
+  const recordedTurn = (session: RunSession, turn: Turn): InteractionResult<"turn"> => {
+    const observed = observedSnapshotForTurn(turn);
+    if (observed === undefined) throw new Error("SessionManager returned a Turn without its sealed snapshot");
+    if (!isExactTurn(turn) || !manager.hasExactFailures(observed.turnId))
+      throw new InteractionValueUnsupported("/turn");
+    return {
+      turnId: observed.turnId,
+      sessionScopeId: session.sessionScopeId,
+      nativeSessionId: session.id ?? null,
+      window: sendWindowForTurn(turn) ?? null,
+      status: turn.status,
+      events: turn.events,
+      ...(turn.data === undefined ? {} : { data: turn.data }),
+      ...(turn.usage === undefined ? {} : { usage: turn.usage }),
+      evidenceCoverage: manager.resolveTurnEvidenceCoverage(turn),
+      observed,
+      usageContributions: manager
+        .usageContributionsSnapshot()
+        .filter((contribution) => contribution.turnId === observed.turnId),
+      rejectedSends: manager.rejectedSends(observed.turnId),
+    };
+  };
+
   const sendEffect = <Kind extends RuntimeKind>(
     scope: SessionScopeState,
     text: string,
     files?: readonly InputFile[],
     responses?: readonly InputResponse[],
     loc?: ReturnType<typeof captureLoc>,
+    simulated?: TurnInteraction,
   ): Effect.Effect<AssertFirstTurnHandle<Kind>, unknown> => {
     const capturedLoc = loc ?? captureLoc({ registry: deps.sourceRegistry });
+    // Every Turn an author can cause passes here once, outside the queue that serializes Sandbox sends.
+    const interaction: TurnInteraction =
+      simulated ??
+      recorder.begin(
+        "turn",
+        () => ({
+          session: scope.session.index,
+          text,
+          files: (files ?? []).map(({ filename, mimeType, dataBase64 }) => ({
+            ...(filename === undefined ? {} : { filename }),
+            mimeType,
+            digest: interactionDigest(dataBase64),
+          })),
+          responses: responses ?? [],
+        }),
+        undefined,
+        () => (files ?? []).map(({ dataBase64 }) => Buffer.from(dataBase64, "base64")),
+      );
     return Effect.suspend(() => {
       scope.started = true;
       scope.inFlight += 1;
       return manager.sendEffect(scope.session, text, files, responses, capturedLoc).pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            if (Exit.isSuccess(exit)) interaction.complete(() => recordedTurn(scope.session, exit.value));
+            else interaction.fail();
+          }),
+        ),
         Effect.map((turn) => makeTurn<Kind>(scope, turn, text)),
         Effect.tapError(() =>
           Effect.sync(() => {
@@ -2910,9 +2998,10 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const sessionJudge = createScopedJudge<Kind, "session">(scopedCheck, frame, () => sessionHandle);
     const sessionGrade = createScopedGrade<Kind>(() => sessionHandle);
     sessionHandle = bindConversationMaterial(
-      Object.freeze({
-        user: (definition: UserDefinition | string, options?: UserOptions) =>
-          bindSimulatedUser<Kind>(
+      freezeObserved(AUTHOR_SURFACE.session, {
+        user: (definition: UserDefinition | string, options?: UserOptions) => {
+          let userNumber = 0;
+          return bindSimulatedUser<Kind>(
             definition,
             options,
             {
@@ -2939,12 +3028,40 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
                   scope.simulatedUserBusy = false;
                 };
               },
-              drive(answer) {
-                const operation =
-                  "message" in answer
-                    ? sendEffect<Kind>(scope, answer.message)
-                    : sendEffect<Kind>(scope, answer.text, undefined, answer.responses);
-                return deps.requestEffect(operation);
+              begin(turnId, definition, reply) {
+                if (reply === 1) userNumber = ++repliedUsers;
+                let message: InteractionResult<"simulatedUserReply">["message"] | undefined;
+                const params = (): InteractionParams<"simulatedUserReply"> => ({
+                  session: session.index,
+                  sourceTurnId: turnId,
+                  definitionDigest: interactionDigest(
+                    JSON.stringify([definition.instructions, definition.timeoutMs ?? null]),
+                  ),
+                  model: deps.judge?.model ?? null,
+                  user: userNumber,
+                  reply,
+                });
+                const open = recorder.begin(
+                  "simulatedUserReply",
+                  params,
+                  deps.judge === undefined ? undefined : simulatedUserModelDigest(deps.judge),
+                  () => [definition.instructions],
+                );
+                const interaction: TurnInteraction = {
+                  complete: (turn) => open.complete(() => ({ message: message!, turn: turn() })),
+                  fail: open.fail,
+                };
+                return {
+                  fail: open.fail,
+                  drive(answer) {
+                    const text = "message" in answer ? answer.message : answer.text;
+                    const responses = "message" in answer ? undefined : answer.responses;
+                    message = { text, responses: responses ?? [] };
+                    return deps.requestEffect(
+                      sendEffect<Kind>(scope, text, undefined, responses, undefined, interaction),
+                    );
+                  },
+                };
               },
               settle: settleDrive,
             },
@@ -2971,8 +3088,10 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
               onClose: (close) => {
                 simulatedUserCleanups.push(close);
               },
+              onFactRead: () => recorder.observeFacts(),
             },
-          ),
+          );
+        },
         send: async (
           input: string | { readonly text: string; readonly files?: readonly InputFile[] },
           options?: SendOptions<Kind>,
@@ -3274,6 +3393,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       return attemptEventOccurrences();
     },
     newSession: () => {
+      const interaction = recorder.begin("newSession", () => ({}));
       const scope: SessionScopeState = {
         latestTurn: undefined,
         simulatedUserBusy: false,
@@ -3286,11 +3406,12 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         failed: false,
       };
       sessions.push(scope);
+      interaction.complete(() => ({ session: scope.session.index, sessionScopeId: scope.session.sessionScopeId }));
       return makeSession<RuntimeKind>(scope);
     },
     sandbox: createAssertFirstSandbox({
       agent: deps.agent,
-      sandbox: deps.sandbox,
+      sandbox: authorSandbox,
       runtime,
       late: state.late,
       workspaceAccessRequirement: deps.workspaceAccessRequirement,
@@ -3361,7 +3482,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       },
     });
   }
-  const context: object = bindConversationMaterial(Object.freeze(base), () =>
+  const context: object = bindConversationMaterial(freezeObserved(AUTHOR_SURFACE.context, base), () =>
     projectConversation(
       sessions.filter((scope) => scope.turns.length > 0).map((scope) => scope.turns.map(conversationTurn)),
     ),

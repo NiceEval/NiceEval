@@ -1,3 +1,4 @@
+import { archivedRunRecordAttachmentPersistence } from "./archived-run/persistence.ts";
 import { identityManifestsRecordAttachmentPersistence } from "./identity-manifests/persistence.ts";
 import { experimentPresentationRecordAttachmentPersistence } from "./experiment-presentation/persistence.ts";
 import { evalPresentationRecordAttachmentPersistence } from "./eval-presentation/persistence.ts";
@@ -26,6 +27,7 @@ import {
   attemptRunnerDiagnosticsRecordAttachmentPersistence,
   runRunnerDiagnosticsRecordAttachmentPersistence,
 } from "./runner-diagnostics/persistence.ts";
+import { interactionLogRecordAttachmentPersistence } from "./interaction-log/persistence.ts";
 import { sandboxCommandsRecordAttachmentPersistence } from "./sandbox-commands/persistence.ts";
 import { sourcesRecordAttachmentPersistence } from "./sources/persistence.ts";
 import { turnContextsRecordAttachmentPersistence } from "./turn-contexts/persistence.ts";
@@ -43,6 +45,7 @@ export const NiceEvalRecordAttachmentPersistences = Object.freeze([
   agentTurnsRecordAttachmentPersistence,
   turnContextsRecordAttachmentPersistence,
   sandboxCommandsRecordAttachmentPersistence,
+  interactionLogRecordAttachmentPersistence,
   attemptRunnerActivitiesRecordAttachmentPersistence,
   runRunnerActivitiesRecordAttachmentPersistence,
   attemptRunnerDiagnosticsRecordAttachmentPersistence,
@@ -56,4 +59,5 @@ export const NiceEvalRecordAttachmentPersistences = Object.freeze([
   sourcesRecordAttachmentPersistence,
   attemptArtifactsRecordAttachmentPersistence,
   runArtifactsRecordAttachmentPersistence,
+  archivedRunRecordAttachmentPersistence,
 ] as const);

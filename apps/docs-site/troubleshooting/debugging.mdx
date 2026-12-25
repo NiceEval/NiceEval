@@ -74,7 +74,7 @@ If Instabox times out before the Agent starts working, first check whether `sand
 
 | Error | Next step |
 | --- | --- |
-| The project's results file cannot be found | Confirm you are running in the project directory, and check that `.niceeval/record.sqlite` exists. |
+| The project's results file cannot be found | Confirm you are running in the project directory, and check that `.niceeval/record-4.sqlite` exists. |
 | The file named by `--record` is rejected | Confirm it is a complete single file copied after the run ended, and that no other process was writing during the copy. Do not delete WAL files that have not been merged. External files go through integrity and data consistency validation. |
 | `record-schema-unsupported`, or a message that an older NiceEval version wrote the results | The current version does not read other formats and does not change the original file. See [Read historical Records](#read-historical-records). |
 | Invalid or damaged database | Keep the original file. NiceEval does not patch it or read only part of it. |
@@ -84,7 +84,7 @@ Published results cannot be edited by hand. When you need different results, run
 
 ## Read historical Records
 
-The current version reads and writes only its own results format. When an older version wrote `.niceeval/record.sqlite`, `show`, `view`, `run list`, and `exp` all exit with an error, and so does `show --record` with an old file. The original file stays unchanged and is not upgraded automatically.
+The current version reads and writes only its own results format. When an older version wrote `.niceeval/record-4.sqlite`, `show`, `view`, `run list`, and `exp` all exit with an error, and so does `show --record` with an old file. The original file stays unchanged and is not upgraded automatically.
 
 The format version here is an internal identifier of the results file and is unrelated to NiceEval's npm package version. Do not edit the version field in the database to get around the check.
 

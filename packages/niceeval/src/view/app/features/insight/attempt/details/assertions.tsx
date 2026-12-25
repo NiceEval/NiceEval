@@ -1,15 +1,22 @@
+import { showCommand } from "@niceeval/inspection/addressing.ts";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AssertionEvidence, FactValue } from "../../components/primitives/assertion-evidence.tsx";
-import type { ReportLocale } from "../../components/primitives/shared.ts";
+import { formatPoints, type ReportLocale } from "../../components/primitives/shared.ts";
 import { revealSourceLine } from "../../components/primitives/source-view.tsx";
 import { useCurrentGeneration, useInspectionQuery } from "../../data/index.ts";
 import { attemptOperation } from "../../data/operations.ts";
 import { assertionEvidence } from "../model/assertion-evidence.ts";
 import { pagedAssertion, readPagedAssertion } from "../model/assertion-pages.ts";
-import { checkedInput, type AssertionResult, type AssertionRow, type AssertionRows } from "../model/assertions.ts";
+import {
+  checkedInput,
+  type ArchivedConclusion,
+  type AssertionResult,
+  type AssertionRow,
+  type AssertionRows,
+} from "../model/assertions.ts";
 import { fullAssertion, type FullAssertion } from "../model/documents.ts";
 import type { SourcePosition } from "../model/sources.ts";
 import { Disclosure, Loaded } from "../../components/section.tsx";
@@ -39,7 +46,7 @@ export function Assertions({
   locale,
 }: {
   readonly locator: string;
-  readonly recorded: "available" | "not-recorded" | "invalid";
+  readonly recorded: "available" | "not-recorded" | "not-archived" | "invalid";
   readonly rows: AssertionRows;
   readonly positions: ReadonlyMap<string, SourcePosition>;
   readonly selectedId: string | undefined;
@@ -49,7 +56,7 @@ export function Assertions({
   if (recorded === "invalid")
     return (
       <p role="alert">
-        {t("attempt.assertionsInvalid")} <code>{`niceeval show ${locator} assertions`}</code>
+        {t("attempt.assertionsInvalid")} <code>{showCommand({ locator, aspect: "assertions" })}</code>
       </p>
     );
   const selected = [...rows.attention, ...rows.settled].filter((row) => row.entryId === selectedId);
@@ -90,11 +97,20 @@ export function Assertions({
       {rows.unread.length === 0 ? null : (
         <section aria-label={t("attempt.unresolvedAssertions")} className="niceeval-assertion-list">
           <h3>{t("attempt.unresolvedAssertions")}</h3>
+          {rows.unread.every((row) => row.conclusion !== undefined) ? (
+            <p>{t("attempt.unresolved.not-archived")}</p>
+          ) : null}
           <ul>
             {rows.unread.map((row) => (
               <li key={row.entryId}>
-                <strong>{row.name}</strong> · {t(`attempt.unresolved.${row.state}`, { reason: row.reason })}{" "}
-                <code>{`niceeval show ${locator} ${row.entryId}`}</code>
+                {row.conclusion === undefined ? (
+                  <>
+                    <strong>{row.name}</strong> · {t(`attempt.unresolved.${row.state}`, { reason: row.reason })}{" "}
+                    <code>{showCommand({ locator, id: row.entryId })}</code>
+                  </>
+                ) : (
+                  <ArchivedAssertion name={row.name} conclusion={row.conclusion} locale={locale} />
+                )}
               </li>
             ))}
           </ul>
@@ -114,6 +130,29 @@ export function Assertions({
           }
         </Disclosure>
       )}
+    </>
+  );
+}
+
+function ArchivedAssertion({
+  name,
+  conclusion: { result, gate, points, measurement },
+  locale,
+}: {
+  readonly name: string;
+  readonly conclusion: ArchivedConclusion;
+  readonly locale: ReportLocale;
+}): ReactElement {
+  const { t } = useTranslation();
+  const facts = [
+    t(`attempt.gradedResult.${result}`),
+    ...(gate ? [t("attempt.gate")] : []),
+    ...(points === undefined ? [] : [formatPoints(points, locale)]),
+    ...(measurement === undefined ? [] : [t("attempt.measured", { value: measurement.toLocaleString(locale) })]),
+  ];
+  return (
+    <>
+      <strong>{name}</strong> · {facts.join(" · ")}
     </>
   );
 }

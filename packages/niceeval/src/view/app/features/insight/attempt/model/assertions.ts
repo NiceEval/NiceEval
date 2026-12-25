@@ -20,9 +20,13 @@ export interface AssertionRow {
 interface UnreadAssertionRow {
   readonly entryId: string;
   readonly name: string;
-  readonly state: "not-recorded" | "invalid" | "failed";
+  readonly state: "not-recorded" | "not-archived" | "invalid" | "failed";
   readonly reason: string | undefined;
+  /** An archive keeps this without the evidence behind it. */
+  readonly conclusion: ArchivedConclusion | undefined;
 }
+
+export type ArchivedConclusion = NonNullable<Extract<UnreadAssertion, { readonly state: unknown }>["conclusion"]>;
 
 export interface AssertionRows {
   readonly attention: readonly AssertionRow[];
@@ -48,6 +52,7 @@ export function assertionRows(
       name: labels.get(item.entryId) ?? item.entryId,
       state: failed ? "failed" : item.state,
       reason: failed ? item.failure.reason : undefined,
+      conclusion: failed ? undefined : item.conclusion,
     });
   }
   const settled = (row: AssertionRow) => row.result === "matched" || row.result === "not-applicable";

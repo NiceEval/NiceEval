@@ -4,6 +4,7 @@ import { NonNegativeSafeIntegerSchema } from "../record/family/common.ts";
 
 const Reason = Schema.Literals([
   "usage-not-recorded",
+  "not-archived",
   "source-invalid",
   "adapter-usage-required",
   "collection-incomplete",
@@ -141,7 +142,7 @@ export function projectCacheRead(
   usage: ReadableAdapterUsageAttachment | undefined,
   roles: readonly string[] | undefined,
   producerCompletenessKnown: boolean,
-  absent: "usage-not-recorded" | "source-invalid" | "adapter-usage-required" = "usage-not-recorded",
+  absent: "usage-not-recorded" | "not-archived" | "source-invalid" | "adapter-usage-required" = "usage-not-recorded",
 ): CacheReadReport {
   if (usage === undefined) return { total: summary([], false, absent), roles: [], models: [] };
   const complete = producerCompletenessKnown && usage.collection.state === "complete";

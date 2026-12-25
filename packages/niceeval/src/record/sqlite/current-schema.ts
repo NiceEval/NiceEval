@@ -1,9 +1,9 @@
 /**
- * Exact current ProjectDatabase schema. Schema changes require incrementing
- * RECORD_SQLITE_FORMAT and updating its paired schema fingerprint guard.
- * The ne19_ prefix is a fixed namespace, independent of the format number.
+ * Exact current ProjectDatabase schema. Any schema change requires incrementing
+ * RECORD_SQLITE_FORMAT. The ne19_ prefix is a fixed namespace, independent of
+ * the format number.
  */
-export const RECORD_SQLITE_BASELINE_SQL = `
+export const RECORD_SQLITE_TABLES_SQL = `
 CREATE TABLE ne19_record_metadata (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
   format TEXT NOT NULL,
@@ -13,10 +13,6 @@ CREATE TABLE ne19_record_metadata (
   portable_generation TEXT,
   portable_revision INTEGER CHECK (portable_revision IS NULL OR portable_revision >= 0),
   portable_gate_id TEXT,
-  record_payload BLOB,
-  record_digest TEXT,
-  CHECK ((record_payload IS NULL) = (record_digest IS NULL)),
-  CHECK (record_digest IS NULL OR length(record_digest) = 64),
   CHECK ((barrier_state = 'portable') = (portable_generation IS NOT NULL)),
   CHECK ((barrier_state = 'portable') = (portable_revision IS NOT NULL)),
   CHECK ((barrier_state = 'open') = (portable_gate_id IS NULL))
@@ -43,11 +39,6 @@ CREATE TABLE ne19_coordination_state (
   barrier_pid INTEGER CHECK (barrier_pid IS NULL OR barrier_pid > 0),
   barrier_boot_id TEXT,
   barrier_process_start TEXT,
-  barrier_deadline INTEGER CHECK (barrier_deadline IS NULL OR barrier_deadline > 0),
-  barrier_requested_at INTEGER CHECK (barrier_requested_at IS NULL OR barrier_requested_at > 0),
-  barrier_lease_expires_at INTEGER CHECK (barrier_lease_expires_at IS NULL OR barrier_lease_expires_at > 0),
-  barrier_status TEXT CHECK (barrier_status IS NULL OR barrier_status IN ('requested','active')),
-  barrier_active_at INTEGER CHECK (barrier_active_at IS NULL OR barrier_active_at > 0),
   CHECK ((writer_ticket_id IS NULL) = (writer_sequence IS NULL)),
   CHECK ((writer_ticket_id IS NULL) = (writer_host IS NULL)),
   CHECK ((writer_ticket_id IS NULL) = (writer_pid IS NULL)),
@@ -62,16 +53,7 @@ CREATE TABLE ne19_coordination_state (
   CHECK ((barrier_id IS NULL) = (barrier_host IS NULL)),
   CHECK ((barrier_id IS NULL) = (barrier_pid IS NULL)),
   CHECK ((barrier_id IS NULL) = (barrier_boot_id IS NULL)),
-  CHECK ((barrier_id IS NULL) = (barrier_process_start IS NULL)),
-  CHECK ((barrier_id IS NULL) = (barrier_deadline IS NULL)),
-  CHECK ((barrier_id IS NULL) = (barrier_requested_at IS NULL)),
-  CHECK ((barrier_id IS NULL) = (barrier_lease_expires_at IS NULL)),
-  CHECK ((barrier_id IS NULL) = (barrier_status IS NULL)),
-  CHECK (
-    (barrier_status IS NULL AND barrier_active_at IS NULL) OR
-    (barrier_status = 'requested' AND barrier_active_at IS NULL) OR
-    (barrier_status = 'active' AND barrier_active_at IS NOT NULL)
-  )
+  CHECK ((barrier_id IS NULL) = (barrier_process_start IS NULL))
 ) STRICT;
 CREATE TABLE ne19_coordination_tickets (
   ticket_id TEXT PRIMARY KEY,
@@ -85,64 +67,97 @@ CREATE TABLE ne19_coordination_tickets (
 ) STRICT;
 CREATE TABLE ne19_runs (
   run_id TEXT PRIMARY KEY,
+  source TEXT NOT NULL CHECK (source IN ('executed','archive')),
+  invocation_id TEXT NOT NULL,
   experiment_id TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('open','sealing','sealed')),
-  writer_generation TEXT NOT NULL,
+  context_payload BLOB NOT NULL,
   started_at TEXT NOT NULL,
-  core_payload BLOB,
-  core_digest TEXT CHECK (core_digest IS NULL OR length(core_digest) = 64),
-  mutation_sequence INTEGER NOT NULL DEFAULT 0 CHECK (mutation_sequence >= 0),
-  candidate_seal_identity TEXT CHECK (candidate_seal_identity IS NULL OR length(candidate_seal_identity) = 64),
-  candidate_seal_entry_count INTEGER CHECK (candidate_seal_entry_count IS NULL OR candidate_seal_entry_count >= 0),
-  candidate_seal_staged_count INTEGER NOT NULL DEFAULT 0 CHECK (candidate_seal_staged_count >= 0),
-  logical_seal_identity TEXT,
-  CHECK ((core_payload IS NULL) = (core_digest IS NULL)),
-  CHECK ((candidate_seal_identity IS NULL) = (candidate_seal_entry_count IS NULL)),
-  CHECK ((status = 'open') = (candidate_seal_identity IS NULL)),
-  CHECK (candidate_seal_entry_count IS NULL OR candidate_seal_staged_count <= candidate_seal_entry_count),
-  CHECK (status != 'open' OR candidate_seal_staged_count = 0),
-  CHECK ((status = 'sealed') = (logical_seal_identity IS NOT NULL)),
-  CHECK (status = 'open' OR core_payload IS NOT NULL)
+  initial_writer_generation TEXT,
+  writer_generation TEXT,
+  terminal_state TEXT CHECK (terminal_state IS NULL OR terminal_state IN ('completed','interrupted','failed')),
+  completed_at TEXT,
+  created_revision INTEGER NOT NULL UNIQUE CHECK (created_revision > 0),
+  close_revision INTEGER UNIQUE CHECK (close_revision IS NULL OR close_revision > created_revision),
+  seal_digest TEXT CHECK (seal_digest IS NULL OR length(seal_digest) = 64),
+  CHECK ((terminal_state IS NULL) = (completed_at IS NULL)),
+  CHECK ((terminal_state IS NULL) = (close_revision IS NULL)),
+  CHECK ((terminal_state IS NULL) = (seal_digest IS NULL)),
+  CHECK ((source = 'archive') = (writer_generation IS NULL)),
+  CHECK ((source = 'archive') = (initial_writer_generation IS NULL)),
+  CHECK (source = 'executed' OR terminal_state IS NOT NULL)
 ) STRICT;
-CREATE TABLE ne19_slots (
+CREATE TABLE ne19_planned_attempts (
   run_id TEXT NOT NULL REFERENCES ne19_runs(run_id) ON DELETE CASCADE,
   slot_id TEXT NOT NULL,
   ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
-  core_payload BLOB NOT NULL,
-  core_digest TEXT NOT NULL CHECK (length(core_digest) = 64),
+  eval_id TEXT NOT NULL,
+  attempt_ordinal INTEGER NOT NULL CHECK (attempt_ordinal >= 0),
+  execution_identity_digest TEXT NOT NULL CHECK (length(execution_identity_digest) = 64),
+  grading_identity_digest TEXT NOT NULL CHECK (length(grading_identity_digest) = 64),
   PRIMARY KEY (run_id, slot_id),
   UNIQUE (run_id, ordinal)
 ) STRICT;
 CREATE TABLE ne19_attempts (
-  origin_run_id TEXT NOT NULL REFERENCES ne19_runs(run_id) ON DELETE CASCADE,
-  attempt_id TEXT NOT NULL,
+  attempt_id TEXT PRIMARY KEY,
   attempt_locator TEXT NOT NULL CHECK (length(attempt_locator) = 14 AND substr(attempt_locator,1,2) = '@1'),
-  publication_state TEXT NOT NULL DEFAULT 'staging' CHECK (publication_state IN ('staging','sealing','published')),
-  core_payload BLOB,
-  core_digest TEXT CHECK (core_digest IS NULL OR length(core_digest) = 64),
-  CHECK ((core_payload IS NULL) = (core_digest IS NULL)),
-  PRIMARY KEY (origin_run_id, attempt_id)
-) STRICT;
-CREATE TABLE ne19_members (
-  target_run_id TEXT NOT NULL,
+  run_id TEXT NOT NULL REFERENCES ne19_runs(run_id) ON DELETE CASCADE,
   slot_id TEXT NOT NULL,
-  origin_run_id TEXT,
-  attempt_id TEXT,
-  action TEXT NOT NULL CHECK (action IN ('executed','carried','accepted','not-dispatched','interrupted')),
-  core_payload BLOB NOT NULL,
-  core_digest TEXT NOT NULL CHECK (length(core_digest) = 64),
-  PRIMARY KEY (target_run_id, slot_id),
-  CHECK (
-    (action IN ('executed','carried','accepted') AND origin_run_id IS NOT NULL AND attempt_id IS NOT NULL) OR
-    (action IN ('not-dispatched','interrupted') AND origin_run_id IS NULL AND attempt_id IS NULL)
-  ),
-  FOREIGN KEY (target_run_id, slot_id) REFERENCES ne19_slots(run_id, slot_id) ON DELETE CASCADE
+  writer_generation TEXT,
+  phase TEXT NOT NULL CHECK (phase IN ('staging','sealing','published')),
+  outcome TEXT CHECK (outcome IS NULL OR outcome IN ('completed','errored','cancelled','interrupted')),
+  closure_digest TEXT CHECK (closure_digest IS NULL OR length(closure_digest) = 64),
+  published_revision INTEGER UNIQUE CHECK (published_revision IS NULL OR published_revision > 0),
+  CHECK (writer_generation IS NOT NULL OR phase = 'published'),
+  CHECK (phase = 'staging' OR outcome IS NOT NULL),
+  CHECK (phase != 'published' OR closure_digest IS NOT NULL),
+  CHECK ((phase = 'published') = (published_revision IS NOT NULL)),
+  FOREIGN KEY (run_id, slot_id) REFERENCES ne19_planned_attempts(run_id, slot_id) ON DELETE CASCADE
+) STRICT;
+CREATE TABLE ne19_gradings (
+  attempt_id TEXT NOT NULL REFERENCES ne19_attempts(attempt_id),
+  grading_id TEXT NOT NULL,
+  run_id TEXT NOT NULL REFERENCES ne19_runs(run_id) ON DELETE CASCADE,
+  writer_generation TEXT,
+  grading_identity_digest TEXT NOT NULL CHECK (length(grading_identity_digest) = 64),
+  cause TEXT NOT NULL CHECK (cause IN ('executed','replayed','judge-only')),
+  base_grading_id TEXT,
+  skip_reason TEXT,
+  skip_reason_truncated INTEGER NOT NULL DEFAULT 0 CHECK (skip_reason_truncated IN (0,1)),
+  phase TEXT NOT NULL CHECK (phase IN ('staging','sealing','published')),
+  closure_digest TEXT CHECK (closure_digest IS NULL OR length(closure_digest) = 64),
+  published_revision INTEGER UNIQUE CHECK (published_revision IS NULL OR published_revision > 0),
+  CHECK ((cause = 'executed') = (base_grading_id IS NULL)),
+  CHECK (writer_generation IS NOT NULL OR phase = 'published'),
+  CHECK (skip_reason_truncated = 0 OR skip_reason IS NOT NULL),
+  CHECK (phase != 'published' OR closure_digest IS NOT NULL),
+  CHECK ((phase = 'published') = (published_revision IS NOT NULL)),
+  PRIMARY KEY (attempt_id, grading_id)
+) STRICT;
+CREATE TABLE ne19_bindings (
+  run_id TEXT NOT NULL,
+  slot_id TEXT NOT NULL,
+  attempt_id TEXT NOT NULL,
+  grading_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK (action IN ('executed','regraded','carried','accepted')),
+  binding_revision INTEGER NOT NULL UNIQUE CHECK (binding_revision > 0),
+  PRIMARY KEY (run_id, slot_id),
+  FOREIGN KEY (run_id, slot_id) REFERENCES ne19_planned_attempts(run_id, slot_id) ON DELETE CASCADE,
+  FOREIGN KEY (attempt_id, grading_id) REFERENCES ne19_gradings(attempt_id, grading_id)
+) STRICT;
+CREATE TABLE ne19_absences (
+  run_id TEXT NOT NULL,
+  slot_id TEXT NOT NULL,
+  reason TEXT NOT NULL CHECK (reason IN ('early-exit-satisfied','budget-exhausted','stopped-by-failure','interrupted-before-publication','dispatch-failed','execution-not-requested')),
+  absence_revision INTEGER NOT NULL CHECK (absence_revision > 0),
+  PRIMARY KEY (run_id, slot_id),
+  FOREIGN KEY (run_id, slot_id) REFERENCES ne19_planned_attempts(run_id, slot_id) ON DELETE CASCADE
 ) STRICT;
 CREATE TABLE ne19_attachments (
   attachment_id TEXT PRIMARY KEY,
-  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('run','attempt')),
-  owner_run_id TEXT NOT NULL REFERENCES ne19_runs(run_id) ON DELETE CASCADE,
-  owner_attempt_id TEXT,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('run','attempt','grading')),
+  run_id TEXT NOT NULL REFERENCES ne19_runs(run_id) ON DELETE CASCADE,
+  attempt_id TEXT REFERENCES ne19_attempts(attempt_id) ON DELETE CASCADE,
+  grading_id TEXT,
   family TEXT NOT NULL,
   family_revision INTEGER CHECK (family_revision IS NULL OR family_revision > 0),
   logical_identity TEXT,
@@ -152,14 +167,14 @@ CREATE TABLE ne19_attachments (
   inventory_digest TEXT CHECK (inventory_digest IS NULL OR length(inventory_digest) = 64),
   CHECK ((canonical_payload IS NULL) = (canonical_digest IS NULL)),
   CHECK ((logical_inventory IS NULL) = (inventory_digest IS NULL)),
-  CHECK ((owner_kind = 'run' AND owner_attempt_id IS NULL) OR (owner_kind = 'attempt' AND owner_attempt_id IS NOT NULL)),
-  UNIQUE (owner_kind, owner_run_id, owner_attempt_id, family),
-  FOREIGN KEY (owner_run_id, owner_attempt_id) REFERENCES ne19_attempts(origin_run_id, attempt_id) ON DELETE CASCADE
+  CHECK ((owner_kind = 'run') = (attempt_id IS NULL)),
+  CHECK ((owner_kind = 'grading') = (grading_id IS NOT NULL)),
+  FOREIGN KEY (attempt_id, grading_id) REFERENCES ne19_gradings(attempt_id, grading_id) ON DELETE CASCADE
 ) STRICT;
 CREATE TABLE ne19_attachment_references (
   attachment_id TEXT NOT NULL REFERENCES ne19_attachments(attachment_id) ON DELETE CASCADE,
   ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
-  target_owner_kind TEXT NOT NULL CHECK (target_owner_kind IN ('run','attempt')),
+  target_owner_kind TEXT NOT NULL CHECK (target_owner_kind IN ('run','attempt','grading')),
   target_family TEXT NOT NULL,
   canonical_payload BLOB NOT NULL,
   reference_digest TEXT NOT NULL CHECK (length(reference_digest) = 64),
@@ -191,119 +206,8 @@ CREATE TABLE ne19_content_chunks (
   chunk_digest TEXT NOT NULL CHECK (length(chunk_digest) = 64),
   PRIMARY KEY (content_id, ordinal)
 ) STRICT;
-CREATE TABLE ne19_run_seal_entries (
-  run_id TEXT NOT NULL REFERENCES ne19_runs(run_id) ON DELETE CASCADE,
-  ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
-  entry_kind TEXT NOT NULL CHECK (entry_kind IN ('record','run','slot','member','attempt','attachment','attachment-reference','collection-item','content','content-chunk')),
-  logical_identity TEXT NOT NULL,
-  digest TEXT NOT NULL CHECK (length(digest) = 64),
-  PRIMARY KEY (run_id, ordinal),
-  UNIQUE (run_id, entry_kind, logical_identity)
-) STRICT;
-CREATE INDEX ne19_attachments_owner_family ON ne19_attachments(owner_kind, owner_run_id, owner_attempt_id, family);
-CREATE UNIQUE INDEX ne19_attachments_owner_family_unique ON ne19_attachments(owner_kind, owner_run_id, coalesce(owner_attempt_id,''), family);
-CREATE INDEX ne19_members_origin_attempt ON ne19_members(origin_run_id, attempt_id, target_run_id);
-CREATE INDEX ne19_attempts_locator ON ne19_attempts(attempt_locator, origin_run_id, attempt_id);
-CREATE INDEX ne19_references_target_family ON ne19_attachment_references(target_owner_kind, target_family);
-CREATE INDEX ne19_content_chunks_page ON ne19_content_chunks(content_id, ordinal);
-CREATE INDEX ne19_coordination_tickets_fifo ON ne19_coordination_tickets(sequence);
-CREATE TRIGGER ne19_coordination_ticket_barrier_insert BEFORE INSERT ON ne19_coordination_tickets WHEN (SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1)!='open' BEGIN SELECT RAISE(ABORT, 'ProjectDatabase writer barrier is not open'); END;
-CREATE TRIGGER ne19_coordination_writer_barrier_update BEFORE UPDATE ON ne19_coordination_state WHEN NEW.writer_ticket_id IS NOT NULL AND (SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1)!='open' BEGIN SELECT RAISE(ABORT, 'ProjectDatabase writer barrier is not open'); END;
-CREATE TRIGGER ne19_runs_sealed_update BEFORE UPDATE ON ne19_runs WHEN OLD.status = 'sealed' BEGIN SELECT RAISE(ABORT, 'sealed run is immutable'); END;
-CREATE TRIGGER ne19_runs_sealed_delete BEFORE DELETE ON ne19_runs WHEN OLD.status = 'sealed' BEGIN SELECT RAISE(ABORT, 'sealed run is immutable'); END;
-CREATE TRIGGER ne19_slots_sealed_insert BEFORE INSERT ON ne19_slots WHEN (SELECT status FROM ne19_runs WHERE run_id = NEW.run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_slots_sealed_update BEFORE UPDATE ON ne19_slots WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_slots_sealed_delete BEFORE DELETE ON ne19_slots WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_attempts_sealed_insert BEFORE INSERT ON ne19_attempts WHEN (SELECT status FROM ne19_runs WHERE run_id = NEW.origin_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_attempts_sealed_update BEFORE UPDATE ON ne19_attempts WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.origin_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_attempts_sealed_delete BEFORE DELETE ON ne19_attempts WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.origin_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_members_sealed_insert BEFORE INSERT ON ne19_members WHEN (SELECT status FROM ne19_runs WHERE run_id = NEW.target_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_members_sealed_update BEFORE UPDATE ON ne19_members WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.target_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_members_sealed_delete BEFORE DELETE ON ne19_members WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.target_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_attachments_sealed_insert BEFORE INSERT ON ne19_attachments WHEN (SELECT status FROM ne19_runs WHERE run_id = NEW.owner_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_attachments_attempt_published_insert BEFORE INSERT ON ne19_attachments WHEN NEW.owner_kind='attempt' AND (SELECT publication_state FROM ne19_attempts WHERE origin_run_id=NEW.owner_run_id AND attempt_id=NEW.owner_attempt_id)='published' BEGIN SELECT RAISE(ABORT, 'published attempt is immutable'); END;
-CREATE TRIGGER ne19_attachments_sealed_update BEFORE UPDATE ON ne19_attachments WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.owner_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_attachments_attempt_published_update BEFORE UPDATE ON ne19_attachments WHEN OLD.owner_kind='attempt' AND (SELECT publication_state FROM ne19_attempts WHERE origin_run_id=OLD.owner_run_id AND attempt_id=OLD.owner_attempt_id)='published' BEGIN SELECT RAISE(ABORT, 'published attempt is immutable'); END;
-CREATE TRIGGER ne19_attachments_sealed_delete BEFORE DELETE ON ne19_attachments WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.owner_run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_attachments_attempt_published_delete BEFORE DELETE ON ne19_attachments WHEN OLD.owner_kind='attempt' AND (SELECT publication_state FROM ne19_attempts WHERE origin_run_id=OLD.owner_run_id AND attempt_id=OLD.owner_attempt_id)='published' BEGIN SELECT RAISE(ABORT, 'published attempt is immutable'); END;
-CREATE TRIGGER ne19_references_sealed_insert BEFORE INSERT ON ne19_attachment_references WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=NEW.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_references_sealed_update BEFORE UPDATE ON ne19_attachment_references WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=OLD.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_references_sealed_delete BEFORE DELETE ON ne19_attachment_references WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=OLD.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_items_sealed_insert BEFORE INSERT ON ne19_collection_items WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=NEW.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_items_sealed_update BEFORE UPDATE ON ne19_collection_items WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=OLD.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_items_sealed_delete BEFORE DELETE ON ne19_collection_items WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=OLD.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_contents_sealed_insert BEFORE INSERT ON ne19_contents WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=NEW.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_contents_sealed_update BEFORE UPDATE ON ne19_contents WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=OLD.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_contents_sealed_delete BEFORE DELETE ON ne19_contents WHEN (SELECT r.status FROM ne19_attachments a JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE a.attachment_id=OLD.attachment_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_chunks_sealed_insert BEFORE INSERT ON ne19_content_chunks WHEN (SELECT r.status FROM ne19_contents c JOIN ne19_attachments a ON a.attachment_id=c.attachment_id JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE c.content_id=NEW.content_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_chunks_sealed_update BEFORE UPDATE ON ne19_content_chunks WHEN (SELECT r.status FROM ne19_contents c JOIN ne19_attachments a ON a.attachment_id=c.attachment_id JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE c.content_id=OLD.content_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_chunks_sealed_delete BEFORE DELETE ON ne19_content_chunks WHEN (SELECT r.status FROM ne19_contents c JOIN ne19_attachments a ON a.attachment_id=c.attachment_id JOIN ne19_runs r ON r.run_id=a.owner_run_id WHERE c.content_id=OLD.content_id) != 'open' BEGIN SELECT RAISE(ABORT, 'run closure is immutable'); END;
-CREATE TRIGGER ne19_seal_entries_sealed_insert BEFORE INSERT ON ne19_run_seal_entries WHEN (SELECT status FROM ne19_runs WHERE run_id = NEW.run_id) != 'sealing' BEGIN SELECT RAISE(ABORT, 'Seal candidates require sealing state'); END;
-CREATE TRIGGER ne19_seal_entries_sealed_update BEFORE UPDATE ON ne19_run_seal_entries BEGIN SELECT RAISE(ABORT, 'Seal entries are immutable'); END;
-CREATE TRIGGER ne19_seal_entries_sealed_delete BEFORE DELETE ON ne19_run_seal_entries WHEN (SELECT status FROM ne19_runs WHERE run_id = OLD.run_id) != 'open' BEGIN SELECT RAISE(ABORT, 'Seal entries are immutable'); END;
-
-
-CREATE TABLE ne19_run_publication_clock (
-  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-  revision INTEGER NOT NULL CHECK (revision >= 0)
-) STRICT;
-CREATE TABLE ne19_run_resources (
-  run_id TEXT PRIMARY KEY,
-  invocation_id TEXT NOT NULL,
-  experiment_id TEXT NOT NULL,
-  started_at TEXT NOT NULL,
-  initial_writer_generation TEXT NOT NULL,
-  current_writer_generation TEXT NOT NULL,
-  terminal_state TEXT CHECK (terminal_state IS NULL OR terminal_state IN ('completed','interrupted','failed')),
-  completed_at TEXT,
-  created_revision INTEGER NOT NULL UNIQUE CHECK (created_revision > 0),
-  close_revision INTEGER UNIQUE CHECK (close_revision IS NULL OR close_revision > created_revision),
-  CHECK ((terminal_state IS NULL) = (completed_at IS NULL)),
-  CHECK ((terminal_state IS NULL) = (close_revision IS NULL))
-) STRICT;
-CREATE TABLE ne19_run_expected_slots (
-  run_id TEXT NOT NULL REFERENCES ne19_run_resources(run_id) ON DELETE RESTRICT,
-  slot_id TEXT NOT NULL,
-  ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
-  eval_id TEXT NOT NULL,
-  attempt_ordinal INTEGER NOT NULL CHECK (attempt_ordinal >= 0),
-  execution_identity_digest TEXT NOT NULL CHECK (length(execution_identity_digest) = 64),
-  PRIMARY KEY (run_id, slot_id),
-  UNIQUE (run_id, ordinal)
-) STRICT;
-CREATE TABLE ne19_attempt_publications (
-  attempt_id TEXT PRIMARY KEY,
-  attempt_locator TEXT NOT NULL CHECK (length(attempt_locator) = 14 AND substr(attempt_locator,1,2) = '@1'),
-  origin_run_id TEXT NOT NULL,
-  origin_slot_id TEXT NOT NULL,
-  closure_payload BLOB NOT NULL,
-  closure_digest TEXT NOT NULL CHECK (length(closure_digest) = 64),
-  published_revision INTEGER NOT NULL UNIQUE CHECK (published_revision > 0),
-  FOREIGN KEY (origin_run_id, origin_slot_id) REFERENCES ne19_run_expected_slots(run_id, slot_id) ON DELETE RESTRICT
-) STRICT;
-CREATE TABLE ne19_run_slot_bindings (
-  target_run_id TEXT NOT NULL,
-  slot_id TEXT NOT NULL,
-  attempt_id TEXT NOT NULL REFERENCES ne19_attempt_publications(attempt_id) ON DELETE RESTRICT,
-  origin_run_id TEXT NOT NULL,
-  origin_slot_id TEXT NOT NULL,
-  attempt_publication_revision INTEGER NOT NULL CHECK (attempt_publication_revision > 0),
-  action TEXT NOT NULL CHECK (action IN ('executed','carried','accepted')),
-  binding_revision INTEGER NOT NULL UNIQUE CHECK (binding_revision > 0),
-  PRIMARY KEY (target_run_id, slot_id),
-  FOREIGN KEY (target_run_id, slot_id) REFERENCES ne19_run_expected_slots(run_id, slot_id) ON DELETE RESTRICT,
-  FOREIGN KEY (origin_run_id, origin_slot_id) REFERENCES ne19_run_expected_slots(run_id, slot_id) ON DELETE RESTRICT
-) STRICT;
-CREATE TABLE ne19_run_slot_absences (
-  run_id TEXT NOT NULL,
-  slot_id TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK (reason IN ('early-exit-satisfied','budget-exhausted','stopped-by-failure','interrupted-before-publication','dispatch-failed')),
-  absence_revision INTEGER NOT NULL CHECK (absence_revision > 0),
-  PRIMARY KEY (run_id, slot_id),
-  FOREIGN KEY (run_id, slot_id) REFERENCES ne19_run_expected_slots(run_id, slot_id) ON DELETE RESTRICT
-) STRICT;
 CREATE TABLE ne19_run_recoveries (
-  run_id TEXT PRIMARY KEY REFERENCES ne19_run_resources(run_id) ON DELETE RESTRICT,
+  run_id TEXT PRIMARY KEY REFERENCES ne19_runs(run_id) ON DELETE CASCADE,
   previous_writer_generation TEXT NOT NULL,
   recovery_writer_generation TEXT NOT NULL,
   evidence_kind TEXT NOT NULL,
@@ -311,24 +215,29 @@ CREATE TABLE ne19_run_recoveries (
   evidence_observed_at TEXT NOT NULL,
   recovery_revision INTEGER NOT NULL UNIQUE CHECK (recovery_revision > 0)
 ) STRICT;
-CREATE TABLE ne19_run_deletion_tombstones (
-  run_id TEXT PRIMARY KEY REFERENCES ne19_run_resources(run_id) ON DELETE RESTRICT,
-  terminal_state TEXT NOT NULL CHECK (terminal_state IN ('completed','interrupted','failed')),
-  deleted_at TEXT NOT NULL,
+CREATE TABLE ne19_run_tombstones (
+  run_id TEXT PRIMARY KEY,
   deletion_revision INTEGER NOT NULL UNIQUE CHECK (deletion_revision > 0)
 ) STRICT;
-CREATE INDEX ne19_runs_experiment ON ne19_runs(experiment_id,run_id);
-CREATE INDEX ne19_run_resources_experiment ON ne19_run_resources(experiment_id,created_revision,run_id);
-CREATE INDEX ne19_run_expected_slots_position ON ne19_run_expected_slots(eval_id,attempt_ordinal,run_id);
-CREATE INDEX ne19_run_resources_list ON ne19_run_resources(created_revision, run_id);
-CREATE INDEX ne19_run_resources_invocation ON ne19_run_resources(invocation_id, created_revision, run_id);
-CREATE INDEX ne19_attempt_publications_origin ON ne19_attempt_publications(origin_run_id, origin_slot_id);
-CREATE INDEX ne19_attempt_publications_locator ON ne19_attempt_publications(attempt_locator, origin_run_id, attempt_id);
-CREATE INDEX ne19_run_slot_bindings_attempt ON ne19_run_slot_bindings(attempt_id, target_run_id, slot_id);
-CREATE INDEX ne19_run_deletion_revision ON ne19_run_deletion_tombstones(deletion_revision, run_id);
+CREATE TABLE ne19_run_publication_clock (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  revision INTEGER NOT NULL CHECK (revision >= 0)
+) STRICT;
 INSERT INTO ne19_run_publication_clock(singleton,revision) VALUES (1,0);
-
-
+CREATE UNIQUE INDEX ne19_attempts_published_slot ON ne19_attempts(run_id, slot_id) WHERE phase = 'published';
+CREATE INDEX ne19_attempts_slot ON ne19_attempts(run_id, slot_id);
+CREATE INDEX ne19_attempts_locator ON ne19_attempts(attempt_locator, run_id, attempt_id);
+CREATE INDEX ne19_gradings_run ON ne19_gradings(run_id, attempt_id, grading_id);
+CREATE INDEX ne19_bindings_attempt ON ne19_bindings(attempt_id, grading_id, run_id, slot_id);
+CREATE INDEX ne19_runs_list ON ne19_runs(created_revision, run_id);
+CREATE INDEX ne19_runs_experiment ON ne19_runs(experiment_id, created_revision, run_id);
+CREATE INDEX ne19_runs_invocation ON ne19_runs(invocation_id, created_revision, run_id);
+CREATE INDEX ne19_planned_attempts_position ON ne19_planned_attempts(eval_id, attempt_ordinal, run_id);
+CREATE UNIQUE INDEX ne19_attachments_owner_family
+  ON ne19_attachments(run_id, coalesce(attempt_id,''), coalesce(grading_id,''), family);
+CREATE INDEX ne19_attachments_attempt ON ne19_attachments(attempt_id, grading_id);
+CREATE INDEX ne19_references_target_family ON ne19_attachment_references(target_owner_kind, target_family);
+CREATE INDEX ne19_coordination_tickets_fifo ON ne19_coordination_tickets(sequence);
 CREATE TABLE ne19_invocation_sessions (
   invocation_id TEXT PRIMARY KEY,
   state TEXT NOT NULL CHECK (state IN ('active','recovering','completed','interrupted','failed')),
@@ -352,7 +261,7 @@ CREATE TABLE ne19_invocation_sessions (
 CREATE TABLE ne19_invocation_session_experiments (
   invocation_id TEXT NOT NULL REFERENCES ne19_invocation_sessions(invocation_id) ON DELETE RESTRICT,
   experiment_id TEXT NOT NULL,
-  run_id TEXT NOT NULL UNIQUE REFERENCES ne19_run_resources(run_id) ON DELETE RESTRICT,
+  run_id TEXT NOT NULL UNIQUE,
   ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
   PRIMARY KEY (invocation_id, experiment_id),
   UNIQUE (invocation_id, ordinal)
@@ -360,12 +269,12 @@ CREATE TABLE ne19_invocation_session_experiments (
 CREATE TABLE ne19_invocation_session_queued_attempts (
   invocation_id TEXT NOT NULL REFERENCES ne19_invocation_sessions(invocation_id) ON DELETE RESTRICT,
   attempt_id TEXT NOT NULL,
-  run_id TEXT NOT NULL REFERENCES ne19_run_resources(run_id) ON DELETE RESTRICT,
+  run_id TEXT NOT NULL,
   slot_id TEXT NOT NULL,
   ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
   PRIMARY KEY (invocation_id, attempt_id),
   UNIQUE (invocation_id, ordinal),
-  FOREIGN KEY (run_id, slot_id) REFERENCES ne19_run_expected_slots(run_id, slot_id) ON DELETE RESTRICT
+  FOREIGN KEY (run_id, slot_id) REFERENCES ne19_planned_attempts(run_id, slot_id) ON DELETE CASCADE
 ) STRICT;
 CREATE TABLE ne19_case_locks (
   case_id TEXT PRIMARY KEY,
@@ -436,7 +345,7 @@ CREATE INDEX ne19_shared_state_generations_head ON ne19_shared_state_generations
 CREATE INDEX state_lease_member_evidence ON state_lease_member(key, current_generation);
 CREATE INDEX state_lease_set_experiment ON state_lease_set(experiment_id, phase, after_status);
 CREATE TABLE state_run (
-  run_id TEXT PRIMARY KEY REFERENCES ne19_run_resources(run_id)
+  run_id TEXT PRIMARY KEY REFERENCES ne19_runs(run_id) ON DELETE CASCADE
 ) STRICT;
 CREATE TABLE state_lineage (
   id TEXT PRIMARY KEY,
@@ -471,7 +380,7 @@ CREATE TABLE state_checkpoint_chunk (
 ) STRICT;
 CREATE TABLE state_execution (
   id TEXT PRIMARY KEY,
-  run_id TEXT NOT NULL REFERENCES state_run(run_id),
+  run_id TEXT NOT NULL REFERENCES state_run(run_id) ON DELETE CASCADE,
   experiment_id TEXT NOT NULL,
   eval_group_id TEXT NOT NULL,
   generation INTEGER NOT NULL CHECK (generation BETWEEN 1 AND 9007199254740991),
@@ -496,12 +405,164 @@ CREATE TABLE state_execution_fact (
   PRIMARY KEY(execution_id,publication_sequence)
 ) STRICT;
 CREATE TABLE state_attempt (
-  attempt_id TEXT PRIMARY KEY REFERENCES ne19_attempt_publications(attempt_id),
+  attempt_id TEXT PRIMARY KEY REFERENCES ne19_attempts(attempt_id) ON DELETE CASCADE,
   execution_id TEXT NOT NULL REFERENCES state_execution(id) ON DELETE CASCADE,
   earlier_attempts INTEGER NOT NULL CHECK (earlier_attempts BETWEEN 0 AND 9007199254740991)
 ) STRICT;
 CREATE INDEX state_attempt_execution ON state_attempt(execution_id);
 CREATE INDEX state_checkpoint_pending ON state_checkpoint(source_run_id,ready);
-
-
 `;
+
+const refuse = (name: string, event: string, table: string, condition: string, message: string): string =>
+  `CREATE TRIGGER ne19_${name} BEFORE ${event} ON ${table} WHEN ${condition} BEGIN SELECT RAISE(ABORT, '${message}'); END;`;
+
+const runClosed = (runId: string) => `(SELECT terminal_state FROM ne19_runs WHERE run_id=${runId}) IS NOT NULL`;
+
+/** `phases` lists the Attempt and grading phases that refuse the write. */
+const ownerFrozen = (attachment: string, phases: string) =>
+  `(SELECT CASE a.owner_kind
+    WHEN 'run' THEN r.terminal_state IS NOT NULL
+    WHEN 'attempt' THEN (SELECT phase FROM ne19_attempts WHERE attempt_id=a.attempt_id) IN (${phases})
+    ELSE (SELECT phase FROM ne19_gradings WHERE attempt_id=a.attempt_id AND grading_id=a.grading_id) IN (${phases})
+    END FROM ${attachment} JOIN ne19_runs r ON r.run_id=a.run_id)`;
+const rowOwnerFrozen = (row: "NEW" | "OLD", phases: string) =>
+  ownerFrozen(
+    `(SELECT ${row}.owner_kind AS owner_kind,${row}.run_id AS run_id,${row}.attempt_id AS attempt_id,${row}.grading_id AS grading_id) a`,
+    phases,
+  );
+const byAttachment = (id: string, phases: string) =>
+  ownerFrozen(`(SELECT * FROM ne19_attachments WHERE attachment_id=${id}) a`, phases);
+const byContent = (id: string, phases: string) =>
+  byAttachment(`(SELECT attachment_id FROM ne19_contents WHERE content_id=${id})`, phases);
+
+const notDeleting = (runId: string) => `NOT EXISTS (SELECT 1 FROM ne19_run_tombstones WHERE run_id=${runId})`;
+const attachmentRun = (id: string) => `(SELECT run_id FROM ne19_attachments WHERE attachment_id=${id})`;
+const contentRun = (id: string) => attachmentRun(`(SELECT attachment_id FROM ne19_contents WHERE content_id=${id})`);
+
+const SEALED = "'sealing','published'";
+const PUBLISHED = "'published'";
+const BARRIER_CLOSED = "(SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1)!='open'";
+
+/** A frozen row is deletable only after the same transaction wrote its Run's tombstone. */
+function frozenRows(
+  name: string,
+  table: string,
+  frozen: (row: "NEW" | "OLD", phases: string) => string,
+  runId: string,
+): readonly string[] {
+  return [
+    refuse(`${name}_frozen_insert`, "INSERT", table, frozen("NEW", SEALED), "closure is immutable"),
+    refuse(
+      `${name}_frozen_update`,
+      "UPDATE",
+      table,
+      `${frozen("OLD", SEALED)} OR ${frozen("NEW", SEALED)}`,
+      "closure is immutable",
+    ),
+    refuse(
+      `${name}_frozen_delete`,
+      "DELETE",
+      table,
+      `${frozen("OLD", PUBLISHED)} AND ${notDeleting(runId)}`,
+      "closure is immutable",
+    ),
+  ];
+}
+
+function runRows(name: string, table: string): readonly string[] {
+  return [
+    refuse(`${name}_closed_insert`, "INSERT", table, runClosed("NEW.run_id"), "Run is closed"),
+    refuse(`${name}_immutable_update`, "UPDATE", table, "TRUE", "row is immutable"),
+    refuse(`${name}_immutable_delete`, "DELETE", table, notDeleting("OLD.run_id"), "row is immutable"),
+  ];
+}
+
+function phasedRows(name: string, table: string): readonly string[] {
+  return [
+    refuse(`${name}_closed_insert`, "INSERT", table, runClosed("NEW.run_id"), "Run is closed"),
+    refuse(
+      `${name}_phase_update`,
+      "UPDATE",
+      table,
+      "OLD.phase='published' OR (OLD.phase='sealing' AND NEW.phase='staging')",
+      "published rows are immutable and phases only advance",
+    ),
+    refuse(
+      `${name}_published_delete`,
+      "DELETE",
+      table,
+      `OLD.phase='published' AND ${notDeleting("OLD.run_id")}`,
+      "published rows are immutable",
+    ),
+  ];
+}
+
+/** Created after archives load, because an archived Run is terminal from its first row. */
+export const RECORD_SQLITE_TRIGGERS_SQL = [
+  refuse(
+    "coordination_ticket_barrier_insert",
+    "INSERT",
+    "ne19_coordination_tickets",
+    BARRIER_CLOSED,
+    "ProjectDatabase writer barrier is not open",
+  ),
+  refuse(
+    "coordination_writer_barrier_update",
+    "UPDATE",
+    "ne19_coordination_state",
+    `NEW.writer_ticket_id IS NOT NULL AND ${BARRIER_CLOSED}`,
+    "ProjectDatabase writer barrier is not open",
+  ),
+  refuse("runs_deleted_insert", "INSERT", "ne19_runs", `NOT (${notDeleting("NEW.run_id")})`, "Run ID was deleted"),
+  refuse("runs_closed_update", "UPDATE", "ne19_runs", "OLD.terminal_state IS NOT NULL", "Run is closed"),
+  refuse(
+    "runs_identity_update",
+    "UPDATE OF run_id,source,invocation_id,experiment_id,context_payload,started_at,initial_writer_generation,created_revision",
+    "ne19_runs",
+    "TRUE",
+    "Run identity is immutable",
+  ),
+  refuse("runs_delete", "DELETE", "ne19_runs", notDeleting("OLD.run_id"), "Run has no tombstone"),
+  refuse("run_tombstones_update", "UPDATE", "ne19_run_tombstones", "TRUE", "tombstones are permanent"),
+  refuse("run_tombstones_delete", "DELETE", "ne19_run_tombstones", "TRUE", "tombstones are permanent"),
+  ...runRows("planned_attempts", "ne19_planned_attempts"),
+  ...runRows("bindings", "ne19_bindings"),
+  ...runRows("absences", "ne19_absences"),
+  refuse(
+    "bindings_published_insert",
+    "INSERT",
+    "ne19_bindings",
+    `(SELECT phase FROM ne19_attempts WHERE attempt_id=NEW.attempt_id) IS NOT 'published' OR
+    (SELECT phase FROM ne19_gradings WHERE attempt_id=NEW.attempt_id AND grading_id=NEW.grading_id) IS NOT 'published'`,
+    "binding target is not published",
+  ),
+  ...phasedRows("attempts", "ne19_attempts"),
+  ...phasedRows("gradings", "ne19_gradings"),
+  ...frozenRows("attachments", "ne19_attachments", rowOwnerFrozen, "OLD.run_id"),
+  ...frozenRows(
+    "references",
+    "ne19_attachment_references",
+    (row, phases) => byAttachment(`${row}.attachment_id`, phases),
+    attachmentRun("OLD.attachment_id"),
+  ),
+  ...frozenRows(
+    "items",
+    "ne19_collection_items",
+    (row, phases) => byAttachment(`${row}.attachment_id`, phases),
+    attachmentRun("OLD.attachment_id"),
+  ),
+  ...frozenRows(
+    "contents",
+    "ne19_contents",
+    (row, phases) => byAttachment(`${row}.attachment_id`, phases),
+    attachmentRun("OLD.attachment_id"),
+  ),
+  ...frozenRows(
+    "chunks",
+    "ne19_content_chunks",
+    (row, phases) => byContent(`${row}.content_id`, phases),
+    contentRun("OLD.content_id"),
+  ),
+].join("\n");
+
+export const RECORD_SQLITE_BASELINE_SQL = `${RECORD_SQLITE_TABLES_SQL}\n${RECORD_SQLITE_TRIGGERS_SQL}`;

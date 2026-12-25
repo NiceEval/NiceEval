@@ -1,36 +1,32 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/cli.md
 import { inspectionByteContinuation } from "./continuation.ts";
-import { inspectionShellWord as word, inspectionIdAspect } from "./addressing.ts";
+import { inspectionIdAspect, showCommand, type InspectionAddress, type InspectionFlagValues } from "./addressing.ts";
 import type { InspectionLink, InspectionOperation } from "./protocol.ts";
-
-function option(flag: string, value: string): readonly string[] {
-  return value.startsWith("-") ? [flag + "=" + value] : [flag, value];
-}
 
 /** Projects navigation from the identities already exposed by this result page. */
 export function inspectionLinks(operation: InspectionOperation, document: unknown): readonly InspectionLink[] {
   const links: InspectionLink[] = [];
   const seen = new Set<string>();
-  const add = (rel: InspectionLink["rel"], args: readonly string[]) => {
-    const command = "niceeval show " + args.map(word).join(" ");
+  const add = (rel: InspectionLink["rel"], address: Partial<InspectionAddress>, flags: InspectionFlagValues = {}) => {
+    const command = showCommand(address, flags);
     if (seen.has(command)) return;
     seen.add(command);
     links.push({ rel, command });
   };
-  const history = "includeHistory" in operation && operation.includeHistory === true ? ["--include-history"] : [];
+  const history = "includeHistory" in operation && operation.includeHistory === true ? { "include-history": true } : {};
   const locator = "locator" in operation ? operation.locator : undefined;
   if (locator !== undefined && operation.kind === "attempt.get") {
-    for (const rel of ["execution", "diff", "source", "timing", "usage"] as const) add(rel, [locator, rel]);
+    for (const rel of ["execution", "diff", "source", "timing", "usage"] as const) add(rel, { locator, aspect: rel });
   }
-  if (operation.kind === "attempt.assertion.detail") add("attempt", [operation.locator]);
+  if (operation.kind === "attempt.assertion.detail") add("attempt", { locator: operation.locator });
   if (
     operation.kind === "attempt.assertions" &&
     document !== null &&
     typeof document === "object" &&
     Reflect.get(document, "assertions")?.length === 0
   ) {
-    add("execution", [operation.locator, "execution"]);
+    add("execution", { locator: operation.locator, aspect: "execution" });
   }
   const visit = (value: unknown): void => {
     if (value === null || typeof value !== "object") return;
@@ -42,9 +38,9 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
       if (key === "archive" && (operation.kind === "attempt.trace" || operation.kind === "attempt.trace.detail"))
         continue;
       if (typeof child === "string" && child.length > 0) {
-        if (["locator", "attemptLocator"].includes(key) && child.startsWith("@")) add("attempt", [child]);
-        if (["runId", "originRunId", "sourceRunId"].includes(key)) add("run", [`run:${child}`]);
-        if (key === "experimentId") add("experiment", [`exp:${child}`, ...history]);
+        if (["locator", "attemptLocator"].includes(key) && child.startsWith("@")) add("attempt", { locator: child });
+        if (["runId", "originRunId", "sourceRunId"].includes(key)) add("run", { runIds: [child] });
+        if (key === "experimentId") add("experiment", { experimentIds: [child] }, history);
         if (locator !== undefined) {
           if (
             key === "entryId" &&
@@ -54,9 +50,9 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
               operation.projection !== "compact"
             )
           )
-            add("assertion", [locator, child, "--full"]);
-          if (key === "changeId") add("file-change", [locator, child]);
-          if (key === "artifactId" && child.startsWith("art_")) add("artifact", [locator, child]);
+            add("assertion", { locator, id: child }, { full: true });
+          if (key === "changeId") add("file-change", { locator, id: child });
+          if (key === "artifactId" && child.startsWith("art_")) add("artifact", { locator, id: child });
           if (
             ["itemId", "toolOccurrenceId", "commandId", "eventId", "evidenceId", "turnId", "contentId", "id"].includes(
               key,
@@ -64,7 +60,7 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
             operation.kind !== "attempt.trace.keys" &&
             inspectionIdAspect(child) === "execution"
           )
-            add("execution-item", [locator, child]);
+            add("execution-item", { locator, id: child });
         }
       }
       visit(child);
@@ -72,78 +68,58 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
   };
   visit(document);
   if (document !== null && typeof document === "object") {
-    const nextPage = (body: unknown, args: readonly string[]) => {
+    const nextPage = (body: unknown, address: Partial<InspectionAddress>, flags: InspectionFlagValues = {}) => {
       if (body === null || typeof body !== "object") return;
       const continuation = Reflect.get(body, "continuation");
-      if (typeof continuation === "string") add("next-page", [...args, "--continuation", continuation]);
+      if (typeof continuation === "string") add("next-page", address, { ...flags, continuation });
     };
     if (operation.kind === "attempt.trace.keys") {
-      nextPage(document, [
-        operation.locator,
-        "execution",
-        "keys",
-        ...option("--trace", operation.traceId),
-        ...(operation.keys ?? []).flatMap((key) => option("--key", key)),
-      ]);
+      nextPage(
+        document,
+        { locator: operation.locator, aspect: "execution", keys: true },
+        { trace: operation.traceId, key: operation.keys },
+      );
       const first = Reflect.get(document, "rows")?.find((row: { readonly kind: string }) => row.kind === "event");
-      if (typeof first?.eventId === "string") add("execution-item", [operation.locator, first.eventId]);
+      if (typeof first?.eventId === "string") add("execution-item", { locator: operation.locator, id: first.eventId });
     } else if (operation.kind === "attempt.assertion.detail") {
-      nextPage(Reflect.get(document, "assertion"), [
-        operation.locator,
-        operation.entryId,
-        ...(operation.projection === "compact" ? [] : ["--full"]),
-      ]);
+      nextPage(
+        Reflect.get(document, "assertion"),
+        { locator: operation.locator, id: operation.entryId },
+        { full: operation.projection !== "compact" },
+      );
     } else if (operation.kind === "attempt.usage") {
-      nextPage(Reflect.get(document, "usage"), [operation.locator, "usage"]);
+      nextPage(Reflect.get(document, "usage"), { locator: operation.locator, aspect: "usage" });
     } else if (operation.kind === "experiment.get") {
-      nextPage(Reflect.get(document, "experiment")?.modelUsage, [`exp:${operation.experimentId}`, ...history]);
+      nextPage(Reflect.get(document, "experiment")?.modelUsage, { experimentIds: [operation.experimentId] }, history);
     } else if (operation.kind === "experiments.assertions") {
-      nextPage(Reflect.get(document, "matrix"), [
-        ...[...new Set(operation.experimentIds)].sort().map((id) => `exp:${id}`),
-        "assertions",
-        ...history,
-        ...(operation.evalIdPrefix === undefined ? [] : ["--eval", operation.evalIdPrefix]),
-      ]);
+      nextPage(
+        Reflect.get(document, "matrix"),
+        { experimentIds: [...new Set(operation.experimentIds)].sort(), aspect: "assertions" },
+        { ...history, eval: operation.evalIdPrefix },
+      );
+    } else if (operation.kind === "attempt.diff") {
+      nextPage(Reflect.get(document, "diff"), {
+        locator: operation.locator,
+        aspect: "diff",
+        id: operation.changeId,
+      });
+    } else if (operation.kind === "run.list") {
+      nextPage(document, { runs: true }, history);
+    } else if (operation.kind === "attempt.timing") {
+      nextPage(Reflect.get(document, "timing"), { locator: operation.locator, aspect: "timing" });
+    } else if (operation.kind === "attempt.trace") {
+      nextPage(
+        Reflect.get(document, "trace")?.execution,
+        { locator: operation.locator, aspect: "execution" },
+        {
+          trace: operation.traceId,
+          from: operation.fromEventId,
+          actor: operation.actorId,
+          type: operation.eventType,
+          outcome: operation.outcome,
+        },
+      );
     }
-  }
-  if (operation.kind === "attempt.diff" && document !== null && typeof document === "object") {
-    const continuation = Reflect.get(document, "diff")?.continuation;
-    if (typeof continuation === "string") {
-      add("next-page", [operation.locator, operation.changeId ?? "diff", "--continuation", continuation]);
-    }
-  }
-  if (document !== null && typeof document === "object") {
-    const continuation =
-      operation.kind === "run.list"
-        ? Reflect.get(document, "continuation")
-        : operation.kind === "attempt.trace"
-          ? Reflect.get(Reflect.get(document, "trace")?.execution ?? {}, "continuation")
-          : operation.kind === "attempt.timing"
-            ? Reflect.get(Reflect.get(document, "timing") ?? {}, "continuation")
-            : undefined;
-    if (typeof continuation === "string")
-      add("next-page", [
-        ...(operation.kind === "run.list"
-          ? ["runs", ...history]
-          : [locator!, operation.kind === "attempt.timing" ? "timing" : "execution"]),
-        ...(operation.kind === "attempt.trace" && operation.traceId !== undefined
-          ? option("--trace", operation.traceId)
-          : []),
-        ...(operation.kind === "attempt.trace" && operation.fromEventId !== undefined
-          ? ["--from", operation.fromEventId]
-          : []),
-        ...(operation.kind === "attempt.trace" && operation.actorId !== undefined
-          ? option("--actor", operation.actorId)
-          : []),
-        ...(operation.kind === "attempt.trace" && operation.eventType !== undefined
-          ? option("--type", operation.eventType)
-          : []),
-        ...(operation.kind === "attempt.trace" && operation.outcome !== undefined
-          ? option("--outcome", operation.outcome)
-          : []),
-        "--continuation",
-        continuation,
-      ]);
   }
   if (locator !== undefined && document !== null && typeof document === "object") {
     const body =
@@ -168,7 +144,7 @@ export function inspectionLinks(operation: InspectionOperation, document: unknow
         { source: source.kind, cutoff: source.publicationCutoffIdentity, locator, id },
         body.nextOffset,
       );
-      add("next-page", [locator, id, "--continuation", token]);
+      add("next-page", { locator, ...(id === "artifacts" ? { aspect: id } : { id }) }, { continuation: token });
     }
   }
   return links;

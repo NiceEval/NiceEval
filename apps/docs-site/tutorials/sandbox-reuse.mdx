@@ -59,9 +59,9 @@ Run with `pnpm exec niceeval exp <experiment>`. After the run, view results in t
 
 ## Sandboxes are not shared across terminals
 
-Sandboxes are reused only within one `niceeval exp` command. When two terminals run the same experiment at the same time, each has its own Run and Sandboxes, and NiceEval never hands a Sandbox running in one process to another process. Both sides can write results into the same project's `.niceeval/record.sqlite`; you do not need to split the result file for this.
+Sandboxes are reused only within one `niceeval exp` command. When two terminals run the same experiment at the same time, each has its own Run and Sandboxes, and NiceEval never hands a Sandbox running in one process to another process. Both sides can write results into the same project's `.niceeval/record-4.sqlite`; you do not need to split the result file for this.
 
-To copy or archive `.niceeval/record.sqlite`, wait until the command finishes successfully. A SQLite file in use by a run cannot be treated as a portable snapshot.
+To copy or archive `.niceeval/record-4.sqlite`, wait until the command finishes successfully. A SQLite file in use by a run cannot be treated as a portable snapshot.
 
 If each Sandbox keeps only its own temporary state, the two sides can run different evals at the same time. When a dynamic `.before()` callback restores and saves the same external checkpoint, declare a stable key without secrets on the Experiment:
 

@@ -155,7 +155,7 @@ export function summarizeJudgeUsage(usage: JudgeUsage): JudgeUsageSummary {
 
 /** Currency-preserving known subtotals; no exchange rate or fabricated zero currency. */
 export function projectTotalUsageCosts(
-  application: InspectionAttemptUsageResult["totals"],
+  application: Pick<InspectionAttemptUsageResult["totals"], "costs" | "providerCosts">,
   judge: JudgeUsageSummary,
   applicationEmptyComplete = false,
   applicationCollectionProven = true,

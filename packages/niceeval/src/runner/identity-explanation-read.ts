@@ -2,6 +2,9 @@ import { Effect } from "effect";
 import { NiceEvalRecordAttachments } from "../record/family/current.ts";
 import type { IdentityManifestEntry } from "../record/family/identity-manifests/schema.ts";
 import type { ReadableRun, RecordReadSession } from "../record/host/types.ts";
+import type { RecordReaderReadError } from "../record/reader/errors.ts";
+import { archivedIdentityManifests } from "../run/archive/index.ts";
+import { readArchivedRun } from "./archived-result.ts";
 import { explainIdentityMismatch, type IdentityExplanation } from "./manifest.ts";
 
 const runIdentity = new WeakMap<
@@ -13,6 +16,17 @@ const runIdentity = new WeakMap<
   }
 >();
 
+/** Empty when the Run recorded none. */
+export const readIdentityManifests = Effect.fn("readIdentityManifests")(function* (
+  reader: RecordReadSession,
+  run: Pick<ReadableRun, "owner" | "document">,
+): Effect.fn.Return<readonly IdentityManifestEntry[], RecordReaderReadError> {
+  const manifest = yield* reader.read(run.owner, NiceEvalRecordAttachments.identityManifests);
+  if (manifest.state === "available") return manifest.value.entries;
+  const archived = yield* readArchivedRun(reader, { owner: run.owner, runId: run.document.runId });
+  return archived === undefined ? [] : archivedIdentityManifests(archived);
+});
+
 /** The caller owns the frozen reader; no handle or lazy read escapes this operation. */
 export const readIdentityExplanation = Effect.fn("readIdentityExplanation")(function* (input: {
   readonly reader: RecordReadSession;
@@ -22,13 +36,8 @@ export const readIdentityExplanation = Effect.fn("readIdentityExplanation")(func
 }) {
   let identity = runIdentity.get(input.historical);
   if (identity?.reader !== input.reader) {
-    const manifest = yield* input.reader.read(input.historical.owner, NiceEvalRecordAttachments.identityManifests);
-    identity = {
-      reader: input.reader,
-      entries: new Map(
-        manifest.state === "available" ? manifest.value.entries.map((entry) => [entry.evalId, entry]) : [],
-      ),
-    };
+    const entries = yield* readIdentityManifests(input.reader, input.historical);
+    identity = { reader: input.reader, entries: new Map(entries.map((entry) => [entry.evalId, entry])) };
     runIdentity.set(input.historical, identity);
   }
   const entry = identity.entries.get(input.evalId);

@@ -5,16 +5,14 @@ Core 表达身份、引用与 action。
 
 运行事实只能进入 NiceEval Record catalog 中具名、owner 固定的 family。
 
-本页定义 `defineExperiment` 作者 API。执行 Host 使用公开、受支持的 `niceeval/experiment/host` 与
-`experimentHost.catalog()`、`invocation.plan()`、`invocation.run()`、`accept()` 组合 CLI 或深度应用集成。这个 Host entry 不开放
-Runner、selector、Record family 或 migration registration；普通 Experiment 作者通常不导入它。运行后的固定
-`show` 与 View 由 Inspection 和 Delivery 的 owner 组合，不从 Experiment Host 取得通用 selection API。
+本页定义 `defineExperiment` 作者 API，以及读取 `exp` JSON 输出的 `niceeval/experiment`。
+发现、计划、运行与采用只经 CLI。CLI 内部使用 `experimentHost` 的 `catalog()`、`invocation.plan()`、`invocation.run()` 与 `accept()`；
+它不是公开导出，Runner、selector、Record family 与 migration registration 也不公开。运行后的 `show` 与 View 由 Inspection 和 Delivery 组合。
 
-此具名 Host entry 面向 Node：所有 operation 返回 requirement 为 `never` 的惰性 Effect，可直接交给
-`Effect.runPromise` 或 `Effect.runFork`，无需提供私有 Record Layer。每次执行独立拥有资源 Scope；
+`experimentHost` 的每个 operation 返回 requirement 为 `never` 的惰性 Effect，每次执行独立拥有资源 Scope；
 调用函数本身不打开数据库。调用者可省略 `signal`，直接中断 invocation fiber；中断仍关闭 authoring、
 通知 Adapter 正式取消原因，并等待独立有界 cleanup，原 interruption Cause 保留。
-CLI 内部使用相同领域操作，由 bootstrap 统一提供平台资源，不嵌套运行另一套 Effect runtime。
+CLI 使用相同领域操作，由 bootstrap 统一提供平台资源，不嵌套运行另一套 Effect runtime。
 
 Host 的发现、检查与 Invocation planning 共用以下选择输入：
 
@@ -57,27 +55,37 @@ Eval 绑定品牌接口契约，Experiment 选择该接口的具体实现；同�
 为其声明 Sandbox、Eval Group、Sandbox reuse 或要求完整应用费用的 budget 时，预检明确拒绝。
 多个文本或图像模型的行为参数由应用通过 `flags` 声明；凭据不进入身份或公开结果。
 
+## 读取 `exp` 的 JSON 输出
+
+`niceeval/experiment` 只导出类型与严格解码器，不能计划或运行 Experiment。
+命令决定文档形状。调用方应使用生成该输出的同一 NiceEval 候选来解码；解码器拒绝额外字段。
+
+| 命令 | 解码器 |
+|---|---|
+| `exp --json` 的各行 | `decodeExpStartEvent`、`decodeExpPrepareEvent`、`decodeExpActivityEvent`、`decodeExpProgressEvent`、`decodeExpKeptEvent`、`decodeExpTerminalEvent`；诊断行用 `ExpDiagnosticEventSchema` |
+| `exp --dry --json` | `decodeExpPlanDocument`；其中的比较结果可单独用 `decodeExecutionComparisons` |
+| `exp --dry=steps --json` | `decodeDebugPlanDocument` |
+| `exp status --json` | `decodeSessionListDocument` |
+| `exp status <invocation-id> --json` | `decodeSessionShowDocument` |
+
 ## 读取 Debug 计划
 
-`niceeval/experiment/host` 导出 `DebugPlanDocumentSchema`、`DebugPlanDocument` 与
-`decodeDebugPlanDocument(input: unknown)`。调用方可严格读取同一安装候选产生的 `niceeval exp --dry=steps --json` 输出：
+用 `decodeDebugPlanDocument(input: unknown)` 读取 `niceeval exp --dry=steps --json` 的输出，返回 `DebugPlanDocument`：
 
 ```ts
-import { decodeDebugPlanDocument } from "niceeval/experiment/host";
+import { decodeDebugPlanDocument } from "niceeval/experiment";
 
 const plan = decodeDebugPlanDocument(JSON.parse(stdout));
 console.log(plan.experimentId, plan.evalIds);
 ```
 
 解码器检查计划的具名字段及嵌套 action、lane 和 before cache 结构，拒绝额外字段。
-输入是 [CLI 即时 Debug 文档](../cli/README.md)，不带版本 envelope；调用方应使用生成该输出的同一 NiceEval 候选来解码。
+输入是 [CLI 即时 Debug 文档](../cli/README.md)，不带版本 envelope。
 
 ## 读取 Invocation Session
 
-同一 `niceeval/experiment/host` 入口导出 `decodeSessionListDocument()` 与 `decodeSessionShowDocument()`。
-对应的 Schema 是 `SessionListDocumentSchema` 与 `SessionShowDocumentSchema`。
-它们严格读取当前候选的 `niceeval exp status --json` 与 `exp status <invocation-id> --json` 文档。
-命令决定文档形状；输出不带 `format` 或 `schemaVersion`，解码器拒绝额外字段。
+`decodeSessionListDocument()` 与 `decodeSessionShowDocument()` 分别读取 `niceeval exp status --json` 与 `exp status <invocation-id> --json`。
+输出不带 `format` 或 `schemaVersion`。
 
 调用方沿 `session.experiments` 的 `experimentId` 定位 Experiment，再沿 `attempts` 的
 `evalId` 与 `attempt` 定位排队事实；过期 Session 只含身份与时间，不假装拥有活跃 Attempt 状态。
@@ -298,7 +306,7 @@ type ExperimentGroupIdentity =
 - [CLI](../cli/README.md) —— 选择、临时反馈、receipt 与 accept。
 - [Run Library](../../run/library.md) —— 高层 Run 读取、恢复与删除边界。
 
-## Host 的实验改名采用
+## 内部 Host 的实验改名采用
 
 `experimentHost.rename.plan(request)` 与 `experimentHost.rename.apply(request)` 使用同一请求。
 旧 Experiment ID 从 exact source Run 派生；行为、整批资格与发布边界见[实验改名](../cli/rename.md)。

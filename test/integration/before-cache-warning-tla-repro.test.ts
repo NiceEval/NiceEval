@@ -3,7 +3,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Effect, Option, Result, Schema } from "effect";
-import { decodeExpPlanDocument, decodeExpStartEvent, experimentHost } from "niceeval/experiment/host";
+import { decodeExpPlanDocument, decodeExpStartEvent } from "niceeval/experiment";
+import { experimentHost } from "niceeval/experiment/host";
 import { runHost } from "niceeval/run/host";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
@@ -736,7 +737,7 @@ export default defineExperiment({ adapter: agent, sandbox, evals: "*" });`,
       }
     }
     refusedEvents = project.events.length;
-    refusedRecord = existsSync(join(project.cwd, ".niceeval", "record.sqlite"));
+    refusedRecord = existsSync(join(project.cwd, ".niceeval", "record-4.sqlite"));
     refusedBytes = await readFile(databasePath);
 
     bypass = await runCli(project.cwd, [...argv, "--rerun", "all", "--sandbox-before-cache", "bypass", "--json"]);

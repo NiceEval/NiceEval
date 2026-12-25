@@ -1,7 +1,7 @@
 // Regression note: memory/multi-open-residual-window-closed-by-narrow-read.md
 // rerun: pnpm e2e test --repo runner -- --run test/history-dedup.test.ts
 import { only, pollUntil, withTempDir } from "@niceeval/testkit";
-import { decodeExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
 import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";

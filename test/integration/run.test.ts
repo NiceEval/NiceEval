@@ -349,8 +349,8 @@ describe("historical results", () => {
           const cwd = await mkdtemp(join(tmpdir(), "niceeval-historical-record-"));
           try {
             await mkdir(join(cwd, ".niceeval"));
-            const record = join(cwd, ".niceeval", "record.sqlite");
-            await copyFile(join(source, ".niceeval", "record.sqlite"), record);
+            const record = join(cwd, ".niceeval", "record-4.sqlite");
+            await copyFile(join(source, ".niceeval", "record-4.sqlite"), record);
             if (bytes !== undefined) await truncate(record, bytes);
             const before = await readFile(record);
             if (bytes === undefined) {

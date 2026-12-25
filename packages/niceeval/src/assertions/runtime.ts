@@ -93,11 +93,12 @@ import {
   type JudgeAgent,
   type JudgeAgentReview,
 } from "./agent-judge-definition.ts";
-import { AgentJudgeSession } from "./agent-judge-gateway.ts";
+import { AgentJudgeSession, type AgentJudgeReviewStart } from "./agent-judge-gateway.ts";
 import { assertionRuntimeLimits } from "./limits.ts";
 import { numericBooleanRegistration } from "./numeric.ts";
 import { isQuantity, type Unit } from "./quantity.ts";
 import { transferFullAssertionContent } from "./full-content.ts";
+import { redactCriterion, redactMaterial, redactMatcherArtifact } from "./sealed-redaction.ts";
 import { omitUndefined } from "../shared/omit-undefined.ts";
 import { boundedSafeDiagnosticText } from "../shared/bounded-error-text.ts";
 
@@ -307,7 +308,7 @@ interface AssertionEntry {
   scorePoints: number | undefined;
   configurationClosed: boolean;
   stopConfigured: boolean;
-  control: "none" | "continued" | "stopped";
+  control: "none" | "pending" | "continued" | "stopped";
   stopPromise: Promise<unknown> | undefined;
   evaluation:
     | { readonly state: "unstarted" }
@@ -1059,13 +1060,19 @@ function criterionName(criterion: AssertionCriterion): string {
 class AssertionsRuntimeImplementation {
   private agentJudgeSandbox: import("../sandbox/types.ts").Sandbox | undefined;
   private agentJudgeShared = false;
+  private agentJudgeStarted: ((review: AgentJudgeReviewStart) => () => void) | undefined;
   private readonly agentJudgeReviews: Array<{
     session: AgentJudgeSession;
     entries: AssertionEntry[];
     concurrent: boolean;
   }> = [];
   private readonly agentJudgeEntryCancels = new WeakMap<AssertionEntry, () => void>();
-  attachAgentJudgeSandbox(sandbox: import("../sandbox/types.ts").Sandbox | undefined, shared: boolean): void {
+  attachAgentJudgeSandbox(
+    sandbox: import("../sandbox/types.ts").Sandbox | undefined,
+    shared: boolean,
+    onStart: ((review: AgentJudgeReviewStart) => () => void) | undefined,
+  ): void {
+    this.agentJudgeStarted = onStart;
     this.agentJudgeSandbox = sandbox;
     this.agentJudgeShared = shared;
   }
@@ -1077,6 +1084,8 @@ class AssertionsRuntimeImplementation {
   private readonly groupStack: string[] = [];
   private stopped: AssertionStopError | undefined;
   private readonly requires = new Map<AssertionEntry, AuthorPromise<unknown> | undefined>();
+  /** Set when `test(t)` has ended: whatever a `.require()` still returns, no author code acts on it. */
+  private controlsClosed = false;
   private readonly groups: {
     readonly title: string;
     readonly location: SourceLoc | undefined;
@@ -1194,6 +1203,7 @@ class AssertionsRuntimeImplementation {
       this.judgeTiming,
       this.judgePromptCache,
       this.redactEvidenceText,
+      this.agentJudgeStarted,
     );
     const owner = { session, entries: [] as AssertionEntry[], concurrent: definition.concurrent };
     this.agentJudgeReviews.push(owner);
@@ -1774,6 +1784,7 @@ class AssertionsRuntimeImplementation {
     const occurrence = this.recordSourceOccurrence(entry, "stop");
     return result.then(
       (value) => {
+        if (this.controlsClosed) return value;
         entry.control = "continued";
         if (occurrence !== undefined && occurrence.outcome === undefined) {
           occurrence.outcome = "continued";
@@ -1781,6 +1792,7 @@ class AssertionsRuntimeImplementation {
         return value;
       },
       (error: unknown) => {
+        if (this.controlsClosed) throw error;
         if (isAssertionStop(error)) entry.control = "stopped";
         if (occurrence !== undefined && occurrence.outcome === undefined) {
           if (isAssertionStop(error)) occurrence.outcome = "stopped";
@@ -1834,6 +1846,21 @@ class AssertionsRuntimeImplementation {
     this.requires.set(entry, undefined);
   }
 
+  /**
+   * Fixes what each `.require()` did to the author's later steps. One the author waited for that has not returned,
+   * as when it lost a `Promise.race`, is `pending`: how long it took decided what ran next.
+   */
+  private closeControls(): void {
+    if (this.controlsClosed) return;
+    this.controlsClosed = true;
+    for (const [entry, promise] of this.requires) {
+      if (promise === undefined) continue;
+      // Nothing waited for it, so whatever the condition said, the later steps ran.
+      if (!promise.consumed) entry.control = "continued";
+      else if (entry.control === "none") entry.control = "pending";
+    }
+  }
+
   /** Waits for every `.require()` and group the author did not, including ones started meanwhile. */
   async settleUnawaited(): Promise<UnawaitedControls> {
     const seen = new Set<AuthorPromise<unknown>>();
@@ -1854,6 +1881,7 @@ class AssertionsRuntimeImplementation {
         else if (!(error instanceof AssertionAuthoringClosedError)) failure ??= { error };
       }
     }
+    this.closeControls();
     const at = (location: SourceLoc | undefined) =>
       location === undefined ? "" : ` at ${location.file}:${location.line}`;
     const capture = sourceCaptureByRuntime.get(this);
@@ -1864,8 +1892,6 @@ class AssertionsRuntimeImplementation {
       const stop = occurrences?.find((item) => item.role === "stop");
       const site = (stop ?? occurrences?.[0])?.site;
       if (promise !== undefined) {
-        // Nothing waited for it, so whatever the condition said, the later steps ran.
-        entry.control = "continued";
         if (stop !== undefined) stop.outcome = "continued";
       }
       const label = JSON.stringify(entry.display.label ?? criterionName(entry.criterion));
@@ -1910,6 +1936,7 @@ class AssertionsRuntimeImplementation {
   ): Effect.Effect<SealedAssertionsRuntime, AssertionSealError, never> {
     return Effect.suspend(() => {
       if (this.sealed !== undefined) return Effect.succeed(this.sealed);
+      this.closeControls();
       if (options.interrupted) {
         this.closeAuthoring("attempt-interrupted");
         for (const entry of this.entries) {
@@ -2380,13 +2407,30 @@ class AssertionsRuntimeImplementation {
       settlement.state === "errored" && settlement.failure !== undefined
         ? evaluatorFailureSummary(settlement.failure.cause, this.redactEvidenceText ?? redactOperandText)
         : undefined;
+    // Authors build names from values too, and every reader shows them.
+    const name = redactOperandText ?? ((value: string) => value);
     const display: AssertionDisplay = {
-      label: entry.display.label,
-      groupPath: entry.display.groupPath,
+      label: entry.display.label === undefined ? undefined : name(entry.display.label),
+      groupPath: entry.display.groupPath.map(name),
     };
     const redacted = redactEqualitySubject(settlement, redactOperandText);
-    const subject = redacted?.material ?? entry.terminalSubject?.() ?? entry.subject;
-    const material = redacted ?? this.materialFor(entry, settlement);
+    const original = redacted?.material ?? entry.terminalSubject?.() ?? entry.subject;
+    const safe = redactOperandText === undefined ? undefined : redactMaterial(original, redactOperandText);
+    const subject = safe?.material ?? original;
+    const captured = redacted ?? this.materialFor(entry, settlement);
+    const material =
+      safe === undefined || safe.fieldCount === 0
+        ? captured
+        : {
+            coverage:
+              captured.coverage.state === "complete"
+                ? { state: "partial" as const, reason: "redacted" as const }
+                : captured.coverage,
+            limitations: [...captured.limitations, { kind: "redacted" as const, fieldCount: safe.fieldCount }],
+          };
+    const evidence = this.evidenceFor(entry);
+    const criterion = entry.terminalCriterion();
+    const artifact = settlement.evidence.kind === "matcher" ? settlement.evidence.artifact : undefined;
     function observedResult(settlement: EntrySettlement): SealedAssertionEntry["observed"] {
       if (entry.kind === "boolean") {
         const snapshot = subject.kind === "snapshot" ? subject.value : undefined;
@@ -2421,9 +2465,12 @@ class AssertionsRuntimeImplementation {
     }
     return {
       display,
-      criterion: entry.terminalCriterion(),
+      criterion: redactOperandText === undefined ? criterion : redactCriterion(criterion, redactOperandText),
       subject,
-      evidence: this.evidenceFor(entry),
+      evidence:
+        redactOperandText === undefined
+          ? evidence
+          : evidence.map((item) => redactMaterial(item, redactOperandText).material),
       coverage: material.coverage,
       limitations: material.limitations,
       result: this.resultFor(entry, settlement, redactOperandText ?? ((value) => value)),
@@ -2434,7 +2481,10 @@ class AssertionsRuntimeImplementation {
       },
       control: { state: "available" as const, value: entry.control },
       observed: observedResult(settlement),
-      matcherArtifact: settlement.evidence.kind === "matcher" ? settlement.evidence.artifact : undefined,
+      matcherArtifact:
+        artifact === undefined || redactOperandText === undefined
+          ? artifact
+          : redactMatcherArtifact(artifact, redactOperandText),
     };
   }
 
@@ -2496,7 +2546,7 @@ class AssertionsRuntimeImplementation {
     const baseDiagnostic = evidenceDiagnostic();
     const capturedDiagnostic =
       terminalDetail === undefined ? baseDiagnostic : { ...(baseDiagnostic ?? {}), ...terminalDetail };
-    const diagnostic = mapEvidenceText(capturedDiagnostic, this.redactEvidenceText);
+    const diagnostic = mapEvidenceText(mapEvidenceText(capturedDiagnostic, this.redactEvidenceText), redactOperandText);
     const receipt = entry.terminalReceipt() ?? settlement.receipt;
     switch (settlement.state) {
       case "matched":
@@ -2668,11 +2718,12 @@ function sourceCaptureRuntime(
 export function attachAssertionsAgentJudgeSandbox(
   runtime: AssertionsRuntime<"pass" | "score">,
   sandbox: import("../sandbox/types.ts").Sandbox | undefined,
-  shared = false,
+  shared: boolean,
+  onStart: (review: AgentJudgeReviewStart) => () => void,
 ): void {
   const implementation = sourceCaptureRuntime(runtime);
   if (implementation === undefined) throw new TypeError("Agent Judge requires a NiceEval AssertionsRuntime");
-  implementation.attachAgentJudgeSandbox(sandbox, shared);
+  implementation.attachAgentJudgeSandbox(sandbox, shared, onStart);
 }
 
 /** @internal Binds a scoped Turn or Session handle so JudgeAgent calls receive automatic scope context. */

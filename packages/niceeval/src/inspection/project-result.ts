@@ -2,10 +2,10 @@ import { IdentityExplanationSchema } from "../runner/identity-explanation-schema
 import * as Schema from "effect/Schema";
 import { ExperimentIdSchema, EvalIdSchema, RunIdSchema } from "../record/codec/identifiers.ts";
 import { NonNegativeSafeIntegerSchema } from "../record/family/common.ts";
-import { ATTEMPT_LOCATOR_PATTERN } from "../attempt-locator.ts";
+import { GRADED_LOCATOR_PATTERN } from "../attempt-locator.ts";
 import { InspectionOverviewResultSchema, PlannedAttemptMetricsSchema } from "./results.ts";
 
-const LocatorSchema = Schema.String.check(Schema.makeFilter((value) => ATTEMPT_LOCATOR_PATTERN.test(value)));
+const LocatorSchema = Schema.String.check(Schema.makeFilter((value) => GRADED_LOCATOR_PATTERN.test(value)));
 const PositionFields = {
   experimentId: ExperimentIdSchema,
   evalId: EvalIdSchema,
@@ -57,7 +57,7 @@ export const InspectionProjectPlannedAttemptSchema = Schema.Union([
     sourceRunId: RunIdSchema,
     locator: LocatorSchema,
     relation: Schema.Literals(["origin", "reference"]),
-    action: Schema.Literals(["executed", "carried", "accepted"]),
+    action: Schema.Literals(["executed", "regraded", "carried", "accepted"]),
   }).check(Schema.makeFilter((value) => value.explanation === undefined || value.explanation.kind === "match")),
   Schema.Struct({
     ...PositionFields,

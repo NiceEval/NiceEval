@@ -1,7 +1,6 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
-import { gunzipSync } from "node:zlib";
 import { Effect } from "effect";
 import { experimentHost } from "niceeval/experiment/host";
 import { decodeInspectionDocument } from "niceeval/inspection";
@@ -23,12 +22,7 @@ const caseSources = {
 type Case = keyof typeof caseSources;
 
 let cwd: string;
-let historicalCwd: string;
 let currentSlots: Awaited<ReturnType<typeof slots>>;
-let historicalSlots: Awaited<ReturnType<typeof slots>>;
-let historicalBytes: Buffer;
-
-const fixture = new URL("./fixtures/terminal-facts-before.sqlite.gz", import.meta.url);
 
 async function project() {
   const cwd = await createRecordProject("niceeval-terminal-facts-", { held: false });
@@ -96,28 +90,14 @@ function documents(output: string) {
   });
 }
 
-function recordPath(cwd: string) {
-  return join(cwd, ".niceeval", "record.sqlite");
-}
-
 beforeAll(async () => {
   cwd = await project();
-  historicalCwd = await project();
   const runId = await run(cwd, "all");
   currentSlots = await slots(cwd, runId);
-  historicalBytes = gunzipSync(await readFile(fixture));
-  await mkdir(join(historicalCwd, ".niceeval"), { recursive: true });
-  await writeFile(recordPath(historicalCwd), historicalBytes);
-  const history = await Effect.runPromise(runHost.list({ cwd: historicalCwd }));
-  const [previous] = history.runs;
-  if (previous === undefined) throw new Error("Expected a historical Run");
-  historicalSlots = await slots(historicalCwd, previous.runId);
 }, 60_000);
 
 afterAll(async () => {
-  for (const project of [cwd, historicalCwd]) {
-    if (project !== undefined) await rm(project, { recursive: true, force: true });
-  }
+  if (cwd !== undefined) await rm(cwd, { recursive: true, force: true });
 });
 
 // @feature docs/feature/inspection/README.md#exact-read-and-comparison
@@ -128,21 +108,21 @@ test("show reads the bounded, redacted skip reason apart from advisories", async
   const [document] = documents(output);
   if (document?.operation !== "attempt.get") throw new Error("Expected Attempt overview");
   expect(document.attempt).toMatchObject({
-    core: { outcome: "cancelled" },
+    core: { outcome: "completed" },
     verdict: "skipped",
-    terminal: { kind: "explicit-skip", reason: expect.stringContaining("No fixture for <redacted>"), truncated: true },
+    skip: { reason: expect.stringContaining("No fixture for <redacted>"), truncated: true },
     diagnostics: { items: expect.arrayContaining([expect.objectContaining({ code: "fixture-advisory", kind: "advisory" })]) },
   });
-  const terminal = document.attempt.terminal;
-  if (terminal?.kind !== "explicit-skip") throw new Error("Expected explicit skip reason");
-  expect(Buffer.byteLength(terminal.reason)).toBeLessThanOrEqual(256);
+  const { skip } = document.attempt;
+  if (skip === undefined) throw new Error("Expected explicit skip reason");
+  expect(Buffer.byteLength(skip.reason)).toBeLessThanOrEqual(256);
   expect(output).not.toContain(secret);
 });
 
 // @feature docs/feature/inspection/README.md#exact-read-and-comparison
-test("show displays the skip as the Outcome and places its reason before the advisory", async () => {
+test("show displays how the execution ended and places its reason before the advisory", async () => {
   const output = await show(cwd, [locator(currentSlots, "skip")]);
-  expect(output).toMatch(/Outcome\s+explicit skip/u);
+  expect(output).toMatch(/Outcome\s+completed/u);
   expect(output).toMatch(/Skip reason[\s\S]*No fixture for <redacted>[\s\S]*Advisories/u);
   expect(output).not.toContain(secret);
 });
@@ -154,19 +134,7 @@ test.for([
 ] as const)("show retains a skip when $verdict has precedence", async ({ id, verdict, outcome, reason }) => {
   const [document] = documents(await show(cwd, [locator(currentSlots, id), "--json"]));
   if (document?.operation !== "attempt.get") throw new Error("Expected Attempt overview");
-  expect(document.attempt).toMatchObject({ core: { outcome }, verdict, terminal: { kind: "explicit-skip", reason, truncated: false } });
-});
-
-// @feature docs/feature/run/README.md#historical-results
-test("show reads a historical cancelled Attempt without inventing a reason", async () => {
-  const [document] = documents(await show(historicalCwd, [locator(historicalSlots, "skip"), "--json"]));
-  if (document?.operation !== "attempt.get") throw new Error("Expected Attempt overview");
-  expect(document.attempt).toMatchObject({
-    core: { outcome: "cancelled" },
-    verdict: "skipped",
-    terminal: { kind: "historical-cancelled", reason: "not-recorded" },
-  });
-  expect(await readFile(recordPath(historicalCwd))).toEqual(historicalBytes);
+  expect(document.attempt).toMatchObject({ core: { outcome }, verdict, skip: { reason, truncated: false } });
 });
 
 async function evaluatorEntry(cwd: string, attempt: string) {
@@ -214,32 +182,27 @@ test.for(["human", "json"] as const)("show full Assertion presents the evaluator
   expect(output).not.toContain("Do not retain this line");
 });
 
-// @feature docs/feature/run/README.md#historical-results
-test("show reads a historical Assertion without inventing an evaluator cause", async () => {
-  const attempt = locator(historicalSlots, "evaluator");
-  const { entry } = await evaluatorEntry(historicalCwd, attempt);
-  expect(entry).toMatchObject({ decision: { reason: "evaluator-failed" }, evaluatorFailure: { state: "not-recorded" } });
-  expect(await show(historicalCwd, [attempt, entry.entryId, "--full"])).toMatch(/Evaluator failure\s+not recorded/u);
-  expect(await readFile(recordPath(historicalCwd))).toEqual(historicalBytes);
-});
-
 describe("Attempt reuse", () => {
-  const reused = new Map<string, Awaited<ReturnType<typeof slots>>>();
+  let reused: Awaited<ReturnType<typeof slots>>;
   beforeAll(async () => {
-    for (const [kind, project] of [["current", cwd], ["historical", historicalCwd]] as const) {
-      reused.set(kind, await slots(project, await run(project, "failed")));
-    }
+    reused = await slots(cwd, await run(cwd, "failed"));
   }, 30_000);
 
   // @feature docs/feature/experiments/README.md#partial-reuse
-  test.for(["current", "historical"] as const)("carries the eligible %s Attempt with the same identity", (kind) => {
-    const original = kind === "current" ? currentSlots : historicalSlots;
+  test("carries the eligible Attempt with the same identity", () => {
     const id = "optional-evaluator";
-    const before = original.get(id);
-    const after = reused.get(kind)?.get(id);
-    expect(after).toMatchObject({
-      executionIdentityDigest: before?.executionIdentityDigest,
-      publication: { state: "published", action: "carried", attemptLocator: locator(original, id) },
+    expect(reused.get(id)).toMatchObject({
+      executionIdentityDigest: currentSlots.get(id)?.executionIdentityDigest,
+      publication: { state: "published", action: "carried", attemptLocator: locator(currentSlots, id) },
     });
+  });
+
+  // @feature docs/feature/experiments/README.md#partial-reuse
+  test("executes a skipped Attempt again although its execution completed", () => {
+    expect(reused.get("skip")).toMatchObject({
+      executionIdentityDigest: currentSlots.get("skip")?.executionIdentityDigest,
+      publication: { state: "published", action: "executed" },
+    });
+    expect(locator(reused, "skip")).not.toBe(locator(currentSlots, "skip"));
   });
 });

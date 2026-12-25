@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const projectDatabasePath = (): string => join(process.cwd(), ".niceeval", "record.sqlite");
+const projectDatabasePath = (): string => join(process.cwd(), ".niceeval", "record-4.sqlite");
 
 /**
  * Runner-only fault seam for failures that must occur below the public CLI.
@@ -25,7 +25,7 @@ export function holdProjectDatabaseWriteLock(durationMs: number): void {
 }
 
 export function rejectAttemptPublication(): void {
-  const publicationTable = "ne19_attempt_publications";
+  const publicationTable = "ne19_attempts";
   const triggerName = "reject_attempt_publication";
   const rejectionMessage = "fixture rejected attempt publication";
   const database = new DatabaseSync(projectDatabasePath());
@@ -41,7 +41,7 @@ export function rejectAttemptPublication(): void {
     }
 
     database.exec(`CREATE TRIGGER ${triggerName}
-      BEFORE INSERT ON ${publicationTable}
+      BEFORE UPDATE OF phase ON ${publicationTable} WHEN NEW.phase='published'
       BEGIN SELECT RAISE(ABORT, '${rejectionMessage}'); END`);
 
     const trigger = database
@@ -59,7 +59,7 @@ export function rejectAttemptPublication(): void {
 
 /** Remove only this fixture's fault before observing the public read boundary. */
 export function clearAttemptPublicationFault(projectRoot: string): void {
-  const database = new DatabaseSync(join(projectRoot, ".niceeval", "record.sqlite"));
+  const database = new DatabaseSync(join(projectRoot, ".niceeval", "record-4.sqlite"));
   try {
     database.exec("PRAGMA busy_timeout=5000; DROP TRIGGER reject_attempt_publication");
   } finally {

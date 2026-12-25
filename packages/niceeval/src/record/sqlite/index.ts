@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { closeRecordDatabase, openImmutableRecordReader, recordSqlitePath } from "./database.ts";
+import { closeRecordDatabase, openImmutableRecordReader } from "./database.ts";
 import { sqliteError } from "./errors.ts";
 import { readAttemptSandboxState } from "./state-repository.ts";
 import type { AttemptStateResult } from "../../state/protocol.ts";
@@ -34,6 +34,8 @@ import {
 } from "../../run/storage/sqlite.ts";
 import { publicationCutoffIdentity } from "../../run/storage/cutoff.ts";
 import type { PublicationCutoff, ReadableRunResource } from "../../run/storage/types.ts";
+import { acquireProjectReadStore, describeArchiveSource } from "./project-read-store.ts";
+import { recordSqlitePath } from "./project-store.ts";
 
 export { makeStorageWorkerClient, type StorageWorkerClient } from "./client.ts";
 export {
@@ -56,14 +58,11 @@ export {
   type AdmitAttemptInput,
   type AdmitContentInput,
   type AppendContentChunksInput,
-  type BeginRunInput,
   type AttemptLocatorCandidateRun,
   type AttemptLocatorCandidates,
   type CollectionItemPage,
   type ContentChunkPage,
   type FinalizedAttachmentMetadata,
-  type FinalizedAttachmentClosure,
-  type FenceRunFinalizationInput,
   type PersistedAttachmentReference,
   type PersistedCollectionItem,
   type PersistedContentMetadata,
@@ -71,28 +70,23 @@ export {
   type PersistedMember,
   type PersistedSlot,
   type PersistedAttempt,
-  type PrepareRunFinalizationInput,
-  type PreparedRunFinalization,
-  type RunFinalization,
-  type SealEntry,
+  type PersistedGrading,
   type SealedAttachmentDocument,
   type SealedAttachmentMetadata,
   type SealedRunCore,
   type SealedRunSummary,
   type SealedRunCutoff,
   type SealedRunSummaryPage,
-  type SealRunInput,
   type StageAttachmentReferencesInput,
   type StageCollectionItemsInput,
-  type StageSealEntriesInput,
-  type StageSealEntriesResult,
-  type StageRunCoreInput,
 } from "./types.ts";
 
 export { recordSqlitePath };
 
 /** Fixed Host-private read surface. The SQLite connection and SQL stay encapsulated. */
 export interface PinnedRecordReadSession {
+  /** Set when the results were loaded from archives: the sentence that says so. */
+  readonly archiveSource?: string;
   readonly readAttemptState?: (attemptId: string, originRunId: string) => AttemptStateResult;
   readonly kind: "canonical" | "private-generation";
   /** Without an aggregate deadline, each bounded read gets its own budget at the same cutoff. */
@@ -269,31 +263,28 @@ function openPinnedRecordReadSession(
   }
 }
 
-export function openOperationalRecordReadSession(
-  recordStorageRoot: string,
-  deadlineEpochMs = Date.now() + RECORD_SQLITE_VALIDATION_DEADLINE_MS,
-  operationScoped = false,
-): PinnedRecordReadSession {
-  return openPinnedRecordReadSession(
-    recordSqlitePath(recordStorageRoot),
-    "canonical",
-    deadlineEpochMs,
-    operationScoped,
-  );
-}
-
-/** Read admission never binds a project writer or mutates historical input. */
+/** Read admission never binds a project writer or changes the project. */
 export const acquireProjectRecordReadSession = Effect.fn("acquireProjectRecordReadSession")(function* (
   recordStorageRoot: string,
   options: { readonly operationScoped: boolean | undefined } = { operationScoped: undefined },
 ) {
-  return yield* Effect.acquireRelease(
+  const store = yield* acquireProjectReadStore(recordStorageRoot);
+  const session = yield* Effect.acquireRelease(
     Effect.try({
-      try: () => openOperationalRecordReadSession(recordStorageRoot, undefined, options.operationScoped),
+      try: () =>
+        openPinnedRecordReadSession(
+          store.path,
+          "canonical",
+          Date.now() + RECORD_SQLITE_VALIDATION_DEADLINE_MS,
+          options.operationScoped,
+        ),
       catch: (cause) => cause,
     }),
     (session) => Effect.sync(() => session.close()),
   );
+  const read: PinnedRecordReadSession =
+    store.kind === "archive" ? { ...session, archiveSource: describeArchiveSource(store) } : session;
+  return read;
 });
 
 /** Opens only a private generation already admitted by the hostile importer. */

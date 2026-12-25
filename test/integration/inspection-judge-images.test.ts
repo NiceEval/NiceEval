@@ -304,7 +304,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
   });
 
   test("niceeval view server serves assertion judge images with strict CSP, proper headers, and 400/404 handling", async () => {
-    const recordPath = join(cwd, ".niceeval", "record.sqlite");
+    const recordPath = join(cwd, ".niceeval", "record-4.sqlite");
     const recordMeta = await stat(recordPath);
     const sourceCutoffIdentity = await Effect.runPromise(
       Effect.scoped(
@@ -323,6 +323,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
       contentHash: "test-hash",
       sourceCutoffIdentity,
       target: { kind: "history" },
+      archive: undefined,
       retire: async () => undefined,
     });
 

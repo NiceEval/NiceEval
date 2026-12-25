@@ -16,9 +16,9 @@ Run 保存已发布 Attempt 与运行生命周期事实，固定 Inspection Oper
 | Sandbox 留存与 orphan 管理 CLI | `packages/niceeval/src/sandbox/cli/contribution.ts` 拥有 `niceeval sandbox`，调用 Sandbox 自己的 detached/registry 操作；不加载 Eval 配置 |
 | Eval catalog | `packages/niceeval/src/eval/host/` 拥有 Eval 发现投影；`niceeval exp list --evals` 由 `packages/niceeval/src/experiment/host/cli/` 呈现 |
 | 静态品味检查 CLI | `packages/niceeval/src/lint/{catalog,suppressions,ast-rules,duplicates}.ts` 与 `lint/{host,cli}/` 拥有 `niceeval lint` 的静态检查与重复 Experiment 检测 |
-| Experiment 命令与 Invocation status | `packages/niceeval/src/experiment/host/` 的高层 typed operations 与 `cli/` contributions；Runner 与 session 存储保持 Host 私有 |
+| Experiment 命令与 Invocation status | `packages/niceeval/src/experiment/host/` 的内部 typed operations 与 `cli/` contributions；公开 decoder 由 `packages/niceeval/src/experiment/index.ts` 导出；Runner 与 session 存储保持 Host 私有 |
 | 项目初始化 | `packages/niceeval/src/project/` 的 Host operation、平台 capability 与 `init` contribution |
-| Run 发现、读取、删除与 recovery | `packages/niceeval/src/run/host/index.ts` 是公开 Node Host 入口；`runtime.ts` 保留真实 Service requirement，供 CLI bootstrap 组合；`packages/niceeval/src/record/` 是内部 SQLite adapter，不是公开边界 |
+| Run 发现、读取、删除与 recovery | `packages/niceeval/src/run/host/index.ts` 是内部 Node Host；`packages/niceeval/src/run/index.ts` 是公开 decoder；`runtime.ts` 保留真实 Service requirement，供 CLI bootstrap 组合；`packages/niceeval/src/record/` 是内部 SQLite adapter，不是公开边界 |
 | 固定运行后 discovery、detail 与 comparison | `packages/niceeval/src/inspection/{protocol,public,select,facts,source,sources}.ts`：`protocol.ts` 的 typed registry 是 operation 全集的唯一出处，并唯一派生 request、success、explanation、failure、Schema、公开类型与 decoder；`niceeval/inspection` 是唯一纯跨运行时公开入口。Node CLI 与 View Host 都在 Node 进程内打开 Run facts 并调用内部 selector；浏览器只经 HTTP 取得关闭后的 document。 |
 | `show` / `compare` 与 runtime View | `packages/niceeval/src/show/`、`packages/niceeval/src/inspection/cli/` 与 `packages/niceeval/src/view/`；Delivery 不重新解释 Run facts |
 

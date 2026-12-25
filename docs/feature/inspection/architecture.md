@@ -138,6 +138,14 @@ excluded、issues 与 Evidence，请求带 `maxDrop` 时另有 `gate`。它不�
 `candidateGaps` 只统计对照可以比较的题上候选缺少的结果，供[下降门禁](cli.md#drop-gate)判断候选是否齐全。
 同一 Attempt 被两侧沿用时，它不能证明自己与自己有无差别，所以从两侧去掉并计入 `sharedAttempts`。
 
+样本按执行去重，不按 locator 去重：同一次执行的几份判分不是几次独立采样。
+
+- 两侧是同一执行、判分不同：同样计入 `sharedAttempts`，不进入差值与门禁，另在 `sameExecution` 中列出两侧的 locator、Verdict 与得分。
+- 一侧的多个 Run 含同一执行的几份判分：只算一个样本，采用创建较晚的 Run 发布的那份。
+- 两侧执行不同、判分身份也不同：照常计入，并在 `criteriaChangedEvalIds` 中列出这些题，说明差值中混有判据变化。
+
+没有可比的题时，`noPairReason` 给出原因。两侧全是同一批执行且至少一份判分不同时为 `same-executions`，其余为 `no-usable-samples`。
+
 方法假设题与题相互独立，同一题的采样也相互独立。使用结论时注意以下局限：
 
 - 题少时偏保守，区间宽于 95% 所需，较小的真实差距会得到 `inconclusive`。
@@ -248,7 +256,9 @@ Judge 调用、价证、有界预览与摘要的穷尽形状见 [Query 契约](c
 既有 totals.costs 和 costUSD 仍表示应用费用，不改变历史口径。价格匹配仍按模型字符串，不声称独立 provider/model 定价。
 
 `experiment.get.modelUsage` 复用已选成员的 origin Attempt usage，按 origin 去重，不合并不同历史配置。
-它含 attempts（locator、originRunId、usage）、totalAttemptCount、omittedAttemptCount、unresolvedAttemptCount。
+它含 attempts（locator、originRunId、usage、可选 otherGradings）、totalAttemptCount、omittedAttemptCount、unresolvedAttemptCount。
+
+otherGradings 列出同一执行另外被选中的判分，每项含 locator 与它自己的 judgeUsage；usage.totalCosts 已包含它们的 Judge 费用。
 
 usage 仅含 state、configuredModels、modelGroups、judgeUsage、totalCosts、totals，不重复调用预览。
 每页返回按 originRunId/locator 排序的 64 个 Attempt，超出时给出 omittedAttemptCount 与续读 `continuation`；未找到的成员单列。Judge 使用不含 calls/priceReceipts 的摘要。
@@ -296,7 +306,8 @@ coverage 包含 plannedAttemptCount、recordedAttemptCount、originAttemptCount 
 recordedAttemptCount 与 missingAttemptCount 合计等于 plannedAttemptCount。
 
 读取直接承接已选计划 Attempt 的 originRunId 与 attemptId，在同一 PublicationCutoff 上定位原始账本，不经 locator 历史引用发现。
-按 originRunId 与 attemptId 去重，从全部所选原始账本汇总；失败、错误或复用结果不因 Verdict 被排除。
+按 originRunId 与 attemptId 去重，从全部所选原始账本汇总。两个计划 Attempt 选中同一执行的不同判分时，应用用量只计一次，Judge 用量按判分各计一次；
+失败、错误或复用结果不因 Verdict 被排除。
 无法定位的计划 Attempt 保留 application 与 judge 缺口，不能将预算错误伪装为缺源。
 
 同币种使用精确十进制相加，不换汇。完整时为总费用，缺项时为已知小计，并保留有序 missingSources。

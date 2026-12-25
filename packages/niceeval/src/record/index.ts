@@ -2,11 +2,11 @@
 export { makeRecordHost, recordHost } from "./host/index.ts";
 export type {
   AttemptWriteSession,
+  GradingWriteSession,
   RecordAttachmentRead,
   RecordCompleteView,
   RecordHostSDK,
   RecordReadSession,
-  ReferenceRunWriteSession,
   RunWriteSession,
 } from "./host/index.ts";
 

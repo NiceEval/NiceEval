@@ -62,6 +62,7 @@ function conversationEntry(item: OutlineItem | DetailItem): ConversationEntry {
 
 function entryKind(item: OutlineItem | DetailItem): string {
   if (item.kind === "message") return item.role;
+  if (item.kind === "other") return item.type;
   return item.kind === "tool-call" || item.kind === "tool-result" ? "tool" : item.kind;
 }
 

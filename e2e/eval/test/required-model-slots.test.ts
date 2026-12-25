@@ -44,8 +44,6 @@ test.concurrent("共享用途要求在计划前拒绝缺失且同一 Eval 可复
       join(paths.projectRoot, "required-purposes-sdk.mjs"),
       `
       import assert from "node:assert/strict";
-      import { Cause, Effect, Exit } from "effect";
-      import { experimentHost } from "niceeval/experiment/host";
       import { defineAdapter, defineModelRoles } from "niceeval";
       const input = { mind: { model: "fixture/mind" } };
       const shared = defineModelRoles(input);
@@ -58,16 +56,11 @@ test.concurrent("共享用途要求在计划前拒绝缺失且同一 Eval 可复
       }
       const bound = defineAdapter({ name: "valid", create: () => ({}) });
       assert.throws(() => bound.defineEval({ requires: { models: shared, extra: true }, test() {} }));
-      const exit = await Effect.runPromiseExit(experimentHost.invocation.plan({
-        cwd: process.cwd(), experimentSelector: "required-purposes", config: {},
-      }));
-      assert.ok(Exit.isFailure(exit));
-      assert.match(Cause.pretty(exit.cause), /speech/);
     `,
     );
     const sdk = await command([process.execPath]).run(["required-purposes-sdk.mjs"], { cwd: paths.projectRoot });
     expect(sdk.exitCode, sdk.diagnostic()).toBe(0);
-    await expect(access(join(paths.projectRoot, ".niceeval/record.sqlite"))).rejects.toThrow();
+    await expect(access(join(paths.projectRoot, ".niceeval/record-4.sqlite"))).rejects.toThrow();
     await writeFile(
       experiment,
       `

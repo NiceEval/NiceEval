@@ -199,7 +199,7 @@ test.concurrent("计分 Eval 公开区分质量门失败、连续得分与停止
       expect(history.exitCode, history.diagnostic()).toBe(0);
       expect(history.stdout).toMatch(/Verdicts\s+8 scored; 2 errored; 2 skipped/u);
 
-      const overview = await niceeval.run(["show", "--record", ".niceeval/record.sqlite", "--json"]);
+      const overview = await niceeval.run(["show", "--record", ".niceeval/record-4.sqlite", "--json"]);
       expect(overview.exitCode, overview.diagnostic()).toBe(0);
       const cells = overview.inspectionSuccess("overview.get").overview.cells;
       expect(only(cells, (cell) => cell.evalId === "assertion-score/gated", overview.diagnostic()).score).toMatchObject(

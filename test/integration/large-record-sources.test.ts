@@ -31,14 +31,14 @@ function readSeal(path: string) {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     return {
-      seal: db.prepare("SELECT logical_seal_identity FROM ne19_runs WHERE run_id=?").get(runId),
+      seal: db.prepare("SELECT seal_digest FROM ne19_runs WHERE run_id=?").get(runId),
       inventory: db.prepare(
         `SELECT logical_inventory,inventory_digest FROM ne19_attachments
-        WHERE owner_run_id=? AND family='niceeval.sources'`,
+        WHERE run_id=? AND family='niceeval.sources'`,
       ).get(runId),
       inlineInventory: db.prepare(
         `SELECT logical_inventory,inventory_digest FROM ne19_attachments
-        WHERE owner_run_id=? AND family='niceeval.identity-manifests'`,
+        WHERE run_id=? AND family='niceeval.identity-manifests'`,
       ).get(runId),
     };
   } finally {
@@ -88,8 +88,8 @@ afterAll(async () => {
 // @feature docs/feature/inspection/README.md#exact-read-and-comparison
 test("an exported and imported Run retains the full Sources inventory and source digests", () => {
   const [first, second] = exportedFiles.map(readSeal);
-  expect(first?.seal).toMatchObject({ logical_seal_identity: expect.stringMatching(/^[a-f0-9]{64}$/u) });
-  expect(first).toEqual(readSeal(join(cwd!, ".niceeval", "record.sqlite")));
+  expect(first?.seal).toMatchObject({ seal_digest: expect.stringMatching(/^[a-f0-9]{64}$/u) });
+  expect(first).toEqual(readSeal(join(cwd!, ".niceeval", "record-4.sqlite")));
   expect(second).toEqual(first);
   const inlineInventory = first?.inlineInventory;
   expect(inlineInventory?.logical_inventory).toBeInstanceOf(Uint8Array);

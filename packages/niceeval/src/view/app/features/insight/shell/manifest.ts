@@ -27,7 +27,7 @@ interface ViewExperimentGroup {
 export interface ViewManifest {
   readonly defaultRoute: string;
   readonly groups: readonly ViewExperimentGroup[];
-  /** Results page of each known Attempt, shown behind an Attempt that was opened by address. */
+  /** Results page of each known Attempt, whichever grading its address names; shown behind an Attempt that was opened by address. */
   readonly attemptRoutes: ReadonlyMap<string, string>;
 }
 
@@ -76,10 +76,14 @@ export function viewManifest(
     attemptRoutes: new Map(
       catalog.attemptExperiments.flatMap(({ locator, experimentId }) => {
         const group = groupOf(experimentId);
-        return group === undefined ? [] : [[locator, group.route] as const];
+        return group === undefined ? [] : [[executionOf(locator), group.route] as const];
       }),
     ),
   };
+}
+
+function executionOf(locator: string): string {
+  return locator.split("/")[0]!;
 }
 
 /** The group a Results page belongs to, for a group address or a single Experiment. */
@@ -97,10 +101,6 @@ function groupRoute(identity: ExperimentGroupIdentityValue): string {
   return identity.kind === "named"
     ? `/group/named/${encodeURIComponent(identity.groupId)}`
     : `/group/singleton/${encodeURIComponent(identity.experimentId)}`;
-}
-
-export function attemptRouteKey(locator: string): string {
-  return encodeURIComponent(locator.startsWith("@") ? locator.slice(1) : locator);
 }
 
 export function targetForRoute(manifest: ViewManifest, route: string): InsightTarget | undefined {
@@ -125,10 +125,11 @@ export function targetFromRouteParts(parts: readonly string[]): InsightTarget | 
   if (parts.length === 3 && parts[0] === "group" && (parts[1] === "named" || parts[1] === "singleton") && parts[2]) {
     return { kind: "group", groupKind: parts[1], key: parts[2] };
   }
+  if (parts[0] === "attempt" && (parts.length === 2 || parts.length === 3) && parts.every((part) => part !== ""))
+    return { kind: "attempt", locator: `@${parts.slice(1).join("/")}` };
   if (parts.length !== 2 || !parts[1]) return undefined;
   if (parts[0] === "experiment") return { kind: "experiment", experimentId: parts[1] };
   if (parts[0] === "run") return { kind: "run", runId: parts[1] };
-  if (parts[0] === "attempt") return { kind: "attempt", locator: `@${parts[1]}` };
   return undefined;
 }
 
@@ -160,7 +161,8 @@ export function resolveSurfacePlan(
   }
 
   const defaultRoute =
-    (target.kind === "attempt" ? manifest.attemptRoutes.get(target.locator) : undefined) ?? manifest.defaultRoute;
+    (target.kind === "attempt" ? manifest.attemptRoutes.get(executionOf(target.locator)) : undefined) ??
+    manifest.defaultRoute;
   const defaultLocation = { pathname: defaultRoute, search: "" };
   const defaultTarget = targetForRoute(manifest, defaultLocation.pathname);
   if (defaultTarget === undefined) throw new Error("Insight default route target is missing.");

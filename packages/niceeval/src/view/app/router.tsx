@@ -11,6 +11,7 @@ import {
   type InsightRuntimeSnapshot,
   type PreparedInsightPresentation,
 } from "./features/insight/shell/App.tsx";
+import type { ViewGenerationDescriptor } from "../http-protocol.ts";
 import type { RefreshNavigationLock } from "./features/insight/shell/refresh-lock.tsx";
 import {
   resolveSurfacePlan,
@@ -75,10 +76,7 @@ export async function createViewRouter(unmountRoot: () => void) {
       initialDescriptor.targetMode,
       resolveSurfacePlan(manifest, preparedLocation),
     );
-    generations.attachSnapshot(
-      prepared,
-      generationSnapshot(manifest, overview, initialDescriptor.targetMode, initialDescriptor.targetFailureReason),
-    );
+    generations.attachSnapshot(prepared, generationSnapshot(manifest, overview, initialDescriptor));
     generations.commit(prepared);
   } catch (cause) {
     generations.reject(prepared);
@@ -185,8 +183,7 @@ export async function createViewRouter(unmountRoot: () => void) {
                   generationSnapshot(
                     nextManifest,
                     nextOverview,
-                    descriptor.targetMode,
-                    descriptor.targetFailureReason,
+                    descriptor,
                     selection.fallback ? { originLocationKey: locationKey, plan: surfaces } : undefined,
                   ),
                 );
@@ -259,9 +256,13 @@ export async function createViewRouter(unmountRoot: () => void) {
         },
         { path: "run/:runId", element: null, loader: loadRoute((params) => ["run", required(params, "runId")]) },
         {
-          path: "attempt/:locator",
+          path: "attempt/:attempt/:grading?",
           element: null,
-          loader: loadRoute((params) => ["attempt", required(params, "locator")]),
+          loader: loadRoute((params) => [
+            "attempt",
+            required(params, "attempt"),
+            ...(params.grading === undefined ? [] : [params.grading]),
+          ]),
         },
         { path: "*", loader: () => replace(currentDefaultRoute()) },
       ],
@@ -463,14 +464,14 @@ function compareCodeUnits(left: string, right: string): number {
 function generationSnapshot(
   manifest: ViewManifest,
   overview: ClosedOverview,
-  targetMode: InsightRuntimeSnapshot["targetMode"],
-  targetFailureReason: string | null,
+  { archive, targetMode, targetFailureReason }: ViewGenerationDescriptor,
   presentation?: PreparedInsightPresentation,
 ): InsightRuntimeSnapshot {
   const base = {
     manifest,
     overview,
     presentation,
+    archive: archive ?? undefined,
   };
   return targetMode === "unavailable"
     ? { ...base, targetMode, targetFailureReason: targetFailureReason ?? undefined }

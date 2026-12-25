@@ -24,6 +24,7 @@ import { RunIdSchema, ExperimentIdSchema, UtcMillisSchema } from "../record/code
 import { RecordSlotIdentitySchema } from "../record/codec/core.ts";
 import type { ReadableRunResource } from "../run/storage/types.ts";
 import { foldRecordedAttemptScore } from "../eval/record/score.ts";
+import { archivedDuration, readArchivedResult, type ArchivedResult } from "./archived-result.ts";
 import { hasProvenNoExperimentHooks } from "./rename-identity.ts";
 import type { ModuleReuseEligibility } from "./module-graph.ts";
 
@@ -62,7 +63,13 @@ import {
   type SlotId,
   type UtcMillis,
 } from "../record/model/identifiers.ts";
-import type { AttemptDocument, MemberDocument, RunDocument, RecordSlotIdentity } from "../record/model/core.ts";
+import type {
+  AttemptDocument,
+  GradingDocument,
+  MemberDocument,
+  RunDocument,
+  RecordSlotIdentity,
+} from "../record/model/core.ts";
 import type { RecordReaderReadError } from "../record/reader/errors.ts";
 import type { EvaluationKind } from "./types.ts";
 
@@ -127,7 +134,6 @@ export type ExecutionGapReason =
   | "source-slot-missing"
   | "source-member-missing"
   | "source-core-invalid"
-  | "source-publication-unavailable"
   | "source-attachment-unavailable"
   | "source-attachment-unsupported"
   | "source-attachment-invalid"
@@ -251,7 +257,7 @@ export type CurrentSlotAssessment<Target extends CurrentTargetSlot, Source exten
 
 export interface CurrentAssessmentAttempt {
   readonly document: AttemptDocument;
-  readonly publicationAvailable: boolean;
+  readonly grading: { readonly document: GradingDocument };
 }
 
 /** Both consumers retain every expected lifecycle position at one cutoff. */
@@ -313,9 +319,7 @@ export type AssertionsVerdict = VerdictState;
 export interface ExecutionReusePlanSource {
   readonly reference: PlanningExactReference;
   readonly attemptId: SelectedAttemptRef["attemptId"];
-  readonly attempt: SelectedAttemptRef & {
-    readonly publicationIdentity: NonNullable<SelectedAttemptRef["publicationIdentity"]>;
-  };
+  readonly attempt: SelectedAttemptRef;
   readonly origin: ExecutionSourceOrigin;
   readonly originRun: SelectedRunRef;
   readonly sourceBarrier: ExecutionSourceBarrier;
@@ -601,17 +605,10 @@ function planTargetSlot(input: {
               })
             : Effect.fail(error),
         ),
-        Effect.map((read) =>
-          read.state !== "available"
-            ? read
-            : {
-                state: "available" as const,
-                value: { ...read.value, publicationAvailable: read.value.ref.publicationIdentity !== undefined },
-              },
-        ),
       ),
+    readArchivedResult: (attempt) => readArchivedResult(input.reader, attempt),
     readAssertions: (attempt) =>
-      planningAttachment(input.reader.read(attempt.owner, NiceEvalRecordAttachments.assertions), "assertions"),
+      planningAttachment(input.reader.read(attempt.grading.owner, NiceEvalRecordAttachments.assertions), "assertions"),
     readActivities: (attempt) =>
       planningAttachment(
         input.reader.read(attempt.owner, NiceEvalRecordAttachments.runnerActivities.attempt),
@@ -640,7 +637,6 @@ function planTargetSlot(input: {
       });
     },
     sourceFor: (attempt, sourceBarrier) => {
-      if (!hasPublicationIdentity(attempt)) throw new Error("Expected a published Attempt");
       return candidateFor({
         reader: input.reader,
         target: input.target,
@@ -689,6 +685,8 @@ export interface CurrentAssessmentInput<
     target: Target,
   ) => Effect.Effect<HistoricalIdentityComparison, Error>;
   readonly readAttempt: (ref: Ref) => Effect.Effect<RecordCoreRead<Attempt>, Error>;
+  /** The sealed conclusion of an Attempt that was loaded from an archive, which has no Assertions or Activities. */
+  readonly readArchivedResult: (attempt: Attempt) => Effect.Effect<ArchivedResult | undefined, Error>;
   readonly readAssertions: (attempt: Attempt) => Effect.Effect<RecordAttachmentRead<AssertionsAttachment>, Error>;
   readonly readActivities: (
     attempt: Attempt,
@@ -788,17 +786,6 @@ export function assessCurrentTargetSlot<
         reason: "source-core-invalid",
         scope: "slot",
         issues: issuesOf(readAttempt),
-        sourceBarrier,
-        comparisons: [],
-
-        candidate: undefined,
-      });
-    }
-    if (!readAttempt.value.publicationAvailable) {
-      return gapSlot(input.target, {
-        reason: "source-publication-unavailable",
-        scope: "slot",
-        issues: [],
         sourceBarrier,
         comparisons: [],
 
@@ -917,8 +904,9 @@ export function assessCurrentTargetSlot<
         : mismatch;
     }
     const explainedIdentity = identityComparison.explanation === undefined ? [] : [identityComparison];
-    const assertions = yield* input.readAssertions(readAttempt.value);
-    if (assertions.state !== "available") {
+    const archived = yield* input.readArchivedResult(readAttempt.value);
+    const assertions = archived === undefined ? yield* input.readAssertions(readAttempt.value) : undefined;
+    if (assertions !== undefined && assertions.state !== "available") {
       const problem = attachmentProblem(assertions);
       return gapSlot(input.target, {
         reason: problem.reason,
@@ -932,11 +920,17 @@ export function assessCurrentTargetSlot<
         ],
       });
     }
-    const verdict = recordedAttemptVerdict({
-      ...readAttempt.value.document,
-      assertions: assertions.value,
-      evaluationKind: input.target.evaluationKind,
-    });
+    const skip = readAttempt.value.grading.document.skip;
+    const recorded =
+      assertions === undefined
+        ? undefined
+        : {
+            outcome: document.outcome,
+            skip,
+            assertions: assertions.value,
+            evaluationKind: input.target.evaluationKind,
+          };
+    const verdict = recorded === undefined ? archived!.grading.verdict : recordedAttemptVerdict(recorded);
     if (readAttempt.value.document.outcome !== "completed") {
       return gapSlot(input.target, {
         reason: "attempt-outcome-ineligible",
@@ -957,13 +951,13 @@ export function assessCurrentTargetSlot<
         ],
       });
     }
-    if (input.target.evaluationKind === "score") {
-      const score = foldRecordedAttemptScore({
-        ...readAttempt.value.document,
-        assertions: assertions.value,
-        evaluationKind: input.target.evaluationKind,
-      });
-      if (Result.isFailure(score) || score.success.state !== "complete")
+    if (input.target.evaluationKind === "score" && verdict !== "skipped") {
+      const score = recorded === undefined ? undefined : foldRecordedAttemptScore(recorded);
+      const complete =
+        score === undefined
+          ? archived!.grading.score !== undefined
+          : Result.isSuccess(score) && score.success.state === "complete";
+      if (!complete)
         return gapSlot(input.target, {
           reason: "score-incomplete",
           scope: "slot",
@@ -986,8 +980,8 @@ export function assessCurrentTargetSlot<
         comparisons: [...explainedIdentity, verdictComparison(verdict, "ineligible")],
       });
     }
-    const activities = yield* input.readActivities(readAttempt.value);
-    if (activities.state !== "available") {
+    const activities = archived === undefined ? yield* input.readActivities(readAttempt.value) : undefined;
+    if (activities !== undefined && activities.state !== "available") {
       const problem = attachmentProblem(activities);
       return gapSlot(input.target, {
         reason: problem.reason,
@@ -1007,7 +1001,8 @@ export function assessCurrentTargetSlot<
         ],
       });
     }
-    const durationRead = readAttemptExecutionDuration(activities.value);
+    const durationRead =
+      activities === undefined ? archivedDuration(archived!) : readAttemptExecutionDuration(activities.value);
     if (durationRead.state !== "available") {
       return gapSlot(input.target, {
         reason: "source-attachment-unavailable",
@@ -1105,17 +1100,11 @@ interface CandidateResolution {
   readonly originExpected: RecordSlotIdentity;
 }
 
-function hasPublicationIdentity(
-  attempt: ReadableAttempt,
-): attempt is ReadableAttempt & { readonly ref: ExecutionReusePlanSource["attempt"] } {
-  return attempt.ref.publicationIdentity !== undefined;
-}
-
 function candidateFor(input: {
   readonly reader: RecordReadSession;
   readonly target: TargetSlot;
   readonly sourceBarrier: ExecutionSourceBarrier;
-  readonly attempt: ReadableAttempt & { readonly ref: ExecutionReusePlanSource["attempt"] };
+  readonly attempt: ReadableAttempt;
   readonly byRunId: ReadonlyMap<RunId, ReadableRun>;
 }): CandidateResolution | undefined {
   const document = input.attempt.document;

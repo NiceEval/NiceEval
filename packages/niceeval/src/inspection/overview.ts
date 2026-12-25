@@ -2,9 +2,11 @@
 // @concord-implements docs/feature/inspection/README.md
 // @concord-implements docs/feature/inspection/use-case/inspection-compare-quality-cost.md
 // @concord-implements docs/feature/insight/README.md
+import { parseGradedLocator } from "../attempt-locator.ts";
 import { stoppedAssertion } from "./stop.ts";
 import { PlannedAttemptMetricsSchema, type PlannedAttemptMember } from "./results.ts";
 import { attemptVerdict } from "./verdict.ts";
+import { archivedAttemptOf, archivedEvaluationKind, archivedGradingOf, archivedScore } from "./archived.ts";
 import type { VerdictState } from "../eval/record/verdict.ts";
 import { Predicate, Result, Schema } from "effect";
 import type { MemberDocument, RecordSlotIdentity } from "../record/model/core.ts";
@@ -340,7 +342,7 @@ function selectLatestSlots(
 
 function compareOccurrence(left: LoadedInspectionRun, right: LoadedInspectionRun): number {
   return (
-    left.run.completedAt - right.run.completedAt ||
+    (left.run.completedAt ?? Number.MAX_SAFE_INTEGER) - (right.run.completedAt ?? Number.MAX_SAFE_INTEGER) ||
     left.run.startedAt - right.run.startedAt ||
     compareText(left.run.runId, right.run.runId)
   );
@@ -373,6 +375,34 @@ function analyzeAttempt(
   const ref = attemptRef(resolved.locator);
   const operational = attemptOperationalMetrics(resolved);
   const assertions = readInspectionAssertions(resolved);
+  const archived = archivedGradingOf(resolved);
+  if (archived !== undefined) {
+    const kind = explicitEvaluationKind ?? archivedEvaluationKind(resolved.grading.run, resolved.attempt.evalId);
+    const score = archivedScore(archived);
+    return {
+      assertionsState: assertions.state,
+      evaluationKind: kind === "score" ? "points" : kind,
+      verdict: archived.verdict,
+      score:
+        score.state === "not-scored"
+          ? emptyAttemptScore()
+          : {
+              hasPoints: true,
+              earned: score.earned,
+              rawEarned: score.state === "complete" ? (score.rawEarned ?? score.earned) : score.earned,
+              zeroedByGate: score.state === "complete" && score.zeroedByGate === true,
+              possible: score.possible,
+              hasValue: score.state === "complete" || score.earned > 0,
+              complete: score.state === "complete",
+            },
+      costUSD: costUSDOf(resolved),
+      ...operational,
+      coverage: [{ identity: ref.identity, state: assertions.state }],
+      issues: [],
+      ref,
+      stoppedAt: stoppedAssertion(assertions),
+    };
+  }
   if (assertions.state !== "available") {
     return {
       assertionsState: assertions.state,
@@ -584,6 +614,21 @@ function aggregate(slots: readonly SelectedSlot[], score: InspectionMetricValue)
 function attemptOperationalMetrics(
   resolved: ResolvedInspectionAttempt,
 ): Pick<AttemptAnalysis, "durationMs" | "tokens"> {
+  const archived = archivedAttemptOf(resolved);
+  if (archived !== undefined) {
+    const { durationMs, inputTokens, outputTokens } = archived;
+    const tokens = [inputTokens, outputTokens].filter((value) => value !== null);
+    return {
+      durationMs: durationMs === null ? unavailableOperationalMetric() : { value: durationMs, state: "available" },
+      tokens:
+        tokens.length === 0
+          ? unavailableOperationalMetric()
+          : {
+              value: tokens.reduce((total, value) => total + value, 0),
+              state: tokens.length === 2 ? "available" : "partial",
+            },
+    };
+  }
   const runnerActivities = attemptAttachment(resolved, NiceEvalRecordAttachments.runnerActivities.attempt.family);
   const timing = projectAttemptTiming({
     runnerActivities,
@@ -691,6 +736,7 @@ function overviewPublication(selected: SelectedSlot): InspectionOverviewMember["
     attemptLocator: resolved.locator,
     originRunId: member.attempt.originRunId,
     originPlannedAttemptId: resolved.attempt.slotId,
+    gradingId: member.grading.gradingId,
   };
 }
 
@@ -738,7 +784,18 @@ function inspectionLabels(slots: readonly SelectedSlot[], keys: readonly string[
   return Object.fromEntries(keys.map((key) => [key, executionValue(slots.map(({ labels }) => labels[key] ?? null))]));
 }
 
-function costUSDOf(resolved: ResolvedInspectionAttempt): AttemptAnalysis["costUSD"] {
+export function costUSDOf(resolved: ResolvedInspectionAttempt): AttemptAnalysis["costUSD"] {
+  const archived = archivedAttemptOf(resolved);
+  if (archived !== undefined) {
+    const { costs, costComplete } = archived;
+    const usd = costs.find(({ currency }) => currency === "USD");
+    if (usd === undefined) return unavailableAttemptCost();
+    return {
+      value: usd.amount,
+      state: costComplete && costs.length === 1 ? "available" : "partial",
+      source: usd.basis,
+    };
+  }
   const adapterUsage = attemptAttachment(resolved, NiceEvalRecordAttachments.adapterUsage.family);
   if (adapterUsage !== undefined) {
     const usage = projectApplicationUsage(
@@ -1122,15 +1179,18 @@ function evaluationKindOf(slots: readonly SelectedSlot[]): InspectionEvaluationK
 
 function refsOf(slots: readonly AnalyzedMember[]): readonly InspectionAttemptRef[] {
   const refs = new Map<string, InspectionAttemptRef>();
-  for (const { analysis } of slots) {
-    if (analysis.ref !== undefined) refs.set(analysis.ref.identity.locator, analysis.ref);
-  }
+  for (const { analysis } of slots) if (analysis.ref !== undefined) refs.set(executionOf(analysis.ref), analysis.ref);
   return [...refs.entries()].sort(([left], [right]) => compareText(left, right)).map(([, ref]) => ref);
+}
+
+/** Two gradings of one Attempt are one execution, so they are one piece of evidence. */
+function executionOf(ref: InspectionAttemptRef): string {
+  return parseGradedLocator(ref.identity.locator)?.attempt ?? ref.identity.locator;
 }
 
 function uniqueRefs(values: readonly InspectionAttemptRef[]): readonly InspectionAttemptRef[] {
   const refs = new Map<string, InspectionAttemptRef>();
-  for (const ref of values) refs.set(ref.identity.locator, ref);
+  for (const ref of values) refs.set(executionOf(ref), ref);
   return [...refs.entries()].sort(([left], [right]) => compareText(left, right)).map(([, ref]) => ref);
 }
 

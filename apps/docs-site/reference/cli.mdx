@@ -6,7 +6,7 @@ description: "Read run records with show and view."
 
 Run evaluations with `niceeval exp`. There are three ways to read results: scripts and CI use `niceeval show --json` to get JSON, people and coding agents use `niceeval show` to drill down in a terminal, and `niceeval view` is for review in a browser.
 
-All three read the same run record, `.niceeval/record.sqlite`. At the start of every read, NiceEval fixes a visibility boundary: results already written at that moment are visible, and anything written afterward does not leak into this read. Attempts already written are readable even while their Run is still running.
+All three read the same run record, `.niceeval/record-4.sqlite`. At the start of every read, NiceEval fixes a visibility boundary: results already written at that moment are visible, and anything written afterward does not leak into this read. Attempts already written are readable even while their Run is still running.
 
 When you pipe the output of `niceeval exp`, stdout still shows progress. Each line carries the Experiment, the Eval, and the Attempt number. The same Attempt prints at most once per second, and nothing is repeated when the content has not changed. Run directly in a terminal, it shows a live panel. Add `--json` when a script needs structured results.
 
@@ -41,7 +41,6 @@ When `locked` also appears, wait for the lock holder to finish before assessing 
 | `source-slot-missing` | The latest source Run has no such Attempt slot | Often caused by increasing the Attempt count; check `--dry --json`, then rerun the gap |
 | `source-member-missing` | The source Run has a planned slot but no published Attempt member | It may still be running or have been interrupted; inspect `niceeval show run:<run-id>` first, then rerun the gap once it ends |
 | `source-core-invalid` | The source's core records or relations are invalid | Preserve evidence, inspect with `niceeval show run:<run-id>`, and report it; do not rewrite the Record |
-| `source-publication-unavailable` | The source Attempt's publication evidence is unavailable | Collect evidence with `niceeval show @<locator>`; confirm the run has ended before rerunning the gap |
 | `source-attachment-unavailable` | An attachment required for reuse was not recorded or is missing | Collect evidence with `niceeval show @<locator> assertions` and `timing`, then rerun |
 | `source-attachment-unsupported` | The installed version does not support a source attachment | Check the installed version, save diagnostics with `niceeval show @<locator>`, and report it |
 | `source-attachment-invalid` | A required attachment has invalid contents | Preserve the records, collect evidence with `niceeval show @<locator>`, and report it |
@@ -159,7 +158,7 @@ All three paths read the same results, but each owns its own layout and presenta
 | Give a script or CI stable JSON | `niceeval show --json` |
 | Let a person or coding agent view a summary of the overview, a Run, an Experiment, or an Attempt in a terminal | `niceeval show` |
 | Review the overview or a Run in a browser | `niceeval view` |
-| Read the same results on another machine | Copy `.niceeval/record.sqlite`, then point to it with `--record` |
+| Read the same results on another machine | Copy `.niceeval/record-4.sqlite`, then point to it with `--record` |
 
 ## Find and recover Runs
 
@@ -240,13 +239,14 @@ The table below is generated from each command's own option definitions. Flags n
 | `--orphaned` | `niceeval run recover` | boolean | Recover frozen candidates whose owner termination can be proved. |
 | `--run` | `niceeval run export` | string[] | Select exact Run IDs to export; repeat to select multiple Runs. |
 | `--out` | `niceeval run export` | string | Write the exported single-file Record to this path. |
-| `--overwrite` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export` | boolean | Atomically replace an existing --out file instead of failing with a conflict error. |
-| `--public` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export` | boolean | Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record. |
-| `--env-file` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export` | string | Path to an env file whose secret values are redacted during --public export (defaults to .env). |
+| `--overwrite` | `niceeval run export` | boolean | Atomically replace an existing --out file instead of failing with a conflict error. |
+| `--public` | `niceeval run export` | boolean | Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record. |
+| `--env-file` | `niceeval run export` | string | Path to an env file whose secret values are redacted during --public export (defaults to .env). |
 | `--invocation` | `niceeval run list` | string | Filter Runs by one exact Invocation ID. |
-| `--json` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export` | boolean | Print Run results as JSON. |
+| `--dry` | `niceeval run upgrade` | boolean | Show the store that would be created and the Runs it would load, without writing. |
+| `--json` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export`, `niceeval run upgrade` | boolean | Print Run results as JSON. |
 | `--yes` | `niceeval run recover`, `niceeval run delete` | boolean | Confirm Run recovery or deletion. |
-| `--help` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export` | boolean | Print Run command help. |
+| `--help` | `niceeval run list`, `niceeval run recover`, `niceeval run delete`, `niceeval run import`, `niceeval run export`, `niceeval run upgrade` | boolean | Print Run command help. |
 | `--json` | `niceeval show`, `niceeval compare` | boolean | Print Inspection documents as JSON Lines. |
 | `--explain` | `niceeval show` | boolean | Explain the facts read by this selection. |
 | `--record` | `niceeval show` | string | Read an external Record. |
@@ -297,4 +297,4 @@ The table below is generated from each command's own option definitions. Flags n
 
 An Eval can be dispatched as soon as its preparation chain settles; other pairs can continue preparing in parallel. Linear actions with the same frequency share one preparation instance and publish a cache entry only at pair terminals, branches, or frequency changes.
 
-Use `niceeval exp status <id>` to inspect unsettled preparation nodes, phase start times, and Provider-native instance identifiers. Add `--json` so scripts can read the same observations. Machine callers can import `decodeExpPrepareEvent` and `decodeSessionShowDocument` from `niceeval/experiment/host` to validate the output.
+Use `niceeval exp status <id>` to inspect unsettled preparation nodes, phase start times, and Provider-native instance identifiers. Add `--json` so scripts can read the same observations. Machine callers can import `decodeExpPrepareEvent` and `decodeSessionShowDocument` from `niceeval/experiment` to validate the output.

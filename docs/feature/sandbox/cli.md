@@ -80,7 +80,7 @@ Human 面板直接展示底层 Provider 的原生接入与销毁命令模板：
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
-`niceeval exp --json` 在事件流追加 `kept` 事件，直接包含底层 Provider 的原生直连命令字段 `nativeCommand` 与销毁命令 `cleanCommand`。同一安装候选的调用方用 `niceeval/experiment/host` 的 `decodeExpKeptEvent()` 严格解码：
+`niceeval exp --json` 在事件流追加 `kept` 事件，直接包含底层 Provider 的原生直连命令字段 `nativeCommand` 与销毁命令 `cleanCommand`。同一安装候选的调用方用 `niceeval/experiment` 的 `decodeExpKeptEvent()` 严格解码：
 
 ```json
 {"event":"kept","locator":"@1VE05BR7061YN","evalId":"onboarding/tool-first","attempt":1,"verdict":"errored","provider":"docker","sandboxId":"a3f9c2d1","nativeCommand":"docker start a3f9c2d1 && docker exec -it a3f9c2d1 /bin/bash","cleanCommand":"docker rm -f a3f9c2d1"}

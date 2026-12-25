@@ -28,7 +28,7 @@ test("the same Host retries its unfinished recovery after the terminal transacti
       import { DatabaseSync } from "node:sqlite";
       const prepare = DatabaseSync.prototype.prepare;
       DatabaseSync.prototype.prepare = function (sql) {
-        if (sql.includes("UPDATE ne19_run_resources SET terminal_state='interrupted'") && existsSync(${JSON.stringify(once)})) {
+        if (sql.includes("terminal_state") && sql.startsWith("UPDATE ne19_runs") && existsSync(${JSON.stringify(once)})) {
           unlinkSync(${JSON.stringify(once)});
           throw new Error("test: close temporarily unavailable");
         }

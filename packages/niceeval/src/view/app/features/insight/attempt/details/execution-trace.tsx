@@ -1,4 +1,4 @@
-import { inspectionTraceSelector } from "@niceeval/inspection/addressing.ts";
+import { inspectionTraceSelector, showCommand } from "@niceeval/inspection/addressing.ts";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Result } from "effect";
@@ -113,7 +113,7 @@ function DisplayImage({ locator, block }: { readonly locator: string; readonly b
       {block.byteLength > MAX_INLINE_IMAGE_BYTES ? (
         <>
           <p>{t("executionTrace.imageTooLarge")}</p>
-          <pre>{`niceeval show ${locator} ${block.artifactId}`}</pre>
+          <pre>{showCommand({ locator, id: block.artifactId })}</pre>
         </>
       ) : null}
     </figure>
@@ -280,7 +280,7 @@ export function ExecutionTrace({
     continuation === undefined ? undefined : attemptOperation("attempt.trace", locator, { continuation }),
   );
   const outline = continuation === undefined ? initial : page.data?.trace.execution;
-  if (initial.state === "not-recorded") return null;
+  if (initial.state === "not-recorded" || initial.state === "not-archived") return null;
   return (
     <section aria-label={t("executionTrace.title")} className="niceeval-col">
       <p>{initial.state}</p>

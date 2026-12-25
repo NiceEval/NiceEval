@@ -146,7 +146,7 @@ describe("real process CLI and streaming attachment memory boundary", () => {
     if (planned.status !== "ready") throw new Error(`Could not plan group-a: ${JSON.stringify(planned)}`);
     await Effect.runPromise(experimentHost.invocation.run({ plan: planned.plan }));
     portableRecord = join(recordDir, "recorded.sqlite");
-    await copyFile(join(recordDir, ".niceeval", "record.sqlite"), portableRecord);
+    await copyFile(join(recordDir, ".niceeval", "record-4.sqlite"), portableRecord);
   }, 90_000);
 
   const runArchive = () =>

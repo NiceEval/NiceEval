@@ -2,7 +2,6 @@ import { Worker } from "node:worker_threads";
 import { createRequire } from "node:module";
 import { SqliteRecordError } from "./errors.ts";
 import { RunStorageError } from "../../run/storage/errors.ts";
-import { recordSqlitePath } from "./database.ts";
 import type {
   StageContentBatchInput,
   AppendContentChunksInput,
@@ -10,18 +9,15 @@ import type {
   AdmitAttachmentInput,
   AdmitAttemptInput,
   AdmitContentInput,
+  AdmitGradingInput,
   DiscardAttemptInput,
-  BeginRunInput,
-  FenceRunFinalizationInput,
-  PrepareRunFinalizationInput,
-  PreparedRunFinalization,
-  RunFinalization,
-  SealRunInput,
+  DiscardGradingInput,
+  FinalizeAttachmentInput,
+  SealAttemptInput,
+  SealedClosure,
+  SealGradingInput,
   StageAttachmentReferencesInput,
   StageCollectionItemsInput,
-  StageSealEntriesInput,
-  StageSealEntriesResult,
-  StageRunCoreInput,
 } from "./types.ts";
 import {
   isStorageWorkerResponse,
@@ -34,31 +30,32 @@ import {
   type StorageWorkerResult,
 } from "./worker-protocol.ts";
 import type { AdmissionInput } from "../../coordination/platform/node-record-admission-protocol.ts";
+import { recordSqlitePath } from "./project-store.ts";
 
 export interface StorageWorkerClient {
   readonly appendRunSources: (input: AppendRunSourcesInput) => Promise<void>;
-  readonly beginRun: (input: BeginRunInput) => Promise<void>;
   readonly admitAttempt: (input: AdmitAttemptInput) => Promise<void>;
   readonly discardAttempt: (input: DiscardAttemptInput) => Promise<void>;
+  /** Freezes staged content and returns the digest its publication must name. Nothing becomes readable. */
+  readonly sealAttempt: (input: SealAttemptInput) => Promise<SealedClosure>;
+  readonly admitGrading: (input: AdmitGradingInput) => Promise<void>;
+  readonly discardGrading: (input: DiscardGradingInput) => Promise<void>;
+  readonly sealGrading: (input: SealGradingInput) => Promise<SealedClosure>;
+  readonly finalizeAttachment: (input: FinalizeAttachmentInput) => Promise<void>;
   readonly admitAttachment: (input: AdmitAttachmentInput) => Promise<void>;
   readonly stageContentBatch: (input: StageContentBatchInput) => Promise<void>;
   readonly admitContent: (input: AdmitContentInput) => Promise<void>;
-  readonly stageRunFinalMetadata: (input: StageRunCoreInput) => Promise<void>;
-  readonly stageRunPublicationMetadata: (input: StageRunCoreInput) => Promise<void>;
-  readonly prepareRunFinalization: (input: PrepareRunFinalizationInput) => Promise<PreparedRunFinalization>;
-  readonly fenceRunFinalization: (input: FenceRunFinalizationInput) => Promise<RunFinalization>;
   readonly stageAttachmentReferences: (input: StageAttachmentReferencesInput) => Promise<void>;
   readonly stageCollectionItems: (input: StageCollectionItemsInput) => Promise<void>;
-  readonly stageSealEntries: (input: StageSealEntriesInput) => Promise<StageSealEntriesResult>;
   /** Returns the exact transferred backing stores after SQLite has consumed them. */
   readonly appendContentChunks: (input: AppendContentChunksInput) => Promise<readonly Uint8Array[]>;
-  readonly publishRunSeal: (input: SealRunInput) => Promise<void>;
-  readonly readRecordCore: () => Promise<Uint8Array | undefined>;
   readonly registry: <A extends StorageWorkerResult>(command: RegistryCommand, deadlineEpochMs: number) => Promise<A>;
   readonly caseCoordination: <A extends StorageWorkerResult>(command: CaseCoordinationCommand) => Promise<A>;
   readonly invocation: <A extends StorageWorkerResult>(command: InvocationCommand) => Promise<A>;
   readonly run: <A extends StorageWorkerResult>(command: RunCommand) => Promise<A>;
   readonly admission: <A extends StorageWorkerResult>(command: AdmissionInput) => Promise<A>;
+  /** Runs that came from the archives because opening created the store. */
+  readonly loadedRuns: number;
   readonly closed: boolean;
   readonly close: () => Promise<void>;
 }
@@ -92,16 +89,6 @@ function requestTransferList(message: RequestWithoutId): readonly ArrayBuffer[] 
     for (const item of message.input.items) add(item.canonicalBytes);
   } else if (message.operation === "stage-attachment-references") {
     for (const reference of message.input.references) add(reference.canonicalBytes);
-  } else if (message.operation === "stage-final-metadata") {
-    add(message.input.recordCoreBytes);
-    add(message.input.runCoreBytes);
-    for (const slot of message.input.slots) add(slot.coreBytes);
-    for (const attempt of message.input.attempts) add(attempt.coreBytes);
-    for (const member of message.input.members) add(member.coreBytes);
-    for (const attachment of message.input.attachments) {
-      add(attachment.canonicalBytes);
-      add(attachment.logicalInventoryBytes);
-    }
   }
   return buffers;
 }
@@ -212,11 +199,12 @@ export async function makeStorageWorkerClient(
     });
   };
 
+  let loadedRuns: number;
   const abortInitialization = () => fail(initializationSignal?.reason);
   initializationSignal?.addEventListener("abort", abortInitialization, { once: true });
   try {
     initializationSignal?.throwIfAborted();
-    await request<undefined>({ operation: "initialize", databasePath, busyTimeoutMs });
+    loadedRuns = await request<number>({ operation: "initialize", databasePath, busyTimeoutMs });
     initializationSignal?.throwIfAborted();
     if (closed) throw new Error("Record storage worker closed during initialization");
   } catch (cause) {
@@ -227,14 +215,23 @@ export async function makeStorageWorkerClient(
     initializationSignal?.removeEventListener("abort", abortInitialization);
   }
   return {
-    beginRun: async (input: BeginRunInput) => {
-      await request<undefined>({ operation: "begin-run", input });
-    },
+    loadedRuns,
     admitAttempt: async (input: AdmitAttemptInput) => {
       await request<undefined>({ operation: "admit-attempt", input });
     },
     discardAttempt: async (input: DiscardAttemptInput) => {
       await request<undefined>({ operation: "discard-attempt", input });
+    },
+    sealAttempt: (input: SealAttemptInput) => request<SealedClosure>({ operation: "seal-attempt", input }),
+    admitGrading: async (input: AdmitGradingInput) => {
+      await request<undefined>({ operation: "admit-grading", input });
+    },
+    discardGrading: async (input: DiscardGradingInput) => {
+      await request<undefined>({ operation: "discard-grading", input });
+    },
+    sealGrading: (input: SealGradingInput) => request<SealedClosure>({ operation: "seal-grading", input }),
+    finalizeAttachment: async (input: FinalizeAttachmentInput) => {
+      await request<undefined>({ operation: "finalize-attachment", input });
     },
     appendRunSources: async (input: AppendRunSourcesInput) => {
       await request<undefined>({ operation: "append-run-sources", input });
@@ -248,30 +245,14 @@ export async function makeStorageWorkerClient(
     admitContent: async (input: AdmitContentInput) => {
       await request<undefined>({ operation: "admit-content", input });
     },
-    stageRunFinalMetadata: async (input: StageRunCoreInput) => {
-      await request<undefined>({ operation: "stage-final-metadata", input });
-    },
-    stageRunPublicationMetadata: async (input: StageRunCoreInput) => {
-      await request<undefined>({ operation: "stage-publication-metadata", input });
-    },
-    prepareRunFinalization: (input: PrepareRunFinalizationInput) =>
-      request<PreparedRunFinalization>({ operation: "prepare-finalization", input }),
-    fenceRunFinalization: (input: FenceRunFinalizationInput) =>
-      request<RunFinalization>({ operation: "fence-finalization", input }),
     stageAttachmentReferences: async (input: StageAttachmentReferencesInput) => {
       await request<undefined>({ operation: "stage-attachment-references", input });
     },
     stageCollectionItems: async (input: StageCollectionItemsInput) => {
       await request<undefined>({ operation: "stage-collection-items", input });
     },
-    stageSealEntries: (input: StageSealEntriesInput) =>
-      request<StageSealEntriesResult>({ operation: "stage-seal-entries", input }),
     appendContentChunks: (input: AppendContentChunksInput) =>
       request<readonly Uint8Array[]>({ operation: "append-content-chunks", input }),
-    publishRunSeal: async (input: SealRunInput) => {
-      await request<undefined>({ operation: "publish-run-seal", input });
-    },
-    readRecordCore: () => request<Uint8Array | undefined>({ operation: "read-record-core" }),
     registry: <A extends StorageWorkerResult>(command: RegistryCommand, deadlineEpochMs: number) =>
       request<A>({ operation: "registry", command, deadlineEpochMs }),
     caseCoordination: <A extends StorageWorkerResult>(command: CaseCoordinationCommand) =>

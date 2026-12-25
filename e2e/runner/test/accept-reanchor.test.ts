@@ -2,7 +2,7 @@
 // rerun: pnpm e2e test --repo runner -- --run test/accept-reanchor.test.ts
 
 import { only, type ExpEvalEvent } from "@niceeval/testkit";
-import { decodeExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";

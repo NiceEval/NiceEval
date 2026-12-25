@@ -1,0 +1,317 @@
+{
+  "archiveVersion": 1,
+  "niceevalVersion": "0.24.0",
+  "runId": "run-first",
+  "invocationId": "invocation-1",
+  "experimentId": "agents/codex",
+  "startedAt": "2026-12-24T10:00:00.000Z",
+  "completedAt": "2026-12-24T10:20:00.000Z",
+  "state": "completed",
+  "createdRevision": 1,
+  "closeRevision": 20,
+  "conditions": {
+    "displayName": "Codex 基线",
+    "labels": {
+      "round": 2,
+      "suite": "smoke"
+    },
+    "adapter": {
+      "name": "codex",
+      "contract": "agent",
+      "behaviorRevision": "7"
+    },
+    "models": {
+      "default": {
+        "model": "gpt-5",
+        "reasoningEffort": "high"
+      },
+      "reviewer": {
+        "model": "gpt-5-mini"
+      }
+    },
+    "model": "gpt-5",
+    "reasoningEffort": "high",
+    "flags": {
+      "limits": {
+        "tools": [
+          "shell",
+          null
+        ],
+        "turns": 8
+      },
+      "memory": true
+    },
+    "experimentHooks": {
+      "setup": "absent",
+      "teardown": "absent"
+    }
+  },
+  "evals": [
+    {
+      "evalId": "files/rename",
+      "evaluationKind": "pass",
+      "identityManifest": {
+        "config": {
+          "attempts": 2
+        },
+        "data": {},
+        "evalId": "files/rename",
+        "niceeval": {
+          "execution": 3
+        },
+        "source": {
+          "evals/files/rename.eval.ts": "be4c78f141e61476e55a1ce889a0c26ac8ff0311f638ef4cafb148869fe1a2e6"
+        }
+      }
+    },
+    {
+      "evalId": "writing/summary",
+      "evaluationKind": "score",
+      "identityManifest": {
+        "config": {
+          "attempts": 2
+        },
+        "data": {},
+        "evalId": "writing/summary",
+        "niceeval": {
+          "execution": 3
+        },
+        "source": {
+          "evals/writing/summary.eval.ts": "f3384cadaf6bec8a5e1994a259c94000e819a70e2b14c2770f22170893b7e161"
+        }
+      }
+    }
+  ],
+  "slots": [
+    {
+      "slotId": "slot-1",
+      "evalId": "files/rename",
+      "attemptOrdinal": 0,
+      "executionIdentityDigest": "dfb2700ae795d846bddb7541b9617adaa8377d816844053abda131f9a7facfb0",
+      "gradingIdentityDigest": "7d4270facdc819c42a559668a1a7b9b0d83fd760b52c7cc787c0b91c8e1fecc3",
+      "result": {
+        "action": "executed",
+        "originRunId": "run-first",
+        "attemptId": "attempt-1",
+        "gradingId": "GRADE1",
+        "revision": 2
+      }
+    },
+    {
+      "slotId": "slot-2",
+      "evalId": "files/rename",
+      "attemptOrdinal": 1,
+      "executionIdentityDigest": "dfb2700ae795d846bddb7541b9617adaa8377d816844053abda131f9a7facfb0",
+      "gradingIdentityDigest": "7d4270facdc819c42a559668a1a7b9b0d83fd760b52c7cc787c0b91c8e1fecc3",
+      "result": {
+        "action": "executed",
+        "originRunId": "run-first",
+        "attemptId": "attempt-2",
+        "gradingId": "GRADE2",
+        "revision": 3
+      }
+    },
+    {
+      "slotId": "slot-3",
+      "evalId": "writing/summary",
+      "attemptOrdinal": 0,
+      "executionIdentityDigest": "e237453cc72c70a5c9dcbf9ceb0133082116edfaaff7649c365f673ef496b30d",
+      "gradingIdentityDigest": "197cb259291f20ca384f8e3b327d339d1d763c5535ad8b163e6db9145a1a6a58",
+      "result": {
+        "action": "executed",
+        "originRunId": "run-first",
+        "attemptId": "attempt-3",
+        "gradingId": "GRADE3",
+        "revision": 4
+      }
+    },
+    {
+      "slotId": "slot-4",
+      "evalId": "writing/summary",
+      "attemptOrdinal": 1,
+      "executionIdentityDigest": "e237453cc72c70a5c9dcbf9ceb0133082116edfaaff7649c365f673ef496b30d",
+      "gradingIdentityDigest": "197cb259291f20ca384f8e3b327d339d1d763c5535ad8b163e6db9145a1a6a58",
+      "result": {
+        "action": "executed",
+        "originRunId": "run-first",
+        "attemptId": "attempt-4",
+        "gradingId": "GRADE4",
+        "revision": 5
+      }
+    },
+    {
+      "slotId": "slot-5",
+      "evalId": "files/rename",
+      "attemptOrdinal": 2,
+      "executionIdentityDigest": "dfb2700ae795d846bddb7541b9617adaa8377d816844053abda131f9a7facfb0",
+      "gradingIdentityDigest": "7d4270facdc819c42a559668a1a7b9b0d83fd760b52c7cc787c0b91c8e1fecc3",
+      "result": {
+        "absenceReason": "budget-exhausted"
+      }
+    }
+  ],
+  "attempts": [
+    {
+      "attemptId": "attempt-1",
+      "locator": "@17PQWZAK230T3",
+      "slotId": "slot-1",
+      "outcome": "completed",
+      "durationMs": 1500.5,
+      "inputTokens": 1200,
+      "outputTokens": 340,
+      "costs": [
+        {
+          "currency": "USD",
+          "amount": 0.0125,
+          "basis": "reported"
+        }
+      ],
+      "costComplete": true,
+      "conversation": {
+        "bytes": 377,
+        "sha256": "c0fa9c7b4f97c4d694c80874fe42234544c97035b40ec1ba3988789cfddd605e"
+      }
+    },
+    {
+      "attemptId": "attempt-2",
+      "locator": "@1CSR8JX75XYKK",
+      "slotId": "slot-2",
+      "outcome": "errored",
+      "durationMs": null,
+      "inputTokens": null,
+      "outputTokens": null,
+      "costs": [],
+      "costComplete": false,
+      "conversation": {
+        "bytes": 81,
+        "sha256": "f704c29ad19713f39caa46e08c63766b9dca575ed9e89eee0e8c97fbec1cf2bd"
+      }
+    },
+    {
+      "attemptId": "attempt-3",
+      "locator": "@12B8WBQ8W1H9G",
+      "slotId": "slot-3",
+      "outcome": "completed",
+      "durationMs": 1500.5,
+      "inputTokens": 1200,
+      "outputTokens": 340,
+      "costs": [
+        {
+          "currency": "USD",
+          "amount": 0.0125,
+          "basis": "reported"
+        }
+      ],
+      "costComplete": true
+    },
+    {
+      "attemptId": "attempt-4",
+      "locator": "@1W4XF3356APXT",
+      "slotId": "slot-4",
+      "outcome": "completed",
+      "durationMs": 1500.5,
+      "inputTokens": 1200,
+      "outputTokens": 340,
+      "costs": [
+        {
+          "currency": "USD",
+          "amount": 0.0125,
+          "basis": "reported"
+        }
+      ],
+      "costComplete": true,
+      "conversationOmitted": "too-large"
+    }
+  ],
+  "gradings": [
+    {
+      "gradingId": "GRADE1",
+      "originRunId": "run-first",
+      "attemptId": "attempt-1",
+      "cause": "executed",
+      "verdict": "passed",
+      "judgeCosts": [],
+      "judgeCostComplete": true,
+      "assertions": [
+        {
+          "entryId": "entry-1",
+          "label": "file exists",
+          "result": "passed",
+          "gate": true
+        },
+        {
+          "entryId": "entry-2",
+          "label": "duration",
+          "result": "measured",
+          "measurement": 1.5,
+          "gate": false
+        }
+      ]
+    },
+    {
+      "gradingId": "GRADE2",
+      "originRunId": "run-first",
+      "attemptId": "attempt-2",
+      "cause": "executed",
+      "verdict": "errored",
+      "judgeCosts": [],
+      "judgeCostComplete": true,
+      "assertions": [
+        {
+          "entryId": "entry-1",
+          "label": "file exists",
+          "result": "unavailable",
+          "gate": true
+        }
+      ]
+    },
+    {
+      "gradingId": "GRADE3",
+      "originRunId": "run-first",
+      "attemptId": "attempt-3",
+      "cause": "executed",
+      "verdict": "scored",
+      "score": 0,
+      "rawScore": 7.5,
+      "zeroedByGate": true,
+      "judgeCosts": [
+        {
+          "currency": "USD",
+          "amount": 0.002,
+          "basis": "estimated"
+        }
+      ],
+      "judgeCostComplete": true,
+      "assertions": [
+        {
+          "entryId": "entry-1",
+          "label": "mentions price",
+          "result": "failed",
+          "gate": true
+        },
+        {
+          "entryId": "entry-2",
+          "label": "clarity",
+          "result": "passed",
+          "points": 7.5,
+          "gate": false
+        }
+      ]
+    },
+    {
+      "gradingId": "GRADE4",
+      "originRunId": "run-first",
+      "attemptId": "attempt-4",
+      "cause": "executed",
+      "verdict": "skipped",
+      "skip": {
+        "reason": "no network",
+        "truncated": false
+      },
+      "judgeCosts": [],
+      "judgeCostComplete": true,
+      "assertions": []
+    }
+  ],
+  "digest": "fcb7a06f22f0fb6be5e04e65312c9bb62926865db7da229ffb985ddbe71a3a66"
+}

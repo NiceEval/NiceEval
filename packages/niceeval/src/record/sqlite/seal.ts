@@ -1,12 +1,4 @@
 import { createHash } from "node:crypto";
-import type {
-  PersistedAttachmentReference,
-  PersistedCollectionItem,
-  PersistedContentMetadata,
-  PersistedMember,
-  PersistedSlot,
-  SealEntry,
-} from "./types.ts";
 
 const MAXIMUM_IDENTITY_CODE_UNITS = 16_384;
 const encoder = new TextEncoder();
@@ -46,7 +38,7 @@ export function compareCanonicalCodeUnits(left: string, right: string): number {
   return 0;
 }
 
-type TuplePart = string | number | Uint8Array | null;
+export type TuplePart = string | number | Uint8Array | null;
 
 function updatePart(hash: ReturnType<typeof createHash>, part: TuplePart): void {
   let tag: number;
@@ -71,12 +63,26 @@ function updatePart(hash: ReturnType<typeof createHash>, part: TuplePart): void 
   hash.update(payload);
 }
 
-/** Domain-separated, type-tagged, length-prefixed tuple hash. */
+/** Domain-separated, type-tagged, length-prefixed tuple hash, fed without materializing its parts. */
+export class CanonicalTupleHash {
+  readonly #hash = createHash("sha256");
+
+  constructor(domain: string) {
+    updatePart(this.#hash, domain);
+  }
+
+  add(...parts: readonly TuplePart[]): this {
+    for (const part of parts) updatePart(this.#hash, part);
+    return this;
+  }
+
+  digest(): string {
+    return this.#hash.digest("hex");
+  }
+}
+
 export function hashCanonicalTuple(domain: string, parts: readonly TuplePart[]): string {
-  const hash = createHash("sha256");
-  updatePart(hash, domain);
-  for (const part of parts) updatePart(hash, part);
-  return hash.digest("hex");
+  return new CanonicalTupleHash(domain).add(...parts).digest();
 }
 
 /** Durable Record identities keep both their domain and canonical tuple order here. */
@@ -84,12 +90,14 @@ export function attachmentId(input: {
   readonly runId: string;
   readonly owner: import("../model/core.ts").RecordAttachmentOwner;
   readonly attemptId: string | undefined;
+  readonly gradingId: string | undefined;
   readonly family: string;
 }): string {
   return hashCanonicalTuple("niceeval.record.attachment-id", [
     input.runId,
     input.owner,
-    input.owner === "attempt" ? (input.attemptId ?? null) : null,
+    input.owner === "run" ? null : (input.attemptId ?? null),
+    input.owner === "grading" ? (input.gradingId ?? null) : null,
     input.family,
   ]);
 }
@@ -112,118 +120,4 @@ export function attachmentLogicalIdentity(
 
 export function collectionItemLogicalIdentity(ordinal: number, canonicalDigest: string): string {
   return hashCanonicalTuple("niceeval.record.collection-item-logical-identity", [ordinal, canonicalDigest]);
-}
-
-function entry(kind: SealEntry["kind"], identity: readonly TuplePart[], closure: readonly TuplePart[]): SealEntry {
-  return {
-    kind,
-    logicalIdentity: hashCanonicalTuple(`niceeval.record.seal.${kind}.identity`, identity),
-    digest: hashCanonicalTuple(`niceeval.record.seal.${kind}.closure`, closure),
-  };
-}
-
-export const recordSealEntry = (recordDigest: string): SealEntry => entry("record", ["record"], [recordDigest]);
-
-export const runSealEntry = (input: {
-  readonly runId: string;
-  readonly writerGeneration: string;
-  readonly startedAt: string;
-  readonly coreDigest: string;
-}): SealEntry => entry("run", [input.runId], [input.writerGeneration, input.startedAt, input.coreDigest]);
-
-export const slotSealEntry = (
-  runId: string,
-  slot: Pick<PersistedSlot, "slotId" | "ordinal" | "coreDigest">,
-): SealEntry => entry("slot", [runId, slot.slotId], [slot.ordinal, slot.coreDigest]);
-
-export const attemptSealEntry = (
-  runId: string,
-  attemptId: string,
-  attemptLocator: string,
-  coreDigest: string,
-): SealEntry => entry("attempt", [runId, attemptId], [attemptLocator, coreDigest]);
-
-export const memberSealEntry = (
-  runId: string,
-  member: Pick<PersistedMember, "slotId" | "action" | "coreDigest">,
-  originRunId: string | undefined,
-  attemptId: string | undefined,
-): SealEntry =>
-  entry("member", [runId, member.slotId], [originRunId ?? null, attemptId ?? null, member.action, member.coreDigest]);
-
-export const attachmentSealEntry = (input: {
-  readonly attachmentId: string;
-  readonly ownerKind: import("../model/core.ts").RecordAttachmentOwner;
-  readonly ownerRunId: string;
-  readonly ownerAttemptId: string | undefined;
-  readonly family: string;
-  readonly familyRevision: number | undefined;
-  readonly logicalIdentity: string;
-  readonly canonicalDigest: string;
-  readonly inventoryDigest: string;
-}): SealEntry =>
-  entry(
-    "attachment",
-    [input.attachmentId],
-    [
-      input.ownerKind,
-      input.ownerRunId,
-      input.ownerAttemptId ?? null,
-      input.family,
-      input.familyRevision ?? null,
-      input.logicalIdentity,
-      input.canonicalDigest,
-      input.inventoryDigest,
-    ],
-  );
-
-export const referenceSealEntry = (
-  attachmentId: string,
-  reference: Pick<PersistedAttachmentReference, "ordinal" | "owner" | "family" | "referenceDigest">,
-): SealEntry =>
-  entry(
-    "attachment-reference",
-    [attachmentId, reference.ordinal],
-    [reference.owner, reference.family, reference.referenceDigest],
-  );
-
-export const collectionItemSealEntry = (
-  attachmentId: string,
-  item: Pick<PersistedCollectionItem, "ordinal" | "logicalIdentity" | "canonicalDigest">,
-): SealEntry => entry("collection-item", [attachmentId, item.ordinal], [item.logicalIdentity, item.canonicalDigest]);
-
-export const contentSealEntry = (attachmentId: string, content: PersistedContentMetadata): SealEntry =>
-  entry(
-    "content",
-    [content.contentId],
-    [attachmentId, content.logicalHandle, content.byteLength, content.digest, content.chunkCount],
-  );
-
-export const contentChunkSealEntry = (contentId: string, ordinal: number, chunkDigest: string): SealEntry =>
-  entry("content-chunk", [contentId, ordinal], [chunkDigest]);
-
-export function orderSealEntries(entries: readonly SealEntry[]): readonly SealEntry[] {
-  return [...entries].sort(
-    (left, right) =>
-      compareCanonicalCodeUnits(left.kind, right.kind) ||
-      compareCanonicalCodeUnits(left.logicalIdentity, right.logicalIdentity) ||
-      compareCanonicalCodeUnits(left.digest, right.digest),
-  );
-}
-
-/** Hashes an already canonically ordered iterator without materializing it. */
-export function exactLogicalSealIdentityFromOrdered(entries: Iterable<SealEntry>, count: number): string {
-  if (!Number.isSafeInteger(count) || count < 0) throw new TypeError("logical Seal entry count is invalid");
-  const hash = createHash("sha256");
-  updatePart(hash, "niceeval.record.logical-seal");
-  updatePart(hash, count);
-  let observed = 0;
-  for (const value of entries) {
-    updatePart(hash, value.kind);
-    updatePart(hash, value.logicalIdentity);
-    updatePart(hash, value.digest);
-    observed += 1;
-  }
-  if (observed !== count) throw new TypeError("logical Seal ordered iterator count changed");
-  return hash.digest("hex");
 }

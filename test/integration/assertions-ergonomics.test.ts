@@ -140,7 +140,7 @@ describe("Assertion ergonomics: require, judge string shorthand, calledTool opti
               turn.notCalledTool("charge_card", { status: "completed" }).gate().score(1).label("no charge");
               turn.notCalledTool({ input: jsonMentionsAnyPath([".niceeval"]) }).gate().label("no private path via options");
               t.check({ cmd: "rg -g '!.niceeval/**' flights" }, jsonMentionsAnyPath([".niceeval"])).gate().label("shell exclusion text still mentions path");
-              t.check({ cmd: "cat .niceeval/record.sqlite" }, jsonMentionsAnyPath([".niceeval"])).gate().label("direct path matched");
+              t.check({ cmd: "cat .niceeval/record-4.sqlite" }, jsonMentionsAnyPath([".niceeval"])).gate().label("direct path matched");
               turn.grade("Reply thoroughly explains the result.").score(4).label("turn scoped grade");
               turn.judge("Reply matches extra context.", { context: { topic: "flights" } }).score(2).label("turn scoped judge with context");
               t.grade("Overall conversation succeeded.").score(4).label("root scoped grade");

@@ -8,17 +8,20 @@ import type {
   RecordAttachmentSessionBuilder,
 } from "../writer/current-attachment.ts";
 import type {
-  AttemptCompletion,
   AttemptDocument,
+  AttemptOutcome,
+  GradingDocument,
+  GradingSkip,
   MemberDocument,
   RecordAttachmentOwner,
+  RecordGradingRef,
   RecordSlotIdentity,
   RunDocument,
 } from "../model/core.ts";
 import type { RunContext } from "../model/run-context.ts";
-import type { AttemptId, ExperimentId, RunId, SlotId, UtcMillis } from "../model/identifiers.ts";
+import type { AttemptId, ExperimentId, GradingId, RunId, SlotId, UtcMillis } from "../model/identifiers.ts";
 import type { RecordRoot } from "../platform/root.ts";
-import type { RunAbsenceReason } from "../../run/protocol.ts";
+import type { SealedClosure } from "../sqlite/types.ts";
 import type { RunResourcePage } from "../../run/storage/types.ts";
 import type {
   RecordAttachmentRead as ModelRecordAttachmentRead,
@@ -41,6 +44,7 @@ export const selectedRunRefBrand: unique symbol = Symbol("@niceeval/record/Selec
 export const selectedAttemptRefBrand: unique symbol = Symbol("@niceeval/record/SelectedAttemptRef");
 export const selectedOwnerRefBrand: unique symbol = Symbol("@niceeval/record/SelectedOwnerRef");
 export const runWriteSessionBrand: unique symbol = Symbol("@niceeval/record/RunWriteSession");
+export const gradingWriteSessionBrand: unique symbol = Symbol("@niceeval/record/GradingWriteSession");
 export const attemptWriteSessionBrand: unique symbol = Symbol("@niceeval/record/AttemptWriteSession");
 
 type AnyDefinition<Owner extends RecordAttachmentOwner = RecordAttachmentOwner> = RecordAttachmentDefinition<
@@ -56,23 +60,16 @@ export interface SelectedRunRef {
   readonly [selectedRunRefBrand]: () => void;
 }
 
-/** Nominal exact reference to one immutable origin Attempt. */
+/** Nominal exact reference to one immutable origin Attempt with one of its gradings. */
 export interface SelectedAttemptRef {
   readonly originRunId: RunId;
   readonly attemptId: AttemptId;
-  /** Complete durable identity required before this Attempt can be referenced. */
-  readonly publicationIdentity:
-    | {
-        readonly originRunId: string;
-        readonly attemptId: string;
-        readonly revision: number;
-      }
-    | undefined;
+  readonly grading: RecordGradingRef;
   readonly [selectedAttemptRefBrand]: () => void;
 }
 
 /** Owner handle for a later catalog-authorized Attachment read. */
-export interface SelectedOwnerRef<out Owner extends "run" | "attempt" = "run" | "attempt"> {
+export interface SelectedOwnerRef<out Owner extends RecordAttachmentOwner = RecordAttachmentOwner> {
   readonly [selectedOwnerRefBrand]: () => void;
   /** Nominal type witness only; the actual owner identity stays Host-private. */
   readonly __owner?: () => Owner;
@@ -135,7 +132,8 @@ export interface SelectedRunFacts {
   readonly run: SelectedRunRef;
   readonly experimentId: ExperimentId;
   readonly startedAt: UtcMillis;
-  readonly completedAt: UtcMillis;
+  /** Absent while the Run is still active. */
+  readonly completedAt: UtcMillis | undefined;
   readonly expectedSlots: readonly RecordSlotIdentity[];
 }
 
@@ -169,6 +167,10 @@ export interface ReadableAttempt {
   readonly ref: SelectedAttemptRef;
   readonly owner: SelectedOwnerRef<"attempt">;
   readonly document: AttemptDocument;
+  readonly grading: {
+    readonly owner: SelectedOwnerRef<"grading">;
+    readonly document: GradingDocument;
+  };
   /**
    * Verified while resolving the exact nominal Attempt reference. It is the
    * only origin Run Core projection Sample may use. In particular, a carried
@@ -201,11 +203,11 @@ export interface RecordReadSession {
       owner: SelectedOwnerRef<"attempt">,
       definition: Definition,
     ): Effect.Effect<AttemptRecordCollectionRead<Schema.Schema.Type<Definition["schema"]>>, RecordReaderReadError>;
-    <Owner extends "run" | "attempt", Definition extends AnyRecordDefinition<Owner>>(
+    <Owner extends RecordAttachmentOwner, Definition extends AnyRecordDefinition<Owner>>(
       owner: SelectedOwnerRef<Owner>,
       definition: Definition,
     ): Effect.Effect<RecordAttachmentRead<RecordDefinitionValue<Definition>>, RecordReaderReadError>;
-    <Owner extends "run" | "attempt", Definition extends AnyDefinition<Owner>>(
+    <Owner extends RecordAttachmentOwner, Definition extends AnyDefinition<Owner>>(
       owner: SelectedOwnerRef<Owner>,
       definition: Definition,
     ): Effect.Effect<RecordAttachmentRead<DefinitionValue<Definition>>, RecordReaderReadError>;
@@ -235,41 +237,44 @@ export interface RecordCompleteView {
   readonly attachments: RecordAttachmentCatalog;
 }
 
-export interface CreateRunRequest {
+export interface OpenRunWriterRequest {
   readonly root: RecordRoot;
-  /** Host-private identity already registered by the Invocation start transaction. */
-  readonly runId?: RunId | undefined;
-  readonly experimentId: ExperimentId;
-  /** Required historical interpretation facts, written once into `run.json`. */
-  readonly context: RunContext;
-  readonly startedAt: UtcMillis;
-  readonly expectedSlots: readonly RecordSlotIdentity[];
-  /** Host-private exact process identity used for crash recovery fencing. */
-  readonly writerGeneration?: string | undefined;
-}
-
-export interface CreateReferenceRunRequest extends CreateRunRequest {}
-
-export interface RunCompletion {
-  readonly completedAt: UtcMillis;
-}
-
-export interface RecordSealReceipt {
+  /** An active Run already created by its Invocation. */
   readonly runId: RunId;
-  readonly state: "sealed";
+  /** The fence that Run was created with; storage rejects writes under any other. */
+  readonly writerGeneration: string;
+}
+
+/** Writes one grading: its Assertions, Judge usage and notes. */
+export interface GradingWriteSession {
+  readonly attemptId: AttemptId;
+  readonly gradingId: GradingId;
+  readonly [gradingWriteSessionBrand]: () => void;
+  readonly attach: OwnerAttachmentWriter<"grading">;
+  readonly records: OwnerRecordsWriter<"grading">;
+  /** Freezes the grading; the returned digest is what publication must match. */
+  readonly complete: (completion?: {
+    readonly skip?: GradingSkip | undefined;
+  }) => Effect.Effect<SealedClosure, RecordWriteError>;
 }
 
 export interface AttemptWriteSession {
   readonly attemptId: AttemptId;
-  readonly slotId: SlotId;
   readonly [attemptWriteSessionBrand]: () => void;
-  readonly complete: (completion: AttemptCompletion) => Effect.Effect<void, RecordWriteError>;
+  /** The grading made during this execution; it is published together with the Attempt. */
+  readonly createGrading: (input: {
+    readonly gradingIdentityDigest: string;
+  }) => Effect.Effect<GradingWriteSession, RecordWriteError>;
+  /** Freezes the execution; the returned digest is what publication must match. */
+  readonly complete: (completion: {
+    readonly outcome: AttemptOutcome;
+  }) => Effect.Effect<SealedClosure, RecordWriteError>;
   readonly attach: OwnerAttachmentWriter<"attempt">;
   readonly record: AttemptRecordWriter;
   readonly records: AttemptRecordsWriter;
 }
 
-export interface OwnerRecordsWriter<Owner extends "run" | "attempt"> {
+export interface OwnerRecordsWriter<Owner extends RecordAttachmentOwner> {
   readonly write: {
     <Definition extends AnyRecordDefinition<Owner>>(
       definition: Definition,
@@ -308,7 +313,7 @@ export interface AttemptRecordsWriter extends OwnerRecordsWriter<"attempt"> {
   ) => Effect.Effect<void, RecordWriteError>;
 }
 
-export interface OwnerRecordWriter<Owner extends "run" | "attempt"> {
+export interface OwnerRecordWriter<Owner extends RecordAttachmentOwner> {
   readonly write: <Value, Error, Requirements>(
     command: RecordWriteCommand<Owner, Value, Error, Requirements>,
   ) => Effect.Effect<void, RecordWriteError | Error, Requirements>;
@@ -323,89 +328,42 @@ export interface AttemptRecordWriter extends OwnerRecordWriter<"attempt"> {
   ) => Effect.Effect<AttemptRecordAppendReceipt, RecordWriteError>;
 }
 
-export interface OwnerAttachmentWriter<Owner extends "run" | "attempt"> {
+export interface OwnerAttachmentWriter<Owner extends RecordAttachmentOwner> {
   <Definition extends AnyDefinition<Owner>, Value extends DefinitionValue<Definition>>(
     definition: Definition,
     value: Value | ((build: RecordAttachmentSessionBuilder) => Value),
   ): Effect.Effect<void, RecordWriteError | AttachedContentError<Value>, AttachedContentRequirements<Value>>;
 }
 
-/** One session owns exactly one freshly exclusive RunId directory. */
+/** Writes the Attempts, gradings and Attachments of one active Run. Publishing and closing belong to Run storage. */
 export interface RunWriteSession {
   readonly runId: RunId;
   readonly [runWriteSessionBrand]: () => void;
   readonly createAttempt: (input: { readonly slotId: SlotId }) => Effect.Effect<AttemptWriteSession, RecordWriteError>;
-  readonly referenceAttempt: (input: {
-    readonly slotId: SlotId;
-    readonly action: "carried" | "accepted";
-    readonly attempt: SelectedAttemptRef;
-  }) => Effect.Effect<void, RecordWriteError>;
-  /**
-   * Explicit adoption / rename: occupy one current target Slot with an already
-   * selected origin Attempt. The target Slot identity may differ from the
-   * origin Attempt. This is not a generic Attachment writer.
-   */
-  readonly recordAcceptedMembership: (input: {
-    readonly slotId: SlotId;
-    readonly attempt: SelectedAttemptRef;
-  }) => Effect.Effect<void, RecordWriteError>;
-  readonly recordTerminalMember: (input: {
-    readonly slotId: SlotId;
-    readonly action: "not-dispatched" | "interrupted";
-    readonly absenceReason: RunAbsenceReason;
-  }) => Effect.Effect<void, RecordWriteError>;
+  /** Grades a published Attempt again; the Attempt can belong to another Run. */
+  readonly createRegrade: (input: {
+    readonly attemptId: AttemptId;
+    readonly baseGradingId: GradingId;
+    readonly cause: "replayed" | "judge-only";
+    readonly gradingIdentityDigest: string;
+  }) => Effect.Effect<GradingWriteSession, RecordWriteError>;
   readonly attach: OwnerAttachmentWriter<"run">;
   readonly record: OwnerRecordWriter<"run">;
   readonly records: OwnerRecordsWriter<"run">;
-  readonly seal: (completion: RunCompletion) => Effect.Effect<RecordSealReceipt, RecordWriteError>;
-}
-
-/** A Run created solely from already-selected, sealed Attempts. */
-export interface ReferenceRunWriteSession {
-  readonly runId: RunId;
-  readonly [runWriteSessionBrand]: () => void;
-  readonly referenceAttempt: RunWriteSession["referenceAttempt"];
-  readonly recordAcceptedMembership: RunWriteSession["recordAcceptedMembership"];
-  readonly recordTerminalMember: RunWriteSession["recordTerminalMember"];
-  readonly attach: RunWriteSession["attach"];
-  readonly record: RunWriteSession["record"];
-  readonly records: RunWriteSession["records"];
-  readonly seal: RunWriteSession["seal"];
 }
 
 export interface RecordHostSDK {
-  readonly openRead: RecordHostSDK["current"]["openRead"];
-  readonly createRun: (
-    request: CreateRunRequest | { readonly root: RecordRoot; readonly core: Omit<CreateRunRequest, "root"> },
-  ) => ReturnType<RecordHostSDK["current"]["createRun"]>;
-  readonly createReferenceRun: (
-    request:
-      | CreateReferenceRunRequest
-      | { readonly root: RecordRoot; readonly core: Omit<CreateReferenceRunRequest, "root"> },
-  ) => ReturnType<RecordHostSDK["current"]["createReferenceRun"]>;
-  readonly current: {
-    readonly openRead: (input: {
-      readonly root: RecordRoot;
-    }) => Effect.Effect<RecordReadSession, RecordReaderOpenError, import("effect").Scope.Scope | ProjectStateDatabase>;
-    readonly createRun: (
-      request: CreateRunRequest,
-    ) => Effect.Effect<
-      RunWriteSession,
-      RecordReaderOpenError | RecordWriteError,
-      | import("effect").Scope.Scope
-      | import("../platform/services.ts").RecordEntropy
-      | import("../../coordination/record-leases.ts").RecordCoordination
-      | ProjectStateDatabase
-    >;
-    readonly createReferenceRun: (
-      request: CreateReferenceRunRequest,
-    ) => Effect.Effect<
-      ReferenceRunWriteSession,
-      RecordReaderOpenError | RecordWriteError,
-      | import("effect").Scope.Scope
-      | import("../platform/services.ts").RecordEntropy
-      | import("../../coordination/record-leases.ts").RecordCoordination
-      | ProjectStateDatabase
-    >;
-  };
+  readonly openRead: (input: {
+    readonly root: RecordRoot;
+  }) => Effect.Effect<RecordReadSession, RecordReaderOpenError, import("effect").Scope.Scope>;
+  readonly openRunWriter: (
+    request: OpenRunWriterRequest,
+  ) => Effect.Effect<
+    RunWriteSession,
+    RecordReaderOpenError | RecordWriteError,
+    | import("effect").Scope.Scope
+    | import("../platform/services.ts").RecordEntropy
+    | import("../../coordination/record-leases.ts").RecordCoordination
+    | ProjectStateDatabase
+  >;
 }

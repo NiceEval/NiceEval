@@ -49,7 +49,7 @@ const PROHIBITED_PATH = /(?:^|\/)(?:\.niceeval|\.env(?:\.|$)|[^/]*\.(?:db|sqlite
 const MAXIMUM_FILES = 256;
 const MAXIMUM_STATIC_ASSET_BYTES = 10 * 1024 * 1024;
 const MAXIMUM_SITE_BYTES = 64 * 1024 * 1024;
-const RECORD_PATH = join(".niceeval", "record.sqlite");
+const RECORD_PATH = join(".niceeval", "record-4.sqlite");
 const HASHED_ASSET_PATH = /^assets\/.+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/u;
 const PREVIEW_PUBLISH_PATH = join(ROOT, ".netlify-view-preview");
 const PREVIEW_BUILD_RECEIPT_PATH = join(ROOT, ".repo-tools/preview-runs/netlify-build.json");
@@ -612,7 +612,7 @@ function prepareCanonicalRecord(repositoryRoot: string) {
     'import { copyFile, open } from "node:fs/promises";',
     'import { startExternalRecordImport } from "./node_modules/niceeval/dist/record/sqlite/external-record-import.js";',
     'import { openHostOwnedRecordReadSession } from "./node_modules/niceeval/dist/record/sqlite/index.js";',
-    'const importer = startExternalRecordImport(new URL("./.niceeval/record.sqlite", import.meta.url).pathname, Date.now() + 30_000);',
+    'const importer = startExternalRecordImport(new URL("./.niceeval/record-4.sqlite", import.meta.url).pathname, Date.now() + 30_000);',
     "try {",
     "  const generation = await importer.result;",
     "  const session = openHostOwnedRecordReadSession(generation.path);",

@@ -1,6 +1,6 @@
 import { only } from "@niceeval/testkit";
 import { createEmulator } from "emulate";
-import { decodeExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
 import { expect, test } from "vitest";
 import { runnerE2E } from "./context.ts";
 

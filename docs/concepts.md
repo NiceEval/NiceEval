@@ -917,14 +917,6 @@ Run 创建时冻结的 expected 位置；最多原子绑定一个已发布 Attem
 
 契约：[Run Architecture](feature/run/architecture/README.md#run-收口与-absence)
 
-## runHost {#run-host}
-
-以 `list/get/delete/recover` 管理 Run 的高层领域 SDK；不暴露 SQLite 或通用 writer
-
-契约：[Run Library](feature/run/library.md)
-
-其它写法：`Run Host`。
-
 ## 源码快照 {#sources-snapshot}
 
 origin Run-owned 不可变事实；保存当时 source closure 的 logical tokens 与 content

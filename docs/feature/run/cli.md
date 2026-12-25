@@ -8,10 +8,24 @@ niceeval show run:<run-id> [--record <file>] [--json]
 niceeval run delete <run-id> [--yes] [--json]
 niceeval run recover <run-id> [--yes] [--json]
 niceeval run recover --orphaned [--yes] [--json]
+niceeval run upgrade [--dry] [--json]
 niceeval run import <record-file> [--json]
 niceeval run export [--run <run-id>...] [--experiment <id-prefix>...] --out <file> [--overwrite] [--public] [--env-file <file>] [--json]
 niceeval exp status [--experiment <prefix>] [--all] [--json]
 niceeval exp status <invocation-id> [--json]
+```
+
+`run upgrade` 的行为与错误见[结果保留](../result-retention/cli.md#niceeval-run-upgrade)。
+
+`import`、`recover` 与 `delete` 按要求完成、但归档需要处理时，警告写入 stderr，退出码不变。它们的 `--json` document 另带可选的 `warnings`：
+
+```ts
+interface RunWarning {
+  readonly code: "archive-pending" | "archive-conversation-too-large" | "archive-cleanup-pending" | "archive-invalid" | "store-newer";
+  readonly message: string;
+  readonly runId?: string;
+  readonly data?: Readonly<Record<string, JsonValue>>;
+}
 ```
 
 凡显式传入 Run ID 都要求 exact identity，不接受前缀、`latest` 或隐式当前 Run。`recover --orphaned` 是显式的集合恢复入口，按下文冻结完整 ID 集合，不把 selector 当作 Run ID。
@@ -54,7 +68,7 @@ interface RunListDocument {
 }
 ```
 
-`decodeRunDocument` 接受带这三处的 document；缺少 `omitted` 或出现表外取值时拒绝。Library 的 `runHost.list` 接受对应的过滤字段，结果带同样的三处；字段名见 [Run Library](library.md)。
+`decodeRunDocument` 接受带这三处的 document；缺少 `omitted` 或出现表外取值时拒绝。内部 `runHost.list` 接受对应的过滤字段，结果带同样的三处；字段名见 [Run Library](library.md)。
 
 每个 `active` Run 另带一项 owner 观察，人读短语如下：
 
@@ -78,6 +92,7 @@ expected/published/missing、Planned attempt bindings、Attempt locators、absen
 Run 与 Attempt locator。命令没有 `--force`、cascade 或按 selector 批量删除。
 
 删除从结果库擦除该 Run 的内容，并删除它的归档目录。腾出的空间供后续写入使用，结果库文件不一定变小。
+成功的 `--json` 输出为 `{ operation: "run.delete", runId: string, state: "deleted" }`。
 归档目录不能移除时返回 `run-archive-delete-failed` 且零删除，处理方法见[删除 Run 的归档](../result-retention/cli.md#删除-run-的归档)。
 
 若关联租约集合仍为 active/recovering，返回 `run-lease-recovery-required`、零删除、非零退出；先按 [State 恢复](../state/cli.md#中断后恢复) 处理整个集合。
@@ -102,9 +117,22 @@ Delete it with: niceeval run delete 01JZ8Q4M
 ```
 
 缺失的附件属于 Run 自身时，该行以 `Run` 代替 Attempt locator。
-`--json` 的错误带 `runId` 与 `missing: [{ attemptLocator?, family }]`。
+`run recover <run-id> --json` 把这次拒绝作为 document 写到 stdout，由 `decodeRunDocument` 严格解码，退出码仍为 1：
 
-`run delete` 仅在这次核对仍然失败，且旧 owner 已证明终止时接受它。确认提示写明该 Run 损坏，以及将一并删除的已发布 Attempt 数。
+```ts
+interface RunDamagedDocument {
+  readonly operation: "run.recover";
+  readonly outcome: "failed";
+  readonly error: {
+    readonly code: "run-damaged";
+    readonly runId: string;
+    /** 附件属于 Run 自身时没有 attemptLocator。 */
+    readonly missing: readonly { readonly attemptLocator?: string; readonly family: string }[];
+  };
+}
+```
+
+`run delete` 仅在这次核对仍然失败，且旧 owner 已证明终止时接受它；不能证明时返回 `run-owner-termination-unproven`。确认提示写明该 Run 损坏，以及将一并删除的已发布 Attempt 数。
 可以正常恢复的 Run 仍要先 recover。被其它 Run 引用时照常返回依赖并零删除；NiceEval 从不自动删除损坏的 Run。
 
 exact `run recover` 也接受留有 open aggregate 或活动 Session 的终态 Run，只修复残留，保留原终态与已发布事实；没有残留时拒绝。
@@ -210,7 +238,10 @@ interface RunImportDocument {
 `--experiment <id-prefix>` 按 Experiment ID 路径前缀匹配已封口 Run，为每个匹配的 Experiment 导出覆盖其最新已发布单元格所需的 Run 集合与最新 Run 本身。
 
 导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。
-加上 `--public` 时，进一步裁剪重型内部附件族、原始断言大块 material 与锁文件或超大文件 diff。
+不带 `--public` 的导出保留[交互记录](../replayable-grading/architecture.md#interaction-log)，导入后才能重判。
+交互记录含 `test(t)` 每次调用的参数与完整结果，例如命令输出和文件内容，因此这种导出文件不适合公开分享。
+
+加上 `--public` 时，进一步裁剪重型内部附件族（包括[交互记录](../replayable-grading/architecture.md#interaction-log)）、原始断言大块 material 与锁文件或超大文件 diff。
 同时对保留载荷与源码正文做密钥与宿主机路径脱敏（默认采集 `.env`，可用 `--env-file <file>` 指定）并执行 fail-closed 泄漏检查；显式传入的 `--env-file` 不存在或为目录时直接拒绝。
 导出器重算全部 closure digest 与 Run seal digest；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 [Inspection SDK](../inspection/library.md#high-level-reader) 无差别打开。
 

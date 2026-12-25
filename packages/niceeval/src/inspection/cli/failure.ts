@@ -136,13 +136,14 @@ export function inspectionSourceFailureDetail(cause: InspectionSourceError): Ins
   const detail = (
     code: "inspection-operation-failed" | "inspection-source-invalid",
     correction: "retry" | "upgrade-or-report" | "fix-record-source",
-    reason = cause.reason,
   ): InspectionFailureDocument["failure"] => ({
     code,
-    reason: `The selected Record source could not be opened: [${recordError.code}; ${recordError.operation}] ${reason}`,
+    reason: `The selected Record source could not be opened: [${recordError.code}; ${recordError.operation}] ${cause.reason}`,
     correction,
   });
   switch (failure._tag) {
+    case "import-source-in-use":
+    case "store-in-use":
     case "record-write-busy":
       return detail("inspection-operation-failed", "retry");
     case "record-resource-limit-exceeded":
@@ -150,11 +151,8 @@ export function inspectionSourceFailureDetail(cause: InspectionSourceError): Ins
     case "record-runtime-unsupported":
       return detail("inspection-source-invalid", "upgrade-or-report");
     case "record-schema-unsupported":
-      return detail(
-        "inspection-source-invalid",
-        "fix-record-source",
-        "This Record was written by an older version of NiceEval. Rerun the experiment or remove this Record storage.",
-      );
+    case "store-newer":
+    case "archive-invalid":
     case "record-database-invalid":
     case "record-command-conflict":
     case "record-seal-incomplete":

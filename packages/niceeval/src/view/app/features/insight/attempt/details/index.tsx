@@ -1,3 +1,4 @@
+import { showCommand } from "@niceeval/inspection/addressing.ts";
 import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -17,7 +18,7 @@ import { Commands, Turns } from "./conversation.tsx";
 import { ExecutionTrace } from "./execution-trace.tsx";
 import { Artifacts, AttemptFileChanges } from "./files.tsx";
 import { Disclosure, Loaded } from "../../components/section.tsx";
-import { AttemptSummary, RecordingDetails } from "./summary.tsx";
+import { ArchivedParts, AttemptSummary, Gradings, RecordingDetails } from "./summary.tsx";
 import { AttemptUsage, ExternalUsage } from "./usage.tsx";
 
 const NO_POSITIONS: AttemptSources["positions"] = new Map();
@@ -43,6 +44,8 @@ export function AttemptDetails({
   return (
     <Col className={undefined}>
       <AttemptSummary attempt={attempt} locale={locale} />
+      <ArchivedParts attempt={attempt} />
+      <Gradings attempt={attempt} locale={locale} />
       <VerdictCauses attempt={attempt} />
       <Diagnostics attempt={attempt} />
       {shows("assertions", "source") ? (
@@ -64,7 +67,8 @@ export function AttemptDetails({
       ) : null}
       {shows("timing") ? <Timeline locator={locator} locale={locale} /> : null}
       {shows("usage") ? <UsageSection locator={locator} /> : null}
-      {aspect === "diff" || (aspect === undefined && attempt.sections.diff.state !== "not-recorded") ? (
+      {aspect === "diff" ||
+      (aspect === undefined && !["not-recorded", "not-archived"].includes(attempt.sections.diff.state)) ? (
         <FileChanges
           locator={locator}
           selectedId={aspect === "diff" ? selectedId : undefined}
@@ -95,7 +99,7 @@ function VerdictCauses({ attempt }: { readonly attempt: Attempt }): ReactElement
       ))}
       {causes.items[0] === undefined ? null : (
         <p>
-          <code>{`niceeval show ${attempt.locator} ${causes.items[0].entryId} --full`}</code>
+          <code>{showCommand({ locator: attempt.locator, id: causes.items[0].entryId }, { full: true })}</code>
         </p>
       )}
       {causes.hasMore || causes.omittedGroupCount > 0 ? (
@@ -309,6 +313,9 @@ function Execution({
       {({ trace: value }) => {
         const { conversation, execution } = value;
         // Conversation turns are also projected as events, so events open first only when they stand alone.
+        const hasExecution =
+          execution.events.length > 0 ||
+          (attempt.source !== "archive" && !["not-recorded", "not-archived"].includes(execution.state));
         const standalone = conversation.turns.length === 0;
         return (
           <>
@@ -316,14 +323,14 @@ function Execution({
               <Conversation locator={locator} conversation={conversation} shownTurnIds={NO_TURNS} locale={locale} />
             ) : null}
             <Commands locator={locator} trace={value} />
-            {execution.state === "not-recorded" ? null : (
+            {hasExecution || selectedId !== undefined ? (
               <Disclosure
                 summary={t("executionTrace.title")}
                 open={(standalone && execution.events.length > 0) || selectedId !== undefined}
               >
                 {() => <ExecutionTrace key={locator} locator={locator} initial={execution} selectedId={selectedId} />}
               </Disclosure>
-            )}
+            ) : null}
           </>
         );
       }}

@@ -65,18 +65,24 @@ Linux 与 Darwin 是提供这种证据的平台，两者使用同一判定规则
 
 | 字段 | Linux | Darwin |
 |---|---|---|
-| 机器身份 | `/etc/machine-id` | IOPlatformUUID |
+| 机器身份 | `/etc/machine-id` 的摘要 | IOPlatformUUID 的摘要 |
 | 启动身份 | `/proc/sys/kernel/random/boot_id` | `kern.bootsessionuuid` |
+| 主机名摘要 | `/etc/machine-id` 与主机名一起求摘要 | IOPlatformUUID 与主机名一起求摘要 |
 | 进程隔离域 | `/proc/self/ns/pid` | 无，固定为整机 |
 | 进程启动时刻 | `/proc/<pid>/stat` 的 starttime | 内核保存的进程启动时刻，精度至少到秒 |
+
+主机名常带人名，也容易猜出，所以摘要包含机器身份的原值，而原值不写入 Record。机器身份相同才会比较主机名摘要。
 
 判定按字段顺序进行：
 
 - 机器身份或进程隔离域不同：`unproven`，不能在别的机器上判定 owner 生死。
-- 启动身份不同：旧 owner 随上一次启动终止，判为 `terminated`。
+- 启动身份不同：旧 owner 随上一次启动终止，判为 `terminated`。主机名摘要也不同时，另标为可能的克隆机。
 - 同一次启动内，pid 对应进程的启动时刻与封存值相同：`active`，recover 以 `run-owner-active` 拒绝。
 - 同一次启动内，pid 不存在或启动时刻不同：`terminated`。
 - 任一字段取证失败，或运行在其它平台：`unproven`，recover 以 `run-owner-termination-unproven` 拒绝。
+
+克隆的虚拟机可以有相同的机器身份。它与原机共用结果目录时，启动身份不同并不证明 owner 已终止。
+因此没有用户要求的[自动恢复](../../result-retention/architecture.md#unfinished-origin)遇到可能的克隆机时不改变 Run，只给出警告；`run recover` 由用户确认，规则不变。
 
 启动时刻只有秒级精度时，pid 在同一秒内被复用会被判为 `active`。这个误判只会拒绝恢复，不会接管仍在运行的 owner，因此可以接受。
 
@@ -110,6 +116,9 @@ Session 终结不释放 State 租约；租约仍由既有的显式集合 recover
 缺失历史附件时拒绝恢复，诊断列出 Run、Attempt 与缺失 family；不能从当前 worktree 重建历史。
 这项检查同时覆盖已发布内容与已完成的 Run 附件：它们引用的 family 必须存在，Content 必须完整。检查在第一笔事务写入前完成。
 因此损坏的 Run 保持原状态，不会停在 `recovering`；每次恢复都返回 `run-damaged`，其它 Run 的恢复不受影响。用户可以[显式删除](#删除损坏的-run)它。
+
+写命令在归档时按同一规则自动恢复被终态 Run 引用、且 owner 已证明终止的 Run，见[未收口的来源](../../result-retention/architecture.md#unfinished-origin)。
+同一命令要求恢复这个 Run 时，直接返回它的终态。
 
 任一步崩溃留下 `recovering`，只能由新的精确 recovery actor 重试，不能把它猜回 active 或 free。证据不足时 fail closed；没有 TTL、heartbeat expiry 或“看起来很久”接管。
 

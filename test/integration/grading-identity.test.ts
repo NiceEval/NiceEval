@@ -138,7 +138,7 @@ async function currentSlot(changes: Partial<Project> = {}) {
 const identify = async (changes?: Partial<Project>) => (await currentSlot(changes)).identity;
 
 beforeAll(async () => {
-  // The platform is part of the identity; without this, planning asks a Docker daemon.
+  // The platform is part of the identity. Without this, planning asks a Docker daemon, found through HOME.
   vi.stubEnv("DOCKER_DEFAULT_PLATFORM", "linux/amd64");
   cwd = await mkdtemp(join(await realpath(tmpdir()), "niceeval-grading-identity-"));
   await Promise.all(["evals", "experiments"].map((dir) => mkdir(join(cwd, dir))));

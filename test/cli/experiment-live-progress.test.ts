@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import fc from "fast-check";
-import { decodeExpActivityEvent } from "niceeval/experiment/host";
+import { decodeExpActivityEvent } from "niceeval/experiment";
 import { beforeAll, expect, test } from "vitest";
 import { runCliInProcess } from "../../packages/niceeval/src/cli/in-process.ts";
 import { createLifecycleProject } from "../integration/fixtures/lifecycle-sandbox/harness.ts";

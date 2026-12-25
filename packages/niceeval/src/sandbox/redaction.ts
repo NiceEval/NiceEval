@@ -8,7 +8,11 @@
 
 export const REDACTED_SENSITIVE_VALUE = "<redacted>";
 
-export type RedactEvidenceText = ((value: string) => string) & { readonly hasValues?: () => boolean };
+export type RedactEvidenceText = ((value: string) => string) & {
+  readonly hasValues?: () => boolean;
+  /** Grows with every newly registered value, so an equal count means that an earlier check still holds. */
+  readonly valueCount?: () => number;
+};
 
 export function createSensitiveTextRedactor(values: ReadonlySet<string>): RedactEvidenceText {
   let size = 0;
@@ -22,7 +26,7 @@ export function createSensitiveTextRedactor(values: ReadonlySet<string>): Redact
       }
       return pattern === undefined ? text : text.replace(pattern, REDACTED_SENSITIVE_VALUE);
     },
-    { hasValues: () => values.size > 0 },
+    { hasValues: () => values.size > 0, valueCount: () => values.size },
   );
 }
 
@@ -85,6 +89,52 @@ function sensitivePattern(values: Iterable<string>): RegExp | undefined {
   if (ordered.length === 0) return undefined;
   const pattern = ordered.map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   return new RegExp(pattern, "g");
+}
+
+/**
+ * Matcher names and previews quote their operands and may be shortened before
+ * the value is known. Also replaces the JSON- and RegExp-escaped spellings of a
+ * value, and the start of a value that an ellipsis cut off.
+ */
+export function createMatcherTextRedactor(values: Iterable<string>): (text: string) => string {
+  const ordered = [...new Set(values)].filter((value) => value.length > 0).sort((a, b) => b.length - a.length);
+  if (ordered.length === 0) return (text) => text;
+  const pattern = new RegExp(ordered.map(escapedSpellings).join("|"), "g");
+  const spellings = [...new Set(ordered.flatMap((value) => [value, JSON.stringify(value).slice(1, -1)]))];
+  return (text) => {
+    const complete = text.replace(pattern, REDACTED_SENSITIVE_VALUE);
+    if (!complete.includes("…")) return complete;
+    const [first = "", ...rest] = complete.split("…").map((part, index, parts) => {
+      if (index === parts.length - 1) return part;
+      const cut = Math.max(0, ...spellings.map((value) => cutPrefixLength(part, value)));
+      return cut === 0 ? part : `${part.slice(0, -cut)}${REDACTED_SENSITIVE_VALUE}`;
+    });
+    return [first, ...rest].join("…");
+  };
+}
+
+const MIN_CUT_PREFIX = 4;
+
+function cutPrefixLength(text: string, value: string): number {
+  for (let length = Math.min(text.length, value.length - 1); length >= MIN_CUT_PREFIX; length--) {
+    if (text.endsWith(value.slice(0, length))) return length;
+  }
+  return 0;
+}
+
+const ESCAPED_CONTROL: Readonly<Record<string, string>> = { "\n": "n", "\r": "r", "\t": "t", "\b": "b", "\f": "f" };
+
+function escapedSpellings(value: string): string {
+  let previous = "";
+  return Array.from(value.match(/\\+|[^\\]/gsu) ?? [], (part) => {
+    // The first character and one after a backslash run take no optional prefix, which keeps matching linear.
+    const prefix = previous === "" || previous.startsWith("\\") ? "" : "\\\\*";
+    previous = part;
+    if (part.startsWith("\\")) return `\\\\{${part.length},}`;
+    const control = ESCAPED_CONTROL[part];
+    if (control !== undefined) return `(?:\\\\*${part}|\\\\+${control})`;
+    return /[\p{L}\p{N}_\s]/u.test(part) ? part : `${prefix}${part.replace(/[.*+?^${}()|[\]]/g, "\\$&")}`;
+  }).join("");
 }
 
 /** 对已经是证据数据的普通对象/数组递归替换所有字符串叶子，不修改调用方对象。 */

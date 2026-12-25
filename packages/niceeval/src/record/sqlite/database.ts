@@ -1,11 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { constants, DatabaseSync, type SQLOutputValue, type StatementSync } from "node:sqlite";
-import { RECORD_SQLITE_BASELINE_SQL, RECORD_SQLITE_PREPARED_SEAL_TEMP_SQL } from "./schema.ts";
+import { RECORD_SQLITE_BASELINE_SQL, RECORD_SQLITE_TABLES_SQL, RECORD_SQLITE_TRIGGERS_SQL } from "./schema.ts";
 import { sqliteError } from "./errors.ts";
+import { assertProjectStoreReadable, assertProjectStoreWritable, RECORD_SQLITE_FILE } from "./project-store.ts";
 import { RECORD_SQLITE_FORMAT } from "./types.ts";
+
+import {
+  loadRunArchives,
+  placeNewStore,
+  planRunArchives,
+  refuseInvalidArchives,
+  runArchiveRoot,
+  type ArchivedRun,
+  type RunArchiveInvalid,
+} from "../../run/archive/index.ts";
 import { currentProcessOwnerIdentity, exactProcessState } from "../../coordination/platform/node-process-identity.ts";
 
 const MINIMUM_NODE = [24, 15, 0] as const;
@@ -65,9 +76,8 @@ function currentStatement(db: DatabaseSync, sql: string): StatementSync {
   return db.prepare(sql);
 }
 
-function currentExec(db: DatabaseSync, sql: string): void {
-  db.exec(sql);
-}
+const OTHER_FORMAT =
+  "This Record was written by an older version of NiceEval. Read it with the version that wrote it; this version does not change it.";
 
 function nodeVersionTuple(): readonly number[] {
   return process.versions.node.split(".").map((part) => Number(part));
@@ -100,19 +110,9 @@ function assertImmutableRecordReaderRuntime(): void {
   assertMinimumNode(MINIMUM_IMMUTABLE_READER_NODE, "Immutable Project Record reader");
 }
 
-/** Resolves the one ProjectDatabase while preserving custom non-project roots. */
-export function recordSqlitePath(recordStorageRoot: string): string {
-  if (recordStorageRoot.length === 0)
-    throw sqliteError("record-database-invalid", "locate", "Record storage root is empty");
-  const resolvedRoot = resolve(recordStorageRoot);
-  return basename(resolvedRoot) === "record" && basename(dirname(resolvedRoot)) === ".niceeval"
-    ? join(dirname(resolvedRoot), "record.sqlite")
-    : join(resolvedRoot, "record.sqlite");
-}
-
 function legacyRecordSqlitePath(path: string): string | undefined {
   const parent = dirname(path);
-  return basename(path) === "record.sqlite" && basename(parent) === ".niceeval"
+  return basename(path) === RECORD_SQLITE_FILE && basename(parent) === ".niceeval"
     ? join(parent, "record", "record.sqlite")
     : undefined;
 }
@@ -150,7 +150,7 @@ function assertLegacyRecordAbsent(path: string): void {
 
 function assertLegacyCoordinationEntriesAbsent(path: string): void {
   const parent = dirname(path);
-  if (basename(path) !== "record.sqlite" || basename(parent) !== ".niceeval") return;
+  if (basename(path) !== RECORD_SQLITE_FILE || basename(parent) !== ".niceeval") return;
   for (const name of ["locks", "sessions", "teardowns", "shared-state-leases", "sandboxes"] as const) {
     const legacy = join(parent, name);
     if (!pathExists(legacy)) continue;
@@ -163,6 +163,12 @@ function assertLegacyCoordinationEntriesAbsent(path: string): void {
       );
     }
   }
+}
+
+/** Files of versions that kept their state outside the store, which no version can move into it. */
+export function assertLegacyStateAbsent(path: string): void {
+  assertLegacyRecordAbsent(path);
+  assertLegacyCoordinationEntriesAbsent(path);
 }
 
 function configureCommon(db: DatabaseSync): void {
@@ -199,13 +205,6 @@ function writableAuthorizer() {
 }
 
 function readerAuthorizer(action: number, arg1: string | null, arg2: string | null, dbName: string | null): number {
-  if (dbName === "temp") {
-    const preparedTable = arg1 === "niceeval_prepared_seal_raw" || arg1 === "niceeval_prepared_seal_ordered";
-    return preparedTable &&
-      (action === constants.SQLITE_READ || action === constants.SQLITE_INSERT || action === constants.SQLITE_DELETE)
-      ? constants.SQLITE_OK
-      : constants.SQLITE_DENY;
-  }
   if (dbName !== null && dbName !== "main") return constants.SQLITE_DENY;
   if (READ_DENIED.has(action)) return constants.SQLITE_DENY;
   if (
@@ -300,22 +299,13 @@ function validateCurrentRecordDomain(connection: RecordDatabase): void {
       FROM ne19_record_metadata WHERE singleton=1`,
     ).get() as Record<string, SQLOutputValue> | undefined;
   } catch (cause) {
-    throw sqliteError(
-      "record-schema-unsupported",
-      "validate-schema",
-      "This Record was written by an older version of NiceEval. Rerun the experiment or remove this Record storage.",
-      cause,
-    );
+    throw sqliteError("record-schema-unsupported", "validate-schema", OTHER_FORMAT, cause);
   }
   if (metadata === undefined) {
     throw sqliteError("record-schema-unsupported", "validate-schema", "ProjectDatabase identity is missing");
   }
   if (decodeText(metadata.format, "record_metadata.format") !== RECORD_SQLITE_FORMAT) {
-    throw sqliteError(
-      "record-schema-unsupported",
-      "validate-schema",
-      "This Record was written by an older version of NiceEval. Rerun the experiment or remove this Record storage.",
-    );
+    throw sqliteError("record-schema-unsupported", "validate-schema", OTHER_FORMAT);
   }
   const barrierState = decodeText(metadata.barrier_state, "record_metadata.barrier_state");
   if (barrierState !== "open" && barrierState !== "draining" && barrierState !== "portable") {
@@ -359,14 +349,29 @@ export function validateExactSchema(connection: RecordDatabase): void {
   }
 }
 
+export interface CreatedStore {
+  /** False when another process created the store first; its content is then the one that counts. */
+  readonly placed: boolean;
+  readonly runs: readonly ArchivedRun[];
+  readonly invalid: readonly RunArchiveInvalid[];
+}
+
+const BOOTSTRAP_PREFIX = ".record-bootstrap-";
+
 /**
- * Publish the initial file only after the complete SQLite bootstrap commits.
- * The temporary path is on the same filesystem. A no-replace link lets
- * concurrent creators converge on the first committed file.
+ * Creates a store in a private directory on the same file system, loads the archives in the creating transaction
+ * and gives the finished file its real name without replacing another one. An interrupted creation leaves no store,
+ * only a private directory that the next creation removes.
  */
-function bootstrapRecordDatabase(path: string): void {
-  const directory = mkdtempSync(join(dirname(path), ".record-bootstrap-"));
-  const candidate = join(directory, "record.sqlite");
+export function createRecordDatabase(
+  path: string,
+  archives?: { readonly root: string; readonly invalid: "refuse" | "skip" },
+): CreatedStore {
+  const { runs, invalid } = archives === undefined ? { runs: [], invalid: [] } : planRunArchives(archives.root);
+  if (archives?.invalid === "refuse") refuseInvalidArchives(archives.root, invalid);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const directory = mkdtempSync(join(dirname(path), BOOTSTRAP_PREFIX));
+  const candidate = join(directory, basename(path));
   try {
     const db = new DatabaseSync(candidate, {
       allowExtension: false,
@@ -374,36 +379,46 @@ function bootstrapRecordDatabase(path: string): void {
       enableForeignKeyConstraints: true,
       readBigInts: true,
     });
+    const connection: RecordDatabase = { db, path: candidate, mode: "writer", statements: new Map() };
     try {
       configureCommon(db);
       db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
       requireSecureDelete(db);
       const generation = randomUUID();
       db.exec("BEGIN IMMEDIATE");
-      db.exec(RECORD_SQLITE_BASELINE_SQL);
+      db.exec(RECORD_SQLITE_TABLES_SQL);
       currentStatement(
         db,
         `INSERT INTO ne19_record_metadata(singleton,format,storage_generation,
-        created_at,barrier_state,portable_generation,portable_revision,portable_gate_id,record_payload,record_digest)
-        VALUES (1,?,?,?,'open',NULL,NULL,NULL,NULL,NULL)`,
+        created_at,barrier_state,portable_generation,portable_revision,portable_gate_id)
+        VALUES (1,?,?,?,'open',NULL,NULL,NULL)`,
       ).run(RECORD_SQLITE_FORMAT, generation, new Date().toISOString());
       currentStatement(
         db,
         `INSERT INTO ne19_coordination_state(singleton,revision,operational_generation,next_writer_sequence)
         VALUES (1,0,?,1)`,
       ).run(generation);
+      if (archives !== undefined) loadRunArchives(connection, archives.root, runs);
+      db.exec(RECORD_SQLITE_TRIGGERS_SQL);
       db.exec("COMMIT; PRAGMA wal_checkpoint(TRUNCATE);");
     } finally {
-      db.close();
+      closeRecordDatabase(connection);
     }
-    try {
-      linkSync(candidate, path);
-    } catch (cause) {
-      if (!(cause instanceof Error) || Reflect.get(cause, "code") !== "EEXIST") throw cause;
-    }
+    const placed = placeNewStore(candidate, path) === "placed";
+    if (placed) removeUnfinishedStores(dirname(path));
+    return { placed, runs, invalid };
+  } catch (cause) {
+    // The process that was first removes the directories of the others.
+    if (pathExists(path)) return { placed: false, runs, invalid };
+    throw cause;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+function removeUnfinishedStores(directory: string): void {
+  for (const name of readdirSync(directory))
+    if (name.startsWith(BOOTSTRAP_PREFIX)) rmSync(join(directory, name), { recursive: true, force: true });
 }
 
 /**
@@ -437,21 +452,25 @@ function assertNotPredecessorRecord(path: string): void {
     if (db?.isOpen) db.close();
   }
   if (verdict === "older") {
-    throw sqliteError(
-      "record-schema-unsupported",
-      "validate-schema",
-      "This Record was written by an older version of NiceEval. Rerun the experiment or remove this Record storage.",
-    );
+    throw sqliteError("record-schema-unsupported", "validate-schema", OTHER_FORMAT);
   }
 }
 
-export function openRecordWriter(path: string, busyTimeoutMs = 5_000): RecordDatabase {
+/** `onCreated` runs when this call created a missing store. Only a project's own store starts from its archives. */
+export function openRecordWriter(
+  path: string,
+  busyTimeoutMs = 5_000,
+  onCreated?: (store: CreatedStore) => void,
+): RecordDatabase {
   assertRecordSqliteRuntime();
-  assertLegacyRecordAbsent(path);
-  assertLegacyCoordinationEntriesAbsent(path);
+  assertLegacyStateAbsent(path);
+  assertProjectStoreWritable(path);
   if (!pathExists(path)) {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    bootstrapRecordDatabase(path);
+    const created = createRecordDatabase(
+      path,
+      basename(path) === RECORD_SQLITE_FILE ? { root: runArchiveRoot(dirname(path)), invalid: "refuse" } : undefined,
+    );
+    if (created.placed) onCreated?.(created);
   }
   const metadata = lstatSync(path);
   if (!metadata.isFile() || metadata.isSymbolicLink()) {
@@ -480,11 +499,14 @@ export function openRecordWriter(path: string, busyTimeoutMs = 5_000): RecordDat
 }
 
 /** Host admission path: reject legacy coordination before any in-place migration mutation. */
-export async function openHostOwnedRecordWriter(path: string, busyTimeoutMs = 5_000): Promise<RecordDatabase> {
+export async function openHostOwnedRecordWriter(
+  path: string,
+  busyTimeoutMs = 5_000,
+  onCreated?: (store: CreatedStore) => void,
+): Promise<RecordDatabase> {
   assertRecordSqliteRuntime();
-  assertLegacyRecordAbsent(path);
-  assertLegacyCoordinationEntriesAbsent(path);
-  return openRecordWriter(path, busyTimeoutMs);
+  assertLegacyStateAbsent(path);
+  return openRecordWriter(path, busyTimeoutMs, onCreated);
 }
 
 export function openRecordReader(path: string): RecordDatabase {
@@ -499,6 +521,7 @@ export function openImmutableRecordReader(path: string, snapshotBusyTimeoutMs?: 
 
 function openRecordReaderAfterRuntimeAdmission(path: string, snapshotBusyTimeoutMs?: number): RecordDatabase {
   assertLegacyRecordAbsent(path);
+  assertProjectStoreReadable(path);
   assertNotPredecessorRecord(path);
   const db = new DatabaseSync(path, {
     allowExtension: false,
@@ -512,9 +535,6 @@ function openRecordReaderAfterRuntimeAdmission(path: string, snapshotBusyTimeout
   try {
     configureCommon(db);
     requireSecureDelete(db);
-    // The main database is opened read-only. These two private TEMP tables are
-    // the only writable reader state and are required for bounded Seal sort.
-    db.exec(RECORD_SQLITE_PREPARED_SEAL_TEMP_SQL);
     db.setAuthorizer(readerAuthorizer);
     if (snapshotBusyTimeoutMs !== undefined) db.exec("BEGIN");
     validateExactSchema(connection);
@@ -543,16 +563,8 @@ export function checkpointRecordDatabase(connection: RecordDatabase): void {
 
 /** Reopen and owner admission share the caller's BEGIN IMMEDIATE transaction. */
 export function reopenProjectDatabaseOnConnection(connection: RecordDatabase): void {
-  const row = currentStatement(
-    connection.db,
-    `SELECT m.barrier_state,c.barrier_status FROM ne19_record_metadata m
-    JOIN ne19_coordination_state c ON c.singleton=m.singleton WHERE m.singleton=1`,
-  ).get() as Record<string, SQLOutputValue> | undefined;
-  if (
-    row === undefined ||
-    decodeText(row.barrier_state, "barrier_state") === "draining" ||
-    row.barrier_status === "active"
-  ) {
+  const row = currentStatement(connection.db, "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1").get();
+  if (row === undefined || decodeText(row.barrier_state, "barrier_state") === "draining") {
     throw sqliteError("record-command-conflict", "reopen", "ProjectDatabase portable gate is draining");
   }
   if (decodeText(row.barrier_state, "barrier_state") === "portable") {
@@ -644,7 +656,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
     const admittedActive = currentStatement(
       connection.db,
       `SELECT
-      (SELECT count(*) FROM ne19_run_resources WHERE terminal_state IS NULL)+
+      (SELECT count(*) FROM ne19_runs WHERE terminal_state IS NULL)+
       (SELECT count(*) FROM ne19_invocation_sessions WHERE state IN ('active','recovering'))+
       (SELECT count(*) FROM ne19_case_locks)+
       (SELECT count(*) FROM ne19_teardown_obligations)+
@@ -691,8 +703,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
       const fenced = currentStatement(
         connection.db,
         `UPDATE ne19_coordination_state SET barrier_id=?,barrier_nonce=?,barrier_host=?,
-        barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,barrier_deadline=?,barrier_requested_at=?,
-        barrier_lease_expires_at=?,barrier_status='active',barrier_active_at=?,revision=revision+1
+        barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,revision=revision+1
         WHERE singleton=1 AND barrier_id=? AND barrier_nonce=?`,
       ).run(
         gateId,
@@ -701,10 +712,6 @@ export function makeProjectDatabasePortable(path: string): boolean {
         gateOwner.pid,
         gateOwner.bootId,
         gateOwner.processStart,
-        admissionDrainDeadline,
-        Date.now(),
-        admissionDrainDeadline,
-        Date.now(),
         previous.barrier_id,
         previous.barrier_nonce,
       );
@@ -725,21 +732,9 @@ export function makeProjectDatabasePortable(path: string): boolean {
       const established = currentStatement(
         connection.db,
         `UPDATE ne19_coordination_state SET barrier_id=?,barrier_nonce=?,barrier_host=?,
-        barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,barrier_deadline=?,barrier_requested_at=?,
-        barrier_lease_expires_at=?,barrier_status='active',barrier_active_at=?,revision=revision+1
+        barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,revision=revision+1
         WHERE singleton=1 AND barrier_id IS NULL`,
-      ).run(
-        gateId,
-        gateNonce,
-        gateOwner.host,
-        gateOwner.pid,
-        gateOwner.bootId,
-        gateOwner.processStart,
-        admissionDrainDeadline,
-        Date.now(),
-        admissionDrainDeadline,
-        Date.now(),
-      );
+      ).run(gateId, gateNonce, gateOwner.host, gateOwner.pid, gateOwner.bootId, gateOwner.processStart);
       if (Number(entered.changes) !== 1 || Number(established.changes) !== 1) {
         throw sqliteError("record-command-conflict", "portable-gate", "ProjectDatabase barrier is not open");
       }
@@ -755,8 +750,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
       currentStatement(
         connection.db,
         `UPDATE ne19_coordination_state SET barrier_id=NULL,barrier_nonce=NULL,barrier_host=NULL,
-        barrier_pid=NULL,barrier_boot_id=NULL,barrier_process_start=NULL,barrier_deadline=NULL,
-        barrier_requested_at=NULL,barrier_lease_expires_at=NULL,barrier_status=NULL,barrier_active_at=NULL,
+        barrier_pid=NULL,barrier_boot_id=NULL,barrier_process_start=NULL,
         revision=revision+1 WHERE singleton=1 AND barrier_id=? AND barrier_nonce=?`,
       ).run(gateId, gateNonce);
       connection.db.exec("COMMIT");
@@ -792,7 +786,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
     connection.db.exec("BEGIN IMMEDIATE");
     const active = currentStatement(
       connection.db,
-      "SELECT count(*) AS count FROM ne19_run_resources WHERE terminal_state IS NULL",
+      "SELECT count(*) AS count FROM ne19_runs WHERE terminal_state IS NULL",
     ).get() as Record<string, SQLOutputValue>;
     if (decodeInteger(active.count, "active_runs") !== 0) {
       throw sqliteError("record-command-conflict", "portable-gate", "active Run owners prevent portable close");
@@ -811,20 +805,15 @@ export function makeProjectDatabasePortable(path: string): boolean {
         "invocation coordination work prevents portable close",
       );
     }
-    currentExec(
-      connection.db,
-      `DELETE FROM ne19_runs WHERE status!='sealed' AND NOT EXISTS
-      (SELECT 1 FROM ne19_attempt_publications WHERE origin_run_id=ne19_runs.run_id); DELETE FROM ne19_coordination_tickets;`,
-    );
+    currentStatement(connection.db, "DELETE FROM ne19_coordination_tickets").run();
     currentStatement(
       connection.db,
       `UPDATE ne19_coordination_state SET revision=revision+1,next_writer_sequence=1,
       writer_ticket_id=NULL,writer_sequence=NULL,writer_host=NULL,writer_pid=NULL,writer_deadline=NULL,
       writer_boot_id=NULL,writer_process_start=NULL,
       writer_enqueued_at=NULL,writer_nonce=NULL,writer_admitted_at=NULL,writer_lease_expires_at=NULL,
-      barrier_id=NULL,barrier_nonce=NULL,barrier_host=NULL,barrier_pid=NULL,barrier_deadline=NULL,
-      barrier_boot_id=NULL,barrier_process_start=NULL,
-      barrier_requested_at=NULL,barrier_lease_expires_at=NULL,barrier_status=NULL,barrier_active_at=NULL
+      barrier_id=NULL,barrier_nonce=NULL,barrier_host=NULL,barrier_pid=NULL,
+      barrier_boot_id=NULL,barrier_process_start=NULL
       WHERE singleton=1`,
     ).run();
     const clock = currentStatement(
@@ -865,10 +854,9 @@ export function makeProjectDatabasePortable(path: string): boolean {
     const active = currentStatement(
       reader.db,
       `SELECT
-      (SELECT count(*) FROM ne19_run_resources WHERE terminal_state IS NULL)+
-      (SELECT count(*) FROM ne19_runs r WHERE status!='sealed' AND
-        (EXISTS (SELECT 1 FROM ne19_attempts a WHERE a.origin_run_id=r.run_id AND a.publication_state!='published') OR
-         EXISTS (SELECT 1 FROM ne19_run_resources rr WHERE rr.run_id=r.run_id AND rr.terminal_state IS NULL)))+
+      (SELECT count(*) FROM ne19_runs WHERE terminal_state IS NULL)+
+      (SELECT count(*) FROM ne19_attempts WHERE phase!='published')+
+      (SELECT count(*) FROM ne19_gradings WHERE phase!='published')+
       (SELECT count(*) FROM ne19_coordination_tickets) AS count`,
     ).get() as Record<string, SQLOutputValue>;
     const invocationWork = currentStatement(

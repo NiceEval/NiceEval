@@ -18,10 +18,16 @@ interface LocatorMatch {
   readonly run: SelectedRunRef;
   readonly slotId: SlotId;
   readonly attempt: SelectedAttemptRef;
+  readonly action: string;
 }
 
 function sameReference(left: SelectedAttemptRef, right: SelectedAttemptRef): boolean {
   return left.originRunId === right.originRunId && left.attemptId === right.attemptId;
+}
+
+/** A locator without a grading names the judgement made during the execution. */
+function isExecuted(match: LocatorMatch): boolean {
+  return match.action === "executed";
 }
 
 /**
@@ -48,8 +54,9 @@ export function resolveAttemptLocator(input: {
           run: runRef,
           slotId: member.document.slotId,
           attempt: member.attempt,
+          action: member.document.action,
         };
-        if (first === undefined) {
+        if (first === undefined || (sameReference(first.attempt, current.attempt) && isExecuted(current))) {
           first = current;
         } else if (!sameReference(first.attempt, current.attempt)) {
           return { kind: "ambiguous" as const };

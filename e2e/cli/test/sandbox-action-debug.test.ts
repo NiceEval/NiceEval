@@ -3,7 +3,7 @@
 import { access, copyFile, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { decodeDebugPlanDocument, type DebugPlanDocument } from "niceeval/experiment/host";
+import { decodeDebugPlanDocument, type DebugPlanDocument } from "niceeval/experiment";
 import { cliE2E } from "./context.ts";
 
 const PRIVATE_ENV_KEY = "NICEEVAL_DEBUG_PRIVATE_TOKEN";

@@ -2,7 +2,7 @@ import * as Result from "effect/Result";
 import { nonEmptyRecordIssues, recordIssue, type RecordIssue } from "../errors/record-errors.ts";
 
 import { canonicalizeRunContext, validateRunContext } from "./run-context.ts";
-import type { AttemptDocument, MembershipAction, RecordAttemptRef, RecordSlotIdentity, RunDocument } from "./core.ts";
+import type { MembershipAction, RecordAttemptRef, RecordSlotIdentity, RunDocument } from "./core.ts";
 import { compareCanonicalIdentity } from "./identifiers.ts";
 
 function appendIssues(destination: RecordIssue[], prefix: readonly string[], nested: readonly RecordIssue[]): void {
@@ -47,10 +47,10 @@ export function validateExpectedSlots(expectedSlots: readonly RecordSlotIdentity
   return issues;
 }
 
-/** Validates invariants entirely contained by the durable `run.json`. */
+/** Validates invariants entirely contained by one Run. */
 export function validateRunDocument(run: RunDocument): readonly RecordIssue[] {
   const issues: RecordIssue[] = [];
-  if (run.completedAt < run.startedAt) {
+  if (run.completedAt !== undefined && run.completedAt < run.startedAt) {
     issues.push(recordIssue("record-run-time-order-invalid", ["completedAt"]));
   }
   const contextIssues = validateRunContext(run.context);
@@ -68,15 +68,10 @@ export function validateMemberDocument(member: {
   readonly action: MembershipAction;
   readonly attempt: RecordAttemptRef | null;
 }): readonly RecordIssue[] {
-  const requiresAttempt = member.action === "executed" || member.action === "carried" || member.action === "accepted";
+  const requiresAttempt = member.action !== "not-dispatched" && member.action !== "interrupted";
   return requiresAttempt === (member.attempt !== null)
     ? []
     : [recordIssue("record-member-action-invalid", ["attempt"])];
-}
-
-/** Attempt-local shape is fully captured by its exact schema. */
-export function validateAttemptDocument(_attempt: AttemptDocument): readonly RecordIssue[] {
-  return [];
 }
 
 /** Converts validator output to the non-empty form carried by invalid read states. */

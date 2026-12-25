@@ -134,8 +134,8 @@ export function recoverRunCaseLocksOnConnection(connection: RecordDatabase, runI
   requireOpen(connection, "recover-case-locks");
   const cases = recordStatement(
     connection,
-    `SELECT DISTINCT r.experiment_id,s.eval_id FROM ne19_run_resources r
-    JOIN ne19_run_expected_slots s ON s.run_id=r.run_id WHERE r.run_id=?`,
+    `SELECT DISTINCT r.experiment_id,s.eval_id FROM ne19_runs r
+    JOIN ne19_planned_attempts s ON s.run_id=r.run_id WHERE r.run_id=?`,
   ).all(runId);
   for (const row of cases) {
     const caseId = JSON.stringify([text(row, "experiment_id"), text(row, "eval_id")]);

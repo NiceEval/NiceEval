@@ -4,13 +4,13 @@ sidebarTitle: "Inspection SDK 读数"
 description: "使用 niceeval/inspection/host 的 withInspectionReader 从本地或脱敏导出的 Record 读取 Run、Experiment 快照与 Attempt 详情，驱动自定义脚本与静态展示站。"
 ---
 
-日常查看结果用 `niceeval show` 和 `niceeval view` 就够了。但当你需要把评估数据同步进仓库 `README.md`、生成跨版本对比图，或者像 [NiceEval-Eval](/zh/examples/showcase-niceeval-eval) 与 [Obsidian Task Center](/zh/examples/showcase-obsidian-task-center) 那样搭建静态成绩单站时，不要直接打开 `.niceeval/record.sqlite` 写 SQL——表结构可能随版本调整。
+日常查看结果用 `niceeval show` 和 `niceeval view` 就够了。但当你需要把评估数据同步进仓库 `README.md`、生成跨版本对比图，或者像 [NiceEval-Eval](/zh/examples/showcase-niceeval-eval) 与 [Obsidian Task Center](/zh/examples/showcase-obsidian-task-center) 那样搭建静态成绩单站时，不要直接打开 `.niceeval/record-4.sqlite` 写 SQL——表结构可能随版本调整。
 
 官方入口是 `niceeval/inspection/host` 提供的 `withInspectionReader`。它把一次读取固定在同一个发布点上，提供强类型的高层读取方法，并内置脱敏与边界裁剪能力。
 
 ## 打开 Reader 并列出 Run
 
-`withInspectionReader` 负责打开 Record 并在回调结束时自动关闭连接，默认读取当前项目的 `.niceeval/record.sqlite`，也可通过 `recordPath` 读取 `niceeval run export --public` 导出的单文件：
+`withInspectionReader` 负责打开 Record 并在回调结束时自动关闭连接，默认读取当前项目的 `.niceeval/record-4.sqlite`，也可通过 `recordPath` 读取 `niceeval run export --public` 导出的单文件：
 
 ```ts
 import { withInspectionReader } from "niceeval/inspection/host";

@@ -22,7 +22,7 @@ export type RecordRootConstructionError =
   | { readonly code: "record-root-file-url-invalid" };
 
 export interface RecordRootPaths {
-  /** The Host-owned project storage directory containing `record.sqlite`. */
+  /** The Host-owned project storage directory containing the result store. */
   readonly portableRoot: string;
 }
 

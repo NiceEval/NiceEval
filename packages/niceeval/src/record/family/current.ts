@@ -1,3 +1,4 @@
+import { archivedRunRecordAttachment } from "./archived-run/definition.ts";
 import { identityManifestsRecordAttachment } from "./identity-manifests/definition.ts";
 import { experimentPresentationRecordAttachment } from "./experiment-presentation/definition.ts";
 import { evalPresentationRecordAttachment } from "./eval-presentation/definition.ts";
@@ -20,6 +21,7 @@ import {
   attemptRunnerDiagnosticsRecordAttachment,
   runRunnerDiagnosticsRecordAttachment,
 } from "./runner-diagnostics/definition.ts";
+import { interactionLogRecordAttachment } from "./interaction-log/definition.ts";
 import { sandboxCommandsRecordAttachment } from "./sandbox-commands/definition.ts";
 import { sourcesRecordAttachment } from "./sources/definition.ts";
 import { turnContextsRecordAttachment } from "./turn-contexts/definition.ts";
@@ -35,6 +37,7 @@ export const NiceEvalRecordAttachments = Object.freeze({
   agentTurns: agentTurnsRecordAttachment,
   turnContexts: turnContextsRecordAttachment,
   sandboxCommands: sandboxCommandsRecordAttachment,
+  interactionLog: interactionLogRecordAttachment,
   runnerActivities: Object.freeze({
     attempt: attemptRunnerActivitiesRecordAttachment,
     run: runRunnerActivitiesRecordAttachment,
@@ -50,6 +53,7 @@ export const NiceEvalRecordAttachments = Object.freeze({
   experimentPresentation: experimentPresentationRecordAttachment,
   evalPresentation: evalPresentationRecordAttachment,
   sources: sourcesRecordAttachment,
+  archivedRun: archivedRunRecordAttachment,
   artifacts: Object.freeze({
     attempt: attemptArtifactsRecordAttachment,
     run: runArtifactsRecordAttachment,
@@ -69,6 +73,7 @@ export const NiceEvalCurrentRecordAttachments = Object.freeze({
   agentTurns: current(agentTurnsRecordAttachment),
   turnContexts: current(turnContextsRecordAttachment),
   sandboxCommands: current(sandboxCommandsRecordAttachment),
+  interactionLog: current(interactionLogRecordAttachment),
   runnerActivities: Object.freeze({
     attempt: current(attemptRunnerActivitiesRecordAttachment),
     run: current(runRunnerActivitiesRecordAttachment),
@@ -84,6 +89,7 @@ export const NiceEvalCurrentRecordAttachments = Object.freeze({
   experimentPresentation: current(experimentPresentationRecordAttachment),
   evalPresentation: current(evalPresentationRecordAttachment),
   sources: current(sourcesRecordAttachment),
+  archivedRun: current(archivedRunRecordAttachment),
   artifacts: Object.freeze({
     attempt: current(attemptArtifactsRecordAttachment),
     run: current(runArtifactsRecordAttachment),

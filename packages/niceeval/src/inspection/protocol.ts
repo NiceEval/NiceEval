@@ -7,7 +7,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { AssertionEntryIdSchema } from "../assertions/record/codec.ts";
-import { ATTEMPT_LOCATOR_PATTERN } from "../attempt-locator.ts";
+import { GRADED_LOCATOR_PATTERN } from "../attempt-locator.ts";
 import { ArtifactIdSchema, ExperimentIdSchema, RunIdSchema } from "../record/codec/identifiers.ts";
 import {
   InspectionArtifactLimitSchema,
@@ -44,9 +44,9 @@ import {
 import { AssertionMatrixSchema } from "./assertion-matrix.ts";
 
 const AttemptLocatorSchema = Schema.String.pipe(
-  Schema.refine((value): value is string => ATTEMPT_LOCATOR_PATTERN.test(value), {
+  Schema.refine((value): value is string => GRADED_LOCATOR_PATTERN.test(value), {
     identifier: "AttemptLocator",
-    description: "a canonical @-prefixed Attempt locator",
+    description: "a canonical @-prefixed Attempt locator, optionally with a grading ID",
   }),
 );
 
@@ -61,7 +61,7 @@ const operation = <Kind extends string, Fields extends Schema.Struct.Fields>(kin
   Schema.Struct({ kind: Schema.Literal(kind), ...fields });
 
 const SourceSchema = Schema.Struct({
-  kind: Schema.Literals(["project-record", "external-record"]),
+  kind: Schema.Literals(["project-record", "project-archive", "external-record"]),
   publicationCutoffIdentity: Schema.String,
 });
 const PublicationCutoffSchema = Schema.Struct({
@@ -128,7 +128,7 @@ const CompareSuccessMetadataSchema = SuccessMetadataSchema.pipe(
 );
 
 const ArtifactsResultSchema = Schema.Union([
-  Schema.Struct({ state: Schema.Literal("not-recorded") }),
+  Schema.Struct({ state: Schema.Literals(["not-recorded", "not-archived"]) }),
   Schema.Struct({
     state: Schema.Literal("available"),
     value: InspectionArtifactsValueSchema,
@@ -284,7 +284,7 @@ export const inspectionProtocolRegistry = Object.freeze({
           nextOffset: Schema.NullOr(Schema.Number),
         }),
         Schema.Struct({ state: Schema.Literal("invalid") }),
-        Schema.Struct({ state: Schema.Literal("not-recorded") }),
+        Schema.Struct({ state: Schema.Literals(["not-recorded", "not-archived"]) }),
       ]),
     },
     factKinds: ["assertions"],

@@ -4,7 +4,7 @@ sidebarTitle: "强杀后恢复"
 description: "进程被 kill -9、CI 超时或断电中断后，保留已经跑完的结果，结束失去进程的 Run，并收回遗留的 Sandbox。"
 ---
 
-`niceeval exp` 被 `kill -9`、CI 时限或断电直接中断时，进程没有机会收尾。已经跑完的 Attempt 仍保存在项目的 `.niceeval/record.sqlite` 里，可以照常查看；还没跑完的不会留下写了一半的结果。
+`niceeval exp` 被 `kill -9`、CI 时限或断电直接中断时，进程没有机会收尾。已经跑完的 Attempt 仍保存在项目的 `.niceeval/record-4.sqlite` 里，可以照常查看；还没跑完的不会留下写了一半的结果。
 
 正常按 Ctrl+C 或发送 SIGTERM 时，NiceEval 会自己收尾：保存已经完成的 Attempt，并把其余计划要跑的 Attempt 标成被中断。本页只处理进程没有机会收尾的情况。
 

@@ -419,6 +419,7 @@ details.niceeval-assertion-list { margin: 0 0 8px; }
 .niceeval-assertion-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .niceeval-assertion-facts dd p,
 .niceeval-assertion-facts dd pre { box-sizing: border-box; max-width: 100%; margin: 0; }
+.niceeval-grading-facts ul { margin: 0; padding: 0; list-style: none; }
 .niceeval-attempt-summary-kpis > .niceeval-kpi { padding: 10px 12px; }
 
 /* ---- Waterfall 原语(时间树与瀑布) ---- */
@@ -2112,9 +2113,10 @@ html.niceeval-view-document {
   text-size-adjust: 100%;
 }
 
+/* Not `inherit`: the content of <details> would inherit content-box from its ::details-content. */
 html.niceeval-view-document *,
 html.niceeval-view-document *::before,
-html.niceeval-view-document *::after { box-sizing: inherit; }
+html.niceeval-view-document *::after { box-sizing: border-box; }
 
 html.niceeval-view-document body {
   min-height: 100vh;

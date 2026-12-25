@@ -9,17 +9,14 @@ import {
   admitAttachment,
   admitAttempt,
   admitContent,
+  admitGrading,
   discardAttempt,
-  beginRun,
-  fenceRunFinalization,
-  publishRunSeal,
-  prepareRunFinalization,
-  readRecordCore,
+  discardGrading,
+  finalizeAttachment,
+  sealAttempt,
+  sealGrading,
   stageAttachmentReferences,
   stageCollectionItems,
-  stageRunFinalMetadata,
-  stageRunPublicationMetadata,
-  stageSealEntries,
 } from "./storage.ts";
 import {
   encodeStorageWorkerFailure,
@@ -56,15 +53,18 @@ import {
 import type { InvocationCommand } from "./worker-protocol.ts";
 import type { RunCommand } from "./worker-protocol.ts";
 import {
-  bindAttemptReferenceOnConnection,
-  closeRunResourceOnConnection,
-  createRunResourceOnConnection,
+  bindReferenceOnConnection,
+  closeRunOnConnection,
+  createRunOnConnection,
   currentPublicationCutoffOnConnection,
-  deleteRunResourceOnConnection,
-  publishOriginAttemptOnConnection,
-  readPublishedAttemptOnConnection,
+  deleteRunOnConnection,
+  placeRunArchiveOnConnection,
+  readRunArchiveIndexOnConnection,
+  readRunDamageOnConnection,
+  publishExecutionOnConnection,
+  publishRegradeOnConnection,
   readRunResourceOnConnection,
-  recoverRunResourceOnConnection,
+  recoverRunOnConnection,
   stateRunClock,
   listRunResourcesOnConnection,
 } from "../../run/storage/sqlite.ts";
@@ -97,7 +97,6 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
   switch (request.operation) {
     case "initialize":
     case "close":
-    case "read-record-core":
     case "admission":
       return false;
     case "registry":
@@ -110,46 +109,51 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
       return (
         request.command._tag !== "run-cutoff" &&
         request.command._tag !== "run-read" &&
+        request.command._tag !== "run-damage" &&
+        request.command._tag !== "run-archive-index" &&
+        // Takes the write lock, but changes files only.
+        request.command._tag !== "run-archive-place" &&
         request.command._tag !== "run-export" &&
-        request.command._tag !== "run-list" &&
-        request.command._tag !== "run-read-attempt"
+        request.command._tag !== "run-list"
       );
-    case "begin-run":
     case "admit-attempt":
     case "discard-attempt":
+    case "seal-attempt":
+    case "admit-grading":
+    case "discard-grading":
+    case "seal-grading":
     case "append-run-sources":
     case "admit-attachment":
+    case "finalize-attachment":
     case "stage-content-batch":
     case "admit-content":
-    case "stage-final-metadata":
-    case "stage-publication-metadata":
-    case "prepare-finalization":
-    case "fence-finalization":
     case "stage-attachment-references":
     case "stage-collection-items":
-    case "stage-seal-entries":
     case "append-content-chunks":
-    case "publish-run-seal":
       return true;
   }
 }
 
+/** The deadline of the first write for a new Run, sent alone or together with its Invocation Session. */
+function admissionDeadline(request: StorageWorkerRequest): number | undefined {
+  if (request.operation === "invocation" && request.command._tag === "invocation-create")
+    return request.command.input.deadlineEpochMs;
+  if (request.operation === "run" && request.command._tag === "run-create")
+    return request.command.input.deadlineEpochMs;
+  return undefined;
+}
+
 function assertMutationAuthority(connection: RecordDatabase, request: StorageWorkerRequest): void {
   if (!isWorkerMutation(request)) return;
-  const state = recordStatement(
-    connection,
-    `SELECT m.barrier_state,c.barrier_status
-    FROM ne19_record_metadata m JOIN ne19_coordination_state c ON c.singleton=m.singleton
-    WHERE m.singleton=1`,
-  ).get() as { barrier_state: string; barrier_status: string | null } | undefined;
+  const state = recordStatement(connection, "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1").get();
   // Invocation admission and Run maintenance own their atomic reopen. Keep
-  // rejecting draining databases and active write freezes before dispatch.
+  // rejecting draining databases before dispatch.
   const reopensPortable =
+    admissionDeadline(request) !== undefined ||
     (request.operation === "run" &&
       (request.command._tag === "run-delete" ||
         request.command._tag === "run-import" ||
-        request.command._tag === "run-recover")) ||
-    (request.operation === "invocation" && request.command._tag === "invocation-create");
+        request.command._tag === "run-recover"));
   if (
     state === undefined ||
     (state.barrier_state !== "open" && !(reopensPortable && state.barrier_state === "portable"))
@@ -158,13 +162,6 @@ function assertMutationAuthority(connection: RecordDatabase, request: StorageWor
       "record-command-conflict",
       request.operation,
       "ProjectDatabase mutation is blocked by the portable barrier",
-    );
-  }
-  if (state.barrier_status === "active") {
-    throw sqliteError(
-      "record-command-conflict",
-      request.operation,
-      "ProjectDatabase mutation is blocked by the active write freeze",
     );
   }
 }
@@ -249,23 +246,29 @@ function executeRun(connection: RecordDatabase, command: RunCommand): StorageWor
     case "run-cutoff":
       return currentPublicationCutoffOnConnection(connection);
     case "run-create":
-      return createRunResourceOnConnection(connection, command.input);
-    case "run-publish-attempt":
-      return publishOriginAttemptOnConnection(connection, command.input);
+      return createRunOnConnection(connection, command.input);
+    case "run-publish-execution":
+      return publishExecutionOnConnection(connection, command.input);
+    case "run-publish-regrade":
+      return publishRegradeOnConnection(connection, command.input);
     case "run-bind-reference":
-      return bindAttemptReferenceOnConnection(connection, command.input);
+      return bindReferenceOnConnection(connection, command.input);
     case "run-close":
-      return closeRunResourceOnConnection(connection, command.input);
+      return closeRunOnConnection(connection, command.input);
     case "run-recover":
-      return recoverRunResourceOnConnection(connection, command.input);
+      return recoverRunOnConnection(connection, command.input);
+    case "run-damage":
+      return readRunDamageOnConnection(connection, command.runId);
+    case "run-archive-index":
+      return readRunArchiveIndexOnConnection(connection);
+    case "run-archive-place":
+      return placeRunArchiveOnConnection(connection, command.input);
     case "run-delete":
-      return deleteRunResourceOnConnection(connection, command.input);
+      return deleteRunOnConnection(connection, command.input, command.archiveRoot);
     case "run-read":
       return readRunResourceOnConnection(connection, command.runId, command.cutoff);
     case "run-list":
       return listRunResourcesOnConnection(connection, command.input);
-    case "run-read-attempt":
-      return readPublishedAttemptOnConnection(connection, command.attemptId, command.cutoff);
   }
 }
 
@@ -293,6 +296,7 @@ function responseTransferList(value: unknown): readonly ArrayBuffer[] {
 
 if (!isMainThread && parentPort !== null) {
   let connection: RecordDatabase | undefined;
+  let loadedRuns = 0;
   let queue = Promise.resolve();
 
   const requireConnection = (): RecordDatabase => {
@@ -301,19 +305,18 @@ if (!isMainThread && parentPort !== null) {
   };
 
   const execute = async (request: StorageWorkerRequest): Promise<StorageWorkerResult> => {
-    if (request.operation === "invocation" && request.command._tag === "invocation-create") {
+    const admissionDeadlineEpochMs = admissionDeadline(request);
+    if (admissionDeadlineEpochMs !== undefined) {
       // No Run exists yet. Admission may wait for a gate, but must never reopen
       // a draining database or write through a maintenance freeze.
       while (true) {
         const state = recordStatement(
           requireConnection(),
-          `SELECT m.barrier_state,c.barrier_status FROM ne19_record_metadata m
-          JOIN ne19_coordination_state c ON c.singleton=m.singleton WHERE m.singleton=1`,
-        ).get() as { barrier_state: string; barrier_status: string | null } | undefined;
-        if (state?.barrier_state !== "draining" && state?.barrier_status !== "active") {
+          "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1",
+        ).get();
+        if (state?.barrier_state !== "draining") {
           try {
-            assertMutationAuthority(requireConnection(), request);
-            return executeInvocation(requireConnection(), request.command);
+            return await dispatch(request);
           } catch (cause) {
             // A different connection may enter draining after the read above.
             // Only retry this uncommitted admission transaction, never a Run.
@@ -321,36 +324,52 @@ if (!isMainThread && parentPort !== null) {
               state === undefined ||
               !(cause instanceof SqliteRecordError) ||
               cause.code !== "record-command-conflict" ||
-              !["invocation", "reopen", "create-invocation"].includes(cause.operation)
+              !["invocation", "run", "reopen", "create-invocation"].includes(cause.operation)
             )
               throw cause;
           }
         }
-        if (Date.now() >= request.command.input.deadlineEpochMs)
+        if (Date.now() >= admissionDeadlineEpochMs)
           throw sqliteError(
             "record-write-busy",
-            "invocation",
-            "Invocation admission timed out waiting for the portable gate",
+            request.operation,
+            "Run admission timed out waiting for the portable gate",
           );
         await setTimeout(10);
       }
     }
+    return dispatch(request);
+  };
+
+  const dispatch = async (request: StorageWorkerRequest): Promise<StorageWorkerResult> => {
     if (request.operation !== "initialize" && request.operation !== "close") {
       assertMutationAuthority(requireConnection(), request);
     }
     switch (request.operation) {
       case "initialize":
         if (connection !== undefined) throw new Error("Record storage worker is already initialized");
-        connection = await openHostOwnedRecordWriter(request.databasePath, request.busyTimeoutMs);
-        return undefined;
-      case "begin-run":
-        beginRun(requireConnection(), request.input);
-        return undefined;
+        connection = await openHostOwnedRecordWriter(request.databasePath, request.busyTimeoutMs, ({ runs }) => {
+          loadedRuns = runs.length;
+        });
+        return loadedRuns;
       case "admit-attempt":
         admitAttempt(requireConnection(), request.input);
         return undefined;
       case "discard-attempt":
         discardAttempt(requireConnection(), request.input);
+        return undefined;
+      case "seal-attempt":
+        return sealAttempt(requireConnection(), request.input);
+      case "admit-grading":
+        admitGrading(requireConnection(), request.input);
+        return undefined;
+      case "discard-grading":
+        discardGrading(requireConnection(), request.input);
+        return undefined;
+      case "seal-grading":
+        return sealGrading(requireConnection(), request.input);
+      case "finalize-attachment":
+        finalizeAttachment(requireConnection(), request.input);
         return undefined;
       case "append-run-sources":
         appendRunSources(requireConnection(), request.input);
@@ -364,34 +383,17 @@ if (!isMainThread && parentPort !== null) {
       case "admit-content":
         admitContent(requireConnection(), request.input);
         return undefined;
-      case "stage-final-metadata":
-        stageRunFinalMetadata(requireConnection(), request.input);
-        return undefined;
-      case "stage-publication-metadata":
-        stageRunPublicationMetadata(requireConnection(), request.input);
-        return undefined;
-      case "prepare-finalization":
-        return prepareRunFinalization(requireConnection(), request.input);
-      case "fence-finalization":
-        return fenceRunFinalization(requireConnection(), request.input);
       case "stage-attachment-references":
         stageAttachmentReferences(requireConnection(), request.input);
         return undefined;
       case "stage-collection-items":
         stageCollectionItems(requireConnection(), request.input);
         return undefined;
-      case "stage-seal-entries":
-        return stageSealEntries(requireConnection(), request.input);
       case "append-content-chunks":
         appendContentChunks(requireConnection(), request.input);
         // SQLite has synchronously consumed these immutable buffers. Return
         // their ownership to the producer so a bounded pool can reuse them.
         return request.input.chunks.map((chunk) => chunk.bytes);
-      case "publish-run-seal":
-        publishRunSeal(requireConnection(), request.input);
-        return undefined;
-      case "read-record-core":
-        return readRecordCore(requireConnection());
       case "registry": {
         const database = requireConnection();
         const command = request.command;

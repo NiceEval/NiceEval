@@ -6,7 +6,7 @@ description: "用 show 和 view 读取运行记录。"
 
 运行评估用 `niceeval exp`。读取结果有三条路：脚本和 CI 用 `niceeval show --json` 取 JSON，人和 Coding Agent 在终端用 `niceeval show` 逐层查看，在浏览器里审阅用 `niceeval view`。
 
-三条路读的是同一份运行记录 `.niceeval/record.sqlite`。每次读取开始时，NiceEval 会固定一个可见边界：此刻已经写入的结果都能看到，之后写入的不会混进这次读取。所属 Run 还在运行时，已经写入的 Attempt 也能读到。
+三条路读的是同一份运行记录 `.niceeval/record-4.sqlite`。每次读取开始时，NiceEval 会固定一个可见边界：此刻已经写入的结果都能看到，之后写入的不会混进这次读取。所属 Run 还在运行时，已经写入的 Attempt 也能读到。
 
 把 `niceeval exp` 的输出接到管道时，stdout 仍会显示进度。每行带上 Experiment、评估用例和 Attempt 序号。同一个 Attempt 每秒最多输出一次，内容没变就不重复输出。直接在终端里运行时显示动态面板。脚本要读结构化结果时加 `--json`。
 
@@ -41,7 +41,6 @@ description: "用 show 和 view 读取运行记录。"
 | `source-slot-missing` | 最近来源 Run 没有这个 Attempt 槽位 | 常见于增加次数；核对 `--dry --json` 后重跑缺口 |
 | `source-member-missing` | 来源 Run 有计划槽位，但没有已发布的 Attempt 成员 | 可能尚在执行或已中断；先 `niceeval show run:<run-id>`，结束后重跑缺口 |
 | `source-core-invalid` | 来源的核心记录或关联不合法 | 保留证据，用 `niceeval show run:<run-id>` 取证并报告；不要改写 Record |
-| `source-publication-unavailable` | 来源 Attempt 的发布证据不可用 | 用 `niceeval show @<locator>` 取证；确认运行结束后重跑缺口 |
 | `source-attachment-unavailable` | 沿用所需附件未记录或缺失 | 用 `niceeval show @<locator> assertions` 和 `timing` 取证，再重跑 |
 | `source-attachment-unsupported` | 当前安装版本不支持来源附件 | 核对安装版本，用 `niceeval show @<locator>` 保存诊断并报告 |
 | `source-attachment-invalid` | 所需附件内容无效 | 保留记录，用 `niceeval show @<locator>` 取证并报告 |
@@ -159,7 +158,7 @@ niceeval view @<locator> fc_<id>
 | 让脚本或 CI 取得稳定的 JSON | `niceeval show --json` |
 | 人或 Coding Agent 在终端查看总览、Run、Experiment 或 Attempt 的摘要 | `niceeval show` |
 | 在浏览器里审阅总览或某个 Run | `niceeval view` |
-| 在另一台机器上读取同一份结果 | 复制 `.niceeval/record.sqlite`，再用 `--record` 指定它 |
+| 在另一台机器上读取同一份结果 | 复制 `.niceeval/record-4.sqlite`，再用 `--record` 指定它 |
 
 ## 发现和恢复 Run
 
@@ -240,13 +239,14 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--orphaned` | `niceeval run recover` | boolean | 恢复已冻结候选集中可证明 owner 已终止的 Run。 |
 | `--run` | `niceeval run export` | string[] | 选择要导出的精确 Run ID；可重复传入。 |
 | `--out` | `niceeval run export` | string | 将导出的单文件 Record 写到指定路径。 |
-| `--overwrite` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | boolean | Atomically replace an existing file at --out during export. |
-| `--public` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | boolean | Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record. |
-| `--env-file` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | string | Path to an env file whose secret values are redacted during --public export (defaults to .env). |
+| `--overwrite` | `niceeval run export` | boolean | Atomically replace an existing file at --out during export. |
+| `--public` | `niceeval run export` | boolean | Prune oversized raw blobs and optional internal families, redact secrets and host paths, and re-seal as a valid public portable Record. |
+| `--env-file` | `niceeval run export` | string | Path to an env file whose secret values are redacted during --public export (defaults to .env). |
 | `--invocation` | `niceeval run list` | string | 按一个精确的 Invocation ID 筛选 Run。 |
-| `--json` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | boolean | 以 JSON 输出 Run 结果。 |
+| `--dry` | `niceeval run upgrade` | boolean | 列出将建立的结果库与会载入的 Run，不写入。 |
+| `--json` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export`、`niceeval run upgrade` | boolean | 以 JSON 输出 Run 结果。 |
 | `--yes` | `niceeval run recover`、`niceeval run delete` | boolean | 确认 Run 恢复或删除。 |
-| `--help` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export` | boolean | 打印 Run 命令的帮助。 |
+| `--help` | `niceeval run list`、`niceeval run recover`、`niceeval run delete`、`niceeval run import`、`niceeval run export`、`niceeval run upgrade` | boolean | 打印 Run 命令的帮助。 |
 | `--json` | `niceeval show`、`niceeval compare` | boolean | 写出该命令的机器文档或事件流。 |
 | `--explain` | `niceeval show` | boolean | Explain the facts read by this selection. |
 | `--record` | `niceeval show` | string | 读取一个外部 canonical SQLite Record。 |
@@ -297,4 +297,4 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 
 评估用例的准备链结算后即可派发；其它配对可以继续准备。相同频率的线性 action 共用一个准备实例，只在配对终端、分叉或频率变化处发布缓存。
 
-用 `niceeval exp status <id>` 查看未结算的准备节点、阶段开始时间与 Provider 原生实例标识。加 `--json` 可供脚本读取同一组观察值。机器调用方可从 `niceeval/experiment/host` 导入 `decodeExpPrepareEvent` 和 `decodeSessionShowDocument` 校验输出。
+用 `niceeval exp status <id>` 查看未结算的准备节点、阶段开始时间与 Provider 原生实例标识。加 `--json` 可供脚本读取同一组观察值。机器调用方可从 `niceeval/experiment` 导入 `decodeExpPrepareEvent` 和 `decodeSessionShowDocument` 校验输出。

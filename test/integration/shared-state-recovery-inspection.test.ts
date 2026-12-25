@@ -38,7 +38,7 @@ afterAll(async () => {
 // @feature docs/feature/state/README.md#shared-state-recovery
 test("recovery inspection reads committed owner evidence while another connection holds the write lock", async () => {
   expect(committed).toMatchObject({ status: "ready", evidence: { key: recoveryKey, heartbeatAt: expect.any(String) } });
-  const writer = new DatabaseSync(join(cwd, ".niceeval", "record.sqlite"));
+  const writer = new DatabaseSync(join(cwd, ".niceeval", "record-4.sqlite"));
   try {
     writer.exec("BEGIN IMMEDIATE");
     expect(await inspect()).toEqual(committed);

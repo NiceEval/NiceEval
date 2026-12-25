@@ -59,9 +59,9 @@ export default defineExperiment({
 
 ## 多开终端时 Sandbox 不共享
 
-Sandbox 只在一次 `niceeval exp` 命令内部复用。两个终端同时跑同一个实验时，各有各的 Run 和 Sandbox，NiceEval 不会把一个进程里正在运行的 Sandbox 交给另一个进程。两边都可以把结果写进同一个项目的 `.niceeval/record.sqlite`，不需要为此拆开结果文件。
+Sandbox 只在一次 `niceeval exp` 命令内部复用。两个终端同时跑同一个实验时，各有各的 Run 和 Sandbox，NiceEval 不会把一个进程里正在运行的 Sandbox 交给另一个进程。两边都可以把结果写进同一个项目的 `.niceeval/record-4.sqlite`，不需要为此拆开结果文件。
 
-要复制或归档 `.niceeval/record.sqlite`，等命令成功结束后再做。运行中的 SQLite 文件不能当作可搬运的快照。
+要复制或归档 `.niceeval/record-4.sqlite`，等命令成功结束后再做。运行中的 SQLite 文件不能当作可搬运的快照。
 
 如果每个 Sandbox 只保留自己的临时状态，两边可以同时跑不同的评估用例。动态 `.before()` 回调要恢复、回存同一份外部 checkpoint 时，给 Experiment 声明一个稳定、不含秘密的 key：
 

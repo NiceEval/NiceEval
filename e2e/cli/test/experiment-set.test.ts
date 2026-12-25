@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { decodeExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument } from "niceeval/experiment";
 import { cliE2E } from "./context.ts";
 
 // @feature docs/feature/experiments/cli/README.md

@@ -392,7 +392,7 @@ describe("portable trace", () => {
     toolAgentLocator = publishedLocator("truncated-tool");
 
     const portableRecord = join(cwd, "portable-trace.sqlite");
-    await copyFile(join(cwd, ".niceeval", "record.sqlite"), portableRecord);
+    await copyFile(join(cwd, ".niceeval", "record-4.sqlite"), portableRecord);
     await rm(join(cwd, ".niceeval"), { recursive: true, force: true });
     // Every rule reads the same immutable relocated Record. Validate and pin it once.
     facts = await Effect.runPromise(openInspectionSource(externalInspectionSource(cwd, portableRecord)).pipe(Scope.provide(recordScope)));

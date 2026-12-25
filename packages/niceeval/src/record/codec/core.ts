@@ -20,17 +20,15 @@ import {
   AttemptDocumentSchema as CurrentAttemptDocumentSchema,
   MemberDocumentDefinition,
   MemberDocumentSchema as CurrentMemberDocumentSchema,
-  RecordDocumentDefinition,
   RecordSlotIdentitySchema as CurrentRecordSlotIdentitySchema,
   RunDocumentDefinition,
   RunDocumentSchema as CurrentRunDocumentSchema,
 } from "../model/definition.ts";
-import type { AttemptDocument, MemberDocument, RecordDocument, RunDocument } from "../model/core.ts";
+import type { AttemptDocument, MemberDocument, RunDocument } from "../model/core.ts";
 
 /** Kept as the one exact Schema options object for nearby non-Core codecs. */
 export const RecordExactParseOptions = RecordSchemaParseOptions;
 
-export type RecordDocumentEncoded = RecordJsonObject;
 export type RunDocumentEncoded = RecordJsonObject;
 export type MemberDocumentEncoded = RecordJsonObject;
 export type AttemptDocumentEncoded = RecordJsonObject;
@@ -38,27 +36,6 @@ export const RecordSlotIdentitySchema = CurrentRecordSlotIdentitySchema;
 export const RunDocumentSchema = CurrentRunDocumentSchema;
 export const MemberDocumentSchema = CurrentMemberDocumentSchema;
 export const AttemptDocumentSchema = CurrentAttemptDocumentSchema;
-
-const CurrentAttemptPublicationClosureSchema = Schema.Struct({
-  originRun: RunDocumentSchema,
-});
-export const AttemptPublicationClosureSchema = CurrentAttemptPublicationClosureSchema;
-export type AttemptPublicationClosure = Schema.Schema.Type<typeof AttemptPublicationClosureSchema>;
-type EncodedRunDocument = Schema.Codec.Encoded<typeof RunDocumentSchema>;
-const decodeClosure = Schema.decodeUnknownResult(AttemptPublicationClosureSchema, {
-  errors: "all",
-  onExcessProperty: "error",
-});
-
-export function attemptPublicationClosure(originRun: EncodedRunDocument): {
-  readonly originRun: EncodedRunDocument;
-} {
-  return { originRun };
-}
-
-export function decodeAttemptPublicationClosure(input: unknown): Result.Result<AttemptPublicationClosure, unknown> {
-  return decodeClosure(input);
-}
 
 function schemaFailure(document: RecordCodecDocument): RecordCodecError {
   return recordCodecError({
@@ -124,14 +101,6 @@ function encodeDefinition<Value>(
 }
 
 /** Current Core codecs are thin adapters over the current definition declarations. */
-export function decodeRecordDocument(input: unknown): Result.Result<RecordDocument, RecordCodecError> {
-  return decodeDefinition("record", RecordDocumentDefinition, input);
-}
-
-export function encodeRecordDocument(value: RecordDocument): Result.Result<RecordDocumentEncoded, RecordCodecError> {
-  return encodeDefinition("record", RecordDocumentDefinition, value);
-}
-
 export function decodeRunDocument(input: unknown): Result.Result<RunDocument, RecordCodecError> {
   return decodeDefinition("run", RunDocumentDefinition, input);
 }

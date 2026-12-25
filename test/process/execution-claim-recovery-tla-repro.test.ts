@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { execa } from "execa";
-import { coordinationHost } from "niceeval/coordination/host";
 import { runHost } from "niceeval/run/host";
 import { expect, test } from "vitest";
 import {
@@ -12,6 +11,8 @@ import {
   ProjectStateDatabaseLive,
 } from "../../packages/niceeval/src/record/sqlite/project-state-database.ts";
 import type { CaseCoordinationCommand, StorageWorkerResult } from "../../packages/niceeval/src/record/sqlite/worker-protocol.ts";
+import { acquireCaseLockEffect } from "../../packages/niceeval/src/runner/lock.ts";
+import { currentProcessOwnerIdentity } from "../../packages/niceeval/src/runner/node-process-identity.ts";
 import { createRecordProject, waitForGate } from "../integration/fixtures/record-harness/project.ts";
 
 // @feature docs/feature/experiments/README.md#concurrency-and-queues
@@ -42,13 +43,9 @@ test("the same claim call continues when Run recovery clears the dead owner befo
     let recovered = false;
     await Effect.runPromise(
       Effect.gen(function* () {
-        const claim = yield* coordinationHost.claimExecution({
-          projectDatabaseRoot: join(cwd, ".niceeval"),
-          experimentId: "runs",
-          evalId: "held",
-        });
-        yield* claim.release;
-        expect(claim.caseTakenOver).toBe(false);
+        const claim = yield* acquireCaseLockEffect(join(cwd, ".niceeval"), "runs", "held", currentProcessOwnerIdentity());
+        yield* claim.claim.release;
+        expect(claim.takenOver).toBe(false);
         expect((yield* runHost.get({ cwd, runId: run.runId })).run.state).toBe("interrupted");
       }).pipe(
         Effect.updateService(ProjectStateDatabase, (database) => ({

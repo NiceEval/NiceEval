@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -24,7 +24,7 @@ describe("workspace-access domain: validation, symlink normalization, three-valu
   let outsideDir: string;
 
   beforeAll(() => {
-    tempRoot = mkdtempSync(join(tmpdir(), "niceeval-ws-access-"));
+    tempRoot = mkdtempSync(join(realpathSync(tmpdir()), "niceeval-ws-access-"));
     workspaceDir = join(tempRoot, "workspace");
     outsideDir = join(tempRoot, "outside");
     mkdirSync(join(workspaceDir, "src"), { recursive: true });

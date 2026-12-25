@@ -9,6 +9,7 @@ import { Effect } from "effect";
 import { experimentHost } from "niceeval/experiment/host";
 import { decodeRunDocument } from "niceeval/run";
 import { runHost } from "niceeval/run/host";
+import { withInspectionQuery } from "niceeval/inspection/host";
 import { invokeCli } from "../integration/fixtures/judge-harness/harness.ts";
 import { createRecordProject, openGate, waitForGate } from "../integration/fixtures/record-harness/project.ts";
 
@@ -21,15 +22,14 @@ const start = (cwd: string, args: readonly string[], nodeArgs: readonly string[]
     reject: false,
   });
 
-function pauseBeforeFirstRunWrite(cwd: string): readonly string[] {
-  // begin-run is dispatched after writer admission commits. Pause the CLI
-  // before it can send the batch or release its ticket on the way out.
+/** Stops the CLI just before it sends the first matching storage command, with nothing released on the way out. */
+function pauseBefore(cwd: string, command: string): readonly string[] {
   const preload = `
     import { writeFileSync } from "node:fs";
     import { Worker } from "node:worker_threads";
     const postMessage = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, ...args) {
-      if (message?.operation === "begin-run") {
+      if ([message?.operation, message?.command?._tag].includes(${JSON.stringify(command)})) {
         writeFileSync(${JSON.stringify(join(cwd, "gates/entered"))}, "1");
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
       }
@@ -79,7 +79,7 @@ test("after SIGKILL recovery closes the Session and preserves readable published
     });
     expect(closed.slots.map((slot) => slot.executionIdentityDigest)).toEqual(beforeRecovery.slots.map((slot) => slot.executionIdentityDigest));
     const portable = join(cwd, "portable.sqlite");
-    await copyFile(join(cwd, ".niceeval/record.sqlite"), portable);
+    await copyFile(join(cwd, ".niceeval/record-4.sqlite"), portable);
     const sourceAfter = await invokeCli(cwd, ["show", published.attemptLocator, "source", "--record", portable, "--json"]);
     expect(sourceAfter.code, sourceAfter.stderr || sourceAfter.stdout).toBe(0);
     expect(JSON.parse(sourceAfter.stdout)).toMatchObject({ sources: { state: "available", items: expect.arrayContaining([
@@ -116,7 +116,7 @@ test.each(["during an Eval", "with an admitted writer"] as const)("exact Run rec
   const child = start(
     cwd,
     ["exp", "--experiment", "runs", "--experiment", "sibling", "--rerun", "all", "--json"],
-    interruption === "with an admitted writer" ? pauseBeforeFirstRunWrite(cwd) : [],
+    interruption === "with an admitted writer" ? pauseBefore(cwd, "admit-attachment") : [],
   );
   try {
     await Promise.race([
@@ -149,7 +149,7 @@ test.each(["during an Eval", "with an admitted writer"] as const)("exact Run rec
       ]),
     });
     const portable = join(cwd, "portable.sqlite");
-    await copyFile(join(cwd, ".niceeval/record.sqlite"), portable);
+    await copyFile(join(cwd, ".niceeval/record-4.sqlite"), portable);
     const portableRuns = await invokeCli(cwd, ["run", "list", "--record", portable, "--json"]);
     expect(portableRuns.code, portableRuns.stderr || portableRuns.stdout).toBe(0);
     expect(decodeRunDocument(JSON.parse(portableRuns.stdout))).toMatchObject({
@@ -162,6 +162,52 @@ test.each(["during an Eval", "with an admitted writer"] as const)("exact Run rec
         ]),
       },
     });
+  } finally {
+    child.kill("SIGKILL");
+    await child;
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+// @feature docs/feature/run/README.md#interrupt-recovery
+test.each([
+  { phase: "being written", command: "seal-grading", published: 0 },
+  { phase: "sealed but unpublished", command: "run-publish-execution", published: 0 },
+  { phase: "published", command: "run-close", published: 1 },
+])("SIGKILL while a grading is $phase leaves $published readable results", { timeout: 30_000 }, async ({ command, published }) => {
+  const cwd = await createRecordProject("niceeval-grading-recovery-", { held: false });
+  const child = start(cwd, ["exp", "runs", "--json"], pauseBefore(cwd, command));
+  const read = async (runId: string) => (await Effect.runPromise(runHost.get({ cwd, runId }))).run;
+  try {
+    await Promise.race([
+      waitForGate(cwd, "entered"),
+      child.then((result) => {
+        throw new Error(`exp exited early\n${result.stderr}`);
+      }),
+    ]);
+    const { runId } = (await Effect.runPromise(runHost.list({ cwd }))).runs[0]!;
+    child.kill("SIGKILL");
+    expect((await child).signal).toBe("SIGKILL");
+    const before = await read(runId);
+    expect(before.slots[0]!.publication.state).toBe(published === 1 ? "published" : "pending");
+
+    await Effect.runPromise(runHost.recover({ cwd, runId }));
+    const recovered = await read(runId);
+    expect(recovered).toMatchObject({ state: "interrupted", coverage: { expected: 1, published, missing: 1 - published } });
+    const repeated = await Effect.runPromise(Effect.result(runHost.recover({ cwd, runId })));
+    expect(repeated).toMatchObject({ _tag: "Failure", failure: { code: "run-terminal" } });
+    expect(await read(runId)).toEqual(recovered);
+
+    const { publication } = recovered.slots[0]!;
+    if (publication.state !== "published") {
+      expect(publication).toMatchObject({ state: "absent", reason: "interrupted-before-publication" });
+      return;
+    }
+    expect(publication).toEqual(before.slots[0]!.publication);
+    const { attempt } = await withInspectionQuery({ cwd }, (query) =>
+      query.inspect({ kind: "attempt.get", locator: publication.attemptLocator }),
+    );
+    expect(attempt.verdict).toBe("passed");
   } finally {
     child.kill("SIGKILL");
     await child;

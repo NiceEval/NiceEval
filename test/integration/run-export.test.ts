@@ -231,10 +231,14 @@ export default defineExperiment({
     expect(dirRes.stderr).toContain("Export output path is a directory");
 
     // Reject targeting the live project Record database (directly and via symlink), even with --overwrite.
-    const liveDb = join(cwd, ".niceeval", "record.sqlite");
+    const liveDb = join(cwd, ".niceeval", "record-4.sqlite");
     const liveRes = await invokeCli(cwd, ["run", "export", "--experiment", "study", "--out", liveDb, "--overwrite"]);
     expect(liveRes.code).toBe(1);
-    expect(liveRes.stderr).toContain("cannot target the project Record database");
+    expect(liveRes.stderr).toContain("cannot use a result store name in the project .niceeval directory");
+
+    const olderName = await invokeCli(cwd, ["run", "export", "--experiment", "study", "--out", join(cwd, ".niceeval", "record.sqlite"), "--overwrite", "--json"]);
+    expect(olderName.code).toBe(1);
+    expect(olderName.stderr).toContain("cannot use a result store name in the project .niceeval directory");
 
     const liveSymlink = join(cwd, "link-to-live.sqlite");
     await symlink(liveDb, liveSymlink);
@@ -248,7 +252,7 @@ export default defineExperiment({
       "--overwrite",
     ]);
     expect(symlinkRes.code).toBe(1);
-    expect(symlinkRes.stderr).toContain("cannot target the project Record database");
+    expect(symlinkRes.stderr).toContain("cannot use a result store name in the project .niceeval directory");
 
     // Fail closed when explicit --env-file does not exist.
     const missingEnvOut = join(cwd, "should-not-exist.sqlite");

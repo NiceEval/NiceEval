@@ -13,7 +13,7 @@ import type {
 } from "../../assertions/record/model.ts";
 import { sealedAssertionResult } from "../../assertions/record/model.ts";
 import type { AssertionsAttachment } from "../../record/family/assertions/definition.ts";
-import type { AttemptDocument } from "../../record/model/core.ts";
+import type { AttemptOutcome, GradingSkip } from "../../record/model/core.ts";
 
 /**
  * Eval folds consume the Assertions owner's sealed-result contract directly.
@@ -53,13 +53,16 @@ export const EvaluationAttemptFactsSchema = Schema.Struct({
 
 export type EvaluationAttemptFacts = Schema.toType<typeof EvaluationAttemptFactsSchema>["Type"];
 
-export type RecordedAttemptFoldInput = Pick<AttemptDocument, "outcome" | "terminal" | "explicitSkipReason"> & {
+/** The outcome comes from the Attempt; the skip and the Assertions come from one of its gradings. */
+export interface RecordedAttemptFoldInput {
+  readonly outcome: AttemptOutcome;
+  readonly skip: GradingSkip | undefined;
   readonly assertions: AssertionsAttachment;
   readonly evaluationKind?: "pass" | "score" | undefined;
-};
+}
 
-export function recordedAttemptExecutionFailed(input: Pick<RecordedAttemptFoldInput, "outcome" | "terminal">): boolean {
-  return input.outcome === "errored" || input.outcome === "interrupted" || input.terminal?.kind === "cancelled";
+export function recordedAttemptExecutionFailed(input: Pick<RecordedAttemptFoldInput, "outcome">): boolean {
+  return input.outcome !== "completed";
 }
 
 export function inferAssertionsEvaluationKind(assertions: AssertionsAttachment): "pass" | "score" {
@@ -73,8 +76,7 @@ export function recordedAttemptFacts(input: RecordedAttemptFoldInput): Evaluatio
   return {
     evaluationKind,
     execution: recordedAttemptExecutionFailed(input) ? "errored" : "completed",
-    explicitlySkipped:
-      input.explicitSkipReason !== undefined || (input.outcome === "cancelled" && input.terminal?.kind !== "cancelled"),
+    explicitlySkipped: input.skip !== undefined,
     assertions: input.assertions.entries.map((entry) => ({
       required: entry.policy.requirement.state === "available" && entry.policy.requirement.value === "required",
       result: sealedAssertionResult(entry),

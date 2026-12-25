@@ -7,7 +7,7 @@ description: "Understand where run results are stored, and what each of the thre
 After a run ends, you might read results in the terminal, browse conversations in a browser, or have a CI script read JSON. All three see the same results with different layouts. This page explains where results are stored, how they are read out, and what each of the three read entry points is responsible for.
 
 ```text
-.niceeval/record.sqlite in the project (published Runs and Attempts)
+.niceeval/record-4.sqlite in the project (published Runs and Attempts)
         ↓
 NiceEval's fixed built-in queries
         ↓
@@ -16,7 +16,7 @@ show --json (JSON) | show (terminal) | view (browser)
 
 ## Results are stored in one file
 
-Each project's run results are stored in `.niceeval/record.sqlite`. This is Record. When `niceeval exp` starts, it creates a Run and records every Attempt planned for this run. Each Attempt publishes on its own as soon as it finishes and can be read right away, without waiting for the whole Run to end. Published Attempts and ended Runs are never modified again.
+Each project's run results are stored in `.niceeval/record-4.sqlite`. This is Record. When `niceeval exp` starts, it creates a Run and records every Attempt planned for this run. Each Attempt publishes on its own as soon as it finishes and can be read right away, without waiting for the whole Run to end. Published Attempts and ended Runs are never modified again.
 
 After a run has fully ended, the file itself can be copied or archived. To read a copy someone gave you, add `--record <file>` to `show`. NiceEval fully validates the file first, then opens it read-only.
 

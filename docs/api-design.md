@@ -135,7 +135,7 @@ niceeval view run:<run-id>
 
 `view` 只读取项目内 canonical `.niceeval/record-4.sqlite`，没有持久数据源参数；source 与 transport 规则见 [Insight CLI](feature/insight/cli.md)。
 
-深度应用组合使用 [公开 Host composition SDK](architecture.md#公开-host-composition-sdk)。
+公开与内部的程序入口见[架构](architecture.md#程序入口与内部-host)。
 `niceeval/inspection` 导出跨运行时的协议 registry、Schema、类型与完整 document decoder。
 Node.js 应用通过 [Inspection Host](feature/inspection/library.md) 在回调作用域内查询固定 operation。
 Host 拥有 reader、facts、SQLite 与 source selection。
@@ -282,7 +282,7 @@ loadRecord(root);                                 // 差：若返回 reader，lo
 ### 领域副作用与物理写入
 
 ```ts
-await runHost.delete({ runId });              // 好：按具名领域操作删除 Run
+await runHost.delete({ cwd, runId });         // 好：按具名领域操作删除 Run
 deleteRecordRows({ runId });                  // 差：暴露物理持久格式
 processArtifacts(input);                      // 差：process 没有用户可判断的结果
 ```

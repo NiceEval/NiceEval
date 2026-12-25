@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 
 import type { RefreshResult } from "../../../router.tsx";
+import type { ViewGenerationDescriptor } from "../../../../http-protocol.ts";
 import { AttemptRoute } from "../attempt/AttemptRoute.tsx";
 import { useCurrentGeneration } from "../data/index.ts";
 import { ResultsRoute } from "../results/ResultsPage.tsx";
@@ -35,6 +36,8 @@ interface InsightRuntimeSnapshotBase {
   readonly manifest: ViewManifest;
   readonly overview: ClosedOverview;
   readonly presentation: PreparedInsightPresentation | undefined;
+  /** Set when the results were loaded from archives. */
+  readonly archive: ViewGenerationDescriptor["archive"] | undefined;
 }
 
 export type InsightRuntimeSnapshot = InsightRuntimeSnapshotBase &
@@ -51,7 +54,7 @@ export function InsightApp({
   readonly checkForUpdate: () => Promise<"stale" | "available" | "none">;
 }) {
   const generation = useCurrentGeneration();
-  const { manifest, presentation } = generation.snapshot as InsightRuntimeSnapshot;
+  const { manifest, presentation, archive } = generation.snapshot as InsightRuntimeSnapshot;
   const { acquire, interactionLocked, recoveryRequired } = useRefreshNavigationLock();
   const { t } = useTranslation();
   if (recoveryRequired)
@@ -69,6 +72,7 @@ export function InsightApp({
       <InsightShell
         manifest={manifest}
         presentation={presentation}
+        archive={archive ?? undefined}
         refresh={() => refresh(acquire)}
         checkForUpdate={checkForUpdate}
         interactionLocked={interactionLocked}
@@ -82,10 +86,12 @@ function InsightShell({
   interactionLocked,
   manifest,
   presentation,
+  archive,
   refresh,
 }: {
   readonly manifest: ViewManifest;
   readonly presentation: PreparedInsightPresentation | undefined;
+  readonly archive: ArchiveSource | undefined;
   readonly refresh: () => Promise<RefreshResult>;
   readonly checkForUpdate: () => Promise<"stale" | "available" | "none">;
   readonly interactionLocked: boolean;
@@ -259,6 +265,7 @@ function InsightShell({
         </div>
       </header>
       <main className="niceeval-view-main" inert={interactionLocked ? true : undefined}>
+        {archive === undefined ? null : <ArchiveNotice {...archive} />}
         <SurfaceView
           key={`background:${surfaceKey(surfaces.background)}`}
           surface={surfaces.background}
@@ -273,6 +280,21 @@ function InsightShell({
         )}
       </main>
     </div>
+  );
+}
+
+type ArchiveSource = NonNullable<InsightRuntimeSnapshot["archive"]>;
+
+function ArchiveNotice({ runs, other }: ArchiveSource): ReactElement {
+  const { t } = useTranslation();
+  function reason(): string {
+    if (other === null) return t("archive.noStore");
+    return t(other.newer ? "archive.newerStore" : "archive.earlierStore", { store: `.niceeval/${other.store}` });
+  }
+  return (
+    <p className="niceeval-archive-notice" role="note">
+      {t("archive.reading", { count: runs, reason: reason() })}
+    </p>
   );
 }
 

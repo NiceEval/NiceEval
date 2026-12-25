@@ -4,7 +4,7 @@ import { runnerE2E } from "./context.ts";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { decodeSessionListDocument, decodeSessionShowDocument } from "niceeval/experiment/host";
+import { decodeSessionListDocument, decodeSessionShowDocument } from "niceeval/experiment";
 
 // @feature docs/feature/adapters/README.md
 test.concurrent("install 就地修复后复检，成功时不准备或上传 staged payload", async () => {

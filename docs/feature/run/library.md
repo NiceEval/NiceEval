@@ -1,7 +1,29 @@
 # Run Library
 
-`niceeval/run/host` 是 Node.js 应用的公开 Host 入口，提供高层、受支持的 runHost。替代 CLI、Node Web host 与深度应用集成使用同一组领域操作，不能取得
-SQLite、transaction、generic writer、migration、generation 或物理路径。该入口不承诺在浏览器或其它非 Node 运行时加载；跨运行时的只读协议使用 `niceeval/run`。
+程序读取 Run 有两种方式：用 [Inspection Host](../inspection/library.md#high-level-reader) 的 `withInspectionReader` 直接读取项目 Record，
+或用 `niceeval/run` 解码 CLI 的 JSON 输出。删除、恢复与其它生命周期操作只经 [CLI](cli.md)。
+
+## 解码 CLI 输出
+
+`niceeval/run` 是 Run machine document 的只读、纯协议入口。它导出
+`RunListDocument`、`RunGetDocument`、两者的 Schema 与唯一 `decodeRunDocument(input)` decoder。
+正式 TypeScript document、Run summary/detail/Planned attempt 类型直接由这组 Run Schema 派生。
+
+decoder 严格接受 CLI `run list --json` 的 `operation: "run.list"` 或 `show run:<run-id> --json` 的
+`operation: "run.get"`。输出以 `operation` 区分操作，不带版本 envelope。错误 operation、闭合集取值、嵌套多余字段和顶层多余字段都会被拒绝。
+
+该入口不包含读取、SQLite、writer、delete、recover 或 migration 能力。
+
+## State 只读事实
+
+`RunResult.run.sandboxState` 与 `RunGetDocument.run.sandboxState` 使用 [RunSandboxState](../state/library.md#结果形状)。
+同一 `niceeval/run` Schema 导出 State 的全部只读类型，严格验证关联、闭合集与数组对应关系；不增加写 API。
+历史缺失为 unavailable，新运行无 State 为 known 空数组；portable Record 也保留完整 execution 事实。
+
+## 内部 Run Host
+
+`runHost` 是 CLI 使用的内部操作面，不是公开导出，形状可以随实现改变。它不能取得
+SQLite、transaction、generic writer、migration、generation 或物理路径。
 
 ```ts
 interface RunHost {
@@ -10,14 +32,6 @@ interface RunHost {
   readonly delete: (request: RunDeleteRequest) => Effect<RunDeleteReceipt, RunDeleteError>;
   readonly recover: (request: RunRecoverRequest) => Effect<RunRecoverReceipt, RunRecoverError>;
 }
-```
-
-```ts
-import { Effect } from "effect";
-import { runHost } from "niceeval/run/host";
-
-const page = await Effect.runPromise(runHost.list({ cwd: process.cwd() }));
-console.log(page.runs.map((run) => run.runId));
 ```
 
 `list` 的过滤与 CLI 的选项一一对应，省略的字段不参与过滤：
@@ -50,29 +64,14 @@ interface RunListRequest {
 正常领域拒绝不作为 defect 抛出，也不改写既有 Run 事实。
 租约集合尚未释放时，delete 通过 RunDeleteError 返回 `run-lease-recovery-required`；与 [CLI 删除规则](cli.md) 相同。
 删除最后一个未删除的 Run 而 Session 仍未终结时，返回 `run-session-recovery-required`，规则同上。
+恢复[损坏的 Run](cli.md#损坏的-run) 时，`RunRecoverError` 的 code 是 `run-damaged`，`missing` 列出缺失的附件。
+删除它而旧 owner 不能证明已终止时，`RunDeleteError` 的 code 是 `run-owner-termination-unproven`。
 `run-archive-delete-failed` 表示归档目录不能移除，Run 与归档都没有改变。
 
 `RunRecoverReceipt` 返回 `{ runId: string, state: "completed" | "interrupted" | "failed" }`。
 active 或 recovering Run 恢复为 interrupted；终态 Run 仅修复遗留 aggregate 或 Session，receipt 保留原 state，既有结果不变。
 
-Runner 通过内部、owner-scoped capability 创建 Run、发布 Attempt 与收口；这些写能力不导出给 Eval、Adapter、Plugin
-或第三方 Host。运行事实只经 NiceEval 具名 typed collector、Adapter 能力或其它已发布领域 API 进入。
+Runner 通过内部、owner-scoped capability 创建 Run、发布 Attempt 与收口；这些写能力不导出给 Eval、Adapter 或 Plugin。运行事实只经 NiceEval 具名 typed collector、Adapter 能力或其它已发布领域 API 进入。
 
 NiceEval 不导出通用 durable definition/session、Record Host、snapshot/export 或 maintenance API。`runHost` 的结果是
-关闭的领域值；任何调用方都不能提交 SQL、表名、文件路径或持久格式扩展。
-
-`niceeval/run` 是 Run machine document 的只读、纯协议入口。它导出
-`RunListDocument`、`RunGetDocument`、两者的 Schema 与唯一 `decodeRunDocument(input)` decoder。
-正式 TypeScript document、Run summary/detail/Planned attempt 类型直接由这组 Run Schema 派生。
-
-decoder 严格接受 CLI `run list --json` 的 `operation: "run.list"` 或 `show run:<run-id> --json` 的
-`operation: "run.get"`。输出以 `operation` 区分操作，不带版本 envelope。错误 operation、闭合集取值、嵌套多余字段和顶层多余字段都会被拒绝。
-
-该入口不包含 `runHost`、SQLite、writer、delete、recover 或 migration 能力；需要生命周期操作的应用仍显式使用
-`niceeval/run/host`。
-
-## State 只读事实
-
-`RunResult.run.sandboxState` 与 `RunGetDocument.run.sandboxState` 使用 [RunSandboxState](../state/library.md#结果形状)。
-同一 `niceeval/run` Schema 导出 State 的全部只读类型，严格验证关联、闭合集与数组对应关系；不增加写 API。
-历史缺失为 unavailable，新运行无 State 为 known 空数组；portable Record 也保留完整 execution 事实。
+关闭的领域值；CLI 也不能提交 SQL、表名、文件路径或持久格式扩展。

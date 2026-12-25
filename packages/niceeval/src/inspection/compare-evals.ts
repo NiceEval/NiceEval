@@ -2,7 +2,7 @@
 // @concord-implements docs/feature/inspection/architecture.md#paired-eval-difference
 import * as Schema from "effect/Schema";
 import { dropOutcome, mean, neededEvidence, pairedDifference } from "./paired-difference.ts";
-import type { InspectionAttemptResult } from "./results.ts";
+import { InspectionAttemptResultSchema, type InspectionAttemptResult } from "./results.ts";
 
 const ExcludedAttemptsSchema = Schema.Struct({
   errored: Schema.Number,
@@ -20,6 +20,11 @@ const CandidateGapsSchema = Schema.Struct({
   evalIds: Schema.Array(Schema.String),
 });
 const MetricNameSchema = Schema.Literals(["pass-rate", "score"]);
+const GradedResultSchema = Schema.Struct({
+  locator: Schema.String,
+  verdict: InspectionAttemptResultSchema.fields.verdict,
+  score: InspectionAttemptResultSchema.fields.score,
+});
 const SampleRangeSchema = Schema.Struct({ min: Schema.Number, max: Schema.Number });
 
 export const EvalDifferenceSchema = Schema.Struct({
@@ -52,13 +57,21 @@ export const EvalDifferenceSchema = Schema.Struct({
   excluded: Schema.Struct({
     left: ExcludedAttemptsSchema,
     right: ExcludedAttemptsSchema,
-    /** Attempts reused by both sides; one execution cannot show a difference from itself. */
+    /** Attempts on both sides, whatever their gradings; one execution cannot show a difference from itself. */
     sharedAttempts: Schema.Number,
     /** Evals without a usable sample of the same metric on both sides. */
     evalsWithoutPair: Schema.Number,
     /** Evaluation kinds with usable baseline samples but no Eval to compare. */
     metricsWithoutPair: Schema.Array(MetricNameSchema),
   }),
+  /** Shared Attempts whose gradings differ. Only the criteria changed, so they are not part of any difference. */
+  sameExecution: Schema.Array(
+    Schema.Struct({ evalId: Schema.String, left: GradedResultSchema, right: GradedResultSchema }),
+  ),
+  /** Compared Evals whose samples were graded with different criteria on the two sides. */
+  criteriaChangedEvalIds: Schema.Array(Schema.String),
+  /** Why no Eval could be compared; null when at least one was. */
+  noPairReason: Schema.NullOr(Schema.Literals(["no-usable-samples", "same-executions"])),
   candidateGaps: Schema.Array(Schema.Struct({ metric: MetricNameSchema, ...CandidateGapsSchema.fields })),
 });
 export const DropGateSchema = Schema.Struct({
@@ -87,12 +100,25 @@ type Metric = EvalDifference["metrics"][number]["metric"];
 const METRICS = ["pass-rate", "score"] as const;
 const outcomeOf = (metric: Metric) => (metric === "pass-rate" ? "binary" : "graded");
 
+/** A locator names a grading, so only `executionId` tells whether two results are independent samples. */
+interface GradedAttempt extends Pick<InspectionAttemptResult, "verdict" | "score"> {
+  readonly locator: string;
+  readonly executionId: string;
+  readonly grading: {
+    readonly id: string;
+    /** Digest of the criteria. */
+    readonly identity: string;
+    /** Higher for a grading published later. */
+    readonly order: number;
+  };
+}
+
 /** One planned position on one side. */
 export interface ComparisonOutcome {
   /** Experiment that must match on both sides, or an empty string when two Experiments are compared. */
   readonly stratum: string;
   readonly evalId: string;
-  readonly attempt: ({ readonly locator: string } & Pick<InspectionAttemptResult, "verdict" | "score">) | undefined;
+  readonly attempt: GradedAttempt | undefined;
   /** The position has no Attempt because an earlier one already satisfied early exit. */
   readonly stoppedEarly?: boolean;
 }
@@ -101,17 +127,57 @@ interface Sample {
   readonly evalId: string;
   readonly stratum: string;
   readonly metric: Metric;
+  readonly criteria: string;
   readonly value: number;
   readonly possible: number;
 }
 
-export function compareEvals(left: readonly ComparisonOutcome[], right: readonly ComparisonOutcome[]): EvalDifference {
-  const rightLocators = new Set(right.flatMap(({ attempt }) => (attempt === undefined ? [] : [attempt.locator])));
-  const shared = new Set(
-    left.flatMap(({ attempt }) =>
-      attempt !== undefined && rightLocators.has(attempt.locator) ? [attempt.locator] : [],
-    ),
+/** Runs on one side can hold several gradings of one execution; the latest one represents it. */
+function latestGradings(outcomes: readonly ComparisonOutcome[]): ReadonlyMap<string, GradedAttempt> {
+  const latest = new Map<string, GradedAttempt>();
+  for (const { attempt } of outcomes) {
+    if (attempt === undefined) continue;
+    const known = latest.get(attempt.executionId);
+    if (known === undefined || attempt.grading.order > known.grading.order) latest.set(attempt.executionId, attempt);
+  }
+  return latest;
+}
+
+function withLatestGrading(
+  outcomes: readonly ComparisonOutcome[],
+  latest: ReadonlyMap<string, GradedAttempt>,
+): readonly ComparisonOutcome[] {
+  return outcomes.map((outcome) =>
+    outcome.attempt === undefined ? outcome : { ...outcome, attempt: latest.get(outcome.attempt.executionId)! },
   );
+}
+
+/** Pairs the gradings of every execution that both sides graded differently. */
+function regradedExecutions(
+  left: readonly ComparisonOutcome[],
+  right: ReadonlyMap<string, GradedAttempt>,
+): EvalDifference["sameExecution"] {
+  const result = ({ locator, verdict, score }: GradedAttempt) => ({ locator, verdict, score });
+  const pairs = new Map<string, EvalDifference["sameExecution"][number]>();
+  for (const { evalId, attempt } of left) {
+    const other = attempt === undefined ? undefined : right.get(attempt.executionId);
+    if (attempt === undefined || other === undefined || other.grading.id === attempt.grading.id) continue;
+    pairs.set(attempt.executionId, { evalId, left: result(attempt), right: result(other) });
+  }
+  return [...pairs.values()].sort(
+    (a, b) => a.evalId.localeCompare(b.evalId) || a.left.locator.localeCompare(b.left.locator),
+  );
+}
+
+export function compareEvals(
+  leftOutcomes: readonly ComparisonOutcome[],
+  rightOutcomes: readonly ComparisonOutcome[],
+): EvalDifference {
+  const latest = { left: latestGradings(leftOutcomes), right: latestGradings(rightOutcomes) };
+  const left = withLatestGrading(leftOutcomes, latest.left);
+  const right = withLatestGrading(rightOutcomes, latest.right);
+  const shared = new Set([...latest.left.keys()].filter((id) => latest.right.has(id)));
+  const sameExecution = regradedExecutions(left, latest.right);
   const sides = { left: collectSamples(left, shared), right: collectSamples(right, shared) };
   const evals = [...new Set([...left, ...right].map(({ evalId }) => evalId))].sort().flatMap((evalId) =>
     METRICS.flatMap((metric) => {
@@ -120,6 +186,11 @@ export function compareEvals(left: readonly ComparisonOutcome[], right: readonly
     }),
   );
   const paired = new Set(evals.map(({ evalId }) => evalId));
+  function noPairReason(): EvalDifference["noPairReason"] {
+    if (evals.length > 0) return null;
+    const onlyShared = [...latest.left.keys(), ...latest.right.keys()].every((id) => shared.has(id));
+    return sameExecution.length > 0 && onlyShared ? "same-executions" : "no-usable-samples";
+  }
   return {
     method: "paired-eval-t",
     confidence: 0.95,
@@ -152,6 +223,11 @@ export function compareEvals(left: readonly ComparisonOutcome[], right: readonly
           [...sides.left.samples.values()].flat().some((sample) => sample.metric === metric),
       ),
     },
+    sameExecution,
+    criteriaChangedEvalIds: evals
+      .filter(({ evalId, metric }) => criteriaChanged(evalId, metric, sides.left.samples, sides.right.samples))
+      .map(({ evalId }) => evalId),
+    noPairReason: noPairReason(),
     candidateGaps: candidateGaps(left, right),
   };
 }
@@ -238,8 +314,8 @@ function candidateGaps(
       let usable = false;
       for (const { attempt, stoppedEarly } of candidates.get(key) ?? []) {
         if (attempt === undefined && stoppedEarly === true) continue;
-        if (attempt !== undefined && seen.has(attempt.locator)) continue;
-        if (attempt !== undefined) seen.add(attempt.locator);
+        if (attempt !== undefined && seen.has(attempt.executionId)) continue;
+        if (attempt !== undefined) seen.add(attempt.executionId);
         const kind = attempt === undefined ? "missing" : classify(attempt);
         if (kind === metric) usable = true;
         if (kind === "pass-rate" || kind === "score") continue;
@@ -268,37 +344,52 @@ function collectSamples(outcomes: readonly ComparisonOutcome[], shared: Readonly
       continue;
     }
     // Several Runs on one side can reuse one Attempt; it is still one sample.
-    if (shared.has(attempt.locator) || seen.has(attempt.locator)) continue;
-    seen.add(attempt.locator);
+    if (shared.has(attempt.executionId) || seen.has(attempt.executionId)) continue;
+    seen.add(attempt.executionId);
     const metric = classify(attempt);
     if (metric !== "pass-rate" && metric !== "score") {
       excluded[metric]++;
       continue;
     }
     const { verdict, score } = attempt;
+    const criteria = attempt.grading.identity;
     const list = samples.get(evalId) ?? [];
     if (metric === "score" && score.state === "complete")
-      list.push({ stratum, evalId, metric, value: score.earned, possible: score.possible });
-    else list.push({ stratum, evalId, metric, value: verdict === "passed" ? 100 : 0, possible: 100 });
+      list.push({ stratum, evalId, metric, criteria, value: score.earned, possible: score.possible });
+    else list.push({ stratum, evalId, metric, criteria, value: verdict === "passed" ? 100 : 0, possible: 100 });
     samples.set(evalId, list);
   }
   return { samples, excluded };
 }
 
-function compareEval(
-  evalId: string,
-  metric: Metric,
-  leftSamples: ReadonlyMap<string, readonly Sample[]>,
-  rightSamples: ReadonlyMap<string, readonly Sample[]>,
-): EvalDifference["evals"][number] | undefined {
+type Samples = ReadonlyMap<string, readonly Sample[]>;
+
+/** Samples of the Experiments that measured the Eval on both sides. */
+function pairedSamples(evalId: string, metric: Metric, leftSamples: Samples, rightSamples: Samples) {
   const left = (leftSamples.get(evalId) ?? []).filter((sample) => sample.metric === metric);
   const right = (rightSamples.get(evalId) ?? []).filter((sample) => sample.metric === metric);
   const strata = [...new Set(left.map(({ stratum }) => stratum))].filter((stratum) =>
     right.some((sample) => sample.stratum === stratum),
   );
+  const used = (samples: readonly Sample[]) => samples.filter(({ stratum }) => strata.includes(stratum));
+  return { strata, left: used(left), right: used(right) };
+}
+
+function criteriaChanged(evalId: string, metric: Metric, leftSamples: Samples, rightSamples: Samples): boolean {
+  const { left, right } = pairedSamples(evalId, metric, leftSamples, rightSamples);
+  const criteria = (samples: readonly Sample[]) =>
+    JSON.stringify([...new Set(samples.map((sample) => sample.criteria))].sort());
+  return criteria(left) !== criteria(right);
+}
+
+function compareEval(
+  evalId: string,
+  metric: Metric,
+  leftSamples: Samples,
+  rightSamples: Samples,
+): EvalDifference["evals"][number] | undefined {
+  const { strata, left: usedLeft, right: usedRight } = pairedSamples(evalId, metric, leftSamples, rightSamples);
   if (strata.length === 0) return undefined;
-  const usedLeft = left.filter(({ stratum }) => strata.includes(stratum));
-  const usedRight = right.filter(({ stratum }) => strata.includes(stratum));
   // An Attempt that stopped early records fewer possible points; the largest total is the full Eval.
   const possible = Math.max(...[...usedLeft, ...usedRight].map((sample) => sample.possible));
   // The same Eval in several Experiments stays one unit; each Experiment carries equal weight.

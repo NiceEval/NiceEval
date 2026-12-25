@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { normalizeExternalCause, type ExternalCause } from "../../shared/external-cause.ts";
+import type { RecordAttachmentOwner } from "../model/core.ts";
 
 /** Attachment-local data and closure failures for the closed fixed catalog. */
 export const RecordAttachmentIssueCodeSchema = Schema.Literals([
@@ -69,13 +70,13 @@ export type RecordAttachmentSpiFailure =
     }
   | {
       readonly code: "duplicate-family";
-      readonly owner: "run" | "attempt";
+      readonly owner: RecordAttachmentOwner;
       readonly family: string;
     }
   | {
       readonly code: "owner-mismatch";
-      readonly expected: "run" | "attempt";
-      readonly actual: "run" | "attempt";
+      readonly expected: RecordAttachmentOwner;
+      readonly actual: RecordAttachmentOwner;
     }
   | {
       readonly code: "exact-decode-failed";

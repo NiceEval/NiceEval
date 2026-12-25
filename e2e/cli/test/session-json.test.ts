@@ -1,4 +1,4 @@
-import { decodeSessionListDocument, decodeSessionShowDocument } from "niceeval/experiment/host";
+import { decodeSessionListDocument, decodeSessionShowDocument } from "niceeval/experiment";
 import { expect, test } from "vitest";
 import { cliE2E } from "./context.ts";
 

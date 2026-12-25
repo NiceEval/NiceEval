@@ -650,6 +650,7 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#json":
     "输出整 Run 改名采用的机器文档；仅用于 `--run` 与 `--to` 同时给出时。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#help": "打印 Run 命令的帮助。",
+  "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#dry": "列出将建立的结果库与会载入的 Run，不写入。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#json": "以 JSON 输出 Run 结果。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#yes": "确认 Run 恢复或删除。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#invocation": "按一个精确的 Invocation ID 筛选 Run。",
@@ -695,7 +696,7 @@ const CLI_OPTION_SCHEMA_SOURCES = [
   {
     source: "src/run/cli/contribution.ts",
     schema: "RUN_CLI_OPTIONS",
-    commands: ["run list", "run recover", "run delete", "run import", "run export"],
+    commands: ["run list", "run recover", "run delete", "run import", "run export", "run upgrade"],
   },
   { source: "src/show/contribution.ts", schema: "SHOW_CLI_OPTIONS", commands: ["show"] },
   { source: "src/show/contribution.ts", schema: "COMPARE_CLI_OPTIONS", commands: ["compare"] },
@@ -720,6 +721,10 @@ const CLI_OPTION_COMMAND_OWNERSHIP: Readonly<Record<string, Readonly<Record<stri
       orphaned: Object.freeze(["run recover"]),
       run: Object.freeze(["run export"]),
       out: Object.freeze(["run export"]),
+      overwrite: Object.freeze(["run export"]),
+      public: Object.freeze(["run export"]),
+      "env-file": Object.freeze(["run export"]),
+      dry: Object.freeze(["run upgrade"]),
       yes: Object.freeze(["run recover", "run delete"]),
     }),
     "src/sandbox/cli/contribution.ts#SANDBOX_CLI_OPTIONS": Object.freeze({
