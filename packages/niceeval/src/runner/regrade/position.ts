@@ -132,13 +132,18 @@ type Method =
 const execute = (...blocks: readonly RegradeBlocked[]) => ({ method: undefined, blocks }) satisfies Method;
 const incomplete = (summary: string): RegradeBlocked => ({ code: "recording-incomplete", summary });
 
-/** Only how a Judge is asked changed, so every entry still judges the same material. */
-function onlyJudgeChanged(explanation: RegradeBasis["explanation"]): boolean {
-  if (explanation === undefined) return true;
-  const deltas = identityDeltasOf(explanation);
-  const JUDGE =
-    /^(?:config:judgeRuntime(?:\.|$)|niceeval:(?:ordinaryJudge|agentJudge|judgeDefinition|judgeEvidence)$)/u;
-  return deltas.length > 0 && deltas.every(({ selector }) => JUDGE.test(selector));
+/**
+ * At most how a Judge is asked changed, so every entry still judges the same material. Digests decide it:
+ * a list of named differences cannot prove that nothing else differs.
+ */
+function onlyJudgeChanged(
+  { slot, manifest }: RegradePosition,
+  attempt: ReadableAttempt,
+  recorded: Pick<EvalManifest, "digests"> | undefined,
+): boolean {
+  if (attempt.grading.document.gradingIdentityDigest === slot.identity.grading) return true;
+  const before = recorded?.digests?.gradingExceptJudge;
+  return before !== undefined && before === manifest.digests?.gradingExceptJudge;
 }
 
 function identityDeltasOf(explanation: RegradeBasis["explanation"]): readonly IdentityDelta[] {
@@ -195,7 +200,7 @@ const chooseMethod = Effect.fnUntraced(function* (
   const current = judgeSettings(position.manifest);
   const sameModel = previous !== undefined && sameJudgeModel(previous.config, current.config);
   const replay = { method: "replay", attempt, stored, sameModel } satisfies Method;
-  if (!onlyJudgeChanged(slot.regrade.explanation)) return replay;
+  if (!onlyJudgeChanged(position, attempt, recorded)) return replay;
   // The same source and data would skip again.
   if (slot.regrade.verdict === "skipped") return execute();
 

@@ -33,4 +33,14 @@ export interface EvalManifest {
   eval?: globalThis.Record<string, JsonValue>;
   /** `source` and `data` paths in the execution identity. An unlisted path is a grading input. */
   executionPaths?: globalThis.Record<string, "execution" | "both">;
+  /** Files and directories given to a Sandbox by the source above. Project-relative path to digest. */
+  uploads?: globalThis.Record<string, string>;
+  /** Installed packages imported by the source above. Import specifier to content digest. */
+  packages?: globalThis.Record<string, string>;
+  digests?: {
+    /** The Eval source graph as the grading identity holds it. */
+    readonly evalSource: string;
+    /** The grading identity without the Judge. Equal digests prove that only the Judge changed. */
+    readonly gradingExceptJudge: string;
+  };
 }

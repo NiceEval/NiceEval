@@ -25,12 +25,14 @@ Run Core 拥有执行与判分的发布，表结构见[结果库](../result-rete
 | Sandbox 计划、Fixture、Plugin、Experiment 模块图 | 是 | |
 | Eval ID、Eval Group，以及 Eval 定义中 `test` 以外会影响执行或采集的字段 | 是 | |
 | 模拟用户行为，以及使用模拟用户的 Eval 中生成其回复的 Judge 模型配置 | 是 | |
+| Eval 源码写明的上传文件与目录的内容，以及 Eval 所用的 npm 包 | 是 | 是 |
 | Eval 源码图、tags 与 metadata | | 是 |
 | Eval 的 loader 数据、criteria、private 文件 | | 是 |
 | Judge 模型、Provider、超时与普通 Judge、Agent Judge 行为 | | 是 |
 | 评估算法与 Faithfulness 行为 | | 是 |
 
-Eval 源码、loader 数据和上传文件也会影响执行。重放逐次核对消息、上传内容与命令，因此影响执行的变化会表现为交互不一致。
+Eval 源码与 loader 数据也会影响执行。重放逐次核对消息、上传内容与命令，因此影响执行的变化会表现为交互不一致。
+上传内容与 npm 包另外直接进入执行身份：它们改变后重放必然不成立，而[重新求值 Judge](#只重新求值-judge)不会核对它们。
 
 源码图不再进入执行身份，所以 `diff` 与 workspaceAccess 等字段必须逐项写入执行身份。
 tags 与 metadata 只供 Experiment 的 `evals` 选题函数读取，Adapter、生命周期函数与 `t` 都得不到它们，因此按值写入判分身份。
@@ -46,7 +48,8 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 1. 执行身份不同、执行没有完成，或执行时长不合格：`run`。
 2. 两种身份都相同，判分完整：`reuse`。Verdict 为 `skipped` 的判分不算完整。
 3. 源码与数据相同，且当前 Verdict 为 `skipped`：`run`。
-4. 源码与数据相同，差异只在 Judge，或 Judge 没有给出结果：重新求值 Judge，标为 `regrade`。
+4. 差异只在 Judge，或 Judge 没有给出结果：重新求值 Judge，标为 `regrade`。
+   “只在 Judge”由摘要判断：判分身份去掉 Judge 所属输入后的摘要 `gradingExceptJudge` 与原执行记录的相等。具名差异列表不作为依据。
 5. 源码、数据或评估算法不同：满足[能否重放](#能否重放)的条件时标为 `regrade`，否则 `run`。
 
 判分出错不影响执行是否合格。执行自身的 `errored`、`cancelled` 与 `interrupted` 不能重判。

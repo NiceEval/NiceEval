@@ -384,3 +384,17 @@ test("a difference is named under the identity it belongs to", async () => {
     grading: ["data:answers.json"],
   });
 });
+
+// @feature docs/feature/replayable-grading/README.md#identity-classification
+test("a difference without a name is reported as unknown, never as none", async () => {
+  const after = await currentSlot({ rubric: GRADING.rubric! });
+  const before = await currentSlot({});
+  const unnamed = { ...before.identityManifest!, source: after.identityManifest!.source };
+  const deltas = (slot: Slot) => {
+    const { grading } = compareSlots(slot, after);
+    return grading.kind === "changed" ? grading.deltas : grading;
+  };
+  expect(deltas({ ...before, identityManifest: unnamed })).toEqual([{ selector: "graph:eval", kind: "unknown" }]);
+  const { digests: _digests, ...withoutDigests } = unnamed;
+  expect(deltas({ ...before, identityManifest: withoutDigests })).toEqual([{ selector: "graph:eval", kind: "unknown" }]);
+});

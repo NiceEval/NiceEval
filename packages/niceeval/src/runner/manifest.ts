@@ -79,6 +79,8 @@ export function identityDeltas(
     ...faceDeltas("plugins", historical.plugins ?? {}, current.plugins ?? {}),
     ...faceDeltas("source", historical.source, current.source, shortHash),
     ...faceDeltas("data", historical.data, current.data, shortHash),
+    ...faceDeltas("upload", historical.uploads ?? {}, current.uploads ?? {}, shortHash),
+    ...faceDeltas("package", historical.packages ?? {}, current.packages ?? {}, shortHash),
   ];
 }
 
@@ -178,6 +180,7 @@ function ownersOf({ selector }: IdentityDelta, sides: readonly IdentityManifestE
     return writesReplies ? ["execution", "grading"] : [owner];
   }
   if (face === "eval") return [evalFieldOwner(key)];
+  if (face === "upload" || face === "package") return ["execution", "grading"];
   if (face !== "source" && face !== "data") return ["execution"];
   const owners = sides.map((side) =>
     Object.hasOwn(side.executionPaths ?? {}, key) ? side.executionPaths![key]! : "grading",
@@ -216,6 +219,13 @@ export function explainIdentityMismatch(
   const deltas = [...identityDeltas(from, current), ...faceDeltas("eval", from.eval ?? {}, current.eval ?? {})].filter(
     (delta) => ownersOf(delta, [from, current]).includes(owner),
   );
+  // Without a name, the difference must not look like none.
+  if (
+    owner === "grading" &&
+    (from.digests === undefined || from.digests.evalSource !== current.digests?.evalSource) &&
+    !deltas.some(({ selector }) => /^(?:source|data|upload|package):/u.test(selector))
+  )
+    deltas.push({ selector: "graph:eval", kind: "unknown" });
   if (deltas.some((delta) => delta.selector.startsWith("niceeval:")))
     return unexplainedIdentity(
       "niceeval-identity-changed",

@@ -48,6 +48,14 @@ const BEHAVIOR_OWNERS = {
   faithfulness: "grading",
 } satisfies Record<keyof BehaviorIdentity, IdentityOwner>;
 
+/** Grading behavior of the Judge itself. Together with `judgeRuntime` it says how a Judge is asked, not about what. */
+export const JUDGE_BEHAVIORS: ReadonlySet<string> = new Set([
+  "agentJudge",
+  "ordinaryJudge",
+  "judgeDefinition",
+  "judgeEvidence",
+] satisfies (keyof BehaviorIdentity)[]);
+
 /** "elsewhere": another identity input already holds the value, or it never decides reuse. */
 const EVAL_OWNERS = {
   id: "execution",

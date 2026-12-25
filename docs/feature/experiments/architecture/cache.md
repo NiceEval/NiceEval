@@ -303,6 +303,7 @@ digest 回答“是否相同”，identity manifest 回答“哪里不同”。
 
 Run 创建时把本 Run 全部 Eval 的 identity manifest 写入 Run 级固定 attachment `niceeval.identity-manifests`，
 写入后不可变。accept 与 rename 建立的 reference Run 同样写入当前目标的 manifest。
+除 `digests.gradingExceptJudge` 用来判断是否[只重新求值 Judge](../../replayable-grading/architecture.md#处理选择)外，
 它只解释差异，不参与 digest 相等判断，也不成为第二份资格事实。仅审计路径改变且 digest 相同时，计划仍显示沿用。
 
 ```ts
@@ -321,10 +322,18 @@ interface IdentityManifestEntry {
   readonly data: Readonly<Record<string, string>>;      // 受管数据路径 → sha256
   readonly eval?: Readonly<Record<string, JsonValue>>;  // 按值进入身份的 Eval 字段，例如 diff 与 workspaceAccess
   readonly executionPaths?: Readonly<Record<string, "execution" | "both">>; // source 与 data 中属于执行身份的路径
+  readonly uploads?: Readonly<Record<string, string>>;  // 源码写明的上传文件或目录 → 内容摘要
+  readonly packages?: Readonly<Record<string, string>>; // 源码导入的 npm 包 → 包及其依赖的内容摘要
+  readonly digests?: {
+    readonly evalSource: string;         // Eval 源码图
+    readonly gradingExceptJudge: string; // 判分身份去掉 Judge 所属输入
+  };
 }
 ```
 
 比较时，每项差异按归属列在执行身份或判分身份下。`executionPaths` 未列出的路径属于判分身份，`both` 表示同时属于两份身份。
+`uploads` 与 `packages` 同时属于两份身份，其中也包括 Experiment 与 Adapter 源码用到的条目。
+`evalSource` 不同却没有源码、数据、上传或包的具名差异时，加入一条 `graph:eval`，种类为 `unknown`。缺少任一端的摘要时同样如此。
 
 没有该 attachment 的历史 Run 只能部分解释。比较只使用已持久化的事实：Run context 的 adapter、model、reasoningEffort、
 flags 与 Plugin identity，以及 Sources 中与当前源码闭包同路径文件的 sha256。结果为 `unexplained`，code `identity-manifest-missing`，
@@ -343,7 +352,8 @@ type IdentityExplanation =
   | { readonly kind: "unexplained"; readonly diagnostic: IdentityDiagnostic };
 
 interface IdentityDelta {
-  // config:<path> | plan:physical | plugins:<id> | source:<path> | data:<path> | opaque:no-manifest
+  // config:<path> | plan:physical | plugins:<id> | source:<path> | data:<path>
+  // | upload:<path> | package:<specifier> | graph:eval | opaque:no-manifest
   readonly selector: string;
   readonly kind: "added" | "removed" | "changed" | "unknown";
   readonly from?: string; // 配置值或内容哈希的有界摘要
@@ -492,7 +502,7 @@ accepted 的唯一含义是“操作者当时明确采用这个 immutable Attemp
 实验改名使用 [`experiment-rename/v1`](../cli/rename.md#纯改名的有限等价)，从冻结计算原料重建 exact origin identity；镜像引用差异使用下面的 `sandbox-image-reference/v1`。
 
 同一 Experiment、Eval、ordinal 的源码重构允许人工审阅后采用。必须同时有原始 Attempt 与当前目标的完整身份清单，
-差异非空且全部来自源码。NiceEval 组件、有效配置、受管数据、物理计划、Plugin 等任一差异或无法解释的差异均阻断。
+差异非空且全部来自源码。NiceEval 组件、有效配置、受管数据、上传内容、npm 包、物理计划、Plugin 等任一差异或无法解释的差异均阻断。
 此规则不能与改名叠加。声明为动态且无法确定的依赖和 Sandbox State 仍阻断采用。
 
 预览保留源码差异，为整组选中的精确来源和目标执行身份生成确认摘要。审阅者须核对题意、分值、评分逻辑与执行行为均等价。

@@ -21,11 +21,13 @@ import {
 } from "./sandbox-selection.ts";
 import type { EvalManifest } from "./manifest.ts";
 import { behaviorIdentity, selectsAgentJudge, selectsSimulatedUser } from "./judge-identity.ts";
+import { dependencyIdentity, dependencyInputs } from "./dependency-inputs.ts";
 import {
   behaviorOwner,
   configOwner,
   evalFields,
   hasOpaqueEvalLifecycle,
+  JUDGE_BEHAVIORS,
   ownedBy,
   type AttemptIdentity,
 } from "./identity-ownership.ts";
@@ -305,6 +307,8 @@ function fingerprintPreparedPair(
       ...(criteriaIdentity.length > 0 ? { criteria: criteriaIdentity } : {}),
       ...(privateIdentity.length > 0 ? { private: privateIdentity } : {}),
     };
+    const experimentGraph = pair.run.experimentExecutionSource?.graph;
+    const evalDependencies = dependencyIdentity(closure);
     const opaqueLifecycle = hasOpaqueEvalLifecycle(pair);
     const evalInputs = {
       source: sourceGraph,
@@ -321,6 +325,7 @@ function fingerprintPreparedPair(
       pairPlan: pair.identity,
       experimentSource: pair.run.experimentExecutionSource?.digest ?? null,
       experimentLoaderInputs: experimentLoaderIdentity,
+      ...(evalDependencies === undefined ? {} : { evalDependencies }),
       ...(opaqueLifecycle ? { evalInputs } : {}),
     };
     const gradingInputs = {
@@ -328,6 +333,12 @@ function fingerprintPreparedPair(
       config: ownedBy(identity, configOwner, "grading"),
       eval: evalFields(evalDef, "grading"),
       evalInputs,
+    };
+    const { judgeRuntime: _judge, ...configExceptJudge } = gradingInputs.config;
+    const gradingExceptJudge = {
+      ...gradingInputs,
+      behavior: Object.fromEntries(Object.entries(gradingInputs.behavior).filter(([key]) => !JUDGE_BEHAVIORS.has(key))),
+      config: configExceptJudge,
     };
     // timeoutMs(evalDef / run 两处来源)刻意不入哈希:超时上限不改变「结果是什么」,只决定
     // 「等不等得到」,把它掺进指纹会让单纯调高上限也作废全部已完成结果。它由
@@ -363,6 +374,8 @@ function fingerprintPreparedPair(
           ],
           opaqueLifecycle,
         }),
+        ...dependencyInputs(closure, ...(experimentGraph === undefined ? [] : [experimentGraph])),
+        digests: { evalSource: sourceGraph, gradingExceptJudge: hash(gradingExceptJudge) },
       }),
       catch: (cause) => fingerprintPlanningError("configuration", cause),
     });

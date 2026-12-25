@@ -14,6 +14,7 @@ export interface ExperimentExecutionSource {
   readonly digest: string;
   readonly unresolved: EvalModuleProjection["unresolved"];
   readonly paths: readonly string[];
+  readonly graph: Pick<EvalModuleProjection, "root" | "modules">;
   /** See `agentModulePaths`. Read only when an Attempt runs, because it also parses the project config. */
   readonly agentModules: () => ReadonlySet<string> | undefined;
   readonly experimentInputs: ExecutionLoaderInputs;
@@ -202,6 +203,7 @@ function experimentModuleSource(
     }),
     unresolved: graph.unresolved,
     paths: graph.modules.map((fact) => fact.path),
+    graph,
   };
   executionSources.set(experiment, result);
   return result;

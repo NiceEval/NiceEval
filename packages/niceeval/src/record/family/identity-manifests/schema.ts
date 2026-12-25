@@ -24,6 +24,11 @@ export const IdentityManifestEntrySchema = Schema.Struct({
   data: Schema.Record(Schema.String, Sha256DigestSchema),
   eval: Schema.optionalKey(Schema.Record(Schema.String, IdentityJsonSchema)),
   executionPaths: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(["execution", "both"]))),
+  uploads: Schema.optionalKey(Schema.Record(Schema.String, Sha256DigestSchema)),
+  packages: Schema.optionalKey(Schema.Record(Schema.String, Sha256DigestSchema)),
+  digests: Schema.optionalKey(
+    Schema.Struct({ evalSource: Sha256DigestSchema, gradingExceptJudge: Sha256DigestSchema }),
+  ),
 });
 export type IdentityManifestEntry = Schema.Schema.Type<typeof IdentityManifestEntrySchema>;
 export const IdentityManifestsAttachmentSchema = Schema.Struct({ entries: Schema.Array(IdentityManifestEntrySchema) });
@@ -36,8 +41,8 @@ export function validateIdentityManifestsAttachment(
     issues.push(recordAttachmentIssue("record-attachment-schema-invalid", ["entries"]));
   }
   for (const [index, entry] of value.entries.entries()) {
-    for (const face of ["source", "data"] as const)
-      for (const path of Object.keys(entry[face])) {
+    for (const face of ["source", "data", "uploads"] as const)
+      for (const path of Object.keys(entry[face] ?? {})) {
         if (Schema.decodeUnknownResult(CanonicalProjectRelativePathSchema)(path)._tag === "Failure")
           issues.push(
             recordAttachmentIssue("record-attachment-schema-invalid", ["entries", String(index), face, path]),
