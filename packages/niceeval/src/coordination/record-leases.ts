@@ -1,11 +1,9 @@
 import { Context, Effect } from "effect";
 import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
-import type { RecordFileSystemError, RecordMaintenanceBusy } from "../record/platform/errors.ts";
+import type { RecordFileSystemError } from "../record/platform/errors.ts";
 import type { RecordRoot } from "../record/platform/root.ts";
 
-export type RecordLeaseKind = "maintenance";
-
-export type RecordCoordinationWaitKind = "write-batch" | "write-freeze";
+export type RecordCoordinationWaitKind = "write-batch";
 
 /** Absolute wall-clock deadline shared by admission and the caller's SQLite work. */
 export interface RecordCoordinationWaitRequest {
@@ -14,28 +12,12 @@ export interface RecordCoordinationWaitRequest {
   readonly signal?: AbortSignal | undefined;
 }
 
-const recordLeaseTypeId: unique symbol = Symbol("@niceeval/coordination/RecordLease");
-
-/** A local, Scope-owned proof that one named Record operation remains active. */
-export interface RecordLease {
-  readonly kind: RecordLeaseKind;
-  readonly [recordLeaseTypeId]: typeof recordLeaseTypeId;
-}
-
 const recordWriteBatchAdmissionTypeId: unique symbol = Symbol("@niceeval/coordination/RecordWriteBatchAdmission");
 
 /** Scope-owned permission for exactly one bounded SQLite write transaction. */
 export interface RecordWriteBatchAdmission {
   readonly kind: "write-batch";
   readonly [recordWriteBatchAdmissionTypeId]: typeof recordWriteBatchAdmissionTypeId;
-}
-
-const recordWriteFreezeTypeId: unique symbol = Symbol("@niceeval/coordination/RecordWriteFreeze");
-
-/** Scope-owned barrier that blocks new writes while a stable read point is captured. */
-export interface RecordWriteFreeze {
-  readonly kind: "write-freeze";
-  readonly [recordWriteFreezeTypeId]: typeof recordWriteFreezeTypeId;
 }
 
 /** Reports an unusable absolute Unix-millisecond coordination deadline; it does not represent an elapsed duration. */
@@ -67,18 +49,12 @@ export interface RecordCoordinationStateInvalid {
 /** Describes filesystem, maintenance or coordination failures when accessing a Record; inspect the discriminant before retrying. */
 export type RecordCoordinationError =
   | RecordFileSystemError
-  | RecordMaintenanceBusy
   | RecordCoordinationDeadlineInvalid
   | RecordCoordinationTimedOut
   | RecordCoordinationCanceled
   | RecordCoordinationStateInvalid;
 
 export interface RecordCoordinationService {
-  /** Exclusive lease for clean and migration. It never waits while half-open. */
-  readonly enterRecordMaintenance: (
-    root: RecordRoot,
-  ) => Effect.Effect<RecordLease, RecordCoordinationError, import("effect").Scope.Scope>;
-
   /** FIFO admission for one bounded BEGIN IMMEDIATE transaction or batch. */
   readonly enterRecordWriteBatch: (
     request: RecordCoordinationWaitRequest,
@@ -89,15 +65,6 @@ export class RecordCoordination extends Context.Service<RecordCoordination, Reco
   "@niceeval/coordination/RecordCoordination",
 ) {}
 
-/** @internal The Node platform is the only issuer of concrete lease handles. */
-export function issueRecordLease(kind: RecordLeaseKind): RecordLease {
-  const lease: RecordLease = {
-    kind,
-    [recordLeaseTypeId]: recordLeaseTypeId,
-  };
-  return lease;
-}
-
 /** @internal The Node platform is the only issuer of concrete admission handles. */
 export function issueRecordWriteBatchAdmission(): RecordWriteBatchAdmission {
   const admission: RecordWriteBatchAdmission = {
@@ -105,15 +72,6 @@ export function issueRecordWriteBatchAdmission(): RecordWriteBatchAdmission {
     [recordWriteBatchAdmissionTypeId]: recordWriteBatchAdmissionTypeId,
   };
   return admission;
-}
-
-/** @internal The Node platform is the only issuer of concrete barrier handles. */
-export function issueRecordWriteFreeze(): RecordWriteFreeze {
-  const barrier: RecordWriteFreeze = {
-    kind: "write-freeze",
-    [recordWriteFreezeTypeId]: recordWriteFreezeTypeId,
-  };
-  return barrier;
 }
 
 export function recordCoordinationDeadlineInvalid(

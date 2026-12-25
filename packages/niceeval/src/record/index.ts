@@ -61,17 +61,6 @@ export type {
   RecordBytesContentHandle,
 } from "./attachment/index.ts";
 
-export {
-  cleanIncompleteRuns,
-  incompleteRunWarnings,
-  inspectIncompleteRuns,
-  inspectIncompleteRunWarnings,
-} from "./maintenance/index.ts";
-export type {
-  RecordCleanReceipt,
-  RecordIncompleteRun,
-} from "./maintenance/index.ts";
-
 export { RunIdSchema } from "./codec/identifiers.ts";
 export type { AttemptId } from "./model/identifiers.ts";
 

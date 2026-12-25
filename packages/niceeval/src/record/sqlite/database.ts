@@ -42,7 +42,7 @@ const READ_DENIED = new Set([
 export interface RecordDatabase {
   readonly db: DatabaseSync;
   readonly path: string;
-  readonly mode: "writer" | "reader" | "maintenance";
+  readonly mode: "writer" | "reader";
   readonly statements: Map<string, StatementSync>;
 }
 
@@ -162,85 +162,6 @@ function assertLegacyCoordinationEntriesAbsent(path: string): void {
         `legacy ${name}/ entries block ProjectDatabase mutation: ${legacy}. ${legacyRecordRecovery()}`,
       );
     }
-  }
-}
-
-export type ProjectRecordDatabaseInspection =
-  | { readonly state: "current"; readonly exists: boolean }
-  | { readonly state: "unsupported"; readonly format: string }
-  | { readonly state: "foreign" };
-
-/**
- * Bounded identity probe used only by explicit maintenance. It never creates a
- * database and never treats the pre-ProjectDatabase directory as a migration
- * source.
- */
-export function inspectProjectRecordDatabase(path: string): ProjectRecordDatabaseInspection {
-  assertRecordSqliteRuntime();
-  const legacyPath = legacyRecordSqlitePath(path);
-  if (legacyPath !== undefined && pathExists(legacyPath)) {
-    return { state: "unsupported", format: "niceeval.record/0.13.x" };
-  }
-  if (!pathExists(path)) return { state: "current", exists: false };
-  const metadata = lstatSync(path);
-  if (!metadata.isFile() || metadata.isSymbolicLink()) return { state: "foreign" };
-
-  let connection: RecordDatabase | undefined;
-  try {
-    connection = openRecordMaintenance(path);
-    const currentTable = connection.db
-      .prepare(`SELECT count(*) AS count FROM sqlite_schema
-      WHERE type='table' AND name='ne19_record_metadata'`)
-      .get() as Record<string, SQLOutputValue>;
-    const legacy018Table = connection.db
-      .prepare(`SELECT count(*) AS count FROM sqlite_schema
-      WHERE type='table' AND name='ne18_record_metadata'`)
-      .get() as Record<string, SQLOutputValue>;
-    const legacy017Table = connection.db
-      .prepare(`SELECT count(*) AS count FROM sqlite_schema
-      WHERE type='table' AND name='ne_record_metadata'`)
-      .get() as Record<string, SQLOutputValue>;
-    const legacyTable = connection.db
-      .prepare(`SELECT count(*) AS count FROM sqlite_schema
-      WHERE type='table' AND name='record_metadata'`)
-      .get() as Record<string, SQLOutputValue>;
-    const hasCurrent = decodeInteger(currentTable.count, "sqlite_schema.record_metadata") === 1;
-    const hasLegacy018 = decodeInteger(legacy018Table.count, "sqlite_schema.record_metadata") === 1;
-    const hasLegacy017 = decodeInteger(legacy017Table.count, "sqlite_schema.record_metadata") === 1;
-    const hasLegacy = decodeInteger(legacyTable.count, "sqlite_schema.record_metadata") === 1;
-    if (Number(hasCurrent) + Number(hasLegacy018) + Number(hasLegacy017) + Number(hasLegacy) !== 1) {
-      return { state: "foreign" };
-    }
-    function recordMetadataTable(): string {
-      if (hasCurrent) return "ne19_record_metadata";
-      if (hasLegacy018) return "ne18_record_metadata";
-      if (hasLegacy017) return "ne_record_metadata";
-      return "record_metadata";
-    }
-    const metadataTable = recordMetadataTable();
-    let row: Record<string, SQLOutputValue> | undefined;
-    try {
-      row = connection.db
-        .prepare(`SELECT format
-        FROM ${metadataTable} WHERE singleton=1`)
-        .get() as Record<string, SQLOutputValue> | undefined;
-    } catch {
-      return { state: "foreign" };
-    }
-    if (row === undefined || typeof row.format !== "string") return { state: "foreign" };
-    if (row.format !== RECORD_SQLITE_FORMAT) {
-      return { state: "unsupported", format: row.format };
-    }
-    try {
-      validateExactSchema(connection);
-      return { state: "current", exists: true };
-    } catch {
-      return { state: "unsupported", format: row.format };
-    }
-  } catch {
-    return { state: "foreign" };
-  } finally {
-    if (connection !== undefined) closeRecordDatabase(connection);
   }
 }
 
@@ -599,38 +520,6 @@ function openRecordReaderAfterRuntimeAdmission(path: string, snapshotBusyTimeout
     validateExactSchema(connection);
     // Full structure and closure validation belongs to import, publication and
     // maintenance. Opening a Host-owned reader must not scan historical payload.
-    return connection;
-  } catch (cause) {
-    db.close();
-    throw cause;
-  }
-}
-
-export function openRecordMaintenance(path: string): RecordDatabase {
-  assertRecordSqliteRuntime();
-  assertLegacyRecordAbsent(path);
-  if (!pathExists(path)) {
-    throw sqliteError("record-database-invalid", "open-maintenance", "ProjectDatabase does not exist");
-  }
-  const metadata = lstatSync(path);
-  if (!metadata.isFile() || metadata.isSymbolicLink()) {
-    throw sqliteError(
-      "record-schema-unsupported",
-      "open-maintenance",
-      "ProjectDatabase path is not a regular Host-owned file",
-    );
-  }
-  const db = new DatabaseSync(path, {
-    allowExtension: false,
-    defensive: true,
-    enableForeignKeyConstraints: true,
-    readBigInts: true,
-    timeout: 5_000,
-  });
-  const connection: RecordDatabase = { db, path, mode: "maintenance", statements: new Map() };
-  try {
-    configureCommon(db);
-    db.setAuthorizer(writableAuthorizer());
     return connection;
   } catch (cause) {
     db.close();

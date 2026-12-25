@@ -1,12 +1,5 @@
 import { Effect } from "effect";
-import {
-  closeRecordDatabase,
-  inspectProjectRecordDatabase,
-  openImmutableRecordReader,
-  reopenProjectDatabase,
-  recordSqlitePath,
-  type ProjectRecordDatabaseInspection,
-} from "./database.ts";
+import { closeRecordDatabase, openImmutableRecordReader, reopenProjectDatabase, recordSqlitePath } from "./database.ts";
 import { sqliteError } from "./errors.ts";
 import { readAttemptSandboxState } from "./state-repository.ts";
 import type { AttemptStateResult } from "../../state/protocol.ts";
@@ -96,7 +89,7 @@ export {
   type StageRunCoreInput,
 } from "./types.ts";
 
-export { inspectProjectRecordDatabase, recordSqlitePath, reopenProjectDatabase, type ProjectRecordDatabaseInspection };
+export { recordSqlitePath, reopenProjectDatabase };
 
 /** Fixed Host-private read surface. The SQLite connection and SQL stay encapsulated. */
 export interface PinnedRecordReadSession {

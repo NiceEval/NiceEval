@@ -110,7 +110,6 @@ import {
   type RecordReaderOpenError,
   type RecordReaderReadError,
 } from "../reader/errors.ts";
-import { cleanIncompleteRuns, inspectIncompleteRuns } from "../maintenance/index.ts";
 import {
   ProjectStateDatabase,
   RECORD_SQLITE_CHUNK_BYTES,
@@ -162,11 +161,8 @@ import type {
   ReadableRun,
   RecordAttachmentContentReader,
   RecordAttachmentRead,
-  RecordCleanOperationPlan,
-  RecordCleanOperationReceipt,
   RecordCompleteView,
   RecordHostSDK,
-  RecordMaintenanceOperationFailure,
   RecordReadSession,
   RecordSealReceipt,
   RecordSelection,
@@ -2844,9 +2840,6 @@ function openRead(
     return reader;
   });
 }
-function closeMaintenanceFailure(error: { readonly code: string | undefined }): RecordMaintenanceOperationFailure {
-  return { _tag: "RecordMaintenanceOperationFailed", code: error.code ?? "record-maintenance-failed" };
-}
 export function makeRecordHost(input: { readonly records: readonly RecordContribution[] }): RecordHostSDK {
   const persistences = input.records.map((record) => {
     const runtime = recordContributionRuntime(record);
@@ -2872,30 +2865,11 @@ export function makeRecordHost(input: { readonly records: readonly RecordContrib
   const createRunPublic: RecordHostSDK["createRun"] = (request) => current.createRun(normalize(request));
   const createReferenceRunPublic: RecordHostSDK["createReferenceRun"] = (request) =>
     current.createReferenceRun(normalize(request));
-  const planClean: RecordHostSDK["maintenance"]["planClean"] = (request) =>
-    inspectIncompleteRuns(request).pipe(
-      Effect.map(
-        (runs): RecordCleanOperationPlan =>
-          runs.length === 0
-            ? { _tag: "RecordCleanAlreadyClean" }
-            : {
-                _tag: "RecordCleanConfirmationRequired",
-                runIds: runs.map(({ runId }) => runId),
-              },
-      ),
-      Effect.mapError(closeMaintenanceFailure),
-    );
-  const applyClean: RecordHostSDK["maintenance"]["applyClean"] = ({ root, plan }) =>
-    cleanIncompleteRuns({ root, runIds: plan.runIds }).pipe(
-      Effect.map((receipt): RecordCleanOperationReceipt => ({ _tag: "RecordCleanApplied", ...receipt })),
-      Effect.mapError(closeMaintenanceFailure),
-    );
   return Object.freeze({
     openRead: current.openRead,
     createRun: createRunPublic,
     createReferenceRun: createReferenceRunPublic,
     current,
-    maintenance: Object.freeze({ planClean, applyClean }),
   });
 }
 export const recordHost: RecordHostSDK = makeRecordHost({

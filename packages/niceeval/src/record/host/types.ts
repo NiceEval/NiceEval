@@ -373,37 +373,6 @@ export interface ReferenceRunWriteSession {
   readonly seal: RunWriteSession["seal"];
 }
 
-/** Closed, presentation-neutral plan for explicit incomplete-Run cleanup. */
-export type RecordCleanOperationPlan =
-  | {
-      readonly _tag: "RecordCleanAlreadyClean";
-    }
-  | {
-      readonly _tag: "RecordCleanConfirmationRequired";
-      readonly runIds: readonly RunId[];
-    };
-
-export interface RecordCleanOperationReceipt {
-  readonly _tag: "RecordCleanApplied";
-  readonly deleted: readonly RunId[];
-  readonly skipped: readonly RunId[];
-}
-
-/** Exhaustive failure vocabulary consumed by Record-owned CLI presentation. */
-export type RecordMaintenanceOperationFailure =
-  | {
-      readonly _tag: "RecordMaintenanceBusy";
-      readonly code: "record-maintenance-busy";
-    }
-  | {
-      readonly _tag: "RecordFormatUnsupported";
-      readonly code: "record-format-unsupported";
-    }
-  | {
-      readonly _tag: "RecordMaintenanceOperationFailed";
-      readonly code: string;
-    };
-
 export interface RecordHostSDK {
   readonly openRead: RecordHostSDK["current"]["openRead"];
   readonly createRun: (
@@ -437,23 +406,6 @@ export interface RecordHostSDK {
       | import("../platform/services.ts").RecordEntropy
       | import("../../coordination/record-leases.ts").RecordCoordination
       | ProjectStateDatabase
-    >;
-  };
-  readonly maintenance: {
-    readonly planClean: (input: {
-      readonly root: RecordRoot;
-    }) => Effect.Effect<
-      RecordCleanOperationPlan,
-      RecordMaintenanceOperationFailure,
-      import("../../coordination/record-leases.ts").RecordCoordination
-    >;
-    readonly applyClean: (input: {
-      readonly root: RecordRoot;
-      readonly plan: Extract<RecordCleanOperationPlan, { readonly _tag: "RecordCleanConfirmationRequired" }>;
-    }) => Effect.Effect<
-      RecordCleanOperationReceipt,
-      RecordMaintenanceOperationFailure,
-      import("../../coordination/record-leases.ts").RecordCoordination
     >;
   };
 }

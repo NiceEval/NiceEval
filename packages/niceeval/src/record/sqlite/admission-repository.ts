@@ -200,27 +200,6 @@ function sameWriter(
   );
 }
 
-function sameBarrier(
-  owner: BarrierOwner,
-  request: {
-    readonly barrierId: string;
-    readonly nonce: string;
-    readonly host: string;
-    readonly pid: number;
-    readonly bootId: string;
-    readonly processStart: string;
-  },
-): boolean {
-  return (
-    owner.barrierId === request.barrierId &&
-    owner.nonce === request.nonce &&
-    owner.host === request.host &&
-    owner.pid === request.pid &&
-    owner.bootId === request.bootId &&
-    owner.processStart === request.processStart
-  );
-}
-
 function runEnqueue(
   connection: RecordDatabase,
   request: Extract<AdmissionInput, { readonly operation: "enqueue" }>,
@@ -398,71 +377,6 @@ function runReleaseWriter(
   clearRecordWriterOnConnection(connection, writer);
 }
 
-function runRequestBarrier(
-  connection: RecordDatabase,
-  request: Extract<AdmissionInput, { readonly operation: "request-barrier" }>,
-): boolean {
-  recover(connection, request.requestedAt);
-  const state = coordinationState(connection);
-  if (state.barrier !== undefined) return sameBarrier(state.barrier, request);
-  const established = recordStatement(
-    connection,
-    `UPDATE ne19_coordination_state SET
-    barrier_id=?,barrier_nonce=?,barrier_host=?,barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,barrier_deadline=?,
-    barrier_requested_at=?,barrier_lease_expires_at=?,barrier_status='requested',
-    barrier_active_at=NULL,revision=revision+1 WHERE singleton=1 AND barrier_id IS NULL`,
-  ).run(
-    request.barrierId,
-    request.nonce,
-    request.host,
-    request.pid,
-    request.bootId,
-    request.processStart,
-    request.deadline,
-    request.requestedAt,
-    request.deadline,
-  );
-  if (Number(established.changes) !== 1) invalid(request.operation, "write freeze changed");
-  return true;
-}
-
-function runTryActivateBarrier(
-  connection: RecordDatabase,
-  request: Extract<AdmissionInput, { readonly operation: "try-activate-barrier" }>,
-): boolean {
-  recover(connection, request.now);
-  const state = coordinationState(connection);
-  if (state.barrier === undefined) return false;
-  if (!sameBarrier(state.barrier, request)) {
-    invalid(request.operation, "write freeze identity changed before activation");
-  }
-  if (state.writer !== undefined) return false;
-  if (state.barrier.status === "active") return true;
-  const activated = recordStatement(
-    connection,
-    `UPDATE ne19_coordination_state SET
-    barrier_status='active',barrier_active_at=?,revision=revision+1
-    WHERE singleton=1 AND barrier_id=? AND barrier_nonce=? AND barrier_status='requested'
-      AND writer_ticket_id IS NULL`,
-  ).run(request.now, request.barrierId, request.nonce);
-  if (Number(activated.changes) !== 1) invalid(request.operation, "write freeze changed before activation");
-  return true;
-}
-
-function runCancelBarrier(
-  connection: RecordDatabase,
-  request: Extract<AdmissionInput, { readonly operation: "cancel-barrier" }>,
-): void {
-  recover(connection, request.now);
-  const barrier = coordinationState(connection).barrier;
-  if (barrier === undefined) return;
-  if (barrier.barrierId !== request.barrierId) return;
-  if (!sameBarrier(barrier, request)) {
-    invalid(request.operation, "write freeze cancellation identity does not match its owner");
-  }
-  clearBarrier(connection, barrier);
-}
-
 /** Executes admission SQL on the canonical storage worker's owned connection. */
 export function executeAdmissionCommand(connection: RecordDatabase, request: AdmissionInput): unknown {
   return withImmediateTransaction(connection, request.deadline, request.operation, () => {
@@ -475,12 +389,6 @@ export function executeAdmissionCommand(connection: RecordDatabase, request: Adm
         return runCancelWriter(connection, request);
       case "release-writer":
         return runReleaseWriter(connection, request);
-      case "request-barrier":
-        return runRequestBarrier(connection, request);
-      case "try-activate-barrier":
-        return runTryActivateBarrier(connection, request);
-      case "cancel-barrier":
-        return runCancelBarrier(connection, request);
     }
   });
 }
