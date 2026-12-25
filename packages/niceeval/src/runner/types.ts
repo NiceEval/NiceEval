@@ -362,7 +362,7 @@ export interface AcceptedDifference {
   to?: string;
 }
 
-/** `niceeval accept @<locator>` 写入新结果的来源与重锚审计记录。 */
+/** `niceeval exp accept @<locator>` 写入新结果的来源与重锚审计记录。 */
 export interface AcceptedResult {
   /** 被复制的历史 attempt locator。 */
   locator: string;
@@ -374,7 +374,7 @@ export interface AcceptedResult {
   differences: AcceptedDifference[];
 }
 
-/** `niceeval exp rename` 写入新结果的来源与身份审计记录。 */
+/** `niceeval exp accept --run --to` 写入新结果的来源与身份审计记录。 */
 export interface RenamedResult {
   /** 被重绑结果原属的 experimentId。 */
   experimentId: string;
@@ -507,7 +507,7 @@ export interface EvalResult {
   carriedAccepting?: CarriedAcceptance[];
   /** 当前确定性指纹替换已知旧 opaque carryEpoch 指纹时保留的来源。 */
   /**
-   * 人工 `niceeval accept @<locator>` 产生的新结果：来源 locator、旧/新 fingerprint
+   * 人工 `niceeval exp accept @<locator>` 产生的新结果：来源 locator、旧/新 fingerprint
    * 与 manifest 差异摘要。与 `carriedAccepting`（旧版 --accept 携入痕迹）并列保留，
    * 读取旧记录时不做迁移。
    */
@@ -708,7 +708,7 @@ type ExperimentIdComesFromEntry = {
 
 /** Eval 作者自行选择的字段；不包含路径、factory 和规划期事实。 */
 export interface EvalAuthorFields {
-  /** 一句话描述,展示在 `niceeval list` 和 view 里;纯说明,不影响调度或打分。 */
+  /** 一句话描述,展示在 `niceeval exp list --evals` 和 view 里;纯说明,不影响调度或打分。 */
   description?: string | undefined;
   /** 标签,供 CLI `--tag` 过滤和 view 分类;与 id 前缀过滤是两套独立的筛选维度。 */
   tags?: string[] | undefined;
