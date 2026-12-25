@@ -83,7 +83,11 @@ export async function hostSandbox() {
       await writeFile(destination, await readBytes(sourcePath));
     },
     downloadDirectory: (sourceDir: string, target: string) => cp(at(sourceDir), target, { recursive: true }),
-    stop: () => rm(root, { recursive: true, force: true }),
+    stop: async () => {
+      // A real Sandbox takes its background processes with it, such as the telemetry collector.
+      await new Promise<void>((done) => execFile("pkill", ["-KILL", "-f", root], () => done()));
+      await rm(root, { recursive: true, force: true });
+    },
   };
 }
 
