@@ -280,6 +280,14 @@ test("a correctly signed file with contradicting contents is rejected", async ({
     "unknown enum": [(run) => (run.state = "paused"), "shape-invalid"],
     "unknown Eval": [(run) => (run.slots[0].evalId = "other"), "shape-invalid"],
     "unbound Attempt": [(run) => run.slots.shift(), "shape-invalid"],
+    "address of a grading as the locator": [
+      (run) => (run.attempts[0].locator += `/${run.gradings[0].gradingId}`),
+      "shape-invalid",
+    ],
+    "locator of another scheme": [
+      (run) => (run.attempts[0].locator = run.attempts[0].locator.replace("@1", "@2")),
+      "shape-invalid",
+    ],
     "malformed grading ID": [
       (run) => {
         run.slots[0].result.gradingId = run.gradings[0].gradingId = "grading-1";
