@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
+import { uncountedVerdicts } from "../../packages/niceeval/src/inspection/uncounted-verdicts.ts";
 import { experimentEvalLayout } from "../../packages/niceeval/src/view/app/features/insight/results/experiment-table/compute.ts";
 import {
   closeOverview,
@@ -199,4 +200,18 @@ describe("View results verdicts", () => {
       { kind: "leaf", evalId: "c" },
     ]);
   });
+});
+
+// @feature docs/feature/insight/README.md#first-party-review
+test("verdicts left out of the totals are counted by verdict", () => {
+  const gap = (verdict: Verdict | undefined) => ({
+    state: "gap",
+    reason: "outcome-ineligible",
+    latestAttempt: verdict === undefined ? null : { locator: "@LATEST", verdict },
+  });
+  const plannedAttempts = [gap("errored"), { state: "reuse", locator: "@COUNTED" }, gap(undefined), gap("passed"), gap("errored")];
+  expect(uncountedVerdicts({ plannedAttempts } as unknown as Project)).toEqual([
+    { verdict: "errored", count: 2 },
+    { verdict: "passed", count: 1 },
+  ]);
 });

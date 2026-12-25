@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { expect, test } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
 import {
@@ -6,7 +7,14 @@ import {
 } from "../../packages/niceeval/src/view/app/features/insight/attempt/details/summary.tsx";
 import { assertionRows } from "../../packages/niceeval/src/view/app/features/insight/attempt/model/assertions.ts";
 import { attemptSources } from "../../packages/niceeval/src/view/app/features/insight/attempt/model/sources.ts";
-import { toolCallCount } from "../../packages/niceeval/src/view/app/features/insight/attempt/model/trace.ts";
+import { conversationTurns, toolCallCount } from "../../packages/niceeval/src/view/app/features/insight/attempt/model/trace.ts";
+import { TurnTrace } from "../../packages/niceeval/src/view/app/features/insight/components/primitives/turn-trace.tsx";
+
+const viewRequire = createRequire(new URL("../../packages/niceeval/package.json", import.meta.url));
+const { createElement } = viewRequire("react") as {
+  createElement(type: unknown, props: Record<string, unknown>): unknown;
+};
+const { renderToStaticMarkup } = viewRequire("react-dom/server") as { renderToStaticMarkup(element: unknown): string };
 
 type Attempt = InspectionSuccessDocumentFor<"attempt.get">["attempt"];
 type ListedAssertions = InspectionSuccessDocumentFor<"attempt.assertions">["assertions"];
@@ -116,6 +124,27 @@ test("tool calls beyond the outline are still counted", () => {
     identityIndex: { toolOccurrenceIds: { ids: Array.from({ length: 256 }, String), omittedIdCount: 44 } },
   } as unknown as Trace;
   expect(toolCallCount(trace)).toBe(300);
+});
+
+// @feature docs/feature/insight/README.md#first-party-review
+test("a Turn counts finished and unfinished calls once each, and says when more events follow", () => {
+  const call = (id: string) => ({ itemId: `${id}-start`, kind: "tool-call", tool: "search", input: "{}", toolOccurrenceId: id });
+  const result = (id: string) => ({ itemId: `${id}-end`, kind: "tool-result", outcome: "completed", output: "ok", toolOccurrenceId: id });
+  const items = [call("a"), result("a"), call("b"), result("b"), call("c")] as unknown as Trace["conversation"]["items"];
+  const turns = [{ turnId: "turn", sequence: 1, outcome: "completed" }] as unknown as Trace["conversation"]["turns"];
+  const facts = (cut: boolean) => {
+    const html = renderToStaticMarkup(
+      createElement(TurnTrace, {
+        turns: conversationTurns(turns, () => items, () => cut),
+        locale: "en",
+        renderItem: () => null,
+        renderRest: () => null,
+      }),
+    );
+    return /niceeval-trace-turn-facts">(.*?)<\/span><\/span>/.exec(html)?.[1]?.replace(/<[^>]*>/g, " ").trim().split(/\s+/).join(" ");
+  };
+  expect(facts(false)).toBe("3 events 3 calls");
+  expect(facts(true)).toBe("3+ events 3+ calls");
 });
 
 // @feature docs/feature/insight/README.md#first-party-review

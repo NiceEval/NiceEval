@@ -1,14 +1,69 @@
 ---
 title: "版本迁移指南"
 sidebarTitle: "版本迁移"
-description: "按版本倒序汇总命令收敛以及 NiceEval 0.20、0.19 与 0.18 的破坏性变更与迁移步骤，方便升级时逐项核对。"
+description: "按版本倒序汇总作者 API、命令收敛以及 NiceEval 0.20、0.19 与 0.18 的破坏性变更与迁移步骤，方便升级时逐项核对。"
 ---
 
 本页按版本号从高到低汇总破坏性变更与迁移步骤。升级后先运行 `niceeval exp --dry=check` 与 `niceeval exp <id> --dry`，确认配置加载与结果沿用状态正常。
 
+## 统一作者 API
+
+旧写法没有保留别名。升级后先运行类型检查，再用 `niceeval exp --dry` 核对哪些结果需要重跑。
+
+### `t` 代表整个 Attempt
+
+| 旧写法 | 新写法 |
+| --- | --- |
+| `t.reply`、`t.events`、`t.sessionId` | `t.main.reply`、`t.main.events`、`t.main.sessionId` |
+| 只看主 Session 的 `t.judge("标准")`、`t.grade("标准")` | `t.main.judge("标准")`、`t.main.grade("标准")` |
+
+`t.judge("标准")` 和 `t.grade("标准")` 仍可使用，读取的是整个 Attempt 的全部 Session。只有一条 Session 的评估不受影响。
+
+### Judge
+
+| 旧写法 | 新写法 |
+| --- | --- |
+| `binaryJudge(...)` | `defineJudge(...)` |
+| `defineJudge(...)`：连续评分、`anchors` 或清单 | `defineGrade(...)` |
+| `t.judge(material, definition)`、`t.grade(material, definition)` | `t.check(material, definition)` |
+| `turn.judge(definition)` | `turn.check(turn, definition)` |
+| `turn.closeQA(question)` | `turn.judge(question, { evidence: "history" })` |
+| `turn.closeQA(match, question, options)` | `turn.judge(question, { evidence: match, ...options })` |
+
+`defineJudge` 的名字没变，含义变了：它得到 0 或 1。原来按程度评分的定义必须改成 `defineGrade`，否则 `.gate(0.8)` 之类的下限会有不同的结果。
+
+`GradeAnchor`、`GradeAnchorScale`、`GradeCriterion`、`AnchorGradeOptions` 和 `ChecklistGradeOptions` 取代原来以 `Judge` 命名的同类类型。
+
+### 停止和结果用途
+
+| 旧写法 | 新写法 |
+| --- | --- |
+| `await handle.orStop()` | `await handle.require()` |
+| `await handle.orStop(minimum)` | `await handle.require(minimum)` |
+| 计分制里停止但保留得分 | 普通的 `if (...) return;` |
+| 登记后不写用途，只作记录 | `.recordOnly()` |
+
+`.require()` 同时是门槛：计分制里没满足时，最终得分归零。
+
+计分制的每条检查，以及通过制里 0 到 1 的测量值，都要写明用途。没写时 Attempt 是 `errored`，错误 `Result ignored` 指出文件和行号。
+
+普通的 `t.send()` 遇到失败的 Turn 会自动停止，`(await t.send("...")).succeeded().orStop()` 可以直接写成 `await t.send("...")`。
+
+### 测试集、证据覆盖和导入入口
+
+- 删除 `defineDataset` 和 `defineScoreDataset`。直接导出 `defineEval` 的数组，或以业务 ID 为 key 的对象，见[数据驱动测试](/zh/tutorials/dataset-fanout)。
+- `evidenceCoverage` 可以省略，默认只承诺 `messages` 和 `status`。已经声明的 Adapter 不用改。
+- 根入口只留 `define*`、`TestContext`、`TurnHandle`、`Usage` 等常用类型，以及致命错误类。其它符号按下表导入：
+
+| 符号 | 入口 |
+| --- | --- |
+| Match、`defineJudge`、`defineGrade` | `niceeval/expect` |
+| `defineAgent`、`completeEvidenceCoverage`、`resolveEnvCredential`、trace 类型 | `niceeval/adapter` |
+| `EvalResult`、`InvocationSummary`、`Reporter` | `niceeval/reporters` |
+
 ## 命令并入 `exp`
 
-`check`、`debug`、`list`、`accept` 和 `invocation` 不再是单独的命令。旧写法不会执行，只会报错并给出对应的新命令。脚本和 CI 按下表替换：
+`check`、`debug`、`list`、`accept` 和 `invocation` 已并入 `exp`。旧写法会报错并给出对应的新命令。脚本和 CI 按下表替换：
 
 | 旧命令 | 新命令 |
 | --- | --- |

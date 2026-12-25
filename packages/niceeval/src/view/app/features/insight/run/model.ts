@@ -10,7 +10,7 @@ export interface RunPageModel {
   readonly members: readonly RunMemberModel[];
 }
 
-export interface RunMemberModel {
+interface RunMemberModel {
   readonly key: string;
   readonly plannedAttemptId: string;
   readonly evalId: string;

@@ -4,7 +4,6 @@ import { useTraceReveal } from "./matcher-trace-overlay.tsx";
 import {
   resolveLocalizedText,
   type ClosedAssertionFactValue,
-  type ClosedJsonValue,
   type LocalizedText,
   type ReportLocale,
 } from "./shared.ts";
@@ -24,7 +23,7 @@ export interface MatcherFilterFieldContent {
 }
 
 /** Command classification of a tool row, read from the Inspection projection. */
-export type MatcherToolCommandContent =
+type MatcherToolCommandContent =
   | { readonly kind: "unclassified" }
   | { readonly kind: "not-command" }
   | { readonly kind: "opaque"; readonly reason: string }
@@ -53,7 +52,7 @@ export interface MatcherFilterRowContent {
     | undefined;
 }
 
-export interface MatcherFilterStepContent {
+interface MatcherFilterStepContent {
   readonly step: number;
   readonly summary: string;
   readonly state: "matched" | "possible" | "blocked" | "not-reached";
@@ -65,35 +64,10 @@ export interface MatcherFilterStepContent {
     | undefined;
 }
 
-export interface MatcherFilterFactContent {
+interface MatcherFilterFactContent {
   readonly kind: "requirement" | "observed" | "examined" | "coverage" | "evaluation" | "relation" | "retention";
   readonly value: LocalizedText;
 }
-
-export interface MatcherComparatorContent {
-  readonly kind: string;
-  readonly display: string;
-  /** Complete retained comparator payload from Inspection. */
-  readonly value: ClosedJsonValue | undefined;
-}
-
-export type MatcherRetainedTarget =
-  | { readonly state: "available"; readonly anchor: string }
-  | { readonly state: "unavailable"; readonly reason: string };
-
-export interface MatcherRetainedSourceTarget {
-  readonly state: string;
-  readonly anchor:
-    | { readonly kind: "tool-occurrence"; readonly toolOccurrenceId: string }
-    | { readonly kind: "event"; readonly eventId: string };
-  readonly difference: ClosedJsonValue;
-  /** Stable DOM anchor from the same trace projection, when retained. */
-  readonly conversationTarget: { readonly anchor: string } | undefined;
-}
-
-export type MatcherCommandMatch =
-  | { readonly state: "matched"; readonly commandId: string }
-  | { readonly state: "unavailable"; readonly reason: string };
 
 export interface MatcherFilterDebuggerContent {
   readonly state: "current" | "legacy";
@@ -171,7 +145,7 @@ export function rowStateLabel(state: MatcherFilterRowState, locale: ReportLocale
 }
 
 /** Renders one retained row comparison; supplied by the owner of matcher diagnostic presentation. */
-export type MatcherComparisonRenderer = (
+type MatcherComparisonRenderer = (
   difference: ClosedAssertionFactValue,
   row: MatcherFilterRowContent,
 ) => ReactElement | null;
@@ -227,7 +201,7 @@ function ledgerFieldLabel(label: string, locale: ReportLocale): string {
  * Invocation identity next to the row title: a command row names its actual tool and how it ran,
  * an opaque command names why argv is unavailable, and an unclassified call says so instead of guessing.
  */
-export function toolCallText(toolCall: NonNullable<MatcherFilterRowContent["toolCall"]>, locale: ReportLocale): string {
+function toolCallText(toolCall: NonNullable<MatcherFilterRowContent["toolCall"]>, locale: ReportLocale): string {
   const command = toolCall.command;
   switch (command.kind) {
     case "not-command":
@@ -685,23 +659,4 @@ export function MatcherFilterDebugger({
       )}
     </section>
   );
-}
-
-export function matcherFilterDebuggerText(content: MatcherFilterDebuggerContent): string {
-  const querySummary = content.state === "legacy" ? "Matcher query not recorded" : content.querySummary;
-  const lines = [
-    querySummary,
-    ...content.facts.map((fact) => `${fact.kind}: ${resolveLocalizedText(fact.value, "en")}`),
-  ];
-  for (const step of content.steps) {
-    lines.push(
-      `${step.step}. ${step.summary}: ${step.state}${step.sourceRow === undefined ? "" : ` (${step.sourceRow})`}`,
-    );
-  }
-  for (const row of [...content.atEvaluation.rows, ...content.afterEvaluation]) {
-    lines.push(
-      `${row.kind} ${matcherRowNumber(row)}: ${row.summary}${row.toolCall === undefined ? "" : ` (${toolCallText(row.toolCall, "en")})`} [${row.state}]`,
-    );
-  }
-  return lines.join("\n");
 }

@@ -87,7 +87,7 @@ folder entry 截止能改变哪些模块被定义为独立 Eval，因此改变 c
 
 | 入口 | 必须证明 |
 | --- | --- |
-| niceeval exp list --evals | root、entry、cutoff 的稳定 human 与 JSON 投影 |
+| niceeval exp list | root、entry、cutoff 的稳定投影：--evals 供人读，--json 供脚本 |
 | niceeval exp --dry=check | overlap、duplicate、root entry、symlink 与 escape 在资源前失败 |
 | niceeval exp --dry | 真正装载同一 discovery，但不 dispatch 或创建 Sandbox |
 | niceeval exp | 同一 snapshot 决定选择、fingerprint 与运行范围 |

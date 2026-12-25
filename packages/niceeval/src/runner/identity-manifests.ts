@@ -12,5 +12,7 @@ export function identityManifestEntry(evalId: string, manifest: EvalManifest): I
     ...(manifest.plugins === undefined ? {} : { plugins: manifest.plugins }),
     source: manifest.source,
     data: manifest.data,
+    ...(manifest.eval === undefined ? {} : { eval: manifest.eval }),
+    ...(manifest.executionPaths === undefined ? {} : { executionPaths: manifest.executionPaths }),
   });
 }

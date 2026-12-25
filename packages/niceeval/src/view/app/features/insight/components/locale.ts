@@ -14,9 +14,6 @@ export type ReportLocale = string;
 
 export const DEFAULT_REPORT_LOCALE: ReportLocale = "en";
 
-/** 官方固定文案覆盖的 locale 全集。 */
-export const DISPLAY_LOCALES: readonly ReportLocale[] = ["en", "zh-CN"];
-
 /**
  * LocalizedText 的确定回退:取当前 locale;缺失时取 en;仍缺失时取按 locale 键字典序的
  * 第一个非空值。对象没有任何非空值时报错,不渲染空文案。
@@ -34,7 +31,7 @@ export function resolveLocalizedText(text: LocalizedText, locale: ReportLocale):
   throw new Error('LocalizedText object has no non-empty value. Provide at least one locale entry, e.g. { en: "…" }.');
 }
 
-export type ReportMessageKey = Extract<
+type ReportMessageKey = Extract<
   TranslationKey,
   `verdict.${string}` | `cell.${string}` | `table.${string}` | `experimentList.${string}`
 >;

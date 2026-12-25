@@ -42,22 +42,22 @@ import { includes, jsonMatch, toolMatch } from "niceeval/expect";
 export default defineEval({
   description: "问天气时调用工具",
   async test(t) {
-    await t.send("布鲁克林今天天气怎么样？");
+    const turn = await t.send("布鲁克林今天天气怎么样？");
 
-    t.succeeded();
+    turn.succeeded();
     t.calledTool(toolMatch("get_weather", { input: jsonMatch({ city: "Brooklyn" }) }).exactly(1));
-    t.check(t.reply, includes("晴"));
+    t.check(turn.reply, includes("晴"));
   },
 });
 ```
 
 这里用到三种检查：
 
-- `t.succeeded()`：这一轮正常完成，没有失败或停在等待状态。
+- `turn.succeeded()`：这一轮正常完成，没有失败或停在等待状态。
 - `t.calledTool(...)`：调用了 `get_weather`，参数里的城市是 Brooklyn，而且只调用了一次。工具调用要 Adapter 上报对应事件才看得到，见[编写 Send](/zh/tutorials/write-send#第四步：把工具解析成事件)。
 - `t.check(value, match)`：对一个具体的值做检查，这里是回复文本。
 
-一条检查没通过，不会中断后面的检查。一次运行结束后，你能一次看到所有没满足的条件，不用改一处、跑一次。后面的代码确实依赖某条结果时，用 `await t.check(...).orStop()` 在失败时停下。
+一条检查没通过，不会中断后面的检查。一次运行结束后，你能一次看到所有没满足的条件，不用改一处、跑一次。后面的代码确实依赖某条结果时，用 `await t.require(value, match)` 在失败时停下。
 
 给检查加上 `.label("...")`，结果里显示的就是你写的说明，比显示一段代码好读：
 
@@ -133,24 +133,21 @@ export default defineEval({
 
 ## 开放式的回答交给 Judge
 
-“回答是否有依据”“语气是否适合小学生”这类问题，正则写不出来。把它交给裁判模型 Judge 打分：
+“回答是否有依据”“语气是否适合小学生”这类问题，正则写不出来。把它交给裁判模型 Judge：
 
 ```ts
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
-
-const grounded = defineJudge({ rubric: "根据 question 评价 answer 是否基于事实作答，而不是编造或含糊其辞。",
-});
 
 export default defineEval({
   async test(t) {
     const turn = await t.send("北京今天天气怎么样？");
-    t.judge({ question: turn.input, answer: turn.reply }, grounded).gate(0.7).label("回答有依据");
+    turn.judge("回答基于事实，没有编造或含糊其辞。").gate(1).label("回答有依据");
+    turn.grade("语气适合小学生的程度。").gate(0.7).label("语气合适");
   },
 });
 ```
 
-Judge 给出 0 到 1 的分数，`.gate(0.7)` 表示低于 0.7 就不通过。能用确定规则检查的，例如调用了哪个工具、文件有没有改，优先用确定规则；Judge 留给真正开放的质量。配置 Judge 用哪个模型，见[配置并验证 Judge](/zh/tutorials/verify-judge)。
+`judge` 判断是否满足，得到 0 或 1。`grade` 按程度评分，`.gate(0.7)` 表示低于 0.7 就不通过。能用确定规则检查的，例如调用了哪个工具、文件有没有改，优先用确定规则；Judge 留给真正开放的质量。配置 Judge 用哪个模型，见[配置并验证 Judge](/zh/tutorials/verify-judge)。
 
 ## 一份测试集生成多条用例
 
@@ -170,8 +167,8 @@ export default rows.map((row) =>
   defineEval({
     description: row.task,
     async test(t) {
-      await t.send(row.prompt);
-      t.check(t.reply, equals(row.expected));
+      const turn = await t.send(row.prompt);
+      t.check(turn.reply, equals(row.expected));
     },
   }),
 );
@@ -226,36 +223,32 @@ export default defineEval({
 
 ## 准备和收尾外部资源
 
-有的用例要在 Sandbox 之外建临时资源，例如在共享的 Git 服务上建一个临时仓库。这时用 `setup` 准备、`teardown` 收尾，每个 Attempt 各执行一次：
+有的用例要在 Sandbox 之外建临时资源，例如在共享的 Git 服务上建一个临时仓库。在 `test(t)` 里创建资源，并立刻用 `t.onCleanup()` 登记释放：
 
 ```ts
 // evals/pr-review/close-outdated.eval.ts
 import { defineEval } from "niceeval";
-import type { Sandbox } from "niceeval/sandbox";
-
-// 同一条用例的多个 Attempt 会并发执行、共享这个模块，所以按 sandbox 存取，不用普通模块变量
-const fixtures = new WeakMap<Sandbox, { repoUrl: string; destroy(): Promise<void> }>();
 
 export default defineEval({
-  async setup(sandbox, ctx) {
-    ctx.progress({ message: "创建临时仓库" });
+  async test(t) {
+    t.progress({ message: "创建临时仓库" });
     const fixture = await createFixtureRepo("pr-review/close-outdated");
-    fixtures.set(sandbox, fixture);
-    await sandbox.runCommand("git", ["clone", fixture.repoUrl, "workspace"]);
+    t.onCleanup(() => fixture.destroy());
+
+    await t.sandbox.runCommandOrThrow("git", ["clone", fixture.repoUrl, "workspace"]);
+    await t.send("清理过期的 PR。");
+    // 断言哪些 PR 已关闭
   },
-  async teardown(sandbox) {
-    await fixtures.get(sandbox)?.destroy(); // setup 中途失败时可能没建成
-  },
-  async test(t) { /* 让 Agent 清理过期 PR，再断言 */ },
 });
 ```
 
 几条要点：
 
-- 大多数用例不需要 `teardown`。写进 Sandbox 的文件、装的依赖，会随 Sandbox 销毁一起消失。只有 Sandbox 之外的资源才需要手动清理。
-- `setup` 开始过，`teardown` 就一定会执行，`setup` 抛错也一样，所以要防御资源没建成的情况。
-- `teardown` 抛错或超过 30 秒只记一条 `teardown-failed` 诊断，不会改变这次 Attempt 已经得出的结论。想让某个检查影响结论，放进 `setup` 或 `test`。
-- `attempts` 大于 1 时，同一条用例的多个 Attempt 并发执行。把句柄存进以 `sandbox` 为键的 `WeakMap`，每个 Attempt 一份，互不覆盖。
+- 大多数用例不需要 `t.onCleanup()`。写进 Sandbox 的文件、装的依赖，会随 Sandbox 销毁一起消失。只有 Sandbox 之外的资源才需要手动清理。
+- 登记的清理在测试和 Judge 都结束后，按登记的相反顺序执行。`test(t)` 抛错或被取消时也会执行。
+- 清理抛错或超过 30 秒只记一条 `teardown-failed` 诊断，不会改变这次 Attempt 已经得出的结论。想让某个检查影响结论，在 `test(t)` 里写成断言。
+- `attempts` 大于 1 时，同一条用例的多个 Attempt 并发执行。把句柄存在 `test(t)` 内的局部变量里，不要存进模块变量，避免互相覆盖。
+- 准备 Sandbox 本身用 `.before()`，见[按顺序准备 Sandbox](/zh/tutorials/sandbox-providers#按顺序准备-sandbox)。
 
 这些步骤在一次 Attempt 里的完整顺序：
 
@@ -264,18 +257,19 @@ export default defineEval({
   hint="悬停暂停"
   note={<>收尾阶段不计入这次 Attempt 的耗时。用 <code>niceeval show @&lt;attempt-locator&gt; timing</code> 查看每一步实际花了多久。</>}
   phases={[
-    { name: "experiment.setup", what: "启动实验共享服务", times: "整个实验一次" },
+    { name: "experiment.before", what: "启动实验共享服务", times: "整个实验一次" },
     { name: "sandbox.queue", what: "等一个并发名额", times: "每次 Attempt" },
     { name: "sandbox.create", what: "Provider 创建 Sandbox", times: "每个 Sandbox 一次" },
     { name: "sandbox.prepare", what: "恢复缓存、执行准备步骤", times: "每个 Sandbox 一次" },
+    { name: "agent.install", what: "检查 Agent CLI，需要时安装", times: "每次 Attempt" },
     { name: "workspace.baseline", what: "记下文件基线", times: "每次 Attempt" },
-    { name: "eval.setup", what: "这条用例的准备", times: "每次 Attempt" },
-    { name: "agent.setup", what: "安装 Agent CLI、写配置", times: "每次 Attempt" },
+    { name: "agent.before", what: "写 Agent 的鉴权和配置", times: "每次 Attempt" },
     { name: "eval.run", what: "整段 test(t)", times: "每次 Attempt" },
     { name: "workspace.diff", what: "算出 Agent 改了哪些文件", times: "每次 Attempt" },
     { name: "assertions.evaluate", what: "计算断言和判定，包括 Judge", times: "每次 Attempt" },
-    { name: "eval.teardown", what: "这条用例的收尾", times: "每次 Attempt" },
-    { name: "sandbox.teardown", what: "执行收尾步骤，销毁 Sandbox", times: "每个 Sandbox 一次" },
+    { name: "agent.after", what: "收尾 Agent 自己的资源", times: "每次 Attempt" },
+    { name: "sandbox.cleanup", what: "执行登记的清理，包括 t.onCleanup()", times: "每次 Attempt" },
+    { name: "sandbox.stop", what: "销毁 Sandbox", times: "每个 Sandbox 一次" },
   ]}
 />
 

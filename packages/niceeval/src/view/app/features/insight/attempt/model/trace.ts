@@ -9,7 +9,7 @@ import { conversationAnchor } from "./matcher.ts";
 
 export type OutlineItem = Trace["conversation"]["items"][number];
 type DetailItem = Extract<TraceDetail, { readonly kind: "item" }>["item"];
-export type CommandDetail = Extract<TraceDetail, { readonly kind: "command" }>;
+type CommandDetail = Extract<TraceDetail, { readonly kind: "command" }>;
 
 const TURN_VERDICTS = {
   completed: "passed",
@@ -21,12 +21,14 @@ const TURN_VERDICTS = {
 export function conversationTurns(
   turns: Trace["conversation"]["turns"],
   itemsOf: (turnId: string) => readonly (OutlineItem | DetailItem)[],
+  isPartial: (turnId: string) => boolean,
 ): readonly ConversationTurn[] {
   return turns.map((turn) => ({
     key: turn.turnId,
     label: `Turn ${turn.sequence}`,
     verdict: turn.outcome in TURN_VERDICTS ? TURN_VERDICTS[turn.outcome as keyof typeof TURN_VERDICTS] : undefined,
     entries: itemsOf(turn.turnId).map(conversationEntry),
+    partial: isPartial(turn.turnId),
   }));
 }
 

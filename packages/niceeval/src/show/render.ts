@@ -1,6 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/cli.md
 // @concord-implements docs/feature/inspection/architecture.md#run-inspection-insight
+import { uncountedVerdicts } from "../inspection/uncounted-verdicts.ts";
 import type { AgentJudgeTrace } from "../assertions/agent-judge-audit.ts";
 import { assertionRoleLabel, assertionRoleCounts, assertionVerdictLine } from "../assertions/display.ts";
 import type { InspectionSuccessDocumentFor } from "../inspection/protocol.ts";
@@ -65,6 +66,9 @@ const metric = (value: Metric, formatValue: (value: number) => string = fmt): st
   const rendered = formatValue(value.value);
   return value.state === "available" ? rendered : `${rendered} (${value.state})`;
 };
+
+/** Readers count Attempts from 1; the machine field `attemptOrdinal` starts at 0. */
+const attemptNumber = ({ attemptOrdinal }: { readonly attemptOrdinal: number }): string => String(attemptOrdinal + 1);
 
 const passRate = (value: Metric): string => metric(value, (rate) => `${fmt(rate * 100)}%`);
 
@@ -481,12 +485,41 @@ function undeterminedPanel(project: InspectionProjectResult): TerminalBlock[] {
       kind: "panel",
       title: CANNOT_TELL,
       blocks: [
-        ...byExperiment.map(({ experimentId, gaps }) => ({
-          meta: undefined,
-          attachNext: false,
-          kind: "divider" as const,
-          title: `${experimentId}  ${gaps.length} cannot tell`,
-        })),
+        ...byExperiment.flatMap(({ experimentId, gaps }): TerminalPanelContentBlock[] => {
+          const latest = gaps.flatMap(({ evalId, latestAttempt }) =>
+            latestAttempt === null
+              ? []
+              : [[evalId, latestAttempt.locator, latestAttempt.verdict ?? "unavailable"] as const],
+          );
+          return [
+            {
+              meta: undefined,
+              attachNext: false,
+              kind: "divider",
+              title: `${experimentId}  ${gaps.length} cannot tell`,
+            },
+            ...(latest.length === 0
+              ? []
+              : [
+                  {
+                    kind: "table" as const,
+                    columns: ["Eval", "Latest Attempt", "Verdict"].map((header) => ({ maxWidth: 40, header })),
+                    rows: latest.slice(0, EXAMPLE_LIMIT),
+                    overflow: "wrap" as const,
+                  },
+                ]),
+            ...(latest.length > EXAMPLE_LIMIT
+              ? [
+                  {
+                    kind: "keyValue" as const,
+                    entries: [
+                      { key: "More", value: `${latest.length - EXAMPLE_LIMIT}; niceeval show exp:${experimentId}` },
+                    ],
+                  },
+                ]
+              : []),
+          ];
+        }),
         ...[...blockers.values()].map(({ summary, actions }) => ({
           kind: "keyValue" as const,
           entries: [
@@ -589,6 +622,7 @@ export function renderOverview(
   // A zero is only worth stating when nothing else explains the missing results.
   const showNeedRun = needRun > 0 || cannotTell === 0;
   const sourceReviewedTotal = current === undefined ? 0 : projectSourceReviewedCount(current);
+  const uncounted = current === undefined ? [] : uncountedVerdicts(current);
   function resultsTitle(): string {
     if (current !== undefined) return "Current results";
     return options.source.kind === "recorded" ? "Recorded results" : "NiceEval results";
@@ -622,6 +656,14 @@ export function renderOverview(
                   key: "Verdicts",
                   value: aggregateVerdictSummary(value.totals),
                 },
+                ...(uncounted.length === 0
+                  ? []
+                  : [
+                      {
+                        key: "Not counted",
+                        value: uncounted.map(({ verdict, count }) => `${count} ${verdict}`).join("; "),
+                      },
+                    ]),
                 ...(value.totals.evaluationKind === "points"
                   ? []
                   : [{ key: "Pass rate", value: passRate(value.totals.passRate) }]),
@@ -1014,9 +1056,9 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "table",
           columns: [
             { maxWidth: 40, header: "Eval" },
-            { maxWidth: 40, header: "Attempt ordinal" },
+            { maxWidth: 40, header: "Attempt number" },
           ],
-          rows: affected.map((member) => [member.evalId, String(member.attemptOrdinal)]),
+          rows: affected.map((member) => [member.evalId, attemptNumber(member)]),
         },
       ],
     });
@@ -1034,7 +1076,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "table",
           columns: [
             { maxWidth: 44, header: "Eval" },
-            { maxWidth: 6, header: "Ord" },
+            { maxWidth: 6, header: "No." },
             { maxWidth: 12, header: "Verdict" },
             { maxWidth: 16, header: "Score" },
             { maxWidth: 14, header: "State" },
@@ -1042,7 +1084,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           ],
           rows: value.members.map((member) => [
             member.evalId,
-            String(member.attemptOrdinal),
+            attemptNumber(member),
             member.verdict ?? "not recorded",
             metric(member.score),
             factPhrase(member.state),
@@ -1076,7 +1118,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "keyValue",
           entries: [
             { key: "Eval", value: member.evalId },
-            { key: "Attempt ordinal", value: String(member.attemptOrdinal) },
+            { key: "Attempt number", value: attemptNumber(member) },
             { key: "Attempt", value: member.locator ?? "not recorded" },
             {
               key: "Execution",
@@ -3412,10 +3454,29 @@ const signed = (value: number): string => {
 
 type GateMetric = NonNullable<Comparison["gate"]>["metrics"][number];
 
-function gateMetricText({ metric, outcome, reason, needed }: GateMetric, maxDrop: number): string {
+function candidateGapsText(gaps: NonNullable<GateMetric["candidateGaps"]>): string {
+  const counts = (["errored", "skipped", "missing", "unscored"] as const)
+    .filter((kind) => gaps[kind] > 0)
+    .map((kind) => `${gaps[kind]} ${kind}`);
+  const count = gaps.evalsWithoutResult;
+  const without = count === 0 ? [] : [`the candidate has no usable result for ${count} Eval${count === 1 ? "" : "s"}`];
+  const attempts = counts.length === 0 ? [] : [`candidate Attempts: ${counts.join(", ")}`];
+  const more = gaps.evalIds.length > 5 ? `, +${gaps.evalIds.length - 5} more` : "";
+  return `${[...without, ...attempts].join("; ")} (${gaps.evalIds.slice(0, 5).join(", ")}${more})`;
+}
+
+function gateMetricText(value: GateMetric, maxDrop: number): string {
+  const result = gateReasonText(value, maxDrop);
+  if (value.candidateGaps === null) return result;
+  return `${result}${result.endsWith(".") ? "" : "."} Incomplete candidate: ${candidateGapsText(value.candidateGaps)}`;
+}
+
+function gateReasonText({ metric, outcome, reason, needed }: GateMetric, maxDrop: number): string {
   const limit = `${fmt(maxDrop)} ${METRIC_UNITS[metric]}`;
   if (outcome === "passed") return `passed: the 95% interval excludes a drop larger than ${limit}`;
   if (outcome === "regressed") return `regressed: the whole 95% interval is a drop larger than ${limit}`;
+  if (reason === "candidate-incomplete")
+    return "insufficient evidence: the compared results stay within the allowed drop, but the candidate left results out";
   if (reason === "no-paired-evals") return "insufficient evidence: no Eval has usable samples on both sides";
   const options = [
     ...(needed?.samplesPerEval == null ? [] : [`${needed.samplesPerEval} samples per Eval`]),
@@ -3669,7 +3730,7 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
           meta: undefined,
           attachNext: false,
           kind: "divider" as const,
-          title: `${slot.experimentId} · ${slot.evalId} · ${slot.attemptOrdinal} · ${previousResultText(slot.previous.locator, attempts)}`,
+          title: `${slot.experimentId} · ${slot.evalId} · ${attemptNumber(slot)} · ${previousResultText(slot.previous.locator, attempts)}`,
         })),
         ...(project.history.length === 0
           ? []
@@ -3686,7 +3747,7 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
                 rows: project.history.map((slot) => [
                   slot.experimentId,
                   slot.evalId,
-                  String(slot.attemptOrdinal),
+                  attemptNumber(slot),
                   slot.locator ?? slot.sourceRunId,
                 ]),
               },
@@ -4099,7 +4160,7 @@ export function renderAssertionMatrix(matrix: import("../inspection/assertion-ma
     value.columns.forEach((column, index) =>
       blocks.push({
         kind: "raw",
-        text: `${index + 1}: ${column.experimentId} #${column.attemptOrdinal} ${column.locator ?? (column.publication.state === "absent" ? column.publication.reason : "pending")}`,
+        text: `${index + 1}: ${column.experimentId} #${attemptNumber(column)} ${column.locator ?? (column.publication.state === "absent" ? column.publication.reason : "pending")}`,
       }),
     );
     blocks.push({

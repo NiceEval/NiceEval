@@ -9,6 +9,7 @@
 要从空结果开始，删除整个 `.niceeval/` 目录。
 
 diff、命令输出或 Judge 审计不在归档中。人读输出显示 `not kept in the archive`，`--json` 的状态为 `not-archived`，不使用 `not-recorded`。
+单份对话解压后超过 256 MiB 时不归档，写出时给出 `archive-conversation-too-large` 警告，成绩不受影响。
 
 ## `niceeval run upgrade`
 
@@ -17,6 +18,7 @@ niceeval run upgrade [--dry] [--json]
 ```
 
 命令把格式不符的结果库改名保留，创建当前格式的结果库，并载入全部归档。它不运行 Agent 或 Judge。它只删除一种文件：已经由 `run delete` 删除的 Run 残留的归档。
+实际升级会多等待 6 秒，防止仍在等待旧库的进程写坏新库，见[升级步骤](architecture.md#run-upgrade)。
 `--dry` 列出将改名的文件、可载入的 Run 与将清理的残留归档，不写入。结果库已经是当前格式时，命令以退出码 0 返回 `already-current`。
 
 `exp`、`exp accept` 等写命令遇到格式不符的结果库时拒绝执行，不自动移动用户文件。有归档时提示 `run upgrade`，没有归档时提示重新运行。
@@ -24,16 +26,17 @@ niceeval run upgrade [--dry] [--json]
 
 | code | 含义与下一步 |
 | --- | --- |
-| `store-in-use` | 旧库带有未合并的写入。先用写出它的版本完成或恢复运行 |
+| `store-in-use` | 另一个进程仍打开旧库，先结束它；或旧库带有未合并的写入，先用写出它的版本完成或恢复运行。消息说明是哪一种 |
+| `upgrade-link-unsupported` | 文件系统不支持硬链接。把项目移到支持硬链接的文件系统后升级 |
 | `archive-missing` | 旧库没有归档，不能升级。把旧库移出项目后重新运行 |
 | `store-newer` | 结果库由更新的格式写出。升级 NiceEval，不能用旧版本替换它 |
-| `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试 |
+| `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试。只有对话损坏时，删除该对话文件即可保留成绩 |
 | `upgrade-target-exists` | 保留旧库的文件名已被占用，命令不覆盖它 |
 | `run-archive-delete-failed` | 已删除 Run 的归档清理失败。修复目录权限后重试 |
 | `store-unreadable` | 旧库损坏，不能读取删除标记。恢复旧库文件后重试 |
 | `run-archived` | `run export` 选中的 Run 或它引用的 Run 由归档载入，没有完整证据。按下文用原版本导出 |
 
-以上错误的退出码都是 1，且不改变旧库；`run-archive-delete-failed` 之前可能已经清理了部分残留归档。参数错误的退出码是 2。只读命令把 `archive-invalid` 作为警告，继续显示其它 Run。
+以上错误的退出码都是 1，且不改变旧库的内容；`run-archive-delete-failed` 之前可能已经清理了部分残留归档。参数错误的退出码是 2。只读命令把 `archive-invalid` 作为警告，继续显示其它 Run。
 
 ## 导出归档载入的 Run
 

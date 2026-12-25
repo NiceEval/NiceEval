@@ -375,30 +375,41 @@ To connect another service, use `defineSandbox`. You are responsible for isolati
 The `feedback` that `create` receives reports status during creation, such as allocating an instance, pulling an image, or restoring a snapshot:
 
 ```ts
-import { defineSandbox } from "niceeval/sandbox";
+import { Effect } from "effect";
+import { CustomSandboxMaterializationError, defineSandbox } from "niceeval/sandbox";
 
 export default defineSandbox({
   name: "modal",
+  targetPlatform: { _tag: "Linux", os: "linux", arch: "x64", libc: "gnu" },
   recommendedConcurrency: 8,
-  async create({ timeout, runtime, feedback }) {
-    feedback.progress({ message: "Allocating Modal Sandbox" });
-    const instance = await allocateModal({ timeout, runtime });
+  create: ({ deadline, runtime, feedback }) =>
+    Effect.tryPromise({
+      try: async () => {
+        feedback.progress({ message: "Allocating Modal Sandbox" });
+        const instance = await allocateModal({ deadline, runtime });
 
-    if (instance.usedFallbackRegion) {
-      feedback.diagnostic({
-        code: "modal-fallback-region",
-        level: "warning",
-        message: `Primary region unavailable, using ${instance.region}`,
-        data: { region: instance.region },
-      });
-    }
+        if (instance.usedFallbackRegion) {
+          feedback.diagnostic({
+            code: "modal-fallback-region",
+            level: "warning",
+            message: `Primary region unavailable, using ${instance.region}`,
+            data: { region: instance.region },
+          });
+        }
 
-    return new ModalSandbox(instance);
-  },
+        return new ModalSandbox(instance);
+      },
+      catch: (cause) =>
+        new CustomSandboxMaterializationError({
+          code: "modal-allocation-failed",
+          message: "Modal Sandbox allocation failed",
+          cause: cause instanceof Error ? cause : new Error(String(cause)),
+        }),
+    }),
 });
 ```
 
-The return value only needs to implement the `Sandbox` interface. `recommendedConcurrency` is the default concurrency when nothing else is set.
+`create` returns an Effect: it succeeds with your instance, or fails with `CustomSandboxMaterializationError`. The instance implements `CustomProviderSandbox`, which covers commands, file transfer, and `stop()`; NiceEval adds `upload`, `runCommandOrThrow`, `runShellOrThrow`, and background commands on top. `targetPlatform` states the operating system and architecture your instances run. `recommendedConcurrency` is the default concurrency when nothing else is set.
 
 Do not write a Provider SDK's raw logs directly to the host process's `stdout` / `stderr`: use `feedback.progress` for temporary status, `feedback.diagnostic` for problems that should be kept, and throw when the environment cannot be created. That way the terminal's progress panel is not scrambled by logs, and CI has only one ordered output.
 

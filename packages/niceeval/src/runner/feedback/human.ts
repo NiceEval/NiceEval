@@ -740,7 +740,7 @@ function buildSummaryLines(
     for (const k of state.kept) {
       keptRows.push({
         kind: "line",
-        text: `${k.locator}  ${k.identity.evalId} #${k.identity.attempt}  ${k.verdict}  ${k.provider} · ${k.sandboxId}`,
+        text: `${k.locator}  ${k.identity.evalId} #${k.identity.attempt + 1}  ${k.verdict}  ${k.provider} · ${k.sandboxId}`,
       });
       keptRows.push({
         kind: "line",

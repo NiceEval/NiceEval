@@ -153,7 +153,9 @@ Frozen application model selections for this Attempt.
 
 ```ts
 recordUsage(
-  input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & { readonly modelRole?: Roles | null },
+  input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & {
+    readonly modelRole?: Roles | null | undefined;
+  },
 ): void;
 ```
 
@@ -291,10 +293,11 @@ agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 k
 #### `evidenceCoverage`
 
 ```ts
-evidenceCoverage: EvidenceCoverage;
+evidenceCoverage?: EvidenceCoverage | undefined;
 ```
 
-该 Adapter 的常态证据覆盖声明；完整采集可用 `completeEvidenceCoverage`。
+该 Adapter 能提供哪些证据。省略时只承诺 messages 与 status 完整，其余通道不可用；
+依赖工具、事件、用量或 `turn.data` 的断言需要在这里声明。声明时写全六个通道。
 
 #### `before`
 
@@ -367,10 +370,11 @@ agent 的显示名/标识,原样进入 `Agent.name`——不是注册表查找 k
 #### `evidenceCoverage`
 
 ```ts
-evidenceCoverage: EvidenceCoverage;
+evidenceCoverage?: EvidenceCoverage | undefined;
 ```
 
-该 Adapter 的常态证据覆盖声明；完整采集可用 `completeEvidenceCoverage`。
+该 Adapter 能提供哪些证据。省略时只承诺 messages 与 status 完整，其余通道不可用；
+依赖工具、事件、用量或 `turn.data` 的断言需要在这里声明。声明时写全六个通道。
 
 #### `sandbox`
 

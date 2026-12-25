@@ -639,13 +639,16 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   "src/experiment/host/cli/contribution.ts#EXP_NORMAL_CLI_OPTIONS#dry":
     "只预览，不运行：`check` 检查选择与 Sandbox 连接，`plan` 列出沿用与重跑，`steps` 列出准备步骤。",
   "src/experiment/host/cli/contribution.ts#EXP_LIST_CLI_OPTIONS#evals": "列出 Eval，而不是 Experiment。",
-  "src/experiment/host/cli/contribution.ts#EXP_STATUS_CLI_OPTIONS#experiment": "只列出该路径前缀下 Experiment 的 Invocation。",
+  "src/experiment/host/cli/contribution.ts#EXP_STATUS_CLI_OPTIONS#experiment":
+    "只列出该路径前缀下 Experiment 的 Invocation。",
   "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#run": "采用一个已发布的精确 Run；重复传入会被拒绝。",
-  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#to": "采用到改名后的目标 Experiment；要求执行行为未变。",
+  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#to":
+    "采用到改名后的目标 Experiment；要求执行行为未变。",
   "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#confirm-source":
     "审阅源码差异后，用预览摘要确认本批行为等价。",
   "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#dry": "完成采用预检，但不发布新 Run。",
-  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#json": "输出整 Run 改名采用的机器文档；仅用于 `--run` 与 `--to` 同时给出时。",
+  "src/experiment/host/cli/contribution.ts#EXP_ACCEPT_CLI_OPTIONS#json":
+    "输出整 Run 改名采用的机器文档；仅用于 `--run` 与 `--to` 同时给出时。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#help": "打印 Run 命令的帮助。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#json": "以 JSON 输出 Run 结果。",
   "src/run/cli/contribution.ts#RUN_CLI_OPTIONS#yes": "确认 Run 恢复或删除。",
@@ -1136,15 +1139,7 @@ function computeRegionBody(regionId: string, sources: SourceMap, translate?: Ref
             sources[ASSERT_FIRST_REFERENCE.source],
             ASSERT_FIRST_REFERENCE.source,
             ASSERT_FIRST_REFERENCE.testContext,
-          )
-            .filter((member) => !ASSERTION_SCOPE_METHODS.has(member.name))
-            .concat(
-              extractInterfaceMembers(
-                sources[ASSERT_FIRST_REFERENCE.source],
-                ASSERT_FIRST_REFERENCE.source,
-                "AgentJudgePresetMethods",
-              ).filter((member) => member.name === "closeQA"),
-            ),
+          ).filter((member) => !ASSERTION_SCOPE_METHODS.has(member.name)),
         ),
       );
     case "turn-handle":
@@ -1154,15 +1149,7 @@ function computeRegionBody(regionId: string, sources: SourceMap, translate?: Ref
             sources[ASSERT_FIRST_REFERENCE.source],
             ASSERT_FIRST_REFERENCE.source,
             ASSERT_FIRST_REFERENCE.turnHandle,
-          )
-            .filter((member) => !ASSERTION_SCOPE_METHODS.has(member.name))
-            .concat(
-              extractInterfaceMembers(
-                sources[ASSERT_FIRST_REFERENCE.source],
-                ASSERT_FIRST_REFERENCE.source,
-                "AgentJudgePresetMethods",
-              ).filter((member) => member.name === "closeQA"),
-            ),
+          ).filter((member) => !ASSERTION_SCOPE_METHODS.has(member.name)),
         ),
       );
     case "experiment-fields":

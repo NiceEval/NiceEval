@@ -1,20 +1,36 @@
 ---
 title: "NiceEval 里的 Judge：评开放式输出"
 sidebarTitle: "Judge"
-description: "用 rubric、anchors 和显式材料评估开放式输出，需要时附上图片。"
+description: "选择是否判断或按程度给分，决定 Judge 看哪些材料，并为结果写明用途。"
 ---
 
 Judge 用独立裁判模型评估事实一致性、摘要忠实度和说明质量。它是一种受管 evaluator。普通自定义
-`ScoreMatch` 保持纯函数；`defineJudge`、现成 factory 与高级受管 `defineScoreMatch` 都走同一条 Assertion 路径。
+`ScoreMatch` 保持纯函数；`judge`、`grade`、现成 factory 与高级受管 `defineScoreMatch` 都走同一条 Assertion 路径。
 
-## 声明评分定义
+## 判断是否满足，还是按程度评分
 
-在模块顶层写出标准。`rubric` 说明评价维度，`anchors` 给连续质量量尺提供可校准的落点：
+标准只用一次时，直接写在检查处：
 
 ```ts
-import { defineJudge } from "niceeval/expect";
+const turn = await t.send("说明这项变更的风险。");
+turn.judge("回复写明了回滚方式。").gate(1).label("有回滚方式");
+turn.grade("说明风险的完整程度。").gate(0.8).label("风险说明");
+```
 
-const explainsRisk = defineJudge({ rubric: "根据 change 评价 explanation 是否说明兼容性、回滚方式和数据风险。",
+- `judge` 判断是否满足，得到 `0` 或 `1`。
+- `grade` 按程度评分，得到 `0` 到 `1` 之间的数，可以带分档说明或清单。
+
+`t`、`t.main`、Session 和 Turn 上都有这两个方法。`turn` 只看这一轮，Session 只看自己的对话，`t` 看整个 Attempt 的全部 Session，`t.main` 只看主 Session。
+需要补充背景时传 `context`，例如 `turn.judge("报告的结果与 verified 一致。", { context: { verified } })`。
+
+## 声明可复用的评分定义
+
+几处共用的标准写在模块顶层：`defineJudge` 对应 `judge`，`defineGrade` 对应 `grade`。`rubric` 说明评价维度，`anchors` 给连续质量量尺提供可校准的落点：
+
+```ts
+import { defineGrade } from "niceeval/expect";
+
+const explainsRisk = defineGrade({ rubric: "根据 change 评价 explanation 是否说明兼容性、回滚方式和数据风险。",
   anchors: [
     { measurement: 0, description: "没有说明具体风险或回滚方式" },
     { measurement: 0.5, description: "说明部分风险，但遗漏一项关键内容" },
@@ -29,7 +45,7 @@ const explainsRisk = defineJudge({ rubric: "根据 change 评价 explanation 是
 只需要明确档位描述、不必再重复写一段 `rubric` 时，可以直接传入以分值为键的紧凑对象：
 
 ```ts
-const clarity = defineJudge({
+const clarity = defineGrade({
   anchors: {
     0: "答非所问或完全回避问题",
     0.5: "回答了主要部分，但遗漏关键步骤",
@@ -41,7 +57,7 @@ const clarity = defineJudge({
 有多条独立验收要点、希望按通过条目加权汇总时，传入清单数组（字符串默认权重为 1）：
 
 ```ts
-const releaseNoteChecklist = defineJudge([
+const releaseNoteChecklist = defineGrade([
   "说明影响范围",
   { point: "给出回滚或迁移步骤", weight: 2 },
   "未包含未验证的承诺",
@@ -52,7 +68,7 @@ const releaseNoteChecklist = defineJudge([
 
 ## 选择评价材料
 
-把完成判断所需的值直接交给 `t.judge`。Eval 的 `judge` 只用于为这道题指定模型配置：
+把完成判断所需的值和定义交给 `t.check`。Eval 的 `judge` 只用于为这道题指定模型配置：
 
 ```ts
 export default defineEval({
@@ -61,7 +77,7 @@ export default defineEval({
     const change = "修改持久化字段并提供回滚方案";
     const turn = await t.send(`解释这项变更：${change}`);
 
-    t.judge({ change, explanation: turn.reply }, explainsRisk)
+    t.check({ change, explanation: turn.reply }, explainsRisk)
       .gate(0.8)
       .label("风险说明质量");
   },
@@ -73,36 +89,48 @@ export default defineEval({
 
 需要观察图片内容时，在材料中放入 `judgeImage({ body, mediaType })`。它冻结 PNG 或 JPEG 字节，不创建另一个裁判，也不发起额外请求。图片和文字经同一次 Judge 调用发送，并保存在同一条断言的证据中。接线步骤见 [附加图片材料](/zh/tutorials/verify-judge#附加图片材料)。
 
-`t.judge(material, explainsRisk)` 与 `t.check(material, explainsRisk)` 都登记一条测量 Assertion。它们会共享材料快照、预算、求值、审计、结果保存和 handle；没有 Match 允许列表。
+定义好的裁判只用 `t.check(material, match)` 登记，`t.judge` 和 `t.grade` 只接受就地写的标准。它们共用同一套材料快照、预算、审计和结果保存。
 
-## 直接使用现成 Judge
+## 根据完整证据提问
 
-root `t`、Session 与 Turn 都提供现成方法，并返回 Assertions 的 `MeasurementAssertionHandle<Kind>`。例如：
+要让 Judge 核对完整记录、并指出依据的是哪几条时，加上 `evidence`：
 
 ```ts
 import { eventMatch } from "niceeval/expect";
 const answer = await t.send("列出风险与回滚步骤。");
-answer.closeQA("这轮是否说明风险和可执行的回滚步骤？")
-  .gate(0.8).label("回滚说明");
+answer.judge("这轮是否说明风险和可执行的回滚步骤？", { evidence: "history" })
+  .gate(1).label("回滚说明");
 
-// 特殊检查可以显式选择全部助手发言。
-answer.closeQA(
-  eventMatch("message", { role: "assistant" }),
-  "全部发言是否清楚说明风险？",
-).gate(0.8);
+// 只看全部助手发言。
+answer.judge("全部发言是否清楚说明风险？", {
+  evidence: eventMatch("message", { role: "assistant" }),
+}).gate(1);
 ```
 
-`closeQA(selector, question, options?)` 将全部命中材料保序交给一次 Judge。问题是只依据材料回答的验收问题，不是预设答案。
-Agent 的 `closeQA(question, options?)` 默认使用该 Turn、Session 或 Attempt 的完整正式历史，包含消息与工具事实。它不会只挑最后一句或成功操作。
-显式 EventMatch 选择三类事件视图；工具输入和回执问答使用 ToolMatch，或自定义 MaterialMatch。
+`"history"` 是当前范围的完整历史，包含消息与工具事实。传 EventMatch 或 ToolMatch 时只取全部命中项。应用自己的业务材料用 `defineMaterialMatch` 定义。
 
-这些写法都组合评分 Match 并交给同一个 `check`。`usedNoTools()` 等应用断言则封装固定判据，不接受另一个 Match。
-满足条件为1，条件不成立为0，证据不足为 `unavailable`。完整空集为0且不调用模型；材料缺失或超限不能补零或截断后评分。
+它和不带 `evidence` 的 `judge` 有这些区别：
 
-Adapter 通过 `create` 提供应用 ctx，`defineMaterialMatch` 的同步 reader 在断言登记时读取当前只读 ctx。
-selector 的 predicate 只判断单项；`and` 约束同一项。普通存在性用 `t.check(selector).gate()`，整组问答用 `t.closeQA(selector, question).gate(0.8)`。
+| | 不带 `evidence` | 带 `evidence` |
+| --- | --- | --- |
+| 材料 | 整理过的对话，太长时可裁剪 | 完整记录，不裁剪 |
+| 记录不完整 | 照常判断 | `unavailable` |
+| 证据不足以回答 | 判为不满足 | `unavailable` |
+| 选中的材料为空 | 照常判断 | 得 `0`，不调用模型 |
 
-`factuality`、`faithfulness`、`instructionFollowing` 与 `pairwisePreference` 接收显式材料，构造 Match 后交给同一 `check`。
+`evidence` 与 `context` 不能同时使用，`grade` 没有 `evidence`。`"history"` 要求 Adapter 声明 `messages`、`events` 和 `actions` 完整，见[证据覆盖](/zh/reference/capabilities)。
+
+## 使用现成 Judge
+
+`factuality`、`faithfulness`、`instructionFollowing` 与 `pairwisePreference` 从 `niceeval/expect` 导入，和其它 Match 一样登记，例如 `t.check(material, factuality()).gate(1)`。
+
+## 只作诊断的 Judge
+
+只想留下诊断、不想影响成绩时，在后面写 `.recordOnly()`。Judge 不可用时，Attempt 照常得到 `passed` 或 `scored`：
+
+```ts
+t.judge("过程中绕了弯路。").recordOnly().label("过程诊断");
+```
 
 ## 配置裁判 Provider
 
@@ -162,5 +190,7 @@ TypeSafe 使用 `/systemone` 协议。它支持 score、classify 和 batch class
 
 通过制与计分制都在登记后的 handle 上调用 `.gate(minimum)` 形成质量门。计分制还可调用
 `.score(points)`，贡献值为 measurement 乘 points。gate 与 score 可任意先后组合，两种方式都只执行一次 Judge。
+
+`judge` 与 `defineJudge` 只产生 0 或 1，门槛写 `.gate(1)`；`grade` 与 `defineGrade` 产生连续值，按业务要求选门槛，例如 `.gate(0.8)`。不写用途会让 Attempt 成为 `errored`，见[每条检查都要有用途](/zh/explanation/assert#每条检查都要有用途)。
 
 成功请求保存实际发送的固定材料。路径、URL、alt 或普通 base64 字符串不是视觉输入；只有显式图片材料会转换为模型 API 的图片部分。

@@ -79,7 +79,7 @@ function CacheReadUsage({ report }: { readonly report: Usage["cacheRead"] }): Re
       <h4>{t("usage.cacheReadRate")}</h4>
       {table(rows)}
       <details>
-        <summary>{t("usage.actualModels")}</summary>
+        <summary>{t("usage.cacheReadByModel")}</summary>
         {table(
           report.models.map((summary) => ({
             label: `${summary.modelRole ?? t("usage.notRecorded")} / ${summary.provider ?? t("usage.notRecorded")} / ${summary.model ?? t("usage.notRecorded")}`,

@@ -125,10 +125,13 @@ const unavailableGate = defineScoreEval({
   description: "无法评估必要条件时保留已有分数并报告错误",
   test(t) {
     t.score(2).label("score before unavailable gate");
-    t.score({ state: "unavailable", reason: "completion-boundary-missing" }, { weight: 50 }).label(
-      "weighted unavailable",
+    t.score(
+      { state: "unavailable", reason: "completion-boundary-missing", unit: undefined, provenance: undefined },
+      { weight: 50 },
+    ).label("weighted unavailable");
+    t.score({ state: "lower-bound", value: 0.2, unit: undefined, provenance: undefined }, { weight: 10 }).label(
+      "weighted incomplete",
     );
-    t.score({ state: "lower-bound", value: 0.2 }, { weight: 10 }).label("weighted incomplete");
     t.check(
       0,
       satisfies("required condition", () => {

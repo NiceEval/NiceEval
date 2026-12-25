@@ -29,8 +29,8 @@ export default rows.map((row) =>
   defineEval({
     description: row.task,
     async test(t) {
-      await t.send(row.prompt);
-      t.check(t.reply, equals(row.sql));
+      const turn = await t.send(row.prompt);
+      t.check(turn.reply, equals(row.sql));
     },
   }),
 );
@@ -56,8 +56,8 @@ export default Object.fromEntries(
     defineEval({
       description: row.title,
       async test(t) {
-        await t.send(row.prompt);
-        t.succeeded();
+        const turn = await t.send(row.prompt);
+        turn.calledTool("submit_patch");
       },
     }),
   ]),

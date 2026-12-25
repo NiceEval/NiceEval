@@ -32,7 +32,7 @@ export interface RefreshResult {
   readonly manifest: ViewManifest;
   readonly selectionChanged: boolean;
 }
-export class GenerationPrepareError extends Error {
+class GenerationPrepareError extends Error {
   readonly classification = "generation-prepare" as const;
   readonly translationKey = "report.unableToLoad" as const;
 }

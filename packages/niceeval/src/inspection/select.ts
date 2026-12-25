@@ -1969,6 +1969,10 @@ function comparisonDocument(source: InspectionFactSource, operation: InspectionO
   ];
   const outcomes = (positions: readonly ComparisonPosition[]) =>
     positions.map(({ run, slot, resolved }) => ({
+      stoppedEarly: run.members.some(
+        (member) =>
+          member.slotId === slot.slotId && member.attempt === null && member.absenceReason === "early-exit-satisfied",
+      ),
       stratum: crossExperimentPair ? "" : run.run.experimentId,
       evalId: slot.evalId,
       attempt:

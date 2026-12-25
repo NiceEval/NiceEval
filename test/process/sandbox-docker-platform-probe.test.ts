@@ -164,6 +164,9 @@ describe("Docker build platform", () => {
     const { output } = unanswered.show;
     expect(output).toMatch(/Up to date\s+3\/6/u);
     expect(output).toMatch(/Cannot tell\s+3/u);
+    // The latest recorded results stay reachable, and no command that needs Docker is suggested.
+    for (const id of ["one", "two", "three"]) expect(output).toMatch(new RegExp(`${id}\\s+@\\w+\\s+passed`, "u"));
+    expect(output).not.toContain("niceeval exp platform");
     expect(output).toContain("Cannot tell if it still applies");
     expect(output).not.toContain("Need a run");
     expect(output).not.toContain("Needs rerun");

@@ -31,7 +31,8 @@ Header 右上角先显示 `Experiments` selector，再显示 `Language`。Result
 
 没有指定对象时，页面打开第一组有失败的 Experiment；都没有失败时打开第一组。其他组有失败时，概览下方列出名称、数量与链接。
 当前范围先列出需要处理的位置：失败、错误和需要运行的位置都直接显示判定或分数，并链接到对应 Attempt。失败与错误排在最前。
-执行出错的 Attempt 虽然不能计入当前结果，仍显示判定、入口和需要重跑的原因。有失败时给出 `niceeval exp <experiment> --rerun`，有位置需要运行时给出 `--dry` 命令。
+
+执行出错的 Attempt 虽然不能计入当前结果，仍显示判定、入口和需要重跑的原因。判定统计旁写明另有多少个判定未计入，通过率写明按多少次尝试计算。有失败时给出 `niceeval exp <experiment> --rerun`，有位置需要运行时给出 `--dry` 命令。
 输入变化只写变化的文件或设置名，不显示摘要值；摘要由 `show --json` 提供。
 需要运行的位置使用 [Inspection 的人读短语](../inspection/cli.md#当前-results)，不显示内部原因码。
 无法判断是否仍然适用的位置单独计数，保留最近一次结果的判定与入口。造成它的原因和处理办法在概览中各写一次。
@@ -41,10 +42,17 @@ Experiment、Eval 与 Attempt 行的 token 和单一 cost 列读取同一个 Ins
 
 Run debugger 显示 state、`expected`／`published`／`missing`、pending/absence、coverage、指标分母、Planned attempt bindings 与
 Attempt locators。Attempt debugger 连续呈现身份、判定、source、assertions、trace、tool input/output、timeline、
-usage、commands、diagnostics 与 diff。未通过的断言先于用量和证据列出，并附期望值、实际值、原因与源码位置；原因只是重复断言名时不显示。
+usage、commands、diagnostics 与 diff。
+
+未通过的断言先于用量和证据列出，并附期望值、实际值、原因与源码位置；原因只是重复断言名时不显示。
+
 源码区先显示这个 Eval 自己的文件，同一 Run 的其他文件只列路径。Adapter 契约与记录完整性放在页尾的记录详情中。
+
 每个区段各自读取、报错和重试，一处读取失败不影响其他区段。断言证据、工具输入输出、命令与 diff 在展开时才读取。
-详情过大的断言先显示名称与结果，读者点击后加载完整内容。Attempt 序号从 1 开始，与机器字段 `attemptOrdinal` 相差 1。未记录、损坏或无法显示的断言逐条列出原因，不从页面消失。partial、unavailable 与 truncated 始终是可见事实。
+详情过大的断言先显示名称与结果，读者点击后加载完整内容。
+
+Attempt 序号从 1 开始，与机器字段 `attemptOrdinal` 相差 1。
+未记录、损坏或无法显示的断言逐条列出原因，不从页面消失。partial、unavailable 与 truncated 始终是可见事实。
 
 ## 预设调试能力：Match 判定、Trace 瀑布图与 Diff
 

@@ -127,14 +127,13 @@ export default defineExperiment({
 
 ```text
 创建 Sandbox
-  → 运行 Sandbox 的 setup 生命周期
-  → 运行评估的 setup 生命周期，准备 Fixture
+  → 运行 Experiment、评估用例和 Adapter 的 `.before()` 步骤
   → 检查 Agent CLI 版本，需要时安装并复检
-  → 运行 Adapter 的 setup，写入鉴权和运行配置
+  → 运行 Adapter 的 before，写入鉴权和运行配置
   → 运行 test(t)，写入起始文件
   → Adapter 调用 Agent，记录期间的文件变化
   → 运行验证命令，完成评分和判定
-  → 运行 Adapter 和 Sandbox 的 teardown 生命周期
+  → 运行 Adapter 的 after，再执行登记的清理
   → 停止 Sandbox
 ```
 
@@ -218,7 +217,7 @@ export default defineSandboxAgent({
 
 `createNpmCliInstaller` 在宿主机下载 npm 包、传进 Sandbox，再用 npm 安装。所以 Sandbox 里需要 Node.js 和 npm；只有自带运行时的 `platformPackage` 不需要。完整步骤见[为自定义 Sandbox Agent 安装 CLI](/zh/tutorials/install-custom-sandbox-agent)。
 
-`setup`、每次 `send` 和 `teardown` 都有各自的反馈方法，用它们告诉你运行到了哪里、出了什么问题：
+`before`、每次 `send` 和 `after` 都有各自的反馈方法，用它们告诉你运行到了哪里、出了什么问题：
 
 - `ctx.progress({ message, current?, total? })` 显示当前在做什么，适合安装 CLI、运行一轮、读取对话记录这类步骤。不要每个 token 或每行 JSONL 都调用一次。
 - `ctx.diagnostic({ code, level, message, data?, dedupeKey? })` 留下需要事后查看的问题，例如输出格式不完整、对话记录缺失、清理失败。它会显示在终端，并和这个 Attempt 的结果一起保存。

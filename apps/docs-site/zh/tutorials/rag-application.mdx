@@ -55,39 +55,28 @@ t.check(turn.reply, includes("7天无理由退货")).label("说明退货期限")
 
 ## 用 Judge 验证回答依据与防幻觉
 
-RAG 最严重的质量问题是模型编造检索文档里不存在的信息（幻觉）。可以通过 `defineJudge` 声明一个裁判模型，把用户问题、检索到的文档片段与助手的实际回复组合为材料交由 Judge 打分：
+RAG 最严重的质量问题是模型编造检索文档里不存在的信息（幻觉）。把检索到的文档片段作为背景交给 Judge，让它判断回答是否有依据：
 
 ```ts
 // evals/rag-groundedness.eval.ts
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
-
-const groundednessJudge = defineJudge({ rubric: "评估 answer 中的事实声明是否完全由 context 支持。如果 answer 包含 context 中没有提及的政策细节或条款，判为不通过。",
-});
 
 export default defineEval({
   description: "回答内容完全忠实于检索结果",
-  judge: groundednessJudge,
   async test(t) {
     const turn = await t.send("退货运费由谁承担？");
-    turn.succeeded();
 
     // 假定检索到的上下文片段
     const retrievedDocs = "非质量问题退换货，退回运费由买家自行承担；质量问题由平台承担。";
 
-    t.judge(
-      {
-        question: turn.input,
-        context: retrievedDocs,
-        answer: turn.reply,
-      },
-      groundednessJudge
-    ).gate(0.8).label("回答完全忠实于上下文");
+    turn.judge("回答中的政策细节和条款都能在 retrievedDocs 里找到依据。", {
+      context: { retrievedDocs },
+    }).gate(1).label("回答完全忠实于上下文");
   },
 });
 ```
 
-低于 0.8 时判定未达到质量要求。
+回答里有一处没有依据，这条评估就不通过。
 
 ## 测试未知问题的诚实拒答
 

@@ -127,14 +127,13 @@ When debugging, first know where each step happens. An Attempt runs in this orde
 
 ```text
 Create the Sandbox
-  → Run the Sandbox's setup lifecycle
-  → Run the eval's setup lifecycle and prepare the Fixture
+  → Run the `.before()` steps of the Experiment, the eval, and the Adapter
   → Check the Agent CLI version; install and recheck when needed
-  → Run the Adapter's setup, writing auth and run configuration
+  → Run the Adapter's before, writing auth and run configuration
   → Run test(t), writing starting files
   → The Adapter calls the Agent, recording file changes in the meantime
   → Run verification commands, finish scoring and the verdict
-  → Run the Adapter's and Sandbox's teardown lifecycle
+  → Run the Adapter's after, then the registered cleanups
   → Stop the Sandbox
 ```
 
@@ -218,7 +217,7 @@ export default defineSandboxAgent({
 
 `createNpmCliInstaller` downloads the npm package on the host, transfers it into the Sandbox, then installs it with npm. So the Sandbox needs Node.js and npm; only a `platformPackage` that bundles its own runtime does not. For the full steps, see [Install the CLI for a Custom Sandbox Agent](/tutorials/install-custom-sandbox-agent).
 
-`setup`, each `send`, and `teardown` each have their own feedback methods; use them to tell you where the run is and what went wrong:
+`before`, each `send`, and `after` each have their own feedback methods; use them to tell you where the run is and what went wrong:
 
 - `ctx.progress({ message, current?, total? })` shows what is happening now, suited to steps such as installing the CLI, running a turn, or reading the conversation record. Do not call it for every token or every JSONL line.
 - `ctx.diagnostic({ code, level, message, data?, dedupeKey? })` leaves a problem to review afterwards, such as incomplete output format, a missing conversation record, or a cleanup failure. It is shown in the terminal and saved with this Attempt's results.

@@ -22,6 +22,8 @@ export const IdentityManifestEntrySchema = Schema.Struct({
   plugins: Schema.optionalKey(Schema.Record(Schema.String, IdentityJsonSchema)),
   source: Schema.Record(Schema.String, Sha256DigestSchema),
   data: Schema.Record(Schema.String, Sha256DigestSchema),
+  eval: Schema.optionalKey(Schema.Record(Schema.String, IdentityJsonSchema)),
+  executionPaths: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(["execution", "both"]))),
 });
 export type IdentityManifestEntry = Schema.Schema.Type<typeof IdentityManifestEntrySchema>;
 export const IdentityManifestsAttachmentSchema = Schema.Struct({ entries: Schema.Array(IdentityManifestEntrySchema) });

@@ -562,6 +562,7 @@ function dryPlan(
       experimentId: slot.experimentId,
       evalId: slot.evalId,
       executionIdentityDigest: slot.executionIdentityDigest,
+      identity: slot.identity,
       evalGroup,
       attempt: slot.attempt,
     };
@@ -709,6 +710,7 @@ export function planInvocation(
         config: { timeoutMs: config.timeoutMs },
         plannedFingerprints: target.plannedFingerprints,
         renameFingerprintsByKey: target.renameFingerprintsByKey,
+        attemptIdentitiesByKey: target.attemptIdentitiesByKey,
         plannedConfigHashes: target.plannedConfigHashes,
         rerun: overrides.rerun,
         keepSandbox: overrides.keepSandbox,

@@ -17,18 +17,18 @@ This page lays out the authoring principles with concrete examples. For setup an
 
 ## Every check is `t.check`
 
-NiceEval has one check primitive: `t.check(fact, match)`. The fact is the value under inspection; the Match is the rule. Calling it registers one check immediately, and the returned handle configures only that entry (`.gate()`, `.score()`, `.orStop()`, `.label()`).
+NiceEval has one check primitive: `t.check(fact, match)`. The fact is the value under inspection; the Match is the rule. Calling it registers one check immediately, and the returned handle configures only that entry (`.gate()`, `.score()`, `.require()`, `.recordOnly()`, `.label()`).
 
 Other check helpers are shorthands over `t.check` with the exact same recording and evaluation semantics:
 
 | Shorthand | Equivalent to |
 | --- | --- |
 | `turn.calledTool(m)` | `turn.check(turn.toolCalls, m)`; passing `{ input, output, status }` matches any tool |
-| `t.require(v, m)` | `t.check(v, m).gate().orStop()` |
+| `t.require(v, m)` | `t.check(v, m).require()` |
 | `t.maxTokens(n)`, `t.maxCost(usd)` | Checks Adapter-reported usage with `atMost(...)` |
-| `t.judge(material, rubric)` / `turn.judge(rubric)` | Binary satisfied/not-satisfied check (`0` or `1`); single-arg on `turn` / `session` / `t` grades that conversation |
+| `t.judge(material, rubric)` / `turn.judge(rubric)` | Binary satisfied/not-satisfied check (`0` or `1`); with one argument it judges the conversation: `turn` is this turn, `session` is that session, `t` is every session |
 | `t.grade(material, rubric, opts?)` / `turn.grade(rubric, opts?)` | Continuous `0`–`1` score (supports `anchors`) for open-ended partial credit |
-| `closeQA(question)` | Compiles the question and scoped material into a scoring Match passed to `check` |
+| `judge(question, { evidence })` | Sends all selected raw evidence to the Judge at once to answer an acceptance question (`0` or `1`); incomplete evidence is unavailable |
 
 One mental model covers everything: choose the fact, choose the Match, then decide on the handle whether it gates, scores, or stops execution. Shorthands simply save you from pulling common facts yourself.
 
@@ -40,7 +40,7 @@ Manual JavaScript computation throws away those diagnostics: `calls.filter(...).
 
 | To express | Use these Matchers |
 | --- | --- |
-| Select tool calls or events | `toolMatch`, `eventMatch`, plus `jsonMatch`, `commandMatch`, `jsonMentionsAnyPath` |
+| Select tool calls or events | `toolMatch`, `eventMatch`, with `jsonMatch` or `jsonMentionsAnyPath` for input and output; use `commandMatch` directly for a command |
 | Counts | `toolMatch(...).exactly(n)`, `.atLeast(n)` |
 | Logical composition | `and`, `or`, `not` |
 | Collection queries & projections | `countWhere`, `filterWhere`, `mapEach`, `mapValue` |
@@ -81,19 +81,20 @@ export default defineScoreEval({
   description: "Check weather before giving grounded umbrella advice",
   async test(t) {
     const weather = await t.send("Check the current weather in Taipei in Celsius.");
-    await weather.succeeded().gate().orStop();
+    await weather.succeeded().require();
 
     // This turn must make the exact query rather than borrowing another turn's tool call.
     await weather.calledTool(toolMatch("get_weather", {
       input: jsonMatch({ city: "Taipei", unit: "celsius" }),
       status: "completed",
-    }).exactly(1)).gate().score(20).label("Correct weather query").orStop();
+    }).exactly(1)).score(20).label("Correct weather query").require();
 
     const advice = await t.send("Based on that weather, should I bring an umbrella and why?");
-    await advice.succeeded().gate().orStop();
+    await advice.succeeded().require();
 
     // Grading needs both the tool output and final advice, so pass the full interaction history.
-    t.closeQA("Does the umbrella advice match the tool's weather result without fabricating facts?", {
+    t.judge("Does the umbrella advice match the tool's weather result without fabricating facts?", {
+      evidence: "history",
       maxMaterialBytes: 256 * 1024,
     }).score(80).label("Grounded advice");
 
@@ -107,9 +108,9 @@ Reading this eval makes five things immediately clear:
 
 - **Where the score comes from.** A correct weather query earns 20 points and grounded advice earns 80 points. Usage and latency are gates only and do not earn points.
 - **Why the query uses a deterministic check.** Which tool was called and with what arguments are directly observable facts; there is no reason to make Judge guess. Tool name, input, status, and count all live on one `toolMatch`, and `calledTool` simply checks this turn's tool calls against it.
-- **Every check is the same kind.** `succeeded`, `calledTool`, `closeQA`, `maxTokens`, and the final `t.check` all register a check, and `.gate()`, `.score()`, and `.orStop()` behave identically on all of them.
+- **Every check is the same kind.** `succeeded`, `calledTool`, `judge`, `maxTokens`, and the final `t.check` all register a check, and `.gate()`, `.score()`, and `.require()` behave identically on all of them.
 - **Why advice goes to Judge.** Seeing "rain" or "umbrella" in the reply does not prove the advice is sound. Even when the tool reports rain and the Agent recommends an umbrella, Judge still verifies that the reasoning did not fabricate weather facts.
-- **Why `.orStop()` is used.** A successful query is the prerequisite for the second turn; asking about an umbrella after a failed query is meaningless. If your task allows explaining a query failure instead, write separate criteria for that path rather than reusing this prerequisite.
+- **Why `.require()` is used.** A successful query is the prerequisite for the second turn; asking about an umbrella after a failed query is meaningless. If your task allows explaining a query failure instead, write separate criteria for that path rather than reusing this prerequisite.
 
 ### Choose the scope, then the material
 
@@ -118,9 +119,9 @@ Placing the same check on a Turn vs. the whole Attempt—or passing different ma
 | Goal | Write | Common pitfall |
 | --- | --- | --- |
 | Did this turn call the tool properly? | `turn.calledTool(...)` with input, status, and count | Passing because the tool appeared once anywhere in the Attempt |
-| Is this turn's answer good? | `turn.closeQA(question)` over the turn's full history | Checking keywords to decide if a refusal was reasonable |
-| Did later replies obey earlier context? | `session.closeQA(question)` or `t.closeQA(question)` | Sending only the final reply so Judge has to guess context |
-| Quality across one kind of tool call | `closeQA(toolMatch(...), question)` over all matching calls | Checking only the first or successful call |
+| Is this turn's answer good? | `turn.judge(statement)` or `turn.grade(criterion)`, which look at this turn's conversation by default | Checking keywords to decide if a refusal was reasonable |
+| Did later replies obey earlier context? | `judge(question, { evidence: "history" })` on the Session or on `t`, covering those turns | Sending only the final reply so Judge has to guess context |
+| Quality across one kind of tool call | `judge(question, { evidence: toolMatch(...) })` over all matching calls | Checking only the first or successful call |
 
 Give Judge enough material to answer the question. Passing a `toolMatch` selects only tool calls; if the question also depends on the user's request and the assistant's reply, pass the full history containing them.
 
@@ -128,22 +129,19 @@ Do not filter out failed tool calls, refusals, or clarifications before judging 
 
 Full history has a capture cap shared by all Adapters: each individual message, tool input, or tool output text keeps at most 16,384 bytes. When exceeded, Conversation in `show execution` displays `partial` with limitation `text-truncated`. Full history is also `partial` whenever an Adapter declares incomplete events, messages, or tool calls.
 
-In those cases, `closeQA(question)` material shows `partial / provider-limited` and the check becomes `unavailable / source-unavailable`; `provider-limited` here does not necessarily come from the Adapter. If that check contributes to the score, a scored Attempt becomes `errored`. Inspect assertion details with `show --json` to see the exact reason (see [Viewing results](/tutorials/viewing-results#see-why-an-assertion-got-its-score)).
+In those cases, `judge(question, { evidence: "history" })` material shows `partial / provider-limited` and the check becomes `unavailable / source-unavailable`; `provider-limited` here does not necessarily come from the Adapter. If that check contributes to the score, a scored Attempt becomes `errored`. A `judge(statement)` without `evidence` is still evaluated and tells the Judge the record is incomplete; use it only when you do not need to check raw entries one by one. Inspect assertion details with `show --json` to see the exact reason (see [Viewing results](/tutorials/viewing-results#see-why-an-assertion-got-its-score)).
 
 To check both command execution and the completion reply together, use a tool Match for the deterministic part and hand the semantic part to `turn.judge` or `turn.grade` with extra background in `context`. The example below requires a configured Judge:
 
 ```ts
 import { defineScoreEval } from "niceeval";
-import { commandMatch, toolMatch } from "niceeval/expect";
+import { commandMatch } from "niceeval/expect";
 
 export default defineScoreEval({
   description: "Verify command execution and completion summary",
   async test(t) {
     const turn = await t.send("Run pwd and state the current directory.");
-    turn.calledTool(toolMatch("shell", {
-      input: commandMatch("pwd"),
-      status: "completed",
-    })).gate().label("Ran pwd");
+    turn.calledTool(commandMatch("pwd", { status: "completed" })).gate().label("Ran pwd");
 
     // Binary facts take a plain declarative statement—no Y/N format instructions needed.
     turn.judge("The reply accurately states the directory returned by pwd without inventing paths.")
@@ -187,7 +185,7 @@ A readable eval file makes four things clear in a single file: what is prepared,
 | Wrapping `defineEval` / `defineExperiment` in factory helpers | Opening the file shows only one call; readers must jump into helpers to see the scenario and criteria | Expand `defineEval` / `defineExperiment` directly in each file; small amounts of repetition are fine |
 | Top-of-file `[label, points, rubric]` tables + `for` loops | Forces jumping back and forth between arrays and loops to see where points are lost | Lay out assertions inline in execution order with the question, points, and `label` together |
 | Redundant labels like `turn.succeeded().label("Turn succeeded")` | Noise hides business labels that actually explain intent | Omit `.label()` on self-evident checks; label scoring items and business rules |
-| Dangling `turn.succeeded()`, missing `await`, or `.orStop()` without `.gate()` in `defineScoreEval` | Fails to gate or stop after a failed turn, or stops early and passes with 0 | `t.send()` stops on failed turns by default (pass `{ allowFailed: true }` to continue); use `await handle.require()` or `await t.require(...)` for prerequisites; put `.gate()` on hard lines and `.score()` alone on soft quality |
+| A bare `turn.succeeded()` in `defineScoreEval`, or `.require()` without `await` | A check with no stated use makes the Attempt `errored`; without `await`, later steps do not stop | `t.send()` stops on failed turns by default (pass `{ allowFailed: true }` to continue); use `await handle.require()` or `await t.require(...)` for prerequisites; put `.gate()` on hard lines `.score()` alone on soft quality, and `.recordOnly()` on diagnostics |
 | Extracting one-off `PROMPT` constants or single-line Match wrappers | Adds indirection and hides real inputs or match conditions | Inline directly at `t.send("...")` and `t.notCalledTool({ input: jsonMentionsAnyPath([...]) })` |
 | Running setup/seed scripts, hand-rolled `pid`/`try finally`, or fake probes by mutating source at the top of `test(t)` | Mixes setup with interaction, breaks caching, leaves brittle cleanup, and misses the real target | Put deterministic prep in `sandboxLayer` declarative actions, background processes in `startCommand` + `t.onCleanup`, and file checks in `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()` |
 | Manual `.filter().length` or copying `{ reply: turn.reply, commands }` into `t.judge` | Loses `unavailable` diagnostics and copies internal state unnecessarily | Use `countWhere` / `hasLength` for collection counts, and `turn.judge("...", { context })` for turn replies |
@@ -209,15 +207,17 @@ Whether the system under test is an Agent or a custom application, run through t
 - `.gate()`: fails the eval when unmet while continuing through later scoring items to preserve attribution.
 - `.score(weight)`: contributes points when met.
 - `await handle.require()` (or `await t.require(v, m)` for value checks): prerequisite gate that fails and immediately stops subsequent steps when unmet.
-- `.orStop()`: low-level stop-only control (does not automatically gate); use `.require()` for routine prerequisites so you do not forget `.gate()` in scored evals.
+- `.recordOnly()`: only records and displays the result; an unmet or unavailable check does not affect the verdict or the score.
 
-Defaults differ by eval kind. In `defineScoreEval`, plain checks only record results until `.score()` is added to score or `.gate()` is added to gate. In `defineEval`, checks affect pass/fail by default. Do not mix up the defaults of the two kinds; see [Pass/Fail and Scored Evals](/tutorials/evaluation-kinds).
+Every check needs a use. If any check still has none after `test` returns normally, the Attempt is `errored`, and the error names the source line.
+
+Defaults differ by eval kind. In `defineScoreEval`, pick one of the uses above for every check. In `defineEval`, Boolean checks are gates by default, while measurements such as Judge scores still need a stated use. Do not mix up the defaults of the two kinds; see [Pass/Fail and Scored Evals](/tutorials/evaluation-kinds).
 
 For "points if satisfied" criteria, chain `.score(n)` directly on the check instead of computing a boolean first and converting it into points. For example, write "at least three items done earns 10 points" as `t.check(items, countWhere(matches(DoneItem), atLeast(3))).score(10)`.
 
 Compute a `[0, 1]` ratio yourself only when the domain defines a ratio formula that combinators cannot express. Score it with `t.score(ratio, { weight: 50 })`, which contributes `ratio × 50`. Passing a single number `t.score(points)` adds those points directly—the two mean different things. When the ratio is unknown, pass a value carrying an unavailable state so the item keeps its 50-point weight instead of turning into 0.
 
-For `[0, 1]` measurements such as Judge scores, set the minimum with `.gate(minimum)` and stop below a minimum with `.orStop(minimum)`. When `.gate(minimum)` is already present, `.orStop()` with no argument reuses that same minimum. Preserve unavailable evidence rather than converting it to `false` or `0` before stopping.
+For `[0, 1]` measurements such as Judge scores, set the minimum with `.gate(minimum)` or use `.require(minimum)` to set it and stop below it. When `.gate(minimum)` is already present, `.require()` with no argument reuses that same minimum. To stop a scored eval but keep the points already earned, return with an ordinary `if`. Preserve unavailable evidence rather than converting it to `false` or `0` before stopping.
 
 Do not accidentally change business standards while refactoring. "Earn 5 points for participating" and "every participant must participate" are different requirements; turning `.score(5)` into `.gate()` looks shorter, but changes the requirement. Low scores and zero can be valid outcomes—never lower gates or delete failing checks just to turn a report green.
 

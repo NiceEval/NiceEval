@@ -17,7 +17,7 @@ export interface ViewCatalogSelection {
   readonly attemptExperiments: readonly { readonly locator: string; readonly experimentId: string }[];
 }
 
-export interface ViewExperimentGroup {
+interface ViewExperimentGroup {
   readonly identity: ExperimentGroupIdentityValue;
   readonly members: readonly string[];
   readonly route: string;
@@ -173,7 +173,7 @@ export function resolveSurfacePlan(
   };
 }
 
-export interface DialogCloseHistorySnapshot {
+interface DialogCloseHistorySnapshot {
   readonly origin: string;
   readonly hash: string;
   readonly historyState: unknown;

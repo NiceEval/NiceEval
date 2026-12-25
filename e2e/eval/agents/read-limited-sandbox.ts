@@ -2,7 +2,13 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, access, cp } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { acquireProcessFileLock } from "@niceeval/testkit";
-import type { CommandOptions, CommandResult, Sandbox, SuccessfulCommandResult } from "niceeval/sandbox";
+import type {
+  CommandOptions,
+  CommandResult,
+  CustomProviderSandbox,
+  Sandbox,
+  SuccessfulCommandResult,
+} from "niceeval/sandbox";
 
 const MAXIMUM_SINGLE_READ_BYTES = 4_000_000;
 const HOST_LEDGER_LOCK = "/tmp/niceeval-e2e-host-sandbox-ledger.lock";
@@ -69,8 +75,11 @@ function runProcess(
   });
 }
 
+/** The experiments also call the checked command forms on this fixture directly. */
+type ReadLimitedSandbox = CustomProviderSandbox & Pick<Sandbox, "runCommandOrThrow" | "runShellOrThrow">;
+
 /** Test-only custom provider whose file API rejects every read over 4,000,000 bytes. */
-export async function createReadLimitedSandbox(workdir = process.cwd()): Promise<Sandbox> {
+export async function createReadLimitedSandbox(workdir = process.cwd()): Promise<ReadLimitedSandbox> {
   const releaseHostLedgerLock = await acquireProcessFileLock(HOST_LEDGER_LOCK, {
     timeoutMs: 120_000,
     label: "read-limited provider host ledger lock",

@@ -523,7 +523,7 @@ export function openRunnerRecordCoordinator<E>(input: {
         evalId: String(slot.evalId),
         attemptOrdinal: slot.attemptOrdinal,
         executionIdentityDigest: String(slot.executionIdentityDigest),
-        gradingIdentityDigest: String(slot.executionIdentityDigest),
+        gradingIdentityDigest: slot.gradingIdentityDigest,
       }));
     const sessionOpenFailed = (cause: RunnerSessionOpenFailed["cause"]): RunnerSessionOpenFailed => ({
       code: "runner-session-open-failed",
@@ -829,7 +829,7 @@ export function openRunnerRecordCoordinator<E>(input: {
           });
           if (Result.isFailure(closedAssertions)) return yield* Effect.fail(closedAssertions.failure);
           const grading = yield* active.session.createGrading({
-            gradingIdentityDigest: String(targetSlot.plan.executionIdentityDigest),
+            gradingIdentityDigest: targetSlot.plan.identity.grading,
           });
           yield* grading.records.write(NiceEvalRecordAttachments.assertions, closedAssertions.success.attachment);
           yield* active.session.records.write(

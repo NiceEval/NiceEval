@@ -67,7 +67,7 @@ describe("compare evidence and failed Attempt causes", () => {
     const experiment = (evals: readonly string[], variant: string, attempts = 2) => `
       import { defineExperiment } from "niceeval";
       import { agent } from "../agent.ts";
-      export default defineExperiment({ adapter: agent, evals: ${JSON.stringify(evals)}, attempts: ${attempts}, flags: { variant: "${variant}" } });`;
+      export default defineExperiment({ adapter: agent, evals: ${JSON.stringify(evals)}, attempts: ${attempts}, earlyExit: ${variant === "early"}, flags: { variant: "${variant}" } });`;
     await Promise.all([
       writeFile(join(cwd, "package.json"), '{"type":"module"}'),
       writeFile(join(cwd, "niceeval.config.ts"), "export default { maxConcurrency: 4 };\n"),
@@ -109,6 +109,7 @@ describe("compare evidence and failed Attempt causes", () => {
       ),
       writeFile(join(cwd, "experiments", "base.ts"), experiment(QUESTIONS, "base")),
       writeFile(join(cwd, "experiments", "same.ts"), experiment(QUESTIONS, "same")),
+      writeFile(join(cwd, "experiments", "early.ts"), experiment(QUESTIONS, "early", 3)),
       writeFile(join(cwd, "experiments", "worse.ts"), experiment(QUESTIONS, "worse")),
       writeFile(join(cwd, "experiments", "broken.ts"), experiment(QUESTIONS.slice(0, 6), "broken")),
       writeFile(join(cwd, "experiments", "points-base.ts"), experiment(["points"], "base", 1)),
@@ -116,7 +117,7 @@ describe("compare evidence and failed Attempt causes", () => {
       writeFile(join(cwd, "experiments", "causes.ts"), experiment(["causes"], "base", 1)),
       writeFile(join(cwd, "experiments", "never-run.ts"), experiment(["causes"], "never", 1)),
     ]);
-    for (const id of ["base", "same", "worse", "broken", "points-base", "points-next", "causes"])
+    for (const id of ["base", "same", "early", "worse", "broken", "points-base", "points-next", "causes"])
       runs[id] = await runExperiment(cwd, id);
     const detail = await Effect.runPromise(runHost.get({ cwd, runId: runs.causes! }));
     const publication = detail.run.slots[0]!.publication;
@@ -182,7 +183,10 @@ describe("compare evidence and failed Attempt causes", () => {
       { right: "same", maxDrop: "20", code: 0, outcome: "passed", complete: true },
       { right: "same", maxDrop: "10", code: 3, outcome: "inconclusive", complete: true },
       { right: "worse", maxDrop: "20", code: 1, outcome: "regressed", complete: true },
-      { right: "broken", maxDrop: "5.5", code: 3, outcome: "inconclusive", complete: false },
+      // Early exit leaves planned positions without an Attempt on purpose.
+      { right: "early", maxDrop: "40", code: 0, outcome: "passed", complete: true },
+      // A crashing candidate is not a safe one, however large the allowed drop.
+      { right: "broken", maxDrop: "100", code: 3, outcome: "inconclusive", complete: false },
       // Every Attempt is shared, so there is nothing to compare; even a full drop allowance cannot pass.
       { right: "base", maxDrop: "100", code: 3, outcome: "inconclusive", complete: false },
     ];
@@ -216,10 +220,19 @@ describe("compare evidence and failed Attempt causes", () => {
   // @feature docs/feature/inspection/README.md#comparison-evidence
   test("--max-drop text marks a passing comparison that left results out", async () => {
     const flat = (text: string) => text.replace(/\s+/gu, " ");
+    const recovered = await runCli(cwd, ["compare", runs.broken!, "--", runs.base!, "--max-drop", "100"]);
+    expect(recovered.code, recovered.stderr).toBe(0);
+    expect(flat(recovered.stdout)).toContain("incomplete: some Attempts or Evals were not compared");
+    expect(recovered.stdout).toContain("2 errored");
+  });
+
+  // @feature docs/feature/inspection/README.md#comparison-evidence
+  test("--max-drop text counts what the candidate did not deliver", async () => {
     const broken = await runCli(cwd, ["compare", runs.base!, "--", runs.broken!, "--max-drop", "100"]);
-    expect(broken.code, broken.stderr).toBe(0);
-    expect(flat(broken.stdout)).toContain("incomplete: some Attempts or Evals were not compared");
-    expect(broken.stdout).toContain("2 errored");
+    expect(broken.code).toBe(3);
+    expect(broken.stderr).toContain("the candidate has no usable result for 4 Evals");
+    expect(broken.stderr).toContain("4 errored");
+    expect(broken.stderr).toContain("question-1, question-2, question-7, question-8");
   });
 
   // @feature docs/feature/inspection/README.md#comparison-evidence

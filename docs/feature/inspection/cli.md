@@ -780,20 +780,28 @@ Samples per Eval      1 baseline; 1 candidate
 ### 下降门禁 {#drop-gate}
 
 `--max-drop <n>` 允许候选比对照低 `n`：Pass Eval 以百分点计，Score Eval 以每题平均分计。`n` 是非负数，可以带小数。
-判定只看 95% 区间：
+判定看 95% 区间，通过时还要求候选的结果齐全：
 
 | 区间 | 判定 | 退出码 |
 |---|---|---:|
-| 下界不低于 `-n` | `passed` | 0 |
+| 下界不低于 `-n`，且候选结果齐全 | `passed` | 0 |
 | 上界低于 `-n` | `regressed` | 1 |
-| 其余情况，或没有可配对的题 | `inconclusive` | 3 |
+| 其余情况，包括候选结果不齐全或没有可配对的题 | `inconclusive` | 3 |
 
 同时有 Pass 与 Score 时分别判定，不合成一个数。任一类 `regressed` 则退出 1；否则任一类 `inconclusive` 则退出 3。
 
 证据不足时，文本写出缺什么：没有可配对的题，或者按现有结果推算大约需要多少题、每题多少次采样。
 真实差值贴近门限时，增加采样也难以判定，文本改为建议放宽门限。`--max-drop 0` 只有候选明显更好时才会通过。
 
-执行错误、跳过和缺失不当作失败，也不改变退出码。它们使 `complete` 为 `false`，文本写 `Coverage incomplete`。
+对照有可用采样的每道题，候选都必须满足以下条件，否则不能判为 `passed`：
+
+- 至少有一个可用采样，或沿用对照的同一 Attempt；没有选择这道题也算不满足。
+- 没有 `errored`、`skipped`、无完整得分或缺失的 Attempt。因 early exit 没有运行的位置不算缺失。
+
+这时 `reason` 为 `candidate-incomplete`，`candidateGaps` 给出各类数量、没有可用结果的题数与题目 ID，文本写 `Incomplete candidate`。
+已确认的退化优先，仍以 1 退出。只在候选中出现的新题和对照自身的执行错误不影响判定。
+有任何结果未计入时 `complete` 为 `false`，文本写 `Coverage incomplete`。
+
 机器结果是 `comparison.gate`，含 `maxDrop`、`outcome`、`complete` 与按类型的 `metrics`；没有传 `--max-drop` 时为 `null`，命令退出 0。
 
 参数、读取或选择错误也以 1 退出，但不输出 `gate`。自动流程用 `gate.outcome` 区分它与退化。
@@ -866,7 +874,7 @@ Next
   niceeval exp my-agent --dry
 ```
 
-`Verdicts` 与 `Pass rate` 只统计 covered 位置，缺口不计 failed；有缺口时 Pass rate 的 state 是 `partial`，人读输出保留该标记。纯计分制范围显示 `Score` 而不显示 `Pass rate`，
+`Verdicts` 与 `Pass rate` 只统计 covered 位置，缺口不计 failed；缺口最近一次 Attempt 有判定时，`Not counted` 行按判定计数，例如 `2 errored`；有缺口时 Pass rate 的 state 是 `partial`，人读输出保留该标记。纯计分制范围显示 `Score` 而不显示 `Pass rate`，
 规则同下文历史 Results。当前目标求值失败时不输出这张表，stderr 给出错误并提示 `niceeval show run:<run-id>`
 等固定历史读取命令。
 

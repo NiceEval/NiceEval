@@ -11,7 +11,6 @@ Eval 拥有任务与判定，Adapter 拥有应用操作，Attempt 拥有一次�
 ```text
 消费项目配置与已安装依赖
   → 定位 dependency key、精确安装身份与 root
-  → preflight 展示去凭据的安装身份
   → 本地与外部 root 分别扫描、装载、展开
   → 入口声明或相对路径给出基础 ID，展开行 key 后拼接消费项目挂载前缀
   → 合并检查最终 id 冲突

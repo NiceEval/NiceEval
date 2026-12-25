@@ -21,13 +21,13 @@ export default defineExperiment({
 });
 ```
 
-- `agent`：评谁。这里放已经配置好的 Adapter 实例。被测系统的地址和鉴权在创建实例时传给 Adapter，不写进 Experiment 的其它字段。
+- `adapter`：评谁。这里放已经配置好的 Adapter 实例。被测系统的地址和鉴权在创建实例时传给 Adapter，不写进 Experiment 的其它字段。
 - `model` / `flags`：交给 Adapter 的实验条件。`flags` 只接受扁平的字符串、有限数字或布尔值，NiceEval 不解释它们的含义。Adapter 声明了 `parseFlags` 时，先校验和规范化，再经 `ctx` 交给 Adapter；Adapter 随请求转发，应用按值切换行为。模型对比（Tier 1）和功能 A/B（Tier 3）都走这条路，见[接入等级](/zh/explanation/tier)。
 - `attempts`、`budget`、并发、`sandbox` 等运行参数：怎么跑、跑多少。完整字段见[编写实验](/zh/tutorials/write-experiment#常用字段)。
 
-Experiment 还有一对实验级 Hook `setup` / `teardown`：整个实验只跑一次，在你自己的机器上执行，用来起停所有 Attempt 共享的服务（比如一条到内网服务的隧道、一个实验专用的 mock server）。
+Experiment 还有一对实验级 Hook `before` / `after`：整个实验只跑一次，在你自己的机器上执行，用来起停所有 Attempt 共享的服务（比如一条到内网服务的隧道、一个实验专用的 mock server）。
 
-`setup` 在这个实验的第一个 Attempt 开始前执行。`teardown` 在全部 Attempt 结束后执行，运行被中断时也会执行；但只有 `setup` 已经执行过，`teardown` 才会执行。
+`before` 在这个实验的第一个 Attempt 开始前执行。`after` 在全部 Attempt 结束后执行，运行被中断时也会执行；但只有 `before` 已经开始过，`after` 才会执行。
 
 要在 Sandbox 里为整个实验准备环境，把准备步骤挂在 `sandbox` 字段的 `.before()` 上。内容不变的步骤下次可以直接沿用；动态回调可以用 `context.onCleanup()` 登记收尾。写法见[启动实验共享服务](/zh/tutorials/experiment-services)与[Sandbox · 按顺序准备 Sandbox](/zh/tutorials/sandbox-providers#按顺序准备-sandbox)。
 
@@ -42,6 +42,6 @@ Experiment 还有一对实验级 Hook `setup` / `teardown`：整个实验只跑�
 ## 相关阅读
 
 - [编写实验](/zh/tutorials/write-experiment) — 比较模型和 prompt、读对比结果，以及常用字段。
-- [启动实验共享服务](/zh/tutorials/experiment-services) — `setup` / `teardown` 的写法与时序。
+- [启动实验共享服务](/zh/tutorials/experiment-services) — `before` / `after` 的写法与时序。
 - [评估](/zh/explanation/evals) — 另一半：评估用例是什么、生命周期与判定。
 - [Tier](/zh/explanation/tier) — `model` / `flags` 各在哪一档生效。

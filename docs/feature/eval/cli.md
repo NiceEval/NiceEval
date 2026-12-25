@@ -6,18 +6,12 @@
 ## exp list --evals
 
 ```sh
-niceeval exp list [<experiment-prefix>] --evals [--tag <tag>] [--json]
-niceeval exp list --evals --preflight [--json]
+niceeval exp list [<experiment-prefix>] --evals [--tag <tag>]
 ```
 
-`--preflight` 只查找直接 dependency、root 与去凭据的精确安装身份，不导入外部 Eval。
-它展示 dependency key、package、root、挂载点和 `InstalledPackageIdentity`，使用户先核对将执行的依赖。
-其字段使用 [Library 的安装身份](library/sharing.md#安装身份)，不另建安装锁。
+该命令导入本地与外部 Eval，只提供人读列表，与 `--json` 同用时报错。脚本读取清单用 `niceeval exp list --json`。
 
-普通人读列表先展示同一 preflight，再导入本地与外部 Eval。
-JSON 模式只输出 JSON，发现结果中每条 Eval 的 `origin` 与 [ExternalEvalOrigin](library/sharing.md#安装身份) 相同；本地条目省略该字段。
-
-人读发现结果显示最终 Eval id 与 package owner。预期输出示例：
+列表显示最终 Eval id 与 package owner。预期输出示例：
 
 ```text
 EVAL                              SOURCE
@@ -66,9 +60,9 @@ evals  12 selected · 12 from terminal-bench@1.0.0
 CJS 属性读取或动态访问无法由 linker 确认时，保留带 package origin 的普通发现或执行错误，不回退到另一版 NiceEval。
 
 `exp list --evals` 与 `exp --dry` 各级别都可能执行 Eval 顶层代码，package 安装也可能执行 lifecycle script。
-preflight 不证明依赖可信；挂载不改变可执行依赖的审查责任。
+执行前先在 lockfile 核对依赖的精确版本、commit 或 integrity；挂载不改变可执行依赖的审查责任。
 
 ## 验收边界
 
-公开命令须验证 preflight 不导入外部 Eval、Experiment 过滤与零匹配、纯 JSON、alias、多根冲突，以及 origin 的稳定序列化。
+公开命令须验证 Experiment 过滤与零匹配、alias，以及多根冲突。
 真实安装验收还须满足 [装载矩阵](architecture.md#装载验收)，不能用多扫描一个目录替代完整共享规则。

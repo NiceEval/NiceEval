@@ -1,14 +1,15 @@
 import { useState, type ReactElement } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { CommandEvidenceCard } from "../../components/primitives/conversation.tsx";
 import type { ReportLocale } from "../../components/primitives/shared.ts";
 import { ToolEvidence } from "../../components/primitives/tool-evidence.tsx";
 import { TurnTrace } from "../../components/primitives/turn-trace.tsx";
-import { useInspectionQuery } from "../../data/index.ts";
+import { inspectionQueryOptions, useCurrentGeneration, useInspectionQuery } from "../../data/index.ts";
 import { attemptOperation } from "../../data/operations.ts";
 import type { Trace } from "../model/documents.ts";
-import { commandEvidence, conversationTurns, itemText, type OutlineItem } from "../model/trace.ts";
+import { commandEvidence, conversationTurns, itemText } from "../model/trace.ts";
 import { Disclosure, Loaded } from "../../components/section.tsx";
 
 type Conversation = Trace["conversation"];
@@ -25,70 +26,50 @@ export function Turns({
   readonly turnIds: readonly string[];
   readonly locale: ReportLocale;
 }): ReactElement | null {
+  const { t } = useTranslation();
+  const generation = useCurrentGeneration();
+  const [requested, setRequested] = useState<readonly string[]>([]);
+  const turns = conversation.turns.filter(({ turnId }) => turnIds.includes(turnId));
   // The outline fills Turns in order, so only the last one it reached and later ones can be cut.
   const reached = conversation.items.at(-1)?.turnId;
   const lastReached = conversation.turns.findIndex(({ turnId }) => turnId === reached);
-  const cut = new Set(
-    conversation.itemsTruncated ? conversation.turns.slice(Math.max(0, lastReached)).map(({ turnId }) => turnId) : [],
-  );
-  const turns = conversation.turns.filter(({ turnId }) => turnIds.includes(turnId));
-  const byTurn = new Map<string, OutlineItem[]>();
-  for (const item of conversation.items) byTurn.set(item.turnId, [...(byTurn.get(item.turnId) ?? []), item]);
+  const cut = conversation.itemsTruncated
+    ? conversation.turns.slice(Math.max(0, lastReached)).filter((turn) => turns.includes(turn))
+    : [];
+  const whole = useQueries({
+    queries: cut.map(({ turnId }) => ({
+      ...inspectionQueryOptions(
+        generation,
+        attemptOperation("attempt.trace.detail", locator, { selector: { kind: "execution-event", eventId: turnId } }),
+      ),
+      enabled: requested.includes(turnId),
+    })),
+  });
+  const wholeTurns = new Map(cut.map(({ turnId }, index) => [turnId, whole[index]!]));
+  const wholeItems = (turnId: string) => {
+    const detail = wholeTurns.get(turnId)?.data?.detail;
+    return detail?.kind === "turn" ? detail.items : undefined;
+  };
   return (
     <TurnTrace
-      turns={conversationTurns(turns, (turnId) => byTurn.get(turnId) ?? [])}
+      turns={conversationTurns(
+        turns,
+        (turnId) => wholeItems(turnId) ?? conversation.items.filter((item) => item.turnId === turnId),
+        (turnId) => wholeTurns.has(turnId) && wholeItems(turnId) === undefined,
+      )}
       locale={locale}
       renderItem={(itemId, view) => <Item locator={locator} itemId={itemId} view={view} locale={locale} />}
-      renderRest={(turnId) =>
-        cut.has(turnId) ? (
-          <RestOfTurn
-            locator={locator}
-            turn={turns.find((turn) => turn.turnId === turnId)!}
-            shown={byTurn.get(turnId)?.length ?? 0}
-            locale={locale}
-          />
-        ) : null
-      }
+      renderRest={(turnId) => {
+        const query = wholeTurns.get(turnId);
+        if (query === undefined) return null;
+        if (requested.includes(turnId)) return <Loaded query={query}>{() => null}</Loaded>;
+        return (
+          <button type="button" onClick={() => setRequested([...requested, turnId])}>
+            {t("attempt.remainingEvents")}
+          </button>
+        );
+      }}
     />
-  );
-}
-
-function RestOfTurn({
-  locator,
-  turn,
-  shown,
-  locale,
-}: {
-  readonly locator: string;
-  readonly turn: Conversation["turns"][number];
-  readonly shown: number;
-  readonly locale: ReportLocale;
-}): ReactElement {
-  const { t } = useTranslation();
-  return (
-    <Disclosure summary={t("attempt.remainingEvents")}>
-      {() => <LoadedRest locator={locator} turn={turn} shown={shown} locale={locale} />}
-    </Disclosure>
-  );
-}
-
-function LoadedRest({ locator, turn, shown, locale }: Parameters<typeof RestOfTurn>[0]): ReactElement {
-  const query = useInspectionQuery(
-    attemptOperation("attempt.trace.detail", locator, { selector: { kind: "turn", turnId: turn.turnId } }),
-  );
-  return (
-    <Loaded query={query}>
-      {({ detail }) =>
-        detail.kind === "turn" ? (
-          <TurnTrace
-            turns={conversationTurns([turn], () => detail.items.slice(shown))}
-            locale={locale}
-            renderItem={(itemId, view) => <Item locator={locator} itemId={itemId} view={view} locale={locale} />}
-            renderRest={() => null}
-          />
-        ) : null
-      }
-    </Loaded>
   );
 }
 

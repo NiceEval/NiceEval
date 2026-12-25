@@ -219,7 +219,7 @@ Event assertions have three entry points: `event(match)`, `notEvent(match)`, and
 { type: "message", role: "assistant" | "user", text: string }
 ```
 
-Each segment of assistant text produces one `message` with `role: "assistant"`. A tool result is not an assistant message; do not wrap tool output in `message`, or `t.reply` will read the wrong content. NiceEval records user-input `message` events automatically, so the Adapter does not need to emit them.
+Each segment of assistant text produces one `message` with `role: "assistant"`. A tool result is not an assistant message; do not wrap tool output in `message`, or `turn.reply` will read the wrong content. NiceEval records user-input `message` events automatically, so the Adapter does not need to emit them.
 
 ### Tool `operation.started` / `operation.finished` — which tool ran and what happened
 

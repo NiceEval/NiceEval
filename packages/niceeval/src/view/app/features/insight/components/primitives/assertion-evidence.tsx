@@ -3,11 +3,7 @@ import { formatNumericUnit } from "../../../../../../assertions/quantity.ts";
 
 import { useEffect, useState, type ReactElement } from "react";
 import type { ClosedAssertionFactValue, ReportLocale } from "./shared.ts";
-import {
-  MatcherFilterDebugger,
-  matcherFilterDebuggerText,
-  type MatcherFilterDebuggerContent,
-} from "./matcher-filter-debugger.tsx";
+import { MatcherFilterDebugger, type MatcherFilterDebuggerContent } from "./matcher-filter-debugger.tsx";
 import { useAssertionTraceOverlay } from "./matcher-trace-overlay.tsx";
 
 export interface AssertionImagePreview {
@@ -62,39 +58,11 @@ function characters(value: string): readonly string[] {
   return Array.from(value);
 }
 
-function compactString(value: string): string {
-  const content = characters(value);
-  if (content.length <= INLINE_STRING_CHARACTER_LIMIT) return value;
-  return `${content.slice(0, STRING_PREVIEW_CHARACTER_LIMIT).join("")}… (${content.length} characters)`;
-}
-
-function compactScalarText(value: string): string {
-  const content = characters(value);
-  if (content.length <= INLINE_STRING_CHARACTER_LIMIT) return JSON.stringify(value);
-  const preview = content.slice(0, STRING_PREVIEW_CHARACTER_LIMIT).join("");
-  return `${JSON.stringify(preview)}… (${content.length} characters)`;
-}
-
 function stringSummary(value: string, locale: string): string {
   const content = characters(value);
   const preview = content.slice(0, STRING_PREVIEW_CHARACTER_LIMIT).join("");
   const unit = label(locale, content.length === 1 ? "character" : "characters", "字符");
   return `${content.length} ${unit} · ${JSON.stringify(preview)}…`;
-}
-
-function valueText(value: ClosedAssertionFactValue): string {
-  switch (value.kind) {
-    case "text":
-      return compactString(value.text);
-    case "value":
-      return typeof value.value === "string" ? compactScalarText(value.value) : scalarText(value.value);
-    case "unavailable":
-      return value.reason;
-    case "fields":
-      return value.fields.map((field) => `${field.label}: ${valueText(field.value)}`).join("; ");
-    case "list":
-      return value.items.map(valueText).join("; ");
-  }
 }
 
 /** Assertion snapshots encode an absent value as `{ $niceeval: "undefined" }`; it is not a reader-facing value. */
@@ -1332,24 +1300,11 @@ function web(
   );
 }
 
-export interface AssertionEvidenceProps {
+interface AssertionEvidenceProps {
   readonly content: AssertionEvidenceContent;
   readonly label: string | undefined;
   readonly state: MatchState | undefined;
   readonly locale: ReportLocale;
-}
-
-export function assertionEvidenceText(content: AssertionEvidenceContent): string {
-  return [
-    `Source: ${valueText(content.source)}`,
-    `Check: ${valueText(content.check)}`,
-    `Observed: ${valueText(content.observed)}`,
-    `Expected: ${valueText(content.expected)}`,
-    `Explanation: ${valueText(content.explanation)}`,
-    ...(content.matcherDebugger === undefined
-      ? []
-      : [`Matcher filter:\n${matcherFilterDebuggerText(content.matcherDebugger)}`]),
-  ].join("\n");
 }
 
 export function AssertionEvidence({ content, label: labelText, state, locale }: AssertionEvidenceProps): ReactElement {

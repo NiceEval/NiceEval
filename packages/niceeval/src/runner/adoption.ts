@@ -48,6 +48,7 @@ import {
 } from "../record/codec/identifiers.ts";
 import type { EvalPresentationAttachment } from "../record/family/eval-presentation/schema.ts";
 import type { AttemptOutcome, RecordSlotIdentity } from "../record/model/core.ts";
+import type { PlannedSlotIdentity } from "./record/planning.ts";
 import { canonicalizeRunContext, type RunContext } from "../record/model/run-context.ts";
 import type {
   EvalId,
@@ -201,6 +202,7 @@ export interface CurrentAdoptionSlot {
   readonly inputIdentity: EqualityToken;
   readonly configIdentity: EqualityToken;
   readonly executionIdentityDigest: ExecutionIdentityDigest;
+  readonly gradingIdentityDigest: string;
   readonly timeout: DurationLimit | undefined;
 }
 
@@ -211,7 +213,7 @@ export interface CurrentAdoptionTarget {
   /** Current discovery display value; written as the new Run's presentation snapshot. */
   readonly displayName: string;
   readonly startedAt: UtcMillis;
-  readonly expectedSlots: readonly RecordSlotIdentity[];
+  readonly expectedSlots: readonly PlannedSlotIdentity[];
   readonly context: RunContext;
   readonly slots: readonly CurrentAdoptionSlot[];
   readonly slotFor: (evalId: string, attempt: number) => CurrentAdoptionSlot | undefined;
@@ -468,6 +470,7 @@ function currentTargetSlotIdentity(input: {
 }
 
 interface CurrentTargetPair {
+  readonly gradingIdentityDigest: string;
   readonly identityManifest: IdentityManifestEntry;
   readonly renameFingerprint: (experimentId: string) => string | undefined;
   readonly pair: PreparedRunPair;
@@ -571,7 +574,8 @@ export function prepareCurrentAdoptionTarget(input: {
     for (const pair of pairs) {
       const fingerprint = projectPlan.plannedFingerprints.get(pair.key);
       const configHash = projectPlan.plannedConfigHashes.get(pair.key);
-      if (fingerprint === undefined || configHash === undefined) {
+      const identity = projectPlan.attemptIdentitiesByKey.get(pair.key);
+      if (fingerprint === undefined || configHash === undefined || identity === undefined) {
         return yield* Effect.fail(
           adoptionError(
             "adoption-target-planning-failed",
@@ -589,6 +593,7 @@ export function prepareCurrentAdoptionTarget(input: {
       plannedPairs.push({
         identityManifest: identityManifestEntry(pair.evalDef.id, projectPlan.manifestsByKey.get(pair.key)!),
         renameFingerprint,
+        gradingIdentityDigest: identity.grading,
         pair,
         inputIdentity: {
           domain: ADOPTION_INPUT_IDENTITY_DOMAIN,
@@ -664,6 +669,7 @@ export function prepareCurrentAdoptionTarget(input: {
           inputIdentity: planned.inputIdentity,
           configIdentity: planned.configIdentity,
           executionIdentityDigest: identity.executionIdentityDigest,
+          gradingIdentityDigest: planned.gradingIdentityDigest,
           timeout: planned.timeout,
         };
         slots.push(targetSlot);
@@ -677,6 +683,7 @@ export function prepareCurrentAdoptionTarget(input: {
         evalId: Schema.decodeUnknownSync(EvalIdSchema)(slot.evalId),
         attemptOrdinal: slot.attemptOrdinal,
         executionIdentityDigest: slot.executionIdentityDigest,
+        gradingIdentityDigest: slot.gradingIdentityDigest,
       }))
       .sort(function compareSlots(left, right) {
         if (left.slotId < right.slotId) return -1;
@@ -1267,7 +1274,7 @@ export function commitExplicitAdoptionRunPlans(
             evalId: String(slot.evalId),
             attemptOrdinal: slot.attemptOrdinal,
             executionIdentityDigest: String(slot.executionIdentityDigest),
-            gradingIdentityDigest: String(slot.executionIdentityDigest),
+            gradingIdentityDigest: slot.gradingIdentityDigest,
           })),
           deadlineEpochMs: Date.now() + 30_000,
         });
@@ -1479,7 +1486,7 @@ export function prepareWholeRunAdoptionMembers(input: {
         return yield* Effect.fail(
           adoptionError(
             input.intent === "rename" ? "rename-run-not-closed" : "accept-run-not-closed",
-            `Source position ${sourceSlot.evalId}/${sourceSlot.attemptOrdinal} does not have one exact target.`,
+            `Source position ${sourceSlot.evalId} #${sourceSlot.attemptOrdinal + 1} does not have one exact target.`,
           ),
         );
       if (targetSlot.stateful === true) {
@@ -1497,7 +1504,7 @@ export function prepareWholeRunAdoptionMembers(input: {
         return yield* Effect.fail(
           adoptionError(
             input.intent === "rename" ? "rename-run-not-closed" : "accept-run-not-closed",
-            `Source position ${sourceSlot.evalId}/${sourceSlot.attemptOrdinal} has no unique published Attempt.`,
+            `Source position ${sourceSlot.evalId} #${sourceSlot.attemptOrdinal + 1} has no unique published Attempt.`,
           ),
         );
       const source = yield* resolveAdoptionAttempt(input.reader, sourceMember.attempt);

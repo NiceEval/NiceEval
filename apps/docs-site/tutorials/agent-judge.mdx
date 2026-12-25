@@ -4,7 +4,7 @@ sidebarTitle: "Agent Judge"
 description: "Use defineJudgeAgent to send a reviewer Agent into the Attempt's Sandbox to inspect files, run checks, and score open-ended engineering criteria."
 ---
 
-An ordinary `defineJudge` only sees the text or JSON material you pass in explicitly. For refactoring, documentation sync, or multi-file repository tasks, the evidence that determines quality lives across files, diffs, and command outputs.
+Ordinary `judge` and `grade` only see the text or JSON material you pass in explicitly. For refactoring, documentation sync, or multi-file repository tasks, the evidence that determines quality lives across files, diffs, and command outputs.
 
 `defineJudgeAgent` lets a reviewer model open a controlled session inside the current Attempt's Sandbox, read files and run commands on its own, and score each registered criterion without brittle hand-written scraping scripts.
 
@@ -95,7 +95,7 @@ Concurrent reviewers share the same Sandbox without seeing each other's conclusi
 ## When to use Agent Judge vs. plain Judge
 
 - **Directly readable facts**: use deterministic assertions (`t.sandbox.runCommand`, `t.sandbox.fileChanged`, `calledTool`).
-- **Evidence already in memory** (reply text, structured output): use plain `defineJudge`, `turn.judge`, or `closeQA`—faster and cheaper.
+- **Evidence already in memory** (reply text, structured output): use plain `turn.judge` or `turn.grade`—faster and cheaper.
 - **Evidence scattered across the workspace**: use `defineJudgeAgent`.
 
 See [Configure and verify a Judge](/tutorials/verify-judge) and [NiceEval Taste](/tutorials/niceeval-taste) for provider setup and troubleshooting.

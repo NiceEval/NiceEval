@@ -6,12 +6,13 @@ import { expect, test } from "vitest";
 import { evalE2E } from "./context.ts";
 import { assertionEntry, inspectAssertionEntries, inspectAttempt } from "./inspection.ts";
 
+/** Order receipts carry no per-item counts. */
 interface AssertionReceipt {
-  readonly examined: number;
-  readonly matched: number;
-  readonly mismatched: number;
-  readonly unavailable: number;
-  readonly knownTotal: number | null;
+  readonly examined?: number;
+  readonly matched?: number;
+  readonly mismatched?: number;
+  readonly unavailable?: number;
+  readonly knownTotal?: number | null;
   readonly complete: boolean;
   readonly exhaustive: boolean;
   readonly decisive: boolean;
@@ -25,7 +26,7 @@ interface InspectedAssertion {
   readonly evaluation: {
     readonly kind: string;
     readonly receipt?: AssertionReceipt;
-    readonly artifact?: { readonly receipt?: AssertionReceipt; readonly retainedRows?: unknown[] };
+    readonly artifact?: { readonly receipt?: AssertionReceipt; readonly retainedRows?: readonly unknown[] };
   };
   readonly decision: { readonly result: string };
   readonly policy: unknown;

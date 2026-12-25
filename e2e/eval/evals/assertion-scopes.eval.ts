@@ -212,18 +212,21 @@ export default defineEval({
       t.check([...mainTurn.toolCalls], atMost(20_000)).label("spread cardinality still works");
       t.check(
         authoringRejected(() => {
+          // @ts-expect-error Occurrence Matches need the managed collection, not a spread copy.
           t.check([...mainTurn.toolCalls], toolMatch("scope_main_tool").exactly(1));
         }),
         equals(true),
       ).label("spread occurrence rejected");
       t.check(
         authoringRejected(() => {
+          // @ts-expect-error Order Matches need the managed collection, not a spread copy.
           t.check([...mainTurn.toolCalls], inOrder(branchOrder));
         }),
         equals(true),
       ).label("spread inOrder rejected");
       t.check(
         authoringRejected(() => {
+          // @ts-expect-error The whole Attempt has no single order across Sessions.
           t.check(t.toolCalls, inOrder(branchOrder));
         }),
         equals(true),

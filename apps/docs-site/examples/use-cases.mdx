@@ -14,7 +14,7 @@ Non-conversational systems—such as AI social platforms, narrative game NPCs, m
 - **Recommended setup**:
   - Use `defineAdapter` to expose typed domain actions such as `t.post()`, `t.reply()`, or `t.step()` directly to evals.
   - Separate planner and speaker models with `defineModelRoles` and `models`, and guard cache hit rates with `t.usage.cacheRead.rate(role)`.
-  - Check deterministic domain invariants with custom Matchers, score open-ended behavior with `defineJudge` (attaching `judgeImage` when visual inspection is required), and record pure telemetry with `t.note`.
+  - Check deterministic domain invariants with custom Matchers, score open-ended behavior with `defineGrade` (attaching `judgeImage` when visual inspection is required), and record pure telemetry with `t.note`.
 - **Related guides**: [Evaluate a custom application](/tutorials/custom-application), [Custom application taste](/tutorials/niceeval-taste-application), [`examples/zh/llm-x`](https://github.com/NiceEval/NiceEval/tree/main/examples/zh/llm-x).
 
 ## 2. RAG and knowledge-base assistants
@@ -24,8 +24,8 @@ The main failure modes in retrieval-augmented assistants are missed retrieval ca
 - **What to verify**: whether the right retrieval tool was called, whether retrieved passages cover the required facts, whether the final answer stays faithful to context, and whether the assistant abstains honestly when evidence is missing.
 - **Recommended setup**:
   - Connect directly to your application with `defineAgent` or `uiMessageStreamAgent` (no Sandbox required), and wire up OTel to inspect retrieval-to-generation waterfalls in `niceeval view`.
-  - Generate eval suites from datasets using `defineDataset` / `defineScoreDataset`, and express hit-rate or latency bounds with `measured()`, `quantile()`, and `t.score()`.
-  - Assert retrieval actions via `calledTool` and `toolMatch`, and grade grounding via built-in `faithfulness()`, `factuality()`, or checklist `defineJudge([...])`.
+  - Generate evals in bulk from a dataset array or object, and express hit-rate or latency bounds with `measured()`, `quantile()`, and `t.score()`.
+  - Assert retrieval actions via `calledTool` and `toolMatch`, and grade grounding via built-in `faithfulness()`, `factuality()`, or checklist `defineGrade([...])`.
 - **Related guides**: [Evaluate a RAG application](/tutorials/rag-application), [Dataset fanout](/tutorials/dataset-fanout), [Configure and verify a Judge](/tutorials/verify-judge).
 
 ## 3. Coding Agents and Skill / Plugin A/B comparisons
@@ -46,6 +46,6 @@ As prompts, CLI contracts, SDKs, or agent frameworks evolve, evaluations need to
 - **What to verify**: whether a PR introduces regressions, how score and cost evolve across releases, and whether external users can inspect reproducible evidence.
 - **Recommended setup**:
   - Run `niceeval exp <id> --dry` after changes to carry forward unaffected Attempts; use `niceeval exp accept --confirm-source` after reviewing behavior-preserving refactors to avoid paying twice.
-  - Emit `--junit` and `show --json` in CI, gate regressions with `niceeval compare --max-regressions 0`, and stream live progress to team dashboards with the built-in `Remote` reporter.
+  - Emit `--junit` and `show --json` in CI, limit the allowed drop with `niceeval compare --max-drop 5`, and stream live progress to team dashboards with the built-in `Remote` reporter.
   - Export redacted single-file Records via `niceeval run export --public`, or drive README badges, comparison tables, and static scoreboards via `withInspectionReader`.
 - **Related guides**: [CI integration](/tutorials/ci-integration), [README badges and showcase](/tutorials/readme-badges), [Showcase: NiceEval-Eval](/examples/showcase-niceeval-eval).

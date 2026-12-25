@@ -226,5 +226,6 @@ pnpm --silent exec niceeval compare <baseline-run-id> -- <candidate-run-id> --js
 同一个 Agent 重跑一次，也可能有几道题由通过变成失败。结论是 `inconclusive` 时，先增加题数或每题的采样次数。
 
 发布门禁用 `--max-drop <n>` 写明允许下降多少。退出码 `0` 表示可以放行，`1` 表示退化，`3` 表示证据不足。
+候选有执行错误、跳过或缺失时不会放行。每题只采样 1 次通常得到 `3`，先提高 `attempts`。
 
 比较结果保留各自的分母、未配对项与缺失项，缺失不会被当成零分或失败。要在仓库首页展示徽章与成绩表，见[在 GitHub README 中添加徽章与评估结果](/zh/tutorials/readme-badges)。

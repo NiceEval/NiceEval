@@ -21,6 +21,8 @@ export interface ConversationTurn {
   readonly label: string;
   readonly verdict: "passed" | "failed" | "errored" | "skipped" | undefined;
   readonly entries: readonly ConversationEntry[];
+  /** More events of this Turn exist than `entries` holds. */
+  readonly partial: boolean;
 }
 
 export interface CommandEvidenceItem {

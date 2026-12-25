@@ -1,4 +1,4 @@
-import { Result } from "effect";
+import { Result, type Brand } from "effect";
 
 import {
   decodeInspectionOperation,
@@ -48,11 +48,21 @@ export function runOperation(runId: string): InspectionOperationFor<"run.get"> {
 
 type AttemptOperationId = Extract<InspectionOperationId, `attempt.${string}`>;
 
+/** The operation's own fields; an ID may still be plain address text because decoding checks it. */
+type AttemptInput<Kind extends AttemptOperationId> = PlainIds<Omit<InspectionOperationFor<Kind>, "kind" | "locator">>;
+type PlainIds<Fields> = {
+  [Field in keyof Fields]:
+    | Fields[Field]
+    | (Fields[Field] extends infer Id extends Brand.Brand<string> ? Brand.Brand.Unbranded<Id> : never);
+};
+
 /** Decodes route text into one Attempt operation, so a malformed address fails before any request. */
 export function attemptOperation<Kind extends AttemptOperationId>(
   kind: Kind,
   locator: string,
-  input: Readonly<Record<string, unknown>> = {},
+  ...[input]: Record<never, never> extends AttemptInput<Kind>
+    ? [input?: AttemptInput<Kind>]
+    : [input: AttemptInput<Kind>]
 ): InspectionOperationFor<Kind> {
   const operation = decoded({ kind, locator, ...input });
   if (operation.kind !== kind) throw new RouteInputError("Invalid Attempt operation.");

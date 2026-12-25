@@ -14,7 +14,7 @@ import {
   type ScoreMatch,
 } from "niceeval/expect";
 
-const limits = {};
+const limits: { readonly maxCalls?: number; readonly maxMaterialBytes?: number } = {};
 const quality = defineGrade({ rubric: "Rate the clarity of the answer.", ...limits });
 // A Judge is a ScoreMatch, not a separate kind accepted by another check overload.
 const ordinaryMatch: ScoreMatch<unknown> = quality;
@@ -187,7 +187,7 @@ export default judgePresetApplication.defineScoreEval({
       .label("Material QA predicate unknown");
     t.hasSpeech().gate().score(1).label("Material existence");
     t.check(
-      materialMatch(
+      materialMatch<Event>(
         {
           state: "complete",
           items: [
@@ -201,7 +201,7 @@ export default judgePresetApplication.defineScoreEval({
       .score(1)
       .label("Same event conjunction");
     t.judge("ACCEPT: is every item natural?", {
-      evidence: materialMatch(
+      evidence: materialMatch<Event>(
         {
           state: "complete",
           items: Array.from({ length: 257 }, (_, index) => ({

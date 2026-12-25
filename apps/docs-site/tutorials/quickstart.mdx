@@ -69,11 +69,10 @@ The Adapter does one thing: send the eval's messages to your application, then h
 
 ```ts
 // agents/my-agent.ts
-import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+import { defineAgent } from "niceeval/adapter";
 
 export default defineAgent({
   name: "my-agent",
-  evidenceCoverage: completeEvidenceCoverage,
   async send(input, ctx) {
     // Replace with your own application's address
     const r = await fetch("http://localhost:3000/chat", {
@@ -91,7 +90,7 @@ export default defineAgent({
 });
 ```
 
-`events` is how NiceEval understands the reply. Here it hands back only one assistant message; later you can add events for tool calls, usage, and more. `evidenceCoverage` declares which evidence channels the Adapter covers; passing `completeEvidenceCoverage` is fine when getting started.
+`events` is how NiceEval understands the reply. Here it hands back only one assistant message, so you can check the reply content and whether the turn succeeded. To check tool calls or usage, report the matching events first, then declare [evidence coverage](/reference/capabilities).
 
 If you do not have a real backend service running yet, you can return mocked data directly in `send` (for example, returning "Full refund within 30 days" when the input mentions refunds). Once the NiceEval commands and pipeline run end to end, replace it with the real `fetch` request.
 
@@ -122,9 +121,9 @@ import { pattern } from "niceeval/expect";
 export default defineEval({
   description: "Answers the refund policy correctly",
   async test(t) {
-    await t.send("What is your refund policy?");
-    t.succeeded();
-    t.check(t.reply, pattern(/30\s*days|one month/i));
+    const turn = await t.send("What is your refund policy?");
+    turn.succeeded();
+    t.check(turn.reply, pattern(/30\s*days|one month/i));
   },
 });
 ```

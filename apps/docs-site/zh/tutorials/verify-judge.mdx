@@ -45,41 +45,43 @@ export default defineEval({
   async test(t) {
     const operation = "完成数据导入";
     const turn = await t.send(operation);
-    turn.closeQA("这轮是否清楚汇报执行情况和数据导入结果？")
-      .gate(0.8)
+    turn.judge("回复清楚汇报了执行情况和数据导入结果。")
+      .gate(1)
       .label("成功表达");
   },
 });
 ```
 
-`turn.closeQA(question)` 把这个 Turn 的完整对话交给 Judge，让它回答你写的问题并给出 0 到 1 的分数。`.gate(0.8)` 表示分数低于 0.8 时这条评估不通过。
+`turn.judge(标准)` 把这个 Turn 的对话交给 Judge，判断是否满足你写的标准，得到 0 或 1。`.gate(1)` 表示不满足时这条评估不通过。
 
-材料是空的时，这条断言直接得 0 分，不调用 Judge。材料不全、无法判断时，结果是 `unavailable`，不会被算成 0 分。
+Judge 没有配置好或服务不可用时，结果是 `unavailable`，不会被算成 0 分。
 
-只想让 Judge 看特定的消息或工具调用时，给 `closeQA` 传入对应的 Match；应用自己的业务材料用自定义的 `MaterialMatch`。写法见 [NiceEval Taste](/zh/tutorials/niceeval-taste)。
+## 按判据形态选写法
 
-## 按判据形态写 `defineJudge`
+- **满足或不满足**：`turn.judge("...")`。
+- **按程度评分**：`turn.grade("...")`，需要固定分档时加 `anchors`，例如 `turn.grade({ anchors: { 0: "...", 0.5: "...", 1: "..." } })`。
+- **要点清单**：有一组彼此独立的检查项时，传字符串或 `{ point, weight }` 数组。裁判模型逐条判断是否满足，再按权重折算成 0 到 1 的分数。
+- **核对完整记录**：`turn.judge("...", { evidence: "history" })`，也可以传 ToolMatch 或 EventMatch 只看特定记录。
 
-除了直接用 `turn.closeQA(...)`，复用同一套标准时优先在模块顶层声明 `defineJudge`。常见有三种写法：
-
-- **规则说明 + 锚点**：传入 `{ rubric, anchors }`，适合连续质量维度。
-- **紧凑分值锚点**：只需要档位定义时省略 `rubric`，直接写 `defineJudge({ anchors: { 0: "...", 0.5: "...", 1: "..." } })`。
-- **要点清单**：有一组彼此独立的检查项时，直接传入字符串或 `{ point, weight }` 数组，裁判模型逐条判定是否满足后按权重折算成 `[0, 1]` 分数。
+同一套标准要在几处使用时，在模块顶层用 `defineJudge` 或 `defineGrade` 定义，再用 `t.check` 登记：
 
 ```ts
-import { defineJudge } from "niceeval/expect";
+import { defineGrade } from "niceeval/expect";
 
-const responseChecklist = defineJudge([
+const responseChecklist = defineGrade([
   "说明导入的记录总数",
   { point: "指出失败条目和重试方式", weight: 2 },
 ]);
+
+// 在 test(t) 里
+t.check(turn.reply, responseChecklist).gate(0.8);
 ```
 
 各字段的预算与行为说明见 [Judge 概念](/zh/explanation/judge) 和 [defineEval 参考](/zh/reference/define-eval)。
 
 ## 附加图片材料
 
-只有判据确实需要看图时才附图。沿用同一个 `defineJudge` 和 `t.judge`，不用增加第二个 Judge 或评分门槛。
+只有判据确实需要看图时才附图。把图片放进材料即可，不用增加第二个 Judge 或评分门槛。
 
 先在现有聊天 Provider 的配置里设置 `supportsImages: true`，并把 `model` 换成同时支持图片和工具调用的模型。`TypesafeProvider` 不支持图片。
 
@@ -88,11 +90,7 @@ const responseChecklist = defineJudge([
 ```ts
 import { readFile } from "node:fs/promises";
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
 import { judgeImage } from "niceeval/judge";
-
-const actionQuality = defineJudge({ rubric: "根据已知事实评价行为是否合理；图片仅作为补充，不推断画面外的行为。",
-});
 
 export default defineEval({
   async test(t) {
@@ -100,7 +98,10 @@ export default defineEval({
       body: await readFile("screenshot.png"),
       mediaType: "image/png",
     });
-    t.judge({ action: "角色完成搬运", screenshot }, actionQuality).gate(0.8);
+    t.grade(
+      { action: "角色完成搬运", screenshot },
+      "根据已知事实评价行为是否合理；图片仅作为补充，不推断画面外的行为。",
+    ).gate(0.8);
   },
 });
 ```

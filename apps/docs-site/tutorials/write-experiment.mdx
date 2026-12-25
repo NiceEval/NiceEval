@@ -175,7 +175,7 @@ evals: (eval) => eval.id.startsWith("coding/") && eval.tags.includes("coding"),
 | `labels` | Annotations used only for report grouping; neither the Adapter nor evals can read them |
 | `sandbox` | The Sandbox used by Coding Agents; see [Sandbox](/tutorials/sandbox-providers) |
 | `plugins` | Reuse a complete set of run conditions; see [Plugin](/tutorials/plugins) |
-| `setup` / `teardown` | Start and stop services shared by the whole experiment; see [Start Shared Experiment Services](/tutorials/experiment-services) |
+| `before` / `after` | Start and stop services shared by the whole experiment; see [Start Shared Experiment Services](/tutorials/experiment-services) |
 | `sharedState` | An exclusive key for sharing state across runs; see [Start Shared Experiment Services](/tutorials/experiment-services#save-state-across-attempts) |
 
 For the full set of fields, see the [defineExperiment reference](/reference/define-experiment).
