@@ -88,6 +88,7 @@ function fixtureFor(primitives: SnapshotOperations) {
   const context = {
     runId: "first-run",
     providerId: "fixture-provider",
+    buildLocators: new Map(),
     materializeBase: () => Effect.succeed(sandbox),
   };
   const captureFor = (runId: string) =>

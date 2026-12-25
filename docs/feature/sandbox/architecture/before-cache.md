@@ -130,6 +130,8 @@ interface BeforeCachePreparationContext {
   /** Provider module 的 `id`。 */
   readonly providerId: string;
   readonly runId: string;
+  /** 本配对已完成的构建；Base 由本次 Invocation 构建时，driver 从这里取得它的确切身份。 */
+  readonly buildLocators: ReadonlyMap<BuildKey, JsonValue>;
   /** 由 core 从 module 的 `materialize` 绑定：从 Base 创建实例。 */
   readonly materializeBase: (
     materialize: SandboxRuntimeMaterializeContext,
@@ -274,7 +276,9 @@ lookup 对配对链上的全部 key 从深到浅查找，命中任意一层已�
 
 ## 运行事实归属
 
-`RunPrepared` 的准备图按完整 `BeforeCacheKey` 跨 Experiment 合并节点，每个节点在一个 Invocation 内只准备一次。相同 key 的多个 Eval×Experiment 配对共享这次准备，即使它们属于不同的 Record Run；staging、publication、hold 与 Scope 归 Invocation 的共享准备，不按 Record Run 拆分，也不归任何 Attempt。节点的 activity 与 diagnostic 按配对所在的 Run 呈现。归属细则见[一次 Invocation 一份准备](remote-snapshot-cache.md#一次-invocation-一份准备)。
+`RunPrepared` 的准备图按完整 `BeforeCacheKey` 跨 Experiment 合并节点，每个节点在一个 Invocation 内只准备一次。相同 key 的多个 Eval×Experiment 配对共享这次准备，即使它们属于不同的 Record Run；staging、publication、hold 与 Scope 归 Invocation 的共享准备，不按 Record Run 拆分，也不归任何 Attempt。每个节点只显示一条 activity；失败诊断写入每个受影响的 Run，运行输出只报一次。归属细则见[一次 Invocation 一份准备](remote-snapshot-cache.md#一次-invocation-一份准备)。
+
+Base 由本次 Invocation 构建时，配对先等自己的 BuildKey 完成，再计算 BeforeCacheKey 并进入准备图；等待期间不影响使用其它镜像的配对。准备期间持有所用镜像，准备结算后释放。构建失败时不运行任何准备动作，依赖它的配对只报告构建失败。
 
 不同 key 可在 `maxBeforeCacheConcurrency ∩ provider scheduling.lane.limit` 内并行。相同 `(executionDomainId, BeforeCacheKey)` 仍通过跨进程 publication lease 串行发布，等待者消费同一 committed `ArtifactIntent`。
 

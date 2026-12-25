@@ -258,9 +258,13 @@ Provider-native prepared artifact 是 Run 级的预派发阶段，不属于任�
 在 lookup、构建与发布期间保持 `queued`，不占 `maxConcurrency`；Human CLI 必须同时显示一条独立的
 Run activity，不能只留下 `0 running · N queued` 让长构建看起来卡死。
 
-TTY activity 从 cache lookup 开始，每条同时显示这次准备所属的 exact Experiment 与 Eval。一条 lineage 的 `action 1/n` 因而不会被误解为整个多配置 Invocation 从头构建。
+TTY activity 从 cache lookup 开始。多个配对共用的准备动作只显示一条，写出一个代表配对、其余配对数和正在等它的 Attempt 数：
 
-miss 后依次显示当前 action 的 `i/n`、action ID，以及正在创建 prepare Sandbox、执行 action 或发布 artifact。elapsed 从整段 activity 开始持续增长，cache hit、成功发布或失败时结束。非 TTY Human 输出把同一组有界 start / progress / end 标签按发生顺序追加到 stdout。
+```text
+running before action install (action 1/2) · local/codex × onboarding and 3 more · instabox · 8 attempts waiting
+```
+
+miss 后依次显示当前 action 的 `i/n`、action ID，以及正在创建 prepare Sandbox、执行 action 或发布 artifact；动作还不能开始时，写明在等前一个动作还是空闲的准备名额。elapsed 从整段 activity 开始持续增长，cache hit、成功发布或失败时结束。非 TTY Human 输出把同一组有界 start / progress / end 标签按发生顺序追加到 stdout。
 
 这些标签不进入 Attempt closure；失败仍由 Run diagnostic 与最终错误结果负责。`--json` 用 `prepare` 事件输出同一组事实（见 [`--json`](#--json)），coding agent 不必改用 Human 输出或进入 Provider 才能判断准备是否在推进。
 
@@ -368,8 +372,16 @@ Human 最多显示五个 run configuration block；其余项显示准确省略�
 Attempt 创建前的共享失败另列 `ERRORS`，包括共享任务构建与[派发前 Sandbox 准备](#派发前-sandbox-准备)。Human 显示所属 run configuration、没有启动的 Attempt 数量、
 安全有界的真实错误正文与精确下钻命令，不展示 phase key、NiceEval 内部错误码、failure ID 或共享机制名称。
 
+一个准备动作失败会让多个配对不启动，包括不同 Experiment 的配对。根因只报一次，写明受影响的配对数与 Attempt 数，并最多列出八个配对：
+
+```text
+Before action "install" failed, so 4 Eval pairs (8 Attempts) did not start: <原因>
+```
+
+此时 `NEXT` 首行同样是 `rerun:`。
+
 有界正文同时保留开头与结尾，中间以省略字节数相连；Provider 错误的真正原因通常在长路径之后，只保留前缀会把它截掉。
-`exp --json` 在同一时刻输出一条带 run configuration 与同一安全正文的 `diagnostic` 事件。
+`exp --json` 在同一时刻输出一条带 run configuration 与同一安全正文的 `diagnostic` 事件；跨 Experiment 共享的准备失败只输出一条，run configuration 取其中一个。
 
 `not-dispatched` 仍是机器 membership，不能替代错误原因；后续 `niceeval show run:<runId>` 与
 `niceeval view run:<runId>` 以用户可理解的 Attempt 和错误说明呈现完整上下文。
@@ -432,7 +444,17 @@ receipt 不复制 locator、Verdict、usage、cost 或 Attempt 计数。需要�
 
 连续 30 秒没有永久事件时输出单行 `progress` 心跳，只更新全局计数与耗时，不重复倒出庞大的静态数组以节约调用方 token。心跳带 `preparing`：当前正在 lookup、执行或发布的准备图节点数；没有时为 0。
 
-派发前准备的每个节点在开始、换阶段与结算时各输出一行 `prepare` 事件，字段为：`node`（本 Invocation 内稳定的节点序号）、`pairings`（依赖它的 `{ experimentId, evalId }`，超过 8 个时截断并给出 `pairingsOmitted`）、`action`（`{ index, total, id }`，与 Human activity 的 `i/n` 一致）、`phase`（`lookup`、`waiting`、`staging`、`action`、`publish`、`settled` 之一）、`elapsedMs`，结算时另带 `outcome`（`hit`、`published`、`continued`、`degraded`、`failed`）与 degraded/failed 的具名原因。`continued` 表示非发布点执行完毕、staging 交给子节点。命令参数、env 值与 secret 不进入该事件。
+派发前准备的每个节点在开始、换阶段与结算时各输出一行 `prepare` 事件：
+
+- `node`：本 Invocation 内稳定的节点序号。
+- `pairings`：依赖它的 `{ experimentId, evalId }`，超过 8 个时截断并给出 `pairingsOmitted`。
+- `attempts`：依赖它的全部 Attempt 数，含未列出的配对。
+- `action`：`{ index, total, id }`，与 Human activity 的 `i/n` 一致。
+- `phase`：`lookup`、`waiting`、`staging`、`action`、`publish`、`settled` 之一。
+- `elapsedMs`。
+- 结算时另带 `outcome`：`hit`、`published`、`continued`、`degraded` 或 `failed`；后两者附具名原因。
+
+`continued` 表示非发布点执行完毕、staging 交给子节点。命令参数、env 值与 secret 不进入该事件。
 Attempt 开始、阶段变化、工具调用或自述说明（commentary）各实时输出一行 `activity`。
 事件包含 `experimentId`（如有）、`evalId`、从零开始的 `attempt` 和 `phase`。
 工具和自述另带 `detail`，保留 Adapter 报告的正文并移除 Runner 已登记的凭据。

@@ -103,6 +103,8 @@ export const ExpPrepareObservationSchema = Schema.Struct({
   node: NonNegativeIntegerSchema,
   pairings: Schema.Array(Schema.Struct({ experimentId: Schema.String, evalId: Schema.String })),
   pairingsOmitted: NonNegativeIntegerSchema,
+  /** Attempts of every pairing, listed or omitted, that wait for this node. */
+  attempts: NonNegativeIntegerSchema,
   action: Schema.Struct({ index: NonNegativeIntegerSchema, total: NonNegativeIntegerSchema, id: Schema.String }),
   phase: Schema.Literals(["lookup", "waiting", "staging", "action", "publish", "settled"]),
   elapsedMs: NonNegativeNumberSchema,

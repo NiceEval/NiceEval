@@ -461,6 +461,8 @@ export interface BeforeCachePreparationContext {
   readonly providerId: string;
   readonly runId: string;
   readonly projectName?: string | undefined;
+  /** Finished builds of this plan; a built Base has no exact identity before them. */
+  readonly buildLocators: ReadonlyMap<BuildKey, JsonValue>;
   readonly materializeBase: (
     materialize: SandboxRuntimeMaterializeContext,
   ) => Effect.Effect<MaterializedSandboxCase, SandboxRuntimeMaterializationError, Scope.Scope>;
