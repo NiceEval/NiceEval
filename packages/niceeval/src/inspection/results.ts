@@ -467,13 +467,7 @@ export const InspectionAttemptResultSchema = Schema.Struct({
   ]),
   verdictCauses: Schema.optional(VerdictCausesSchema),
   failedGates: Schema.optional(FailedGatesSchema),
-  terminal: Schema.optionalKey(
-    Schema.Union([
-      Schema.Struct({ kind: Schema.Literal("explicit-skip"), reason: Schema.String, truncated: Schema.Boolean }),
-      Schema.Struct({ kind: Schema.Literal("cancelled") }),
-      Schema.Struct({ kind: Schema.Literal("historical-cancelled"), reason: Schema.Literal("not-recorded") }),
-    ]),
-  ),
+  skip: Schema.optionalKey(Schema.Struct({ reason: Schema.String, truncated: Schema.Boolean })),
   diagnostics: Schema.suspend(() => TraceDiagnosticsSchema),
   stoppedAt: Schema.Union([
     Schema.Struct({
@@ -1563,7 +1557,7 @@ const RunOverviewMemberLimitationSchema = Schema.Union([
 const RunOverviewMemberSchema = Schema.Struct({
   ...PlannedAttemptSchema.fields,
   ...PlannedAttemptMemberSchema.fields,
-  state: Schema.Literals(["executed", "carried", "accepted", "not-dispatched", "interrupted", "pending"]),
+  state: Schema.Literals(["executed", "regraded", "carried", "accepted", "not-dispatched", "interrupted", "pending"]),
   relation: Schema.NullOr(Schema.Literals(["origin", "reference"])),
   outcome: Schema.NullOr(Schema.Literals(["completed", "errored", "cancelled", "interrupted"])),
   coverage: RunOverviewCoverageSchema,

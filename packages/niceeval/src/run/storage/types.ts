@@ -171,8 +171,6 @@ interface ReadableRunResourceBase {
   readonly invocationId: string;
   readonly experimentId: string;
   readonly startedAt: string;
-  /** Absent for a Run rebuilt from its archive. */
-  readonly writerGeneration: string | undefined;
   readonly createdRevision: number;
   readonly expected: number;
   readonly published: number;
@@ -184,8 +182,14 @@ interface ReadableRunResourceBase {
 
 export type ReadableRunResource = ReadableRunResourceBase &
   (
-    | { readonly state: "active" | "recovering" }
-    | { readonly state: RunTerminalState; readonly completedAt: string; readonly closeRevision: number }
+    | { readonly state: "active" | "recovering"; readonly writerGeneration: string }
+    | {
+        readonly state: RunTerminalState;
+        /** Absent for a Run rebuilt from its archive. */
+        readonly writerGeneration: string | undefined;
+        readonly completedAt: string;
+        readonly closeRevision: number;
+      }
   );
 
 export interface RunResourcePage {

@@ -111,7 +111,10 @@ export type RunCommand =
     }
   | { readonly _tag: "run-cutoff" }
   | { readonly _tag: "run-create"; readonly input: import("../../run/storage/types.ts").CreateRunRows }
-  | { readonly _tag: "run-publish-execution"; readonly input: import("../../run/storage/types.ts").PublishExecutionInput }
+  | {
+      readonly _tag: "run-publish-execution";
+      readonly input: import("../../run/storage/types.ts").PublishExecutionInput;
+    }
   | { readonly _tag: "run-publish-regrade"; readonly input: import("../../run/storage/types.ts").PublishRegradeInput }
   | { readonly _tag: "run-bind-reference"; readonly input: import("../../run/storage/types.ts").BindReferenceInput }
   | { readonly _tag: "run-close"; readonly input: import("../../run/storage/types.ts").CloseRunInput }
@@ -164,13 +167,7 @@ export type StorageWorkerRequest =
   | { readonly id: number; readonly operation: "admission"; readonly command: AdmissionInput }
   | { readonly id: number; readonly operation: "close" };
 
-export type StorageWorkerResult =
-  | readonly Uint8Array[]
-  | number
-  | boolean
-  | object
-  | readonly object[]
-  | undefined;
+export type StorageWorkerResult = readonly Uint8Array[] | number | boolean | object | readonly object[] | undefined;
 
 const WorkerFailureFields = {
   message: Schema.String,

@@ -340,7 +340,7 @@ function selectLatestSlots(
 
 function compareOccurrence(left: LoadedInspectionRun, right: LoadedInspectionRun): number {
   return (
-    left.run.completedAt - right.run.completedAt ||
+    (left.run.completedAt ?? Number.MAX_SAFE_INTEGER) - (right.run.completedAt ?? Number.MAX_SAFE_INTEGER) ||
     left.run.startedAt - right.run.startedAt ||
     compareText(left.run.runId, right.run.runId)
   );

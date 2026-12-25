@@ -14,7 +14,9 @@ import {
 import {
   ATTEMPT_OUTCOMES,
   GRADING_CAUSES,
-  MEMBERSHIP_ACTIONS_WITH_ATTEMPT, MEMBERSHIP_ACTIONS_WITHOUT_ATTEMPT } from "./core.ts";
+  MEMBERSHIP_ACTIONS_WITH_ATTEMPT,
+  MEMBERSHIP_ACTIONS_WITHOUT_ATTEMPT,
+} from "./core.ts";
 import { RunAbsenceReasonSchema } from "../../run/protocol.ts";
 import { RunContextSchema } from "./run-context.ts";
 import { validateMemberDocument, validateRunDocument } from "./validation.ts";

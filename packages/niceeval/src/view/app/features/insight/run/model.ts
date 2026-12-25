@@ -15,7 +15,7 @@ export interface RunMemberModel {
   readonly plannedAttemptId: string;
   readonly evalId: string;
   readonly attemptOrdinal: number;
-  readonly state: "executed" | "carried" | "accepted" | "not-dispatched" | "interrupted" | "pending";
+  readonly state: "executed" | "regraded" | "carried" | "accepted" | "not-dispatched" | "interrupted" | "pending";
   readonly locator: string | undefined;
   readonly outcome: "completed" | "errored" | "cancelled" | "interrupted" | undefined;
   readonly verdict: "passed" | "failed" | "scored" | "errored" | "skipped" | undefined;

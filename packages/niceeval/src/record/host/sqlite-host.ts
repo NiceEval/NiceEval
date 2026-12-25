@@ -70,12 +70,7 @@ import {
   type RecordContribution,
   type RecordWriteCommand,
 } from "../authoring.ts";
-import type {
-  AttemptOutcome,
-  GradingSkip,
-  RecordAttachmentOwner,
-  RecordGradingRef,
-} from "../model/core.ts";
+import type { AttemptOutcome, GradingSkip, RecordAttachmentOwner, RecordGradingRef } from "../model/core.ts";
 import {
   compareCanonicalIdentity,
   type AttemptId,
@@ -176,8 +171,13 @@ import {
   type SealedRunSummary,
 } from "../sqlite/index.ts";
 import type { SealedClosure, StageContentBatchInput, SourceBarrierRequest } from "../sqlite/types.ts";
-import { bindReference } from "../../run/storage/sqlite.ts";
-import type { BindReferenceInput, PublishedGradingRef, RunResourcePage } from "../../run/storage/types.ts";
+import { bindReference, type RunStorageCommandError } from "../../run/storage/sqlite.ts";
+import type {
+  BindReferenceInput,
+  PublicationReceipt,
+  PublishedGradingRef,
+  RunResourcePage,
+} from "../../run/storage/types.ts";
 import { RunStorageError } from "../../run/storage/errors.ts";
 
 type AnyDefinition<Owner extends RecordAttachmentOwner = RecordAttachmentOwner> = RecordAttachmentDefinition<
@@ -463,7 +463,7 @@ export function detachPlanningReference(
 export function bindPlanningReference(
   root: RecordRoot,
   input: Omit<BindReferenceInput, "reference" | "deadlineEpochMs"> & { readonly reference: PlanningExactReference },
-) {
+): Effect.Effect<PublicationReceipt, RecordReferenceInvalid | RunStorageCommandError, ProjectStateDatabase> {
   const { reference } = input;
   const rootPath = storageRoot(root);
   if (rootPath === undefined || !exactReferences.has(reference) || !sameRoot(root, reference.record))
@@ -2466,9 +2466,7 @@ function makeReadSession(runtime: ReaderRuntime): RecordReadSession {
             new RecordSealIncomplete({ code: "record-seal-incomplete", reason: "inventory-invalid" }),
           );
         const attemptIds = new Set(core.attempts.map(({ attemptId }) => attemptId));
-        const gradingIds = new Set(
-          core.gradings.map(({ attemptId, gradingId }) => gradingKey(attemptId, gradingId)),
-        );
+        const gradingIds = new Set(core.gradings.map(({ attemptId, gradingId }) => gradingKey(attemptId, gradingId)));
         for (const attachment of core.attachments) {
           if (
             attachment.ownerRunId !== core.runId ||

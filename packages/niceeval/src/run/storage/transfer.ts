@@ -197,19 +197,16 @@ function copyRuns(
   each("SELECT * FROM ne19_absences WHERE run_id=? ORDER BY slot_id", (row) =>
     insert(target, "absences", { ...row, absence_revision: revision(row, "absence_revision") }),
   );
-  each(
-    "SELECT terminal_state,completed_at,close_revision,seal_digest FROM ne19_runs WHERE run_id=?",
-    (row, runId) => {
-      const terminal = { state: text(row, "terminal_state"), completedAt: text(row, "completed_at") };
-      const digest = runSealDigest(target, runId, terminal);
-      if (publicWriter === undefined && digest !== text(row, "seal_digest"))
-        throw sqliteError("record-seal-incomplete", "transfer-runs", `Run ${runId} changed while it was copied`);
-      recordStatement(
-        target,
-        "UPDATE ne19_runs SET terminal_state=?,completed_at=?,close_revision=?,seal_digest=? WHERE run_id=?",
-      ).run(terminal.state, terminal.completedAt, revision(row, "close_revision"), digest, runId);
-    },
-  );
+  each("SELECT terminal_state,completed_at,close_revision,seal_digest FROM ne19_runs WHERE run_id=?", (row, runId) => {
+    const terminal = { state: text(row, "terminal_state"), completedAt: text(row, "completed_at") };
+    const digest = runSealDigest(target, runId, terminal);
+    if (publicWriter === undefined && digest !== text(row, "seal_digest"))
+      throw sqliteError("record-seal-incomplete", "transfer-runs", `Run ${runId} changed while it was copied`);
+    recordStatement(
+      target,
+      "UPDATE ne19_runs SET terminal_state=?,completed_at=?,close_revision=?,seal_digest=? WHERE run_id=?",
+    ).run(terminal.state, terminal.completedAt, revision(row, "close_revision"), digest, runId);
+  });
 }
 
 /** Source is an already validated private generation, or a pinned local read transaction. */
@@ -226,9 +223,7 @@ function merge(
     const alreadyPresent: string[] = [];
     for (const runId of closure) {
       checkDeadline(deadline);
-      if (
-        recordStatement(target, "SELECT 1 FROM ne19_run_tombstones WHERE run_id=?").get(runId) !== undefined
-      )
+      if (recordStatement(target, "SELECT 1 FROM ne19_run_tombstones WHERE run_id=?").get(runId) !== undefined)
         throw new RunStorageError("run-id-collision", `Run ${runId} was deleted from this Record`);
       const seal = (connection: RecordDatabase) =>
         recordStatement(connection, "SELECT seal_digest FROM ne19_runs WHERE run_id=?").get(runId);

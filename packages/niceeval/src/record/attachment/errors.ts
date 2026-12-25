@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { normalizeExternalCause, type ExternalCause } from "../../shared/external-cause.ts";
+import type { RecordAttachmentOwner } from "../model/core.ts";
 
 /** Attachment-local data and closure failures for the closed fixed catalog. */
 export const RecordAttachmentIssueCodeSchema = Schema.Literals([

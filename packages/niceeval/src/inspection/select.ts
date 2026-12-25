@@ -67,6 +67,7 @@ import {
   readInspectionAssertions,
   resolveInspectionAttempt,
   resolveInspectionMemberAttempt,
+  resolveInspectionPosition,
   resolveInspectionResourceMemberAttempt,
   runAttachment,
   type DecodedInspectionAttachment,
@@ -423,35 +424,11 @@ function selectOperation(source: InspectionFactSource, operation: InspectionOper
       const usageAttempts = new Map<string, ResolvedInspectionAttempt>();
       const plannedAttemptCount = experiment.denominator.expected;
       let recordedAttemptCount = 0;
-      const origins = new Map<
-        string,
-        {
-          readonly origin: LoadedInspectionRun;
-          readonly attempts: ReadonlyMap<string, LoadedInspectionRun["attempts"][number]>;
-        }
-      >(
-        selected.map((origin) => [
-          origin.run.runId,
-          {
-            origin,
-            attempts: new Map(origin.attempts.map((attempt) => [attempt.attemptId, attempt])),
-          },
-        ]),
-      );
       for (const cell of experimentCells) {
         for (const member of cell.members) {
           if (member.publication.state !== "published") continue;
-          const identity = member.publication;
-          const indexed = origins.get(identity.originRunId);
-          const origin = indexed?.origin;
-          const attempt = indexed?.attempts.get(identity.attemptId);
-          if (origin === undefined || attempt === undefined) continue;
-          const resolved: ResolvedInspectionAttempt = {
-            origin,
-            attempt,
-            locator: encodeAttemptLocator(attempt.attemptId),
-            targets: [],
-          };
+          const resolved = resolveInspectionPosition(selected, member);
+          if (resolved === undefined) continue;
           recordedAttemptCount++;
           usageAttempts.set(`${resolved.attempt.originRunId}\u0000${resolved.attempt.attemptId}`, resolved);
         }
@@ -1306,8 +1283,10 @@ function loadReferencedOrigins(
   const originIds = [
     ...new Set(
       targets.flatMap(({ members }) =>
-        members.flatMap(({ attempt }) =>
-          attempt === null || targetIds.has(attempt.originRunId) ? [] : [attempt.originRunId],
+        members.flatMap((member) =>
+          member.attempt === null
+            ? []
+            : [member.attempt.originRunId, member.grading.runId].filter((runId) => !targetIds.has(runId)),
         ),
       ),
     ),
@@ -1410,7 +1389,7 @@ function traceAttachments(resolved: ResolvedInspectionAttempt): AttemptTraceAtta
 // @concord-implements docs/feature/inspection/library.md#attempt-install-facts
 function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptResult {
   const assertions = readInspectionAssertions(resolved);
-  const terminal = attemptTerminal(resolved.attempt);
+  const { skip } = resolved.grading.document;
   const summary = summarizeAttempt(resolved, assertions);
   const verdict = summary.verdict ?? undefined;
   const agentInstall = readCurrentAttachment(
@@ -1422,7 +1401,7 @@ function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptRe
       status: "unavailable" as const,
     },
     core: projectAttemptCore(resolved.attempt),
-    ...(terminal === undefined ? {} : { terminal }),
+    ...(skip === undefined ? {} : { skip }),
     locator: resolved.locator,
     originRun: projectRunCore(resolved.origin.run),
     targets: resolved.targets.map(({ run, member }) => ({ runId: run.run.runId, member: projectMember(member) })),
@@ -1458,17 +1437,6 @@ function attemptDetail(resolved: ResolvedInspectionAttempt): InspectionAttemptRe
     limitations: attemptLimitations(resolved, assertions.state === "available" ? assertions.value.entries : []),
   };
   return detail;
-}
-
-function attemptTerminal(attempt: ResolvedInspectionAttempt["attempt"]): InspectionAttemptResult["terminal"] {
-  const reason = attempt.terminal?.kind === "explicit-skip" ? attempt.terminal.reason : attempt.explicitSkipReason;
-  if (reason !== undefined) {
-    return { kind: "explicit-skip", reason, truncated: attempt.skipReasonTruncated === true };
-  }
-  if (attempt.outcome !== "cancelled") return undefined;
-  return attempt.terminal?.kind === "cancelled"
-    ? { kind: "cancelled" }
-    : { kind: "historical-cancelled", reason: "not-recorded" };
 }
 
 function assertionIndex(

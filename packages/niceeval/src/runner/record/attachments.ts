@@ -14,7 +14,7 @@ import {
 import { createFileChangesCaptureAttachment, type FileChangesAttachmentBuild } from "../../assertions/record/diff.ts";
 import type { AssertionsProducerError } from "../../assertions/record/producer.ts";
 import type { AssertionEntryId } from "../../assertions/identity.ts";
-import type { AttemptCompletion } from "../../record/model/core.ts";
+import type { AttemptOutcome, GradingSkip } from "../../record/model/core.ts";
 import { boundedSafeDiagnosticText } from "../../shared/bounded-error-text.ts";
 import { RecordExactParseOptions } from "../../record/codec/core.ts";
 import { ArtifactsAttachmentSchema, type ArtifactsAttachment } from "../../record/family/artifacts.ts";
@@ -382,14 +382,14 @@ export function createAttemptFileChangesAttachment(result: EvalResult): FileChan
   return capture === undefined ? undefined : createFileChangesCaptureAttachment(capture);
 }
 
-export function recordAttemptCompletion(result: EvalResult): AttemptCompletion {
-  const skip = result.skipReason === undefined ? undefined : boundedSafeDiagnosticText(result.skipReason);
-  const truncation = skip?.truncated ? { skipReasonTruncated: true as const } : {};
-  if (result.verdict === "skipped") {
-    return skip === undefined
-      ? { outcome: "cancelled", terminal: { kind: "cancelled" } }
-      : { outcome: "cancelled", terminal: { kind: "explicit-skip", reason: skip.text }, ...truncation };
-  }
-  const outcome = result.verdict === "errored" ? "errored" : "completed";
-  return skip === undefined ? { outcome } : { outcome, explicitSkipReason: skip.text, ...truncation };
+/** The outcome belongs to the Attempt and the skip to its grading: a skipped Attempt still completed. */
+export function recordAttemptCompletion(result: EvalResult): {
+  readonly outcome: AttemptOutcome;
+  readonly skip: GradingSkip | undefined;
+} {
+  const reason = result.skipReason === undefined ? undefined : boundedSafeDiagnosticText(result.skipReason);
+  const skip = reason === undefined ? undefined : { reason: reason.text, truncated: reason.truncated };
+  if (result.verdict === "errored") return { outcome: "errored", skip };
+  if (result.verdict === "skipped" && skip === undefined) return { outcome: "cancelled", skip };
+  return { outcome: "completed", skip };
 }

@@ -128,10 +128,7 @@ function assertBoundedRow(operation: string, field: string, value: Uint8Array): 
 
 /** Every staging write proves that its writer still owns an active Run. Recovery replaces the generation. */
 function assertRunFence(connection: RecordDatabase, runId: string, writerGeneration: string, operation: string): void {
-  const barrier = recordStatement(
-    connection,
-    "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1",
-  ).get();
+  const barrier = recordStatement(connection, "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1").get();
   if (barrier === undefined || text(barrier, "barrier_state") !== "open")
     conflict(operation, "ProjectDatabase writer barrier is not open");
   if (
@@ -195,14 +192,14 @@ export function admitAttempt(connection: RecordDatabase, input: AdmitAttemptInpu
 export function discardAttempt(connection: RecordDatabase, input: DiscardAttemptInput): void {
   withImmediateTransaction(connection, input.deadlineEpochMs, "discard-attempt", () => {
     assertRunFence(connection, input.runId, input.writerGeneration, "discard-attempt");
-    recordStatement(
-      connection,
-      "DELETE FROM ne19_gradings WHERE attempt_id=? AND run_id=? AND phase!='published'",
-    ).run(input.attemptId, input.runId);
-    recordStatement(
-      connection,
-      "DELETE FROM ne19_attempts WHERE attempt_id=? AND run_id=? AND phase!='published'",
-    ).run(input.attemptId, input.runId);
+    recordStatement(connection, "DELETE FROM ne19_gradings WHERE attempt_id=? AND run_id=? AND phase!='published'").run(
+      input.attemptId,
+      input.runId,
+    );
+    recordStatement(connection, "DELETE FROM ne19_attempts WHERE attempt_id=? AND run_id=? AND phase!='published'").run(
+      input.attemptId,
+      input.runId,
+    );
   });
 }
 
@@ -484,10 +481,10 @@ export function appendRunSources(connection: RecordDatabase, input: AppendRunSou
   );
   withImmediateTransaction(connection, input.deadlineEpochMs, "append-run-sources", () => {
     assertRunFence(connection, input.runId, input.writerGeneration, "append-run-sources");
-    const attempt = recordStatement(
-      connection,
-      "SELECT phase FROM ne19_attempts WHERE run_id=? AND attempt_id=?",
-    ).get(input.runId, input.attemptId);
+    const attempt = recordStatement(connection, "SELECT phase FROM ne19_attempts WHERE run_id=? AND attempt_id=?").get(
+      input.runId,
+      input.attemptId,
+    );
     const previous = recordStatement(
       connection,
       "SELECT logical_identity FROM ne19_attachments WHERE attachment_id=?",

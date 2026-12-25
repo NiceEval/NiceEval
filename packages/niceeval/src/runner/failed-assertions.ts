@@ -76,7 +76,7 @@ export function failedAssertionsOf(
 export type RecordedAssertions = Effect.Success<ReturnType<typeof readRecordedAssertions>>;
 
 export function readRecordedAssertions(reader: RecordReadSession, attempt: ReadableAttempt) {
-  return reader.read(attempt.owner, NiceEvalRecordAttachments.assertions);
+  return reader.read(attempt.grading.owner, NiceEvalRecordAttachments.assertions);
 }
 
 /** Explains a recorded failed Attempt from its Assertions. */

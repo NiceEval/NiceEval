@@ -1232,19 +1232,8 @@ export function renderAttempt(
   },
   record?: string,
 ): string {
-  const terminalFact = value.terminal;
-  const outcome =
-    value.outcome === "cancelled" && terminalFact?.kind === "explicit-skip"
-      ? "explicit skip"
-      : terminalFact?.kind === "historical-cancelled"
-        ? "cancelled (historical)"
-        : value.outcome;
   const skipReason =
-    terminalFact?.kind === "explicit-skip"
-      ? `${terminalFact.reason}${terminalFact.truncated ? " [truncated]" : ""}`
-      : terminalFact?.kind === "historical-cancelled"
-        ? "not recorded (historical)"
-        : undefined;
+    value.skip === undefined ? undefined : `${value.skip.reason}${value.skip.truncated ? " [truncated]" : ""}`;
   return terminal([
     {
       footerCommand: undefined,
@@ -1263,7 +1252,7 @@ export function renderAttempt(
             { key: "Run", value: value.originRunId },
             { key: "Attempt", value: value.attemptId },
             { key: "Planned attempt", value: value.plannedAttemptId },
-            { key: "Outcome", value: outcome },
+            { key: "Outcome", value: value.outcome },
             { key: "Verdict", value: value.verdict ?? "not available" },
             ...(value.verdict === "errored"
               ? [

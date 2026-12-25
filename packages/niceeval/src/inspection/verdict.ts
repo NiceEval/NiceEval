@@ -12,7 +12,8 @@ export function attemptVerdict(
 ): VerdictState | undefined {
   if (assertions.state === "available") {
     return foldRecordedAttemptVerdict({
-      ...resolved.attempt,
+      outcome: resolved.attempt.outcome,
+      skip: resolved.grading.document.skip,
       assertions: assertions.value,
       ...(evaluationKind === undefined ? {} : { evaluationKind }),
     });

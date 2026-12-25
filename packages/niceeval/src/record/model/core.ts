@@ -40,7 +40,14 @@ export interface GradingSkip {
 }
 
 /** The immutable final action for one planned denominator Slot. */
-export const MEMBERSHIP_ACTIONS = ["executed", "regraded", "carried", "accepted", "not-dispatched", "interrupted"] as const;
+export const MEMBERSHIP_ACTIONS = [
+  "executed",
+  "regraded",
+  "carried",
+  "accepted",
+  "not-dispatched",
+  "interrupted",
+] as const;
 export type MembershipAction = (typeof MEMBERSHIP_ACTIONS)[number];
 export const MEMBERSHIP_ACTIONS_WITH_ATTEMPT = ["executed", "regraded", "carried", "accepted"] as const;
 export const MEMBERSHIP_ACTIONS_WITHOUT_ATTEMPT = ["not-dispatched", "interrupted"] as const;

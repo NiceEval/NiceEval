@@ -7,12 +7,12 @@ import type { RunStorageCommandError } from "../storage/sqlite.ts";
 
 import {
   currentPublicationCutoff,
-  deleteRunResource,
+  deleteRun,
   observeRunWriterTermination,
   createRunWriterGeneration,
   readRunResource,
   recoveryWriterGeneration,
-  recoverRunResource,
+  recoverRun,
 } from "../storage/index.ts";
 
 import type { RunDeleteReceipt, RunRecoverReceipt } from "./types.ts";
@@ -65,7 +65,7 @@ function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandE
           const dependencies = cause.dependencies
             .map(
               (dependency) =>
-                `${dependency.dependentRunId}/${dependency.dependentSlotId} -> ${dependency.attemptLocator}`,
+                `${dependency.dependentRunId}/${dependency.dependentSlotId ?? "regrading"} -> ${dependency.attemptLocator}`,
             )
             .join(", ");
           return new RunDeleteError({
@@ -75,6 +75,13 @@ function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandE
             cause,
           });
         }
+        case "run-not-active":
+          return new RunDeleteError({
+            operation: "delete",
+            code: "run-active",
+            message: `Run ${runId} is active and cannot be deleted.`,
+            cause,
+          });
         case "run-lease-recovery-required":
           return new RunDeleteError({ operation: "delete", code: reason._tag, message: cause.message, cause });
         case "run-session-recovery-required":
@@ -85,7 +92,7 @@ function deleteFailure(runId: string, cause: RunDeleteError | RunStorageCommandE
             cause,
           });
         case "run-id-collision":
-        case "run-not-active":
+        case "run-archived":
         case "writer-generation-mismatch":
         case "slot-not-found":
         case "slot-already-bound":
@@ -143,6 +150,7 @@ function recoverFailure(runId: string, cause: RunRecoverError | RunStorageComman
             cause,
           });
         case "run-id-collision":
+        case "run-archived":
         case "slot-not-found":
         case "slot-already-bound":
         case "attempt-already-published":
@@ -194,34 +202,8 @@ export const sqliteRunLifecycleAdapter: RunLifecycleAdapter = Object.freeze({
     }
     return Effect.flatMap(DateTime.now, (now) =>
       Effect.gen(function* () {
-        const cutoff = yield* currentPublicationCutoff(root);
-        const run = yield* readRunResource(root, runId, cutoff);
-        if (run === undefined) {
-          return yield* Effect.fail(
-            new RunDeleteError({
-              operation: "delete",
-              code: "run-not-found",
-              message: `Run ${runId} was not found.`,
-              cause: undefined,
-            }),
-          );
-        }
-        if (run.state === "active" || run.state === "recovering") {
-          return yield* Effect.fail(
-            new RunDeleteError({
-              operation: "delete",
-              code: "run-active",
-              message: `Run ${runId} is active and cannot be deleted.`,
-              cause: undefined,
-            }),
-          );
-        }
-        yield* deleteRunResource(root, {
-          runId,
-          expectedState: run.state,
-          deletedAt: DateTime.formatIso(now),
-          deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
-        });
+        // Deleting an already deleted Run succeeds and changes nothing.
+        yield* deleteRun(root, { runId, deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000 });
         return { runId, state: "deleted" as const };
       }).pipe(Effect.mapError((cause) => deleteFailure(runId, cause))),
     );
@@ -263,15 +245,19 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
       }
       if (run.state !== "active" && run.state !== "recovering") {
         if (leaseRecovery) return { runId, state: run.state };
-        const repaired = yield* recoverRunResource(root, {
-          mode: "terminal",
-          runId,
-          expectedState: run.state,
-          expectedWriterGeneration: run.writerGeneration,
-          recoveryWriterGeneration: createRunWriterGeneration(`recovery-v1:${randomUUID()}`),
-          completedAt: DateTime.formatIso(now),
-          deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
-        });
+        // A Run rebuilt from its archive never had a writer here, so nothing can be left over.
+        const repaired =
+          run.writerGeneration === undefined
+            ? undefined
+            : yield* recoverRun(root, {
+                mode: "terminal",
+                runId,
+                expectedState: run.state,
+                expectedWriterGeneration: run.writerGeneration,
+                recoveryWriterGeneration: createRunWriterGeneration(`recovery-v1:${randomUUID()}`),
+                completedAt: DateTime.formatIso(now),
+                deadlineEpochMs: DateTime.toEpochMillis(now) + 30_000,
+              });
         if (repaired === undefined)
           return yield* Effect.fail(
             new RunRecoverError({
@@ -321,7 +307,7 @@ function recoverAtRoot(root: string, runId: string, leaseRecovery: boolean) {
                 observedAt: DateTime.formatIso(now),
               },
             };
-      const mutation = recoverRunResource(root, {
+      const mutation = recoverRun(root, {
         ...intent,
         runId,
         expectedWriterGeneration: run.writerGeneration,

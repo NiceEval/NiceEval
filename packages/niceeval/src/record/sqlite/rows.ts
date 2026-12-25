@@ -37,11 +37,7 @@ export function bytes(row: Row, field: string): Uint8Array {
   return value;
 }
 
-export function oneOf<const Values extends readonly string[]>(
-  row: Row,
-  field: string,
-  values: Values,
-): Values[number] {
+export function oneOf<const Values extends readonly string[]>(row: Row, field: string, values: Values): Values[number] {
   const value = text(row, field);
   if (!values.includes(value))
     throw sqliteError("record-database-invalid", "decode-row", `${field} has an unsupported value`);

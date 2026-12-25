@@ -129,10 +129,7 @@ function isWorkerMutation(request: StorageWorkerRequest): boolean {
 
 function assertMutationAuthority(connection: RecordDatabase, request: StorageWorkerRequest): void {
   if (!isWorkerMutation(request)) return;
-  const state = recordStatement(
-    connection,
-    "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1",
-  ).get();
+  const state = recordStatement(connection, "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1").get();
   // Invocation admission and Run maintenance own their atomic reopen. Keep
   // rejecting draining databases before dispatch.
   const reopensPortable =

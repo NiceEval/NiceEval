@@ -145,10 +145,7 @@ function runHeader(connection: RecordDatabase, runId: string): RunHeader | undef
 }
 
 function requireOpenBarrier(connection: RecordDatabase): void {
-  const barrier = recordStatement(
-    connection,
-    "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1",
-  ).get();
+  const barrier = recordStatement(connection, "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1").get();
   if (barrier === undefined || text(barrier, "barrier_state") !== "open")
     throw new RunStorageError("run-not-active", "ProjectDatabase writer barrier is not open");
 }
@@ -316,10 +313,7 @@ export function publishExecutionOnConnection(
 // @concord-code
 // @concord-implements docs/feature/run/architecture/README.md
 // @concord-implements docs/feature/run/architecture/lifecycle.md
-export function publishRegradeOnConnection(
-  connection: RecordDatabase,
-  input: PublishRegradeInput,
-): PublicationReceipt {
+export function publishRegradeOnConnection(connection: RecordDatabase, input: PublishRegradeInput): PublicationReceipt {
   return withImmediateTransaction(connection, input.deadlineEpochMs, "publish-regrade", () => {
     requireActiveWriter(connection, input.runId, input.writerGeneration);
     requireOpenSlot(connection, input.runId, input.slotId);
@@ -339,10 +333,7 @@ export function publishRegradeOnConnection(
 
 // @concord-code
 // @concord-implements docs/feature/run/architecture/README.md
-export function bindReferenceOnConnection(
-  connection: RecordDatabase,
-  input: BindReferenceInput,
-): PublicationReceipt {
+export function bindReferenceOnConnection(connection: RecordDatabase, input: BindReferenceInput): PublicationReceipt {
   const { reference } = input;
   return withImmediateTransaction(connection, input.deadlineEpochMs, "bind-reference", () => {
     requireActiveWriter(connection, input.runId, input.writerGeneration);
@@ -385,11 +376,7 @@ function pendingSlotIds(connection: RecordDatabase, runId: string): readonly str
   return rows.map((row) => text(row, "slot_id"));
 }
 
-function validateAbsenceClosure(
-  connection: RecordDatabase,
-  runId: string,
-  absences: CloseRunInput["absences"],
-): void {
+function validateAbsenceClosure(connection: RecordDatabase, runId: string, absences: CloseRunInput["absences"]): void {
   const expected = pendingSlotIds(connection, runId);
   const supplied = new Map<string, RunAbsenceReason>();
   for (const absence of absences) {
@@ -684,7 +671,7 @@ export function deleteRunOnConnection(connection: RecordDatabase, input: DeleteR
       "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1",
     ).get();
     if (barrier === undefined || text(barrier, "barrier_state") === "draining") {
-      throw new RunStorageError("run-not-active", "ProjectDatabase writer barrier is not open");
+      throw new RunStorageError("run-storage-invalid", "ProjectDatabase writer barrier is not open");
     }
     if (text(barrier, "barrier_state") === "portable") {
       const generation = randomUUID();
@@ -839,7 +826,6 @@ function readRunAtCutoff(
     invocationId: text(row, "invocation_id"),
     experimentId: text(row, "experiment_id"),
     startedAt: text(row, "started_at"),
-    writerGeneration: optionalText(row, closeVisible || recovering ? "writer_generation" : "initial_writer_generation"),
     createdRevision: integer(row, "created_revision"),
     expected: slots.length,
     published,
@@ -848,8 +834,14 @@ function readRunAtCutoff(
     slots,
   };
   return state === "active" || state === "recovering"
-    ? { ...base, state }
-    : { ...base, state, completedAt: text(row, "completed_at"), closeRevision: integer(row, "close_revision") };
+    ? { ...base, state, writerGeneration: text(row, recovering ? "writer_generation" : "initial_writer_generation") }
+    : {
+        ...base,
+        state,
+        writerGeneration: optionalText(row, "writer_generation"),
+        completedAt: text(row, "completed_at"),
+        closeRevision: integer(row, "close_revision"),
+      };
 }
 
 export function readRunResourceOnConnection(

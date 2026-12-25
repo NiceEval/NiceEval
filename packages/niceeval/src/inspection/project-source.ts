@@ -131,7 +131,9 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
       const matching = loadSelectedInspectionRuns(source, [...experimentIds].flatMap(source.findExperimentRunIds));
       const known = new Set(matching.map(({ run }) => String(run.runId)));
       const origins = matching.flatMap(({ members }) =>
-        members.flatMap(({ attempt }) => (attempt === null ? [] : [attempt.originRunId])),
+        members.flatMap((member) =>
+          member.attempt === null ? [] : [member.attempt.originRunId, member.grading.runId],
+        ),
       );
       return [
         ...matching,
@@ -145,21 +147,11 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
   });
   const runsById = new Map(runs.map((run) => [run.run.runId, run]));
   const manifestsByRun = new Map<string, ReadonlyMap<string, IdentityManifestEntry>>();
-  const publishedAttemptIds = new Map(
-    runs.map((run) => [
-      run.run.runId,
-      new Set(
-        run.physical.attempts
-          .filter((attempt) => attempt.publicationIdentity !== undefined)
-          .map((attempt) => attempt.attemptId),
-      ),
-    ]),
-  );
   const slotsByRunId = new Map(
     resources.map((resource) => [resource.runId, new Map(resource.slots.map((slot) => [slot.slotId, slot]))]),
   );
   type Ref = {
-    readonly action: "executed" | "carried" | "accepted";
+    readonly action: "executed" | "regraded" | "carried" | "accepted";
     readonly resolved: ResolvedInspectionAttempt | undefined;
     readonly sourceRunId: string;
     readonly publication:
@@ -175,8 +167,7 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
       lifecycle: undefined,
       members: run.members.map((member) => {
         const stored = physicalBySlot.get(member.slotId);
-        const bindingRevision =
-          stored !== undefined && "attempt" in stored ? stored.attempt.publication?.bindingRevision : undefined;
+        const bindingRevision = stored !== undefined && "attempt" in stored ? stored.bindingRevision : undefined;
         return {
           document: member,
           bindingRevision,
@@ -186,7 +177,7 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
               : {
                   resolved: resolveInspectionMemberAttempt(runs, run, member),
                   sourceRunId: run.run.runId,
-                  action: member.action as "executed" | "carried" | "accepted",
+                  action: member.action as "executed" | "regraded" | "carried" | "accepted",
                   publication: published(slots?.get(member.slotId)?.publication),
                 },
         };
@@ -209,9 +200,7 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
               value: {
                 ...ref,
                 document: ref.resolved.attempt,
-                publicationAvailable:
-                  ref.publication !== undefined ||
-                  publishedAttemptIds.get(ref.resolved.origin.run.runId)?.has(ref.resolved.attempt.attemptId) === true,
+                grading: { document: ref.resolved.grading.document },
               },
             },
       ),

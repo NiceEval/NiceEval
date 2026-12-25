@@ -61,7 +61,13 @@ import {
   type SlotId,
   type UtcMillis,
 } from "../record/model/identifiers.ts";
-import type { AttemptDocument, MemberDocument, RunDocument, RecordSlotIdentity } from "../record/model/core.ts";
+import type {
+  AttemptDocument,
+  GradingDocument,
+  MemberDocument,
+  RunDocument,
+  RecordSlotIdentity,
+} from "../record/model/core.ts";
 import type { RecordReaderReadError } from "../record/reader/errors.ts";
 import type { EvaluationKind } from "./types.ts";
 
@@ -126,7 +132,6 @@ export type ExecutionGapReason =
   | "source-slot-missing"
   | "source-member-missing"
   | "source-core-invalid"
-  | "source-publication-unavailable"
   | "source-attachment-unavailable"
   | "source-attachment-unsupported"
   | "source-attachment-invalid"
@@ -248,7 +253,7 @@ export type CurrentSlotAssessment<Target extends CurrentTargetSlot, Source exten
 
 export interface CurrentAssessmentAttempt {
   readonly document: AttemptDocument;
-  readonly publicationAvailable: boolean;
+  readonly grading: { readonly document: GradingDocument };
 }
 
 /** Both consumers retain every expected lifecycle position at one cutoff. */
@@ -310,9 +315,7 @@ export type AssertionsVerdict = VerdictState;
 export interface ExecutionReusePlanSource {
   readonly reference: PlanningExactReference;
   readonly attemptId: SelectedAttemptRef["attemptId"];
-  readonly attempt: SelectedAttemptRef & {
-    readonly publicationIdentity: NonNullable<SelectedAttemptRef["publicationIdentity"]>;
-  };
+  readonly attempt: SelectedAttemptRef;
   readonly origin: ExecutionSourceOrigin;
   readonly originRun: SelectedRunRef;
   readonly sourceBarrier: ExecutionSourceBarrier;
@@ -598,17 +601,9 @@ function planTargetSlot(input: {
               })
             : Effect.fail(error),
         ),
-        Effect.map((read) =>
-          read.state !== "available"
-            ? read
-            : {
-                state: "available" as const,
-                value: { ...read.value, publicationAvailable: read.value.ref.publicationIdentity !== undefined },
-              },
-        ),
       ),
     readAssertions: (attempt) =>
-      planningAttachment(input.reader.read(attempt.owner, NiceEvalRecordAttachments.assertions), "assertions"),
+      planningAttachment(input.reader.read(attempt.grading.owner, NiceEvalRecordAttachments.assertions), "assertions"),
     readActivities: (attempt) =>
       planningAttachment(
         input.reader.read(attempt.owner, NiceEvalRecordAttachments.runnerActivities.attempt),
@@ -637,7 +632,6 @@ function planTargetSlot(input: {
       });
     },
     sourceFor: (attempt, sourceBarrier) => {
-      if (!hasPublicationIdentity(attempt)) throw new Error("Expected a published Attempt");
       return candidateFor({
         reader: input.reader,
         target: input.target,
@@ -791,17 +785,6 @@ export function assessCurrentTargetSlot<
         candidate: undefined,
       });
     }
-    if (!readAttempt.value.publicationAvailable) {
-      return gapSlot(input.target, {
-        reason: "source-publication-unavailable",
-        scope: "slot",
-        issues: [],
-        sourceBarrier,
-        comparisons: [],
-
-        candidate: undefined,
-      });
-    }
     const document = readAttempt.value.document;
     const originRun = input.byRunId.get(document.originRunId);
     const originExpected = originRun?.document.expectedSlots.find((slot) => slot.slotId === document.slotId);
@@ -929,8 +912,10 @@ export function assessCurrentTargetSlot<
         ],
       });
     }
+    const skip = readAttempt.value.grading.document.skip;
     const verdict = recordedAttemptVerdict({
-      ...readAttempt.value.document,
+      outcome: document.outcome,
+      skip,
       assertions: assertions.value,
       evaluationKind: input.target.evaluationKind,
     });
@@ -954,9 +939,10 @@ export function assessCurrentTargetSlot<
         ],
       });
     }
-    if (input.target.evaluationKind === "score") {
+    if (input.target.evaluationKind === "score" && verdict !== "skipped") {
       const score = foldRecordedAttemptScore({
-        ...readAttempt.value.document,
+        outcome: document.outcome,
+        skip,
         assertions: assertions.value,
         evaluationKind: input.target.evaluationKind,
       });
@@ -1102,17 +1088,11 @@ interface CandidateResolution {
   readonly originExpected: RecordSlotIdentity;
 }
 
-function hasPublicationIdentity(
-  attempt: ReadableAttempt,
-): attempt is ReadableAttempt & { readonly ref: ExecutionReusePlanSource["attempt"] } {
-  return attempt.ref.publicationIdentity !== undefined;
-}
-
 function candidateFor(input: {
   readonly reader: RecordReadSession;
   readonly target: TargetSlot;
   readonly sourceBarrier: ExecutionSourceBarrier;
-  readonly attempt: ReadableAttempt & { readonly ref: ExecutionReusePlanSource["attempt"] };
+  readonly attempt: ReadableAttempt;
   readonly byRunId: ReadonlyMap<RunId, ReadableRun>;
 }): CandidateResolution | undefined {
   const document = input.attempt.document;

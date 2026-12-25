@@ -530,10 +530,7 @@ export function checkpointRecordDatabase(connection: RecordDatabase): void {
 
 /** Reopen and owner admission share the caller's BEGIN IMMEDIATE transaction. */
 export function reopenProjectDatabaseOnConnection(connection: RecordDatabase): void {
-  const row = currentStatement(
-    connection.db,
-    "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1",
-  ).get();
+  const row = currentStatement(connection.db, "SELECT barrier_state FROM ne19_record_metadata WHERE singleton=1").get();
   if (row === undefined || decodeText(row.barrier_state, "barrier_state") === "draining") {
     throw sqliteError("record-command-conflict", "reopen", "ProjectDatabase portable gate is draining");
   }
@@ -704,14 +701,7 @@ export function makeProjectDatabasePortable(path: string): boolean {
         `UPDATE ne19_coordination_state SET barrier_id=?,barrier_nonce=?,barrier_host=?,
         barrier_pid=?,barrier_boot_id=?,barrier_process_start=?,revision=revision+1
         WHERE singleton=1 AND barrier_id IS NULL`,
-      ).run(
-        gateId,
-        gateNonce,
-        gateOwner.host,
-        gateOwner.pid,
-        gateOwner.bootId,
-        gateOwner.processStart,
-      );
+      ).run(gateId, gateNonce, gateOwner.host, gateOwner.pid, gateOwner.bootId, gateOwner.processStart);
       if (Number(entered.changes) !== 1 || Number(established.changes) !== 1) {
         throw sqliteError("record-command-conflict", "portable-gate", "ProjectDatabase barrier is not open");
       }

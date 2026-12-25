@@ -31,10 +31,9 @@ import {
 import { foldRecordedAttemptVerdict, type VerdictState } from "../eval/record/verdict.ts";
 import { recordHost } from "../record/host/runtime.ts";
 import {
+  bindPlanningReference,
   detachPlanningReference,
   selectPlanningLocator,
-  stagePlanningReference,
-  writerGenerationForRunSession,
   type PlanningExactReference,
 } from "../record/host/sqlite-host.ts";
 import { NiceEvalRecordAttachments } from "../record/family/catalog.ts";
@@ -64,13 +63,13 @@ import {
   type RecordRoot,
   type RecordRootConstructionError,
 } from "../record/platform/root.ts";
+import { RecordEntropy } from "../record/platform/services.ts";
 import type { RecordReaderOpenError, RecordReaderReadError } from "../record/reader/errors.ts";
 import type { RecordWriteError } from "../record/writer/types.ts";
 import {
   asRunStorageError,
-  bindAttemptReference,
-  closeRunResource,
-  createRunResource,
+  closeRun,
+  createRun,
   createRunWriterGeneration,
   RunStorageError,
 } from "../run/storage/index.ts";
@@ -858,7 +857,7 @@ export function readAdoptionAttemptFacts(
         adoptionError("adoption-source-verdict-unavailable", "Source Attempt/Core is unavailable."),
       );
     }
-    const assertions = yield* reader.read(attempt.value.owner, NiceEvalRecordAttachments.assertions);
+    const assertions = yield* reader.read(attempt.value.grading.owner, NiceEvalRecordAttachments.assertions);
     if (assertions.state !== "available") {
       const detail = assertions.state === "invalid" ? "invalid" : assertions.state;
       return yield* Effect.fail(
@@ -866,8 +865,9 @@ export function readAdoptionAttemptFacts(
       );
     }
     const outcome = attempt.value.document.outcome;
-    const verdict = foldRecordedAttemptVerdict({ ...attempt.value.document, assertions: assertions.value });
-    const score = foldRecordedAttemptScore({ ...attempt.value.document, assertions: assertions.value });
+    const recorded = { outcome, skip: attempt.value.grading.document.skip, assertions: assertions.value };
+    const verdict = foldRecordedAttemptVerdict(recorded);
+    const score = foldRecordedAttemptScore(recorded);
     return {
       outcome,
       verdict,
@@ -1251,32 +1251,27 @@ export function commitExplicitAdoptionRunPlans(
           "Adoption target Experiment",
         );
         const accepted = new Set(plan.members.map((member) => String(member.target.slotId)));
-        const writer = yield* recordHost.createReferenceRun({
-          root,
-          experimentId,
-          context: plan.target.context,
-          startedAt: plan.target.startedAt,
-          expectedSlots: plan.target.expectedSlots,
-          writerGeneration: createRunWriterGeneration(`${invocationId}:${plan.target.experimentId}`),
-        });
-        const writerGeneration = writerGenerationForRunSession(writer);
-        if (writerGeneration === undefined) {
-          return yield* Effect.fail(asRunStorageError(new Error("Run writer generation is unavailable")));
-        }
-        yield* createRunResource(storageRoot, {
-          runId: String(writer.runId),
+        const runId = yield* (yield* RecordEntropy).uuid.pipe(
+          Effect.flatMap((raw) => decodeBrandedId(RunIdSchema, raw, "adoption-target-invalid", "Adoption target Run")),
+        );
+        const writerGeneration = createRunWriterGeneration(`${invocationId}:${plan.target.experimentId}`);
+        yield* createRun(storageRoot, {
+          runId: String(runId),
           invocationId,
           experimentId: String(experimentId),
+          context: plan.target.context,
           writerGeneration,
           startedAt: new Date(Number(plan.target.startedAt)).toISOString(),
-          expectedSlots: plan.target.expectedSlots.map((slot) => ({
+          plannedAttempts: plan.target.expectedSlots.map((slot) => ({
             slotId: String(slot.slotId),
             evalId: String(slot.evalId),
             attemptOrdinal: slot.attemptOrdinal,
             executionIdentityDigest: String(slot.executionIdentityDigest),
+            gradingIdentityDigest: String(slot.executionIdentityDigest),
           })),
           deadlineEpochMs: Date.now() + 30_000,
         });
+        const writer = yield* recordHost.openRunWriter({ root, runId, writerGeneration });
         yield* writer.attach(NiceEvalRecordAttachments.experimentPresentation, {
           experimentId,
           displayName: plan.target.displayName,
@@ -1286,31 +1281,16 @@ export function commitExplicitAdoptionRunPlans(
         if (plan.target.identityManifests !== undefined)
           yield* writer.attach(NiceEvalRecordAttachments.identityManifests, plan.target.identityManifests);
         for (const member of plan.members) {
-          yield* stagePlanningReference(writer, {
-            slotId: member.target.slotId,
-            action: "accepted",
-            reference: member.source.reference,
-          });
-          yield* bindAttemptReference(storageRoot, {
-            runId: String(writer.runId),
+          yield* bindPlanningReference(root, {
+            runId: String(runId),
             writerGeneration,
             slotId: String(member.target.slotId),
             action: "accepted",
-            publicationIdentity: member.source.reference.publicationIdentity,
-            deadlineEpochMs: Date.now() + 30_000,
+            reference: member.source.reference,
           });
         }
-        for (const slot of plan.target.expectedSlots) {
-          if (accepted.has(String(slot.slotId))) continue;
-          yield* writer.recordTerminalMember({
-            slotId: slot.slotId,
-            action: "not-dispatched",
-            absenceReason: "early-exit-satisfied",
-          });
-        }
-        const sealed = yield* writer.seal({ completedAt: plan.target.startedAt });
-        yield* closeRunResource(storageRoot, {
-          runId: String(writer.runId),
+        yield* closeRun(storageRoot, {
+          runId: String(runId),
           writerGeneration,
           state: "completed",
           completedAt: new Date(Number(plan.target.startedAt)).toISOString(),
@@ -1322,7 +1302,7 @@ export function commitExplicitAdoptionRunPlans(
             })),
           deadlineEpochMs: Date.now() + 30_000,
         });
-        return receiptForPlan(plan, sealed.runId);
+        return receiptForPlan(plan, runId);
       }),
     { concurrency: 1 },
   ).pipe(

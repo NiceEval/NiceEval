@@ -1,5 +1,6 @@
 import type { NonEmptyRecordAttachmentIssues, RecordAttachmentPayloadInvalid } from "../attachment/errors.ts";
 import type { ExternalCause } from "../../shared/external-cause.ts";
+import type { RecordAttachmentOwner } from "../model/core.ts";
 
 /** A scoped write session or a draft escaped after its owning Scope closed. */
 export interface RecordWriterClosed {

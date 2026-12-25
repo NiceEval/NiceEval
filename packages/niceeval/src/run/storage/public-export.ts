@@ -382,11 +382,7 @@ export function publicAttachmentWriter(config: PublicExportConfig): {
       }
     } else if (family === "niceeval.sources") {
       const obj = redactPublicValue(parsed, redactionOptions) as Record<string, unknown>;
-      const itemsKey = Array.isArray(obj["items-data"])
-        ? "items-data"
-        : Array.isArray(obj.items)
-          ? "items"
-          : undefined;
+      const itemsKey = Array.isArray(obj["items-data"]) ? "items-data" : Array.isArray(obj.items) ? "items" : undefined;
       if (itemsKey !== undefined) {
         const items = (obj[itemsKey] as unknown[]).map((it) => {
           if (it === null || typeof it !== "object") return it;

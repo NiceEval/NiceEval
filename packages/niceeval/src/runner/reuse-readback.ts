@@ -186,7 +186,8 @@ function detailsFor(input: {
         ? {
             state: "available" as const,
             value: foldRecordedAttemptVerdict({
-              ...input.attempt.document,
+              outcome: input.attempt.document.outcome,
+              skip: input.attempt.grading.document.skip,
               assertions: assertions.value,
               evaluationKind: input.evaluationKind,
             }) as Verdict,
@@ -217,7 +218,8 @@ function detailsFor(input: {
     let scoreAttachment: CurrentRecordRead<ScorePayload>;
     if (assertions.state === "available") {
       const folded = foldRecordedAttemptScore({
-        ...input.attempt.document,
+        outcome: input.attempt.document.outcome,
+        skip: input.attempt.grading.document.skip,
         assertions: assertions.value,
         evaluationKind: input.evaluationKind,
       });

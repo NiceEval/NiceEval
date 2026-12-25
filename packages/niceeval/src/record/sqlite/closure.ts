@@ -524,11 +524,7 @@ function verifyWrittenAttachments(connection: RecordDatabase, runId: string): vo
         throw sqliteError("record-seal-incomplete", "verify-seal", `content ${contentId} chunk ordinals are invalid`);
       const value = bytes(chunk, "bytes");
       if (digestBytes(value) !== text(chunk, "chunk_digest"))
-        throw sqliteError(
-          "record-seal-incomplete",
-          "verify-seal",
-          `content ${contentId}/${ordinal} digest is invalid`,
-        );
+        throw sqliteError("record-seal-incomplete", "verify-seal", `content ${contentId}/${ordinal} digest is invalid`);
       hash.update(value);
       byteLength += value.byteLength;
       ordinal += 1;
@@ -570,8 +566,7 @@ export function verifyClosedRun(connection: RecordDatabase, runId: string, deadl
     runId,
   )) {
     const attemptId = text(attempt, "attempt_id");
-    if (text(attempt, "phase") !== "published")
-      incomplete("verify-seal", `Attempt ${attemptId} was never published`);
+    if (text(attempt, "phase") !== "published") incomplete("verify-seal", `Attempt ${attemptId} was never published`);
     requireRevision(attempt, "published_revision");
     requireAttemptLocator(attemptId, text(attempt, "attempt_locator"), "verify-seal");
     if (attemptClosureDigest(connection, attemptId, text(attempt, "outcome")) !== text(attempt, "closure_digest"))
@@ -585,8 +580,7 @@ export function verifyClosedRun(connection: RecordDatabase, runId: string, deadl
     runId,
   )) {
     const gradingId = text(grading, "grading_id");
-    if (text(grading, "phase") !== "published")
-      incomplete("verify-seal", `Grading ${gradingId} was never published`);
+    if (text(grading, "phase") !== "published") incomplete("verify-seal", `Grading ${gradingId} was never published`);
     requireRevision(grading, "published_revision");
     const reason = optionalText(grading, "skip_reason");
     const digest = gradingClosureDigest(
@@ -618,9 +612,7 @@ export function verifyClosedRun(connection: RecordDatabase, runId: string, deadl
   if (misbound !== undefined) incomplete("verify-seal", `Run ${runId} publications do not match its bindings`);
   for (const binding of selectRows(connection, "SELECT binding_revision FROM ne19_bindings WHERE run_id=?", runId))
     requireRevision(binding, "binding_revision");
-  if (
-    runSealDigest(connection, runId, { state, completedAt: text(run, "completed_at") }) !== text(run, "seal_digest")
-  )
+  if (runSealDigest(connection, runId, { state, completedAt: text(run, "completed_at") }) !== text(run, "seal_digest"))
     incomplete("verify-seal", `Run ${runId} seal digest is invalid`);
 }
 
