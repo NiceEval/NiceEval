@@ -26,8 +26,11 @@ const { openInspectionSource, operationalInspectionSource } =
 const facts =
   require("./src/inspection/facts.ts") as typeof import("../../../../packages/niceeval/src/inspection/facts.ts");
 
-/** `before` refuses the refund; `after` accepts it, drops one unlabelled check and adds another. */
-export async function createRegradeProject(): Promise<string> {
+/**
+ * `before` refuses the refund; `after` accepts it, drops one unlabelled check and adds another.
+ * With `judgeUrl`, `before` also asks an OpenRouter Judge at that address about the greeting.
+ */
+export async function createRegradeProject(judgeUrl?: string): Promise<string> {
   const cwd = await mkdtemp(join(await realpath(tmpdir()), "niceeval-regrade-"));
   await Promise.all(["evals/billing", "experiments"].map((dir) => mkdir(join(cwd, dir), { recursive: true })));
   const experiment = (criteria: string) => `
@@ -36,7 +39,10 @@ export async function createRegradeProject(): Promise<string> {
     export default defineExperiment({ adapter, evals: ["billing/refund", "greeting"], attempts: 1, flags: { criteria: "${criteria}" } });`;
   await Promise.all([
     writeFile(join(cwd, "package.json"), '{"name":"regrade-fixture","private":true,"type":"module"}'),
-    writeFile(join(cwd, "niceeval.config.ts"), "export default { maxConcurrency: 1, maxRetries: 0 };\n"),
+    writeFile(join(cwd, "niceeval.config.ts"), judgeUrl === undefined ? "export default { maxConcurrency: 1, maxRetries: 0 };\n" : `
+      import { OpenRouterProvider } from "niceeval/judge";
+      export default { maxConcurrency: 1, maxRetries: 0,
+        judgeProvider: OpenRouterProvider({ model: "judge/model", apiKey: "fixture", baseUrl: ${JSON.stringify(judgeUrl)} }) };`),
     writeFile(join(cwd, "adapter.ts"), `
       import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
       export default defineAgent({ name: "direct", evidenceCoverage: completeEvidenceCoverage,
@@ -53,8 +59,15 @@ export async function createRegradeProject(): Promise<string> {
       } });`),
     writeFile(join(cwd, "evals", "greeting.eval.ts"), `
       import { defineEval } from "niceeval";
-      import { equals } from "niceeval/expect";
-      export default defineEval({ async test(t) { await t.send("hi"); t.check("hi", equals("hi")).gate().label("Greets"); } });`),
+      import { defineGrade, equals } from "niceeval/expect";
+      export default defineEval({ async test(t) {
+        await t.send("hi");
+        t.check("hi", equals("hi")).gate().label("Greets");
+        ${judgeUrl === undefined ? "" : `if (t.flags.criteria === "before") t.check("hi", defineGrade({
+          rubric: "Score the greeting.",
+          anchors: [{ measurement: 0, description: "Rude" }, { measurement: 1, description: "Polite" }],
+        }));`}
+      } });`),
     writeFile(join(cwd, "experiments", "base.ts"), experiment("before")),
     writeFile(join(cwd, "experiments", "donor.ts"), experiment("after")),
   ]);
@@ -114,8 +127,8 @@ export function publishRegradedRun(
             const slot = from.published!.run.expectedSlots.find(({ evalId }) => evalId === input.evalId)!;
             return { from, slot, attemptOrdinal, slotId: `position-${attemptOrdinal}-${runId}` };
           })
-        : run.expectedSlots.map((slot) => ({
-            from: origin, slot, attemptOrdinal: slot.attemptOrdinal, slotId: `${runId}-${slot.slotId}`.slice(-60),
+        : run.expectedSlots.map((slot, index) => ({
+            from: origin, slot, attemptOrdinal: slot.attemptOrdinal, slotId: `position-${index}-${runId}`,
           }));
       yield* storage.createRun(rootPath, {
         ...fence(),

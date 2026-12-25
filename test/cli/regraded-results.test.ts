@@ -1,8 +1,10 @@
 // One execution can have several gradings. Reading must open the named one and never count both as separate samples.
 import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { InspectionSuccessDocumentFor } from "niceeval/inspection";
-import { invokeCli, planAndRunExperiment, showJsonDocuments } from "../integration/fixtures/judge-harness/harness.ts";
+import { invokeCli, planAndRunExperiment, showJsonDocuments, startHttpServer } from "../integration/fixtures/judge-harness/harness.ts";
+import { judgeUsageChatResponse } from "../integration/fixtures/inspection-core/judge-http.ts";
 import { createRegradeProject, publishRegradedRun } from "../integration/fixtures/regrade/project.ts";
 
 describe("results of a regraded Run", () => {
@@ -191,53 +193,94 @@ describe("results of a regraded Run", () => {
   });
 });
 
-describe("two positions that select gradings of one execution", () => {
+describe("the Judge cost of an execution with several gradings", () => {
   type Experiment = InspectionSuccessDocumentFor<"experiment.get">["experiment"];
+  interface Seen { readonly experiment: Experiment; readonly refs: readonly string[]; readonly text: string }
   let cwd: string;
-  const seen = {} as Record<"different" | "same", { experiment: Experiment; refs: readonly string[]; text: string }>;
+  let server: Awaited<ReturnType<typeof startHttpServer>>;
+  let transmissions = 0;
+  const seen = {} as Record<"originalAndRegraded" | "sameAgain" | "oneGrading" | "originalDeleted", Seen>;
 
   beforeAll(async () => {
-    cwd = await createRegradeProject();
-    const run = async (experiment: string) =>
-      (await planAndRunExperiment(cwd, experiment, { rerun: "all" })).receipt!.createdRunIds[0]!;
+    server = await startHttpServer((_request, _body, response) => {
+      transmissions++;
+      response.writeHead(200, { "Content-Type": "application/json" });
+      const usage = { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cost: 0.02 };
+      response.end(JSON.stringify(judgeUsageChatResponse(usage, { screenshot: true })));
+    });
+    cwd = await createRegradeProject(server.baseUrl);
+    const run = async (experiment: string) => {
+      const { default: config } = await import(/* @vite-ignore */ join(cwd, "niceeval.config.ts"));
+      return (await planAndRunExperiment(cwd, experiment, { rerun: "all", config })).receipt!.createdRunIds[0]!;
+    };
     const donorRunId = await run("donor");
-    const sourceRunId = await run("base");
-    const cheap = await publishRegradedRun(cwd, { sourceRunId, donorRunId, judgeCost: 0.02 });
-    const dear = await publishRegradedRun(cwd, { sourceRunId, donorRunId, judgeCost: 0.03 });
-    const read = async (...positions: readonly string[]) => {
-      await publishRegradedRun(cwd, { positions, evalId: "greeting" });
+    const original = await run("base");
+    const regraded = await publishRegradedRun(cwd, { sourceRunId: original, donorRunId, judgeCost: 0.03 });
+    const again = await publishRegradedRun(cwd, { sourceRunId: regraded, donorRunId, judgeCost: 0.05 });
+    const read = async (...positions: readonly string[]): Promise<Seen> => {
+      if (positions.length > 0) await publishRegradedRun(cwd, { positions, evalId: "greeting" });
       const [document] = await showJsonDocuments(cwd, ["exp:base", "--include-history"]);
       const { experiment, evidence } = document as InspectionSuccessDocumentFor<"experiment.get">;
       return { experiment, refs: evidence.refs, text: (await invokeCli(cwd, ["show", "exp:base", "--include-history"])).stdout };
     };
-    seen.different = await read(cheap, dear);
-    seen.same = await read(cheap, cheap);
+    seen.originalAndRegraded = await read(original, regraded);
+    seen.sameAgain = await read(original, regraded);
+    seen.oneGrading = await read(regraded, regraded);
+    // The second regrade was made from this one, so its base grading is gone.
+    const users = (await showJsonDocuments(cwd, ["runs", "--include-history"])) as InspectionSuccessDocumentFor<"run.list">[];
+    const keep = new Set([donorRunId, original, again]);
+    const removed = users.flatMap(({ runs }) => runs.map(({ runId }) => runId)).filter((runId) => !keep.has(runId));
+    // Newest first, because a Run stays while another one uses its results.
+    for (const runId of [...removed.filter((id) => id !== regraded), regraded]) {
+      const deleted = await invokeCli(cwd, ["run", "delete", runId, "--yes"]);
+      if (deleted.code !== 0) throw new Error(deleted.stderr);
+    }
+    seen.originalDeleted = await read(again, again);
   }, 60_000);
 
-  afterAll(() => rm(cwd, { recursive: true, force: true }));
+  afterAll(async () => {
+    await server?.close();
+    await rm(cwd, { recursive: true, force: true });
+  });
 
-  const greeting = ({ experiment }: (typeof seen)["same"]) =>
-    experiment.modelUsage.attempts.find(({ usage }) => usage.totalCosts.values.length > 0)!;
+  const greeting = ({ experiment }: Seen) =>
+    experiment.modelUsage.attempts.find(({ usage }) => usage.totals.providerCosts?.values.length === 1)!;
   const judgeCost = (usage: ReturnType<typeof greeting>["usage"]["judgeUsage"]) =>
     "totals" in usage ? usage.totals.costs.values[0]?.value : usage.reason;
+  const facts = (value: Seen) => {
+    const { usage, otherGradings = [] } = greeting(value);
+    return {
+      application: usage.totals.providerCosts?.values[0]?.value,
+      judge: [usage.judgeUsage, ...otherGradings.map((grading) => grading.judgeUsage)].map(judgeCost),
+      attemptTotal: usage.totalCosts.values[0]?.value,
+      experimentTotal: value.experiment.costSummary.totalCosts.values,
+    };
+  };
+  const usd = (value: string) => [expect.objectContaining({ value, currency: "USD" })];
 
   // @feature docs/feature/inspection/architecture.md
-  test("experiment.get counts the application once and the Judge of each grading once", () => {
-    const { usage, otherGradings } = greeting(seen.different);
-    expect(usage.totals.providerCosts?.values).toMatchObject([{ value: "0.25", currency: "USD" }]);
-    expect(otherGradings).toHaveLength(1);
-    expect([judgeCost(usage.judgeUsage), judgeCost(otherGradings![0]!.judgeUsage)].sort()).toEqual(["0.02", "0.03"]);
-    expect(usage.totalCosts.values).toMatchObject([{ value: "0.3", currency: "USD" }]);
-    expect(seen.different.experiment.costSummary.totalCosts.values).toMatchObject([{ value: "0.3", currency: "USD" }]);
-    expect(seen.different.refs).toContain(otherGradings![0]!.locator);
-    expect(seen.different.text).toContain(`Judge usage of ${otherGradings![0]!.locator}`);
+  test("adds what the original grading and the regrade each paid, and the application once", () => {
+    expect(transmissions).toBe(1);
+    expect(facts(seen.originalAndRegraded)).toEqual({
+      application: "0.25", judge: ["0.02", "0.03"], attemptTotal: "0.3", experimentTotal: usd("0.3"),
+    });
+    const [other] = greeting(seen.originalAndRegraded).otherGradings!;
+    expect(seen.originalAndRegraded.refs).toContain(other!.locator);
+    expect(seen.originalAndRegraded.text).toContain(`Judge usage of ${other!.locator}`);
   });
 
   // @feature docs/feature/inspection/architecture.md
-  test("experiment.get counts one grading once when two positions select it", () => {
-    const { usage, otherGradings } = greeting(seen.same);
-    expect(otherGradings).toBeUndefined();
-    expect(usage.totalCosts.values).toMatchObject([{ value: "0.27", currency: "USD" }]);
-    expect(seen.same.experiment.costSummary.totalCosts.values).toMatchObject([{ value: "0.27", currency: "USD" }]);
+  test("counts a grading once when several Runs or positions use it", () => {
+    expect(facts(seen.sameAgain)).toEqual(facts(seen.originalAndRegraded));
+    expect(facts(seen.oneGrading)).toEqual({
+      application: "0.25", judge: ["0.03"], attemptTotal: "0.28", experimentTotal: usd("0.28"),
+    });
+  });
+
+  // @feature docs/feature/inspection/architecture.md
+  test("counts only its own cost for a regrade whose earlier grading was deleted", () => {
+    expect(facts(seen.originalDeleted)).toEqual({
+      application: "0.25", judge: ["0.05"], attemptTotal: "0.3", experimentTotal: usd("0.3"),
+    });
   });
 });
