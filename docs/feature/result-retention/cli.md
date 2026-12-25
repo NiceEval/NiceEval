@@ -20,16 +20,30 @@ niceeval run upgrade [--dry] [--json]
 `--dry` 列出将改名的文件与可载入的 Run，不写入。结果库已经是当前格式时，命令以退出码 0 返回 `already-current`。
 
 `exp`、`accept` 等写命令遇到格式不符的结果库时拒绝执行，不自动移动用户文件。有归档时提示 `run upgrade`，没有归档时提示重新运行。
+`niceeval.record.3` 及更早的结果库从不写归档。即使归档目录中有来自其它项目副本的 Run，`run upgrade` 也以 `archive-missing` 拒绝它们。
 
 | code | 含义与下一步 |
 | --- | --- |
 | `store-in-use` | 旧库带有未合并的写入。先用写出它的版本完成或恢复运行 |
 | `archive-missing` | 旧库没有归档，不能升级。把旧库移出项目后重新运行 |
+| `store-newer` | 结果库由更新的格式写出。升级 NiceEval，不能用旧版本替换它 |
 | `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试 |
 | `upgrade-target-exists` | 保留旧库的文件名已被占用，命令不覆盖它 |
-| `run-archived` | `run export` 选中了由归档载入的 Run，它没有完整证据 |
+| `run-archived` | `run export` 选中的 Run 或它引用的 Run 由归档载入，没有完整证据。按下文用原版本导出 |
 
 以上错误的退出码都是 1，且不改变任何文件。参数错误的退出码是 2。只读命令把 `archive-invalid` 作为警告，继续显示其它 Run。
+
+## 导出归档载入的 Run
+
+`run export` 遇到由归档载入的 Run 时零写入，并列出每个 Run 与归档中的 `niceevalVersion`：
+
+```text
+error: run-archived
+01JZ8Q4M was loaded from the archive and has no full evidence.
+Export it with niceeval@0.24.0 from the project copy that still has its original store.
+```
+
+`--json` 的错误带 `runs: [{ runId, niceevalVersion }]`。本项目有升级时改名保留的旧库时，消息同时给出它的路径。
 
 ## 归档状态
 

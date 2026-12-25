@@ -18,6 +18,7 @@ Run Core 拥有归档。Runner、Judge 与 Adapter 不写归档，Inspection 不
 ```ts
 interface ArchivedRun {
   readonly archiveVersion: 1;
+  /** 写出归档的 NiceEval 版本。该版本能读取这个 Run 所在的结果库。 */
   readonly niceevalVersion: string;
   readonly runId: string;
   readonly invocationId: string;
@@ -197,7 +198,8 @@ Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接
 Run 按 `createdRevision`、`startedAt`、`runId` 排序，并取得新的 revision。发布时钟从全部归档 revision 的最大值之后开始。
 因此同一结果库写出的 Run 保持原有先后，新 Run 总是更晚，来自多台机器的归档也不会冲突。
 
-载入的 Run 标记来源为 `archive`，归档的原始字节保存为 Run 附件 `niceeval.archived-run`。重写它的归档时使用这些字节。
+载入的 Run 标记来源为 `archive`，归档的原始字节保存为 Run 附件 `niceeval.archived-run`，对话也在其中。
+它没有 Invocation Session，也不要求执行时必有的 Attempt 与判分附件；封口摘要按已载入的行计算。重写它的归档时使用这些字节。
 Inspection 直接采用归档中的 Verdict、Score 与对话，不重新折叠。读取归档没有保存的 family 得到 `not-archived`，不显示成“没有发生”。
 
 摘要不符、版本不认识或引用的归档不存在时，该目录无效。只缺少对话文件时目录仍有效，对话为 `not-archived`；对话存在而摘要不符时目录无效。
@@ -207,7 +209,8 @@ Inspection 直接采用归档中的 Verdict、Score 与对话，不重新折叠�
 
 `run upgrade` 不读取旧库的表，也不修改它的字节。
 
-1. 确认旧库没有非空 WAL 或 journal，目标文件名未被占用，且至少有一个有效归档。
+1. 确认旧库格式不早于 `niceeval.record.4`，也不比当前格式新。
+   再确认它没有非空 WAL 或 journal，目标文件名未被占用，且至少有一个有效归档。
 2. 在临时位置建立新库，载入归档并验证。
 3. 把旧库改名为 `record-<旧格式号>.sqlite`，再把新库改名为 `record.sqlite`。
 

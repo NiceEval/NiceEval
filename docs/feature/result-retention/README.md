@@ -6,7 +6,7 @@
 
 ## 上手
 
-以下为预期输出。升级后直接读取，旧成绩和对话照常显示：
+以下为预期输出，旧库的格式是 `niceeval.record.4`。升级后直接读取，旧成绩和对话照常显示：
 
 ```text
 $ niceeval show
@@ -41,7 +41,7 @@ Loaded 14 runs, 280 attempts from .niceeval/archive
 
 ## 范围
 
-没有归档的旧库直接拒绝，需要这些成绩时重新运行。
+归档从 `niceeval.record.4` 开始写出。`niceeval.record.3` 及更早的结果库没有归档，读写命令和 `run upgrade` 都会拒绝；需要这些成绩时重新运行。
 归档不替代 `run export`：前者为同一项目的后续版本保留成绩，后者交付可独立打开的完整证据。
 归档不参与恢复，不保存未收口的 Run，也不保存 State checkpoint。
 

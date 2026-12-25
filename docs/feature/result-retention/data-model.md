@@ -15,14 +15,17 @@ Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N
 | --- | --- | --- |
 | `runs` | 身份、Invocation、Experiment、冻结的 Run Context、writer generation、终态、`created_revision`、`close_revision`、`seal_digest`、来源 `executed` 或 `archive` | 创建一次，收口时更新终态 |
 | `planned_attempts` | Slot ID、次序、Eval ID、Attempt 序号、执行身份、判分身份 | 随 Run 创建，之后不变 |
-| `attempts` | 身份、locator、origin Slot、generation、阶段、outcome、`closure_digest`、`published_revision` | 开始时建立，发布时冻结 |
-| `gradings` | 身份、Attempt、所属 Run、判分身份、来源、上一份判分、阶段、`closure_digest`、`published_revision` | 判分时建立，发布时冻结 |
+| `attempts` | 身份、locator、origin Slot、generation、阶段、outcome、[终态事实](../run/architecture/README.md#attempt-终态事实)、`closure_digest`、`published_revision` | 开始时建立，发布时冻结 |
+| `gradings` | 判分 ID、Attempt、所属 Run、判分身份、来源、上一份判分 ID、显式 skip 原因、阶段、`closure_digest`、`published_revision` | 判分时建立，发布时冻结 |
 | `bindings` | Slot、Attempt、判分、action、`binding_revision` | 发布或沿用时写一次 |
 | `absences` | Slot、原因、`absence_revision` | Run 收口时写一次 |
 | `attachments`、`attachment_references`、`collection_items`、`contents`、`content_chunks` | owner 为 Run、Attempt 或判分的 family 事实 | 随 owner 写入 |
 
 `recoveries`、删除标记与发布时钟沿用[Run 架构](../run/architecture/README.md)的含义。
 Invocation、锁、租约与 State 表的形状由各自的 owner 定义，指向 Run、Slot 或 Attempt 的外键改为引用本页的表。
+
+判分以 `(attempt_id, grading_id)` 为主键。上一份判分 ID 只说明来历，不是外键，也不阻止删除。
+`runs` 的 Invocation 对来源为 `archive` 的 Run 只是保存的 ID，不要求存在对应 Session。
 
 不存在 Slot、Member 或 publication closure 的第二份 JSON：
 
@@ -89,7 +92,7 @@ Run 收口、binding 与判分分别比较自己的 revision。晚于 cutoff 的
 
 ## 引用与删除
 
-判分属于发布它的 Run。删除 Run 时检查其 Attempt 与判分是否被其它 Run 的 binding 引用；存在引用则零删除并列出依赖。
+判分属于发布它的 Run，并且自足：沿用旧 Judge 结果时，它复制该结果的事实与审计，不引用另一份判分的附件。删除 Run 时检查其 Attempt 与判分是否被其它 Run 的 binding 引用；存在引用则零删除并列出依赖。
 因此重判后仍被新 Run 引用的原执行不能被单独删除。
 
 导入与导出按同一组表复制所选 Run、被引用的 Attempt 与判分。相同 ID 而摘要不同即为冲突，整次导入回滚。

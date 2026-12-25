@@ -103,7 +103,7 @@ Eval 或 Eval Group 带有不透明的生命周期函数时，重放看不到函
 
 ## 只重新求值 Judge
 
-源码与数据相同时，Host 从旧判分读取 Judge entry 的封存材料，不运行 `test(t)`。其余 entry 原样引用。
+源码与数据相同时，Host 从旧判分读取 Judge entry 的封存材料，不运行 `test(t)`。其余 entry 原样复制。
 它适用于不封闭的 Eval，所以 Judge 故障恢复不依赖重放条件。
 `defineJudge` 的 0 或 1 与 `defineGrade` 的连续刻度使用相同规则。
 
@@ -127,11 +127,15 @@ interface GradingDocument {
   readonly cause: "executed" | "replayed" | "judge-only";
   /** 重判时必有，指向被比较的上一份判分。 */
   readonly baseGradingId?: string;
+  /** 本次判分中 `t.skip(reason)` 的脱敏原因。 */
+  readonly explicitSkipReason?: string;
 }
 ```
 
-重放时，Judge 的定义、模型、行为与材料摘要都和上一份判分相同，且上次结果完整，就引用原结果。
+重放时，Judge 的定义、模型、行为与材料摘要都和上一份判分相同，且上次结果完整，就复制原结果及其审计，并注明来自哪份判分。
 这样修改一条判据不会重新抽取其它 Judge 的随机结果，也不会重复付费。只改阈值或分值不调用 Judge。
+
+Verdict 折叠采用当前判分的显式 skip，不采用另一份判分的。原执行因 skip 而 `cancelled` 时仍不能重判。
 
 判分写入后不可修改。新判分不删除、不覆盖旧判分，也不改变旧 Run 中的 Verdict。
 
