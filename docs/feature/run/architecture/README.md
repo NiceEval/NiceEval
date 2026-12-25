@@ -157,8 +157,8 @@ generation 都绑定同一 cutoff；无法在当前 generation 继续时返回 r
 
 ## 删除不变量
 
-Run 只拥有自己的 origin Attempts，不拥有引用来的 Attempt。删除只接受 exact 终态 Run；`active` Run 必须先经
-有证据的 recovery 收口。delete 与 reference binding 共用序列化边界，并在事务内重验目标 Run 与所有 origin
+Run 只拥有自己的 origin Attempts，不拥有引用来的 Attempt。删除接受 exact 终态 Run；未收口的 Run 必须先经
+有证据的 recovery 收口，只有[损坏的 Run](lifecycle.md#删除损坏的-run)可以直接删除。delete 与 reference binding 共用序列化边界，并在事务内重验目标 Run 与所有 origin
 Attempts、判分的 incoming references。
 
 reference 先提交时，delete 拒绝并列出依赖 Run 与 AttemptLocator；delete 先提交时，后续 binding 返回

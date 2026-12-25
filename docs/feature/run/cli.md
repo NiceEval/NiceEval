@@ -74,7 +74,7 @@ Human 中 `owner unknown` 的原因写成普通短语：`owner on another host`�
 `show run:<run-id>` 消费唯一 canonical Run Inspection operation `run.get`，不拼接多份近义 operation，也不使用 Run Host 自己的投影。结果包含 Run identity、state、
 expected/published/missing、Planned attempt bindings、Attempt locators、absence、Verdict、score、Evidence、usage 与 limitations。
 
-`run delete` 只接受终态 Run。目标仍为 `active` 时提示先 recover；存在 incoming reference 时零删除，并列出依赖
+`run delete` 接受终态 Run 与[损坏而无法收口的 Run](#损坏的-run)。其它 `active` 或 `recovering` 的 Run 提示先 recover；存在 incoming reference 时零删除，并列出依赖
 Run 与 Attempt locator。命令没有 `--force`、cascade 或按 selector 批量删除。
 
 删除从结果库擦除该 Run 的内容，并删除它的归档目录。腾出的空间供后续写入使用，结果库文件不一定变小。
@@ -85,6 +85,27 @@ Run 与 Attempt locator。命令没有 `--force`、cascade 或按 selector 批�
 
 `run recover` 只在 NiceEval 能证明旧 owner 已终止时 fence writer generation 并把 Run 收口为 `interrupted`。
 它先进入可检查、可重试的 `recovering`，再以匹配 generation 收口；证据不足时拒绝，且不删除任何已发布 Attempt。
+
+### 损坏的 Run {#损坏的-run}
+
+Run 缺少收口所需的附件时，`run recover` 以 `run-damaged` 拒绝并零写入，退出码为 1。`--orphaned` 把它记为 `failed`，继续处理其它 Run。
+
+```text
+error: run-damaged
+01JZ8Q4M cannot be closed because attachments it needs are missing:
+  @1K1P0VJAPVJ12: niceeval.sources
+Other Runs are unaffected and new experiments can start. Until this Run is deleted:
+  the project Record cannot be opened with --record;
+  Runs that use its results cannot be exported;
+  Runs whose results it uses cannot be deleted.
+Delete it with: niceeval run delete 01JZ8Q4M
+```
+
+缺失的附件属于 Run 自身时，该行以 `Run` 代替 Attempt locator。
+`--json` 的错误带 `runId` 与 `missing: [{ attemptLocator?, family }]`。
+
+`run delete` 仅在这次核对仍然失败，且旧 owner 已证明终止时接受它。确认提示写明该 Run 损坏，以及将一并删除的已发布 Attempt 数。
+可以正常恢复的 Run 仍要先 recover。被其它 Run 引用时照常返回依赖并零删除；NiceEval 从不自动删除损坏的 Run。
 
 exact `run recover` 也接受留有 open aggregate 或活动 Session 的终态 Run，只修复残留，保留原终态与已发布事实；没有残留时拒绝。
 成功的 `--json` 输出为 `{ operation: "run.recover", runId: string, state: "completed" | "interrupted" | "failed" }`，state 是实际终态。
@@ -144,6 +165,15 @@ interface RunRecoverOrphanedDocument {
 
 只有这三种情形可以跳过。目标项目已存在相同 Run ID 且散列一致时，该 Run 记入 `alreadyPresent`。
 源库损坏、待导入的 Run ID 内容冲突或已在目标项目中删除时，完整拒绝且零写入。
+
+源库有非空的 `-wal` 或 `-journal` 时，以 `import-source-in-use` 拒绝，退出码为 1：
+
+```text
+error: import-source-in-use
+/data/shard-2/.niceeval/record-4.sqlite has writes that are not merged into the file yet.
+Wait for its runs to finish, then import again.
+If a run there was killed, first run in that project: niceeval run recover --orphaned
+```
 
 导入成功后更新项目发布时钟，新汇入的 Run 立即对 Inspection 与后续沿用可见。
 
