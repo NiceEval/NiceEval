@@ -2827,6 +2827,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       usageContributions: manager
         .usageContributionsSnapshot()
         .filter((contribution) => contribution.turnId === observed.turnId),
+      rejectedSends: manager.rejectedSends(observed.turnId),
     };
   };
 
