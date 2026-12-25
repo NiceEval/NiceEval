@@ -35,7 +35,7 @@ export interface ActiveRunRows {
   readonly plannedAttempts: readonly PlannedAttempt[];
 }
 
-/** Planned Attempts are written once here; no later publication touches them. The caller owns the transaction. */
+/** Planned Attempts are written once here; afterwards only an admitted Attempt sets `runs_agent`. The caller owns the transaction. */
 export function insertActiveRun(connection: RecordDatabase, run: ActiveRunRows): number {
   const revision = nextRevision(connection);
   recordStatement(
@@ -56,7 +56,7 @@ export function insertActiveRun(connection: RecordDatabase, run: ActiveRunRows):
   const insert = recordStatement(
     connection,
     `INSERT INTO ne19_planned_attempts(run_id,slot_id,ordinal,eval_id,attempt_ordinal,
-    execution_identity_digest,grading_identity_digest) VALUES (?,?,?,?,?,?,?)`,
+    execution_identity_digest,grading_identity_digest,runs_agent) VALUES (?,?,?,?,?,?,?,?)`,
   );
   run.plannedAttempts.forEach((planned, ordinal) =>
     insert.run(
@@ -67,6 +67,7 @@ export function insertActiveRun(connection: RecordDatabase, run: ActiveRunRows):
       planned.attemptOrdinal,
       planned.executionIdentityDigest,
       planned.gradingIdentityDigest,
+      planned.runsAgent === false ? 0 : 1,
     ),
   );
   return revision;

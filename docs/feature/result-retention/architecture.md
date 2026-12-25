@@ -73,6 +73,8 @@ interface ArchivedSlot {
   readonly attemptOrdinal: number;
   readonly executionIdentityDigest: string;
   readonly gradingIdentityDigest: string;
+  /** 该位置没有计划执行 Agent，也没有启动过。省略表示计划过或启动过，没有结果时遮蔽更早的执行。 */
+  readonly runsAgent?: false;
   readonly result:
     | {
         readonly action: "executed" | "regraded" | "carried" | "accepted";

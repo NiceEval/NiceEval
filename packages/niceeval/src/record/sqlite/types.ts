@@ -17,6 +17,7 @@ export interface PersistedSlot {
   readonly attemptOrdinal: number;
   readonly executionIdentityDigest: string;
   readonly gradingIdentityDigest: string;
+  readonly runsAgent: boolean;
 }
 
 export interface PersistedAttempt {

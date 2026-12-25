@@ -216,7 +216,7 @@ Judge 的请求头来自 `JSON.parse` 的结果，或写在计算得出的键名
 断言停止使后续消息不再发送时，剩余的推进类交互没有被消费，结果是 `interaction-missing`，必须重跑。
 原执行因断言提前停止，而新判据允许继续时，新的消息没有记录，同样必须重跑。
 
-重放在得出不一致时立即停止，不发布判分。已发生的 Judge 用量计入本次 Invocation，并[保存在当前 Run](../result-retention/data-model.md#发布与-cutoff)，随后该位置按 `run` 处理。
+重放在得出不一致时立即停止，不发布判分。已发生的 Judge 费用计入 `--budget`，但不写入 Run，命令只[报告金额](#调度)；随后该位置按 `run` 处理。
 
 ## 只重新求值 Judge
 
@@ -290,6 +290,11 @@ Planned attempt binding 同时引用 Attempt 与一份判分。历史 Run 永远
 
 重判的 Judge 费用计入该 Experiment 的 `--budget`，并在派发 Agent 前累计。到达上限后不再开始新的重判或执行，剩余位置记为 `budget-exhausted`。
 已经开始的重判完成后照常发布。Judge 调用没有价格时发出 `budget-unenforceable` 警告，与 Agent 用量的规则相同。
+
+没有发布的重判不在 Run 中留下 Judge 用量，原因可以是重放不成立或用户中断。命令为每个 Experiment 输出一条 `regrade-judge-cost-unsaved` 警告，
+写明涉及的判分数与合计金额。有调用没有已知价格时写 `at least`，全部未知时写 `an unknown amount`。进程被 SIGKILL 终止时没有这条输出。
+
+重判没有得到结果的位置不遮蔽更早的执行，下次运行仍可沿用或重判它，见 [source barrier](../experiments/architecture/cache.md#project-targetv2-的-source-barrier)。
 
 Judge 仍不可用时，新判分如实保存 unavailable 或 errored，位置保持缺口。下次运行再次只求值失败的 Judge。
 同一 Invocation 不因此启动 Agent。

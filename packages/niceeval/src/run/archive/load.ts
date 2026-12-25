@@ -149,7 +149,7 @@ function insertRun(connection: RecordDatabase, { run, bytes, conversations }: Re
     PENDING_DIGEST,
   );
   for (const [ordinal, slot] of run.slots.entries())
-    statement("INSERT INTO ne19_planned_attempts VALUES (?,?,?,?,?,?,?)").run(
+    statement("INSERT INTO ne19_planned_attempts VALUES (?,?,?,?,?,?,?,?)").run(
       runId,
       slot.slotId,
       ordinal,
@@ -157,6 +157,7 @@ function insertRun(connection: RecordDatabase, { run, bytes, conversations }: Re
       slot.attemptOrdinal,
       slot.executionIdentityDigest,
       slot.gradingIdentityDigest,
+      slot.runsAgent === false ? 0 : 1,
     );
   const attempts = new Map(run.attempts.map((attempt) => [attempt.attemptId, attempt]));
   const gradings = new Map(run.gradings.map((grading) => [`${grading.attemptId}/${grading.gradingId}`, grading]));

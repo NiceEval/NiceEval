@@ -45,7 +45,7 @@ Experiment Host 在当前声明和固定 cutoff 上形成一次适用性判断�
 运行计划再应用 `--rerun`、保留现场等选项，scheduler 接收执行位置。执行选项不能改写当前结果可用性。
 
 当前判断、`--dry` 与采用预览不创建 Run 或启动生命周期。正式运行先固定 source cutoff，再创建目标 Run；
-实际 Run create 后其 pending 位置成为新的 source barrier。每个 ordinal 独立选择，局部采用不遮蔽兄弟位置。
+实际 Run create 后，其中计划执行 Agent 的 pending 位置成为新的 source barrier；只计划重判的位置在得到结果前不遮蔽更早的执行。每个 ordinal 独立选择，局部采用不遮蔽兄弟位置。
 完整规则与 `project-target/v2` 的输入形状见[缓存契约](cache.md)。
 
 ## 配置求值

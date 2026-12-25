@@ -534,6 +534,14 @@ export function openRunnerRecordCoordinator<E>(input: {
     // Register the complete durable owner before admitting any mutable aggregate.
     // A concurrent portable gate must see this Invocation even during Run setup.
     const startedAtIso = new Date(input.startedAt).toISOString();
+    // Written before any work starts, so a killed Invocation still tells a planned regrade from a planned Agent.
+    const plannedAgents = new Set(
+      input.reuse.policy.regrade === "auto"
+        ? reusePlan.slots
+            .filter((slot) => slot.state === "gap" && !isRegradable(slot))
+            .map((slot) => JSON.stringify([slot.experimentId, slot.evalId, slot.attempt]))
+        : [],
+    );
     const plannedAttempts = (plan: PlannedRunnerRecordRun) =>
       plan.expectedSlots.map((slot) => ({
         slotId: String(slot.slotId),
@@ -541,6 +549,7 @@ export function openRunnerRecordCoordinator<E>(input: {
         attemptOrdinal: slot.attemptOrdinal,
         executionIdentityDigest: String(slot.executionIdentityDigest),
         gradingIdentityDigest: slot.gradingIdentityDigest,
+        runsAgent: plannedAgents.has(JSON.stringify([plan.experimentId, slot.evalId, slot.attemptOrdinal])),
       }));
     const sessionOpenFailed = (cause: RunnerSessionOpenFailed["cause"]): RunnerSessionOpenFailed => ({
       code: "runner-session-open-failed",

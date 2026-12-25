@@ -199,6 +199,8 @@ test("the store itself refuses to change or drop the plan and bindings of an act
         expect(() => database.exec(`UPDATE ${table} SET slot_id='other'`)).toThrow(/immutable/u);
         expect(() => database.exec(`DELETE FROM ${table}`)).toThrow(/immutable/u);
       }
+      // The model plans every position to run its Agent, and that fact never goes back.
+      expect(() => database.exec("UPDATE ne19_planned_attempts SET runs_agent=0")).toThrow(/immutable/u);
       expect(() => database.exec("DELETE FROM ne19_runs")).toThrow(/tombstone|immutable/u);
     } finally {
       database.close();

@@ -1067,6 +1067,12 @@ function executionDuration<Attempt extends CurrentAssessmentAttempt, Error>(
   });
 }
 
+/** Without a result, a position that never started an Agent says nothing about the earlier execution. */
+function hidesNothing(run: Pick<CurrentAssessmentRun<unknown>, "lifecycle">, slotId: string): boolean {
+  const slot = run.lifecycle?.slots.find((candidate) => candidate.slotId === slotId);
+  return slot?.runsAgent === false && slot.publication.state !== "published";
+}
+
 function latestSourceRun<Ref>(
   runs: readonly CurrentAssessmentRun<Ref>[],
   target: CurrentTargetSlot,
@@ -1079,7 +1085,8 @@ function latestSourceRun<Ref>(
       // Logical current targets have no Run identity and keep every barrier.
       (!("runId" in target) || run.document.runId !== target.runId) &&
       run.document.expectedSlots.some(
-        (slot) => slot.evalId === target.evalId && slot.attemptOrdinal === target.attempt,
+        (slot) =>
+          slot.evalId === target.evalId && slot.attemptOrdinal === target.attempt && !hidesNothing(run, slot.slotId),
       ),
   );
   return candidates

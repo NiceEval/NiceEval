@@ -206,7 +206,7 @@ export function runSealDigest(
   );
   for (const row of recordStatement(
     connection,
-    `SELECT slot_id,eval_id,attempt_ordinal,execution_identity_digest,grading_identity_digest
+    `SELECT slot_id,eval_id,attempt_ordinal,execution_identity_digest,grading_identity_digest,runs_agent
     FROM ne19_planned_attempts WHERE run_id=? ORDER BY ordinal`,
   ).iterate(runId))
     hash.add(
@@ -215,6 +215,7 @@ export function runSealDigest(
       integer(row, "attempt_ordinal"),
       text(row, "execution_identity_digest"),
       text(row, "grading_identity_digest"),
+      integer(row, "runs_agent"),
     );
   hash.add(bound);
   for (const row of recordStatement(

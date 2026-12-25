@@ -124,6 +124,8 @@ const ArchivedSlotSchema = Schema.Struct({
   attemptOrdinal: Count,
   executionIdentityDigest: Digest,
   gradingIdentityDigest: Digest,
+  /** Present when the position was neither planned to start an Agent nor started one. */
+  runsAgent: Schema.optionalKey(Schema.Literal(false)),
   result: Schema.Union([
     Schema.Struct({
       action: Schema.Literals(["executed", "regraded", "carried", "accepted"]),

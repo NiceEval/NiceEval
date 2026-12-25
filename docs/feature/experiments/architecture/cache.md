@@ -197,17 +197,28 @@ type ExecutionReusePlanSlot = ReusePlanSlot | RegradePlanSlot | ExecutePlanSlot;
 选择依据是 expected Planned attempt，
 不要求已经有 Member，也不要求 Run 已终止。
 
+计划沿用、重判或保留为缺口的位置，在该 Run 中没有启动过 Agent 且没有结果时，该 Run 不作为这个位置的 source barrier，选择继续到更早的 Run。
+没有结果的原因可以是预算耗尽、`--regrade only`、`--regrade all`、SIGINT、SIGKILL 或重判失败，规则相同。更早的执行仍须通过全部资格条件，两个身份照常比较。
+计划执行 Agent 的位置始终是 barrier，包括 `--rerun` 选中的位置。
+
+依据是结果库的 `planned_attempts.runs_agent`，不从缺失原因推测：
+
+- 创建 Run 时与计划一起写入，早于任何重判与执行。计划执行 Agent 的位置写 1，其余写 0。
+- 重放不成立而改为执行 Agent 时，准入 Attempt 的事务把它改为 1，提交后才启动 Agent。此后无论成功、失败、SIGINT 还是 SIGKILL，该位置都是 barrier。
+- 不使用 staging Attempt 作依据，因为放弃 Attempt 与恢复 Run 会删除它。
+- `runs_agent` 不能从 1 改回 0，Run 收口后也不能修改。归档保存同一事实。
+
 通过 `niceeval run delete` 标记删除的 Run 不进入 source barrier 候选范围。
 当某次试跑因中断、取消或配置错误被回收删除后，该位置的 source barrier 自动退回至更早未被删除的最新 Run，恢复历史合格 Attempt 的沿用资格（见 [RUN-11](../../../user-story.md#周芷宁修复后只重跑真正需要复验的部分)）。
 
-该位置没有 Member、引用失效、Attempt 无 origin 锚，或核心及所需事实损坏，都会形成具名 gap；不得回扫同一位置的更旧 Run。
+选出 barrier 后，该位置没有 Member、引用失效、Attempt 无 origin 锚，或核心及所需事实损坏，都会形成具名 gap；不得回扫同一位置的更旧 Run。
 active 空位置显示 pending，终态空位置保留 absence reason。其它 ordinal 独立选择自己的最近位置，
 因此只采用一个 ordinal 不会让未被这次采用选择的兄弟位置失去可用结果。
 
 这个 barrier 是当前 policy，不是 Record 格式。A→B 后即使 B 失败，下一次也不会静默复用 A；
 需要采用 A 时使用显式 locator。查询采用见证只验证候选 Member 的依据，不重新选择 source Attempt。
 
-实际创建新 Run 后，即使输入相同，其 pending Planned attempt 也会成为该位置的新屏障，使旧结果不再计为当前可用结果。
+实际创建新 Run 后，即使输入相同，计划执行 Agent 的 pending 位置也会成为新屏障，使旧结果不再计为当前可用结果。
 仅运行 `--dry --rerun all` 不发布新 Run，所以不会产生这个变化。两种情况必须区分。
 
 ## 复用资格

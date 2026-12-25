@@ -13,13 +13,18 @@ export interface PublicationCutoff {
   readonly revision: number;
 }
 
-/** One position of a Run's plan, written once when the Run is created. */
+/** One position of a Run's plan, written when the Run is created. */
 export interface PlannedAttempt {
   readonly slotId: string;
   readonly evalId: string;
   readonly attemptOrdinal: number;
   readonly executionIdentityDigest: string;
   readonly gradingIdentityDigest: string;
+  /**
+   * Whether the position was planned to start an Agent, or has started one since; true when omitted. A position
+   * without a result hides earlier executions only if this is true.
+   */
+  readonly runsAgent?: boolean;
 }
 
 /** The proof a writer presents with every write to its active Run. */

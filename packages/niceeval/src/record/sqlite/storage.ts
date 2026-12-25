@@ -185,6 +185,11 @@ export function admitAttempt(connection: RecordDatabase, input: AdmitAttemptInpu
       text(stored, "phase") !== "staging"
     )
       conflict("admit-attempt", `Attempt ${input.attemptId} conflicts with its durable admission`);
+    // The Agent starts only after this commit. The staging row cannot prove that later, because recovery deletes it.
+    recordStatement(
+      connection,
+      "UPDATE ne19_planned_attempts SET runs_agent=1 WHERE run_id=? AND slot_id=? AND runs_agent=0",
+    ).run(input.runId, input.slotId);
   });
 }
 
@@ -881,19 +886,23 @@ export function findSourceBarrierCandidate(
     throw sqliteError("record-content-invalid", "find-source-barrier", "Attempt ordinal must be non-negative");
   }
   // Planned membership, including that of empty active Runs, selects the
-  // barrier before any policy evidence is loaded.
+  // barrier before any policy evidence is loaded. A position that never
+  // started an Agent hides nothing until it has a result.
   const current = selectRows(
     connection,
     `SELECT r.run_id,r.created_revision FROM ne19_runs r
     WHERE r.experiment_id=? AND r.created_revision<=? AND r.run_id<>?
       AND EXISTS (SELECT 1 FROM ne19_planned_attempts s
-        WHERE s.eval_id=? AND s.attempt_ordinal=? AND s.run_id=r.run_id)
+        WHERE s.eval_id=? AND s.attempt_ordinal=? AND s.run_id=r.run_id
+          AND (s.runs_agent=1 OR EXISTS (SELECT 1 FROM ne19_bindings b
+            WHERE b.run_id=s.run_id AND b.slot_id=s.slot_id AND b.binding_revision<=?)))
     ORDER BY r.created_revision DESC LIMIT 1`,
     request.experimentId,
     cutoffRevision,
     request.excludeRunId ?? "",
     request.evalId,
     request.attemptOrdinal,
+    cutoffRevision,
   )[0];
   return current === undefined
     ? undefined
@@ -1130,7 +1139,7 @@ export function readPublishedSealedRun(
   if (run === undefined) return undefined;
   const slots = selectRows(
     connection,
-    `SELECT slot_id,ordinal,eval_id,attempt_ordinal,execution_identity_digest,grading_identity_digest
+    `SELECT slot_id,ordinal,eval_id,attempt_ordinal,execution_identity_digest,grading_identity_digest,runs_agent
     FROM ne19_planned_attempts WHERE run_id=? ORDER BY ordinal`,
     runId,
   ).map((row) => ({
@@ -1140,6 +1149,7 @@ export function readPublishedSealedRun(
     attemptOrdinal: integer(row, "attempt_ordinal"),
     executionIdentityDigest: text(row, "execution_identity_digest"),
     gradingIdentityDigest: text(row, "grading_identity_digest"),
+    runsAgent: integer(row, "runs_agent") === 1,
   }));
   const attempts = selectRows(
     connection,

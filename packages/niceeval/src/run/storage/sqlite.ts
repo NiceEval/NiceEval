@@ -876,7 +876,7 @@ function readRunAtCutoff(
   const state = visibleRunState();
   const slotRows = recordStatement(
     connection,
-    `SELECT slot_id,eval_id,attempt_ordinal,execution_identity_digest,grading_identity_digest
+    `SELECT slot_id,eval_id,attempt_ordinal,execution_identity_digest,grading_identity_digest,runs_agent
     FROM ne19_planned_attempts WHERE run_id=? ORDER BY ordinal`,
   ).iterate(runId);
   const slots = Array.from(slotRows, (slot): ReadableRunResource["slots"][number] => ({
@@ -885,6 +885,7 @@ function readRunAtCutoff(
     attemptOrdinal: integer(slot, "attempt_ordinal"),
     executionIdentityDigest: text(slot, "execution_identity_digest"),
     gradingIdentityDigest: text(slot, "grading_identity_digest"),
+    runsAgent: integer(slot, "runs_agent") === 1,
     publication: readSlotPublication(connection, runId, text(slot, "slot_id"), cutoff),
   }));
   const published = slots.filter((slot) => slot.publication.state === "published").length;

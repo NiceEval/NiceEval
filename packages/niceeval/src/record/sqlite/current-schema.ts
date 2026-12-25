@@ -94,6 +94,7 @@ CREATE TABLE ne19_planned_attempts (
   attempt_ordinal INTEGER NOT NULL CHECK (attempt_ordinal >= 0),
   execution_identity_digest TEXT NOT NULL CHECK (length(execution_identity_digest) = 64),
   grading_identity_digest TEXT NOT NULL CHECK (length(grading_identity_digest) = 64),
+  runs_agent INTEGER NOT NULL CHECK (runs_agent IN (0,1)),
   PRIMARY KEY (run_id, slot_id),
   UNIQUE (run_id, ordinal)
 ) STRICT;
@@ -525,7 +526,25 @@ export const RECORD_SQLITE_TRIGGERS_SQL = [
   refuse("runs_delete", "DELETE", "ne19_runs", notDeleting("OLD.run_id"), "Run has no tombstone"),
   refuse("run_tombstones_update", "UPDATE", "ne19_run_tombstones", "TRUE", "tombstones are permanent"),
   refuse("run_tombstones_delete", "DELETE", "ne19_run_tombstones", "TRUE", "tombstones are permanent"),
-  ...runRows("planned_attempts", "ne19_planned_attempts"),
+  refuse("planned_attempts_closed_insert", "INSERT", "ne19_planned_attempts", runClosed("NEW.run_id"), "Run is closed"),
+  refuse(
+    "planned_attempts_immutable_update",
+    "UPDATE",
+    "ne19_planned_attempts",
+    `${runClosed("OLD.run_id")} OR NOT (OLD.runs_agent=0 AND NEW.runs_agent=1 AND NEW.run_id=OLD.run_id
+      AND NEW.slot_id=OLD.slot_id AND NEW.ordinal=OLD.ordinal AND NEW.eval_id=OLD.eval_id
+      AND NEW.attempt_ordinal=OLD.attempt_ordinal
+      AND NEW.execution_identity_digest=OLD.execution_identity_digest
+      AND NEW.grading_identity_digest=OLD.grading_identity_digest)`,
+    "row is immutable except for a started Agent",
+  ),
+  refuse(
+    "planned_attempts_immutable_delete",
+    "DELETE",
+    "ne19_planned_attempts",
+    notDeleting("OLD.run_id"),
+    "row is immutable",
+  ),
   ...runRows("bindings", "ne19_bindings"),
   ...runRows("absences", "ne19_absences"),
   refuse(

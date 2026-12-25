@@ -15,7 +15,7 @@ Run 1 ── N PlannedAttempt 1 ── 0..1 Binding ──► Attempt 1 ── N
 | 表 | 每行保存 | 写入时机 |
 | --- | --- | --- |
 | `runs` | 身份、Invocation、Experiment、冻结的 Run Context、writer generation、终态、`created_revision`、`close_revision`、`seal_digest`、来源 `executed` 或 `archive` | 创建一次，收口时更新终态 |
-| `planned_attempts` | Slot ID、次序、Eval ID、Attempt 序号、执行身份、判分身份 | 随 Run 创建，之后不变 |
+| `planned_attempts` | Slot ID、次序、Eval ID、Attempt 序号、执行身份、判分身份、`runs_agent` | 随 Run 创建；之后只有 `runs_agent` 可以从 0 变为 1 |
 | `attempts` | 身份、locator、origin Slot、generation、阶段、[outcome](../run/architecture/README.md#attempt-终态事实)、`closure_digest`、`published_revision` | 开始时建立，发布时冻结 |
 | `gradings` | 判分 ID、Attempt、所属 Run、判分身份、来源、上一份判分 ID、[显式 skip 原因](../run/architecture/README.md#attempt-终态事实)及其裁剪标记、阶段、`closure_digest`、`published_revision` | 判分时建立，发布时冻结 |
 | `bindings` | Slot、Attempt、判分、action、`binding_revision` | 发布或沿用时写一次 |
@@ -34,7 +34,7 @@ writer generation 仅在来源为 `archive` 时可以为空，包括随它载入
 
 不存在 Slot、Member 或 publication closure 的第二份 JSON：
 
-- 完整计划由 `planned_attempts` 读取；
+- 完整计划由 `planned_attempts` 读取。`runs_agent` 为 1 表示该位置计划执行 Agent，或已经准入过 Attempt；用途见 [source barrier](../experiments/architecture/cache.md#project-targetv2-的-source-barrier)；
 - Member 由 `bindings` 与 `absences` 合并得到；
 - Run Context 在创建时冻结，运行中的读取直接使用 `runs`；
 - 未收口 Run 的结束时间为空，不用最近一次发布的时间代替。
@@ -87,7 +87,7 @@ Run 收口是一个事务：核对 generation，写入缺失原因，计算 `sea
 `seal_digest` 由已保存的 `closure_digest` 与附件摘要得出，不读取附件正文，因此可以在事务内计算。事务持有写锁，期间内容不会变化。
 
 `closure_digest` 覆盖 owner 的核心字段与按 family 排序的附件摘要。附件摘要覆盖正文、引用和各 Content 的长度与摘要。
-`seal_digest` 覆盖 Run Context、全部计划、binding 引用的 closure、缺失原因和 Run 附件。
+`seal_digest` 覆盖 Run Context、全部计划（含 `runs_agent`）、binding 引用的 closure、缺失原因和 Run 附件。
 
 验证时按同一次序从行数据重算，并核对本 Run 发布的判分身份与计划一致。两种摘要都不含 revision、writer generation、阶段与 storage generation，因为导入和载入会重新分配它们。
 Run 的来源、判分的来源与 skip 原因、binding 的 action 计入摘要。因此同一 Run 的归档载入版本与完整版本不同，导入时视为冲突。

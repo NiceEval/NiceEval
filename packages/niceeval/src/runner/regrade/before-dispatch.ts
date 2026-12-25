@@ -76,8 +76,10 @@ export const regradeBeforeDispatch = Effect.fn("regrade.beforeDispatch")(functio
 }) {
   const { positions, settings, coordinator } = input;
   if (positions.length === 0) return;
+  const unsaved = new Map<string, UnsavedCost>();
   yield* Effect.scoped(
     Effect.gen(function* () {
+      yield* Effect.addFinalizer(() => Effect.sync(() => reportUnsavedCosts(unsaved)));
       const reader = yield* recordHost.openRead({ root: input.recordRoot });
       yield* Effect.forEach(
         positions,
@@ -110,6 +112,21 @@ export const regradeBeforeDispatch = Effect.fn("regrade.beforeDispatch")(functio
                       "Judge Provider rejected prompt_cache_key. Remaining requests of this grading will omit it.",
                     ),
                   );
+            let saved = false;
+            // Without a published grading, no row of the Run owns this usage.
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                const usage = calls.snapshot();
+                if (saved || usage.calls.length === 0) return;
+                const { usd, everyCallPriced } = costOf(usage);
+                const earlier = unsaved.get(run.experimentId);
+                unsaved.set(run.experimentId, {
+                  gradings: (earlier?.gradings ?? 0) + 1,
+                  usd: (earlier?.usd ?? 0) + usd,
+                  everyCallPriced: everyCallPriced && earlier?.everyCallPriced !== false,
+                });
+              }),
+            );
             const outcome = yield* regrade(reader, position, settings, { judgeUsage: calls, judgePromptCache }).pipe(
               Effect.ensuring(Effect.promise(() => calls.closeAndDrain())),
             );
@@ -118,24 +135,60 @@ export const regradeBeforeDispatch = Effect.fn("regrade.beforeDispatch")(functio
             // Calls that the user cancelled look like a Judge without an answer.
             if (outcome.state === "blocked" || settings.signal.aborted) return;
             yield* coordinator.publishRegrade({ run, evalDef, attempt: slot.attempt }, outcome.draft, usage);
-          }),
+            saved = true;
+          }).pipe(Effect.scoped),
         { concurrency: input.concurrency, discard: true },
       );
     }),
   );
 });
 
-function costOf({ calls, priceReceipts }: JudgeUsageAttachment): { readonly usd: number; readonly complete: boolean } {
+interface JudgeCost {
+  readonly usd: number;
+  /** False when some answered call has no known cost. */
+  readonly complete: boolean;
+  /** False when some call, answered or not, has no known cost. */
+  readonly everyCallPriced: boolean;
+}
+
+interface UnsavedCost {
+  readonly gradings: number;
+  readonly usd: number;
+  readonly everyCallPriced: boolean;
+}
+
+/** One total per Experiment, because the terminal folds diagnostics of the same kind. */
+function reportUnsavedCosts(costs: ReadonlyMap<string, UnsavedCost>): void {
+  for (const [experimentId, { gradings, usd, everyCallPriced }] of costs) {
+    const known = `$${usd.toFixed(4)}`;
+    const unpriced = usd === 0 ? "an unknown amount" : `at least ${known}`;
+    reportDiagnostic({
+      key: `regrade-judge-cost-unsaved:${experimentId}`,
+      code: "regrade-judge-cost-unsaved",
+      severity: "warning",
+      message: `${experimentId}: Judge calls of ${gradings} ${gradings === 1 ? "grading that was" : "gradings that were"} not published cost ${everyCallPriced ? known : unpriced}. The Run does not store this cost.`,
+      identity: undefined,
+      data: { experimentId, gradings, knownUsd: usd, complete: everyCallPriced },
+    });
+  }
+}
+
+function costOf({ calls, priceReceipts }: JudgeUsageAttachment): JudgeCost {
   const estimates = new Map(priceReceipts.map((receipt) => [receipt.callId, receipt]));
   let usd = 0;
   let complete = true;
+  let everyCallPriced = true;
   for (const { callId, cost, status } of calls) {
     const estimate = estimates.get(callId);
     if (estimate !== undefined) {
       usd += Number(estimate.amount);
       complete &&= estimate.state === "complete";
+      everyCallPriced &&= estimate.state === "complete";
     } else if (cost?.currency === "USD") usd += Number(cost.amount);
-    else if (status === "succeeded") complete = false;
+    else {
+      everyCallPriced = false;
+      if (status === "succeeded") complete = false;
+    }
   }
-  return { usd, complete };
+  return { usd, complete, everyCallPriced };
 }

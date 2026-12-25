@@ -81,7 +81,14 @@ export function buildRunArchive(source: InspectionFactSource, runId: string): Ru
   }
   const slots = own.physical.slots.map((slot): ArchivedSlot => {
     const { slotId, evalId, attemptOrdinal, executionIdentityDigest, gradingIdentityDigest } = slot;
-    const position = { slotId, evalId, attemptOrdinal, executionIdentityDigest, gradingIdentityDigest };
+    const position = {
+      slotId,
+      evalId,
+      attemptOrdinal,
+      executionIdentityDigest,
+      gradingIdentityDigest,
+      ...(slot.runsAgent ? {} : { runsAgent: false as const }),
+    };
     const member = members.get(slotId);
     const binding = bindings.get(slotId);
     if (member === undefined || binding === undefined) throw new Error(`Slot ${slotId} has no result`);
