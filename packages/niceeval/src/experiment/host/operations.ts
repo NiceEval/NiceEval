@@ -85,6 +85,7 @@ import type {
   ExperimentHostSelectionInput,
   ExperimentHostSelectionProblem,
 } from "./types.ts";
+import { preflightEvals } from "./preflight.ts";
 import { recordSqlitePath } from "../../record/sqlite/project-store.ts";
 
 export function operationError(operation: ExperimentHostOperation, cause: unknown): ExperimentHostError {
@@ -480,6 +481,11 @@ export function check(
     Effect.gen(function* () {
       const prepared = yield* prepareRuns(input);
       if (prepared.status === "problem") return prepared.problem;
+      yield* preflightEvals(
+        input.cwd,
+        prepared.selected.evals,
+        new Set(prepared.runs.flatMap((run) => run.selectedEvalIds)),
+      );
       const pairs = yield* linkRunSandboxes(prepared.selected.evals, prepared.runs, input.cwd);
       if (pairs.some((pair) => pair.evalDef.workspaceAccess?.collection === "required")) {
         yield* prepareRunSandboxes(prepared.selected.evals, prepared.runs, undefined, {
@@ -647,6 +653,11 @@ export function planInvocation(
       if (prepared.status === "problem") {
         return prepared.problem;
       }
+      yield* preflightEvals(
+        input.cwd,
+        prepared.selected.evals,
+        new Set(prepared.runs.flatMap((run) => run.selectedEvalIds)),
+      );
       const root = recordRoot(input);
       if (Result.isFailure(root)) return yield* Effect.fail(root.failure);
       const config = {

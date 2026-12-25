@@ -89,7 +89,7 @@ test.concurrent("精确选择离散实验并在同一次 Invocation 共享全局
     const unknown = await niceeval.run(["exp", "--experiment", "normal", "--experiment", "norm", "--dry", "--json"]);
     expect(unknown.exitCode, unknown.diagnostic()).not.toBe(0);
     expect(unknown.stderr).toContain("norm");
-    expect(unknown.stdout).toBe("");
+    expect(unknown.json<unknown>()).toMatchObject({ event: "preflight-failed", diagnostics: [{ severity: "error" }] });
     for (const value of ["harness/", "harness/one", "harness/deep/two", "install/", "install/three", "normal"]) {
       expect(unknown.stderr).toContain(value);
     }
@@ -104,6 +104,9 @@ test.concurrent("精确选择离散实验并在同一次 Invocation 共享全局
     ]);
     expect(missingDirectory.exitCode, missingDirectory.diagnostic()).not.toBe(0);
     expect(missingDirectory.stderr).toContain("No experiment matched: missing/");
-    expect(missingDirectory.stdout).toBe("");
+    expect(missingDirectory.json<unknown>()).toMatchObject({
+      event: "preflight-failed",
+      diagnostics: [{ severity: "error", message: expect.stringContaining("missing/") }],
+    });
   });
 });

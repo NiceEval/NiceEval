@@ -225,7 +225,8 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
            if (!next) t.check(true, equals(true)).label("Only baseline");
            t.check(true, equals(true)).group("Unlabeled group");
            t.check(true, equals(true)).group("Separate group").label("Label identity");
-         } });`,
+         } });
+         // niceeval-lint-disable-file assertion/score-eval-dangling-check`,
       ),
       writeFile(
         join(cwd, "evals", "diff-body.eval.ts"),
@@ -539,7 +540,8 @@ describe("exact read and comparison: matrix byte bounds and large assertion list
       writeFile(
         join(cwd, "evals", "matrix-bulk.eval.ts"),
         `import { defineScoreEval } from "niceeval"; import { equals } from "niceeval/expect";
-         export default defineScoreEval({ test(t) { t.check(true, equals(true)).label("bulk-criterion"); } });`,
+         export default defineScoreEval({ test(t) { t.check(true, equals(true)).label("bulk-criterion"); } });
+         // niceeval-lint-disable-file assertion/score-eval-dangling-check`,
       ),
       writeFile(
         join(cwd, "evals", "large-list.eval.ts"),

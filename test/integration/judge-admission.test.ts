@@ -289,6 +289,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
                 t.check({ input: " ", output: "a", expected: "b" }, factuality()).gate(1).label("Blank preset rejected before transport");
               },
             });
+            // niceeval-lint-disable-file assertion/score-eval-dangling-check
           `,
         },
         experiments: {

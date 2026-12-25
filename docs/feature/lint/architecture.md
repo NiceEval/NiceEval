@@ -9,6 +9,7 @@
 | --- | --- |
 | `src/lint/catalog.ts` | 唯一规则元数据表（ID、默认严重度、品味引用、简介）与规则过滤校验 |
 | `src/lint/ast-utils.ts` | AST 节点解包、字面量与常量表达式求值、链式调用展开等共享纯函数 |
+| `src/lint/certain-errors.ts` | 供 `exp` [启动前检查](../experiments/cli/README.md#preflight)使用，只找必然 `errored` 的语句；`niceeval lint` 不调用它 |
 | `src/lint/suppressions.ts` | 从 `oxc-parser` 返回的注释节点解析行级与文件级抑制指令 |
 | `src/lint/ast-rules.ts` | 纯函数单文件 AST 检查器，针对 Eval、Eval Group、Experiment、配置与本地适配器产出诊断 |
 | `src/lint/eval-body.ts` | 定位 `defineEval` / `defineScoreEval` 里直接写出的 `test(t)`，供逐个 Eval 的规则共用 |

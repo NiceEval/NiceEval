@@ -54,7 +54,7 @@ labels 以 `labels: cohort=baseline, size=3` 这样的摘要显示；没有标�
 
 | 级别 | 作用 | 读取 Record | `--json` |
 |---|---|---|---|
-| `--dry=check` | 检查选择与 Sandbox link | 否 | 不支持 |
+| `--dry=check` | 检查选择、Sandbox link 与[启动前检查](#preflight) | 否 | 不支持 |
 | `--dry`、`--dry=plan` | 列出沿用与将要运行的位置 | 是 | 计划文档 |
 | `--dry=steps` | 列出一个 Experiment 的逐步准备 | 否 | 命令计划文档 |
 
@@ -89,6 +89,42 @@ Assertions/Observability 缺失、partial、损坏或不支持，或 timing 超�
 旧格式使命令非零退出。人读输出报告一次错误，说明库路径、原因和修复顺序。
 `--json` 输出单条 `event: "warning"`，其中 `level` 为 `"error"`，`code` 为 `"user-database-unsupported"`，`message` 与人读正文一致。
 这条记录是普通运行的终态，也是 `--dry` 的错误文档。
+
+### 启动前检查 {#preflight}
+
+选出 Eval 之后、创建 Sandbox 与调用模型之前，`exp` 静态检查选中 Eval 的入口文件。
+`--dry`、`--dry=check` 与正常运行执行同一套检查，结果相同。它只拦下必然白跑的 Eval：只要执行到 `test(t)` 末尾，就一定是 `errored`。
+
+| 规则 | 拦下的写法 |
+| --- | --- |
+| `assertion/score-eval-dangling-check` | 计分题里没有写明用途的检查，见[没有用途的结果](../../assertions/README.md#unused-results) |
+| `assertion/score-in-pass-eval` | 非计分题调用 `.score()` |
+
+规则 ID 与 [`niceeval lint`](../../lint/cli.md#内置规则) 相同，但启动前检查的判定更窄，拿不准就不报。以下写法都不拦：
+
+- 默认导出不是单个就地写出 `test(t)` 的定义，或定义函数不是直接从 `niceeval` 导入。
+- `t` 传给其它函数，而那里可能跳过这次运行：Eval 加载的项目模块里出现 `skip` 一词，或有模块来自第三方包、无法静态确定，都按可能处理。
+- 接收者不能确定是 `t`、它的 Session 或 Turn，例如 `schema.check(...)`。
+- 句柄存进变量、作为参数传递或被返回，用途可能写在别处。
+- 语句在 `if`、循环、回调、`switch`、带 `catch` 的 `try` 或短路表达式里，不一定执行。
+- 语句之前有 `return` 或 `t.skip()`，条件分支里的也算：这次运行可能在到达它之前正常得分，或按作者的意图跳过。
+- 没有用途的检查之后还有 `t.skip()`：跳过的运行不检查用途，结果仍是正常的 `skipped`。
+
+语句前后的 `throw` 与 `.require()` 不影响判定：它们只会让这次运行出错、失败或归零，不会让这道题通过或得到大于 0 的分数。
+断言方法的名单来自运行时登记断言的同一份定义，不另外维护。
+
+所有问题一次列全，每条给出位置、规则、原因与改法，然后以退出码 `1` 结束。此时没有建立 Invocation 或 Run，也没有写入 Record。
+[行级与文件级抑制注释](../../lint/cli.md#抑制注释)照常生效；被抑制的 Eval 照常运行，由运行时报告错误。
+
+`--json` 输出单条终态事件，`diagnostics` 的字段与 `niceeval lint --json` 相同：
+
+```json
+{"event":"preflight-failed","diagnostics":[{"ruleId":"assertion/score-in-pass-eval","severity":"error","file":"evals/refund.eval.ts","line":9,"column":5,"message":"…","suggestion":"…"}]}
+```
+
+加载与选择阶段的失败（缺少默认导出、语法错误、选择没有命中、同一 Experiment 混用通过制与计分制）也用这个事件输出，`--json` 的 stdout 不为空。没有源码位置的失败省略 `file`、`line` 与 `column`，没有对应规则的省略 `ruleId`。
+
+发现 Eval 需要先加载全部入口文件，因此没有选中的 Eval 有语法错误或缺少默认导出时，整次运行仍会停止。这类失败只报告遇到的第一个。
 
 ### `--dry=steps` {#dry-steps}
 
@@ -436,7 +472,7 @@ receipt 不复制 locator、Verdict、usage、cost 或 Attempt 计数。需要�
 `--json`，因为它不建立 Invocation 或 receipt，也没有 NDJSON 形状。完整形态见
 [NDJSON 输出案例](output/json-stream.md)。
 
-规划期间发现的问题在 `start` 之后输出。命令在 `start` 之前失败时，已发现的问题仍各输出一次 `warning`，此时没有 `start` 与 receipt，失败原因写入 stderr。
+规划期间发现的问题在 `start` 之后输出。命令在 `start` 之前失败时，已发现的问题仍各输出一次 `warning`，此时没有 `start` 与 receipt，失败原因写入 stderr，并以 [`preflight-failed`](#preflight) 输出到 stdout。
 如果 [UserDatabase 预检失败](#user-database-startup-error)，命令只输出启动错误。
 
 末尾 terminal envelope 的 `summary.inputTokens` 与 `summary.outputTokens` 只汇总本次真实执行的 Attempt，不重复计入沿用结果。
