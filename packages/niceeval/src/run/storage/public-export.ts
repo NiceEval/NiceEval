@@ -20,12 +20,7 @@ import {
 } from "../../record/sqlite/attachment-payload.ts";
 import { recordStatement, type RecordDatabase } from "../../record/sqlite/database.ts";
 import { sqliteError } from "../../record/sqlite/errors.ts";
-import {
-  attachmentLogicalIdentity,
-  contentId as recordContentId,
-  exactLogicalSealIdentityFromOrdered,
-} from "../../record/sqlite/seal.ts";
-import { collectRunSealEntries, RUN_VALUE_FAMILY } from "../../record/sqlite/storage.ts";
+import { attachmentLogicalIdentity, contentId as recordContentId } from "../../record/sqlite/seal.ts";
 import { RECORD_SQLITE_CHUNK_BYTES, type PersistedContentMetadata } from "../../record/sqlite/types.ts";
 import { encodeRecordJsonUtf8 } from "../../record/writer/limits.ts";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
@@ -295,53 +290,14 @@ function transformFileEndpoint(
   };
 }
 
-function copyRawAttachmentVerbatim(source: RecordDatabase, target: RecordDatabase, row: Row): void {
-  const attachmentId = String(row.attachment_id);
-  const insertRow = (table: string, r: Row) => {
-    const names = Object.keys(r);
-    recordStatement(
-      target,
-      `INSERT INTO ne19_${table}(${names.join(",")}) VALUES (${names.map(() => "?").join(",")})`,
-    ).run(...(Object.values(r) as SQLInputValue[]));
-  };
-  insertRow("attachments", row);
-  for (const ref of recordStatement(
-    source,
-    "SELECT * FROM ne19_attachment_references WHERE attachment_id=? ORDER BY ordinal",
-  ).iterate(attachmentId) as Iterable<Row>) {
-    insertRow("attachment_references", ref);
-  }
-  for (const item of recordStatement(
-    source,
-    "SELECT * FROM ne19_collection_items WHERE attachment_id=? ORDER BY ordinal",
-  ).iterate(attachmentId) as Iterable<Row>) {
-    insertRow("collection_items", item);
-  }
-  for (const content of recordStatement(
-    source,
-    "SELECT * FROM ne19_contents WHERE attachment_id=? ORDER BY content_id",
-  ).iterate(attachmentId) as Iterable<Row>) {
-    insertRow("contents", content);
-    for (const chunk of recordStatement(
-      source,
-      "SELECT * FROM ne19_content_chunks WHERE content_id=? ORDER BY ordinal",
-    ).iterate(String(content.content_id)) as Iterable<Row>) {
-      insertRow("content_chunks", chunk);
-    }
-  }
-}
-
 /**
- * Copies and transforms attachments for a set of Runs into a redacted, pruned,
- * schema-valid target Record, then recomputes all attachment digests & inventories.
+ * Writes one Attachment as redacted, pruned, schema-valid content with recomputed digests. The caller owns the
+ * transaction and the owner's phase, and computes closure digests from what this wrote.
  */
-export function copyPublicAttachments(
-  source: RecordDatabase,
-  target: RecordDatabase,
-  runIds: readonly string[],
-  config: PublicExportConfig,
-  checkDeadline: () => void,
-): void {
+export function publicAttachmentWriter(config: PublicExportConfig): {
+  readonly redact: (value: string) => string;
+  readonly write: (source: RecordDatabase, target: RecordDatabase, row: Row) => void;
+} {
   const redactionOptions: PublicRedactionOptions = {
     secrets: config.secrets,
     redactHomePaths: config.redactHomePaths ?? true,
@@ -352,246 +308,215 @@ export function copyPublicAttachments(
 
   const decoder = new TextDecoder("utf-8", { fatal: true });
 
-  for (const runId of runIds) {
-    for (const row of recordStatement(
-      source,
-      "SELECT * FROM ne19_attachments WHERE owner_run_id=? ORDER BY attachment_id",
-    ).iterate(runId) as Iterable<Row>) {
-      checkDeadline();
-      const family = String(row.family);
-      if (DROPPED_PUBLIC_FAMILIES.has(family)) continue;
-      if (family === RUN_VALUE_FAMILY) {
-        copyRawAttachmentVerbatim(source, target, row);
-        continue;
-      }
+  const redact = (value: string): string => {
+    const clean = redactPublicText(value, redactionOptions);
+    assertNoUnredactedSecrets(clean, config.secrets, "skip reason");
+    return clean;
+  };
+  const write = (source: RecordDatabase, target: RecordDatabase, row: Row): void => {
+    const family = String(row.family);
+    if (DROPPED_PUBLIC_FAMILIES.has(family)) return;
+    const attachmentId = String(row.attachment_id);
+    const rawPayload = readSourceAttachmentPayload(source, row);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(decoder.decode(rawPayload));
+    } catch {
+      throw sqliteError(
+        "record-content-invalid",
+        "public-export",
+        `Attachment ${family} (${attachmentId}) is not valid UTF-8 JSON`,
+      );
+    }
 
-      const attachmentId = String(row.attachment_id);
-      const rawPayload = readSourceAttachmentPayload(source, row);
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(decoder.decode(rawPayload));
-      } catch {
-        throw sqliteError(
-          "record-content-invalid",
-          "public-export",
-          `Attachment ${family} (${attachmentId}) is not valid UTF-8 JSON`,
-        );
-      }
+    const pendingContents = new Map<string, PendingContent>();
+    let transformed: unknown;
 
-      const pendingContents = new Map<string, PendingContent>();
-      let transformed: unknown;
-
-      if (family === "niceeval.assertions") {
-        transformed = redactPublicValue(stripAssertionContentMaterials(parsed), redactionOptions);
-      } else if (family === "niceeval.agent-turns") {
-        transformed = pruneAgentTurns(parsed, redactionOptions, maxTurnTextChars, maxToolTextChars);
-      } else if (family === "niceeval.file-changes") {
-        const obj = redactPublicValue(parsed, redactionOptions) as Record<string, unknown>;
-        const winKey = Array.isArray(obj["windows-data"])
-          ? "windows-data"
-          : Array.isArray(obj.windows)
-            ? "windows"
-            : undefined;
-        if (winKey !== undefined) {
-          const windows = (obj[winKey] as unknown[]).map((w) => {
-            if (w === null || typeof w !== "object") return w;
-            const win = w as Record<string, unknown>;
-            if (!Array.isArray(win.changes)) return w;
-            const changes = win.changes.map((c) => {
-              if (c === null || typeof c !== "object") return c;
-              const ch = c as Record<string, unknown>;
-              const path = typeof ch.path === "string" ? ch.path : "";
-              return {
-                ...ch,
-                before: transformFileEndpoint(
-                  source,
-                  attachmentId,
-                  path,
-                  ch.before,
-                  redactionOptions,
-                  maxDiffFileBytes,
-                  pendingContents,
-                ),
-                after: transformFileEndpoint(
-                  source,
-                  attachmentId,
-                  path,
-                  ch.after,
-                  redactionOptions,
-                  maxDiffFileBytes,
-                  pendingContents,
-                ),
-              };
-            });
-            return { ...win, changes };
-          });
-          transformed = { ...obj, [winKey]: windows };
-        } else {
-          transformed = obj;
-        }
-      } else if (family === "niceeval.sources") {
-        const obj = redactPublicValue(parsed, redactionOptions) as Record<string, unknown>;
-        const itemsKey = Array.isArray(obj["items-data"])
-          ? "items-data"
-          : Array.isArray(obj.items)
-            ? "items"
-            : undefined;
-        if (itemsKey !== undefined) {
-          const items = (obj[itemsKey] as unknown[]).map((it) => {
-            if (it === null || typeof it !== "object") return it;
-            const item = it as Record<string, unknown>;
-            const contentObj = item.content as Record<string, unknown> | undefined;
-            const handle = contentObj?.["$niceeval.record.content"];
-            if (typeof handle !== "string") return item;
-            const srcBytes = readSourceContentBytes(source, attachmentId, handle);
-            if (srcBytes === undefined) return item;
-            const cleanText = redactPublicText(new TextDecoder("utf-8").decode(srcBytes), redactionOptions);
-            assertNoUnredactedSecrets(cleanText, config.secrets, `sources:${String(item.path ?? handle)}`);
-            const cleanBytes = new TextEncoder().encode(cleanText);
-            if (!pendingContents.has(handle)) {
-              pendingContents.set(handle, buildPendingContent(attachmentId, handle, cleanBytes));
-            }
+    if (family === "niceeval.assertions") {
+      transformed = redactPublicValue(stripAssertionContentMaterials(parsed), redactionOptions);
+    } else if (family === "niceeval.agent-turns") {
+      transformed = pruneAgentTurns(parsed, redactionOptions, maxTurnTextChars, maxToolTextChars);
+    } else if (family === "niceeval.file-changes") {
+      const obj = redactPublicValue(parsed, redactionOptions) as Record<string, unknown>;
+      const winKey = Array.isArray(obj["windows-data"])
+        ? "windows-data"
+        : Array.isArray(obj.windows)
+          ? "windows"
+          : undefined;
+      if (winKey !== undefined) {
+        const windows = (obj[winKey] as unknown[]).map((w) => {
+          if (w === null || typeof w !== "object") return w;
+          const win = w as Record<string, unknown>;
+          if (!Array.isArray(win.changes)) return w;
+          const changes = win.changes.map((c) => {
+            if (c === null || typeof c !== "object") return c;
+            const ch = c as Record<string, unknown>;
+            const path = typeof ch.path === "string" ? ch.path : "";
             return {
-              ...item,
-              byteLength: cleanBytes.byteLength,
-              sha256: digestBytes(cleanBytes),
+              ...ch,
+              before: transformFileEndpoint(
+                source,
+                attachmentId,
+                path,
+                ch.before,
+                redactionOptions,
+                maxDiffFileBytes,
+                pendingContents,
+              ),
+              after: transformFileEndpoint(
+                source,
+                attachmentId,
+                path,
+                ch.after,
+                redactionOptions,
+                maxDiffFileBytes,
+                pendingContents,
+              ),
             };
           });
-          transformed = { ...obj, [itemsKey]: items };
-        } else {
-          transformed = obj;
-        }
-      } else {
-        transformed = redactPublicValue(parsed, redactionOptions);
-        const referencedHandles = new Set<string>();
-        collectContentHandles(transformed, referencedHandles);
-        for (const handle of referencedHandles) {
-          const srcBytes = readSourceContentBytes(source, attachmentId, handle);
-          if (srcBytes === undefined) continue;
-          const cleanText = redactPublicText(new TextDecoder("utf-8").decode(srcBytes), redactionOptions);
-          assertNoUnredactedSecrets(cleanText, config.secrets, `${family}:${handle}`);
-          const cleanBytes = new TextEncoder().encode(cleanText);
-          pendingContents.set(handle, buildPendingContent(attachmentId, handle, cleanBytes));
-        }
-      }
-
-      const payloadBytes = canonicalJsonBytes(transformed, `${family}:${attachmentId}`);
-      assertNoUnredactedSecrets(decoder.decode(payloadBytes), config.secrets, `${family}:${attachmentId}`);
-
-      const pendingRefs: Array<{
-        ordinal: number;
-        owner: string;
-        family: string;
-        payload: SQLInputValue;
-        digest: string;
-      }> = [];
-      let refOrdinal = 0;
-      for (const ref of recordStatement(
-        source,
-        "SELECT * FROM ne19_attachment_references WHERE attachment_id=? ORDER BY ordinal",
-      ).iterate(attachmentId) as Iterable<Row>) {
-        const targetFamily = String(ref.target_family);
-        if (DROPPED_PUBLIC_FAMILIES.has(targetFamily)) continue;
-        pendingRefs.push({
-          ordinal: refOrdinal,
-          owner: String(ref.target_owner_kind),
-          family: targetFamily,
-          payload: ref.canonical_payload! as SQLInputValue,
-          digest: String(ref.reference_digest),
+          return { ...win, changes };
         });
-        refOrdinal += 1;
+        transformed = { ...obj, [winKey]: windows };
+      } else {
+        transformed = obj;
       }
-
-      const allPending: PendingContent[] = [...pendingContents.values()];
-      const contentsMeta: PersistedContentMetadata[] = allPending.map((p) => p.meta);
-      let storedCanonicalPayload: Uint8Array = payloadBytes;
-      if (payloadBytes.byteLength > ATTACHMENT_INLINE_BYTES) {
-        const payloadContent = buildPendingContent(attachmentId, ATTACHMENT_PAYLOAD_HANDLE, payloadBytes);
-        allPending.push(payloadContent);
-        contentsMeta.push(payloadContent.meta);
-        storedCanonicalPayload = attachmentPayloadPointerBytes;
+    } else if (family === "niceeval.sources") {
+      const obj = redactPublicValue(parsed, redactionOptions) as Record<string, unknown>;
+      const itemsKey = Array.isArray(obj["items-data"])
+        ? "items-data"
+        : Array.isArray(obj.items)
+          ? "items"
+          : undefined;
+      if (itemsKey !== undefined) {
+        const items = (obj[itemsKey] as unknown[]).map((it) => {
+          if (it === null || typeof it !== "object") return it;
+          const item = it as Record<string, unknown>;
+          const contentObj = item.content as Record<string, unknown> | undefined;
+          const handle = contentObj?.["$niceeval.record.content"];
+          if (typeof handle !== "string") return item;
+          const srcBytes = readSourceContentBytes(source, attachmentId, handle);
+          if (srcBytes === undefined) return item;
+          const cleanText = redactPublicText(new TextDecoder("utf-8").decode(srcBytes), redactionOptions);
+          assertNoUnredactedSecrets(cleanText, config.secrets, `sources:${String(item.path ?? handle)}`);
+          const cleanBytes = new TextEncoder().encode(cleanText);
+          if (!pendingContents.has(handle)) {
+            pendingContents.set(handle, buildPendingContent(attachmentId, handle, cleanBytes));
+          }
+          return {
+            ...item,
+            byteLength: cleanBytes.byteLength,
+            sha256: digestBytes(cleanBytes),
+          };
+        });
+        transformed = { ...obj, [itemsKey]: items };
+      } else {
+        transformed = obj;
       }
-
-      const canonicalDigest = digestBytes(storedCanonicalPayload);
-      const rawInventoryBytes = canonicalJsonBytes(
-        {
-          references: pendingRefs.map(({ ordinal, owner, family: targetFamily, digest }) => ({
-            ordinal,
-            owner,
-            family: targetFamily,
-            digest,
-          })),
-          contents: contentsMeta,
-        },
-        `inventory:${family}:${attachmentId}`,
-      );
-      const inventoryDigest = digestBytes(rawInventoryBytes);
-      let storedInventoryBytes: Uint8Array = rawInventoryBytes;
-      if (rawInventoryBytes.byteLength > ATTACHMENT_INLINE_BYTES) {
-        const invContent = buildPendingContent(attachmentId, ATTACHMENT_INVENTORY_HANDLE, rawInventoryBytes);
-        allPending.push(invContent);
-        storedInventoryBytes = attachmentInventoryPointerBytes(invContent.meta);
-      }
-      const logicalIdentity = attachmentLogicalIdentity(attachmentId, canonicalDigest, inventoryDigest);
-
-      // Insert parent attachment row first to satisfy foreign key constraints.
-      recordStatement(
-        target,
-        `INSERT INTO ne19_attachments(attachment_id,owner_kind,owner_run_id,owner_attempt_id,family,family_revision,
-          logical_identity,canonical_payload,canonical_digest,logical_inventory,inventory_digest)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      ).run(
-        attachmentId,
-        row.owner_kind!,
-        row.owner_run_id!,
-        row.owner_attempt_id ?? null,
-        family,
-        row.family_revision ?? null,
-        logicalIdentity,
-        storedCanonicalPayload,
-        canonicalDigest,
-        storedInventoryBytes,
-        inventoryDigest,
-      );
-
-      for (const ref of pendingRefs) {
-        recordStatement(
-          target,
-          `INSERT INTO ne19_attachment_references(attachment_id,ordinal,target_owner_kind,target_family,canonical_payload,reference_digest)
-           VALUES (?,?,?,?,?,?)`,
-        ).run(attachmentId, ref.ordinal, ref.owner, ref.family, ref.payload, ref.digest);
-      }
-
-      for (const pending of allPending) {
-        flushPendingContent(target, attachmentId, pending);
+    } else {
+      transformed = redactPublicValue(parsed, redactionOptions);
+      const referencedHandles = new Set<string>();
+      collectContentHandles(transformed, referencedHandles);
+      for (const handle of referencedHandles) {
+        const srcBytes = readSourceContentBytes(source, attachmentId, handle);
+        if (srcBytes === undefined) continue;
+        const cleanText = redactPublicText(new TextDecoder("utf-8").decode(srcBytes), redactionOptions);
+        assertNoUnredactedSecrets(cleanText, config.secrets, `${family}:${handle}`);
+        const cleanBytes = new TextEncoder().encode(cleanText);
+        pendingContents.set(handle, buildPendingContent(attachmentId, handle, cleanBytes));
       }
     }
-  }
-}
 
-/** Recomputes seal entries and seals every exported Run directly from the target database rows. */
-export function sealExportedRuns(target: RecordDatabase, runIds: readonly string[], checkDeadline: () => void): void {
-  const insertSealEntry = recordStatement(
-    target,
-    "INSERT INTO ne19_run_seal_entries(run_id,ordinal,entry_kind,logical_identity,digest) VALUES (?,?,?,?,?)",
-  );
-  for (const runId of runIds) {
-    checkDeadline();
-    recordStatement(target, "UPDATE ne19_attempts SET publication_state='published' WHERE origin_run_id=?").run(runId);
-    const entries = collectRunSealEntries(target, runId);
-    const identity = exactLogicalSealIdentityFromOrdered(entries, entries.length);
+    const payloadBytes = canonicalJsonBytes(transformed, `${family}:${attachmentId}`);
+    assertNoUnredactedSecrets(decoder.decode(payloadBytes), config.secrets, `${family}:${attachmentId}`);
+
+    const pendingRefs: Array<{
+      ordinal: number;
+      owner: string;
+      family: string;
+      payload: SQLInputValue;
+      digest: string;
+    }> = [];
+    let refOrdinal = 0;
+    for (const ref of recordStatement(
+      source,
+      "SELECT * FROM ne19_attachment_references WHERE attachment_id=? ORDER BY ordinal",
+    ).iterate(attachmentId) as Iterable<Row>) {
+      const targetFamily = String(ref.target_family);
+      if (DROPPED_PUBLIC_FAMILIES.has(targetFamily)) continue;
+      pendingRefs.push({
+        ordinal: refOrdinal,
+        owner: String(ref.target_owner_kind),
+        family: targetFamily,
+        payload: ref.canonical_payload! as SQLInputValue,
+        digest: String(ref.reference_digest),
+      });
+      refOrdinal += 1;
+    }
+
+    const allPending: PendingContent[] = [...pendingContents.values()];
+    const contentsMeta: PersistedContentMetadata[] = allPending.map((p) => p.meta);
+    let storedCanonicalPayload: Uint8Array = payloadBytes;
+    if (payloadBytes.byteLength > ATTACHMENT_INLINE_BYTES) {
+      const payloadContent = buildPendingContent(attachmentId, ATTACHMENT_PAYLOAD_HANDLE, payloadBytes);
+      allPending.push(payloadContent);
+      contentsMeta.push(payloadContent.meta);
+      storedCanonicalPayload = attachmentPayloadPointerBytes;
+    }
+
+    const canonicalDigest = digestBytes(storedCanonicalPayload);
+    const rawInventoryBytes = canonicalJsonBytes(
+      {
+        references: pendingRefs.map(({ ordinal, owner, family: targetFamily, digest }) => ({
+          ordinal,
+          owner,
+          family: targetFamily,
+          digest,
+        })),
+        contents: contentsMeta,
+      },
+      `inventory:${family}:${attachmentId}`,
+    );
+    const inventoryDigest = digestBytes(rawInventoryBytes);
+    let storedInventoryBytes: Uint8Array = rawInventoryBytes;
+    if (rawInventoryBytes.byteLength > ATTACHMENT_INLINE_BYTES) {
+      const invContent = buildPendingContent(attachmentId, ATTACHMENT_INVENTORY_HANDLE, rawInventoryBytes);
+      allPending.push(invContent);
+      storedInventoryBytes = attachmentInventoryPointerBytes(invContent.meta);
+    }
+    const logicalIdentity = attachmentLogicalIdentity(attachmentId, canonicalDigest, inventoryDigest);
+
+    // Insert parent attachment row first to satisfy foreign key constraints.
     recordStatement(
       target,
-      `UPDATE ne19_runs SET status='sealing',candidate_seal_identity=?,candidate_seal_entry_count=?,candidate_seal_staged_count=? WHERE run_id=?`,
-    ).run(identity, entries.length, entries.length, runId);
-    for (let ordinal = 0; ordinal < entries.length; ordinal += 1) {
-      checkDeadline();
-      const entry = entries[ordinal]!;
-      insertSealEntry.run(runId, ordinal, entry.kind, entry.logicalIdentity, entry.digest);
-    }
-    recordStatement(target, "UPDATE ne19_runs SET status='sealed',logical_seal_identity=? WHERE run_id=?").run(
-      identity,
-      runId,
+      `INSERT INTO ne19_attachments(attachment_id,owner_kind,run_id,attempt_id,grading_id,family,family_revision,
+        logical_identity,canonical_payload,canonical_digest,logical_inventory,inventory_digest)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      attachmentId,
+      row.owner_kind!,
+      row.run_id!,
+      row.attempt_id ?? null,
+      row.grading_id ?? null,
+      family,
+      row.family_revision ?? null,
+      logicalIdentity,
+      storedCanonicalPayload,
+      canonicalDigest,
+      storedInventoryBytes,
+      inventoryDigest,
     );
-  }
+
+    for (const ref of pendingRefs) {
+      recordStatement(
+        target,
+        `INSERT INTO ne19_attachment_references(attachment_id,ordinal,target_owner_kind,target_family,canonical_payload,reference_digest)
+         VALUES (?,?,?,?,?,?)`,
+      ).run(attachmentId, ref.ordinal, ref.owner, ref.family, ref.payload, ref.digest);
+    }
+
+    for (const pending of allPending) {
+      flushPendingContent(target, attachmentId, pending);
+    }
+  };
+  return { redact, write };
 }

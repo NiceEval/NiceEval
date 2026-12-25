@@ -598,6 +598,24 @@ export function verifyClosedRun(connection: RecordDatabase, runId: string, deadl
     if (digest !== text(grading, "closure_digest"))
       incomplete("verify-seal", `Grading ${gradingId} closure digest is invalid`);
   }
+  const misbound = recordStatement(
+    connection,
+    `SELECT b.slot_id FROM ne19_bindings b JOIN ne19_attempts a ON a.attempt_id=b.attempt_id
+    JOIN ne19_gradings g ON g.attempt_id=b.attempt_id AND g.grading_id=b.grading_id
+    WHERE b.run_id=? AND NOT CASE b.action
+      WHEN 'executed' THEN a.run_id=b.run_id AND a.slot_id=b.slot_id AND g.run_id=b.run_id AND g.cause='executed'
+        AND a.published_revision=b.binding_revision AND g.published_revision=b.binding_revision
+      WHEN 'regraded' THEN g.run_id=b.run_id AND g.cause!='executed'
+        AND a.published_revision<b.binding_revision AND g.published_revision=b.binding_revision
+      ELSE a.run_id!=b.run_id AND g.run_id!=b.run_id
+        AND a.published_revision<=g.published_revision AND g.published_revision<b.binding_revision END
+    UNION ALL SELECT a.slot_id FROM ne19_attempts a WHERE a.run_id=? AND NOT EXISTS
+      (SELECT 1 FROM ne19_bindings b WHERE b.run_id=a.run_id AND b.attempt_id=a.attempt_id AND b.action='executed')
+    UNION ALL SELECT g.grading_id FROM ne19_gradings g WHERE g.run_id=? AND NOT EXISTS
+      (SELECT 1 FROM ne19_bindings b WHERE b.run_id=g.run_id AND b.attempt_id=g.attempt_id AND b.grading_id=g.grading_id)
+    UNION ALL SELECT slot_id FROM ne19_absences WHERE run_id=? AND absence_revision!=? LIMIT 1`,
+  ).get(runId, runId, runId, runId, closed);
+  if (misbound !== undefined) incomplete("verify-seal", `Run ${runId} publications do not match its bindings`);
   for (const binding of selectRows(connection, "SELECT binding_revision FROM ne19_bindings WHERE run_id=?", runId))
     requireRevision(binding, "binding_revision");
   if (

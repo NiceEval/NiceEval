@@ -5,6 +5,7 @@ export const RUN_STORAGE_ERROR_CODES = [
   "run-id-collision",
   "run-not-found",
   "run-not-active",
+  "run-archived",
   "writer-generation-mismatch",
   "slot-not-found",
   "slot-already-bound",

@@ -171,6 +171,13 @@ export function canonicalizeRunContext(input: unknown): Result.Result<RunContext
   return Result.isFailure(decoded) ? Result.fail(issuesFromFailure(decoded.failure)) : Result.succeed(decoded.success);
 }
 
+/** The one canonical byte form a Run stores and seals. */
+export function encodeRunContext(context: RunContext): Uint8Array {
+  const encoded = RunContextDefinition.encode(context);
+  if (Result.isFailure(encoded)) throw new Error("Run context cannot be encoded within its limits");
+  return new TextEncoder().encode(JSON.stringify(encoded.success));
+}
+
 export function validateRunContext(input: unknown): readonly RecordIssue[] {
   const decoded = canonicalizeRunContext(input);
   return Result.isFailure(decoded) ? decoded.failure : [];
