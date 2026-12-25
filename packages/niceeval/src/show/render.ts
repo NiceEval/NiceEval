@@ -51,7 +51,7 @@ import { displayTextHasForbiddenCharacter } from "../record/family/execution-tra
 import type { InspectionProjectResult } from "../inspection/project-result.ts";
 import type { IdentityExplanation } from "../runner/manifest.ts";
 import { countedSummaries, factPhrase, recordedTextSummary, structuredSummary } from "./human-summary.ts";
-import { structuredIdentityPaths } from "../runner/identity-summary.ts";
+import { isFileIdentityDelta, structuredIdentityPaths } from "../runner/identity-summary.ts";
 import { normalizationSuffix, toolCommandText } from "../inspection/tool-command.ts";
 
 const TERMINAL_OPTIONS = Object.freeze({ width: 80, mode: "plain" as const });
@@ -289,7 +289,7 @@ function explanationKey(explanation: IdentityExplanation | undefined): string | 
       explanation.deltas.map((delta) => [
         delta.selector,
         delta.kind,
-        structuredIdentityPaths(delta) ?? [delta.from, delta.to],
+        isFileIdentityDelta(delta) ? null : (structuredIdentityPaths(delta) ?? [delta.from, delta.to]),
       ]),
     );
   if (explanation?.kind === "unexplained") return JSON.stringify(explanation.diagnostic);
@@ -304,16 +304,14 @@ function gapExplanation(explanation: IdentityExplanation | undefined, count?: nu
       ? [`Unexplained  ${explanation.diagnostic.summary}`]
       : [
           ...explanation.deltas.slice(0, 3).map((delta) => {
+            if (isFileIdentityDelta(delta))
+              return `Changed  ${delta.selector}${delta.kind === "changed" ? "" : ` (${delta.kind})`}`;
             const paths = structuredIdentityPaths(delta);
             if (paths !== undefined) return `Changed  ${delta.selector} (${paths})`;
-            function bounded(value: string | undefined): string {
-              if (value === undefined) return "?";
-              return /^(?:source|data):/u.test(delta.selector) ? value.slice(0, 8) : value;
-            }
             function deltaDetail(): string {
-              if (delta.kind === "added") return `${bounded(delta.to)}; added`;
-              if (delta.kind === "removed") return `${bounded(delta.from)}; removed`;
-              return `${bounded(delta.from)} → ${bounded(delta.to)}`;
+              if (delta.kind === "added") return `${delta.to ?? "?"}; added`;
+              if (delta.kind === "removed") return `${delta.from ?? "?"}; removed`;
+              return `${delta.from ?? "?"} → ${delta.to ?? "?"}`;
             }
             return `Changed  ${delta.selector} (${deltaDetail()})`;
           }),

@@ -884,13 +884,16 @@ Next
 
 | `explanation.kind` | 说明行 |
 |---|---|
-| `changed` | 每条 delta 一行：`Changed  <selector> (<from> → <to>)`；`added` 与 `removed` 只写一侧的值并注明 `added` 或 `removed` |
+| `changed` | 每条 delta 一行：`Changed  <selector> (<from> → <to>)`；`added` 与 `removed` 只写一侧的值并注明 `added` 或 `removed`。`source:` 与 `data:` 只写文件，见下文 |
 | `unexplained` | `Unexplained  <diagnostic.summary>` |
 
 一个缺口最多显示三条 delta，其余合成一行 `+N more`；完整列表由 `Next` 行的 `exp <id> --dry` 给出。
 同一个 Experiment 的全部缺口说明相同时，说明只在 `Attempts · <experiment>` 标题下写一次并注明 `all N attempts`，各缺口不再重复。
 标量值的说明相同指 delta 的数量、顺序、`selector`、`kind`、`from` 与 `to` 全部相等。
-`from` 与 `to` 沿用差异说明的有界摘要；内容哈希显示前 8 位。其余 reason 没有说明行，它们的人读短语已经写明原因。
+`from` 与 `to` 沿用差异说明的有界摘要。
+
+`source:` 与 `data:` 的值是文件内容哈希，人读输出只写哪个文件已修改，例如 `Changed  source:evals/db-gpt.eval.ts`；新增或删除的文件注明 `(added)` 或 `(removed)`。
+判断说明是否相同时，这类差异只比较 `selector` 与 `kind`。两侧哈希保留在 `--json`。其余 reason 没有说明行，它们的人读短语已经写明原因。
 结构化值（如 `plan:physical`）不展开原始 JSON：说明行写出发生变化的字段路径，例如 `Changed  plan:physical (template.publishable.spec, commands[0].inputs)`，最多三个路径，其余合成 `+N more`。
 判断「说明相同」时比较这一路径形态，不比较 Eval 自己的 ID 等每格必然不同的字段，因此只因候选版本或共享准备变化而产生的缺口能合并成 `all N attempts`。
 

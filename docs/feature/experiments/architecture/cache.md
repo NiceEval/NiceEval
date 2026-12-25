@@ -366,7 +366,8 @@ interface IdentityDiagnostic {
   dry 说明这是 NiceEval 身份变化，列出受影响位置需要重判还是重跑，不归因于用户配置。
 - 缺少 manifest 时为 `unexplained`，保留诊断能够证明的字段与缺口；空差异不证明等价。
 
-Human `--dry` 在原因后列出 selector 与有界值，例如 `will run — configuration changed: config:judge.model (gpt-5.6 → gpt-5.6-sol)`；
+Human `--dry` 在原因后列出 selector 与有界值，例如 `Needs rerun: config:judge.model changed (gpt-5.6 → gpt-5.6-sol)`；
+源码与受管数据只写哪个文件已修改，例如 `source:evals/db-gpt.eval.ts changed`，内容哈希留在 `--json`；
 `unexplained` 显示诊断摘要与 facts。`--dry --json`、`project.get` 与 `accept --dry` 输出同一结构，不各自相减或降级成没有语义的文案。
 
 结构化值的有界摘要不是完整 JSON 时，Human 用两侧摘要的短 SHA-256 区分可观察内容，明确标为摘要哈希，不称为执行身份 digest。
