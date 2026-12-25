@@ -36,6 +36,7 @@ RecordAttachment 只能由固定 query operation 或 View 读取。
 | `niceeval.agent-turns` | Attempt | Adapter | 解释并脱敏后的 terminal Turn 与 provider usage observation |
 | `niceeval.turn-contexts` | Attempt | SessionManager | 每个物理 `t.send` 当时已知的 source context |
 | `niceeval.sandbox-commands` | Attempt | Sandbox wrapper | command manifest、唯一终态与安全 stream |
+| `niceeval.interaction-log` | Attempt | 作者的 `t` 与 `t.sandbox` 入口 | `test(t)` 每次交互的参数与完整结果，见[交互记录](feature/replayable-grading/architecture.md#interaction-log) |
 | `niceeval.runner-activities` | Attempt、Run | 对应 owner 的 Runner monotonic clock | activity、phase、anchor 与区间 |
 | `niceeval.runner-diagnostics` | Attempt、Run | 对应 owner 的 Runner diagnostic sink | advisory 与 execution error |
 | `niceeval.identity-manifests` | Run | Runner 在 Run 创建时 | 每个 Eval 的 identity manifest 与 domain 版本，只用于解释身份差异，见 [Cache · 差异说明](feature/experiments/architecture/cache.md#差异说明) |

@@ -35,6 +35,7 @@ import {
 import { normalizeExternalCause, type ExternalCause } from "../../shared/external-cause.ts";
 import { withImmediateTransaction } from "../../record/sqlite/transaction.ts";
 import {
+  placeRunArchive,
   projectArchiveRoot,
   RunArchiveFileError,
   withdrawRunArchive,
@@ -964,6 +965,8 @@ export function listRunResourcesOnConnection(
 export interface RunArchiveIndex {
   readonly terminal: readonly string[];
   readonly deleted: readonly string[];
+  /** Runs without a terminal state whose Attempts or gradings a terminal Run uses. */
+  readonly unfinishedOrigins: readonly { readonly runId: string; readonly dependentRunIds: readonly string[] }[];
 }
 
 export function readRunArchiveIndexOnConnection(connection: RecordDatabase): RunArchiveIndex {
@@ -974,7 +977,53 @@ export function readRunArchiveIndexOnConnection(connection: RecordDatabase): Run
   return {
     terminal: ids("SELECT run_id FROM ne19_runs WHERE terminal_state IS NOT NULL ORDER BY created_revision"),
     deleted: ids("SELECT run_id FROM ne19_run_tombstones ORDER BY run_id"),
+    unfinishedOrigins: ids("SELECT run_id FROM ne19_runs WHERE terminal_state IS NULL ORDER BY created_revision")
+      .map((runId) => ({
+        runId,
+        dependentRunIds: recordStatement(
+          connection,
+          `SELECT b.run_id FROM ne19_attempts a JOIN ne19_bindings b ON b.attempt_id=a.attempt_id
+            JOIN ne19_runs d ON d.run_id=b.run_id AND d.terminal_state IS NOT NULL WHERE a.run_id=?
+          UNION SELECT b.run_id FROM ne19_gradings g
+            JOIN ne19_bindings b ON b.attempt_id=g.attempt_id AND b.grading_id=g.grading_id
+            JOIN ne19_runs d ON d.run_id=b.run_id AND d.terminal_state IS NOT NULL WHERE g.run_id=?
+          ORDER BY 1`,
+        )
+          .all(runId, runId)
+          .map((row) => text(row, "run_id")),
+      }))
+      .filter(({ dependentRunIds }) => dependentRunIds.length > 0),
   };
+}
+
+/** What came of a staging directory that was to become the archive of a Run. */
+export type RunArchivePlaced =
+  | { readonly state: "placed" | "run-deleted" }
+  | { readonly state: "failed"; readonly path: string; readonly code: string; readonly message: string };
+
+/**
+ * Deletion takes the archive away inside its transaction. Giving an archive its name under the same write lock means
+ * that a deleted Run cannot get one afterwards, wherever a process ends. No row changes.
+ */
+export function placeRunArchiveOnConnection(connection: RecordDatabase, input: PlaceRunArchiveInput): RunArchivePlaced {
+  const { runId, archiveRoot, stage, deadlineEpochMs } = input;
+  return withImmediateTransaction(connection, deadlineEpochMs, "place-run-archive", () => {
+    if (runHeader(connection, runId)?.terminalState === undefined) return { state: "run-deleted" };
+    try {
+      placeRunArchive(archiveRoot, runId, stage);
+      return { state: "placed" };
+    } catch (cause) {
+      if (!(cause instanceof RunArchiveFileError)) throw cause;
+      return { state: "failed", path: cause.path, code: cause.code, message: cause.message };
+    }
+  });
+}
+
+export interface PlaceRunArchiveInput {
+  readonly runId: string;
+  readonly archiveRoot: string;
+  readonly stage: string;
+  readonly deadlineEpochMs: number;
 }
 
 export type RunStorageCommandError = RunStorageError | SqliteRecordError | ExternalCause;
@@ -1028,6 +1077,9 @@ export function deleteRun(recordStorageRoot: string, input: DeleteRunInput) {
 
 export function readRunArchiveIndex(recordStorageRoot: string) {
   return runCommand<RunArchiveIndex>(recordStorageRoot, { _tag: "run-archive-index" });
+}
+export function placeStagedRunArchive(recordStorageRoot: string, input: PlaceRunArchiveInput) {
+  return runCommand<RunArchivePlaced>(recordStorageRoot, { _tag: "run-archive-place", input });
 }
 export function readRunDamage(recordStorageRoot: string, runId: string) {
   return runCommand<RunDamage | undefined>(recordStorageRoot, { _tag: "run-damage", runId });

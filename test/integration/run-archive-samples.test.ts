@@ -27,7 +27,7 @@ test("version 1 samples keep their Verdicts, Scores, usage and identities", () =
     runs: [{ runId: "run-first" }, { runId: "run-second" }],
     invalid: [],
   });
-  expect(first.digest).toBe("436b2b18d5596a806232c664c05d17413d8dbb3274fc19583eaaf180d7eef7da");
+  expect(first.digest).toBe("fcb7a06f22f0fb6be5e04e65312c9bb62926865db7da229ffb985ddbe71a3a66");
   expect(second.digest).toBe("d70a6f7f08fef09c234a2cf3401e69918cfe7cf664221c75210a5a2ef493be72");
 
   expect(first.gradings.map(({ verdict, score, rawScore, zeroedByGate }) => [verdict, score, rawScore, zeroedByGate])).toEqual([
@@ -49,7 +49,12 @@ test("version 1 samples keep their Verdicts, Scores, usage and identities", () =
     executionIdentityDigest: "dfb2700ae795d846bddb7541b9617adaa8377d816844053abda131f9a7facfb0",
     gradingIdentityDigest: "7d4270facdc819c42a559668a1a7b9b0d83fd760b52c7cc787c0b91c8e1fecc3",
   });
-  expect(first.conditions).toMatchObject({ displayName: "Codex 基线", adapter: "codex", model: "gpt-5" });
+  expect(first.conditions).toMatchObject({
+    displayName: "Codex 基线",
+    adapter: { name: "codex", contract: "agent", behaviorRevision: "7" },
+    models: { default: { model: "gpt-5", reasoningEffort: "high" }, reviewer: { model: "gpt-5-mini" } },
+    model: "gpt-5",
+  });
   expect(second.conditions).toEqual({ labels: {}, flags: {} });
   expect(second.slots.map(({ result }) => ("action" in result ? result.action : result.absenceReason))).toEqual([
     "carried",

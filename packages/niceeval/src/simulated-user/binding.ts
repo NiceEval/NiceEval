@@ -18,7 +18,12 @@ import type { SimulatedUserActivity, SimulatedUserGeneration } from "./audit.ts"
 export interface SimulatedUserSession<Kind extends "pass" | "score"> {
   assertCurrent(turn: TurnHandle<Kind>): { readonly sessionId: string; readonly turnId: string };
   acquire(): () => void;
-  drive(answer: SimulatedUserAnswer): Promise<TurnHandle<Kind>>;
+  /** Starts one reply before its model runs. `reply` counts the replies of this user from 1. */
+  begin(
+    turnId: string,
+    definition: UserDefinition,
+    reply: number,
+  ): { drive(answer: SimulatedUserAnswer): Promise<TurnHandle<Kind>>; readonly fail: () => void };
   /** Applies the Session's failed-Turn rule to the last Turn of one public call. */
   settle(turn: TurnHandle<Kind>, options: DriveOptions | undefined): Promise<TurnHandle<Kind>>;
 }
@@ -56,6 +61,8 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
     readonly redact?: RedactEvidenceText | undefined;
     readonly capture: (activity: SimulatedUserActivity) => Promise<void>;
     readonly onClose: (close: () => Promise<void>) => void;
+    /** The author reads a fact that the next Turn changes. */
+    readonly onFactRead: () => void;
   },
 ): UserHandle<Kind> {
   const definition = typeof raw === "string" ? defineUser(raw, options) : defineUser(raw);
@@ -79,6 +86,7 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
     if (turn.status === "waiting" && turn.inputRequests.length === 0)
       throw new SimulatedUserError("simulated-user-invalid-turn", "waiting-without-requests");
     const release = session.acquire();
+    const interaction = session.begin(source.turnId, definition, replies + 1);
     const startOffsetMs = deps.now();
     const deadlineAt = Math.min(Date.now() + (definition.timeoutMs ?? 120_000), deps.deadlineAt ?? Infinity);
     const controller = new AbortController();
@@ -136,12 +144,13 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
       clearTimeout(timer);
       session.assertCurrent(turn);
       deps.assertOpen();
-      const next = await session.drive(answer);
+      const next = await interaction.drive(answer);
       targetTurnId = session.assertCurrent(next).turnId;
       replies += 1;
       producedTurns.push(next);
       return next;
     } catch (cause) {
+      interaction.fail();
       if (cause instanceof SimulatedUserError) {
         failure ??= { code: cause.code, reason: cause.reason };
         if (cause.code !== "simulated-user-invalid-turn") deps.latchFailure(cause);
@@ -176,9 +185,11 @@ export function bindSimulatedUser<Kind extends "pass" | "score">(
   };
   const handle: UserHandle<Kind> = Object.freeze({
     get replyCount(): number {
+      deps.onFactRead();
       return replies;
     },
     get turns(): readonly TurnHandle<Kind>[] {
+      deps.onFactRead();
       return Object.freeze([...producedTurns]);
     },
     async reply(turn: TurnHandle<Kind>, options?: DriveOptions): Promise<TurnHandle<Kind>> {

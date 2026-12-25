@@ -1,7 +1,8 @@
 // 跨进程保证：进程终止与信号——在归档的任意一步终止后，下一次写命令使归档与结果库一致
-import { chmod, cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -39,6 +40,17 @@ async function copyProject() {
     /** Any command that opens the store for writing. */
     write: () => invokeCli(cwd, ["run", "delete", "no-such-run", "--yes"]),
     run: (argv: readonly string[]) => execa(process.execPath, [...process.execArgv, cli, ...argv], { cwd, reject: false }),
+    /** Runs the CLI in its own process, and `other` in a second one while the first waits at the given call. */
+    interleave: (at: string, other: readonly string[], argv: readonly string[], killAt?: string) =>
+      execa(process.execPath, [...process.execArgv, "--import", killer, cli, ...argv], {
+        cwd,
+        reject: false,
+        env: {
+          NICEEVAL_TEST_RUN_AT: at,
+          NICEEVAL_TEST_RUN: JSON.stringify(other),
+          ...(killAt === undefined ? {} : { NICEEVAL_TEST_KILL_AT: killAt }),
+        },
+      }),
     /** Runs the CLI in its own process, which kills itself at the given call. */
     kill: async (at: string, argv: readonly string[]) => {
       const child = await execa(process.execPath, [...process.execArgv, "--import", killer, cli, ...argv], {
@@ -54,8 +66,8 @@ type Project = Awaited<ReturnType<typeof copyProject>>;
 
 describe.each([
   ["after the Run closed, before its archive was started", "promises.mkdir before ~", "pending"],
-  ["before the archive got its name", "promises.rename before ~", "pending"],
-  ["after the archive got its name", "promises.rename after ~", "ready"],
+  ["before the archive got its name", "fs.renameSync before ~", "pending"],
+  ["after the archive got its name", "fs.renameSync after ~", "ready"],
 ])("a process that ends %s", (_, at, state) => {
   let project: Project;
   let ended: Awaited<ReturnType<Project["list"]>>;
@@ -112,6 +124,53 @@ describe.each([
     expect(await project.archived()).toEqual(expected);
     expect(reloaded).toEqual(expected);
     if (!survives) expect(fromArchives).toEqual([]);
+  });
+});
+
+describe("two processes that write the archive of one Run", () => {
+  let project: Project;
+  let slower: Awaited<ReturnType<Project["interleave"]>>;
+  beforeAll(async () => {
+    project = await copyProject();
+    // The other process opens the store, writes the missing archive and removes every unfinished one.
+    const other = ["run", "delete", "no-such-run", "--yes"];
+    slower = await project.interleave("promises.open before ~", other, ["exp", "all/scores", "--rerun", "all", "--json"]);
+  }, 60_000);
+
+  // @feature docs/feature/result-retention/README.md#archive-convergence
+  test("both succeed when the first one removes the files of the second", async () => {
+    expect(slower.exitCode, slower.stderr).toBe(0);
+    expect(slower.stdout + slower.stderr).not.toContain("archive-pending");
+    const runs = await project.list();
+    expect(runs.map(({ archive }) => archive)).toEqual(["ready", "ready"]);
+    expect(await project.archived()).toEqual(runs.map(({ runId }) => runId).sort());
+  });
+});
+
+describe("a Run that is deleted while another process writes its archive", () => {
+  let project: Project;
+  let writer: Awaited<ReturnType<Project["interleave"]>>;
+  let runs: Awaited<ReturnType<Project["list"]>>;
+  beforeAll(async () => {
+    project = await copyProject();
+    await rm(project.archive, { recursive: true });
+    // The writer has read the Run, and would end as soon as the archive has its name.
+    writer = await project.interleave(
+      "promises.mkdir before ~",
+      ["run", "delete", "{run}", "--yes"],
+      ["run", "delete", "no-such-run", "--yes"],
+      "fs.renameSync after ~",
+    );
+    runs = await project.list();
+  }, 60_000);
+
+  // @feature docs/feature/result-retention/README.md#archive-convergence
+  test("gets no archive that an upgrade could load, even if the writer ends at once", async () => {
+    expect(runs).toEqual([]);
+    expect(await project.archived()).toEqual([]);
+    expect(writer.signal).toBeUndefined();
+    // Only the answer to the command itself, no warning about the archive.
+    expect(writer.stderr).toBe("Run no-such-run was not found.");
   });
 });
 
@@ -232,6 +291,35 @@ describe("an archive directory that cannot be written", () => {
   test("is caught up once it can be written, so an upgrade loses nothing", () => {
     expect(repaired.map(({ archive }) => archive)).toEqual(["ready", "ready", "ready"]);
     expect(reloaded).toEqual(repaired);
+  });
+});
+
+describe("a command that fails before its feedback starts", () => {
+  let runId: string;
+  const failed = {} as Record<"text" | "json", Awaited<ReturnType<typeof invokeCli>>>;
+  beforeAll(async () => {
+    const project = await copyProject();
+    runId = (await project.list())[0]!.runId;
+    await rm(project.archive, { recursive: true });
+    await mkdir(project.archive, { mode: 0o500 });
+    // The store can be read, but it has no revision left for a new Run.
+    const database = new DatabaseSync(project.store);
+    database.exec(`UPDATE ne19_run_publication_clock SET revision=${Number.MAX_SAFE_INTEGER}`);
+    database.close();
+    failed.text = await invokeCli(project.cwd, ["exp", "all/scores"]);
+    failed.json = await invokeCli(project.cwd, ["exp", "all/scores", "--json"]);
+    await chmod(project.archive, 0o700);
+  }, 60_000);
+
+  // @feature docs/feature/result-retention/README.md#archive-convergence
+  test("still says once that an archive is missing", () => {
+    for (const { code, stdout, stderr } of [failed.text, failed.json]) {
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/revision/u);
+      expect((stdout + stderr).split(`archive of Run ${runId} was not written`)).toHaveLength(2);
+    }
+    const events = failed.json.stdout.trimEnd().split("\n").map((line) => JSON.parse(line));
+    expect(events).toEqual([expect.objectContaining({ event: "warning", code: "archive-pending", level: "warning" })]);
   });
 });
 

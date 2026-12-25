@@ -56,8 +56,11 @@ export interface ArchiveProject extends FixtureProject {
   readonly json: <Document = any>(...argv: readonly string[]) => Promise<Document>;
 }
 
-export async function createArchiveProject(prefix: string): Promise<ArchiveProject> {
-  const { cwd, dispose } = await createFixtureProject(prefix, FILES);
+export async function createArchiveProject(
+  prefix: string,
+  files: Readonly<Record<string, string>> = {},
+): Promise<ArchiveProject> {
+  const { cwd, dispose } = await createFixtureProject(prefix, { ...FILES, ...files });
   await mkdir(join(cwd, "node_modules"));
   const effect = dirname(fileURLToPath(import.meta.resolve("effect/package.json")));
   await symlink(effect, join(cwd, "node_modules/effect"), "dir");

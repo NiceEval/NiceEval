@@ -21,6 +21,7 @@ import {
   attemptRunnerDiagnosticsRecordAttachment,
   runRunnerDiagnosticsRecordAttachment,
 } from "./runner-diagnostics/definition.ts";
+import { interactionLogRecordAttachment } from "./interaction-log/definition.ts";
 import { sandboxCommandsRecordAttachment } from "./sandbox-commands/definition.ts";
 import { sourcesRecordAttachment } from "./sources/definition.ts";
 import { turnContextsRecordAttachment } from "./turn-contexts/definition.ts";
@@ -36,6 +37,7 @@ export const NiceEvalRecordAttachments = Object.freeze({
   agentTurns: agentTurnsRecordAttachment,
   turnContexts: turnContextsRecordAttachment,
   sandboxCommands: sandboxCommandsRecordAttachment,
+  interactionLog: interactionLogRecordAttachment,
   runnerActivities: Object.freeze({
     attempt: attemptRunnerActivitiesRecordAttachment,
     run: runRunnerActivitiesRecordAttachment,
@@ -71,6 +73,7 @@ export const NiceEvalCurrentRecordAttachments = Object.freeze({
   agentTurns: current(agentTurnsRecordAttachment),
   turnContexts: current(turnContextsRecordAttachment),
   sandboxCommands: current(sandboxCommandsRecordAttachment),
+  interactionLog: current(interactionLogRecordAttachment),
   runnerActivities: Object.freeze({
     attempt: current(attemptRunnerActivitiesRecordAttachment),
     run: current(runRunnerActivitiesRecordAttachment),

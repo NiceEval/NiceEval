@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { Result } from "effect";
 import { encodeAttemptLocator } from "../../attempt-locator.ts";
 import { archivedRunRecordAttachment } from "../../record/family/archived-run/definition.ts";
+import { modelRolesToWire, type ResolvedModelRoles } from "../../model-roles.ts";
 import type { AttemptId, ExperimentId } from "../../record/model/identifiers.ts";
 import { encodeRunContext, type RunContextJsonObject } from "../../record/model/run-context.ts";
 import {
@@ -29,16 +30,20 @@ export const runArchiveRoot = (directory: string): string => join(directory, "ar
 export const projectArchiveRoot = (recordStorageRoot: string): string =>
   runArchiveRoot(dirname(recordSqlitePath(recordStorageRoot)));
 
-/** Archives do not say which contract an Adapter used, so the name of the source stands in its place. */
-const ARCHIVED_ADAPTER_CONTRACT = "run-archive";
-
 function contextBytes({ experimentId, conditions }: ArchivedRun): Uint8Array {
-  const { adapter, model, reasoningEffort, flags, experimentHooks, labels } = conditions;
+  const { adapter, models, model, reasoningEffort, flags, experimentHooks, labels } = conditions;
   return encodeRunContext({
     experimentId: experimentId as ExperimentId,
     execution: {
+      ...(models === undefined ? {} : { models: modelRolesToWire(models as ResolvedModelRoles) }),
       adapter:
-        adapter === undefined ? null : { name: adapter, contract: ARCHIVED_ADAPTER_CONTRACT, behaviorRevision: null },
+        adapter === undefined
+          ? null
+          : {
+              name: adapter.name,
+              contract: adapter.contract,
+              behaviorRevision: adapter.behaviorRevision ?? null,
+            },
       model: model ?? null,
       reasoningEffort: reasoningEffort ?? null,
       flags: flags as RunContextJsonObject,
@@ -92,13 +97,33 @@ export class InvalidRunArchives extends Error {
 /** A store that starts from archives gets all of them or is not created. */
 export function refuseInvalidArchives(root: string, invalid: readonly RunArchiveInvalid[]): void {
   if (invalid.length === 0) return;
+  const known = new Set(invalid.map(({ runId }) => runId));
+  // A Run that uses an invalid archive becomes loadable with that archive, so it needs no advice of its own.
+  const incomplete = invalid.some(
+    ({ reason, missingRunId }) =>
+      reason === "reference-missing" && (missingRunId === undefined || !known.has(missingRunId)),
+  );
+  const damaged = invalid.some(({ reason }) => reason !== "reference-missing");
   throw sqliteError(
     "archive-invalid",
     "load-archives",
-    `No result store was created because these archives are invalid:\n` +
-      `${invalid.map(({ runId, message }) => `  ${join(root, runId)}: ${message}`).join("\n")}\n` +
-      `Restore them or move them out of ${root}, then retry. ` +
-      "If only a conversation is damaged, delete its file to keep the results.",
+    [
+      "No result store was created because these archives are invalid:",
+      ...invalid.map(({ runId, message }) => `  ${join(root, runId)}: ${message}`),
+      ...(incomplete
+        ? [
+            "A Run whose results are used by another Run has no archive, usually because it was killed before it finished.",
+            "First run, with the NiceEval version that wrote the store of these Runs: niceeval run recover --orphaned",
+          ]
+        : []),
+      ...(damaged
+        ? [
+            `Restore the damaged archives or move them out of ${root}. ` +
+              "If only a conversation is damaged, delete its file to keep the results.",
+          ]
+        : []),
+      "Then retry.",
+    ].join("\n"),
     new InvalidRunArchives(invalid),
   );
 }

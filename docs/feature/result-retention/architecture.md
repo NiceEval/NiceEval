@@ -40,8 +40,15 @@ interface ArchivedRun {
 interface ArchivedConditions {
   readonly displayName?: string;
   readonly labels: Readonly<Record<string, JsonValue>>;
-  /** Adapter 声明的名称。没有声明身份时省略。 */
-  readonly adapter?: string;
+  /** Adapter 声明的身份。没有声明身份时省略。 */
+  readonly adapter?: {
+    readonly name: string;
+    readonly contract: string;
+    /** 省略表示作者没有声明行为版本。 */
+    readonly behaviorRevision?: string;
+  };
+  /** 各应用模型角色选定的模型，default 与 model、reasoningEffort 相同。没有记录角色时省略。 */
+  readonly models?: Readonly<Record<string, { readonly model?: string; readonly reasoningEffort?: string }>>;
   readonly model?: string;
   readonly reasoningEffort?: string;
   readonly flags: Readonly<Record<string, JsonValue>>;
@@ -54,7 +61,8 @@ interface ArchivedConditions {
 
 interface ArchivedEval {
   readonly evalId: string;
-  readonly evaluationKind: "pass" | "score";
+  /** 取自 identityManifest 或已有结果。两处都没有时省略，表示未知。 */
+  readonly evaluationKind?: "pass" | "score";
   /** 与 niceeval.identity-manifests 的对应条目相同。 */
   readonly identityManifest: JsonValue;
 }
@@ -166,14 +174,24 @@ Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接
 ## 写入时机
 
 1. Run 收口事务提交后，Host 从已封存事实生成同目录的临时目录。
-2. 重新读取并校验 `digest` 与每份对话的 sha256，再以原子改名交付。
+2. 重新读取并校验 `digest` 与每份对话的 sha256。
+3. 在结果库的一次写事务中确认该 Run 仍存在，并在提交前以原子改名交付。Run 已删除时丢弃临时目录。
 
 临时目录名为 `.<run-id>~<随机>`，它不是合法 Run ID，不会被当作归档。某个 Run 的有效归档就位后，才清除它残留的临时目录；写打开时也按此清除。
-此时仍在写同一归档的进程会失败，但能看到目标已经有效。
-两个进程同时补写时，后完成的一方发现目标已是有效归档，即视为成功。
+此时仍在写同一归档的进程会失去临时目录。它发现目标已是有效归档，即视为成功，不论在哪一步失败。
 
 `run recover` 与 `run import` 使 Run 进入终态后执行相同步骤。
 新的引用 Run 只写自己的目录，不改写 origin Run 的归档。
+
+### 未收口的来源 {#unfinished-origin}
+
+已发布的 Attempt 立即可以沿用，因此终态 Run 可能引用尚未收口的来源 Run。缺少来源的归档时，引用它的归档不能载入。
+每次收口与每次写打开都检查这样的来源 Run，不等到升级时才发现：
+
+- 能证明 owner 已终止时，按 [Run recovery](../run/architecture/lifecycle.md#崩溃与-recovery) 的同一规则收口为 `interrupted`，再写出它的归档。恢复后的 Run 若又引用其它未收口的 Run，继续处理；
+- owner 仍在运行、无法证明已终止，或 Run 已损坏时，不改变它，并立即给出 `archive-pending` 警告。警告写明来源 Run、引用它的 Run、原因与 `run recover <run-id>`；损坏的 Run 只能删除，改为给出 `run delete`。之后的写命令再次检查。
+
+没有被终态 Run 引用的未收口 Run 不自动恢复。
 
 ## 删除
 
@@ -185,7 +203,8 @@ Verdict 与 Score 是写出该 Run 的版本折叠后的结论。读取时直接
 
 第 1 步与第 2 步之间终止时，Run 仍在结果库中，下一次写打开会重新写出它的归档。提交后已没有可载入的归档，因此已删除的 Run 不会在升级或重建结果库后重新出现。
 
-补写归档的进程在改名交付后，再确认该 Run 没有删除标记；已经删除时撤回刚写的目录。
+交付与删除使用同一把写锁。先交付时，删除事务看到归档并使它失效；先删除时，交付方确认 Run 已不存在，不再改名。
+因此两个进程在任意步骤终止，都不会留下已删除 Run 的可载入归档。
 
 ## 写入失败
 
@@ -261,7 +280,7 @@ Inspection 直接采用归档中的 Verdict、Score 与对话，不重新折叠�
 
 Run 目录、`run.json`、`conversations` 或对话文件是符号链接、FIFO 等非普通目录或文件时，该目录无效，不跟随也不打开。
 名称不是合法 Run ID 的条目不属于归档，载入时忽略。
-写命令报告全部无效目录并零写入。只读命令排除无效 Run 及引用它的 Run，并逐项说明。
+写命令报告全部无效目录并零写入。引用的归档不存在时，提示先用写出该库的版本执行 `run recover --orphaned`，不建议移走归档。只读命令排除无效 Run 及引用它的 Run，并逐项说明。
 
 ## `run upgrade`
 

@@ -34,6 +34,8 @@ export class RunArchiveInvalid extends Data.TaggedError("RunArchiveInvalid")<{
   readonly runId: string;
   readonly reason: RunArchiveInvalidReason;
   readonly message: string;
+  /** Only for `reference-missing`: the Run whose archive is needed, unless only a grading ID is known. */
+  readonly missingRunId?: string | undefined;
 }> {}
 
 const text = (identifier: string, accepts: (value: string) => boolean) =>
@@ -50,6 +52,7 @@ const Instant = text("UtcInstant", (value) => {
   const time = Date.parse(value);
   return Number.isFinite(time) && new Date(time).toISOString() === value;
 });
+const Text = Schema.String.check(Schema.isMinLength(1));
 const Locator = text("AttemptLocator", (value) => decodeAttemptLocator(value).valid);
 const Currency = text("CurrencyCode", (value) => /^[A-Z]{3}$/u.test(value));
 const Finite = number("Finite", Number.isFinite);
@@ -81,7 +84,21 @@ const ArchivedConditionsSchema = Schema.Struct({
   displayName: Schema.optionalKey(Schema.String),
   labels: JsonObject,
   /** Omitted when the Adapter did not declare an identity. */
-  adapter: Schema.optionalKey(Schema.String),
+  adapter: Schema.optionalKey(
+    Schema.Struct({
+      name: Text,
+      contract: Text,
+      /** Omitted when the author did not claim a stable behavior. */
+      behaviorRevision: Schema.optionalKey(Text),
+    }),
+  ),
+  /** Every named model of the application. `default` repeats `model` and `reasoningEffort`. */
+  models: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ model: Schema.optionalKey(Schema.String), reasoningEffort: Schema.optionalKey(Schema.String) }),
+    ),
+  ),
   model: Schema.optionalKey(Schema.String),
   reasoningEffort: Schema.optionalKey(Schema.String),
   flags: JsonObject,
@@ -96,7 +113,8 @@ const ArchivedConditionsSchema = Schema.Struct({
 
 const ArchivedEvalSchema = Schema.Struct({
   evalId: DomainId,
-  evaluationKind: Schema.Literals(["pass", "score"]),
+  /** Omitted when neither the manifest nor a result says it. */
+  evaluationKind: Schema.optionalKey(Schema.Literals(["pass", "score"])),
   identityManifest: Json,
 });
 
@@ -176,7 +194,7 @@ const ArchivedGradingSchema = Schema.Struct({
 });
 
 const contentFields = {
-  niceevalVersion: Schema.String.check(Schema.isMinLength(1)),
+  niceevalVersion: Text,
   runId: Id,
   invocationId: Id,
   experimentId: DomainId,

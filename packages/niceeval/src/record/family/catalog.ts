@@ -27,6 +27,7 @@ import {
   attemptRunnerDiagnosticsRecordAttachmentPersistence,
   runRunnerDiagnosticsRecordAttachmentPersistence,
 } from "./runner-diagnostics/persistence.ts";
+import { interactionLogRecordAttachmentPersistence } from "./interaction-log/persistence.ts";
 import { sandboxCommandsRecordAttachmentPersistence } from "./sandbox-commands/persistence.ts";
 import { sourcesRecordAttachmentPersistence } from "./sources/persistence.ts";
 import { turnContextsRecordAttachmentPersistence } from "./turn-contexts/persistence.ts";
@@ -44,6 +45,7 @@ export const NiceEvalRecordAttachmentPersistences = Object.freeze([
   agentTurnsRecordAttachmentPersistence,
   turnContextsRecordAttachmentPersistence,
   sandboxCommandsRecordAttachmentPersistence,
+  interactionLogRecordAttachmentPersistence,
   attemptRunnerActivitiesRecordAttachmentPersistence,
   runRunnerActivitiesRecordAttachmentPersistence,
   attemptRunnerDiagnosticsRecordAttachmentPersistence,

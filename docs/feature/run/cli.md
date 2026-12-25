@@ -238,7 +238,10 @@ interface RunImportDocument {
 `--experiment <id-prefix>` 按 Experiment ID 路径前缀匹配已封口 Run，为每个匹配的 Experiment 导出覆盖其最新已发布单元格所需的 Run 集合与最新 Run 本身。
 
 导出文件剔除未选中的历史 Run、未引用的临时状态与项目内部会话。
-加上 `--public` 时，进一步裁剪重型内部附件族、原始断言大块 material 与锁文件或超大文件 diff。
+不带 `--public` 的导出保留[交互记录](../replayable-grading/architecture.md#interaction-log)，导入后才能重判。
+交互记录含 `test(t)` 每次调用的参数与完整结果，例如命令输出和文件内容，因此这种导出文件不适合公开分享。
+
+加上 `--public` 时，进一步裁剪重型内部附件族（包括[交互记录](../replayable-grading/architecture.md#interaction-log)）、原始断言大块 material 与锁文件或超大文件 diff。
 同时对保留载荷与源码正文做密钥与宿主机路径脱敏（默认采集 `.env`，可用 `--env-file <file>` 指定）并执行 fail-closed 泄漏检查；显式传入的 `--env-file` 不存在或为目录时直接拒绝。
 导出器重算全部 closure digest 与 Run seal digest；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 [Inspection SDK](../inspection/library.md#high-level-reader) 无差别打开。
 

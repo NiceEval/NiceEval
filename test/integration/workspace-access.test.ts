@@ -12,6 +12,7 @@ import {
   withOperational,
 } from "./fixtures/adapter-trace-usage-harness/harness.ts";
 import { readAssertionsList } from "./fixtures/judge-harness/harness.ts";
+import { readInteractionLogs } from "./fixtures/record-harness/interaction-logs.ts";
 
 interface ScenarioResult {
   readonly verdict: string;
@@ -37,6 +38,7 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
   let requiredPartialWithWitness: ScenarioResult;
   let bestEffortPartial: ScenarioResult;
   let bestEffortPathEscape: ScenarioResult;
+  let skipped: readonly { readonly verdict: string; readonly blocks: readonly unknown[] }[];
   let isoA: ScenarioResult;
   let isoB: ScenarioResult;
 
@@ -411,6 +413,21 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
           },
         });
       `,
+      ...Object.fromEntries(
+        [
+          ["escape-skip", "best-effort", "OP:ESCAPE"],
+          ["partial-skip", "required", "OP:PARTIAL"],
+        ].map(([name, collection, operation]) => [
+          `evals/${name}.eval.ts`,
+          `
+            import { defineEval } from "niceeval";
+            export default defineEval({
+              workspaceAccess: { collection: "${collection}" },
+              async test(t) { await t.send("${operation}"); t.skip("not today"); },
+            });
+          `,
+        ]),
+      ),
       "evals/escape.eval.ts": `
         import { defineEval } from "niceeval";
         export default defineEval({
@@ -450,7 +467,7 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
         export default defineExperiment({
           adapter,
           sandbox,
-          evals: ["req-complete", "req-partial", "best-partial", "escape"],
+          evals: ["req-complete", "req-partial", "best-partial", "escape", "escape-skip", "partial-skip"],
         });
       `,
       "experiments/reused.ts": `
@@ -473,6 +490,11 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
     requiredPartialWithWitness = suiteResults["req-partial"]!;
     bestEffortPartial = suiteResults["best-partial"]!;
     bestEffortPathEscape = suiteResults["escape"]!;
+    const logs = await readInteractionLogs(supportedProject.cwd, 1);
+    skipped = ["escape-skip", "partial-skip"].map((evalId) => {
+      const log = logs[evalId]!;
+      return { verdict: suiteResults[evalId]!.verdict, blocks: log.state === "replayable" ? [] : log.blocks };
+    });
 
     const reusedResults = await runAndInspect(supportedProject.cwd, "reused");
     isoA = reusedResults["iso-a"]!;
@@ -527,6 +549,16 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
   test("path escape errors Attempt unconditionally even under best-effort + optional + positive witness", () => {
     expect(bestEffortPathEscape.verdict).toBe("errored");
     expect(bestEffortPathEscape.errorCode).toBe("workspace-access.path-escape");
+  });
+
+  // @feature docs/feature/replayable-grading/README.md#regrade-equivalence
+  test("a skip hides the access problem from the Verdict but not from a later grading", () => {
+    // Without the skip, new source would turn an execution that must be errored into a passed one.
+    for (const { verdict, blocks } of skipped) {
+      expect(verdict).toBe("skipped");
+      expect(blocks).toContainEqual({ code: "recording-incomplete", detail: "workspace-access", interactions: [] });
+    }
+    expect(skipped).toHaveLength(2);
   });
 
   test("concurrent Attempts isolate Attempt-local workspace access collectors without cross-Attempt leakage", () => {

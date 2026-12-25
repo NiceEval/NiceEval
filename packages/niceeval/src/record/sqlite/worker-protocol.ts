@@ -122,6 +122,10 @@ export type RunCommand =
   | { readonly _tag: "run-damage"; readonly runId: string }
   | { readonly _tag: "run-archive-index" }
   | {
+      readonly _tag: "run-archive-place";
+      readonly input: import("../../run/storage/sqlite.ts").PlaceRunArchiveInput;
+    }
+  | {
       readonly _tag: "run-delete";
       readonly input: import("../../run/storage/types.ts").DeleteRunInput;
       readonly archiveRoot: string;

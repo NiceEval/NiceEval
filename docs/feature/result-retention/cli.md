@@ -67,7 +67,7 @@ interface RunUpgradeFailedDocument {
 | --- | --- |
 | `store-in-use` | 旧库旁有未合并的写入，可能有未完成的运行或未写成的归档。先用写出它的版本完成或恢复运行；确定不需要时，把旧库连同伴随文件移出项目 |
 | `store-newer` | 项目已由更新的 NiceEval 使用。改用那个版本；写命令同样以此拒绝 |
-| `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试。只有对话损坏时，删除该对话文件即可保留成绩 |
+| `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试。只有对话损坏时，删除该对话文件即可保留成绩。引用的 Run 没有归档时，先用写出旧库的版本执行 `run recover --orphaned` |
 | `run-archived` | `run export` 选中的 Run 或它引用的 Run 由归档载入，没有完整证据。按下文用原版本导出 |
 
 以上错误的退出码都是 1，且不改变旧库或归档。参数错误的退出码是 2。只读命令把 `archive-invalid` 作为警告，继续显示其它 Run。
@@ -90,6 +90,7 @@ Export it with niceeval@0.24.0 from the project copy that still has its original
 `show run:<run-id> --json` 不含这个字段。它只交付固定 cutoff 内的结果事实，归档状态是读取时对项目目录的观察。
 
 `archive-pending` 是警告，不改变退出码。修复目录权限或磁盘空间后，下一次写命令自动补写。升级 NiceEval 前应先消除这条警告。
+警告指向未收口的来源 Run 时，等它结束，或在它终止后执行警告中的 `run recover <run-id>`，见[未收口的来源](architecture.md#unfinished-origin)。
 
 ## 删除 Run 的归档
 

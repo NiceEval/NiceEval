@@ -69,6 +69,7 @@ import {
   recordAttemptCompletion,
 } from "./record/attachments.ts";
 import { adapterUsageForResult } from "./adapter-usage.ts";
+import { interactionLogAttachment, interactionLogForResult } from "./interaction-log/capture.ts";
 import { adapterAttachmentsForResult, releaseAdapterAttachments } from "./adapter-attachments.ts";
 import { adapterExecutionTracesForResult, validateExecutionTracePublication } from "./adapter-execution-trace.ts";
 import { executionTracesRecordCollection } from "../record/family/execution-traces/definition.ts";
@@ -847,6 +848,15 @@ export function openRunnerRecordCoordinator<E>(input: {
           if (sourceReceipts.agentTurns !== undefined) {
             yield* observability.write(
               active.session.records.write(NiceEvalRecordAttachments.agentTurns, sourceReceipts.agentTurns),
+            );
+          }
+          const interactionLog = interactionLogForResult(result);
+          if (interactionLog !== undefined) {
+            yield* observability.write(
+              active.session.records.write(
+                NiceEvalRecordAttachments.interactionLog,
+                interactionLogAttachment(interactionLog),
+              ),
             );
           }
           if (sourceReceipts.sandboxCommands !== undefined) {

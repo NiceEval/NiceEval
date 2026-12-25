@@ -15,7 +15,20 @@
       "round": 2,
       "suite": "smoke"
     },
-    "adapter": "codex",
+    "adapter": {
+      "name": "codex",
+      "contract": "agent",
+      "behaviorRevision": "7"
+    },
+    "models": {
+      "default": {
+        "model": "gpt-5",
+        "reasoningEffort": "high"
+      },
+      "reviewer": {
+        "model": "gpt-5-mini"
+      }
+    },
     "model": "gpt-5",
     "reasoningEffort": "high",
     "flags": {
@@ -300,5 +313,5 @@
       "assertions": []
     }
   ],
-  "digest": "436b2b18d5596a806232c664c05d17413d8dbb3274fc19583eaaf180d7eef7da"
+  "digest": "fcb7a06f22f0fb6be5e04e65312c9bb62926865db7da229ffb985ddbe71a3a66"
 }

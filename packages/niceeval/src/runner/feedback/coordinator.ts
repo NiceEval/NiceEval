@@ -80,6 +80,11 @@ export interface FeedbackCoordinator extends FeedbackSink {
    */
   start(plan: RunFeedbackPlan): void;
   /**
+   * invocation 在 start() 之前就失败时的唯一出口:追加规划期间收集的诊断并关闭 renderer。没有 plan,
+   * 也没有动态区域和 receipt;失败本身仍由调用方报告。start() 之后调用是 no-op。
+   */
+  finishUnstarted(diagnostics: readonly DiagnosticInput[]): Promise<void>;
+  /**
    * 任意 `RunFeedbackEvent` 的通用入口:lifecycle/tick/durable 都走这里。`diagnostic()`/
    * `activity()`/`interrupted()`/`reporterError()` 是构造 durable 事件的便捷封装,内部
    * 也调用这个方法,保证 typed lifecycle emitter 与 sink.ts 运行级出口
@@ -344,6 +349,13 @@ export function createFeedbackCoordinator(options: FeedbackCoordinatorOptions): 
     emit(event);
   }
 
+  async function finishUnstarted(diagnostics: readonly DiagnosticInput[]): Promise<void> {
+    if (phase !== "idle") return;
+    phase = "dynamicStopped";
+    for (const input of diagnostics) diagnostic(input);
+    await close();
+  }
+
   function onRendererError(e: unknown, context: string, fallbackMessage: string | undefined): void {
     const detail = e instanceof Error ? e.message : String(e);
     // renderer 自己崩了:这是「feedback sink 自己」的兜底出口,允许保留裸写(见 docs 的
@@ -418,6 +430,10 @@ export function createFeedbackCoordinator(options: FeedbackCoordinatorOptions): 
     }
     emit({ type: "summary", at: io.clock.now(), summary: input.summary, completion: input.completion });
     emit({ type: "receipt", at: io.clock.now(), receipt: input.receipt });
+    await close();
+  }
+
+  async function close(): Promise<void> {
     await queue.drain();
     try {
       await renderer.close?.();
@@ -435,6 +451,7 @@ export function createFeedbackCoordinator(options: FeedbackCoordinatorOptions): 
       return state;
     },
     start,
+    finishUnstarted,
     emit,
     forceRedraw,
     pausePrompt: (text) => {
