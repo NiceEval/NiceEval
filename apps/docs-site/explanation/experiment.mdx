@@ -21,13 +21,13 @@ export default defineExperiment({
 });
 ```
 
-- `agent`: what to evaluate. Put an already configured Adapter instance here. Pass the system's address and authentication to the Adapter when you create the instance, not in other Experiment fields.
+- `adapter`: what to evaluate. Put an already configured Adapter instance here. Pass the system's address and authentication to the Adapter when you create the instance, not in other Experiment fields.
 - `model` / `flags`: experiment conditions handed to the Adapter. `flags` only accepts flat strings, finite numbers, or booleans, and NiceEval does not interpret their meaning. When the Adapter declares `parseFlags`, the values are validated and normalized first, then handed to the Adapter through `ctx`. The Adapter forwards them with the request, and the application switches behavior based on the values. Model comparison (Tier 1) and feature A/B tests (Tier 3) both use this path. See [Integration tiers](/explanation/tier).
 - Run parameters such as `attempts`, `budget`, concurrency, and `sandbox`: how to run and how much. For the full field set, see [Write Experiments](/tutorials/write-experiment#common-fields).
 
-An Experiment also has a pair of Experiment-level Hooks, `setup` / `teardown`. They run once for the whole Experiment on your own machine, and start and stop services shared by all Attempts, such as a tunnel to an internal service or a mock server just for this Experiment.
+An Experiment also has a pair of Experiment-level Hooks, `before` / `after`. They run once for the whole Experiment on your own machine, and start and stop services shared by all Attempts, such as a tunnel to an internal service or a mock server just for this Experiment.
 
-`setup` runs before the first Attempt of this Experiment starts. `teardown` runs after all Attempts finish, and also runs when the run is interrupted. But `teardown` runs only if `setup` has already run.
+`before` runs before the first Attempt of this Experiment starts. `after` runs after all Attempts finish, and also runs when the run is interrupted. But `after` runs only if `before` has already started.
 
 To prepare the environment inside a Sandbox for the whole Experiment, attach the preparation steps to `.before()` on the `sandbox` field. Steps whose content does not change can be reused next time. Dynamic callbacks can register cleanup with `context.onCleanup()`. See [Start shared services for an Experiment](/tutorials/experiment-services) and [Sandbox · Prepare the Sandbox in a deterministic order](/tutorials/sandbox-providers#prepare-the-sandbox-in-order).
 
@@ -42,6 +42,6 @@ Put values used only to group reports, which do not affect the run, in `labels`.
 ## Related reading
 
 - [Write Experiments](/tutorials/write-experiment) — Compare models and prompts, read comparison results, and common fields.
-- [Start shared services for an Experiment](/tutorials/experiment-services) — How to write `setup` / `teardown` and when they run.
+- [Start shared services for an Experiment](/tutorials/experiment-services) — How to write `before` / `after` and when they run.
 - [Eval cases](/explanation/evals) — The other half: what an eval case is, its lifecycle, and its verdicts.
 - [Tier](/explanation/tier) — The tier in which `model` and `flags` each take effect.

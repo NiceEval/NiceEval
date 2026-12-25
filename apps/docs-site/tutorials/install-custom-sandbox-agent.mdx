@@ -44,7 +44,7 @@ export default defineSandboxAgent({
   install,
   installers: [installer],
 
-  async setup(sandbox) {
+  async before(sandbox) {
     await sandbox.writeText(".my-agent/config.json", JSON.stringify({ telemetry: true }));
   },
 
@@ -67,7 +67,7 @@ This example assumes `my-agent run --json` outputs a JSON object compatible with
 
 - Write the CLI's exact version in `identity.version`, not `latest`. When the version changes silently, two eval runs are not comparing the same Agent.
 - When the version stays the same but the installation steps change, raise `identity.revision` as well.
-- `setup` only writes auth and run configuration. Leave installation to `installer`, so the version is checked before every Attempt starts.
+- `before` only writes auth and run configuration. Leave installation to `installer`, so the version is checked before every Attempt starts.
 - The text in `progress` is shown in the terminal while checking, installing, and when ready.
 
 ## Run it in an Experiment

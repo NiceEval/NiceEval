@@ -638,7 +638,7 @@ export default defineAgent({
   name: "my-openai-compat-agent",
   evidenceCoverage: completeEvidenceCoverage,
   async send(input) {
-    const res = await client.chat.completions.create({ messages: [...], tools });
+    const res = await client.chat.completions.create({ model, messages, tools });
     return turnFromChatCompletion(res);
   },
 });

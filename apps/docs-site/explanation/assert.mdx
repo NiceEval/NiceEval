@@ -9,7 +9,9 @@ NiceEval evaluates by Assertion, and one Assertion is one check. When you call `
 There is no step where you first create a check object and then hand it to another API to run. The handle returned by the call only configures the Assertion just registered, for example to add a label, set a gate, or score it.
 
 ```ts
-import { includes } from "niceeval/expect";
+import { defineGrade, includes } from "niceeval/expect";
+
+const answerQuality = defineGrade({ rubric: "Rate how completely and correctly the answer addresses the question." });
 
 t.check(turn.reply, includes("Completed")).label("Reply says it completed");
 turn.succeeded().label("Turn completed");
@@ -32,7 +34,7 @@ import { equals, includes, matches, satisfies, toolMatch } from "niceeval/expect
 t.check(turn.reply, includes("Order confirmed"));
 t.check(turn.data, equals({ status: "refund", amount: 42 }));
 t.check(turn.data, matches(OrderSchema));
-t.check(turn.reply.length, satisfies("Reply is not empty", (length) => length > 0));
+t.check(turn.reply.length, satisfies("Reply is not empty", (length: number) => length > 0));
 ```
 
 ## Common Match Reference
@@ -77,6 +79,10 @@ turn.calledTool(toolMatch("read_file").exactly(2)).label("Reads twice");
 Continuous-value checks and Judges give measurements between 0 and 1. With `.gate(minimum)` on the handle, falling below the minimum gives `failed`.
 
 ```ts
+import { defineGrade } from "niceeval/expect";
+
+const actionableQuality = defineGrade({ rubric: "Rate whether each step can be carried out as written." });
+
 t.check({ task, answer: turn.reply }, actionableQuality)
   .gate(0.8).label("Actionable steps");
 ```

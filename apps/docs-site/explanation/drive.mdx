@@ -14,7 +14,7 @@ Before writing an assertion or Judge check, make the Agent do something. **Drive
 const turn = await t.send("What's the weather like in Brooklyn today?");
 
 turn.reply;   // The last assistant message
-turn.data;      // Structured output: present only if this send declared output; its type follows that declaration (below)
+turn.data;      // Structured output, if the Adapter reported any (below)
 turn.status;    // "completed" | "failed" | "waiting"
 turn.events;    // This turn's StreamEvent[]
 turn.usage;     // { inputTokens, outputTokens, ... }, only if the Adapter reported it
@@ -23,16 +23,15 @@ turn.succeeded().label("Turn completed"); // This turn did not fail or remain on
 
 `t.main` is the main session, the conversation that `t.send()` uses. `t.main.reply` is its last assistant message, and `t.main.events` is its full accumulated event stream. `t` itself has neither field, because it represents the whole Attempt, which can contain several sessions.
 
-When you need structured output, declare `output` on `send` using a Standard Schema such as zod. The declaration both asks the application for that output and supplies the type of `turn.data`:
+When the application answers with a structured object, the Adapter puts it in `turn.data`. Check its shape with `matches`, which accepts a Standard Schema such as zod, and its values with `equals`:
 
 ```ts
-const turn = await t.send("What is the total amount on this invoice?", {
-  output: z.object({ amount: z.number(), currency: z.string() }),
-});
-t.check(turn.data.amount, equals(3200));   // turn.data is { amount: number; currency: string }
+const turn = await t.send("What is the total amount on this invoice?");
+t.check(turn.data, matches(z.object({ amount: z.number(), currency: z.string() })));
+t.check(turn.data, equals({ amount: 3200, currency: "USD" }));
 ```
 
-The Runner validates the value against the declaration immediately after the Adapter returns. If `data` does not match, the turn is immediately `failed` and reports the difference. A turn that did not declare `output` has no `turn.data`. It is not a pocket for “whatever the Agent happened to return”; the field exists only when you declare it and is strongly typed when it does.
+The type of `turn.data` is `JsonValue | undefined`. It is `undefined` when the Adapter did not report structured output for this turn.
 
 <Tip>
 `turn.succeeded()` looks only at this turn: its `status` and whether it is waiting for an unanswered HITL request. A plain `t.send()` already stops on a failed Turn, so you only need this check when stopping at `waiting` should also count as not passing.

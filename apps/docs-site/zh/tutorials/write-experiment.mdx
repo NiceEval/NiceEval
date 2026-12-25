@@ -175,7 +175,7 @@ evals: (eval) => eval.id.startsWith("coding/") && eval.tags.includes("coding"),
 | `labels` | 只用于报告分组的标注，Adapter 和评估用例都读不到 |
 | `sandbox` | Coding Agent 使用的 Sandbox，见 [Sandbox](/zh/tutorials/sandbox-providers) |
 | `plugins` | 复用一整套运行条件，见 [Plugin](/zh/tutorials/plugins) |
-| `setup` / `teardown` | 启动和关闭整个实验共用的服务，见[启动实验共享服务](/zh/tutorials/experiment-services) |
+| `before` / `after` | 启动和关闭整个实验共用的服务，见[启动实验共享服务](/zh/tutorials/experiment-services) |
 | `sharedState` | 跨多次运行共享状态时的独占 key，见[启动实验共享服务](/zh/tutorials/experiment-services#跨-attempt-保存状态) |
 
 字段全集见 [defineExperiment 参考](/zh/reference/define-experiment)。

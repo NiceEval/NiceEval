@@ -123,9 +123,10 @@ export default defineExperiment({
         ".nowledge/config.json",
         JSON.stringify({ url: tunnel!.url, apiKey: tunnel!.apiKey }),
       );
-      await loadMemoryState(sandbox, ctx.experimentId);
+      // 这段 .before() 属于 Experiment，所以 owner.id 就是实验 ID
+      await loadMemoryState(sandbox, ctx.owner.id);
       ctx.onCleanup(async (sandbox) => {
-        await saveMemoryState(sandbox, ctx.experimentId);
+        await saveMemoryState(sandbox, ctx.owner.id);
       });
     }),
   async before(ctx) {

@@ -377,30 +377,41 @@ OpenSandbox 创建请求不自动重试，因为连接中断时，服务可能�
 `create` 拿到的 `feedback` 用来报告创建阶段的状态，比如分配实例、拉镜像或恢复快照：
 
 ```ts
-import { defineSandbox } from "niceeval/sandbox";
+import { Effect } from "effect";
+import { CustomSandboxMaterializationError, defineSandbox } from "niceeval/sandbox";
 
 export default defineSandbox({
   name: "modal",
+  targetPlatform: { _tag: "Linux", os: "linux", arch: "x64", libc: "gnu" },
   recommendedConcurrency: 8,
-  async create({ timeout, runtime, feedback }) {
-    feedback.progress({ message: "分配 Modal Sandbox" });
-    const instance = await allocateModal({ timeout, runtime });
+  create: ({ deadline, runtime, feedback }) =>
+    Effect.tryPromise({
+      try: async () => {
+        feedback.progress({ message: "分配 Modal Sandbox" });
+        const instance = await allocateModal({ deadline, runtime });
 
-    if (instance.usedFallbackRegion) {
-      feedback.diagnostic({
-        code: "modal-fallback-region",
-        level: "warning",
-        message: `主区域不可用，使用 ${instance.region}`,
-        data: { region: instance.region },
-      });
-    }
+        if (instance.usedFallbackRegion) {
+          feedback.diagnostic({
+            code: "modal-fallback-region",
+            level: "warning",
+            message: `主区域不可用，使用 ${instance.region}`,
+            data: { region: instance.region },
+          });
+        }
 
-    return new ModalSandbox(instance);
-  },
+        return new ModalSandbox(instance);
+      },
+      catch: (cause) =>
+        new CustomSandboxMaterializationError({
+          code: "modal-allocation-failed",
+          message: "Modal Sandbox 分配失败",
+          cause: cause instanceof Error ? cause : new Error(String(cause)),
+        }),
+    }),
 });
 ```
 
-返回值实现 `Sandbox` 接口即可。`recommendedConcurrency` 是没有其它设置时的默认并发数。
+`create` 返回一个 Effect：成功时给出你的实例，失败时给出 `CustomSandboxMaterializationError`。实例实现 `CustomProviderSandbox`，包括命令、文件传输和 `stop()`；`upload`、`runCommandOrThrow`、`runShellOrThrow` 和后台命令由 NiceEval 补上。`targetPlatform` 写明实例的操作系统和架构。`recommendedConcurrency` 是没有其它设置时的默认并发数。
 
 不要把 Provider SDK 的原始日志直接写到宿主进程的 `stdout` / `stderr`：临时状态用 `feedback.progress`，需要保留的问题用 `feedback.diagnostic`，无法创建环境时抛错。这样终端的进度面板不会被日志打乱，CI 里也只有一份有序的输出。
 

@@ -49,26 +49,31 @@ Adapter 直接读取应用已有的协议、执行记录和状态，不另造一
 
 ```ts
 import { and, countWhere, equals, greaterThan } from "niceeval/expect";
+import { game } from "../application.ts";
 
-// 指定人物中，生命值恰为 0 的有 3 个。
-t.hp(npcMatch({ ids }), countWhere(equals(0), equals(3))).gate();
+export default game.defineScoreEval({
+  async test(t) {
+    // 指定人物中，生命值恰为 0 的有 3 个。
+    t.hp(npcMatch({ ids }), countWhere(equals(0), equals(3))).gate();
 
-// 同一行动的身份、模型结果、决策采用与操作类型必须同时满足。
-t.systemOne(and(
-  npcMatch({ id }),
-  modelMatch({ outcome: "succeeded" }),
-  decisionMatch({ outcome: "adopted" }),
-  operationMatch({ ids: operationIds }),
-)).gate();
+    // 同一行动的身份、模型结果、决策采用与操作类型必须同时满足。
+    t.systemOne(and(
+      npcMatch({ id }),
+      modelMatch({ outcome: "succeeded" }),
+      decisionMatch({ outcome: "adopted" }),
+      operationMatch({ ids: operationIds }),
+    )).gate();
 
-// 选择指定货箱，要求它仍有耐久且位于目标位置。
-t.objects(
-  objectMatch({ id: 剧本.carry.objectId }),
-  and(
-    durabilityMatch(greaterThan(0)),
-    positionMatch({ map: 剧本.map.name, ...剧本.destination }),
-  ),
-).score(50);
+    // 选择指定货箱，要求它仍有耐久且位于目标位置。
+    t.objects(
+      objectMatch({ id: 剧本.carry.objectId }),
+      and(
+        durabilityMatch(greaterThan(0)),
+        positionMatch({ map: 剧本.map.name, ...剧本.destination }),
+      ),
+    ).score(50);
+  },
+});
 ```
 
 这段代码里，每个条件都能直接读到：

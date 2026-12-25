@@ -44,7 +44,7 @@ export default defineSandboxAgent({
   install,
   installers: [installer],
 
-  async setup(sandbox) {
+  async before(sandbox) {
     await sandbox.writeText(".my-agent/config.json", JSON.stringify({ telemetry: true }));
   },
 
@@ -67,7 +67,7 @@ export default defineSandboxAgent({
 
 - `identity.version` 写 CLI 的精确版本，不要写 `latest`。版本悄悄变了，两次评估比的就不是同一个 Agent。
 - 版本不变、但安装步骤改了时，同时提高 `identity.revision`。
-- `setup` 只写鉴权和运行配置。安装交给 `installer`，这样每个 Attempt 开始前都会先检查版本。
+- `before` 只写鉴权和运行配置。安装交给 `installer`，这样每个 Attempt 开始前都会先检查版本。
 - `progress` 里的文案会在检查、安装和就绪时显示在终端上。
 
 ## 在 Experiment 中运行

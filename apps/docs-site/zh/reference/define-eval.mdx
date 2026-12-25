@@ -573,6 +573,10 @@ Optional human-readable label (e.g. "before", "after") for inspection and displa
 例如，直接使用 `instructionFollowing()` 的实例：
 
 ```ts
+import { instructionFollowing } from "niceeval/expect";
+
+const followsInstructions = instructionFollowing();
+
 t.check(
   { instructions: ["说明集合地点", "不要编造具体时间"], output: post.content },
   followsInstructions,

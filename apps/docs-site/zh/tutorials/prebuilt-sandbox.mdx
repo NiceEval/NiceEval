@@ -205,4 +205,4 @@ await restoreCheckpoint(nextSandbox, data);
 
 要让这些目录在 Attempt 之间延续，在动态 `.before()` 里调用 `restoreCheckpoint()`。恢复成功后，用 `context.onCleanup()` 登记 `createCheckpoint()`，这样回存会在 Sandbox 销毁之前完成。
 
-`sandboxReuse: true` 只在一次 `niceeval exp` 命令内部保留同一台 Sandbox。几个终端同时运行、都要读写同一份 checkpoint 时，在 Experiment 顶层声明 `sharedState: { key }`。NiceEval 在 Experiment `setup` 和创建 Sandbox 之前取得这个 key 的租约，等 checkpoint 回存、Sandbox 销毁和 Experiment `teardown` 都完成后才释放。它只保证同一时刻只有一方在用，不负责保存 checkpoint、出错回滚或跨机器协调。
+`sandboxReuse: true` 只在一次 `niceeval exp` 命令内部保留同一台 Sandbox。几个终端同时运行、都要读写同一份 checkpoint 时，在 Experiment 顶层声明 `sharedState: { key }`。NiceEval 在 Experiment `before` 和创建 Sandbox 之前取得这个 key 的租约，等 checkpoint 回存、Sandbox 销毁和 Experiment `after` 都完成后才释放。它只保证同一时刻只有一方在用，不负责保存 checkpoint、出错回滚或跨机器协调。

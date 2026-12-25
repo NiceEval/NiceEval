@@ -9,7 +9,9 @@ NiceEval 按 Assertion 评估，一条 Assertion 就是一项检查。调用 `t.
 没有“先创建一个检查对象，再交给另一个 API 执行”这一步。调用返回的 handle 只用来配置刚登记的这一条，例如加标签、设门槛或计分。
 
 ```ts
-import { includes } from "niceeval/expect";
+import { defineGrade, includes } from "niceeval/expect";
+
+const answerQuality = defineGrade({ rubric: "评价回答是否完整、正确地解决了问题。" });
 
 t.check(turn.reply, includes("完成")).label("回复说明完成");
 turn.succeeded().label("Turn 完成");
@@ -32,7 +34,7 @@ import { equals, includes, matches, satisfies, toolMatch } from "niceeval/expect
 t.check(turn.reply, includes("订单已确认"));
 t.check(turn.data, equals({ status: "refund", amount: 42 }));
 t.check(turn.data, matches(OrderSchema));
-t.check(turn.reply.length, satisfies("回复不是空文本", (length) => length > 0));
+t.check(turn.reply.length, satisfies("回复不是空文本", (length: number) => length > 0));
 ```
 
 ## 常用 Match 速查
@@ -77,6 +79,10 @@ turn.calledTool(toolMatch("read_file").exactly(2)).label("读取两次");
 连续值检查和 Judge 给出 0 到 1 之间的测量值。在 handle 上写 `.gate(minimum)`，低于最低分就判 `failed`。
 
 ```ts
+import { defineGrade } from "niceeval/expect";
+
+const actionableQuality = defineGrade({ rubric: "评价每一步能否照着执行。" });
+
 t.check({ task, answer: turn.reply }, actionableQuality)
   .gate(0.8).label("步骤可执行");
 ```

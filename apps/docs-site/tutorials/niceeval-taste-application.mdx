@@ -49,26 +49,31 @@ This fragment assumes the application is connected. Combinators come from `nicee
 
 ```ts
 import { and, countWhere, equals, greaterThan } from "niceeval/expect";
+import { game } from "../application.ts";
 
-// Exactly three of the selected characters have zero health.
-t.hp(npcMatch({ ids }), countWhere(equals(0), equals(3))).gate();
+export default game.defineScoreEval({
+  async test(t) {
+    // Exactly three of the selected characters have zero health.
+    t.hp(npcMatch({ ids }), countWhere(equals(0), equals(3))).gate();
 
-// Identity, model outcome, adopted decision, and operation type must match on the same action.
-t.systemOne(and(
-  npcMatch({ id }),
-  modelMatch({ outcome: "succeeded" }),
-  decisionMatch({ outcome: "adopted" }),
-  operationMatch({ ids: operationIds }),
-)).gate();
+    // Identity, model outcome, adopted decision, and operation type must match on the same action.
+    t.systemOne(and(
+      npcMatch({ id }),
+      modelMatch({ outcome: "succeeded" }),
+      decisionMatch({ outcome: "adopted" }),
+      operationMatch({ ids: operationIds }),
+    )).gate();
 
-// Select the crate and require remaining durability and the destination position.
-t.objects(
-  objectMatch({ id: scenario.carry.objectId }),
-  and(
-    durabilityMatch(greaterThan(0)),
-    positionMatch({ map: scenario.map.name, ...scenario.destination }),
-  ),
-).score(50);
+    // Select the crate and require remaining durability and the destination position.
+    t.objects(
+      objectMatch({ id: scenario.carry.objectId }),
+      and(
+        durabilityMatch(greaterThan(0)),
+        positionMatch({ map: scenario.map.name, ...scenario.destination }),
+      ),
+    ).score(50);
+  },
+});
 ```
 
 Every condition is visible:

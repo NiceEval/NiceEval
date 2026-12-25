@@ -114,11 +114,11 @@ Below is a mixed batch: a global concurrency limit of 3, `fast` is an ordinary E
 
 This diagram shows three things:
 
-- **`slow` always occupies one lane.** Its second Attempt waits until the first one's `teardown` and Sandbox destruction finish. Other Experiments in the batch are not affected and keep using the remaining capacity.
+- **`slow` always occupies one lane.** Its second Attempt waits until the first one's `after` and Sandbox destruction finish. Other Experiments in the batch are not affected and keep using the remaining capacity.
 - **Capacity goes first to the Experiment that still has the most rounds to run.** Running fast and slow Experiments in one command is safe. You do not need to split them into batches by hand or reserve capacity for fast tasks. Fast tasks fill available capacity automatically.
 - **An Attempt backing off to retry gives up its global capacity, but not its Experiment's own capacity.** So when you hit rate limits, `running` in the live panel can exceed the limit, by exactly the number of Attempts backing off. At any moment, the work actually executing still does not exceed the limit. Concurrency control has not failed.
 
-Attempts waiting for Experiment-level `setup` (starting a tunnel, starting shared services) do not consume concurrency capacity and show as `queued` in the counts. So when a tunnel is slow to start, the panel shows "0 running, N queued" for a long time; the problem is in `setup`, not in the concurrency configuration.
+Attempts waiting for Experiment-level `before` (starting a tunnel, starting shared services) do not consume concurrency capacity and show as `queued` in the counts. So when a tunnel is slow to start, the panel shows "0 running, N queued" for a long time; the problem is in `before`, not in the concurrency configuration.
 
 ## Confirm in the live panel that concurrency took effect
 
@@ -137,7 +137,7 @@ During the run, watch the top-line counts:
 ```
 
 - `running` stays at the limit while `queued` drops steadily: concurrency is the bottleneck. If the machine still has capacity, raise it.
-- `running` stays below the limit for a long time: the bottleneck is elsewhere. It may be the Experiment's own cap, Provider capacity, or waiting for Experiment-level `setup`. Attempts waiting for capacity show `waiting for provider capacity` on their activity line.
+- `running` stays below the limit for a long time: the bottleneck is elsewhere. It may be the Experiment's own cap, Provider capacity, or waiting for Experiment-level `before`. Attempts waiting for capacity show `waiting for provider capacity` on their activity line.
 
 ## Run serially when Attempts share state
 
@@ -155,7 +155,7 @@ export default defineExperiment({
 
 `maxConcurrency: 1` only makes the Attempts within this one `niceeval exp` command serial. When another terminal runs at the same time, `sharedState.key` ensures the two sides never modify the same checkpoint at once:
 
-- The lease is acquired before the Experiment's and Sandbox's `.before()`, and released only after Sandbox cleanup, Provider finalization, and Experiment `teardown` all finish.
+- The lease is acquired before the Experiment's and Sandbox's `.before()`, and released only after Sandbox cleanup, Provider finalization, and Experiment `after` all finish.
 - The waiting side does not create a Sandbox early. After it gets the lease, it continues with its own plan and does not read or reuse the other side's results.
 
 `sharedState` only prevents simultaneous modification. It does not save the checkpoint, and it does not handle atomic commit, rollback, or recovery from a half-finished write after a forced kill. Write back atomically when you can. When you cannot, switch to a new key and rebuild from a clean state. Coordination across machines still needs external orchestration.
@@ -166,7 +166,7 @@ When only one Agent service is often rate-limited, also set `maxConcurrency: N` 
 
 ### Store Hook state by Sandbox
 
-Under concurrency, the same module serves several Sandboxes at once. A handle obtained in `setup` cannot be stored in an ordinary module variable, or the next concurrent Attempt overwrites it. Store and look it up keyed by the Sandbox instance:
+Under concurrency, the same module serves several Sandboxes at once. A handle obtained in `before` cannot be stored in an ordinary module variable, or the next concurrent Attempt overwrites it. Store and look it up keyed by the Sandbox instance:
 
 ```ts
 const fixtures = new WeakMap<Sandbox, { repoUrl: string; destroy(): Promise<void> }>();

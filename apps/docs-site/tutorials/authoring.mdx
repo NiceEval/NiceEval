@@ -223,36 +223,32 @@ export default defineEval({
 
 ## Prepare and clean up external resources
 
-Some evals create temporary resources outside the Sandbox, for example a temporary repository on a shared Git service. Use `setup` to prepare and `teardown` to clean up; each runs once per Attempt:
+Some evals create temporary resources outside the Sandbox, for example a temporary repository on a shared Git service. Create the resource in `test(t)` and register its release with `t.onCleanup()` right away:
 
 ```ts
 // evals/pr-review/close-outdated.eval.ts
 import { defineEval } from "niceeval";
-import type { Sandbox } from "niceeval/sandbox";
-
-// Multiple Attempts of the same eval run concurrently and share this module, so store per sandbox instead of in a plain module variable
-const fixtures = new WeakMap<Sandbox, { repoUrl: string; destroy(): Promise<void> }>();
 
 export default defineEval({
-  async setup(sandbox, ctx) {
-    ctx.progress({ message: "Creating temporary repository" });
+  async test(t) {
+    t.progress({ message: "Creating temporary repository" });
     const fixture = await createFixtureRepo("pr-review/close-outdated");
-    fixtures.set(sandbox, fixture);
-    await sandbox.runCommand("git", ["clone", fixture.repoUrl, "workspace"]);
+    t.onCleanup(() => fixture.destroy());
+
+    await t.sandbox.runCommandOrThrow("git", ["clone", fixture.repoUrl, "workspace"]);
+    await t.send("Close the outdated pull requests.");
+    // Assert which pull requests are closed
   },
-  async teardown(sandbox) {
-    await fixtures.get(sandbox)?.destroy(); // May not exist if setup failed partway
-  },
-  async test(t) { /* Have the Agent close outdated PRs, then assert */ },
 });
 ```
 
 Key points:
 
-- Most evals do not need `teardown`. Files written into the Sandbox and installed dependencies disappear when the Sandbox is destroyed. Only resources outside the Sandbox need manual cleanup.
-- Once `setup` has started, `teardown` always runs, even if `setup` throws, so guard against resources that were never created.
-- When `teardown` throws or exceeds 30 seconds, it only records a `teardown-failed` diagnostic and does not change the conclusion this Attempt already reached. To make a check affect the conclusion, put it in `setup` or `test`.
-- When `attempts` is greater than 1, multiple Attempts of the same eval run concurrently. Store handles in a `WeakMap` keyed by `sandbox`, one per Attempt, so they do not overwrite each other.
+- Most evals do not need `t.onCleanup()`. Files written into the Sandbox and installed dependencies disappear when the Sandbox is destroyed. Only resources outside the Sandbox need manual cleanup.
+- Registered cleanups run after the test and its Judges finish, in reverse registration order. They also run when `test(t)` throws or is cancelled.
+- When a cleanup throws or exceeds 30 seconds, it only records a `teardown-failed` diagnostic and does not change the conclusion this Attempt already reached. To make a check affect the conclusion, write it as an assertion in `test(t)`.
+- When `attempts` is greater than 1, multiple Attempts of the same eval run concurrently. Keep handles in local variables inside `test(t)`, not in module variables, so they do not overwrite each other.
+- To prepare the Sandbox itself, use `.before()`; see [Prepare the Sandbox in order](/tutorials/sandbox-providers#prepare-the-sandbox-in-order).
 
 The full order of these steps in one Attempt:
 
@@ -261,18 +257,19 @@ The full order of these steps in one Attempt:
   hint="Hover to pause"
   note={<>The cleanup phase does not count toward this Attempt's duration. Use <code>niceeval show @&lt;attempt-locator&gt; timing</code> to see how long each step actually took.</>}
   phases={[
-    { name: "experiment.setup", what: "Start the experiment's shared services", times: "Once per experiment" },
+    { name: "experiment.before", what: "Start the experiment's shared services", times: "Once per experiment" },
     { name: "sandbox.queue", what: "Wait for concurrency capacity", times: "Every Attempt" },
     { name: "sandbox.create", what: "Provider creates the Sandbox", times: "Once per Sandbox" },
     { name: "sandbox.prepare", what: "Restore cache, run preparation steps", times: "Once per Sandbox" },
+    { name: "agent.install", what: "Check the Agent CLI and install it when needed", times: "Every Attempt" },
     { name: "workspace.baseline", what: "Record the file baseline", times: "Every Attempt" },
-    { name: "eval.setup", what: "This eval's preparation", times: "Every Attempt" },
-    { name: "agent.setup", what: "Install the Agent CLI, write configuration", times: "Every Attempt" },
+    { name: "agent.before", what: "Write the Agent's credentials and configuration", times: "Every Attempt" },
     { name: "eval.run", what: "The whole test(t)", times: "Every Attempt" },
     { name: "workspace.diff", what: "Work out which files the Agent changed", times: "Every Attempt" },
     { name: "assertions.evaluate", what: "Compute assertions and the verdict, including the Judge", times: "Every Attempt" },
-    { name: "eval.teardown", what: "This eval's cleanup", times: "Every Attempt" },
-    { name: "sandbox.teardown", what: "Run cleanup steps, destroy the Sandbox", times: "Once per Sandbox" },
+    { name: "agent.after", what: "Clean up the Agent's own resources", times: "Every Attempt" },
+    { name: "sandbox.cleanup", what: "Run registered cleanups, including t.onCleanup()", times: "Every Attempt" },
+    { name: "sandbox.stop", what: "Destroy the Sandbox", times: "Once per Sandbox" },
   ]}
 />
 
