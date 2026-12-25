@@ -74,7 +74,7 @@ export default defineExperiment({
       `,
       changeFrequency: changeFrequency.rare,
     })),
-  agent: codexAgent(),
+  adapter: codexAgent(),
 });
 ```
 

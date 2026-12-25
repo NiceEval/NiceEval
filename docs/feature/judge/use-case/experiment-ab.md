@@ -20,7 +20,7 @@ import { defineExperiment } from "niceeval";
 import { OpenAIProvider } from "niceeval/judge";
 
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   evals: ["explanations/"],
   judge: OpenAIProvider({ model: "judge-model-a", timeoutMs: 30_000 }),
   labels: { judge: "openai-a" },

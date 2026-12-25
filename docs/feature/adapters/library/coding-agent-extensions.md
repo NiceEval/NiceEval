@@ -170,7 +170,7 @@ import { defineExperiment } from "niceeval";
 import { codexAgent } from "niceeval/adapter";
 
 export default defineExperiment({
-  agent: codexAgent(),
+  adapter: codexAgent(),
   attempts: 5,
 });
 ```
@@ -181,7 +181,7 @@ import { defineExperiment } from "niceeval";
 import { codexAgent } from "niceeval/adapter";
 
 export default defineExperiment({
-  agent: codexAgent({
+  adapter: codexAgent({
     skills: [{ kind: "local", path: "skills/review/SKILL.md" }],
   }),
   attempts: 5,

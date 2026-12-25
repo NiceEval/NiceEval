@@ -325,7 +325,7 @@ export default defineExperiment({
       command: "mempal --version | grep -q '^0.9.0$' || (npm install -g mempal@0.9.0 && mempal --version | grep -q '^0.9.0$')",
       changeFrequency: changeFrequency.rare,
     })),
-  agent: codexAgent(),
+  adapter: codexAgent(),
 });
 ```
 

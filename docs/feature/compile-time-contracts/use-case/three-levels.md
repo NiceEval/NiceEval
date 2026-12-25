@@ -68,7 +68,7 @@ report.tsx(24,32): error TS2820: Type '"passRat"' is not assignable to type 'Evi
 
 ```js
 // experiments/legacy.config.js
-export default defineExperiment({ id: "codex", agent: "codex" });
+export default defineExperiment({ id: "codex", adapter: "codex" });
 ```
 
 作者跑 `pnpm exec niceeval run weather --experiment legacy`，加载这个文件时中止：
