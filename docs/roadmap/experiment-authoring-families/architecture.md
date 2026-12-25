@@ -30,7 +30,7 @@ NiceEval 不把它自动复制成独立闭包，也不把它升级成一次 fami
 function member(input: MemberInput): ExperimentDefinitionInput {
   const lifecycle = serviceLifecycle(input.service);
   return {
-    agent: input.agent(lifecycle.endpoint),
+    adapter: input.agent(lifecycle.endpoint),
     setup: lifecycle.setup,
     teardown: lifecycle.teardown,
   };
