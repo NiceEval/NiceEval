@@ -293,7 +293,8 @@ describe("CLI show aspects, JSON lines, links, compare, and diagnostics", () => 
              t.check(true, equals(true)).label("used cli");
              await t.check(false, equals(true)).label("stop only").require();
              t.check(false, equals(true)).gate().label("skipped after stop");
-           } });`,
+           } });
+           // niceeval-lint-disable-file assertion/score-eval-dangling-check`,
         ),
         writeFile(
           join(cwd, "evals", "stopped.eval.ts"),

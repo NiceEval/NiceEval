@@ -186,7 +186,10 @@ test("lists equal titles independently and falls back to the full ID", () => {
   expect(experiments.map((entry: { experimentId: string }) => entry.experimentId)).toEqual([...titles.keys()]);
   expect(unknownSelector).toMatchObject({ code: 2 });
   expect(invalid).toMatchObject({ code: 2 });
-  expect(invalid.out).toBe("");
+  expect(JSON.parse(invalid.out)).toMatchObject({
+    event: "preflight-failed",
+    diagnostics: [{ severity: "error", file: "experiments/compare/primary.ts" }],
+  });
 });
 
 // @feature docs/feature/experiment-authoring-display-names/README.md#presentation-snapshot

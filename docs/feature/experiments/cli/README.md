@@ -102,7 +102,8 @@ Assertions/Observability 缺失、partial、损坏或不支持，或 timing 超�
 
 规则 ID 与 [`niceeval lint`](../../lint/cli.md#内置规则) 相同，但启动前检查的判定更窄，拿不准就不报。以下写法都不拦：
 
-- 定义不是直接从 `niceeval` 导入，或 `test` 不是就地写出的函数。
+- 默认导出不是单个就地写出 `test(t)` 的定义，或定义函数不是直接从 `niceeval` 导入。
+- `t` 传给其它函数，而那里可能跳过这次运行：Eval 加载的项目模块里出现 `skip` 一词，或有模块来自第三方包、无法静态确定，都按可能处理。
 - 接收者不能确定是 `t`、它的 Session 或 Turn，例如 `schema.check(...)`。
 - 句柄存进变量、作为参数传递或被返回，用途可能写在别处。
 - 语句在 `if`、循环、回调、`switch`、带 `catch` 的 `try` 或短路表达式里，不一定执行。
@@ -121,7 +122,7 @@ Assertions/Observability 缺失、partial、损坏或不支持，或 timing 超�
 {"event":"preflight-failed","diagnostics":[{"ruleId":"assertion/score-in-pass-eval","severity":"error","file":"evals/refund.eval.ts","line":9,"column":5,"message":"…","suggestion":"…"}]}
 ```
 
-加载与选择阶段的失败（缺少默认导出、语法错误、同一 Experiment 混用通过制与计分制）也用这个事件输出，`--json` 的 stdout 不为空。没有源码位置的失败省略 `file`、`line` 与 `column`，没有对应规则的省略 `ruleId`。
+加载与选择阶段的失败（缺少默认导出、语法错误、选择没有命中、同一 Experiment 混用通过制与计分制）也用这个事件输出，`--json` 的 stdout 不为空。没有源码位置的失败省略 `file`、`line` 与 `column`，没有对应规则的省略 `ruleId`。
 
 发现 Eval 需要先加载全部入口文件，因此没有选中的 Eval 有语法错误或缺少默认导出时，整次运行仍会停止。这类失败只报告遇到的第一个。
 
@@ -471,8 +472,8 @@ receipt 不复制 locator、Verdict、usage、cost 或 Attempt 计数。需要�
 `--json`，因为它不建立 Invocation 或 receipt，也没有 NDJSON 形状。完整形态见
 [NDJSON 输出案例](output/json-stream.md)。
 
-规划期间发现的问题在 `start` 之后输出。命令在 `start` 之前失败时，已发现的问题仍各输出一次 `warning`，此时没有 `start` 与 receipt，失败原因写入 stderr。
-如果 [UserDatabase 预检失败](#user-database-startup-error)，命令只输出启动错误；[启动前检查](#preflight)失败时只输出 `preflight-failed`。
+规划期间发现的问题在 `start` 之后输出。命令在 `start` 之前失败时，已发现的问题仍各输出一次 `warning`，此时没有 `start` 与 receipt，失败原因写入 stderr，并以 [`preflight-failed`](#preflight) 输出到 stdout。
+如果 [UserDatabase 预检失败](#user-database-startup-error)，命令只输出启动错误。
 
 末尾 terminal envelope 的 `summary.inputTokens` 与 `summary.outputTokens` 只汇总本次真实执行的 Attempt，不重复计入沿用结果。
 输入采用不含缓存读取与缓存写入的互斥 token 桶。普通 Adapter 使用已登记的调用用量；只有全部贡献都完整且对应指标已知时才输出该总量。

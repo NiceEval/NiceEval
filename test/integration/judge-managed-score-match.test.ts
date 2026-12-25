@@ -226,6 +226,7 @@ describe("Managed ScoreMatch definitions and lifecycle boundaries", () => {
               });
             },
           });
+          // niceeval-lint-disable-file assertion/score-eval-dangling-check
         `,
         "interrupted-step.eval.ts": `
           import { Effect, Fiber } from "effect";

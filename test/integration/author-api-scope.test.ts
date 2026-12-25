@@ -52,6 +52,7 @@ export default defineScoreEval({ async test(t) {
   t.check(1, equals(1)).score(2);
   t.check(2, equals(2)).label("forgotten check"); // UNUSED
 } });
+// niceeval-lint-disable-file assertion/score-eval-dangling-check
 `,
   "pass-unused": `import { defineEval } from "niceeval";
 export default defineEval({ async test(t) {
@@ -102,6 +103,7 @@ export default defineScoreEval({ async test(t) {
   t.check(1, equals(1)).label("not configured yet");
   await t.require(3, equals(4));
 } });
+// niceeval-lint-disable-file assertion/score-eval-dangling-check
 `,
 };
 

@@ -1,3 +1,4 @@
+import { preflightFailedEvent, preflightText } from "./preflight.ts";
 import { planLocatorAccept } from "../operations.ts";
 import { rawExperimentHost as experimentHost } from "../runtime.ts";
 import type { ExperimentHostRequirements } from "../requirements.ts";
@@ -297,6 +298,13 @@ function isWorkspaceAccessPreflightError(cause: unknown): boolean {
 function discoveryFailure(operation: string, cause: ExperimentHostError): ExperimentCliError {
   const exitCode = cause.code === "experiment-display-name-invalid" || isWorkspaceAccessPreflightError(cause) ? 2 : 1;
   return failure(operation, cause, exitCode);
+}
+
+function planFailure(operation: string, cause: ExperimentHostError) {
+  const text = preflightText(cause);
+  return text === undefined
+    ? Effect.fail(discoveryFailure(operation, cause))
+    : write("stderr", text).pipe(Effect.as(1));
 }
 
 function write(channel: "stdout" | "stderr", text: string): Effect.Effect<void, ExperimentCliError, CliOutput> {
@@ -993,10 +1001,13 @@ function runExperiments(input: ExpInput) {
     if (Result.isFailure(planned)) {
       if (planned.failure.code === "user-database-unsupported")
         return yield* userDatabaseStartupError(planned.failure, input.values.json === true);
-      return yield* Effect.fail(discoveryFailure("plan invocation", planned.failure));
+      if (input.values.json === true) yield* write("stdout", jsonDocument(preflightFailedEvent(planned.failure)));
+      return yield* planFailure("plan invocation", planned.failure);
     }
     const plan = planned.success;
     if (plan.status !== "ready") {
+      if (input.values.json === true)
+        yield* write("stdout", jsonDocument(preflightFailedEvent({ message: selectionProblemText(plan) })));
       yield* write("stderr", selectionProblemText(plan));
       return plan.status === "experiment-no-match" ? 2 : 1;
     }
@@ -1108,14 +1119,16 @@ function exactExperiments(input: ExpInput): readonly string[] | undefined {
 function checkSelection(input: ExpInput) {
   return Effect.gen(function* () {
     const { invocation, config } = yield* factsAndConfig();
-    const result = yield* experimentHost
+    const checked = yield* experimentHost
       .check({
         cwd: invocation.cwd,
         config,
         ...selection(input.positionals, exactExperiments(input)),
         ...(typeof input.values.tag === "string" ? { tag: input.values.tag } : {}),
       })
-      .pipe(Effect.mapError((cause) => discoveryFailure("check", cause)));
+      .pipe(Effect.result);
+    if (Result.isFailure(checked)) return yield* planFailure("check", checked.failure);
+    const result = checked.success;
     if (result.status !== "linked") {
       yield* write("stderr", selectionProblemText(result));
       return result.status === "experiment-no-match" ? 2 : 1;
