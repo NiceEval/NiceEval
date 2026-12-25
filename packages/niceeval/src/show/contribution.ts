@@ -34,7 +34,7 @@ import { ProjectConfiguration } from "../cli/project-configuration.ts";
 import { CurrentTargetUnavailable } from "../experiment/host/current.ts";
 import { normalizeExperimentHostCause } from "../experiment/host/types.ts";
 import { omitUndefined } from "../shared/omit-undefined.ts";
-import { openCurrentProjectSource } from "../inspection/project-source.ts";
+import { openCurrentProjectSource, openDeclaredRunsSource } from "../inspection/project-source.ts";
 import {
   renderComparison,
   comparisonEvidenceNote,
@@ -442,11 +442,11 @@ function runShow(
                       }),
                   ),
                 );
+                if (runs) return yield* openDeclaredRunsSource({ cwd: facts.cwd, config });
                 return yield* openCurrentProjectSource({
                   cwd: facts.cwd,
                   config,
                   ...(currentExperimentRead ? { experimentIds: selectedExperimentIds } : {}),
-                  recordedExperimentsOnly: runs,
                 });
               })
             : openInspectionSource(inspectionSource);

@@ -132,7 +132,7 @@ niceeval 的调用方是写 eval 的人,大多数调用(`runCommand("npm", ["tes
 
 ### Docker 构建平台 {#docker-build-platform}
 
-观察命令输出、退出状态、耗时与子进程。平台来自显式声明或 Docker 的应答，两者都没有时命令在有界时间内说明原因并失败，不按宿主架构推断。动作包括让 Docker 不应答、报错、缺失或正常应答，以及设置 `DOCKER_DEFAULT_PLATFORM`。
+观察命令输出、退出状态、耗时与子进程。平台来自显式声明或 Docker 的应答，两者都没有时命令在有界时间内说明原因，不按宿主架构推断。`exp` 与 `exp --dry` 因此失败；`show` 与 `view` 仍可读取，受影响的位置标为[无法判断是否仍然适用](../inspection/cli.md#当前-results)。动作包括让 Docker 不应答、报错、缺失或正常应答，以及设置 `DOCKER_DEFAULT_PLATFORM`。
 
 ### Docker 构建镜像库存 {#docker-build-inventory}
 

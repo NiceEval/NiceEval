@@ -142,6 +142,7 @@ target platform 是构建事实,不是一个写在代码里的默认值,并且**
 3. 两者都没有才从构建执行侧探测(Docker 取 daemon 的 os / arch)。
 
 探测有时间上限。Docker 不应答、报错或不存在时,规划以 `sandbox.target-platform-unavailable` 失败,并提示启动 Docker 或设置 `DOCKER_DEFAULT_PLATFORM`。
+读取当前结果时，规划失败只影响自己的位置，见 [Inspection](../../inspection/cli.md#当前-results)。同一 Eval Group 的成员共用一个 Sandbox，其中一个规划失败时整组都无法比较。
 不用宿主架构代替:猜错的平台会算出另一个身份,把仍然适用的结果误判为需要重跑。`show`、`view` 与 `--dry` 判断结果是否适用时也计算这份身份,因此遵守同一规则。
 
 逐服务的有效平台进入该服务自己的 BuildKey,并同时传给构建执行,构出来的镜像架构与身份里写的架构永远同一个。

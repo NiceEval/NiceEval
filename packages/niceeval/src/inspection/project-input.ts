@@ -1,4 +1,4 @@
-import type { FrozenCurrentTarget } from "../experiment/host/current.ts";
+import type { FrozenCurrentTarget, Position } from "../experiment/host/current.ts";
 import type { CurrentSlotAssessment, CurrentTargetSlot, CurrentAssessmentSource } from "../runner/reuse-plan.ts";
 import type { LoadedInspectionRun } from "./facts.ts";
 import type { InspectionFactSource } from "./source.ts";
@@ -23,7 +23,23 @@ export interface FrozenProjectInput {
 const preparedInputs = new WeakMap<InspectionFactSource, FrozenProjectInput>();
 export function bindProjectInput(source: InspectionFactSource, input: FrozenProjectInput): void {
   preparedInputs.set(source, input);
+  const { target, resources } = input;
+  bindDeclaredRuns(source, { positions: [...target.slots, ...target.unplanned], resources });
 }
 export function projectInput(source: InspectionFactSource): FrozenProjectInput | undefined {
   return preparedInputs.get(source);
+}
+
+/** Enough to choose the listed Runs: neither Sandbox planning nor Run Cores are involved. */
+export interface DeclaredRunsInput {
+  readonly positions: readonly Position[];
+  readonly resources: readonly ReadableRunResource[];
+}
+
+const declaredRuns = new WeakMap<InspectionFactSource, DeclaredRunsInput>();
+export function bindDeclaredRuns(source: InspectionFactSource, input: DeclaredRunsInput): void {
+  declaredRuns.set(source, input);
+}
+export function declaredRunsInput(source: InspectionFactSource): DeclaredRunsInput | undefined {
+  return declaredRuns.get(source);
 }

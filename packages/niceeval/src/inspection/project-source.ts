@@ -4,7 +4,7 @@ import { publicationCutoffIdentity } from "../run/storage/cutoff.ts";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Effect, Result } from "effect";
-import { prepareCurrentTarget, assessCurrentTarget } from "../experiment/host/current.ts";
+import { prepareCurrentTarget, prepareDeclaredPositions, assessCurrentTarget } from "../experiment/host/current.ts";
 import { acquireProjectRecordReadSession, openHostOwnedRecordReadSession } from "../record/sqlite/index.ts";
 import {
   hydrateRecordAttachmentCurrent,
@@ -33,26 +33,13 @@ import {
   operationalInspectionSource,
   type InspectionFactSource,
 } from "./source.ts";
-import { bindProjectInput, type CurrentResultSource } from "./project-input.ts";
+import { bindDeclaredRuns, bindProjectInput, type CurrentResultSource } from "./project-input.ts";
 
-/** One scoped reader owns both the availability inputs and Inspection facts. */
-export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(function* (input: {
-  readonly cwd: string;
-  readonly config: Config;
-  readonly recordPath?: string;
-  readonly freshImport?: boolean;
-  readonly experimentIds?: readonly string[];
-  readonly recordedExperimentsOnly?: boolean;
-}) {
-  const experimentIds = input.experimentIds === undefined ? undefined : new Set(input.experimentIds);
-  const prepareTarget = (ids?: ReadonlySet<string>) =>
-    prepareCurrentTarget({
-      cwd: input.cwd,
-      config: input.config,
-      freshImport: input.freshImport,
-      exactExperimentIds: ids,
-    });
-  const prepared = input.recordedExperimentsOnly ? undefined : yield* prepareTarget(experimentIds);
+/** Opens the reader and lists the Run resources at the cutoff that every later read shares. */
+const openProjectReader = Effect.fn("openProjectReader")(function* (
+  input: { readonly cwd: string; readonly recordPath?: string },
+  experimentIds: ReadonlySet<string> | undefined,
+) {
   const root = resolve(input.cwd, ".niceeval");
   const recordPath = input.recordPath;
   let source: InspectionFactSource;
@@ -105,9 +92,39 @@ export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(fu
       }
     }
   }
-  // Run discovery must not plan unrelated Sandboxes. Read the IDs at the same
-  // cutoff as the list, then discover only those still declared by the project.
-  const target = prepared ?? (yield* prepareTarget(new Set(resources.map((run) => run.experimentId))));
+  return { source, resources };
+});
+
+/** Listing the declared Runs reads neither Run Cores nor Sandbox plans. */
+export const openDeclaredRunsSource = Effect.fn("openDeclaredRunsSource")(function* (input: {
+  readonly cwd: string;
+  readonly config: Config;
+}) {
+  const { source, resources } = yield* openProjectReader(input, undefined);
+  const positions = yield* prepareDeclaredPositions({
+    ...input,
+    experimentIds: new Set(resources.map((run) => run.experimentId)),
+  });
+  bindDeclaredRuns(source, { positions, resources });
+  return source;
+});
+
+/** One scoped reader owns both the availability inputs and Inspection facts. */
+export const openCurrentProjectSource = Effect.fn("openCurrentProjectSource")(function* (input: {
+  readonly cwd: string;
+  readonly config: Config;
+  readonly recordPath?: string;
+  readonly freshImport?: boolean;
+  readonly experimentIds?: readonly string[];
+}) {
+  const experimentIds = input.experimentIds === undefined ? undefined : new Set(input.experimentIds);
+  const target = yield* prepareCurrentTarget({
+    cwd: input.cwd,
+    config: input.config,
+    freshImport: input.freshImport,
+    exactExperimentIds: experimentIds,
+  });
+  const { source, resources } = yield* openProjectReader(input, experimentIds);
   const runs = yield* Effect.try({
     try: () => {
       if (experimentIds === undefined) return loadInspectionRuns(source);

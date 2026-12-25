@@ -1,4 +1,4 @@
-// 跨进程保证：外部程序与 Provider——Docker 无响应时，真实 CLI 在有界时间内说明原因并退出，不留下探测进程
+// 跨进程保证：外部程序与 Provider——Docker 无响应时，真实 CLI 在有界时间内说明原因，仍能读取已有结果，不留下探测进程
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,6 +78,18 @@ export default defineExperiment({
   sandbox: dockerSandbox({ source: { type: "image", image: "fixture@sha256:${"a".repeat(64)}" } }),
   evals: "*",
 });`;
+  const recorded = `import { defineExperiment } from "niceeval";
+import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+
+export default defineExperiment({
+  adapter: defineAgent({
+    name: "recorded-fixture",
+    behaviorRevision: "1",
+    evidenceCoverage: completeEvidenceCoverage,
+    send: async () => ({ status: "completed", events: [] }),
+  }),
+  evals: "*",
+});`;
   await Promise.all([
     writeFile(join(project, "package.json"), JSON.stringify({ type: "module" })),
     writeFile(join(project, "niceeval.config.ts"), 'import { defineConfig } from "niceeval";\nexport default defineConfig({});\n'),
@@ -85,9 +97,15 @@ export default defineExperiment({
     ...["one", "two", "three"].map((id) =>
       writeFile(join(project, `evals/${id}.eval.ts`), 'import { defineEval } from "niceeval";\nexport default defineEval({ test() {} });\n'),
     ),
-    writeFile(join(project, "experiments/platform.ts"), experiment),
+    ...["platform", "direct"].map((id) => writeFile(join(project, `experiments/${id}.ts`), recorded)),
   ]);
-});
+  // The history comes from a declaration that needs no Docker; the same Experiment then moves to a Docker Sandbox.
+  for (const id of ["platform", "direct"]) {
+    const run = await runWithDocker(`record-${id}`, UNRESPONSIVE, ["exp", id]);
+    if (run.exitCode !== 0) throw new Error(`Could not record ${id}: ${run.output}`);
+  }
+  await writeFile(join(project, "experiments/platform.ts"), experiment);
+}, 60_000);
 
 afterAll(async () => {
   await rm(root, { recursive: true, force: true });
@@ -96,6 +114,7 @@ afterAll(async () => {
 describe("Docker build platform", () => {
   type Run = Awaited<ReturnType<typeof runWithDocker>>;
   let unanswered: Record<"show" | "dry", Run>;
+  let exactReads: Record<"runs" | "run" | "record" | "locator", Run>;
   let daemonError: Run;
   let missingCli: Run;
   let pinned: Run;
@@ -103,15 +122,25 @@ describe("Docker build platform", () => {
 
   beforeAll(async () => {
     const dry = ["exp", "platform", "--dry"];
-    const [hangShow, hangDry, ...others] = await Promise.all([
+    const [hangShow, hangDry, hangRuns, ...others] = await Promise.all([
       runWithDocker("hang-show", UNRESPONSIVE, ["show"]),
       runWithDocker("hang-dry", UNRESPONSIVE, dry),
+      runWithDocker("hang-runs", UNRESPONSIVE, ["show", "runs", "--json"]),
       runWithDocker("daemon-error", DAEMON_ERROR, dry),
       runWithDocker("missing-cli", undefined, dry),
       runWithDocker("pinned", UNRESPONSIVE, ["show"], "linux/amd64"),
       runWithDocker("healthy", "echo linux/arm64", dry),
     ]);
     unanswered = { show: hangShow, dry: hangDry };
+    const runId = (JSON.parse(hangRuns.stdout) as { runs: { runId: string; experimentId: string }[] }).runs.find(
+      (run) => run.experimentId === "platform",
+    )!.runId;
+    const [run, record] = await Promise.all([
+      runWithDocker("hang-run", UNRESPONSIVE, ["show", `run:${runId}`]),
+      runWithDocker("hang-record", UNRESPONSIVE, ["show", "--record", ".niceeval/record.sqlite"]),
+    ]);
+    const locator = await runWithDocker("hang-locator", UNRESPONSIVE, ["show", /@\w+/u.exec(run.stdout)![0]]);
+    exactReads = { runs: hangRuns, run, record, locator };
     [daemonError, missingCli, pinned, healthy] = others as [Run, Run, Run, Run];
   }, 40_000);
 
@@ -119,11 +148,24 @@ describe("Docker build platform", () => {
   test.each(["show", "dry"] as const)("%s ends with the cause when Docker never answers", (name) => {
     const result = unanswered[name];
     expect(result.timedOut, result.output).toBe(false);
-    expect(result.exitCode, result.output).not.toBe(0);
-    expect(result.output).toContain("Docker did not respond within");
-    expect(result.output).toContain("DOCKER_DEFAULT_PLATFORM");
+    if (name === "show") {
+      expect(result.exitCode, result.output).toBe(0);
+      expect(result.output).toContain("direct");
+    } else {
+      expect(result.exitCode, result.output).not.toBe(0);
+      expect(result.output).toContain("Docker did not respond within");
+      expect(result.output).toContain("DOCKER_DEFAULT_PLATFORM");
+    }
     expect(result.calls).toHaveLength(1);
     expect(processExists(Number(result.calls[0]!.split(" ")[0]))).toBe(false);
+  });
+
+  // @feature docs/feature/inspection/cli.md#当前-results
+  test.each(["runs", "run", "record", "locator"] as const)("reading recorded %s never asks Docker", (name) => {
+    const read = exactReads[name];
+    expect(read.exitCode, read.output).toBe(0);
+    expect(read.calls).toEqual([]);
+    expect(read.output).toContain("platform");
   });
 
   // @feature docs/feature/sandbox/README.md#docker-build-platform
