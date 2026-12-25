@@ -721,11 +721,14 @@ test("读者从层级 Overview 在可恢复 overlay 中审阅完整 Attempt 证�
         await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
         await experimentSelector.selectOption("/group/singleton/main");
         await expect(page).toHaveURL(/#\/group\/singleton\/main$/u);
-        const frozenOverviewText = await page.locator(".niceeval-view-report-slot").first().innerText();
         const singletonSummary = page.locator("summary.niceeval-table-hierarchy-summary").filter({
           hasText: /^main \(1\/1\)/u,
         });
         await expect(singletonSummary).toHaveCount(1);
+        // Cost details load after the table, so the text is final only once nothing is loading.
+        const frozenReport = page.locator(".niceeval-view-report-slot").first();
+        await expect(frozenReport.getByRole("status")).toHaveCount(0);
+        const frozenOverviewText = await frozenReport.innerText();
         await singletonSummary.click();
         const singletonDetails = singletonSummary.locator("xpath=..");
         await expect(singletonDetails).toHaveAttribute("open", "");
