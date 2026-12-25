@@ -12,6 +12,14 @@ import { buildScorePayload, type ScorePayloadBuildError } from "../eval/record/s
 import { foldVerdict } from "../eval/record/verdict.ts";
 import type { EvaluationAttemptFacts } from "../eval/record/sealed-assertion.ts";
 import { encodeAssertionResult } from "../assertions/record/attachment.ts";
+import { createMatcherTextRedactor } from "../sandbox/redaction.ts";
+
+export function assertionOperandRedactor(
+  sensitiveValues: ReadonlySet<string>,
+): ((value: string) => string) | undefined {
+  if (sensitiveValues.size === 0) return undefined;
+  return createMatcherTextRedactor(sensitiveValues);
+}
 
 /** Encode internal Assertion facts once at the canonical Eval fold boundary. */
 export function assertionEvaluationFacts(

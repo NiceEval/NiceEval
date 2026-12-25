@@ -26,12 +26,17 @@ export const simulatedUserModelDigest = (judge: ResolvedJudgeConfig): string =>
 export const recordAgentJudge =
   (recorder: InteractionRecorder) =>
   (review: AgentJudgeReviewStart): (() => void) => {
-    const interaction = recorder.begin("agentJudge", () => ({
-      definitionDigest: `sha256:${review.definitionDigest}`,
-      model: review.model ?? null,
-      materialDigest: interactionDigest(review.material),
-      steps: review.steps,
-    }));
+    const interaction = recorder.begin(
+      "agentJudge",
+      () => ({
+        definitionDigest: `sha256:${review.definitionDigest}`,
+        model: review.model ?? null,
+        materialDigest: interactionDigest(review.material),
+        steps: review.steps,
+      }),
+      undefined,
+      () => [review.material],
+    );
     return () => interaction.complete(() => ({}));
   };
 

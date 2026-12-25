@@ -92,6 +92,7 @@ const UNCHANGED = {
       t.check(stdout, equals("done"));`,
   },
   stops: { body: `${GO} await t.require(turn.reply, equals("something else")); await t.send("never sent");` },
+  notAwaited: { body: `${GO} void t.require(turn.reply, equals("something else"));` },
   parallel: {
     body: `await t.sandbox.writeText("slow.txt", "s"); await t.sandbox.writeText("fast.txt", "f");
       const order = [];

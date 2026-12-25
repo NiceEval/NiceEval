@@ -39,6 +39,20 @@ type BlockCause = InteractionBlock extends infer Block
     : never
   : never;
 
+/**
+ * Content that the log stores only as a digest. A digest of a short secret can be guessed, so content that holds a
+ * registered value keeps the whole log out of the store, also when the value is registered later.
+ * A function answers for content that is too large to keep until then.
+ */
+export type DigestedContent = string | Uint8Array | ((redact: RedactEvidenceText) => boolean);
+
+export function holdsSensitiveValue(content: string | Uint8Array, redact: RedactEvidenceText): boolean {
+  const changed = (text: string) => redact(text) !== text;
+  if (typeof content === "string") return changed(content);
+  const bytes = Buffer.from(content.buffer, content.byteOffset, content.byteLength);
+  return changed(bytes.toString("utf8")) || changed(bytes.toString("utf16le"));
+}
+
 interface Entry {
   readonly sequence: number;
   readonly kind: InteractionKind;
@@ -48,8 +62,7 @@ interface Entry {
   endedAt: number | null;
   params: string | undefined;
   result: string | undefined;
-  /** Values stored only as a digest, kept in memory to find one that is registered as sensitive later. */
-  digested: readonly string[];
+  digested: readonly DigestedContent[];
 }
 
 /** What author calls report to: the recorder during an execution, the recorded interactions during a replay. */
@@ -106,7 +119,7 @@ export class InteractionRecorder {
     kind: Kind,
     params: () => InteractionParams<Kind>,
     modelDigest?: string | undefined,
-    digested?: () => readonly string[],
+    digested?: () => readonly DigestedContent[],
   ): OpenInteraction<Kind> {
     // `onCleanup` callbacks and abandoned author code run after the test and cannot reach the grading.
     if (this.sealed || (this.testFinished && kind !== "agentJudge")) return CLOSED_INTERACTION;
@@ -134,8 +147,12 @@ export class InteractionRecorder {
         [entry.sequence],
       );
     entry.params = this.encode(entry, () => {
+      const value = params();
       entry.digested = digested?.() ?? [];
-      return params();
+      // Kept in memory until the log is sealed, so it counts against the same limit.
+      for (const content of entry.digested)
+        if (typeof content !== "function") this.storedBytes += Buffer.byteLength(content);
+      return value;
     });
     const end = (): boolean => {
       if (this.sealed || entry.endedAt !== null) return false;
@@ -325,8 +342,10 @@ export class InteractionRecorder {
       if (
         redactJsonEvidence(body, active) !== body ||
         changed(body) ||
-        entry.digested.some(changed) ||
-        (bytes !== undefined && (changed(bytes.toString("utf8")) || changed(bytes.toString("utf16le"))))
+        entry.digested.some((content) =>
+          typeof content === "function" ? content(active) : holdsSensitiveValue(content, active),
+        ) ||
+        (bytes !== undefined && holdsSensitiveValue(bytes, active))
       ) {
         this.block({ code: "recording-incomplete", detail: "redacted" }, [entry.sequence]);
         return;

@@ -51,7 +51,7 @@ t.check({ request: "总结需求", summary: turn.reply }, summaryQuality)
 | `.ifCovered()` | Usage Assertion | 已声明 unavailable 时保留为 not-applicable；lower-bound 仍按数值比较规则求值。 |
 | `.recordOnly()` | 尚未配置 gate、score 的 Boolean 或 measurement | 只保存和展示结果。不满足、不可用或求值失败都不改变 Verdict 与分数。 |
 | `.optional()` | Pass Eval 中支持 optional 的 Boolean | 材料 unavailable 不单独改变 Verdict；条件不满足仍然失败。 |
-| `.require()` | Boolean，或已经有 condition 的 measurement | 设为 gate 并等待同一 entry，在 condition 不满足时停止当前 continuation。 |
+| `.require()` | Boolean，或已经有 condition 的 measurement | 设为 gate 并等待同一 entry，在 condition 不满足时停止当前 continuation。必须 `await`，见 [漏写 `await`](../README.md#missing-await)。 |
 | `.require(minimum)` | 尚无 condition 的 measurement | 原子形成 `gate(minimum)`，并在它不满足时停止当前 continuation。 |
 
 measurement 的 `minimum` 必须是有限 `[0,1]` 数值。连续 Match 和 `JudgeDefinition` 都没有 `.atLeast()`；数值 Match 以及工具／事件 occurrence Match 的 `.atLeast()` 继续表达各自领域的比较或次数。

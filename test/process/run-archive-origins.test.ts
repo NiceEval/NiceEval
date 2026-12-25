@@ -66,6 +66,25 @@ async function unfinishedRun({ scored = false } = {}) {
   };
 }
 
+/** Rewrites who the owner of the unfinished Run was, as another machine or an earlier boot would have written it. */
+function rewriteOwner(cwd: string, runId: string, change: Record<string, string>) {
+  const database = new DatabaseSync(storeOf(cwd));
+  try {
+    const triggers = database.prepare("SELECT name,sql FROM sqlite_schema WHERE type='trigger'").all();
+    for (const { name } of triggers) database.exec(`DROP TRIGGER "${String(name)}"`);
+    const { writer } = database.prepare("SELECT writer_generation writer FROM ne19_runs WHERE run_id=?").get(runId)!;
+    const [prefix, identity] = String(writer).split(":");
+    const owner = { ...JSON.parse(Buffer.from(identity!, "base64url").toString("utf8")), ...change };
+    const rewritten = `${prefix}:${Buffer.from(JSON.stringify(owner)).toString("base64url")}`;
+    database
+      .prepare("UPDATE ne19_runs SET initial_writer_generation=?,writer_generation=? WHERE run_id=?")
+      .run(rewritten, rewritten, runId);
+    for (const { sql } of triggers) database.exec(String(sql));
+  } finally {
+    database.close();
+  }
+}
+
 /** The project after a version with another store format was installed. */
 async function upgraded(cwd: string) {
   const copy = await mkdtemp(join(await realpath(tmpdir()), "niceeval-archive-origin-copy-"));
@@ -119,6 +138,8 @@ describe("a Run that is still being written while another Run uses its results",
   let upgrade: Record<"running" | "stopped", Answer>;
   let recovered: Record<"exact" | "orphaned", Answer>;
   let settled: readonly ListedRun[];
+  let restarted: readonly ListedRun[];
+  let clone: { readonly written: Answer; readonly kept: readonly ListedRun[]; readonly recovered: Answer };
   beforeAll(async () => {
     const project = await unfinishedRun();
     origin = project.origin;
@@ -138,6 +159,18 @@ describe("a Run that is still being written while another Run uses its results",
     recovered = {
       exact: await invokeCli(await copyOf(), ["run", "recover", origin, "--yes", "--json"]),
       orphaned: await invokeCli(await copyOf(), ["run", "recover", "--orphaned", "--yes", "--json"]),
+    };
+    const otherBoot = { bootId: "00000000-0000-4000-8000-000000000000" };
+    const rebooted = await copyOf();
+    rewriteOwner(rebooted, origin, otherBoot);
+    await write(rebooted);
+    restarted = await listed(rebooted);
+    const cloned = await copyOf();
+    rewriteOwner(cloned, origin, { ...otherBoot, hostnameDigest: "0".repeat(64) });
+    clone = {
+      written: await write(cloned),
+      kept: await listed(cloned),
+      recovered: await invokeCli(cloned, ["run", "recover", origin, "--yes", "--json"]),
     };
     await write(project.cwd);
     settled = await listed(project.cwd);
@@ -177,6 +210,17 @@ describe("a Run that is still being written while another Run uses its results",
     expect(JSON.parse(recovered.exact.stdout)).toMatchObject({ runId: origin, state: "interrupted" });
     expect(recovered.orphaned.code).toBe(0);
     expect(JSON.parse(recovered.orphaned.stdout).items).toEqual([{ runId: origin, outcome: "recovered" }]);
+  });
+
+  // @feature docs/feature/run/architecture/lifecycle.md#崩溃与-recovery
+  test("is recovered after a restart, but on a possible clone of its machine only when asked", () => {
+    expect(restarted.map(({ state }) => state)).toEqual(["completed", "interrupted"]);
+    expect(clone.kept.map(({ state }) => state)).toEqual(["completed", "active"]);
+    expect(clone.written.stderr).toContain("warning: archive-pending\n");
+    expect(clone.written.stderr).toContain("another host name");
+    expect(clone.written.stderr).toContain(`niceeval run recover ${origin}`);
+    expect(clone.recovered.code, clone.recovered.stderr).toBe(0);
+    expect(JSON.parse(clone.recovered.stdout)).toMatchObject({ runId: origin, state: "interrupted" });
   });
 });
 

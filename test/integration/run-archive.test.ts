@@ -2,6 +2,7 @@ import { cp, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/p
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { withInspectionReader } from "niceeval/inspection/host";
@@ -12,11 +13,13 @@ import { conclusionsOf, createArchiveProject, filesOf, type ArchiveProject } fro
 import { command, makeSequence, RUNS, type Command } from "./fixtures/run-publication/model.ts";
 
 const require = createRequire(new URL("../../packages/niceeval/package.json", import.meta.url));
-const { Effect } = require("effect") as typeof import("effect");
+const { Clock, Effect } = require("effect") as typeof import("effect");
 const { NodeRecordLive } =
   require("./src/record/index.ts") as typeof import("../../packages/niceeval/src/record/index.ts");
-const { convergeRunArchives } =
+const { convergeRunArchives, RunArchiveWait } =
   require("./src/run/archive/converge.ts") as typeof import("../../packages/niceeval/src/run/archive/converge.ts");
+const { RunArchiveNotices } =
+  require("./src/run/archive/notices.ts") as typeof import("../../packages/niceeval/src/run/archive/notices.ts");
 
 /** Everything but the time of a rewrite, so that a rewritten archive can equal the original. */
 const contentOf = async (archive: string) =>
@@ -360,5 +363,95 @@ describe("Runs of one Experiment under changing conditions", () => {
     expect(seen.after.same.adapter).toMatchObject({ name: "app", contract: "first-contract", behaviorRevision: "1" });
     expect(shown.before).toContain("app (first-contract; revision 1)");
     expect(shown.after).toBe(shown.before);
+  });
+});
+
+describe("a command that first catches up on archives for longer than its own write may take", () => {
+  let project: ArchiveProject;
+  let notices: string[];
+  let states: string[];
+  beforeAll(async () => {
+    project = await createArchiveProject("niceeval-archive-slow");
+    const { cwd, cli, json, archive } = project;
+    await cli("exp", "all/scores");
+    const { runId } = (await json("run", "list")).runs[0];
+    await rm(archive, { recursive: true });
+    notices = [];
+    // The command starts 31 seconds ago. The archive fails for that reason, and its notice ends the delay.
+    let late = 31_000;
+    const now = () => Date.now() - late;
+    const deleted = await Effect.runPromise(
+      runHost.delete({ cwd, runId }).pipe(
+        Effect.provideService(RunArchiveNotices, ({ code }) =>
+          Effect.sync(() => {
+            late = 0;
+            notices.push(code);
+          }),
+        ),
+        Effect.updateService(Clock.Clock, (clock) =>
+          Object.assign(Object.create(clock), {
+            currentTimeMillisUnsafe: now,
+            currentTimeMillis: Effect.sync(now),
+          }),
+        ),
+      ),
+    );
+    states = [deleted.state];
+  }, 60_000);
+  afterAll(() => project?.dispose());
+
+  // @feature docs/feature/result-retention/README.md#archive-convergence
+  test("still has its full time to write", () => {
+    expect(notices).toEqual(["archive-pending"]);
+    expect(states).toEqual(["deleted"]);
+  });
+});
+
+describe("a store that another process keeps writing to", () => {
+  let project: ArchiveProject;
+  let reported: { code: string; runId?: string }[];
+  let runIds: string[];
+  let waited: number;
+  let ready: readonly unknown[];
+  beforeAll(async () => {
+    project = await createArchiveProject("niceeval-archive-busy");
+    const { cwd, cli, json, archive, store } = project;
+    for (let run = 0; run < 3; run++) await cli("exp", "all/scores", "--rerun", "all");
+    runIds = (await json("run", "list")).runs.map(({ runId }: any) => runId);
+    await rm(archive, { recursive: true });
+    const converge = () =>
+      Effect.runPromise(
+        convergeRunArchives(join(cwd, ".niceeval")).pipe(
+          Effect.provideService(RunArchiveNotices, ({ code, runId }) =>
+            Effect.sync(() => void reported.push(runId === undefined ? { code } : { code, runId })),
+          ),
+          Effect.provideService(RunArchiveWait, { limitMs: 1_000, noticeAfterMs: 200 }),
+          Effect.provide(NodeRecordLive),
+        ),
+      );
+    const other = new DatabaseSync(store);
+    other.exec("BEGIN IMMEDIATE");
+    reported = [];
+    const started = Date.now();
+    await converge();
+    waited = Date.now() - started;
+    other.exec("ROLLBACK");
+    other.close();
+    const during = reported;
+    reported = [];
+    await converge();
+    ready = [reported, (await json("run", "list")).runs.map((run: any) => run.archive)];
+    reported = during;
+  }, 60_000);
+  afterAll(() => project?.dispose());
+
+  // @feature docs/feature/result-retention/README.md#archive-convergence
+  test("delays a command once, not once for each Run, and says so", () => {
+    expect(reported[0]).toEqual({ code: "archive-waiting" });
+    expect(reported.slice(1).map(({ code }) => code)).toEqual(["archive-pending", "archive-pending", "archive-pending"]);
+    expect(reported.slice(1).map(({ runId }) => runId).sort()).toEqual([...runIds].sort());
+    expect(waited).toBeGreaterThanOrEqual(1_000);
+    expect(waited).toBeLessThan(2_000);
+    expect(ready).toEqual([[], ["ready", "ready", "ready"]]);
   });
 });

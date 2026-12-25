@@ -25,7 +25,8 @@ import { captureLoc, createSourceRegistry } from "../../source-loc.ts";
 import type { SourceArtifact } from "../../shared/types.ts";
 import type { Agent, PriceOverride, Turn } from "../../types.ts";
 import { makeAssertFirstAttemptBridge } from "../assert-first-bridge.ts";
-import { sealAttemptAssertions } from "../assertions.ts";
+import { assertionOperandRedactor, sealAttemptAssertions } from "../assertions.ts";
+import { settleAuthorExit } from "../author-exit.ts";
 import { readInteractionLog, type InteractionReadBlock, type RecordedInteraction } from "../interaction-log/read.ts";
 import { createRunnerAttemptSourceCapture, type RunnerAttemptSourceCaptureSnapshot } from "../source-producer.ts";
 import type { AgentRun, DiscoveredEval } from "../types.ts";
@@ -158,12 +159,18 @@ export const replayAttempt = (input: ReplayInput): Effect.Effect<ReplayResult> =
         },
       );
 
-      const exit = yield* Effect.exit(
-        Effect.suspend(() => {
-          const returned = evalDef.test(context as never) as unknown;
-          if (Effect.isEffect(returned)) return returned as Effect.Effect<unknown, unknown>;
-          return Effect.tryPromise({ try: () => Promise.resolve(returned), catch: (error) => error });
-        }),
+      const exit = yield* settleAuthorExit(
+        yield* Effect.exit(
+          Effect.suspend(() => {
+            const returned = evalDef.test(context as never) as unknown;
+            if (Effect.isEffect(returned)) return returned as Effect.Effect<unknown, unknown>;
+            return Effect.tryPromise({ try: () => Promise.resolve(returned), catch: (error) => error });
+          }),
+        ),
+        state.assertions,
+        // The execution has warned about a missing await.
+        { diagnostic: () => {} },
+        sensitiveValues,
       );
       let skipReason: string | undefined;
       let error = Exit.isSuccess(exit) ? unusedAssertionsError(state.assertions) : undefined;
@@ -198,8 +205,7 @@ export const replayAttempt = (input: ReplayInput): Effect.Effect<ReplayResult> =
           execution: "completed",
           explicitlySkipped: skipReason !== undefined,
           interrupted: false,
-          redactOperandText:
-            sensitiveValues.size === 0 ? undefined : (text) => redactSensitiveText(text, sensitiveValues),
+          redactOperandText: assertionOperandRedactor(sensitiveValues),
         },
         input.workspaceDiff,
       );

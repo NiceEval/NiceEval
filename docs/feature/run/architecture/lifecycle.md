@@ -67,16 +67,20 @@ Linux 与 Darwin 是提供这种证据的平台，两者使用同一判定规则
 |---|---|---|
 | 机器身份 | `/etc/machine-id` | IOPlatformUUID |
 | 启动身份 | `/proc/sys/kernel/random/boot_id` | `kern.bootsessionuuid` |
+| 主机名摘要 | 主机名的 SHA-256 | 主机名的 SHA-256 |
 | 进程隔离域 | `/proc/self/ns/pid` | 无，固定为整机 |
 | 进程启动时刻 | `/proc/<pid>/stat` 的 starttime | 内核保存的进程启动时刻，精度至少到秒 |
 
 判定按字段顺序进行：
 
 - 机器身份或进程隔离域不同：`unproven`，不能在别的机器上判定 owner 生死。
-- 启动身份不同：旧 owner 随上一次启动终止，判为 `terminated`。
+- 启动身份不同：旧 owner 随上一次启动终止，判为 `terminated`。主机名摘要也不同时，另标为可能的克隆机。
 - 同一次启动内，pid 对应进程的启动时刻与封存值相同：`active`，recover 以 `run-owner-active` 拒绝。
 - 同一次启动内，pid 不存在或启动时刻不同：`terminated`。
 - 任一字段取证失败，或运行在其它平台：`unproven`，recover 以 `run-owner-termination-unproven` 拒绝。
+
+克隆的虚拟机可以有相同的机器身份。它与原机共用结果目录时，启动身份不同并不证明 owner 已终止。
+因此没有用户要求的[自动恢复](../../result-retention/architecture.md#unfinished-origin)遇到可能的克隆机时不改变 Run，只给出警告；`run recover` 由用户确认，规则不变。
 
 启动时刻只有秒级精度时，pid 在同一秒内被复用会被判为 `active`。这个误判只会拒绝恢复，不会接管仍在运行的 owner，因此可以接受。
 

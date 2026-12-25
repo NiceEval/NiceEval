@@ -8,7 +8,7 @@ export default defineEval({
   description: "测试 agent 能在工作目录里跑一个真实 shell 命令",
 
   async test(t) {
-    const turn = await t.send("在当前工作目录跑 `echo niceeval-run-command-926`,把命令的输出告诉我。");
+    const turn = await t.send("在当前工作目录跑 `echo $((926 * 37))`,把命令的输出告诉我。");
     await turn.succeeded().require();
 
     await t.group("调用了 shell 且没有失败的动作", () => {
@@ -16,6 +16,7 @@ export default defineEval({
       t.noFailedActions();
     });
 
-    t.check(turn.reply, includes("niceeval-run-command-926"));
+    // 题面只有算式,答案要靠命令算出来,照抄题面过不了。
+    t.check(turn.reply, includes("34262"));
   },
 });

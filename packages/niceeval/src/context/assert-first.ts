@@ -2853,16 +2853,21 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     // Every Turn an author can cause passes here once, outside the queue that serializes Sandbox sends.
     const interaction: TurnInteraction =
       simulated ??
-      recorder.begin("turn", () => ({
-        session: scope.session.index,
-        text,
-        files: (files ?? []).map(({ filename, mimeType, dataBase64 }) => ({
-          ...(filename === undefined ? {} : { filename }),
-          mimeType,
-          digest: interactionDigest(dataBase64),
-        })),
-        responses: responses ?? [],
-      }));
+      recorder.begin(
+        "turn",
+        () => ({
+          session: scope.session.index,
+          text,
+          files: (files ?? []).map(({ filename, mimeType, dataBase64 }) => ({
+            ...(filename === undefined ? {} : { filename }),
+            mimeType,
+            digest: interactionDigest(dataBase64),
+          })),
+          responses: responses ?? [],
+        }),
+        undefined,
+        () => (files ?? []).map(({ dataBase64 }) => Buffer.from(dataBase64, "base64")),
+      );
     return Effect.suspend(() => {
       scope.started = true;
       scope.inFlight += 1;
@@ -3049,6 +3054,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
                   "simulatedUserReply",
                   params,
                   deps.judge === undefined ? undefined : simulatedUserModelDigest(deps.judge),
+                  () => [definition.instructions],
                 );
                 const interaction: TurnInteraction = {
                   complete: (turn) => open.complete(() => ({ message: message!, turn: turn() })),

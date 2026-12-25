@@ -21,6 +21,7 @@ import { Cause, Deferred, Effect, Schema } from "effect";
 import { isRecord } from "../shared/objects.ts";
 
 import type { SourceLoc } from "../shared/types.ts";
+import { AuthorPromise, type UnawaitedControls } from "./author-promise.ts";
 import type { ResolvedJudgeConfig } from "./types.ts";
 import { isJudgeImage } from "../judge/image.ts";
 
@@ -203,6 +204,7 @@ export function createScopedAssertionRequire<C>(
       const gated = (handle as PassBooleanAssertionHandle<unknown, false>).gate();
       stopPromise = () => gated.require();
     }
+    if (handle instanceof HandleBase) handle.expectAwait();
     const wrapper: import("./api.ts").RequireAssertionHandle<unknown> = {
       label(value: string) {
         handle.label(value);
@@ -308,7 +310,7 @@ interface AssertionEntry {
   scorePoints: number | undefined;
   configurationClosed: boolean;
   stopConfigured: boolean;
-  control: "none" | "continued" | "stopped";
+  control: "none" | "pending" | "continued" | "stopped";
   stopPromise: Promise<unknown> | undefined;
   evaluation:
     | { readonly state: "unstarted" }
@@ -397,6 +399,10 @@ function isPostRunSandboxCriterion(criterion: AssertionCriterion): boolean {
 /** `test(t)` ended at a required check; the check itself holds the outcome. */
 export function isAssertionStop(value: unknown): value is AssertionStopError {
   return isRecord(value) && value._tag === "AssertionStopError";
+}
+
+function isStopLatchedClosure(value: unknown): boolean {
+  return value instanceof AssertionAuthoringClosedError && value.reason === "stop-latched";
 }
 
 function isInterruptedAuthoringClosure(value: unknown): boolean {
@@ -890,6 +896,11 @@ class HandleBase {
     assertionHandleRegistry.add(this);
   }
 
+  /** `t.require(...)` starts only when awaited, so the runtime has to know it is owed an `await`. */
+  expectAwait(): void {
+    this.runtime.expectAwait(this.entry);
+  }
+
   label(value: string): this {
     this.runtime.configureLabel(this.entry, value);
     return this;
@@ -1075,6 +1086,14 @@ class AssertionsRuntimeImplementation {
   private readonly managedJudgeEntryIndexes = new Set<number>();
   private readonly groupStack: string[] = [];
   private stopped: AssertionStopError | undefined;
+  private readonly requires = new Map<AssertionEntry, AuthorPromise<unknown> | undefined>();
+  /** Set when `test(t)` has ended: whatever a `.require()` still returns, no author code acts on it. */
+  private controlsClosed = false;
+  private readonly groups: {
+    readonly title: string;
+    readonly location: SourceLoc | undefined;
+    readonly promise: AuthorPromise<unknown>;
+  }[] = [];
   private closing = false;
   private closingReason: "attempt-sealing" | "attempt-interrupted" = "attempt-sealing";
   private sealStarted = false;
@@ -1637,7 +1656,14 @@ class AssertionsRuntimeImplementation {
     return new DirectScoreHandle(this, entry);
   }
 
-  async withGroup<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>> {
+  withGroup<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>> {
+    const location = sourceCaptureByRuntime.get(this)?.capture()?.location;
+    const promise = AuthorPromise.track(this.runGroup(title, body));
+    this.groups.push({ title, location, promise });
+    return promise;
+  }
+
+  private async runGroup<Value>(title: string, body: () => Value | PromiseLike<Value>): Promise<Awaited<Value>> {
     this.assertCanRegister();
     assertDisplayText(title, "t.group() title");
     this.groupStack.push(title);
@@ -1753,8 +1779,9 @@ class AssertionsRuntimeImplementation {
     if (entry.stopPromise !== undefined) return entry.stopPromise;
     if (!entry.gateConfigured) this.configureGate(entry);
     this.closeForStop(entry);
-    const result = this.observeStop(entry, this.requestStop(this.stopBoolean(entry)));
+    const result = AuthorPromise.track(this.observeStop(entry, this.requestStop(this.stopBoolean(entry))));
     entry.stopPromise = result;
+    this.requires.set(entry, result);
     return result;
   }
 
@@ -1776,8 +1803,9 @@ class AssertionsRuntimeImplementation {
       throw new TypeError("require() requires a minimum unless gate(minimum) already configured the condition");
     }
     this.closeForStop(entry);
-    const result = this.observeStop(entry, this.requestStop(this.stopMeasurement(entry)));
+    const result = AuthorPromise.track(this.observeStop(entry, this.requestStop(this.stopMeasurement(entry))));
     entry.stopPromise = result;
+    this.requires.set(entry, result);
     return result;
   }
 
@@ -1791,6 +1819,7 @@ class AssertionsRuntimeImplementation {
     const occurrence = this.recordSourceOccurrence(entry, "stop");
     return result.then(
       (value) => {
+        if (this.controlsClosed) return value;
         entry.control = "continued";
         if (occurrence !== undefined && occurrence.outcome === undefined) {
           occurrence.outcome = "continued";
@@ -1798,6 +1827,7 @@ class AssertionsRuntimeImplementation {
         return value;
       },
       (error: unknown) => {
+        if (this.controlsClosed) throw error;
         if (isAssertionStop(error)) entry.control = "stopped";
         if (occurrence !== undefined && occurrence.outcome === undefined) {
           if (isAssertionStop(error)) occurrence.outcome = "stopped";
@@ -1854,6 +1884,73 @@ class AssertionsRuntimeImplementation {
     );
   }
 
+  expectAwait(entry: AssertionEntry): void {
+    this.requires.set(entry, undefined);
+  }
+
+  /**
+   * Fixes what each `.require()` did to the author's later steps. One the author waited for that has not returned,
+   * as when it lost a `Promise.race`, is `pending`: how long it took decided what ran next.
+   */
+  private closeControls(): void {
+    if (this.controlsClosed) return;
+    this.controlsClosed = true;
+    for (const [entry, promise] of this.requires) {
+      if (promise === undefined) continue;
+      // Nothing waited for it, so whatever the condition said, the later steps ran.
+      if (!promise.consumed) entry.control = "continued";
+      else if (entry.control === "none") entry.control = "pending";
+    }
+  }
+
+  /** Waits for every `.require()` and group the author did not, including ones started meanwhile. */
+  async settleUnawaited(): Promise<UnawaitedControls> {
+    const seen = new Set<AuthorPromise<unknown>>();
+    let stopped = false;
+    let failure: UnawaitedControls["failure"];
+    const failedGroups = new Set<AuthorPromise<unknown>>();
+    for (;;) {
+      const next = [...this.requires.values(), ...this.groups.map((group) => group.promise)].find(
+        (promise) => promise !== undefined && !promise.consumed && !seen.has(promise),
+      );
+      if (next === undefined) break;
+      seen.add(next);
+      try {
+        await next.settled();
+      } catch (error) {
+        failedGroups.add(next);
+        if (isAssertionStop(error) || (isStopLatchedClosure(error) && this.stopped !== undefined)) stopped = true;
+        else if (!(error instanceof AssertionAuthoringClosedError)) failure ??= { error };
+      }
+    }
+    this.closeControls();
+    const at = (location: SourceLoc | undefined) =>
+      location === undefined ? "" : ` at ${location.file}:${location.line}`;
+    const capture = sourceCaptureByRuntime.get(this);
+    const messages: string[] = [];
+    for (const [entry, promise] of this.requires) {
+      if (promise?.consumed) continue;
+      const occurrences = capture?.byEntry.get(entry)?.occurrences;
+      const stop = occurrences?.find((item) => item.role === "stop");
+      const site = (stop ?? occurrences?.[0])?.site;
+      if (promise !== undefined) {
+        if (stop !== undefined) stop.outcome = "continued";
+      }
+      const label = JSON.stringify(entry.display.label ?? criterionName(entry.criterion));
+      messages.push(
+        `Missing await${at(site?.location)}: later steps did not wait for require() on ${label}. Add await before the call.`,
+      );
+    }
+    for (const { title, location, promise } of this.groups) {
+      // A finished group changed nothing; only a failed one hid something from the author.
+      if (promise.consumed || !failedGroups.has(promise)) continue;
+      messages.push(
+        `Missing await${at(location)}: later steps did not wait for t.group(${JSON.stringify(title)}), which failed. Add await before the call.`,
+      );
+    }
+    return { messages, stop: stopped ? this.stopped : undefined, failure };
+  }
+
   /** Entries whose result nothing consumes; the Eval would silently ignore them. */
   unusedAssertions(): UnusedAssertionError | undefined {
     if (this.stopped !== undefined) return undefined;
@@ -1881,6 +1978,7 @@ class AssertionsRuntimeImplementation {
   ): Effect.Effect<SealedAssertionsRuntime, AssertionSealError, never> {
     return Effect.suspend(() => {
       if (this.sealed !== undefined) return Effect.succeed(this.sealed);
+      this.closeControls();
       if (options.interrupted) {
         this.closeAuthoring("attempt-interrupted");
         for (const entry of this.entries) {
@@ -2709,6 +2807,14 @@ export function unusedAssertionsError(
   runtime: AssertionsRuntime<"pass" | "score"> | undefined,
 ): UnusedAssertionError | undefined {
   return runtime === undefined ? undefined : sourceCaptureRuntime(runtime)?.unusedAssertions();
+}
+
+/** @internal Called once when `test(t)` ends, before the Attempt closes authoring. */
+export function settleUnawaitedControls(
+  runtime: AssertionsRuntime<"pass" | "score"> | undefined,
+): Promise<UnawaitedControls | undefined> {
+  const implementation = runtime === undefined ? undefined : sourceCaptureRuntime(runtime);
+  return implementation?.settleUnawaited() ?? Promise.resolve(undefined);
 }
 
 /** @internal Detached immutable journal for the Runner source producer. */

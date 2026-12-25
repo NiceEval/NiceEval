@@ -1,5 +1,7 @@
 import { readFileSync, readlinkSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { hostname } from "node:os";
 
 import { Schema } from "effect";
 
@@ -11,6 +13,7 @@ const DARWIN_PROCESS_DOMAIN = "darwin-host";
 const VerifiedWriterIdentitySchema = Schema.Struct({
   machineId: Schema.String,
   bootId: Schema.String,
+  hostnameDigest: Schema.String,
   pidNamespace: Schema.String,
   pid: Schema.Int,
   processStart: Schema.String,
@@ -20,7 +23,13 @@ const VerifiedWriterIdentitySchema = Schema.Struct({
 export interface VerifiedWriterIdentity extends Schema.Schema.Type<typeof VerifiedWriterIdentitySchema> {}
 
 export type WriterTerminationObservation =
-  | { readonly state: "terminated"; readonly evidenceIdentity: string; readonly evidenceKind: string }
+  | {
+      readonly state: "terminated";
+      readonly evidenceIdentity: string;
+      readonly evidenceKind: string;
+      /** The proof is a restart, but the host name differs: this can be a clone of the machine that still runs. */
+      readonly possibleClone: boolean;
+    }
   | { readonly state: "active" }
   | { readonly state: "unproven"; readonly reason: "other-host" | "identity-not-recorded" | "probe-failed" };
 
@@ -28,6 +37,11 @@ function nonEmptyFile(path: string): string {
   const value = readFileSync(path, "utf8").trim();
   if (value.length === 0) throw new Error(`${path} did not contain an identity`);
   return value;
+}
+
+/** A host name often names its user, so the Record only keeps a digest to compare. */
+function hostnameDigest(): string {
+  return createHash("sha256").update(hostname()).digest("hex");
 }
 
 function linuxProcessStart(pid: number): string | undefined {
@@ -130,6 +144,7 @@ function decodeVerified(value: string): VerifiedWriterIdentity | undefined {
     if (
       identity.machineId.length === 0 ||
       identity.bootId.length === 0 ||
+      identity.hostnameDigest.length === 0 ||
       identity.pidNamespace.length === 0 ||
       identity.pid < 1 ||
       identity.processStart.length === 0 ||
@@ -152,6 +167,7 @@ export function createRunWriterGeneration(generation: string): string {
     return encodeVerified({
       machineId: darwin ? darwinMachineId() : nonEmptyFile("/etc/machine-id"),
       bootId: darwin ? darwinBootId() : nonEmptyFile("/proc/sys/kernel/random/boot_id"),
+      hostnameDigest: hostnameDigest(),
       pidNamespace: darwin ? DARWIN_PROCESS_DOMAIN : readlinkSync("/proc/self/ns/pid"),
       pid: process.pid,
       processStart,
@@ -176,17 +192,18 @@ export function observeRunWriterTermination(writerGeneration: string): WriterTer
     const pidNamespace = darwin ? DARWIN_PROCESS_DOMAIN : readlinkSync("/proc/self/ns/pid");
     if (pidNamespace !== identity.pidNamespace) return { state: "unproven", reason: "other-host" };
     const currentBootId = darwin ? darwinBootId() : nonEmptyFile("/proc/sys/kernel/random/boot_id");
-    const terminated = (): WriterTerminationObservation => ({
+    const terminated = (possibleClone: boolean): WriterTerminationObservation => ({
       state: "terminated",
       evidenceIdentity: writerGeneration,
       evidenceKind: darwin ? "local-darwin-process-terminated-v1" : "local-linux-process-terminated-v1",
+      possibleClone,
     });
     if (currentBootId !== identity.bootId) {
-      return terminated();
+      return terminated(hostnameDigest() !== identity.hostnameDigest);
     }
     const currentProcessStart = darwin ? darwinProcessStart(identity.pid) : linuxProcessStart(identity.pid);
     if (currentProcessStart === identity.processStart) return { state: "active" };
-    return terminated();
+    return terminated(false);
   } catch {
     return { state: "unproven", reason: "probe-failed" };
   }

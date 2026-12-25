@@ -104,7 +104,8 @@ import {
 } from "../assertions/runtime.ts";
 import type { AssertionsRuntime, SealedAttemptAssertions } from "../assertions/api.ts";
 import type { AgentWorkspaceDiff } from "../assertions/workspace-diff.ts";
-import { assertionEvaluationFacts, sealAttemptAssertions } from "./assertions.ts";
+import { settleAuthorExit } from "./author-exit.ts";
+import { assertionEvaluationFacts, assertionOperandRedactor, sealAttemptAssertions } from "./assertions.ts";
 import {
   makeAssertFirstAttemptBridge,
   type AssertFirstAttemptBridge,
@@ -162,7 +163,6 @@ import {
 import {
   commandDisplay,
   commandSensitiveValues,
-  createMatcherTextRedactor,
   createSensitiveTextRedactor,
   redactSensitiveEvidence,
   redactSensitiveText,
@@ -288,11 +288,6 @@ function machineActivityText(text: string, sensitiveValues: ReadonlySet<string>)
   const cleaned = redacted.replace(ACTIVE_ESCAPE_SEQUENCE, "").replace(ACTIVE_CONTROL_CHARACTER, "");
   const checked = redactSensitiveText(cleaned, sensitiveValues);
   return checked === cleaned ? redacted : checked;
-}
-
-function assertionOperandRedactor(sensitiveValues: ReadonlySet<string>): ((value: string) => string) | undefined {
-  if (sensitiveValues.size === 0) return undefined;
-  return createMatcherTextRedactor(sensitiveValues);
 }
 
 /**
@@ -1977,7 +1972,12 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                   catch: (error) => error,
                 });
               });
-              const authorExit = yield* Effect.exit(author.pipe(Effect.ensuring(Effect.sync(testCleanup.close))));
+              const authorExit = yield* settleAuthorExit(
+                yield* Effect.exit(author.pipe(Effect.ensuring(Effect.sync(testCleanup.close)))),
+                liveAssertionState?.assertions,
+                scopedFeedback,
+                sensitiveValues,
+              );
               // An interrupted test did not finish, which the sealed log must say.
               if (Exit.isSuccess(authorExit) || !Cause.hasInterruptsOnly(authorExit.cause)) interactions.finishTest();
               if (Exit.isSuccess(authorExit)) {
@@ -2438,11 +2438,16 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
     if (context !== undefined) {
       enterPhase("eval.run");
       log("running Eval...");
-      const testExit = yield* Effect.exit(
-        adapterAuthorCallbackEffect(resources, signal, () => {
-          const returned = input.testCleanup.invoke(() => a.evalDef.test(context as never));
-          return input.testCleanup.untilSettled(returned);
-        }).pipe(Effect.ensuring(Effect.sync(input.testCleanup.close))),
+      const testExit = yield* settleAuthorExit(
+        yield* Effect.exit(
+          adapterAuthorCallbackEffect(resources, signal, () => {
+            const returned = input.testCleanup.invoke(() => a.evalDef.test(context as never));
+            return input.testCleanup.untilSettled(returned);
+          }).pipe(Effect.ensuring(Effect.sync(input.testCleanup.close))),
+        ),
+        state.assertions,
+        feedback,
+        input.sensitiveValues,
       );
       if (Exit.isSuccess(testExit) || !Cause.hasInterruptsOnly(testExit.cause)) interactions.finishTest();
       if (Exit.isFailure(testExit)) {
