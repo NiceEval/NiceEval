@@ -1,6 +1,5 @@
 import { Worker } from "node:worker_threads";
 import { createRequire } from "node:module";
-import { Effect, Scope } from "effect";
 import { SqliteRecordError } from "./errors.ts";
 import { RunStorageError } from "../../run/storage/errors.ts";
 import { recordSqlitePath } from "./database.ts";
@@ -13,16 +12,10 @@ import type {
   AdmitContentInput,
   DiscardAttemptInput,
   BeginRunInput,
-  ContentChunkPage,
-  CollectionItemPage,
   FenceRunFinalizationInput,
-  PersistSealedRunInput,
   PrepareRunFinalizationInput,
   PreparedRunFinalization,
   RunFinalization,
-  SealedRunCore,
-  SealedRunDocument,
-  SealedRunSummary,
   SealRunInput,
   StageAttachmentReferencesInput,
   StageCollectionItemsInput,
@@ -44,14 +37,12 @@ import type { AdmissionInput } from "../../coordination/platform/node-record-adm
 
 export interface StorageWorkerClient {
   readonly appendRunSources: (input: AppendRunSourcesInput) => Promise<void>;
-  readonly persistSealedRun: (input: PersistSealedRunInput) => Promise<SealedRunSummary>;
   readonly beginRun: (input: BeginRunInput) => Promise<void>;
   readonly admitAttempt: (input: AdmitAttemptInput) => Promise<void>;
   readonly discardAttempt: (input: DiscardAttemptInput) => Promise<void>;
   readonly admitAttachment: (input: AdmitAttachmentInput) => Promise<void>;
   readonly stageContentBatch: (input: StageContentBatchInput) => Promise<void>;
   readonly admitContent: (input: AdmitContentInput) => Promise<void>;
-  readonly finalizeRun: (input: StageRunCoreInput) => Promise<RunFinalization>;
   readonly stageRunFinalMetadata: (input: StageRunCoreInput) => Promise<void>;
   readonly stageRunPublicationMetadata: (input: StageRunCoreInput) => Promise<void>;
   readonly prepareRunFinalization: (input: PrepareRunFinalizationInput) => Promise<PreparedRunFinalization>;
@@ -61,24 +52,8 @@ export interface StorageWorkerClient {
   readonly stageSealEntries: (input: StageSealEntriesInput) => Promise<StageSealEntriesResult>;
   /** Returns the exact transferred backing stores after SQLite has consumed them. */
   readonly appendContentChunks: (input: AppendContentChunksInput) => Promise<readonly Uint8Array[]>;
-  readonly sealRun: (input: SealRunInput) => Promise<SealedRunSummary>;
   readonly publishRunSeal: (input: SealRunInput) => Promise<void>;
-  readonly readSealedRunSummary: (runId: string) => Promise<SealedRunSummary | undefined>;
-  readonly listSealedRunSummaries: (afterRunId?: string, pageSize?: number) => Promise<readonly SealedRunSummary[]>;
-  readonly readCollectionItemPage: (
-    attachmentId: string,
-    afterOrdinal: number,
-    pageSize: number,
-  ) => Promise<CollectionItemPage>;
-  readonly readSealedRunDocument: (runId: string) => Promise<SealedRunDocument | undefined>;
-  readonly readSealedRunCore: (runId: string) => Promise<SealedRunCore | undefined>;
   readonly readRecordCore: () => Promise<Uint8Array | undefined>;
-  readonly readContentChunkPage: (
-    contentId: string,
-    afterOrdinal: number,
-    pageSize: number,
-  ) => Promise<ContentChunkPage>;
-  readonly validate: () => Promise<number>;
   readonly registry: <A extends StorageWorkerResult>(command: RegistryCommand, deadlineEpochMs: number) => Promise<A>;
   readonly caseCoordination: <A extends StorageWorkerResult>(command: CaseCoordinationCommand) => Promise<A>;
   readonly invocation: <A extends StorageWorkerResult>(command: InvocationCommand) => Promise<A>;
@@ -117,7 +92,7 @@ function requestTransferList(message: RequestWithoutId): readonly ArrayBuffer[] 
     for (const item of message.input.items) add(item.canonicalBytes);
   } else if (message.operation === "stage-attachment-references") {
     for (const reference of message.input.references) add(reference.canonicalBytes);
-  } else if (message.operation === "stage-final-metadata" || message.operation === "finalize-run") {
+  } else if (message.operation === "stage-final-metadata") {
     add(message.input.recordCoreBytes);
     add(message.input.runCoreBytes);
     for (const slot of message.input.slots) add(slot.coreBytes);
@@ -252,8 +227,6 @@ export async function makeStorageWorkerClient(
     initializationSignal?.removeEventListener("abort", abortInitialization);
   }
   return {
-    persistSealedRun: (input: PersistSealedRunInput) =>
-      request<SealedRunSummary>({ operation: "persist-sealed-run", input }),
     beginRun: async (input: BeginRunInput) => {
       await request<undefined>({ operation: "begin-run", input });
     },
@@ -275,7 +248,6 @@ export async function makeStorageWorkerClient(
     admitContent: async (input: AdmitContentInput) => {
       await request<undefined>({ operation: "admit-content", input });
     },
-    finalizeRun: (input: StageRunCoreInput) => request<RunFinalization>({ operation: "finalize-run", input }),
     stageRunFinalMetadata: async (input: StageRunCoreInput) => {
       await request<undefined>({ operation: "stage-final-metadata", input });
     },
@@ -296,24 +268,10 @@ export async function makeStorageWorkerClient(
       request<StageSealEntriesResult>({ operation: "stage-seal-entries", input }),
     appendContentChunks: (input: AppendContentChunksInput) =>
       request<readonly Uint8Array[]>({ operation: "append-content-chunks", input }),
-    sealRun: (input: SealRunInput) => request<SealedRunSummary>({ operation: "seal-run", input }),
     publishRunSeal: async (input: SealRunInput) => {
       await request<undefined>({ operation: "publish-run-seal", input });
     },
-    readSealedRunSummary: (runId: string) =>
-      request<SealedRunSummary | undefined>({ operation: "read-sealed-run-summary", runId }),
-    listSealedRunSummaries: (afterRunId = "", pageSize = 100) =>
-      request<readonly SealedRunSummary[]>({ operation: "list-sealed-run-summaries", afterRunId, pageSize }),
-    readCollectionItemPage: (attachmentId: string, afterOrdinal: number, pageSize: number) =>
-      request<CollectionItemPage>({ operation: "read-collection-item-page", attachmentId, afterOrdinal, pageSize }),
-    readSealedRunDocument: (runId: string) =>
-      request<SealedRunDocument | undefined>({ operation: "read-sealed-run-document", runId }),
-    readSealedRunCore: (runId: string) =>
-      request<SealedRunCore | undefined>({ operation: "read-sealed-run-core", runId }),
     readRecordCore: () => request<Uint8Array | undefined>({ operation: "read-record-core" }),
-    readContentChunkPage: (contentId: string, afterOrdinal: number, pageSize: number) =>
-      request<ContentChunkPage>({ operation: "read-content-chunk-page", contentId, afterOrdinal, pageSize }),
-    validate: () => request<number>({ operation: "validate" }),
     registry: <A extends StorageWorkerResult>(command: RegistryCommand, deadlineEpochMs: number) =>
       request<A>({ operation: "registry", command, deadlineEpochMs }),
     caseCoordination: <A extends StorageWorkerResult>(command: CaseCoordinationCommand) =>
@@ -341,23 +299,4 @@ export async function makeStorageWorkerClient(
         }
       })()),
   };
-}
-
-export function openStorageWorker(
-  recordStorageRoot: string,
-  busyTimeoutMs = 5_000,
-  databasePath?: string,
-): Effect.Effect<StorageWorkerClient, SqliteRecordError, Scope.Scope> {
-  return Effect.acquireRelease(
-    Effect.tryPromise({
-      try: () => makeStorageWorkerClient(recordStorageRoot, busyTimeoutMs, databasePath),
-      catch: (cause) =>
-        cause instanceof SqliteRecordError
-          ? cause
-          : new SqliteRecordError("record-sqlite-error", "open-worker", "failed to start Record storage worker", {
-              cause,
-            }),
-    }),
-    (client) => Effect.promise(() => client.close().catch(() => undefined)),
-  );
 }

@@ -93,50 +93,6 @@ export interface PersistedContentChunk {
   readonly chunkDigest: string;
 }
 
-export interface PersistedContent {
-  readonly contentId: string;
-  readonly logicalHandle: string;
-  readonly byteLength: number;
-  readonly digest: string;
-  readonly chunks: readonly PersistedContentChunk[];
-}
-
-export interface PersistedAttachment {
-  readonly attachmentId: string;
-  readonly ownerKind: RecordOwnerKind;
-  readonly ownerRunId: string;
-  readonly ownerAttemptId: string | undefined;
-  readonly family: string;
-  readonly familyRevision: number | undefined;
-  readonly logicalIdentity: string;
-  readonly canonicalBytes: Uint8Array;
-  readonly canonicalDigest: string;
-  readonly logicalInventoryBytes: Uint8Array;
-  readonly inventoryDigest: string;
-  readonly references: readonly PersistedAttachmentReference[];
-  readonly collectionItems: readonly PersistedCollectionItem[];
-  readonly contents: readonly PersistedContent[];
-}
-
-/** Frozen physical input accepted by the Record Host's finalizer. */
-export interface PersistSealedRunInput {
-  readonly runId: string;
-  readonly writerGeneration: string;
-  readonly startedAt: string;
-  /** Canonical root RecordDocument bytes (`format` and `recordId`). */
-  readonly recordCoreBytes: Uint8Array;
-  readonly recordCoreDigest: string;
-  /** Canonical RunDocument bytes only; never an aggregate Record envelope. */
-  readonly runCoreBytes: Uint8Array;
-  readonly runCoreDigest: string;
-  readonly expectedLogicalSealIdentity: string | undefined;
-  readonly slots: readonly PersistedSlot[];
-  readonly attempts: readonly PersistedAttempt[];
-  readonly members: readonly PersistedMember[];
-  readonly attachments: readonly PersistedAttachment[];
-  readonly deadlineEpochMs: number;
-}
-
 export interface SealEntry {
   readonly kind: SealEntryKind;
   readonly logicalIdentity: string;
@@ -258,8 +214,6 @@ export interface StageRunCoreInput {
   readonly deadlineEpochMs: number;
 }
 
-export type FinalizeRunInput = StageRunCoreInput;
-
 export interface BeginRunInput {
   readonly experimentId: string;
   readonly runId: string;
@@ -343,14 +297,6 @@ export interface FenceRunFinalizationInput extends PrepareRunFinalizationInput {
   readonly mutationSequence: number;
   readonly expectedLogicalSealIdentity: string;
   readonly expectedSealEntryCount: number;
-}
-
-export interface StageAttachmentInput {
-  readonly runId: string;
-  readonly attachment: Omit<PersistedAttachment, "references" | "collectionItems" | "contents"> & {
-    readonly contents: readonly PersistedContentMetadata[];
-  };
-  readonly deadlineEpochMs: number;
 }
 
 export interface StageAttachmentReferencesInput {
@@ -442,21 +388,6 @@ export interface SealedRunCore {
 export interface PublishedSealedRun {
   readonly core: SealedRunCore;
   readonly summary: SealedRunSummary;
-}
-
-export interface SealedRunDocument {
-  readonly runId: string;
-  readonly writerGeneration: string;
-  readonly startedAt: string;
-  readonly logicalSealIdentity: string;
-  readonly recordCoreBytes: Uint8Array;
-  readonly recordCoreDigest: string;
-  readonly runCoreBytes: Uint8Array;
-  readonly runCoreDigest: string;
-  readonly slots: readonly PersistedSlot[];
-  readonly attempts: readonly PersistedAttempt[];
-  readonly members: readonly PersistedMember[];
-  readonly attachments: readonly SealedAttachmentDocument[];
 }
 
 /** Host-private Sources append; staged Content belongs to an unpublished Attempt until this commit. */

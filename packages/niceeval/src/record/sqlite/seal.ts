@@ -211,11 +211,6 @@ export function orderSealEntries(entries: readonly SealEntry[]): readonly SealEn
   );
 }
 
-export function exactLogicalSealIdentity(entries: readonly SealEntry[]): string {
-  const ordered = orderSealEntries(entries);
-  return exactLogicalSealIdentityFromOrdered(ordered, ordered.length);
-}
-
 /** Hashes an already canonically ordered iterator without materializing it. */
 export function exactLogicalSealIdentityFromOrdered(entries: Iterable<SealEntry>, count: number): string {
   if (!Number.isSafeInteger(count) || count < 0) throw new TypeError("logical Seal entry count is invalid");
