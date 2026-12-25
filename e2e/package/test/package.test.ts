@@ -35,16 +35,6 @@ function findInstalledNiceeval(): InstalledPackage {
   }
 }
 
-function rejectedLoads(labels: readonly string[], results: readonly PromiseSettledResult<unknown>[]): string {
-  return results
-    .flatMap((result, index) =>
-      result.status === "rejected"
-        ? [`${labels[index]}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`]
-        : [],
-    )
-    .join("\n");
-}
-
 // 特例：case 项目源是签入的 CommonJS 消费者 fixture；sourceRoot 才是承载
 // runner 注入 staging root 的隔离 Repo 根。
 const e2e = createE2EContext({
@@ -76,7 +66,7 @@ test("pnpm 11 默认 CommonJS 项目无需补运行依赖即可完成安装后 C
     import { strictEqual } from "node:assert";
     import { createRequire } from "node:module";
     const require = createRequire(import.meta.url);
-    for (const specifier of ["niceeval", "niceeval/expect", "niceeval/eval/host", "niceeval/project/host"]) {
+    for (const specifier of ["niceeval", "niceeval/expect", "niceeval/experiment"]) {
       const esm = await import(specifier);
       const commonjs = require(specifier);
       for (const name of Object.keys(esm)) strictEqual(esm[name], commonjs[name], specifier + ": " + name);
@@ -176,56 +166,42 @@ test("pnpm 11 默认 CommonJS 项目无需补运行依赖即可完成安装后 C
   const loadersEntry = await import("niceeval/loaders");
   expect(Object.hasOwn(loadersEntry, "captureLoadedFiles")).toBe(false);
 
-  const labels = ["niceeval/eval/host", "niceeval/project/host"] as const;
-  const esm = await Promise.allSettled(labels.map((specifier) => import(specifier)));
-  const require = createRequire(import.meta.url);
-  const commonjs = await Promise.allSettled(
-    labels.map((specifier) => Promise.resolve().then(() => require(specifier))),
-  );
-
-  const loads = [...esm, ...commonjs];
-  const loadLabels = [
-    ...labels.map((specifier) => `ESM ${specifier}`),
-    ...labels.map((specifier) => `CommonJS ${specifier}`),
+  const experimentEntry = await import("niceeval/experiment");
+  const experimentExports = [
+    "ExpDiagnosticEventSchema",
+    "decodeDebugPlanDocument",
+    "decodeExecutionComparisons",
+    "decodeExpActivityEvent",
+    "decodeExpKeptEvent",
+    "decodeExpPlanDocument",
+    "decodeExpPrepareEvent",
+    "decodeExpProgressEvent",
+    "decodeExpStartEvent",
+    "decodeExpTerminalEvent",
+    "decodeSessionListDocument",
+    "decodeSessionShowDocument",
   ];
-  expect(
-    loads.map(({ status }) => status),
-    rejectedLoads(loadLabels, loads),
-  ).toEqual(["fulfilled", "fulfilled", "fulfilled", "fulfilled"]);
-  if (
-    esm[0].status !== "fulfilled" ||
-    esm[1].status !== "fulfilled" ||
-    commonjs[0].status !== "fulfilled" ||
-    commonjs[1].status !== "fulfilled"
-  ) {
-    throw new Error("public Host SDK entries did not load");
-  }
-
-  const [evalEsm, projectEsm] = [esm[0].value, esm[1].value];
-  const [evalCommonjs, projectCommonjs] = [commonjs[0].value, commonjs[1].value];
-  expect(Object.keys(evalEsm).sort()).toEqual(["EvalCatalogError", "evalHost"]);
-  expect(Object.keys(projectEsm).sort()).toEqual([
-    "ProjectFileSystem",
-    "ProjectManifestFacts",
-    "ProjectPlatformError",
-    "ProjectProcessFacts",
-    "projectHost",
-  ]);
-  expect(Object.keys(evalCommonjs).sort()).toEqual(Object.keys(evalEsm).sort());
-  expect(Object.keys(projectCommonjs).sort()).toEqual(Object.keys(projectEsm).sort());
-  expect(Object.isFrozen(evalEsm.evalHost)).toBe(true);
-  expect(Object.keys(evalEsm.evalHost)).toEqual(["catalog"]);
-  expect(Object.isFrozen(projectEsm.projectHost)).toBe(true);
-  expect(Object.keys(projectEsm.projectHost)).toEqual(["initialize"]);
-  expect([
-    projectEsm.ProjectFileSystem.key,
-    projectEsm.ProjectManifestFacts.key,
-    projectEsm.ProjectProcessFacts.key,
-  ]).toEqual([
-    "niceeval/project/ProjectFileSystem",
-    "niceeval/project/ProjectManifestFacts",
-    "niceeval/project/ProjectProcessFacts",
-  ]);
+  expect(Object.keys(experimentEntry).sort()).toEqual(experimentExports);
+  expect(Object.keys(publicRequire("niceeval/experiment")).sort()).toEqual(experimentExports);
+  // A plain Node process: this suite may itself run under the source condition.
+  const internalHosts = await command([process.execPath]).run(
+    [
+      "--input-type=module",
+      "--eval",
+      `
+    import { rejects, throws } from "node:assert";
+    import { createRequire } from "node:module";
+    const require = createRequire(import.meta.url);
+    for (const area of ["eval", "experiment", "coordination", "run", "project"]) {
+      const specifier = "niceeval/" + area + "/host";
+      await rejects(import(specifier), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }, specifier);
+      throws(() => require(specifier), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }, specifier);
+    }
+  `,
+    ],
+    { timeoutMs: 10_000, env: { ...process.env, NODE_OPTIONS: "" } },
+  );
+  expect(internalHosts.exitCode, internalHosts.diagnostic()).toBe(0);
 
   await e2e.case("commonjs-init-list", async ({ commands: { niceeval, tsc }, paths }) => {
     for (const extension of ["mts", "cts"]) {

@@ -6,7 +6,8 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { Effect } from "effect";
-import { experimentHost, decodeExpTerminalEvent } from "niceeval/experiment/host";
+import { decodeExpTerminalEvent } from "niceeval/experiment";
+import { experimentHost } from "niceeval/experiment/host";
 import { runHost } from "niceeval/run/host";
 import { createRecordProject } from "../integration/fixtures/record-harness/project.ts";
 

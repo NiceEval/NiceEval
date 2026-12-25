@@ -296,4 +296,4 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 
 评估用例的准备链结算后即可派发；其它配对可以继续准备。相同频率的线性 action 共用一个准备实例，只在配对终端、分叉或频率变化处发布缓存。
 
-用 `niceeval exp status <id>` 查看未结算的准备节点、阶段开始时间与 Provider 原生实例标识。加 `--json` 可供脚本读取同一组观察值。机器调用方可从 `niceeval/experiment/host` 导入 `decodeExpPrepareEvent` 和 `decodeSessionShowDocument` 校验输出。
+用 `niceeval exp status <id>` 查看未结算的准备节点、阶段开始时间与 Provider 原生实例标识。加 `--json` 可供脚本读取同一组观察值。机器调用方可从 `niceeval/experiment` 导入 `decodeExpPrepareEvent` 和 `decodeSessionShowDocument` 校验输出。

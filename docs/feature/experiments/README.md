@@ -62,11 +62,11 @@ Invocation 有 `invocationId`，用于关联瞬时进度与最终 receipt。rece
 
 ## Host composition boundary
 
-`niceeval/experiment/host` 导出公开、受支持的高级 Host composition SDK `experimentHost`。NiceEval CLI 的
-`exp` 经 `list()`、`plan()` 与 `run()` 组合，`exp accept` 经 `accept()` 组合；替代 CLI / Web host 或深度应用集成
-也使用同一窄操作面。
+`experimentHost` 是 CLI 使用的内部 Host，不是公开导出。`exp` 经 `catalog()`、`invocation.plan()` 与 `invocation.run()` 组合，
+`exp accept` 经 `accept()` 组合。外部程序调用 `niceeval exp --json`，再用
+[`niceeval/experiment`](library/README.md#读取-exp-的-json-输出) 解码输出。
 
-dispatch claim 属于 `coordinationHost`。Run create、Attempt publication、reference binding 与 Run close 是 Runner 持有的 owner-scoped 内部能力。`defineExperiment` 作者不导入 Host entry，也不能借它重建 Runner、selector 或 adoption 内部状态。
+dispatch claim 由 Runner 直接取得。Run create、Attempt publication、reference binding 与 Run close 是 Runner 持有的 owner-scoped 内部能力。`defineExperiment` 作者不能取得 Runner、selector 或 adoption 内部状态。
 
 ## `defineExperiment` 的形状
 

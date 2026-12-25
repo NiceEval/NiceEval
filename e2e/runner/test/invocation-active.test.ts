@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { command, defined, only, pollUntil, withProcess, withProjectCopy } from "@niceeval/testkit";
-import { decodeSessionListDocument, decodeSessionShowDocument } from "niceeval/experiment/host";
+import { decodeSessionListDocument, decodeSessionShowDocument } from "niceeval/experiment";
 import { expect, test } from "vitest";
 
 // @feature docs/feature/run/README.md

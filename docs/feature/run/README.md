@@ -42,7 +42,7 @@ Record 只有存储本身的一个格式标记。打开时先核对标记，再�
 
 ## 入口
 
-- [Library](library.md) —— 高层 `runHost` 组合能力。
+- [Library](library.md) —— 在程序中读取 Run，与解码 CLI 输出。
 - [CLI](cli.md) —— `run list/show/delete/recover`。
 - [Architecture](architecture/README.md) —— 身份、publication、cutoff、引用与删除不变量。
 - [Lifecycle](architecture/lifecycle.md) —— 创建、发布、收口、崩溃恢复与物理回收顺序。

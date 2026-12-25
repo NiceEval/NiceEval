@@ -54,7 +54,7 @@ interface RunListDocument {
 }
 ```
 
-`decodeRunDocument` 接受带这三处的 document；缺少 `omitted` 或出现表外取值时拒绝。Library 的 `runHost.list` 接受对应的过滤字段，结果带同样的三处；字段名见 [Run Library](library.md)。
+`decodeRunDocument` 接受带这三处的 document；缺少 `omitted` 或出现表外取值时拒绝。内部 `runHost.list` 接受对应的过滤字段，结果带同样的三处；字段名见 [Run Library](library.md)。
 
 每个 `active` Run 另带一项 owner 观察，人读短语如下：
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import fc from "fast-check";
-import { decodeExpTerminalEvent } from "niceeval/experiment/host";
+import { decodeExpTerminalEvent } from "niceeval/experiment";
 import { expect, test } from "vitest";
 import { createRecordProject, openGate, waitForGate } from "../integration/fixtures/record-harness/project.ts";
 

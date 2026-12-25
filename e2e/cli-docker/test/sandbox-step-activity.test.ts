@@ -4,7 +4,7 @@ import { withPty } from "@niceeval/testkit";
 import { mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decodeDebugPlanDocument, type DebugPlanDocument } from "niceeval/experiment/host";
+import { decodeDebugPlanDocument, type DebugPlanDocument } from "niceeval/experiment";
 import { expect, test } from "vitest";
 import { cliBinary, cliE2E } from "./context.ts";
 

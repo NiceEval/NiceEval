@@ -3,6 +3,7 @@ import fc from "fast-check";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { Effect, Result } from "effect";
 import { experimentHost } from "niceeval/experiment/host";
+import { withInspectionReader } from "niceeval/inspection/host";
 import { runHost } from "niceeval/run/host";
 import { createRecordProject } from "./fixtures/record-harness/project.ts";
 
@@ -32,7 +33,7 @@ afterAll(async () => {
   if (cwd !== undefined) await rm(cwd, { recursive: true, force: true });
 });
 
-// @use-case docs/feature/run/use-case/应用中列出运行.md
+// @feature docs/feature/run/cli.md
 test("Run listing is newest-first, filtered by state and Experiment prefix, and reports how many Runs the limit omitted", async () => {
   await fc.assert(
     fc.asyncProperty(
@@ -59,10 +60,22 @@ test("Run listing is newest-first, filtered by state and Experiment prefix, and 
   );
 });
 
-// @use-case docs/feature/run/use-case/应用中列出运行.md
+// @feature docs/feature/run/cli.md
 test("invalid list filters are domain rejections", async () => {
   for (const request of [{ limit: 0 }, { limit: 1.5 }, { continuation: "not-a-continuation" }]) {
     const result = await Effect.runPromise(Effect.result(runHost.list({ cwd, ...request })));
     expect(Result.isFailure(result) && result.failure.code).toMatch(/^run-(filter-invalid|continuation-invalid)$/u);
   }
+});
+
+// @use-case docs/feature/run/use-case/应用中列出运行.md
+test("an application lists every Run newest-first, or the latest Run of each Experiment", async () => {
+  const [all, latest] = await withInspectionReader({ cwd }, async (reader) => [
+    await reader.listRuns({ includeHistory: true }),
+    await reader.listRuns(),
+  ]);
+  expect(all.map(({ runId, experimentId, state }) => [runId, experimentId, state])).toEqual(
+    newestFirst.map((runId) => [runId, "runs", "completed"]),
+  );
+  expect(latest.map(({ runId }) => runId)).toEqual(newestFirst.slice(0, 1));
 });

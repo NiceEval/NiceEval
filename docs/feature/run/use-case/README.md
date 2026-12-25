@@ -6,7 +6,7 @@
 ## 查看：`run list`、`show run:<run-id>`、`--invocation`、`--json`
 
 - [查看运行](查看运行.md)：从列表找到 exact Run，辨别已发布结果与缺口。
-- [应用中列出运行](应用中列出运行.md)：Node 应用用 `runHost.list` 获取运行列表。
+- [应用中列出运行](应用中列出运行.md)：Node 应用用 `withInspectionReader` 获取运行列表。
 
 ## 观察：`exp status`
 
@@ -24,7 +24,5 @@
 
 | API 组 | 用户路径 |
 |---|---|
-| `runHost.list` | [应用中列出运行](应用中列出运行.md) |
-| `runHost.get`、`decodeRunDocument` | [查看运行](查看运行.md)：展示对应的 CLI 与机器读取目标；Library 形状见 [Library](../library.md) |
-| `runHost.recover` | [恢复中断运行](恢复中断运行.md)：CLI 收口路径，应用调用形状见 [Library](../library.md) |
-| `runHost.delete` | [删除终态运行](删除终态运行.md)：CLI 删除路径，应用调用形状见 [Library](../library.md) |
+| `withInspectionReader` 的 `listRuns` | [应用中列出运行](应用中列出运行.md) |
+| `decodeRunDocument` | [查看运行](查看运行.md)：展示对应的 CLI 与机器读取目标；Library 形状见 [Library](../library.md) |

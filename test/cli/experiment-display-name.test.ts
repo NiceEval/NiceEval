@@ -5,7 +5,7 @@ import { PassThrough, Readable } from "node:stream";
 import { Effect, Result } from "effect";
 import fc from "fast-check";
 import { experimentDisplayName } from "../../packages/niceeval/src/experiment/presentation.ts";
-import { decodeExpPlanDocument, decodeExpStartEvent, decodeExpTerminalEvent } from "niceeval/experiment/host";
+import { decodeExpPlanDocument, decodeExpStartEvent, decodeExpTerminalEvent } from "niceeval/experiment";
 import { decodeInspectionDocument } from "niceeval/inspection";
 import { runHost } from "niceeval/run/host";
 import { afterAll, beforeAll, expect, test } from "vitest";

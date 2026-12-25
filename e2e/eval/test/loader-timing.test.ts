@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { decodeExpPlanDocument, type ExpPlanDocument } from "niceeval/experiment/host";
+import { decodeExpPlanDocument, type ExpPlanDocument } from "niceeval/experiment";
 import { command } from "@niceeval/testkit";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,8 +7,8 @@ import { expect, test } from "vitest";
 import { evalE2E } from "./context.ts";
 
 // @feature docs/feature/eval/README.md
-test.concurrent("无宿主读取后同进程发现仍登记共享文件，发现结束后具名拒绝运行期读取", async () => {
-  await evalE2E.case("loader-timing", async ({ paths: { projectRoot } }) => {
+test.concurrent("普通 Node 进程可直接调用 loader；共享模块读入的文件变化使每个引用它的 Eval 重跑", async () => {
+  await evalE2E.case("loader-timing", async ({ commands: { niceeval }, paths: { projectRoot } }) => {
     for (const dir of ["evals", "experiments"]) {
       await rm(join(projectRoot, dir), { recursive: true });
       await mkdir(join(projectRoot, dir));
@@ -24,10 +24,30 @@ test.concurrent("无宿主读取后同进程发现仍登记共享文件，发现
       await writeFile(
         join(projectRoot, `evals/${id}.eval.ts`),
         `
+import assert from "node:assert/strict";
 import { defineEval } from "niceeval";
 import { equals } from "niceeval/expect";
+import { loadCriteria, loadJson, loadText, loadYaml } from "niceeval/loaders";
 import { text } from "../shared.mjs";
-export default defineEval({ test(t) { t.check(text, equals("first")); } });
+const decode = (value: unknown) => value;
+export default defineEval({
+  async test(t) {
+    for (const [path, load] of [
+      ["missing.txt", () => loadText("missing.txt")],
+      ["missing.json", () => loadJson("missing.json", decode)],
+      ["missing.yaml", () => loadYaml("missing.yaml", decode)],
+      ["missing/**", () => loadCriteria("missing/**")],
+    ] as const) {
+      await assert.rejects(async () => load(), (error: Error) => {
+        assert.equal(error.name, "LoaderOutsideDiscoveryError");
+        assert.ok(error.message.includes(path));
+        assert.match(error.message, /module top level/);
+        return true;
+      });
+    }
+    t.check(text, equals("first"));
+  },
+});
 `,
       );
     }
@@ -43,41 +63,26 @@ export default defineExperiment({ evals: ["a", "b"], adapter: defineAgent({ name
       join(projectRoot, "loader-consumer.mjs"),
       `
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
-import { Effect } from "effect";
 import { loadText, loadJson, loadYaml, loadCriteria } from "niceeval/loaders";
-import { experimentHost } from "niceeval/experiment/host";
 const shared = await import("./shared.mjs");
 assert.equal(shared.text, "first");
 const decode = value => { assert.deepEqual(value, { ok: true }); return value.ok; };
 assert.equal(await loadJson("input.json", decode), true);
 assert.equal(await loadYaml("input.yaml", decode), true);
 assert.deepEqual(await loadCriteria("input.txt"), ["input.txt"]);
-const plan = async () => {
-  const result = await Effect.runPromise(experimentHost.invocation.plan({ cwd: process.cwd(), experimentSelector: "loaders", config: {}, preview: true }));
-  assert.equal(result.status, "ready");
-  assert.equal(result.dry.slots.length, 2);
-  return result.dry.slots.map(slot => ({ id: slot.target.evalId, digest: slot.target.executionIdentityDigest }));
-};
-const first = await plan();
-assert.deepEqual(first.map(slot => slot.id).sort(), ["a", "b"]);
-for (const [loader, path, args] of [[loadText, "missing.txt", []], [loadJson, "missing.json", [decode]], [loadYaml, "missing.yaml", [decode]], [loadCriteria, "missing/**", []]]) {
-  await assert.rejects(() => loader(path, ...args), error => {
-    assert.equal(error.name, "LoaderOutsideDiscoveryError");
-    assert.ok(error.message.includes(path));
-    assert.match(error.message, /module top level/);
-    return true;
-  });
-}
-await writeFile("input.txt", "second");
-const second = await plan();
-for (const slot of first) assert.notEqual(second.find(next => next.id === slot.id).digest, slot.digest, slot.id + " must register its shared loader input");
-console.log("loader timing and shared fingerprints verified");
+console.log("loaders read outside discovery");
 `,
     );
     const result = await command([process.execPath]).run(["loader-consumer.mjs"], { cwd: projectRoot });
     expect(result.exitCode, result.diagnostic()).toBe(0);
-    expect(result.stdout).toContain("loader timing and shared fingerprints verified");
+    expect(result.stdout).toContain("loaders read outside discovery");
+
+    const first = await niceeval.run(["exp", "loaders", "--json"]);
+    expect(first.exitCode, first.diagnostic()).toBe(0);
+    await writeFile(join(projectRoot, "input.txt"), "second");
+    const dry = await niceeval.run(["exp", "loaders", "--dry", "--json"]);
+    expect(dry.exitCode, dry.diagnostic()).toBe(0);
+    expectLoaderChange(decodeExpPlanDocument(dry.json()), "input.txt");
   });
 });
 

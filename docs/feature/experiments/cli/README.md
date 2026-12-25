@@ -5,8 +5,8 @@ Invocation 可以并发创建各自的 Run。命令结束时返回轻量的 `Inv
 receipt 的 `createdRunIds` 构造固定 Inspection request 读取。
 
 CLI 以 `experimentHost.catalog()`、`invocation.plan()` 与 `invocation.run()` 实现 `exp`，以具名只读 `experimentHost.check()` 与 `experimentHost.debug()` 实现
-`--dry=check` 与 `--dry=steps`，以 `experimentHost.accept()` 与 `rename` 实现 `exp accept`。运行时 dispatch claim 经
-`coordinationHost`，Run publication 使用 Runner 内部 owner-scoped capability。这些都是 CLI 的 Host composition；Experiment 作者 API
+`--dry=check` 与 `--dry=steps`，以 `experimentHost.accept()` 与 `rename` 实现 `exp accept`。运行时 dispatch claim 由
+Runner 取得，Run publication 使用 Runner 内部 owner-scoped capability。这些都是 CLI 的 Host composition；Experiment 作者 API
 不取得这些协作或持久化能力。
 
 Run 不复制 Invocation 聚合结果；Invocation Session 是 ProjectDatabase 内独立的 durable projection。终态 Session 可由
@@ -142,7 +142,7 @@ Human 的结构化字段在统一终端出口把 C0、C1、ESC 与 tab/carriage 
 
 `--json` 输出单个 `{ experimentId, evalIds, beforeCachePlan, commandPlan }` 计划对象；单 pair 继续带 `evalId`。它是当前 CLI 版本的即时调试结果，不声明 `format`、`schemaVersion` 或跨版本解码协议。`beforeCachePlan` 按 prefix identity 去重所选 Eval 的消费者，所有节点固定写 `lookup: "not-probed"`，不把静态 planning 冒充库存探测。
 
-同一安装候选的调用方可通过 `niceeval/experiment/host` 的 `decodeDebugPlanDocument()` 严格解码，类型与 Schema 见 [Library](../library/README.md#读取-debug-计划)。
+同一安装候选的调用方可通过 `niceeval/experiment` 的 `decodeDebugPlanDocument()` 严格解码，见 [Library](../library/README.md#读取-debug-计划)。
 
 该文档不带 dry matrix、reuse、carry 或 Plugin audit 顶层字段。Locator 使用 `_tag: "Exact" | "Redacted" | "Opaque"`。前两种带非空、字段名唯一的 `fields`；`Redacted` 另带只指向已有字段的 `redactions`，`Opaque` 带结构化 `reason`。
 
@@ -430,7 +430,7 @@ receipt 不复制 locator、Verdict、usage、cost 或 Attempt 计数。需要�
 运行反馈使用 NDJSON，由 `event` 或终态 `type: "receipt"` 判别。`exp list`、`--dry` 与 rename 的 JSON 各为单个文档。
 `exp --json` 的 `start` 事件及 `--dry --json` 的计划文档按[展示名契约](../../experiment-authoring-display-names/cli.md#json)标记格式和版本。
 同一安装候选提供严格解码器。
-`niceeval/experiment/host` 的 `decodeExpStartEvent()` 严格读取首条 `start`，其余进度与 receipt 使用各自的解码器。
+`niceeval/experiment` 的 `decodeExpStartEvent()` 严格读取首条 `start`，其余进度与 receipt 使用各自的解码器。
 
 普通 `exp --json` 输出当前进程的 NDJSON 反馈，最后恰好一条 receipt。显式 sharedState recovery 明确拒绝
 `--json`，因为它不建立 Invocation 或 receipt，也没有 NDJSON 形状。完整形态见
