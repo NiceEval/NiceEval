@@ -1499,7 +1499,7 @@ export function prepareWholeRunAdoptionMembers(input: {
         return yield* Effect.fail(
           adoptionError(
             input.intent === "rename" ? "rename-run-not-closed" : "accept-run-not-closed",
-            `Source position ${sourceSlot.evalId}/${sourceSlot.attemptOrdinal} does not have one exact target.`,
+            `Source position ${sourceSlot.evalId} #${sourceSlot.attemptOrdinal + 1} does not have one exact target.`,
           ),
         );
       if (targetSlot.stateful === true) {
@@ -1517,7 +1517,7 @@ export function prepareWholeRunAdoptionMembers(input: {
         return yield* Effect.fail(
           adoptionError(
             input.intent === "rename" ? "rename-run-not-closed" : "accept-run-not-closed",
-            `Source position ${sourceSlot.evalId}/${sourceSlot.attemptOrdinal} has no unique published Attempt.`,
+            `Source position ${sourceSlot.evalId} #${sourceSlot.attemptOrdinal + 1} has no unique published Attempt.`,
           ),
         );
       const source = yield* resolveAdoptionAttempt(input.reader, sourceMember.attempt);

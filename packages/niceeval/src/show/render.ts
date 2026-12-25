@@ -66,6 +66,9 @@ const metric = (value: Metric, formatValue: (value: number) => string = fmt): st
   return value.state === "available" ? rendered : `${rendered} (${value.state})`;
 };
 
+/** Readers count Attempts from 1; the machine field `attemptOrdinal` starts at 0. */
+const attemptNumber = ({ attemptOrdinal }: { readonly attemptOrdinal: number }): string => String(attemptOrdinal + 1);
+
 const passRate = (value: Metric): string => metric(value, (rate) => `${fmt(rate * 100)}%`);
 
 const duration = (value: Metric): string =>
@@ -1043,9 +1046,9 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "table",
           columns: [
             { maxWidth: 40, header: "Eval" },
-            { maxWidth: 40, header: "Attempt ordinal" },
+            { maxWidth: 40, header: "Attempt number" },
           ],
-          rows: affected.map((member) => [member.evalId, String(member.attemptOrdinal)]),
+          rows: affected.map((member) => [member.evalId, attemptNumber(member)]),
         },
       ],
     });
@@ -1063,7 +1066,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "table",
           columns: [
             { maxWidth: 44, header: "Eval" },
-            { maxWidth: 6, header: "Ord" },
+            { maxWidth: 6, header: "No." },
             { maxWidth: 12, header: "Verdict" },
             { maxWidth: 16, header: "Score" },
             { maxWidth: 14, header: "State" },
@@ -1071,7 +1074,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           ],
           rows: value.members.map((member) => [
             member.evalId,
-            String(member.attemptOrdinal),
+            attemptNumber(member),
             member.verdict ?? "not recorded",
             metric(member.score),
             factPhrase(member.state),
@@ -1105,7 +1108,7 @@ export function renderRun(value: RunView, options: { readonly compact?: boolean 
           kind: "keyValue",
           entries: [
             { key: "Eval", value: member.evalId },
-            { key: "Attempt ordinal", value: String(member.attemptOrdinal) },
+            { key: "Attempt number", value: attemptNumber(member) },
             { key: "Attempt", value: member.locator ?? "not recorded" },
             {
               key: "Execution",
@@ -3728,7 +3731,7 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
           meta: undefined,
           attachNext: false,
           kind: "divider" as const,
-          title: `${slot.experimentId} · ${slot.evalId} · ${slot.attemptOrdinal} · ${previousResultText(slot.previous.locator, attempts)}`,
+          title: `${slot.experimentId} · ${slot.evalId} · ${attemptNumber(slot)} · ${previousResultText(slot.previous.locator, attempts)}`,
         })),
         ...(project.history.length === 0
           ? []
@@ -3745,7 +3748,7 @@ export function renderReferences(project: InspectionProjectResult, attempts: Ref
                 rows: project.history.map((slot) => [
                   slot.experimentId,
                   slot.evalId,
-                  String(slot.attemptOrdinal),
+                  attemptNumber(slot),
                   slot.locator ?? slot.sourceRunId,
                 ]),
               },
@@ -4158,7 +4161,7 @@ export function renderAssertionMatrix(matrix: import("../inspection/assertion-ma
     value.columns.forEach((column, index) =>
       blocks.push({
         kind: "raw",
-        text: `${index + 1}: ${column.experimentId} #${column.attemptOrdinal} ${column.locator ?? (column.publication.state === "absent" ? column.publication.reason : "pending")}`,
+        text: `${index + 1}: ${column.experimentId} #${attemptNumber(column)} ${column.locator ?? (column.publication.state === "absent" ? column.publication.reason : "pending")}`,
       }),
     );
     blocks.push({

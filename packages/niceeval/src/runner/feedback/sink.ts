@@ -238,7 +238,7 @@ export function reportKept(input: KeptInput): void {
     return;
   }
   writeStderrLine(
-    `kept sandbox ${input.sandboxId} (${input.provider}) — ${input.identity.evalId} #${input.identity.attempt} ${input.verdict}\n`,
+    `kept sandbox ${input.sandboxId} (${input.provider}) — ${input.identity.evalId} #${input.identity.attempt + 1} ${input.verdict}\n`,
   );
 }
 
