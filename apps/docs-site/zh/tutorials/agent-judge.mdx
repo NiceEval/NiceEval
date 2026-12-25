@@ -4,7 +4,7 @@ sidebarTitle: "Agent Judge 实地评审"
 description: "使用 defineJudgeAgent 让评审 Agent 直接进入 Sandbox 读文件、跑命令并逐项打分，适合代码质量、架构改动和需要现场取证的开放式判据。"
 ---
 
-普通 `defineJudge` 只看你手动传进去的文本或 JSON 材料。对于代码重构、文档同步或复杂仓库任务，真正决定好坏的证据往往散落在多个文件、diff 和命令输出里。
+普通 `judge` 与 `grade` 只看你手动传进去的文本或 JSON 材料。对于代码重构、文档同步或复杂仓库任务，真正决定好坏的证据往往散落在多个文件、diff 和命令输出里。
 
 `defineJudgeAgent` 允许裁判模型以只读或受控评审会话进入当前 Attempt 的 Sandbox，自行查阅代码、运行核对命令，再按你声明的逐项判据给出分数与评语，不需要你手写取证脚本拼接摘要。
 
@@ -98,7 +98,7 @@ const reviewDocs = defineJudgeAgent({
 ## 何时用 Agent Judge，何时用普通 Judge
 
 - **能直接读到的事实**：用 `t.sandbox.runCommand`、`t.sandbox.fileChanged`、`calledTool` 等确定性断言，不用 Judge。
-- **材料已在手上**（例如单轮回复、结构化输出）：用普通 `defineJudge`、`turn.judge` 或 `closeQA`，更快、更便宜。
+- **材料已在手上**（例如单轮回复、结构化输出）：用普通 `turn.judge` 或 `turn.grade`，更快、更便宜。
 - **证据散落在真实工作区**：用 `defineJudgeAgent`，避免手写脆弱的脚本截取文件喂给裁判。
 
 配置裁判 Provider 与排查得分异常，见[配置并验证 Judge](/zh/tutorials/verify-judge) 与 [NiceEval Taste](/zh/tutorials/niceeval-taste)。

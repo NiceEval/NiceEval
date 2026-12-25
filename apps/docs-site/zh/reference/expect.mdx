@@ -13,15 +13,16 @@ import { and, includes, not, pattern } from "niceeval/expect";
 ## 使用方式
 
 ```ts
-t.check(t.reply, includes("confirmed"));
-t.check(t.reply, and(pattern(/order #\d+/i), not(includes("cancelled"))));
+t.check(turn.reply, includes("confirmed"));
+t.check(turn.reply, and(pattern(/order #\d+/i), not(includes("cancelled"))));
 const config = await t.require(rawConfig, pattern(/runtime/)).label("配置含 runtime");
 ```
 
 | 入口 | 作用 |
 |---|---|
 | `t.check(value, match)` | 严格两个参数，调用时登记 Assertion；失败不中止后续代码 |
-| `await handle.orStop()` | 同一 handle 的 async barrier；mismatch 或 below 时停止当前 continuation |
+| `await handle.require()` / `await t.require(value, match)` | 设为门槛并等待结果；没满足时停止后续步骤 |
+| `handle.recordOnly()` | 只记录结果，任何结果都不影响判定和分数 |
 | `handle.score(n)` / `t.score(n)` | 在计分制评估中让该项贡献分数，或直接登记 contribution |
 
 ## 数值单位
@@ -321,8 +322,8 @@ turn.notCalledTool(commandMatch("rm", { argsStart: ["-rf"] }));
 ### 常见用法示例
 
 ```ts
-t.check(t.reply, includes("Paris"));
-t.check(t.reply, pattern(/order #\d+/i));
+t.check(turn.reply, includes("Paris"));
+t.check(turn.reply, pattern(/order #\d+/i));
 t.check(turn.data, equals({ intent: "refund" }));
 t.check(turn.data, matches(OrderSchema));
 t.check(turn.data, satisfies("返回数组", Array.isArray));
@@ -332,11 +333,11 @@ t.check(verdicts, and(nonEmpty(), every(equals("passed"))));
 ## 组合与三态
 
 ```ts
-t.check(t.reply, and(includes("required"), not(includes("forbidden"))));
-t.check(t.reply, or(includes("approved"), includes("accepted")));
+t.check(turn.reply, and(includes("required"), not(includes("forbidden"))));
+t.check(turn.reply, or(includes("approved"), includes("accepted")));
 ```
 
-同一 `and` / `or` 里的 Match 必须属于同一 domain。布尔 Match 的内部结果是 `matched`、`mismatched` 或 `unavailable`：`or` 只有在没有子项命中且至少一项证据不完整时才返回 `unavailable`，不会把未知当成否定。Match 自身不持有判定、计分或控制流；continuous measurement 的 `.gate(minimum)`、`.score(n)` 与 `.orStop(minimum)` 都属于登记后的 AssertionHandle。
+同一 `and` / `or` 里的 Match 必须属于同一 domain。布尔 Match 的内部结果是 `matched`、`mismatched` 或 `unavailable`：`or` 只有在没有子项命中且至少一项证据不完整时才返回 `unavailable`，不会把未知当成否定。Match 自身不持有判定、计分或控制流；continuous measurement 的 `.gate(minimum)`、`.score(n)` 与 `.require(minimum)` 都属于登记后的 AssertionHandle。
 
 下面列出 Match 值本身的稳定字段。品牌和 evaluator 是模块私有实现，不属于作者 API。
 
@@ -412,7 +413,7 @@ import { satisfies } from "niceeval/expect";
 const validEmail = () =>
   satisfies<string>("valid email", (value) => value.includes("@"));
 
-t.check(t.reply, validEmail());
+t.check(turn.reply, validEmail());
 ```
 
 布尔自定义 Match 用 `satisfies`（支持返回 `{ state: "unavailable", reason }`），连续分数用 `defineScoreMatch`。两者只实现单候选比较；读取文件、扫描事件、决定 coverage 或修改判定仍由 Assertion 登记入口与 Runner 负责。

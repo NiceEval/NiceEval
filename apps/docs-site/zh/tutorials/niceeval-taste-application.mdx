@@ -4,7 +4,7 @@ sidebarTitle: "自定义应用的判据"
 description: "被测应用提供客服记录、游戏状态这类业务事实时，让 Adapter 交付事实，用领域 Match 组合小条件，在正文里写普通计算，并保留未知状态。"
 ---
 
-被测对象提供客服记录、游戏状态这类业务事实时，判据比 Agent 类评估多一层：Adapter 先把事实交给 NiceEval，评估正文再组合条件、计算分数。正文用的仍是同一套 `check`、`closeQA`、`.gate()` 和 `.score()`。
+被测对象提供客服记录、游戏状态这类业务事实时，判据比 Agent 类评估多一层：Adapter 先把事实交给 NiceEval，评估正文再组合条件、计算分数。正文用的仍是同一套 `check`、`judge`、`.gate()` 和 `.score()`。
 
 本页接着 [NiceEval Taste](/zh/tutorials/niceeval-taste) 讲这一层。先读那一页的四条原则；交付前的共同检查也在那一页。
 
@@ -105,9 +105,9 @@ Adapter 要提供已经关联好的事实，让组合条件判断的是同一个
 | 至少有一次符合条件的行动 | 一个真实、可追溯、满足全部条件的实例 | 不成立 |
 | 每次行动都符合条件 | 覆盖全部候选并逐项判断；如果要求确实参与过，另加“至少一次”检查 | 取决于业务是否要求实际参与 |
 | 没有违规行动 | 完整范围内没有违规；一个反例就足以否定 | 成立 |
-| 对整组材料提一个验收问题 | 完整、有序、非空的相关材料 | `closeQA` 得 0 分，不调用 Judge |
+| 对整组材料提一个验收问题 | 完整、有序、非空的相关材料 | 带 `evidence` 的 `judge` 得 0 分，不调用模型 |
 
-空集合的规则因检查而异。`closeQA` 遇到空集合得 0 分，`notCalledTool` 遇到空集合则成立。集合不完整（`partial`）或不可用（`unavailable`）时，不能证明某件事没发生，也不能当成空集合处理。
+空集合的规则因检查而异。带 `evidence` 的 `judge` 遇到空集合得 0 分，`notCalledTool` 遇到空集合则成立。集合不完整（`partial`）或不可用（`unavailable`）时，不能证明某件事没发生，也不能当成空集合处理。
 
 找到一个合格实例，可以证明“至少有一次”，但不能证明“全部合格”。同样，发现一个违规就能否定“没有违规”，即使其余材料还不完整。证据不足要如实标记，不要一律算成业务失败。
 
@@ -151,7 +151,8 @@ const latency: NumericMaterial = {
 发言集合保留每条发言的证据 ID、原文、是否送达和模型来源。状态未知时要如实标记，不能伪装成完整记录。
 
 ```ts
-import { defineAdapter, type AdapterCreateContext } from "niceeval";
+import { defineAdapter } from "niceeval";
+import type { AdapterCreateContext } from "niceeval/adapter";
 import {
   atLeast, atMost, countWhere, defineContextMatch, defineMaterialMatch,
   equals, filterWhere, mapEach, mapValue,
@@ -243,7 +244,8 @@ export default supportAdapter.defineScoreEval({
       .gate().label("至少一次送达");
 
     // 全部发言参与质量判断；不按送达或模型来源筛选。
-    t.closeQA(发言材料(人物("agent")), "每句发言是否自然完整、意思清楚？", {
+    t.judge("每句发言是否自然完整、意思清楚？", {
+      evidence: 发言材料(人物("agent")),
       maxMaterialBytes: 256 * 1024,
     }).score(45).label("表达质量");
 
@@ -265,7 +267,7 @@ export default supportAdapter.defineScoreEval({
 
 读这段代码时要注意几点：
 
-- **两种预算不同。** `closeQA` 里的 `maxMaterialBytes` 管的是交给 Judge 的材料；`发言材料` 里的 `capture` 管的是读取整个集合。这里的数值只是示例，不代表任何长度的任务都装得下。
+- **两种预算不同。** `judge` 里的 `maxMaterialBytes` 管的是交给 Judge 的材料；`发言材料` 里的 `capture` 管的是读取整个集合。这里的数值只是示例，不代表任何长度的任务都装得下。
 - **两种时间不同。** `t.elapsedMs` 是这次评估运行的墙钟时间；完成效率用的是应用里的业务时间。两者不能互换。
 - **未上报的用量不会让检查通过。** `t.usage` 和 `t.elapsedMs` 是属性，直接读取。没有上报的 token 保留为未知，不会被当成 0。
 - **每项得分只证明自己那一项。** 任务在第 90 个业务秒完成，效率这一项得 25 分；表达质量还要 Judge 另外打分。Judge 不可用或材料超限时，不能说拿到了完整的总分。送达检查也不能证明发言来自模型；业务要求模型自主表达时，要另写一项确定性检查。
@@ -327,9 +329,9 @@ Judge 的问题不能暗示答案，也要有明确标准。“甲是否表现�
 
 同样的方法也适用于操作请求和模型返回：操作记录保留失败和调整，请求记录保留实际发出的内容，模型返回保留没被采用的输出。选择、执行和结果分开观察，不能拿一层代替另一层。
 
-`closeQA(材料Match, 问题)` 可以评价一个人物的全部发言、操作、请求或模型返回。NiceEval 按原顺序把全部命中的材料交给 Judge，你不需要在正文里逐条调用模型。只传第一条、一份摘要或几条成功样本，都代表不了整体表现。
+`judge(问题, { evidence: 材料Match })` 可以评价一个人物的全部发言、操作、请求或模型返回。NiceEval 按原顺序把全部命中的材料交给 Judge，你不需要在正文里逐条调用模型。只传第一条、一份摘要或几条成功样本，都代表不了整体表现。
 
-只在这条评估里用的问题，直接写在 `closeQA` 调用处，让读者同时看到材料和验收标准。几处共用的问题文本可以提取成常量复用，但不要把材料选择、问题和权重一起藏进某个场景专用的函数。
+只在这条评估里用的问题，直接写在 `judge` 调用处，让读者同时看到材料和验收标准。几处共用的问题文本可以提取成常量复用，但不要把材料选择、问题和权重一起藏进某个场景专用的函数。
 
 保存下来的最终位置，只能证明结束时在哪里。即使应用把最终位置附到每条操作记录上，它也不是每次操作当时的位置。要评价路线或每一步的轨迹，就要读取对应时刻的记录。
 

@@ -128,15 +128,25 @@ test(t: TestContext): EvalTestReturn;
 
 - `t.check(subject, match)` 用匹配条件检查你显式传入的值。
 - `t.check(contextualMatch)` 不传值，由 NiceEval 把当前的只读 ctx 交给匹配条件去读取。
-- `t.judge(material, match)` 把材料交给 Judge 打分，走的是和 `t.check` 同一条登记路径。
+- `t.judge("标准")` 让 Judge 判断是否满足，得到 0 或 1；`t.grade("标准")` 按程度评分，得到 0 到 1 之间的数。
 
-root、Session 和 Turn 上的 `judge` 都要求显式传入材料。官方提供四个现成裁判，它们构造好匹配条件后同样交给 `check`。`closeQA(selector, question)` 先用 selector 选出一组材料，再让 Judge 回答一个验收问题。Agent 场景另有 `closeQA(question)`，默认读取当前作用域的完整历史，也可以传入 EventMatch 或 ToolMatch 只看部分事实。
+`judge` 和 `grade` 默认读取接收者的对话，也可以把要评的值放在第一个参数。同名方法读取的范围取决于写在谁身上：
+
+| 写在 | 读取范围 |
+| --- | --- |
+| `turn` | 这一轮 |
+| `session`、`t.main` | 这条 Session；`t.main` 是 `t.send()` 使用的主 Session |
+| `t` | 整个 Attempt 的全部 Session |
+
+`t.send()`、`t.respond()` 等发送方法始终使用主 Session。主 Session 的最后回复、事件和 ID 在 `t.main.reply`、`t.main.events` 和 `t.main.sessionId`。
 
 断言默认怎样影响结果，取决于评估的类型：
 
-- 通过制评估里，Boolean 断言默认决定 Attempt 的判定；计分制评估里，Boolean 断言默认只记录，不影响结果。
-- 打分类的断言（measurement）默认不会让评估失败。两种评估里，加上 `.gate(minimum)` 后，分数低于下限才算失败。计分制里，同一条断言可以同时加 `.gate()` 和 `.score()`。
-- `.orStop()` 让断言失败时停止后续步骤。Boolean 断言直接用自己的结果；measurement 写 `.orStop(minimum)`，或者在 `.gate(minimum)` 后面写不带参数的 `.orStop()`，沿用 gate 的下限。
+- 通过制评估里，Boolean 断言默认决定 Attempt 的判定；计分制评估里，每条断言都要写明用途。
+- 打分类的断言（measurement）在两种评估里都要写明用途。加上 `.gate(minimum)` 后，分数低于下限才算失败。计分制里，同一条断言可以同时加 `.gate()` 和 `.score()`。
+- `await handle.require()` 把断言设为门槛，没满足时停止后续步骤。measurement 写 `.require(minimum)`，或者在 `.gate(minimum)` 后面写不带参数的 `.require()`。
+- `.recordOnly()` 只记录结果。不满足、不可用或出错都不影响判定和分数。
+- 没有写明用途的断言会让 Attempt 成为 `errored`，错误 `Result ignored` 指出文件和行号。
 
 普通的计算公式直接用 TypeScript 算，再用 `t.score(ratio, { weight: 50 }).label("完成耗时")` 登记。`ratio` 是 0 到 1 之间的数，`weight` 是非负的有限数。结果里会保留 ratio、对应的分值和实际得分。依据的数值材料拿不到时，这一项的得分记为未知。
 
@@ -145,6 +155,14 @@ root、Session 和 Turn 上的 `judge` 都要求显式传入材料。官方提�
 {/* GENERATED:BEGIN test-context */}
 
 {/* 本区块由 pnpm run repo docs reference 从源码注释生成,勿手改;要改文案,改对应源码的 TSDoc/JSDoc(映射见 packages/repo-tools/src/docs/reference-compiler.ts) */}
+
+#### `main`
+
+```ts
+readonly main: SessionHandle<Kind>;
+```
+
+The Session that `t.send()` and the other `t` drive methods use.
 
 #### `user`
 
@@ -222,24 +240,6 @@ respond(
 
 ```ts
 respondAll(optionId: string, options?: DriveOptions): Promise<TurnHandle<Kind>>;
-```
-
-#### `reply`
-
-```ts
-readonly reply: string;
-```
-
-#### `sessionId`
-
-```ts
-readonly sessionId: string | undefined;
-```
-
-#### `events`
-
-```ts
-readonly events: readonly StreamEvent[];
 ```
 
 #### `eventOccurrences`
@@ -323,7 +323,7 @@ require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"atte
 #### `judge`
 
 ```ts
-judge: ScopedJudgeFunction<Kind>;
+judge: ScopedJudgeFunction<Kind, AgentMatchContext<"attempt">>;
 ```
 
 #### `grade`
@@ -416,32 +416,6 @@ maxTokens(max: number): BooleanAssertionHandle<Kind, number>;
 maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
 ```
 
-#### `closeQA`
-
-```ts
-closeQA(question: string, options?: JudgePresetOptions): MeasurementAssertionHandle<Kind>;
-```
-
-#### `closeQA`
-
-```ts
-closeQA(
-  selector: ToolMatch | EventMatch,
-  question: string,
-  options?: JudgePresetOptions,
-): MeasurementAssertionHandle<Kind>;
-```
-
-#### `closeQA`
-
-```ts
-closeQA<T>(
-  selector: MaterialMatch<Context, T>,
-  question: string,
-  options?: JudgePresetOptions,
-): MeasurementAssertionHandle<Kind>;
-```
-
 {/* GENERATED:END test-context */}
 
 ### 传递真实凭据前先登记
@@ -473,21 +447,32 @@ export default defineEval({
 
 ## Judge 打分
 
-先用 `defineJudge` 声明评分标准，再直接交给 `t.check` 或 `t.judge`：
+只用一次的标准直接写在检查处：
 
 ```ts
-const factualSummary = defineJudge({ rubric: "根据 source 评价 summary 是否忠实保留事实，没有编造。",
+const turn = await t.send("总结需求。");
+turn.judge("总结写明了截止日期。").gate(1).label("有截止日期");
+turn.grade("总结的清晰程度。").gate(0.8).label("清晰");
+```
+
+几处共用的标准写在模块顶层，再用 `t.check` 登记。`defineJudge` 得到 0 或 1，`defineGrade` 得到 0 到 1 之间的数：
+
+```ts
+import { defineGrade } from "niceeval/expect";
+
+const factualSummary = defineGrade({
+  rubric: "根据 source 评价 summary 是否忠实保留事实，没有编造。",
 });
 
 const turn = await t.send("总结需求。");
-t.judge({ source: expected, summary: turn.reply }, factualSummary)
+t.check({ source: expected, summary: turn.reply }, factualSummary)
   .gate(0.8)
   .label("事实一致");
 ```
 
 Judge 材料可以是 JSON 值，也可以是 `judgeImage()` 生成的图片，登记时就会保存一份快照。
 
-`defineJudge` 的两个预算都可选，每项 Judge 各算各的：
+`defineJudge` 和 `defineGrade` 的两个预算都可选，每项 Judge 各算各的：
 
 - `maxMaterialBytes`：这一项材料的字节上限。不写时没有固定的字节上限，材料只要放得进所选模型的上下文；放不下时这一项为 `unavailable`。写了就是额外的上限，超出时同样为 `unavailable`，不会截掉一部分再评分。
 - `maxCalls`：这一项最多调用模型几次，默认 4。
@@ -497,7 +482,7 @@ Judge 材料可以是 JSON 值，也可以是 `judgeImage()` 生成的图片，�
 ```ts
 const long = "日志行\n".repeat(6_000);
 for (let i = 0; i < 34; i++) {
-  t.judge({ log: long, step: i }, defineJudge({ rubric: `第 ${i} 步的日志没有报错。` })).score(1);
+  t.judge({ log: long, step: i }, `第 ${i} 步的日志没有报错。`).score(1);
 }
 ```
 
@@ -507,18 +492,17 @@ Judge 用哪个模型按顺序决定：先取项目配置的 `judgeProvider`，�
 
 ### 二值裁判
 
-只需判断满足或不满足时，从 `niceeval/expect` 导入 `binaryJudge`：
+只需判断满足或不满足时，用 `defineJudge`：
 
 ```ts
-import { binaryJudge } from "niceeval/expect";
+import { defineJudge } from "niceeval/expect";
 
-const namesEntry = binaryJudge({ rubric: "回复明确写出了 verified.entry。",
-});
-t.judge({ reply: turn.reply, verified }, namesEntry).gate(1).score(2);
+const namesEntry = defineJudge({ rubric: "回复明确写出了 verified.entry。" });
+t.check({ reply: turn.reply, verified }, namesEntry).gate(1).score(2);
 ```
 
-`binaryJudge(options: BinaryJudgeOptions)` 返回普通 `ScoreMatch`。`BinaryJudgeOptions` 是不含 `anchors` 的 `JudgeOptions`：
-`rubric` 必填，`maxCalls` 与 `maxMaterialBytes` 可选，校验和预算与 `defineJudge` 相同。
+`defineJudge(options: JudgeOptions)` 返回普通 `ScoreMatch`。`rubric` 必填，`maxCalls` 与 `maxMaterialBytes` 可选。
+需要分档 `anchors` 或清单时用 `defineGrade`；给 `defineJudge` 传 `anchors` 会报错。
 它只分类为 `satisfied` 或 `not-satisfied`，分别得到 `1` 或 `0`。`.score(n)` 因而只给满分或零分；必须满足时使用 `.gate(1)`。
 非法输出、预算不足或服务故障保留错误或不可用状态，不计作零分。审计保留类别、理由和映射结果，供 `show @<locator> assertions` 查看。
 
@@ -577,7 +561,7 @@ Optional human-readable label (e.g. "before", "after") for inspection and displa
 
 ### 现成裁判与自定义 Match
 
-`defineJudge` 和现成裁判都返回 `ScoreMatch`，可以直接交给 `t.check`。`t.judge` 只是同一条路径的简写，所以登记、快照、预算、打分、审计和结果保存都只发生一次。
+`defineJudge`、`defineGrade` 和现成裁判都返回 `ScoreMatch`，用 `t.check(材料, match)` 登记。`t.judge` 和 `t.grade` 只接受就地写的标准，保存和计费方式相同。
 
 | 裁判 | 输入 | 得分含义 |
 | --- | --- | --- |
@@ -585,7 +569,6 @@ Optional human-readable label (e.g. "before", "after") for inspection and displa
 | `faithfulness()` | `{ input, output, context }` | 输出中有上下文支持的事实占比 |
 | `instructionFollowing()` | `{ instructions, output }` | 满足明确要求的比例 |
 | `pairwisePreference()` | `{ instructions, output, reference }` | 候选更好为 1，平局为 0.5，参考更好为 0 |
-| `t.closeQA(selector, question)` | 一个从 ctx 读取材料、逐项判断的 MaterialMatch | 满足验收为 1，不满足为 0，证据不够时为 unavailable |
 
 例如，直接使用 `instructionFollowing()` 的实例：
 
@@ -598,9 +581,16 @@ t.check(
 
 `faithfulness` 先从输出里提取事实，再逐项判断，最后由代码算比例。提取不完整时没有有效得分。TypeSafe 不支持 `extract`，所以在 `TypesafeProvider` 上结果为 `unavailable`，不会改成整体估一个分。
 `pairwisePreference` 按固定顺序比较一次，适合一个候选和一个参考之间的比较。
-`closeQA` 把选中的全部材料按原顺序一次交给 Judge，Judge 只根据这些材料回答验收问题。
 
-Agent 场景可以用 `turn.closeQA(question)`、`session.closeQA(question)` 和 `t.closeQA(question)`。传入 EventMatch 时只看匹配的事件，传入 ToolMatch 时看匹配的工具调用的完整信息。
+### 根据完整证据提问
+
+`judge(question, { evidence })` 把选中的全部材料按原顺序一次交给 Judge，Judge 只根据这些材料回答，并指出依据的是哪几条。`evidence` 可以是：
+
+- `"history"`：当前范围的完整历史，包含消息和工具调用。
+- EventMatch 或 ToolMatch：只看匹配的事件，或匹配的工具调用的完整信息。
+- `defineMaterialMatch` 的结果：应用自己的业务材料。
+
+满足为 1，不满足为 0，证据不足以回答时为 `unavailable`。`evidence` 不能和 `context` 同时使用，`grade` 没有 `evidence`。
 
 材料的情况会影响结果：选中的材料完整但为空时，得分为 0，不调用模型；材料不完整、无法判断或超出上限时，结果为 `unavailable`，不会截掉一部分再评分。
 
@@ -716,7 +706,7 @@ require: import("../assertions/api.ts").AssertionRequire<AgentMatchContext<"turn
 #### `judge`
 
 ```ts
-judge: ScopedJudgeFunction<Kind>;
+judge: ScopedJudgeFunction<Kind, AgentMatchContext<"turn">>;
 ```
 
 #### `grade`
@@ -785,32 +775,6 @@ maxTokens(max: number): BooleanAssertionHandle<Kind, number>;
 maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
 ```
 
-#### `closeQA`
-
-```ts
-closeQA(question: string, options?: JudgePresetOptions): MeasurementAssertionHandle<Kind>;
-```
-
-#### `closeQA`
-
-```ts
-closeQA(
-  selector: ToolMatch | EventMatch,
-  question: string,
-  options?: JudgePresetOptions,
-): MeasurementAssertionHandle<Kind>;
-```
-
-#### `closeQA`
-
-```ts
-closeQA<T>(
-  selector: MaterialMatch<Context, T>,
-  question: string,
-  options?: JudgePresetOptions,
-): MeasurementAssertionHandle<Kind>;
-```
-
 {/* GENERATED:END turn-handle */}
 
 ## 测试集导出
@@ -832,12 +796,12 @@ export default rows.map((row) =>
 
 ### 从 ctx 读取材料，以及官方用量统计
 
-`defineMaterialMatch<C,T>({ name, read, match, capture? })` 定义一组从 ctx 读取的材料，可以从 `niceeval` 或 `niceeval/expect` 导入。Adapter 的 `create` 提供应用自己的 ctx。在 `check` 或 `closeQA` 登记时，NiceEval 把当前的只读 ctx 传给 `read`。
+`defineMaterialMatch<C,T>({ name, read, match, capture? })` 定义一组从 ctx 读取的材料，从 `niceeval/expect` 导入。Adapter 的 `create` 提供应用自己的 ctx。在 `check` 或 `judge` 登记时，NiceEval 把当前的只读 ctx 传给 `read`。
 `read` 返回 `{ state: "complete", items: [{ id, value }] }`，或者返回带 `reason` 的 partial 或 unavailable 状态。每项的 `id` 在本组内不能重复，最长 128 个 UTF-8 字节。
 
 `capture` 控制保存多少材料，默认最多 256 项、48 KiB，最高可以调到 16384 项、4 MiB。
 
-`check(materialMatch)` 返回 Boolean 断言，默认至少有一项满足条件才算通过。`closeQA(materialMatch, question, options?)` 返回 Judge 打分的断言：`question` 不能为空，最长 8 KiB；`options` 的类型是 `JudgePresetOptions`。选中的全部材料按原顺序一次交给 Judge。材料完整但为空时，得分为 0，不调用模型。
+`check(materialMatch)` 返回 Boolean 断言，默认至少有一项满足条件才算通过。`judge(question, { evidence: materialMatch })` 返回 Judge 判断的断言：`question` 不能为空，最长 8 KiB；同一个对象里还可以写 `maxCalls` 和 `maxMaterialBytes`。选中的全部材料按原顺序一次交给 Judge。材料完整但为空时，得分为 0，不调用模型。
 Agent 场景的 `read` 从 `AgentMatchContext<Scope>` 读取 NiceEval 整理好的工具调用（`toolCalls`）或事件（`eventOccurrences`），再分别用 ToolMatch 或 EventMatch 匹配。
 
 `defineContextMatch<C,T>({ name, read, match, capture? })` 从 ctx 读取单个小的值。`read` 返回 `{ state: "available", value }` 或 `{ state: "unavailable", reason }`。配 BooleanMatch 时得到 Boolean 断言，配 ScoreMatch 时得到打分类断言。值拿不到时，不会调用评分逻辑。

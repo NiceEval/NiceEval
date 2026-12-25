@@ -29,7 +29,7 @@ description: "给 Coding Agent 的完整接入流程：探索项目、与用户�
 3. **真实目标怎样运行**：确认构建或安装命令、启动命令、就绪检查、端口、依赖服务、凭证来源和停止方式。Adapter 只连接目标，不在 `send` 或评估用例里临时启动一套替代实现。凭证只提供给需要它的运行边界，不写入评估源码、工作区或运行交接。
 4. **后端有没有接 OTel**：搜有没有 OTel SDK 初始化、AI SDK telemetry、LangSmith / OpenLLMetry / OpenInference 这类埋点。已经有的话 Tier 2 几乎零成本。
 5. **用户自己有没有做 A/B Test / feature flag**：应用里已有变体开关的话，Experiment 的 `flags` 可以直接透传给它（Tier 3 的现成入口）。
-6. **Judge 用什么**：语义评估（`t.judge(material, definition)`）要一个**与被测 Agent 分离的 Judge 模型**，走 OpenAI 兼容协议。问用户手上有哪个服务的 Key、想用什么 Judge 模型。缺 Key 不会静默通过：Judge 断言会记为 `unavailable`。没有 Judge 配置时，先只写精确 Match。
+6. **Judge 用什么**：语义评估（`turn.judge("标准")`、`turn.grade("标准")`）要一个**与被测 Agent 分离的 Judge 模型**，走 OpenAI 兼容协议。问用户手上有哪个服务的 Key、想用什么 Judge 模型。缺 Key 不会静默通过：Judge 断言会记为 `unavailable`。没有 Judge 配置时，先只写精确 Match。
 7. **是不是 Agent 本体要进 Sandbox**：被测对象是 coding agent CLI、或给 coding agent 写的 Skill/Plugin/Hook/MCP server（要在隔离 workspace 里改文件/跑命令）的话，必须走 Sandbox，不能像 HTTP 服务那样直接 `send`。
 
    默认建议 `dockerSandbox({ source: { type: "image", image: "node:24-slim" } })`。任务或现有配置已经指定 Provider 时沿用；只有 Provider、Docker 可用性或远程执行需求仍会影响方案时才问。Provider 声明在评估用例或 Experiment 上，没有 CLI flag、项目级默认值或自动探测——见[选择 Sandbox Provider](/zh/tutorials/sandbox-providers)。
@@ -86,7 +86,7 @@ export default defineConfig({
 三个要提醒用户的点：
 
 - **配错不会假装通过。** 读不到模型或 key、请求超时时，Judge 断言记为 `unavailable` 并带上原因；网关拒绝请求、返回格式不对时记为 `errored`。结果里不会把拿不到的分数显示成不通过或零分。
-- **配完先验一次。** 用 `defineJudge` 声明 rubric 和 anchors，再调用 `t.judge(material, definition).gate(0.8)`。跑完后用 `pnpm exec niceeval show run:<run-id>` 查看分数，步骤见[配置并验证 Judge](/zh/tutorials/verify-judge)。
+- **配完先验一次。** 写一条 `turn.judge("标准").gate(1)`。跑完后用 `pnpm exec niceeval show run:<run-id>` 查看分数，步骤见[配置并验证 Judge](/zh/tutorials/verify-judge)。
 - **没有用户在场（自治接入）时不要直接跳过 Judge**：先看环境里是否已有与所选 Provider 对应的 key。有就验证；没有时先写精确 Match，并在收尾说明 Judge 没有配置。
 - Judge 模型要**与被测 Agent 分离**，避免同一个模型给自己的输出打分。执行配置从 Experiment 和项目配置的 `judgeProvider` 求值；定义与材料见 [Judge](/zh/explanation/judge)。
 
@@ -94,7 +94,7 @@ export default defineConfig({
 
 按第 1 步选中的方向读完对应文档后，依次写：
 
-1. **Adapter**（`agents/*.ts` 或用户项目里约定的目录）——用 `defineAgent` 实现 `send`，配置走工厂参数，不写死、不读 `process.env`。契约见 [Adapter](/zh/explanation/adapter)，API 签名见 [Adapter 参考](/zh/reference/define-agent)，事件映射见[事件参考](/zh/reference/events)。两个容易踩的点：**端点/模式要选被测系统核心能力的入口，不是最容易跑通的入口**——比如被测平台既有「纯 LLM 聊天」又有「连库执行」两种模式，接前者等于评了个底层模型代理，没评到产品本身。**`evidenceCoverage` 必须按实际映射如实声明**——只把最终文本映射出来就不要用 `completeEvidenceCoverage`，声明会影响断言完整性，虚报比保守更糟。
+1. **Adapter**（`agents/*.ts` 或用户项目里约定的目录）——用 `defineAgent` 实现 `send`，配置走工厂参数，不写死、不读 `process.env`。契约见 [Adapter](/zh/explanation/adapter)，API 签名见 [Adapter 参考](/zh/reference/define-agent)，事件映射见[事件参考](/zh/reference/events)。两个容易踩的点：**端点/模式要选被测系统核心能力的入口，不是最容易跑通的入口**——比如被测平台既有「纯 LLM 聊天」又有「连库执行」两种模式，接前者等于评了个底层模型代理，没评到产品本身。**`evidenceCoverage` 必须按实际映射如实声明**——只映射最终文本时不用写它，默认就只承诺回复和状态；映射了工具调用、用量等再声明，声明会影响断言完整性，虚报比保守更糟。
 2. **Experiment**（`experiments/*.ts`）——引用上面的 Adapter，声明 `model`、`flags`、`attempts` 等。模型对比写两个实验文件，各自写一个 `model`。`evals: (eval) => boolean` 决定每个 Experiment 运行哪些评估用例。默认按文件路径取 Experiment ID。要在移动文件后保留原 ID，可以在实验文件顶层导出 `const id`。**`experiments/*.ts` 顶层不要因缺少运行期凭据环境变量而 `throw`**，`niceeval exp list --evals` 与 `exp --dry` 必须在无凭据环境下成功导入（非默认凭据传懒函数 `() => ...` 或推迟到运行期读取）。
 3. **评估用例**（`evals/*.eval.ts`）——**先探明这个应用是干嘛的，再写一条贴着它真实功能的评估用例**。读它的 README、路由、工具定义或系统提示，找出它的核心用例（客服机器人就问一条真实的客服问题、SQL agent 就给一个真实的查询任务），拿这个用例做第一条评估用例的输入和断言。两类输入都不合格：「你好」这种和应用无关的占位输入，以及「你是什么/你能做什么」这种**问被测系统它自己的元问题**——那不是用户拿它干活的用例。形式上仍从最小写起：一句输入，`t.succeeded()` + 一个针对预期回答的内容断言——但最小形式只是调通的脚手架，不是交付标准，收尾前还要满足两条：
    - **断言在被测系统胡编时要会变红**。不要断言输入里本来就有的词（问「X 是什么」再断言回答含「X」，被测方复读题目就能通过）。断言预期回答独有的实质内容——具体事实、结构（`pattern(...)` / `matches(...)`）、或用 `turn.judge("判据陈述")` / `t.judge(material, "判据陈述")` 做语义判定。
@@ -155,7 +155,7 @@ pnpm exec niceeval show @<locator> source
 - [ ] Experiment 里声明的 `model` / `flags` 确实被 Adapter 消费（没有写了没人读的死配置，也没有编造被测系统不存在的 model 值）
 - [ ] 真实目标按项目自己的方式启动并确认就绪，凭证只提供给需要它的运行边界，没有写进评估源码、工作区或交接
 - [ ] 至少有一个跑完且不是 `errored` 的 Attempt；业务失败如实保留，并用同一个 locator 核对分数、断言和证据是否完整
-- [ ] 后面的检查依赖某个前提时（本轮成功、服务可达、文件存在），前提失败就用 `orStop()` 停下，不让依赖它的检查继续判分
+- [ ] 后面的检查依赖某个前提时（本轮成功、服务可达、文件存在），前提失败就用 `await handle.require()` 停下，不让依赖它的检查继续判分
 
 跑通之后先总结，再谈下一步。总结要说清：接了什么被测对象、Adapter、Experiment 与评估用例各在哪、`niceeval exp <实验路径>`、`niceeval show` 和 `niceeval view` 怎么跑、第一次运行的结果是什么样。结果要能被用户直接打开：给出每个当前结果的 locator（`niceeval show @<locator>`），或带具体 Run ID 的 `niceeval show run:<run-id>`；只写 Run ID、只说“见 README”都不够。不要在没被要求的情况下顺手重构用户已有代码，也不要在这几个文件之外新增抽象。
 

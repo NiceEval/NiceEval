@@ -180,7 +180,7 @@ provider.register();
 
 ```ts
 import { completeEvidenceCoverage, defineAgent, tagSpan, heuristicTag } from "niceeval/adapter";
-import type { TraceSpan } from "niceeval";
+import type { TraceSpan } from "niceeval/adapter";
 
 function mapMySpans(spans: TraceSpan[]): TraceSpan[] {
   return spans.map((span) => {

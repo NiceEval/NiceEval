@@ -42,22 +42,22 @@ import { includes, jsonMatch, toolMatch } from "niceeval/expect";
 export default defineEval({
   description: "问天气时调用工具",
   async test(t) {
-    await t.send("布鲁克林今天天气怎么样？");
+    const turn = await t.send("布鲁克林今天天气怎么样？");
 
-    t.succeeded();
+    turn.succeeded();
     t.calledTool(toolMatch("get_weather", { input: jsonMatch({ city: "Brooklyn" }) }).exactly(1));
-    t.check(t.reply, includes("晴"));
+    t.check(turn.reply, includes("晴"));
   },
 });
 ```
 
 这里用到三种检查：
 
-- `t.succeeded()`：这一轮正常完成，没有失败或停在等待状态。
+- `turn.succeeded()`：这一轮正常完成，没有失败或停在等待状态。
 - `t.calledTool(...)`：调用了 `get_weather`，参数里的城市是 Brooklyn，而且只调用了一次。工具调用要 Adapter 上报对应事件才看得到，见[编写 Send](/zh/tutorials/write-send#第四步：把工具解析成事件)。
 - `t.check(value, match)`：对一个具体的值做检查，这里是回复文本。
 
-一条检查没通过，不会中断后面的检查。一次运行结束后，你能一次看到所有没满足的条件，不用改一处、跑一次。后面的代码确实依赖某条结果时，用 `await t.check(...).orStop()` 在失败时停下。
+一条检查没通过，不会中断后面的检查。一次运行结束后，你能一次看到所有没满足的条件，不用改一处、跑一次。后面的代码确实依赖某条结果时，用 `await t.require(value, match)` 在失败时停下。
 
 给检查加上 `.label("...")`，结果里显示的就是你写的说明，比显示一段代码好读：
 
@@ -133,24 +133,21 @@ export default defineEval({
 
 ## 开放式的回答交给 Judge
 
-“回答是否有依据”“语气是否适合小学生”这类问题，正则写不出来。把它交给裁判模型 Judge 打分：
+“回答是否有依据”“语气是否适合小学生”这类问题，正则写不出来。把它交给裁判模型 Judge：
 
 ```ts
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
-
-const grounded = defineJudge({ rubric: "根据 question 评价 answer 是否基于事实作答，而不是编造或含糊其辞。",
-});
 
 export default defineEval({
   async test(t) {
     const turn = await t.send("北京今天天气怎么样？");
-    t.judge({ question: turn.input, answer: turn.reply }, grounded).gate(0.7).label("回答有依据");
+    turn.judge("回答基于事实，没有编造或含糊其辞。").gate(1).label("回答有依据");
+    turn.grade("语气适合小学生的程度。").gate(0.7).label("语气合适");
   },
 });
 ```
 
-Judge 给出 0 到 1 的分数，`.gate(0.7)` 表示低于 0.7 就不通过。能用确定规则检查的，例如调用了哪个工具、文件有没有改，优先用确定规则；Judge 留给真正开放的质量。配置 Judge 用哪个模型，见[配置并验证 Judge](/zh/tutorials/verify-judge)。
+`judge` 判断是否满足，得到 0 或 1。`grade` 按程度评分，`.gate(0.7)` 表示低于 0.7 就不通过。能用确定规则检查的，例如调用了哪个工具、文件有没有改，优先用确定规则；Judge 留给真正开放的质量。配置 Judge 用哪个模型，见[配置并验证 Judge](/zh/tutorials/verify-judge)。
 
 ## 一份测试集生成多条用例
 
@@ -170,8 +167,8 @@ export default rows.map((row) =>
   defineEval({
     description: row.task,
     async test(t) {
-      await t.send(row.prompt);
-      t.check(t.reply, equals(row.expected));
+      const turn = await t.send(row.prompt);
+      t.check(turn.reply, equals(row.expected));
     },
   }),
 );

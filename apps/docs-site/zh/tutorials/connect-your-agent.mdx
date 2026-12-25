@@ -44,13 +44,12 @@ Agent 本来就只提供 SDK、函数或 CLI 时，就在 `send` 里直接调用
 
 ```ts
 // agents/my-agent.ts
-import { completeEvidenceCoverage, defineAgent } from "niceeval/adapter";
+import { defineAgent } from "niceeval/adapter";
 import type { Agent } from "niceeval/adapter";
 
 export function myAgent(options: { baseUrl: string }): Agent {
   return defineAgent({
     name: "my-agent",
-    evidenceCoverage: completeEvidenceCoverage,
     async send(input, ctx) {
       const r = await fetch(`${options.baseUrl}/chat`, { // 连到哪里：来自工厂参数
         method: "POST",

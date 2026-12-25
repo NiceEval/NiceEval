@@ -27,19 +27,13 @@ NiceEval 用来回答这个问题。它以 Agent 为主要场景，也能评任�
 ```ts
 // evals/weather-tool.eval.ts
 import { defineEval } from "niceeval";
-import { defineJudge } from "niceeval/expect";
 import { includes } from "niceeval/expect";
-
-const groundedAnswer = defineJudge({ rubric: "根据 question 评价 answer 是否给出具体天气信息，而不是拒绝或含糊作答。",
-});
 
 export default defineEval({
   description: "问天气时调用工具，并基于工具结果作答",
-  judge: groundedAnswer,
 
   async test(t) {
     const turn = await t.send("北京今天天气怎么样？");
-    turn.succeeded().label("Turn 成功");
 
     t.calledTool("get_weather").label("调用天气工具");
     t.check(turn.reply, includes("天气")).label("说明天气");
@@ -47,13 +41,12 @@ export default defineEval({
     const second = await t.send("那上海明天呢？");
     t.check(second.reply, includes("上海")).label("第二轮接得上上下文");
 
-    t.judge({ question: turn.input, answer: turn.reply }, groundedAnswer).gate(0.7)
-      .label("回答有依据");
+    turn.judge("回答给出了具体天气信息，没有拒绝或含糊作答。").gate(1).label("回答有依据");
   },
 });
 ```
 
-确定的事实用确定的规则检查，例如调用了哪个工具、回复里有没有某个词。开放式的质量，例如回答是否有依据，交给裁判模型 Judge 打分，低于 0.7 就算不通过。
+确定的事实用确定的规则检查，例如调用了哪个工具、回复里有没有某个词。开放式的质量，例如回答是否有依据，交给裁判模型 Judge 判断是否满足。
 
 “对着哪个 Agent、用哪个模型跑”不写在评估用例里，而是写在 Experiment 里。同一批评估用例因此可以直接用来比较两个模型或两版 prompt。
 
