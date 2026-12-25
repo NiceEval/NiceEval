@@ -95,6 +95,7 @@ import { AssertionAuthoringClosedError } from "../assertions/api.ts";
 import {
   createAssertionsRuntime,
   attachAssertionsAgentJudgeSandbox,
+  settleUnawaitedControls,
   unusedAssertionsError,
 } from "../assertions/runtime.ts";
 import type { AssertionStopError, AssertionsRuntime, SealedAttemptAssertions } from "../assertions/api.ts";
@@ -1957,7 +1958,11 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
                   catch: (error) => error,
                 });
               });
-              const authorExit = yield* Effect.exit(author.pipe(Effect.ensuring(Effect.sync(testCleanup.close))));
+              const authorExit = yield* settleAuthorExit(
+                yield* Effect.exit(author.pipe(Effect.ensuring(Effect.sync(testCleanup.close)))),
+                liveAssertionState?.assertions,
+                scopedFeedback,
+              );
               if (Exit.isSuccess(authorExit)) {
                 const unused = unusedAssertionsError(liveAssertionState?.assertions);
                 yield* assertFirst.completeAuthor(
@@ -2409,11 +2414,15 @@ function runAdapterAttemptBody(input: AdapterAttemptBodyInput): Effect.Effect<Ev
     if (context !== undefined) {
       enterPhase("eval.run");
       log("running Eval...");
-      const testExit = yield* Effect.exit(
-        adapterAuthorCallbackEffect(resources, signal, () => {
-          const returned = input.testCleanup.invoke(() => a.evalDef.test(context as never));
-          return input.testCleanup.untilSettled(returned);
-        }).pipe(Effect.ensuring(Effect.sync(input.testCleanup.close))),
+      const testExit = yield* settleAuthorExit(
+        yield* Effect.exit(
+          adapterAuthorCallbackEffect(resources, signal, () => {
+            const returned = input.testCleanup.invoke(() => a.evalDef.test(context as never));
+            return input.testCleanup.untilSettled(returned);
+          }).pipe(Effect.ensuring(Effect.sync(input.testCleanup.close))),
+        ),
+        state.assertions,
+        feedback,
       );
       if (Exit.isFailure(testExit)) {
         if (Cause.hasInterruptsOnly(testExit.cause)) return yield* Effect.interrupt;
@@ -2635,6 +2644,34 @@ function withSealedAssertions(result: EvalResult, sealed: SealedAttemptAssertion
     verdict: sealed.verdict.state,
     ...scoreResultFromSealedAssertions(sealed, result.error, result.skipReason),
   };
+}
+
+/**
+ * Settles the `.require()` and `t.group()` calls `test(t)` left without `await`, so their outcome
+ * decides this Attempt and nothing else. The author's own error still wins, except for the closed
+ * handle error an unmet `.require()` caused by itself.
+ */
+function settleAuthorExit<Value>(
+  exit: Exit.Exit<Value, unknown>,
+  runtime: AssertionsRuntime<"pass" | "score"> | undefined,
+  feedback: ScopedFeedback,
+): Effect.Effect<Exit.Exit<Value, unknown>> {
+  if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) return Effect.succeed(exit);
+  return Effect.promise(() => settleUnawaitedControls(runtime)).pipe(
+    Effect.map((unawaited) => {
+      if (unawaited === undefined) return exit;
+      for (const message of unawaited.messages) {
+        feedback.diagnostic({ code: "assertion-not-awaited", level: "warning", message });
+      }
+      if (Exit.isFailure(exit)) {
+        const error = Cause.squash(exit.cause);
+        const causedByStop = error instanceof AssertionAuthoringClosedError && error.reason === "stop-latched";
+        return causedByStop && unawaited.stop !== undefined ? Exit.fail(unawaited.stop) : exit;
+      }
+      if (unawaited.failure !== undefined) return Exit.fail(unawaited.failure.error);
+      return unawaited.stop === undefined ? exit : Exit.fail(unawaited.stop);
+    }),
+  );
 }
 
 function isAssertionStopError(value: unknown): value is AssertionStopError {

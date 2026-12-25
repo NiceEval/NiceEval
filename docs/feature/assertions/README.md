@@ -157,6 +157,19 @@ Score Eval 使用 `handle.score(points)` 或 `t.score(points)` 写明贡献。�
 观察 Verdict、错误位置与记录的条目。未配置用途的结果使 Attempt 成为 `errored` 并指向声明行，只记录的结果在任何状态下都不改变 Verdict 与分数。
 动作包括省略配置、在配置前停止、提前返回，以及让只记录的 Judge 不可用。
 
+### 漏写 `await` {#missing-await}
+
+`.require()` 只能停止等待它的代码。漏写 `await` 时后续步骤照常执行，NiceEval 在 `test(t)` 结束时等待这些检查完成，再判定 Attempt：
+
+- 条件不满足仍按 gate 处理：Pass Eval 为 `failed`，Score Eval 的分数归 `0`；材料不可用或求值失败为 `errored`。条件满足不改变结果。
+- 无论是否满足，都给出 `assertion-not-awaited` 警告，写明源码位置与要补的 `await`。`exp` 与 `show` 都显示它。
+- 条件不满足后，继续登记检查会因停止状态而抛错；这个错误由漏写 `await` 引起，不另记为 `errored`。作者代码的其它错误照常为 `errored`。
+
+漏写 `await` 的 `t.group()` 同样在结束时等待；它失败时给出同一警告，组内的作者错误使 Attempt 为 `errored`。
+`const check = handle.require()` 之后再 `await check` 是正常写法，不警告。
+
+影响只限于所在的 Attempt，同批其它 Eval 不受影响。作者自己创建的 Promise（没有等待的 `async` 函数、`.then()` 的返回值）不在此列，由作者负责等待。
+
 ### 计分与顺序 {#score-order}
 
 观察公开 measurement、weight、earned 和条目顺序。保留已经发生的给分及源顺序，封存后不重算。动作包括交错发送、matcher 打分、直接给分及前置停止。
