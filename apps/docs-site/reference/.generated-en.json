@@ -105,6 +105,7 @@
   "cli-flags/exp/--junit": "Write the required JUnit report.",
   "cli-flags/exp/--json": "Write this command's machine document or event stream.",
   "cli-flags/exp/--rerun": "Request a rerun of failed targets or all targets.",
+  "cli-flags/exp/--regrade": "Grade earlier results again: `auto` (default), `only` or `all`; `only` and `all` start no Agent.",
   "cli-flags/exp/--keep-sandbox": "Keep the Sandbox of failed or all finished Attempts.",
   "cli-flags/exp/--pause-on-failure": "Pause failed Attempts before cleanup for native debugging.",
   "cli-flags/exp/--no-pause": "Disable failure pauses configured by the project.",

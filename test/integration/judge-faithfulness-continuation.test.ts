@@ -61,7 +61,7 @@ beforeAll(async () => {
     config: { judgeProvider: OpenAIProvider({ ...baseProvider, baseUrl: "https://judge.example.invalid/v1" }) },
   }));
   if (planned.status !== "ready" || planned.dry === undefined) throw new Error("Expected dry plan for both Evals");
-  digests = Object.fromEntries(planned.dry.slots.map(({ target }) => [target.evalId, target.executionIdentityDigest]));
+  digests = Object.fromEntries(planned.dry.slots.map(({ target }) => [target.evalId, `${target.identity.execution}/${target.identity.grading}`]));
 
   server = await startHttpServer((_request, body, response) => {
     const request = JSON.parse(body) as { model: string; messages: { content: string }[] };
@@ -106,6 +106,6 @@ test("Faithfulness continues extraction and scores all batches while ordinary Ju
   if (entry.scoreMatchAudit?.state !== "available") throw new Error("Expected a readable Faithfulness audit");
   expect(entry.scoreMatchAudit.audit.result).toEqual({ state: "measured", value: 34 / 35 });
 
-  expect(digests["ordinary"]).toBe("9b2c45a95a4ccf4b79509f4822e7f9dd12b328cbb5d080521b6fbb70525107af");
-  expect(digests["claims"]).not.toBe("9ce028470f8fe3afa1b6c0a1a68d2f92d49adea43de391db42ce9c49f88111c7");
+  expect(digests["ordinary"]).toBe("bbaba4b0fbaf69b355474c55ef3b2736885859d5bc01fd15092b5893accddb25/606af359444377c25a099ca8a9492c60d4f270f075a984670b0b1c4cf6ee8ead");
+  expect(digests["claims"]).not.toBe("0014c8ebce051595d2bf51b88c53f8809ab4029fe342804b2b647df8c3cb1d27/f098a94fe7a70ab9972ea55001c962fefee0ab89998be9f3ae7edc146d8c066e");
 });

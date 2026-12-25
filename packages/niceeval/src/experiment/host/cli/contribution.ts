@@ -818,7 +818,7 @@ function regradeText(
 ): string {
   const how = method === "replay" ? "replays test(t)" : "asks only the Judge";
   const calls = judgeCallLimit(judgeCalls.atMost);
-  return `${why.replace("Needs rerun:", "Needs regrade:")} (${how}, ${calls}${mayNeedRun ? ", may need a run" : ""})`;
+  return `${why.replace("Needs rerun:", "Needs regrade:")} · ${how} · ${calls}${mayNeedRun ? " · may need a run" : ""}`;
 }
 
 function dryReasonText(reason: string | undefined, summary: string | undefined, verdict: string | undefined): string {

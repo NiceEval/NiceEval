@@ -17,17 +17,25 @@ const CALLS = {
   prose: `await t.send("respond with JSON"); // t.respond("approve")`,
 };
 
-// Digests from before these methods failed the Eval on a failed Turn. Results
+// Execution and grading digests from before these methods failed the Eval on a failed Turn. Results
 // published under them may hold a wrong pass.
 const BEFORE: Record<keyof typeof CALLS, string> = {
-  none: "c3cd55f991b590da70126adc312608a92001171e9d9bc8ffa6764bbc91d6d391",
-  send: "b65fc30d7c4a98952eb52bdd0b6d8d5cecf19eb1a60780dbb6b903779c4c1c89",
-  sendFile: "6a27881d7528c5e27a9bad84494933a8cba488cda9f4679f748efa3af65be633",
-  respond: "c9f67509d6744a3ccae092fe34a6ba9e740900afc9316bbe44e68cacde3e93db",
-  respondDestructured: "b4f5885ccbbabfc9b2a59218b66636c759ec2ff5abeaff9b4b64ffdc48e8d001",
-  respondAll: "f21b8174e3ad41caadc12c39e6c6653c1a7ab26f3e473088b6952d5ef9e1a957",
-  user: "8833754823c953b3380ecc564b999523d756d9926756ee80624b858ce56fa3da",
-  prose: "0c03fac3a39b7870b267abdd125a5fc39068567f999e68053b4cdcd88f3ca082",
+  none:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/c3f0fede152904a59c813b7292c506fba911a7f88767e10c712ff595b308d490",
+  send:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/bbbb51aa24aee903d6f6c1637c1fd463505e52be9f4da3b2b6144d046964a8bb",
+  sendFile:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/94bd98e98d6d8cd4e6c54b28677c9c28a158579e0b4fbb4bac3abbaa5629911e",
+  respond:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/e401c8638d82da461893870bceee91a0d36b94b228531ec2fe40067d5d788329",
+  respondDestructured:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/4f33bbd3c85b9a49ed9e66552893c68f26cbe1c8e3b1768cc982c11cb241e317",
+  respondAll:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/85c50423a64435029e8a78dd54d86d7dae49bb3d0f190f2f0b90bc258c734b87",
+  user:
+    "f0cdec0782ff6fca105bc487f9d653ad376aab3e1e84c574233e546ce2802996/a8139544bc5222f6c2ebb1433fd0753f8385c550909569879a0c6bedb5f3778a",
+  prose:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/2eed21dc9e14c601c475b9c889aa8b9f210b6502c6229a98500c57e91713fc9a",
 };
 
 const digests: Record<string, string> = {};
@@ -50,7 +58,8 @@ beforeAll(async () => {
       }),
     );
     if (result.status !== "ready" || !result.dry) throw new Error(JSON.stringify(result));
-    digests[name] = result.dry.slots[0]!.target.executionIdentityDigest;
+    const { execution, grading } = result.dry.slots[0]!.target.identity;
+    digests[name] = `${execution}/${grading}`;
   }
 }, 60_000);
 

@@ -15,14 +15,20 @@ const CALLS = {
   sessionsJudgeDestructured: `const { judge } = t; await t.newSession().send("go"); judge("Ready").gate(1);`,
 };
 
-// Digests from before defineJudge() became the 0/1 form and before t.judge() read every Session.
+// Execution and grading digests from before defineJudge() became the 0/1 form and before t.judge() read every Session.
 const BEFORE: Record<keyof typeof CALLS, string> = {
-  check: "ee489915db589c90a9ba619c34aeef4c20034fe1b5c06ec0114564f967fd491a",
-  turnJudge: "829ed4a7f257d96855c132998f4c0da8172131fe2de19f5c853e57cf1c3caf1a",
-  factuality: "1654c3e2df22d33c5634ea281acec6c3f1b0584bbdcf4759434ca1a7fbe13c16",
-  defineJudge: "97a02fd12f5d387cdaa0823ca178731f64f759598d33c7faf9c744e0030406ea",
-  sessionsJudge: "92546f1f18a00af49670dd424b4660595acfbaac8303abf532076b9f1038dfda",
-  sessionsJudgeDestructured: "e069f7185afcebbd15003b1e606d058f0673b526f4a40f362181396bac71de41",
+  check:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/630251655b745836035ea06c682ba5c9eff8b58e3eedab56a8ac74545bd4730b",
+  turnJudge:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/b54c104880d7da1f11ec2c608d43f4b24d717dcedc3df48d3077d609888c5f98",
+  factuality:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/2a158060efe6deccbf5535c0f0eb7deb9492e4b82cdadfaf84e539d4512c4096",
+  defineJudge:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/7d804fec442d299cab841b0dc4ce2671b41edbfcd54046532933289ac26b2abe",
+  sessionsJudge:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/9b7dd423c905b8ac34b8f3592877542552b845d4809110427501bb73ff327b10",
+  sessionsJudgeDestructured:
+    "1bb4317d6b8b16b403128242025c84a997e8aa065f4379cf6472e3e25ca98679/9512c768a971f4f4240c038fcc072faaa998f91a4f474e66b0402c9f576bbf2e",
 };
 
 const digests: Record<string, string> = {};
@@ -47,7 +53,8 @@ beforeAll(async () => {
       }),
     );
     if (result.status !== "ready" || !result.dry) throw new Error(JSON.stringify(result));
-    digests[name] = result.dry.slots[0]!.target.executionIdentityDigest;
+    const { execution, grading } = result.dry.slots[0]!.target.identity;
+    digests[name] = `${execution}/${grading}`;
   }
 }, 60_000);
 
