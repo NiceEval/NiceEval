@@ -190,7 +190,9 @@ export interface AdapterCreateContext<Flags = ExperimentFlags, Roles extends str
   /** Frozen application model selections for this Attempt. */
   readonly models: Readonly<Record<Roles, ResolvedModelRole>>;
   recordUsage(
-    input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & { readonly modelRole?: Roles | null },
+    input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & {
+      readonly modelRole?: Roles | null | undefined;
+    },
   ): void;
   /** Close application usage admission and declare whether the recorded collection is complete. */
   sealUsage(input: import("./adapter-usage.ts").AdapterUsageSeal): void;

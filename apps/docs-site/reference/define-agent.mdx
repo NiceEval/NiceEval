@@ -153,7 +153,9 @@ Frozen application model selections for this Attempt.
 
 ```ts
 recordUsage(
-  input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & { readonly modelRole?: Roles | null },
+  input: Omit<import("./adapter-usage.ts").AdapterUsageInput, "modelRole"> & {
+    readonly modelRole?: Roles | null | undefined;
+  },
 ): void;
 ```
 
