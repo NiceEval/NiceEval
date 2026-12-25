@@ -252,7 +252,7 @@ test("当前 Results 在仅修改评估用例后刷新为缺口，切换到历�
         await expect(summary.getByText("0/1")).toBeVisible();
         await expect(summary.getByText("1", { exact: true })).toBeVisible();
         const experiment = page.getByRole("region", { name: "Needs attention" }).getByRole("region", { name: "main" });
-        await expect(experiment.getByText(/^Needs rerun: .*inspection\.eval\.ts changed/u)).toBeVisible();
+        await expect(experiment.getByText(/^Needs regrade: .*inspection\.eval\.ts changed/u)).toBeVisible();
         await expect(experiment.getByRole("button", { name: "niceeval exp main --dry" })).toBeVisible();
         const historical = page.getByRole("radio", { name: "Historical results", exact: true });
         const previous = page.getByRole("link", { name: locator, exact: true });

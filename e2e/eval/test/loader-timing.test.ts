@@ -82,17 +82,18 @@ console.log("loaders read outside discovery");
     await writeFile(join(projectRoot, "input.txt"), "second");
     const dry = await niceeval.run(["exp", "loaders", "--dry", "--json"]);
     expect(dry.exitCode, dry.diagnostic()).toBe(0);
-    expectLoaderChange(decodeExpPlanDocument(dry.json()), "input.txt");
+    expectLoaderChange(decodeExpPlanDocument(dry.json()), "input.txt", "grading");
   });
 });
 
-function expectLoaderChange(plan: ExpPlanDocument, path: string): void {
+function expectLoaderChange(plan: ExpPlanDocument, path: string, owner: "execution" | "grading"): void {
+  const reason = owner === "grading" ? "grading-identity-mismatch" : "identity-mismatch";
   expect(plan).toMatchObject({ reused: 0 });
   expect(plan.matrix).toHaveLength(2);
   for (const row of plan.matrix) {
-    expect(row.slots).toMatchObject([{ state: "gap", reason: "identity-mismatch" }]);
+    expect(row.slots).toMatchObject([{ state: "gap", reason }]);
     const explanation = row.slots[0]?.comparisons.find(
-      ({ recordedClaim }) => recordedClaim === "execution-identity",
+      ({ recordedClaim }) => recordedClaim === `${owner}-identity`,
     )?.explanation;
     expect(explanation?.kind === "changed" ? explanation.deltas : []).toContainEqual(
       expect.objectContaining({ selector: `data:${path}`, kind: "changed" }),
@@ -188,12 +189,12 @@ export default defineConfig({});`,
     }
 
     writeFileSync(join(projectRoot, "adapter-prompt.txt"), "prompt v2");
-    expectLoaderChange(await plan("with-prompt"), "adapter-prompt.txt");
+    expectLoaderChange(await plan("with-prompt"), "adapter-prompt.txt", "execution");
     expect(await plan("carry")).toMatchObject({ reused: 2 });
 
     writeFileSync(join(projectRoot, "adapter-prompt.txt"), "prompt v1");
     writeFileSync(join(projectRoot, "project-input.txt"), "config v2");
-    expectLoaderChange(await plan("carry"), "project-input.txt");
-    expectLoaderChange(await plan("with-prompt"), "project-input.txt");
+    expectLoaderChange(await plan("carry"), "project-input.txt", "execution");
+    expectLoaderChange(await plan("with-prompt"), "project-input.txt", "execution");
   });
 });
