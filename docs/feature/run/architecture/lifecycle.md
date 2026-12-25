@@ -108,6 +108,8 @@ Session 终结不释放 State 租约；租约仍由既有的显式集合 recover
 
 恢复保留已发布 Attempt 的完整传递引用闭包，以及已经持久化的 Run 附件。
 缺失历史附件时拒绝恢复，诊断列出 Run、Attempt 与缺失 family；不能从当前 worktree 重建历史。
+这项检查同时覆盖已发布内容与已完成的 Run 附件所引用的 family，并在第一笔事务写入前完成。
+因此损坏的 Run 保持原状态，不会停在 `recovering`；每次恢复都返回同一个损坏错误，其它 Run 的恢复不受影响。
 
 任一步崩溃留下 `recovering`，只能由新的精确 recovery actor 重试，不能把它猜回 active 或 free。证据不足时 fail closed；没有 TTL、heartbeat expiry 或“看起来很久”接管。
 

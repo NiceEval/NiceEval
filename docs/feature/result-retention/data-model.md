@@ -64,11 +64,11 @@ writer admission 的 ticket、deadline 与租约不受影响。
 Attempt 与它的首份判分在一个短事务中发布，取得同一个 revision：
 
 1. 验证 barrier 为 `open`、Run 为 `active`、generation 匹配，目标 Slot 没有 binding 或 absence；
-2. 验证附件完整，且 `closure_digest` 与事务外算出的结果一致；
+2. 验证附件完整、`closure_digest` 与事务外算出的结果一致，且判分身份等于该位置计划中的判分身份；
 3. 把 Attempt 与判分从 `sealing` 改为 `published`；
 4. 写入 binding，推进发布时钟。
 
-重判只发布新的判分与 binding，两者取得同一个 revision。事务内验证所引用的 Attempt 已发布，且其 origin Run 没有删除。
+重判只发布新的判分与 binding，两者取得同一个 revision。事务内同样核对判分身份，并验证所引用的 Attempt 已发布，且其 origin Run 没有删除。
 放弃的重判不发布判分；已经发生的 Judge 用量写入本 Run 的附件 `niceeval.regrade-usage`。
 沿用只写 binding，引用已发布的 Attempt 与判分。
 
@@ -78,7 +78,8 @@ Run 收口、binding 与判分分别比较自己的 revision。晚于 cutoff 的
 ## 未发布隔离
 
 阶段只有 `staging`、`sealing` 与 `published`，且只能前进。公开读取只连接 `published` 行，不提供读取其它阶段的参数。
-每次写入都在事务内核对 generation。已发布的 Attempt、判分及其附件由数据库触发器拒绝修改。
+每次写入都在事务内核对 generation。已发布的 Attempt、判分及其附件，以及计划与 binding，由数据库触发器拒绝修改。
+删除这些行时，同一事务必须已写入所属 Run 的删除标记；Run 是否收口都一样。
 
 ## 封口
 
@@ -88,7 +89,7 @@ Run 收口是一个事务：核对 generation，写入缺失原因，计算 `sea
 `closure_digest` 覆盖 owner 的核心字段与按 family 排序的附件摘要。附件摘要覆盖正文、引用和各 Content 的长度与摘要。
 `seal_digest` 覆盖 Run Context、全部计划、binding 引用的 closure、缺失原因和 Run 附件。
 
-验证时按同一次序从行数据重算。两种摘要都不含 revision、writer generation、阶段与 storage generation，因为导入和载入会重新分配它们。
+验证时按同一次序从行数据重算，并核对本 Run 发布的判分身份与计划一致。两种摘要都不含 revision、writer generation、阶段与 storage generation，因为导入和载入会重新分配它们。
 Run 的来源、判分的来源与 skip 原因、binding 的 action 计入摘要。因此同一 Run 的归档载入版本与完整版本不同，导入时视为冲突。
 库中不保存逐行的封口清单，也不为每个 chunk 增加清单行。
 
