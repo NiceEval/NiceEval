@@ -10,6 +10,7 @@ import {
   type Request,
   type Response,
 } from "@playwright/test";
+import { openAttemptHierarchy } from "./results-table.ts";
 import { expectLoopbackReadyUrl, insightCaseArtifacts, insightE2E, waitForViewReady } from "./support.ts";
 // @use-case docs/feature/insight/use-case/insight-create-accessible-page.md
 // @regression memory/view-deep-link-bootstrap-misses-router-initialization.md
@@ -47,13 +48,9 @@ test("loopback view 只向一次性 fragment 换取的同源 session 交付 fact
         await selector.selectOption({ label: "singleton/main" });
         await expect(page).toHaveURL(/#\/group\/singleton\/main$/u);
 
-        const experimentSummary = page.getByRole("region", { name: "main" }).locator("details > summary");
-        await expect(experimentSummary).toHaveCount(1);
-        await experimentSummary.click();
-        const experimentDetails = experimentSummary.locator("xpath=..");
-        await expect(experimentDetails).toHaveAttribute("open", "");
+        await openAttemptHierarchy(page, [/^main /u, /^inspection/u]);
 
-        const attemptLink = experimentDetails.getByRole("link", { name: locator, exact: true });
+        const attemptLink = page.getByRole("link", { name: locator, exact: true });
         await expect(attemptLink).toBeVisible();
         const overviewUrl = page.url();
         const attemptHref = await attemptLink.getAttribute("href");
@@ -151,11 +148,8 @@ test("loopback view 只向一次性 fragment 换取的同源 session 交付 fact
             .selectOption({ label: "singleton/main" });
           await expect(secondPage).toHaveURL(/#\/group\/singleton\/main$/u);
 
-          const secondExperimentSummary = secondPage.getByRole("region", { name: "main" }).locator("details > summary");
-          await expect(secondExperimentSummary).toHaveCount(1);
-          await secondExperimentSummary.click();
-          const secondExperimentDetails = secondExperimentSummary.locator("xpath=..");
-          const secondAttemptLink = secondExperimentDetails.getByRole("link", { name: locator, exact: true });
+          await openAttemptHierarchy(secondPage, [/^main /u, /^inspection/u]);
+          const secondAttemptLink = secondPage.getByRole("link", { name: locator, exact: true });
           await expect(secondAttemptLink).toBeVisible();
           await secondAttemptLink.click({ noWaitAfter: true });
           await expect(secondPage.getByRole("dialog").locator(".niceeval-attempt-summary-locator")).toHaveText(locator);
