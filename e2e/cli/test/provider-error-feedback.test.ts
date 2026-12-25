@@ -18,8 +18,7 @@ const SECONDARY_ERROR_TAIL = "request req_docker_secondary_987";
 function readReceiptAndNext(output: string, runIds: readonly string[]): string {
   const footer = output.slice(output.lastIndexOf("RECEIPT")).trim();
   const [, printedIds, commands] = /^RECEIPT ([0-9a-f -]+) NEXT (.+)$/u.exec(footer) ?? [];
-  if (printedIds === undefined || commands === undefined)
-    throw new Error(`Invalid RECEIPT and NEXT panels: ${footer}`);
+  if (printedIds === undefined || commands === undefined) throw new Error(`Invalid RECEIPT and NEXT panels: ${footer}`);
   const ids = printedIds.split(" ");
   expect([...ids].sort()).toEqual(runIds);
   expect(output).not.toContain("publicationCutoff");
