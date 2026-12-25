@@ -1,15 +1,15 @@
 # 审阅后采用历史结果
 
 当前目标出现缺口时，先查看原因与旧 Attempt。历史可查看不表示它适用于当前任务；
-`accept` 只采用已明确选择且通过资格检查的结果，不重新执行 Agent，也不重新评分。
+`exp accept` 只采用已明确选择且通过资格检查的结果，不重新执行 Agent，也不重新评分。
 
 例如，同一份固定 digest 的 Docker 镜像换了仓库引用，任务、判据与其它运行输入都没有变化。
 先让 dry plan 检查[有限采用规则](../architecture/cache.md#显式采用的资格)，再审阅具体结果：
 
 ```sh
 niceeval view run:<source-run-id>
-niceeval accept @1K1P0VJAPVJ12 --dry
-niceeval accept @1K1P0VJAPVJ12
+niceeval exp accept @1K1P0VJAPVJ12 --dry
+niceeval exp accept @1K1P0VJAPVJ12
 niceeval show
 niceeval exp compare/codex --dry
 ```
@@ -30,7 +30,7 @@ PLAN
 compare/codex  memory/commit0  Attempt #1  using result @1K1P0VJAPVJ12
 ```
 
-输入不是规范 locator、Record 找不到它，或当前 target 不满足 Verdict、timeout、配置或计划资格时，`accept` 非零并零业务写入：
+输入不是规范 locator、Record 找不到它，或当前 target 不满足 Verdict、timeout、配置或计划资格时，`exp accept` 非零并零业务写入：
 
 ```text
 error: malformed-locator: expected @ followed by 12 uppercase Crockford characters
@@ -41,8 +41,8 @@ error: accept-ineligible: @1K1P0VJAPVJ12 has changed evaluation inputs
 如果一次 source Run 的 expected Planned attempts 全部属于当前 Experiment 目标（含整批与局部切片 Run），先预览映射，再明确采用该授权范围：
 
 ```sh
-niceeval accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --dry
-niceeval accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --dry
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706
 niceeval show
 ```
 
@@ -54,7 +54,7 @@ Run 中有已退役 Eval、缺失 Member 或任一成员不合格时，整批采
 “采用这个 Run”静默缩成“采用其中还能用的部分”。用户审阅后确实只想采用其中部分成员时，显式列出对应 locators：
 
 ```sh
-niceeval accept @1K1P0VJAPVJ12 @1MEMY3VCQ6B5B
+niceeval exp accept @1K1P0VJAPVJ12 @1MEMY3VCQ6B5B
 ```
 
 目标 Run 的 expected Planned attempt 保存当前 Core combined execution identity；reference Member 保存原 Attempt ref，`accepted` action 保存采用事实。Invocation receipt 将本次命令与目标 Run 关联。
@@ -69,8 +69,8 @@ Attempt 的 origin Run、Core outcome、Assertions 与 locator 都不变；Verdi
 
 ```sh
 niceeval show run:8f3d6f62-1d34-4cf3-99c7-84ba3c483706
-niceeval exp rename compare/new --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --dry
-niceeval exp rename compare/new --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --to compare/new --dry
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --to compare/new
 niceeval exp compare/new --dry
 ```
 
@@ -90,4 +90,4 @@ niceeval exp compare/new --dry
 此类变化保持缺口，原子采用失败且零写入。真正的运行时坐标应按[留存运行时坐标](cache-retain-runtime-coordinate.md) 放回所属生命周期。
 
 源码、配置或证据不足以证明有限规则时，返回具体阻断原因，不给出必然失败的采用建议。
-`accept` 不改变分数；评分逻辑变化需要重新评估。后续目标再次变化时重新判定，旧采用不构成对新变化的许可。
+`exp accept` 不改变分数；评分逻辑变化需要重新评估。后续目标再次变化时重新判定，旧采用不构成对新变化的许可。

@@ -156,7 +156,7 @@ Agent layer 仍是 command-only、永远排在两方作者 layer 之后、不能
    安装层在耗时步骤开始时自己更新 active 行，让上传与解压不停留在触发安装的未命中原因之下。
    内置 staged 安装层依次写 `uploading the <agent> <version> package into the Sandbox` 与 `unpacking <agent> <version> in the Sandbox`，复检前再投影 `progress.checking`。
 
-   安装事实、探测未命中原因与修复失败原因也出现在 Human active 行和 `invocation show` 的 Attempt detail 中。
+   安装事实、探测未命中原因与修复失败原因也出现在 Human active 行和 `exp status <invocation-id>` 的 Attempt detail 中。
 
 离线网络与内部镜像源走同样的两条出路:预装进 Prebuilt environment,或用 `installTool` 按内部渠道安装;install 循环只认 探测 的运行事实,不问安装出自哪条渠道。
 

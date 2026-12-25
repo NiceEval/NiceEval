@@ -4,24 +4,25 @@
 Invocation 可以并发创建各自的 Run。命令结束时返回轻量的 `InvocationReceipt`；完整结果由
 receipt 的 `createdRunIds` 构造固定 Inspection request 读取。
 
-CLI 以 `experimentHost.catalog()`、`invocation.plan()` 与 `invocation.run()` 实现 `exp`，以具名只读 `experimentHost.debug()` 实现
-`debug`，以 `experimentHost.accept()` 实现 `accept`。运行时 dispatch claim 经
+CLI 以 `experimentHost.catalog()`、`invocation.plan()` 与 `invocation.run()` 实现 `exp`，以具名只读 `experimentHost.check()` 与 `experimentHost.debug()` 实现
+`--dry=check` 与 `--dry=steps`，以 `experimentHost.accept()` 与 `rename` 实现 `exp accept`。运行时 dispatch claim 经
 `coordinationHost`，Run publication 使用 Runner 内部 owner-scoped capability。这些都是 CLI 的 Host composition；Experiment 作者 API
 不取得这些协作或持久化能力。
 
 Run 不复制 Invocation 聚合结果；Invocation Session 是 ProjectDatabase 内独立的 durable projection。终态 Session 可由
-`session list --all` 与 `session show` 读取，运行中的面板仍只是当前进程内的反馈，不能由 Session 重新构建。
+`exp status --all` 与 `exp status <invocation-id>` 读取，运行中的面板仍只是当前进程内的反馈，不能由 Session 重新构建。
 
 ## 命令
 
 ```sh
 niceeval exp [<experiment-prefix>] [<eval-prefix>] [flags]
 niceeval exp --experiment <exact-id> --experiment <exact-id> [<eval-prefix>...] [flags]
-niceeval exp list [<experiment-prefix>] [--json]
-niceeval exp <experiment-prefix> --dry [--json]
-niceeval debug <experiment-selector> <eval-selector> [--json]
-niceeval invocation list [--all] [<experiment-prefix>] [--json]
-niceeval invocation show <invocation-id> [--json]
+niceeval exp ... --dry[=plan|check|steps]
+niceeval exp list [<experiment-prefix>] [--evals] [--tag <tag>] [--json]
+niceeval exp status [--experiment <prefix>] [--all] [--json]
+niceeval exp status <invocation-id> [--json]
+niceeval exp accept (@<locator>... | --run <run-id>) [--to <experiment-id>] [--dry]
+niceeval exp recover <experiment> [--recover-shared-state <key> ...]
 ```
 
 `exp` 的位置参数先选择 Experiment ID 或路径前缀，再用后续 Eval ID 前缀收窄。它们只能缩小 Experiment 自己的 `evals` 选择，不能把未选中的 Eval 加回计划。
@@ -29,6 +30,10 @@ niceeval invocation show <invocation-id> [--json]
 `--experiment` 可重复，每个值是精确 Experiment ID，或以 `/` 结尾的目录前缀（如 `harness/`）。目录前缀选中该目录下全部 Experiment，不做其它前缀扩展。
 展开后重复的 ID 只执行一次；任一值零命中时整次选择失败，不启动部分集合。零命中报错列出可用的目录前缀与精确 ID，列出的每个值都能原样传给 `--experiment`。
 使用该选项时，全部位置参数解释为 Eval ID 前缀。选中的实验属于同一次 Invocation，共用全局 `--max-concurrency`、预算与 Record root，每个实验仍建立自己的 Run。
+
+`list`、`status`、`accept` 与 `recover` 紧跟在 `exp` 之后时是子命令，不作为 Experiment 前缀。同名 Experiment 用 `--experiment <id>` 选择。
+子命令拼错时按 Experiment 前缀处理：没有匹配就以状态码 `2` 退出，不开始运行。
+`exp status` 的字段见 [Run CLI](../../run/cli.md)。
 
 ### `exp list`
 
@@ -41,7 +46,20 @@ labels 以 `labels: cohort=baseline, size=3` 这样的摘要显示；没有标�
 精确匹配使用最终 ID；目录匹配和文件名前缀匹配使用当前物理位置。`--experiment dir/` 始终只按物理目录选择。
 未选中的文件不求值，它在加载期抛错或访问网络都不影响本次命令；选中文件的加载失败照常报错。省略 selector 时加载全部。
 
+加 `--evals` 时改列 Eval，规则见 [Eval 发现](../../eval/cli.md)。
+
 ### `--dry`
+
+`--dry` 的任何级别都不开始运行；级别是封闭集合，写错即报错。
+
+| 级别 | 作用 | 读取 Record | `--json` |
+|---|---|---|---|
+| `--dry=check` | 检查选择与 Sandbox link | 否 | 不支持 |
+| `--dry`、`--dry=plan` | 列出沿用与将要运行的位置 | 是 | 计划文档 |
+| `--dry=steps` | 列出一个 Experiment 的逐步准备 | 否 | 命令计划文档 |
+
+`--dry=check` 只接受 `--experiment` 与 `--tag`，`--dry=steps` 只接受 `--experiment` 与 `--json`。其它运行选项对它们没有作用，因此被拒绝，不静默忽略。
+`--dry=check` 不读 Record，没有结果库或结果库格式不符时仍可用于 CI。本节余下部分描述 `--dry=plan`。
 
 `--dry` 在固定 cutoff 运行 `project-target/v2`，展示 policy identity、effective options、
 每个目标位置的当前 reuse / gap，以及本次 reuse / regrade / execute 动作。
@@ -72,15 +90,15 @@ Assertions/Observability 缺失、partial、损坏或不支持，或 timing 超�
 `--json` 输出单条 `event: "warning"`，其中 `level` 为 `"error"`，`code` 为 `"user-database-unsupported"`，`message` 与人读正文一致。
 这条记录是普通运行的终态，也是 `--dry` 的错误文档。
 
-### `debug`
+### `--dry=steps` {#dry-steps}
 
-`debug` 通过具名只读 `experimentHost.debug()` 显示所选 Experiment 的生命周期命令计划。Eval selector 可省略；省略时规划该 Experiment 自己选中的全部 Eval，给出同一棵批量 command plan。提供 selector 时继续显示唯一 `Eval × Experiment` 配对。CLI
+`--dry=steps` 通过具名只读 `experimentHost.debug()` 显示所选 Experiment 的生命周期命令计划。Eval selector 可省略；省略时规划该 Experiment 自己选中的全部 Eval，给出同一棵批量 command plan。提供 selector 时继续显示唯一 `Eval × Experiment` 配对。CLI
 不直连 Runner，也不附带 dry matrix、reuse 或 carry。两个 selector 都必须唯一：精确 ID 优先，否则允许唯一
 前缀；零命中或多命中会在 physical planning 前列出排序后的精确候选。
 
 ```sh
-niceeval debug compare/codex memory/commit0
-niceeval debug compare/codex memory/commit0 --json
+niceeval exp compare/codex memory/commit0 --dry=steps
+niceeval exp compare/codex memory/commit0 --dry=steps --json
 ```
 
 Eval selector 只能在 Experiment 自己的 `evals` 封闭范围内匹配。选中 Group 的一个成员不会把同组其它 Eval 加回计划，但该成员仍处于 Group lane，Group author 与 Plugin lifecycle 会围住这次 selected slice。省略的成员不参与 cohort compatibility。
@@ -132,21 +150,23 @@ Human 的结构化字段在统一终端出口把 C0、C1、ESC 与 tab/carriage 
 Invocation 在准备阶段被取消时，`total` 仍是准备图的唯一节点数，四类只计取消前已实际结算的节点；取消前已完成的结算原样保留，不清零。
 取消时尚未结算的节点不归入任何一类，也不改记为 `degraded` 或 `failed`；其数量是 `total` 与四类之和的差。人读结束页在差值大于零时写出 `<n> not settled`，机器 envelope 不新增字段。
 
-`debug` 不执行 Experiment、Plugin、Sandbox 或 Agent 的 before、after、cleanup、test、install 或 finalizer,也不 lookup cache、不创建 Invocation、Run、持久事实、锁、Sandbox 或 build。它会加载 `.env`、求值受信任定义与 Experiment 的 `evals` predicate；Provider planner 也可以读文件、调用只读 CLI、查询 Docker control plane 或远端 API。NiceEval 保证自己不发起资源变更，但不能保证受信任模块求值或远端服务不产生自身副作用、审计日志或缓存。
+`--dry=steps` 不执行 Experiment、Plugin、Sandbox 或 Agent 的 before、after、cleanup、test、install 或 finalizer,也不 lookup cache、不创建 Invocation、Run、持久事实、锁、Sandbox 或 build。它会加载 `.env`、求值受信任定义与 Experiment 的 `evals` predicate；Provider planner 也可以读文件、调用只读 CLI、查询 Docker control plane 或远端 API。NiceEval 保证自己不发起资源变更，但不能保证受信任模块求值或远端服务不产生自身副作用、审计日志或缓存。
 
-计划把 Experiment 配置的全部 attempts 都列成候选 dispatch Planned attempt。这不是实际运行保证：正常 `exp` 仍可能因 carry、首过即停、预算、fail-fast 或取消而阻止某个 Planned attempt 启动。`debug` 只接受 `--json`；`--help` 与 `--version` 仍由全局 CLI 处理。
+计划把 Experiment 配置的全部 attempts 都列成候选 dispatch Planned attempt。这不是实际运行保证：正常 `exp` 仍可能因 carry、首过即停、预算、fail-fast 或取消而阻止某个 Planned attempt 启动。`--dry=steps` 只另外接受 `--experiment` 与 `--json`；`--help` 与 `--version` 仍由全局 CLI 处理。
 
 Sandbox reuse lane 的 `id` 只是在同一份计划内关联 Planned attempt 的 opaque digest。调用方不应按格式拆解它；前缀与跨版本值都不稳定，输出也不会展开 digest 输入。
 
-## `niceeval accept`
+## `niceeval exp accept`
 
 ```sh
-niceeval accept @1K1P0VJAPVJ12
-niceeval accept @1K1P0VJAPVJ12 --dry
-niceeval accept @1K1P0VJAPVJ12 @1MEMY3VCQ6B5B
-niceeval accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --dry
-niceeval accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706
+niceeval exp accept @1K1P0VJAPVJ12
+niceeval exp accept @1K1P0VJAPVJ12 --dry
+niceeval exp accept @1K1P0VJAPVJ12 @1MEMY3VCQ6B5B
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706 --dry
+niceeval exp accept --run 8f3d6f62-1d34-4cf3-99c7-84ba3c483706
 ```
+
+`--run` 与 `--to` 同时给出时采用到改名后的 Experiment，校验更严格，见[实验改名](rename.md)。
 
 locator 形态显式采用列出的 Attempt；`--run` 形态以一个 exact source Run 的 expected Planned attempts 作为批量授权范围。
 两者互斥。`--run` 只接受一个完整 Run ID，不接受前缀、`latest`、多个 Run、query 或 `--all`。
@@ -178,7 +198,7 @@ Assertions 的 Verdict 折叠，以及 Observability 的完整 timing。任一�
 | `duplicate-accept-member` | 指出重复的目标 Planned attempt |
 
 `exp --dry` 若发现同一当前 Experiment 的全部 identity gap 都能由一个完整 source Run 闭合，优先给出可复制的
-`niceeval accept --run <run-id> --dry`。否则只对合格子集给出逐 locator 预览建议。
+`niceeval exp accept --run <run-id> --dry`。否则只对合格子集给出逐 locator 预览建议。
 默认 `show` 显示当前结果可用性、缺口与旧结果入口，不执行 adoption；用户通过 `exp --dry` 或采用预览审阅具体差异。
 被拒绝的候选只显示阻断原因，不给出必然失败的成功采用建议。
 
@@ -262,10 +282,10 @@ cleanup-required 的 warning 同样只包含 key 与原因。
 
 heartbeat 是随 owner 活动写入同一 ProjectDatabase 的非权威观察值。暂停 owner 时它可以停止前进，但绝不因超时失权。
 
-显式 sharedState recovery 只能附在一个唯一 Experiment 的 after 命令上：
+`exp recover <experiment>` 补跑被强杀的 Run 留下的 after，必须给出 Experiment。显式 sharedState recovery 使用同一命令，并要求 selector 只匹配一个 Experiment：
 
 ```bash
-niceeval exp <selector> --after \
+niceeval exp recover <experiment> \
   --recover-shared-state <key> \
   --owner-token <token> \
   --confirm-owner-terminated \

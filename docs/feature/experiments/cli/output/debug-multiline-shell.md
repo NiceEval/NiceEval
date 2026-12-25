@@ -16,4 +16,4 @@
 ```
 
 空行、缩进和末尾换行都是被展示的命令事实。完整语义见
-[CLI · `debug`](../README.md#debug)。
+[CLI · `--dry=steps`](../README.md#dry-steps)。

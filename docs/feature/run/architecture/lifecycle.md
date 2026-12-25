@@ -15,7 +15,7 @@ Invocation starts
   → return InvocationReceipt at one PublicationCutoff
 ```
 
-Run create 与 active Invocation Session 一旦共同提交就分别进入 `run list` 与 `session list`。
+Run create 与 active Invocation Session 一旦共同提交就分别进入 `run list` 与 `exp status`。
 Attempt 可以分批进入内部 staging；只有 publication transaction 提交后才公开。
 
 staging aggregate 与已发布事实位于同一个 canonical `.niceeval/record.sqlite`。两者由状态、writer generation 与 publication

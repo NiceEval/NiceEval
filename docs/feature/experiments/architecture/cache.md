@@ -449,7 +449,7 @@ binding 是 accepted、reused 与 regraded 的唯一持久复核路径：referen
 
 ## ExplicitAdoptionPlan
 
-`niceeval accept` 与 rename 使用独立的 explicit adoption planning。显式 locator 列表或一个 exact source Run
+`niceeval exp accept` 与 rename 使用独立的 explicit adoption planning。显式 locator 列表或一个 exact source Run
 是 accept 的两种授权范围；普通 `project-target/v2` reuse planning 不能猜出 `accepted`。Run 授权先在同一 frozen reader
 中展开为 immutable locator 集，再进入下方同一 Member planning，不把 Run selector 写成第二种 durable adoption 关系。
 

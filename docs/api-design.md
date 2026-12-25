@@ -623,7 +623,7 @@ agent: {
 
 `sandbox` 字段的元素加入 Action DAG，顺序服从现有规则：依赖优先，其次 changeFrequency，最后 owner 与声明序号。
 Plugin 元素的声明序号排在同一 owner 作者元素之后；数组顺序不构成依赖，需要先后关系时显式写 `dependsOn`。
-`niceeval debug <experiment> <eval>` 展示展开后的完整生命周期与实际 Action 顺序，每一步标出声明它的 Plugin 的 `name` 与 `key`。
+`niceeval exp <experiment> <eval> --dry=steps` 展示展开后的完整生命周期与实际 Action 顺序，每一步标出声明它的 Plugin 的 `name` 与 `key`。
 
 ### 身份
 
@@ -648,7 +648,7 @@ Eval 模块及其静态 import 仍按既有 sourceClosure 规则进入 fingerpri
 
 ### 验收
 
-全部经安装后候选的公开入口，通过 `show`、`debug` 观察，不读私有缓存目录。
+全部经安装后候选的公开入口，通过 `show`、`exp --dry=steps` 观察，不读私有缓存目录。
 
 - mempal 形态的 Plugin 挂在 Experiment 上，两个 Group 各两个 Eval：`group.before` 每条 lane 一次；`sandbox` 元素每条 Attempt 一次，replacement 后照常执行；workdir 内 marker 跨 Attempt 的可见性与作者 layer 相同。
 - 全部 carry 时零 Hook、零 Sandbox 创建；部分 carry、只选一个 Group 成员时只激活 fresh 的部分。
@@ -658,7 +658,7 @@ Eval 模块及其静态 import 仍按既有 sourceClosure 规则进入 fingerpri
 - `.mts` 与 `.cts`：声明 requires 的 Plugin 回调可直接读 `ctx.evalGroup.id`，未声明时直接读编译失败；挂载点不允许的字段编译失败，运行时同样拒绝。
 - Agent 扩展在 Codex 与 Claude Code 上都实际安装；重名、多个 configFile、Bub 的 `mcpServers`、缺目标 agent 子字段、`defineAdapter` 加 `agent` 扩展各自报出具名错误。
 - 身份反例：`identity` 固定时改 `writeText` 内容不再 carry；改 skill 内容不再 carry；只换 MCP header 凭据仍 carry；只改 Experiment 模块里回调函数体仍 carry；改 Eval 模块里的回调不再 carry。
-- 顺序反例：作者 Action frequency=100、Plugin Action frequency=10 且无依赖时，`debug` 显示 Plugin Action 先执行；加 `dependsOn` 后顺序反转。
+- 顺序反例：作者 Action frequency=100、Plugin Action frequency=10 且无依赖时，`exp --dry=steps` 显示 Plugin Action 先执行；加 `dependsOn` 后顺序反转。
 - 没有 Plugin 的 Experiment 在 0.18 与候选下 config identity 相同；Experiment `setup` 改写为 `before`、`postSetup` 改写为 `before` 后 identity 不变。
 
 ## 只展示的 Note：`t.note`
@@ -743,7 +743,7 @@ parser 不认识的事件不进入 `Turn.events`，也不静默丢弃：每条 A
 | `SandboxCommandContext.phase` 的 `agent.post-setup` / `agent.pre-teardown` | `agent.before` / `agent.after` |
 | timing 与 diagnostic activity 的 `*.setup` / `*.teardown` | `*.before` / `*.after` |
 | `experimentHost.teardown`、`hasSetup` / `hasTeardown`、`teardown-required` | `experimentHost.after`、`hasBefore` / `hasAfter`、`after-required` |
-| `niceeval exp --teardown` | `niceeval exp --after` |
+| `niceeval exp --teardown`、`niceeval exp --after` | `niceeval exp recover` |
 
 `ExperimentHook`、`SandboxHookContext` 等不含 setup 词根的类型保留。Agent 安装事实不是生命周期，改用 installation：
 
@@ -782,7 +782,7 @@ parser 不认识的事件不进入 `Turn.events`，也不静默丢弃：每条 A
 | `turn.message` | `turn.reply` | 与 `t.reply`、`session.reply` 同指 Agent 返回文字 |
 | `Experiment.judgeRuntime`、`Eval.judge` | 均为 `judge` | 同一 `JudgeSelection`，按 Experiment → Eval → Config 优先级合并 |
 | `Config.judgeRuntime` | `judgeProvider` | 类型是 JudgeProvider，不是选择 |
-| `niceeval session list/show` | `niceeval invocation list/show` | session 已指 Agent 会话 |
+| `niceeval session list/show`、`niceeval invocation list/show` | `niceeval exp status` | 日常问题是“现在在跑什么” |
 | `niceeval sandbox --record <record-root>` | `--record-root` | `--record` 在 query/show 指单个 Record 文件 |
 
 文档中的 `prepare()`、`SandboxAgent.setup` 等遗留词同步改为现行名字。

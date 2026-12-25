@@ -33,5 +33,5 @@ Eval 顶层调用共享模块里的函数读自己的 fixture 时，改这份 fi
 | 重新 `git clone`、改权限位 | 一条不动，哈希只认内容与相对路径 |
 
 改了判据没有「强制沿用旧结果」的出口，这是有意的：判据变了，旧判定就不能再采信，必须重判或重跑。
-`niceeval accept @<旧 locator> --dry` 必须解释判据变化并拒绝采用；正式采用同样失败且不写入 Run。
+`niceeval exp accept @<旧 locator> --dry` 必须解释判据变化并拒绝采用；正式采用同样失败且不写入 Run。
 判据没变但要重跑的场景走 [`--rerun`](README.md#--rerun)。

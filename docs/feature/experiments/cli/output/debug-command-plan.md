@@ -135,4 +135,4 @@ Human 框与 JSON `commandPlan` 投影同一棵结构化树和同一组字段；
 以上三项不是从 command 文本猜出的展示值。exact 只表示安全规范化后的 action；secret、credential、stdin、危险 locator 与 callback 仍然 Redacted 或 Opaque。
 
 运行时反馈才会把 before occurrence 报告为 `hit → restore`、`miss → replay` 或 `unsupported → execute`。省略的 Agent/test 与 after 节点只缩短案例，不改变完整计划的拓扑。完整语义见
-[CLI · `debug`](../README.md#debug)。
+[CLI · `--dry=steps`](../README.md#dry-steps)。

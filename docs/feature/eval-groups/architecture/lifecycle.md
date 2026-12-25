@@ -23,7 +23,7 @@ Sandbox create、reset、健康检查或故障退休可能建立替代实例。�
 acquisition、release 与 finalizer 都是“每台实际实例一次”，不是“每个 Group
 文件恰好一次”。同一时刻仍只有一台实例服务 Group 的一条 Attempt。State 的恢复与保存规则见 [State Architecture](../../state/architecture.md#生命周期位置)。
 
-Group author 与 Plugin lifecycle 围住所选 Planned attempts，只执行 selected slice，不要求 CLI 选择自动扩回全组。`niceeval debug` 的 human 和 JSON 都在 `beforeSlots` / `afterSlots` 显示这层包裹；`physicalLifecycleTemplate` 则是每台实际实例一次，不能读成整个 Group lane 只 acquire / finalize 一次。
+Group author 与 Plugin lifecycle 围住所选 Planned attempts，只执行 selected slice，不要求 CLI 选择自动扩回全组。`niceeval exp --dry=steps` 的 human 和 JSON 都在 `beforeSlots` / `afterSlots` 显示这层包裹；`physicalLifecycleTemplate` 则是每台实际实例一次，不能读成整个 Group lane 只 acquire / finalize 一次。
 
 Group 的 Sandbox cleanup 保存 checkpoint 时使用独立的 30 秒收尾预算。成员耗尽执行 deadline 或收到中断后，cleanup 使用新的 signal，并从该收尾段开始计算预算。
 执行 deadline 的剩余量不得限制 checkpoint 命令；作者显式指定的命令 timeout 仍然生效。收尾失败保留原 Attempt 结果并写入诊断，随后继续释放实例。

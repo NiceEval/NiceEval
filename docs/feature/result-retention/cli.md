@@ -19,7 +19,7 @@ niceeval run upgrade [--dry] [--json]
 命令把格式不符的结果库改名保留，创建当前格式的结果库，并载入全部归档。它不运行 Agent 或 Judge。它只删除一种文件：已经由 `run delete` 删除的 Run 残留的归档。
 `--dry` 列出将改名的文件、可载入的 Run 与将清理的残留归档，不写入。结果库已经是当前格式时，命令以退出码 0 返回 `already-current`。
 
-`exp`、`accept` 等写命令遇到格式不符的结果库时拒绝执行，不自动移动用户文件。有归档时提示 `run upgrade`，没有归档时提示重新运行。
+`exp`、`exp accept` 等写命令遇到格式不符的结果库时拒绝执行，不自动移动用户文件。有归档时提示 `run upgrade`，没有归档时提示重新运行。
 `niceeval.record.3` 及更早的结果库从不写归档。即使归档目录中有来自其它项目副本的 Run，`run upgrade` 也以 `archive-missing` 拒绝它们。
 
 | code | 含义与下一步 |

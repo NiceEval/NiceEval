@@ -96,7 +96,7 @@ schema/domain/token 必须先满足当前 policy，随后才比较 identity、du
 损坏、不支持或 domain 不同都选择执行并提供具名原因；持久判定输入的穷尽清单只由
 [reuse planning](feature/experiments/architecture/cache.md#复用资格) 定义。
 
-`niceeval accept` 先校验全部 locator，再建立含 reference Member 的 Run，并在 Member action 中写出
+`niceeval exp accept` 先校验全部 locator，再建立含 reference Member 的 Run，并在 Member action 中写出
 adoption。任一 locator 无效时不写入该批次。
 
 资格由当前 reuse policy 计算；操作者的采用动作属于目标 Run 的 Member Core。源 Attempt 已随 origin

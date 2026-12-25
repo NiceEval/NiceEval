@@ -308,7 +308,7 @@ discovery + selection
   -> build / Sandbox create
 ```
 
-`niceeval check <experiment>` 在 pure link 后停止,零 Provider 文件读取与网络请求。
+`niceeval exp <experiment> --dry=check` 在 pure link 后停止,零 Provider 文件读取与网络请求。
 `--dry` 与正常运行消费同一份 linked matrix,在 fingerprint 后停止;三者不各自重算 template 选择。
 
 ### ProviderModule 与完成态 plan
