@@ -2,10 +2,6 @@
  * Exact current ProjectDatabase schema. Any schema change requires incrementing
  * RECORD_SQLITE_FORMAT. The ne19_ prefix is a fixed namespace, independent of
  * the format number.
- *
- * ne19_run_tombstones is the exception to the format rule: its name and both of
- * its columns are frozen from niceeval.record.4 on, because `run upgrade` reads
- * that one table from stores written by older versions.
  */
 export const RECORD_SQLITE_TABLES_SQL = `
 CREATE TABLE ne19_record_metadata (
