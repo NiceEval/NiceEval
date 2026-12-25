@@ -91,7 +91,7 @@ import type { AgentRun, Attempt, DiscoveredEval, EvalResult } from "./types.ts";
 import type { AttemptCostAttachment } from "../record/family/attempt-cost/definition.ts";
 import { simulatedUserActivitiesForResult } from "../simulated-user/audit.ts";
 import { getPricingEstimateReceipt } from "./pricing-estimate-receipt.ts";
-import type { ExternalCause } from "../shared/external-cause.ts";
+import { normalizeExternalCause, type ExternalCause } from "../shared/external-cause.ts";
 import type { RunStorageCommandError } from "../run/storage/index.ts";
 import type { SessionTracker } from "./session.ts";
 import type { AttemptState } from "../state/protocol.ts";
@@ -208,6 +208,8 @@ export interface RunnerRecordAttemptPublicationFailed {
 export interface RunnerRecordPublishStateInvalid {
   readonly code: "runner-record-publish-state-invalid";
   readonly runId: RunId;
+  readonly cause: RecordWriteError | RunStorageCommandError;
+  readonly message: string;
 }
 
 export interface RunnerRecordAssertionsInvalid {
@@ -422,8 +424,16 @@ function attemptPublicationFailed(
   };
 }
 
-function publishStateInvalid(runId: RunId): RunnerRecordPublishStateInvalid {
-  return { code: "runner-record-publish-state-invalid" as const, runId };
+function publishStateInvalid(
+  runId: RunId,
+  cause: RunnerRecordPublishStateInvalid["cause"],
+): RunnerRecordPublishStateInvalid {
+  return {
+    code: "runner-record-publish-state-invalid" as const,
+    runId,
+    cause,
+    message: `Run ${runId} could not be saved: ${"message" in cause ? cause.message : cause.code}`,
+  };
 }
 
 /**
@@ -669,7 +679,9 @@ export function openRunnerRecordCoordinator<E>(input: {
         if (invocationWriteFailure === undefined) invocationWriteFailure = error;
         return;
       }
-      if (!writeFailuresByRun.has(recordRun)) writeFailuresByRun.set(recordRun, error);
+      if (writeFailuresByRun.has(recordRun)) return;
+      writeFailuresByRun.set(recordRun, error);
+      input.session?.noteRunFailure(String(recordRun.session.runId), error);
     };
     const lock = yield* Semaphore.make(1);
     const runForAttempt = (attempt: Attempt): RunnerRecordRun | undefined => byRun.get(attempt.run);
@@ -716,7 +728,7 @@ export function openRunnerRecordCoordinator<E>(input: {
             slotId: String(current.slotId),
             action: "carried",
             reference: replacement.source.reference,
-          }).pipe(Effect.mapError(() => publishStateInvalid(current.recordRun.session.runId)));
+          }).pipe(Effect.mapError((cause) => publishStateInvalid(current.recordRun.session.runId, cause)));
           current.recordRun.planSlots.set(current.slotId, replacement);
           current.recordRun.gapActions.delete(current.slotId);
           return true;
@@ -1153,7 +1165,8 @@ export function openRunnerRecordCoordinator<E>(input: {
                 completedAt: new Date(completedAt).toISOString(),
                 absences,
                 deadlineEpochMs: Date.now() + 30_000,
-              }).pipe(Effect.mapError(() => publishStateInvalid(recordRun.session.runId)));
+              }).pipe(Effect.mapError((cause) => publishStateInvalid(recordRun.session.runId, cause)));
+              input.session?.noteRunClosed(String(recordRun.session.runId));
               yield* archiveRuns(rootPath, [String(recordRun.session.runId)]);
               return { runId: recordRun.session.runId };
             });
@@ -1177,7 +1190,8 @@ export function openRunnerRecordCoordinator<E>(input: {
               if (Option.isSome(failure)) {
                 noteFailure(failure.value, recordRun);
               } else {
-                noteFailure(publishStateInvalid(recordRun.session.runId), recordRun);
+                const cause = normalizeExternalCause(Cause.squash(exit.cause));
+                noteFailure(publishStateInvalid(recordRun.session.runId, cause), recordRun);
               }
             }
           }

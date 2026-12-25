@@ -125,6 +125,19 @@ Session 终结不释放 State 租约；租约仍由既有的显式集合 recover
 旧 generation 无论迟到多久都不能发布 Attempt。所有终态也拒绝任何 generation 的新写入。recovery 是领域状态收口，
 不会删除 Run 或 Attempt。
 
+## 存储失败 {#storage-failure}
+
+Run 已创建后，任何步骤的失败都写明原因、本次 Invocation 的全部 Run ID，以及还需要用户做什么；存储失败另外写明失败的操作。
+这些内容只在 Invocation 的出口统一加上，与失败的种类和步骤无关：
+
+- 有 Run 未收口时，只对这些 Run 给出 `niceeval run recover <run-id> --yes`；
+- 全部 Run 已收口、但 Session 未终结时，给出其中一个 Run 的恢复命令，它会终结 Session；
+- 全部已收口时说明结果已保存，不给出会被拒绝的恢复命令。
+
+Host 先终结 Session，再判断需要恢复的 Run。命令以非零退出码结束，恢复命令在它退出后执行。
+受控中断分别收口每个 Run，其中一个失败不影响其它 Run；失败的 Run 以 `run-unfinished` 诊断给出相同内容。
+归档在收口之后写入，失败时只给出 [`archive-pending` 警告](../../result-retention/architecture.md#写入失败)。
+
 ## 删除与 retention
 
 `run delete` 处理已收口的 Run，以及下文所述的损坏 Run。
