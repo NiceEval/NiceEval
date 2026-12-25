@@ -40,7 +40,6 @@ Next  niceeval exp <experiment> --dry   see what would run again
 | code | 含义与下一步 |
 | --- | --- |
 | `store-in-use` | 旧库旁有未合并的写入，可能有未完成的运行或未写成的归档。先用写出它的版本完成或恢复运行；确定不需要时，把旧库连同伴随文件移出项目 |
-| `upgrade-link-unsupported` | 文件系统不支持硬链接。把项目移到支持硬链接的文件系统后重试 |
 | `store-newer` | 项目已由更新的 NiceEval 使用。改用那个版本；写命令同样以此拒绝 |
 | `archive-invalid` | 列出无效归档与原因。恢复这些目录，或把它们移出归档目录后重试。只有对话损坏时，删除该对话文件即可保留成绩 |
 | `run-archived` | `run export` 选中的 Run 或它引用的 Run 由归档载入，没有完整证据。按下文用原版本导出 |
