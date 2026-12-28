@@ -193,8 +193,8 @@ importers:
   .:
     devDependencies:
       '@antithesishq/bombadil':
-        specifier: 0.8.0
-        version: 0.8.0
+        specifier: 0.9.0
+        version: 0.9.0
       '@biomejs/biome':
         specifier: 2.6.8
         version: 2.6.8
@@ -610,8 +610,8 @@ packages:
       zod:
         optional: true
 
-  '@antithesishq/bombadil@0.8.0':
-    resolution: {integrity: sha512-BVMjC4vDR2wOhSS0uWMiS3KqVWb8Y9BdN+KiJwBSXi7+vZ5HkLkBfTCk83Dal5E0Evb3wSOT46SFxLgNCGXbmQ==}
+  '@antithesishq/bombadil@0.9.0':
+    resolution: {integrity: sha512-y1AYo/0XdtvEsvRjrffNGDgFPc3+yr0RiAON7aoPkGLUa75bIZqkSYbMCGkvTUOZQlX2t1wXA5nLnFpaQl9X9w==}
     hasBin: true
 
   '@asamuzakjp/css-color@5.1.11':
@@ -5967,7 +5967,7 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@antithesishq/bombadil@0.8.0': {}
+  '@antithesishq/bombadil@0.9.0': {}
 
   '@asamuzakjp/css-color@5.1.11':
     dependencies:
