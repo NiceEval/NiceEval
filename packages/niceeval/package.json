@@ -155,7 +155,7 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitejs/plugin-react": "^6.3.0",
     "braintrust": "^3.43.0",
-    "concurrently": "^10.0.7",
+    "concurrently": "^10.1.0",
     "dockerode": "^5.0.1",
     "e2b": "^2.68.0",
     "effect": "4.1.4",
