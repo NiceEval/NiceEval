@@ -23,6 +23,8 @@ jobs:
         with:
           runtime: node@26.15.1
           cache: true
+          # PR merge refs can restore main's store but cannot share writes with other PRs.
+          save-cache: ${{ github.event_name != 'pull_request' }}
           install: false
 
       - name: Install dependencies
