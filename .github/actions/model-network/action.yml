@@ -47,6 +47,13 @@ runs:
       run: |
         set -euo pipefail
         docker pull --quiet busybox:1.37 > /dev/null
+        model_domains=()
+        for name in OPENAI_BASE_URL ANTHROPIC_BASE_URL DEEPSEEK_BASE_URL; do
+          url="${!name:-}"
+          [ -n "$url" ] || continue
+          host="$(node -p 'new URL(process.argv[1]).hostname' "$url")"
+          model_domains+=("~$host")
+        done
         for name in OPENAI_BASE_URL ANTHROPIC_BASE_URL DEEPSEEK_BASE_URL; do
           url="${!name:-}"
           [ -n "$url" ] || continue
@@ -65,9 +72,13 @@ runs:
               echo "::error::Docker containers cannot resolve the host in $name (${reason:-no answer}; lookup on the runner $side; tailscale0 DNS $link_dns; direct 100.100.100.100 lookup $ts_dns)."
               exit 1
             fi
-            # If the runner itself cannot resolve the private name, re-apply Tailscale's
-            # systemd-resolved link DNS configuration before flushing caches.
-            if ! resolvectl query --cache=no "$host" > /dev/null 2>&1 && [ $((attempt % 3)) -eq 1 ]; then
+            # If tailscale0 link DNS is missing in systemd-resolved (for example when
+            # tailscaled fell back to direct /etc/resolv.conf mode), register Tailscale's
+            # MagicDNS resolver on tailscale0 for every private model host explicitly.
+            if ! resolvectl dns tailscale0 2>/dev/null | grep -q '100\.100\.100\.100'; then
+              sudo resolvectl dns tailscale0 100.100.100.100 > /dev/null 2>&1 || true
+              sudo resolvectl domain tailscale0 "${model_domains[@]}" > /dev/null 2>&1 || true
+            elif ! resolvectl query --cache=no "$host" > /dev/null 2>&1 && [ $((attempt % 3)) -eq 1 ]; then
               sudo tailscale set --accept-dns=false > /dev/null 2>&1 || true
               sudo tailscale set --accept-dns=true > /dev/null 2>&1 || true
             fi
