@@ -13,7 +13,11 @@ import type { AddressInfo, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { InstaboxConnection } from "../../packages/niceeval/src/sandbox/instabox/connection.ts";
+import {
+  DEFAULT_INSTABOX_MAX_CONCURRENT_CHANNELS,
+  InstaboxConnection,
+  InstaboxLaunchAbortedError,
+} from "../../packages/niceeval/src/sandbox/instabox/connection.ts";
 import { startInstaboxProcess } from "../../packages/niceeval/src/sandbox/instabox/process.ts";
 
 interface Channel extends NodeJS.ReadWriteStream {
@@ -22,8 +26,9 @@ interface Channel extends NodeJS.ReadWriteStream {
   close(): void;
 }
 interface ServerClient {
+  readonly _chanMgr: { readonly _count: number };
   on(event: "authentication", listener: (context: { accept(): void }) => void): this;
-  on(event: "session", listener: (accept: () => ServerSession) => void): this;
+  on(event: "session", listener: (accept: () => ServerSession, reject: () => void) => void): this;
   on(event: "error", listener: () => void): this;
 }
 interface ServerSession {
@@ -115,6 +120,8 @@ interface Exec {
 
 /** A local SSH server that stands in for the gateway and runs the real reader and supervisor. */
 async function gateway(input: {
+  readonly maxSessions?: number;
+  readonly maxConcurrentChannels?: number;
   readonly onConnection?: (index: number, socket: Socket) => void;
   readonly onExec: (exec: Exec) => void | Promise<void>;
 }) {
@@ -122,11 +129,23 @@ async function gateway(input: {
   const sockets: Socket[] = [];
   const spools = new Set<string>();
   let execs = 0;
+  let maxObservedSessions = 0;
+  let rejectedSessions = 0;
   const server = new ssh2.Server({ hostKeys: [key.private] }, (client) => {
     const socket = sockets.at(-1)!;
     client.on("error", () => {});
     client.on("authentication", (context) => context.accept());
-    client.on("session", (accept) => {
+    client.on("session", (accept, reject) => {
+      // ssh2 reserves the channel slot in _chanMgr before emitting "session" and
+      // removes it synchronously on reject() or incoming SSH_MSG_CHANNEL_CLOSE,
+      // matching OpenSSH's MaxSessions accounting.
+      const openSessions = client._chanMgr._count;
+      if (input.maxSessions !== undefined && openSessions > input.maxSessions) {
+        rejectedSessions++;
+        reject();
+        return;
+      }
+      maxObservedSessions = Math.max(maxObservedSessions, openSessions);
       accept().on("exec", (acceptExec, _reject, { command }) => {
         const config = JSON.parse(Buffer.from(command.match(/'?([A-Za-z0-9+/=]+)'?$/)![1]!, "base64").toString());
         spools.add(config.spool);
@@ -141,17 +160,19 @@ async function gateway(input: {
               const reader = spawn("bash", ["-c", local], { stdio: ["pipe", "pipe", "pipe"] });
               reader.stdin.on("error", () => {});
               reader.stdout.on("error", () => {});
+              const killReader = () => reader.kill();
               if (channel) {
                 channel.on("error", () => {});
                 channel.pipe(reader.stdin);
                 reader.stdout.pipe(channel, { end: false });
                 reader.stderr.pipe(channel.stderr, { end: false });
-                socket.once("close", () => reader.kill());
+                socket.once("close", killReader);
               } else {
                 reader.stdout.resume();
                 reader.stderr.resume();
               }
               reader.once("close", (code) => {
+                socket.removeListener("close", killReader);
                 if (channel && !socket.destroyed) {
                   channel.exit(code ?? 1);
                   channel.close();
@@ -164,6 +185,7 @@ async function gateway(input: {
     });
   });
   server._srv.on("connection", (socket) => {
+    socket.setMaxListeners(0);
     sockets.push(socket);
     socket.on("error", () => {});
     input.onConnection?.(sockets.length, socket);
@@ -176,14 +198,24 @@ async function gateway(input: {
     machineId: "m_fixture",
     hostKeyFingerprint: `SHA256:${createHash("sha256").update(key.publicBlob).digest("base64")}`,
   } as ConstructorParameters<typeof InstaboxConnection>[0];
-  const connection = new InstaboxConnection(token, async () => token);
+  const connection = new InstaboxConnection(
+    token,
+    async () => token,
+    input.maxConcurrentChannels === undefined ? undefined : { maxConcurrentChannels: input.maxConcurrentChannels },
+  );
   cleanup.push(async () => {
     connection.close();
     for (const socket of sockets) socket.destroy();
     await new Promise<void>((resolve) => server.close(resolve));
     for (const spool of spools) await rm(spool, { recursive: true, force: true });
   });
-  return { token, connection, connections: () => sockets.length };
+  return {
+    token,
+    connection,
+    connections: () => sockets.length,
+    maxObservedSessions: () => maxObservedSessions,
+    rejectedSessions: () => rejectedSessions,
+  };
 }
 
 const launches = () => readFile(join(root, "launches"), "utf8").catch(() => "");
@@ -292,4 +324,188 @@ test("OpenSSH Ed25519 host key encoding preserves leading zero bytes in the 32-b
   expect(parsed).not.toBeInstanceOf(Error);
   expect((parsed as { getPublicSSH(): Buffer }).getPublicSSH()).toEqual(encoded.publicBlob);
   expect(() => new ssh2.Server({ hostKeys: [encoded.private] }, () => {})).not.toThrow();
+});
+
+test("more than 10 concurrent commands queue cleanly within OpenSSH MaxSessions without overflowing or reconnecting", async () => {
+  const target = await gateway({
+    maxSessions: 10,
+    onExec: (exec) => void exec.run(exec.accept()),
+  });
+  const retire = vi.fn(async () => {});
+  const diagnostic = vi.fn();
+
+  // Keep one persistent managed process open (like an agent) while bursting 15 commands.
+  const persistent = await startInstaboxProcess({
+    token: target.token,
+    connection: target.connection,
+    process: { argv: [process.execPath, "-e", "process.stdin.pipe(process.stdout)"], cwd: root, env: {} } as never,
+    pathPrepend: [],
+    root: false,
+    retire,
+    diagnostic,
+  });
+  let persistentStdout = "";
+  const persistentOutput = (async () => {
+    for await (const chunk of persistent.output) {
+      if (chunk._tag === "Stdout") persistentStdout += Buffer.from(chunk.bytes).toString("utf8");
+    }
+  })();
+  await persistent.writeStdin(Buffer.from("before-burst\n"));
+
+  const results = await Promise.all(
+    Array.from({ length: 15 }, async (_, index) => {
+      const proc = await startInstaboxProcess({
+        token: target.token,
+        connection: target.connection,
+        process: {
+          argv: [
+            process.execPath,
+            "-e",
+            `setTimeout(() => { process.stdout.write(${JSON.stringify(`cmd-${index}`)}); process.exitCode = 0; }, 50);`,
+          ],
+          cwd: root,
+          env: {},
+        } as never,
+        pathPrepend: [],
+        root: false,
+        retire,
+        diagnostic,
+      });
+      let stdout = "";
+      for await (const chunk of proc.output) {
+        if (chunk._tag === "Stdout") stdout += Buffer.from(chunk.bytes).toString("utf8");
+      }
+      const exit = await proc.wait();
+      return { index, stdout, exitCode: exit.exitCode };
+    }),
+  );
+
+  await persistent.writeStdin(Buffer.from("after-burst\n"));
+  await persistent.closeStdin();
+  await persistentOutput;
+  expect((await persistent.wait()).exitCode).toBe(0);
+  expect(persistentStdout).toBe("before-burst\nafter-burst\n");
+  expect(results).toEqual(Array.from({ length: 15 }, (_, index) => ({ index, stdout: `cmd-${index}`, exitCode: 0 })));
+  expect(retire).not.toHaveBeenCalled();
+  expect(diagnostic).not.toHaveBeenCalled();
+  expect(target.connections()).toBe(1);
+  expect(target.rejectedSessions()).toBe(0);
+  expect(target.maxObservedSessions()).toBe(DEFAULT_INSTABOX_MAX_CONCURRENT_CHANNELS);
+});
+
+test("queued commands survive a transport disconnect and recover cleanly without exceeding the channel bound", async () => {
+  let dropped = false;
+  const target = await gateway({
+    maxSessions: 3,
+    maxConcurrentChannels: 3,
+    onExec: (exec) => {
+      if (!dropped && exec.index === 2) {
+        dropped = true;
+        exec.disconnect();
+        return;
+      }
+      void exec.run(exec.accept());
+    },
+  });
+  const retire = vi.fn(async () => {});
+  const diagnostic = vi.fn();
+
+  const results = await Promise.all(
+    Array.from({ length: 6 }, async (_, index) => {
+      const proc = await startInstaboxProcess({
+        token: target.token,
+        connection: target.connection,
+        process: {
+          argv: [
+            process.execPath,
+            "-e",
+            `setTimeout(() => { process.stdout.write(${JSON.stringify(`queued-${index}`)}); }, 40);`,
+          ],
+          cwd: root,
+          env: {},
+        } as never,
+        pathPrepend: [],
+        root: false,
+        retire,
+        diagnostic,
+      });
+      let stdout = "";
+      for await (const chunk of proc.output) {
+        if (chunk._tag === "Stdout") stdout += Buffer.from(chunk.bytes).toString("utf8");
+      }
+      const exit = await proc.wait();
+      return { index, stdout, exitCode: exit.exitCode };
+    }),
+  );
+
+  expect(results).toEqual(Array.from({ length: 6 }, (_, index) => ({ index, stdout: `queued-${index}`, exitCode: 0 })));
+  expect(retire).not.toHaveBeenCalled();
+  expect(target.connections()).toBe(2);
+  expect(target.rejectedSessions()).toBe(0);
+  expect(target.maxObservedSessions()).toBeLessThanOrEqual(3);
+});
+
+test("cancelling a command while queued for a channel slot rejects cleanly without launching it or retiring the Machine", async () => {
+  const target = await gateway({
+    maxSessions: 2,
+    maxConcurrentChannels: 2,
+    onExec: (exec) => void exec.run(exec.accept()),
+  });
+  const retire = vi.fn(async () => {});
+  const diagnostic = vi.fn();
+  const holders = await Promise.all(
+    [0, 1].map(() =>
+      startInstaboxProcess({
+        token: target.token,
+        connection: target.connection,
+        process: { argv: [process.execPath, "-e", "process.stdin.pipe(process.stdout)"], cwd: root, env: {} } as never,
+        pathPrepend: [],
+        root: false,
+        retire,
+        diagnostic,
+      }),
+    ),
+  );
+
+  const marker = join(root, "never-launched");
+  const abortController = new AbortController();
+  const queued = startInstaboxProcess({
+    token: target.token,
+    connection: target.connection,
+    process: {
+      argv: [process.execPath, "-e", `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'launched');`],
+      cwd: root,
+      env: {},
+    } as never,
+    pathPrepend: [],
+    root: false,
+    launchSignal: abortController.signal,
+    retire,
+    diagnostic,
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  abortController.abort(new DOMException("Aborted while queued", "AbortError"));
+  await expect(queued).rejects.toBeInstanceOf(InstaboxLaunchAbortedError);
+  await expect(readFile(marker, "utf8")).rejects.toThrow();
+
+  for (const [index, holder] of holders.entries()) {
+    let stdout = "";
+    const reading = (async () => {
+      for await (const chunk of holder.output) {
+        if (chunk._tag === "Stdout") stdout += Buffer.from(chunk.bytes).toString("utf8");
+      }
+    })();
+    await holder.writeStdin(Buffer.from(`ok-${index}\n`));
+    await holder.closeStdin();
+    await reading;
+    expect((await holder.wait()).exitCode).toBe(0);
+    expect(stdout).toBe(`ok-${index}\n`);
+  }
+
+  expect(retire).not.toHaveBeenCalled();
+  expect(diagnostic).not.toHaveBeenCalled();
+  expect(target.connections()).toBe(1);
+  expect(target.rejectedSessions()).toBe(0);
+  expect(target.maxObservedSessions()).toBe(2);
 });

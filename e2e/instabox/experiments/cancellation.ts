@@ -35,7 +35,7 @@ export default defineExperiment({
             ],
             {
               signal: cancellation.signal,
-              timeoutMs: 5_000,
+              timeoutMs: mode === "cancel" ? 30_000 : 12_000,
               onStdout(text) {
                 stdout += text;
                 if (mode === "cancel" && /^cancel-ready:\d+:\d+\n/m.test(stdout)) cancellation.abort();

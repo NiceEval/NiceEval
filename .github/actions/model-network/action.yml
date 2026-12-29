@@ -20,6 +20,12 @@ runs:
         jq --arg dns "$gateway" '. + {dns: [$dns]}' <<< "${config:-"{}"}" | sudo tee /etc/docker/daemon.json.next > /dev/null
         sudo mv /etc/docker/daemon.json.next /etc/docker/daemon.json
         sudo systemctl restart systemd-resolved docker
+        # Wait until systemd-resolved answers over D-Bus so tailscaled selects the
+        # systemd-resolved DNS manager instead of racing startup and falling back.
+        for _ in $(seq 1 15); do
+          if systemctl is-active --quiet systemd-resolved && resolvectl status > /dev/null 2>&1; then break; fi
+          sleep 1
+        done
 
     - name: Join
       uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
@@ -47,13 +53,23 @@ runs:
           host="$(node -p 'new URL(process.argv[1]).hostname' "$url")"
           # A runner that has just joined can need a while before its private DNS answers.
           deadline=$((SECONDS + 90))
+          attempt=0
           until answer="$(timeout 15 docker run --rm busybox:1.37 nslookup -type=a "$host" 2>&1)"; do
+            attempt=$((attempt + 1))
             if [ "$SECONDS" -ge "$deadline" ]; then
               # Name the failing side without printing the private host or its addresses.
               reason="$(grep -oE 'NXDOMAIN|SERVFAIL|REFUSED|timed out' <<< "$answer" | head -1 || true)"
               if resolvectl query --cache=no "$host" > /dev/null 2>&1; then side=succeeds; else side='fails too'; fi
-              echo "::error::Docker containers cannot resolve the host in $name (${reason:-no answer}; lookup on the runner $side)."
+              if resolvectl dns tailscale0 2>/dev/null | grep -q '100\.100\.100\.100'; then link_dns=configured; else link_dns=missing; fi
+              ts_dns="$(timeout 5 node -e 'const { Resolver } = require("node:dns").promises; const r = new Resolver(); r.setServers(["100.100.100.100"]); r.resolve4(process.argv[1]).then(() => console.log("succeeds"), (e) => console.log(e.code || "fails"));' "$host" 2>/dev/null || echo 'timed out')"
+              echo "::error::Docker containers cannot resolve the host in $name (${reason:-no answer}; lookup on the runner $side; tailscale0 DNS $link_dns; direct 100.100.100.100 lookup $ts_dns)."
               exit 1
+            fi
+            # If the runner itself cannot resolve the private name, re-apply Tailscale's
+            # systemd-resolved link DNS configuration before flushing caches.
+            if ! resolvectl query --cache=no "$host" > /dev/null 2>&1 && [ $((attempt % 3)) -eq 1 ]; then
+              sudo tailscale set --accept-dns=false > /dev/null 2>&1 || true
+              sudo tailscale set --accept-dns=true > /dev/null 2>&1 || true
             fi
             sudo resolvectl flush-caches
             sleep 3

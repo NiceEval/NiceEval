@@ -52,7 +52,7 @@ import {
   provisionKind,
   serviceRetryKind,
 } from "./provisioning.ts";
-import { InstaboxConnection } from "./connection.ts";
+import { InstaboxConnection, InstaboxLaunchAbortedError } from "./connection.ts";
 
 function recoveryForRequest(cause: InstaboxRequestError): "not-found" | "operation-conflict" | "other" {
   switch (cause._tag) {
@@ -273,7 +273,11 @@ export class InstaboxBackend implements SandboxProviderBackend {
     });
   }
 
-  private async startProcess(input: ManagedProcessStart, root = false): Promise<ManagedProcess> {
+  private async startProcess(
+    input: ManagedProcessStart,
+    root = false,
+    launchSignal?: AbortSignal,
+  ): Promise<ManagedProcess> {
     this.assertAvailable();
     if (this.stopped || this.stopping || this.token === undefined || this.connection === undefined)
       throw new Error("Instabox Machine is not available");
@@ -282,6 +286,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
       process: { ...input, cwd: resolveSandboxPath(this.workdir, input.cwd) },
       pathPrepend: this.options.pathPrepend,
       root,
+      launchSignal,
       retire: (cause) => {
         this.retirementCause ??= cause;
         return this.stop();
@@ -316,6 +321,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
     const owned = this.startProcess(
       { argv: [command, ...args], cwd: options.cwd, env: options.env },
       options.user === "root",
+      signal,
     );
     const cancel = () => {
       const cause = timeout?.aborted
@@ -325,11 +331,16 @@ export class InstaboxBackend implements SandboxProviderBackend {
         .then((process) => process.terminate())
         .then(
           () => rejectCancellation(cause),
-          () =>
-            retireCommandInstance(options.signal, () => this.stop()).then(
+          (error) => {
+            if (error instanceof InstaboxLaunchAbortedError) {
+              rejectCancellation(cause);
+              return;
+            }
+            return retireCommandInstance(options.signal, () => this.stop()).then(
               () => rejectCancellation(cause),
               rejectCancellation,
-            ),
+            );
+          },
         );
     };
     signal.addEventListener("abort", cancel, { once: true });

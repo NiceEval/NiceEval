@@ -4,7 +4,13 @@ import { ManagedProcessOutput } from "../managed-process.ts";
 import type { ManagedProcess, ManagedProcessExit, ManagedProcessStart } from "../types.ts";
 import { shellQuote } from "../shell.ts";
 import type { SSHToken } from "./api.ts";
-import { InstaboxConnection, InstaboxReconnectExhausted } from "./connection.ts";
+import {
+  InstaboxChannelClientClosed,
+  InstaboxConnection,
+  InstaboxLaunchAbortedError,
+  InstaboxReconnectExhausted,
+  type InstaboxChannelPermit,
+} from "./connection.ts";
 import { spoolReader, spoolSupervisor } from "./spool.ts";
 import type { DiagnosticInput } from "../../types.ts";
 import { Schema } from "effect";
@@ -39,6 +45,7 @@ export async function startInstaboxProcess(input: {
   readonly process: ManagedProcessStart;
   readonly pathPrepend: readonly string[];
   readonly root: boolean;
+  readonly launchSignal?: AbortSignal | undefined;
   readonly retire: (cause?: Error) => Promise<void>;
   readonly diagnostic: (input: DiagnosticInput) => void;
 }): Promise<ManagedProcess> {
@@ -95,8 +102,13 @@ export async function startInstaboxProcess(input: {
     readyForInput = false;
     detach?.();
     detach = undefined;
-    channel?.destroy();
-    channel = undefined;
+    if (channel) {
+      // Drain any unread bytes after detaching handlers so ssh2 emits "close"
+      // as soon as sshd replies with SSH_MSG_CHANNEL_CLOSE and frees the slot.
+      channel.resume();
+      channel.destroy();
+      channel = undefined;
+    }
   };
   const rejectPending = (cause: unknown) => {
     for (const item of pending.values()) item.reject(cause);
@@ -218,8 +230,68 @@ export async function startInstaboxProcess(input: {
     });
   };
 
+  const raceLaunchAbort = async <T>(promise: Promise<T>): Promise<T> => {
+    const signal = input.launchSignal;
+    if (!signal) return promise;
+    if (signal.aborted) throw new InstaboxLaunchAbortedError(signal.reason);
+    let onAbort: (() => void) | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_resolve, reject) => {
+          onAbort = () => reject(new InstaboxLaunchAbortedError(signal.reason));
+          signal.addEventListener("abort", onAbort, { once: true });
+        }),
+      ]);
+    } finally {
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
+  };
+
+  const acquirePermit = async (timeoutMs: number, connected?: Client): Promise<InstaboxChannelPermit> => {
+    if (connected) {
+      // Recovery reattaches an already-launched (or in-flight) process with
+      // priority ahead of unlaunched commands waiting in the local queue.
+      const waitSignal = AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs)));
+      try {
+        return await input.connection.acquireChannel(connected, { priority: true, signal: waitSignal });
+      } catch (error) {
+        if (error instanceof InstaboxLaunchAbortedError && waitSignal.aborted) {
+          throw new Error("SSH spool attachment timed out");
+        }
+        throw error;
+      }
+    }
+    for (let retries = 0; ; retries++) {
+      if (terminal) throw new Error("Instabox process is already terminal");
+      if (input.launchSignal?.aborted) throw new InstaboxLaunchAbortedError(input.launchSignal.reason);
+      const client = await raceLaunchAbort(input.connection.get());
+      lastAttachedClient = client;
+      try {
+        return await input.connection.acquireChannel(client, { signal: input.launchSignal });
+      } catch (error) {
+        // If the connection closed while this unlaunched command waited in the
+        // local channel queue, follow the replacement connection instead of
+        // treating local queueing as a transport fault.
+        if (error instanceof InstaboxChannelClientClosed && retries < 3 && !terminal) continue;
+        throw error;
+      }
+    }
+  };
+
   const attach = async (timeoutMs = 30_000, connected?: Client): Promise<void> => {
-    let attachedClient: Client | undefined;
+    const permit = await acquirePermit(timeoutMs, connected);
+    const attachedClient = permit.client;
+    lastAttachedClient = attachedClient;
+    if (terminal) {
+      permit.release();
+      throw new Error("Instabox process is already terminal");
+    }
+    if (!connected && input.launchSignal?.aborted) {
+      permit.release();
+      throw new InstaboxLaunchAbortedError(input.launchSignal.reason);
+    }
+    let permitBound = false;
     let rejectAttach!: (cause: unknown) => void;
     let attached = false,
       active = true;
@@ -229,51 +301,54 @@ export async function startInstaboxProcess(input: {
         rejectAttach(reason);
         return;
       }
-      if (attachedClient) recover(reason, attachedClient);
+      recover(reason, attachedClient);
     };
     const attempt = new Promise<void>((resolve, reject) => {
       rejectAttach = reject;
-      void (connected ? Promise.resolve(connected) : input.connection.get()).then((client) => {
-        attachedClient = client;
-        lastAttachedClient = client;
-        if (!active || terminal) {
-          reject(new Error("Instabox process is already terminal"));
-          return;
-        }
-        const onError = (error: Error) => fault(error);
-        const onClose = () => fault(new Error("SSH connection closed by peer"));
-        client.on("error", onError);
-        client.on("close", onClose);
-        detach = () => {
-          active = false;
-          client.removeListener("error", onError);
-          client.removeListener("close", onClose);
-        };
-        const config = Buffer.from(
-          JSON.stringify({
-            ...input.process,
-            pathPrepend: input.pathPrepend,
-            spool,
-            launch: !launched,
-            stdoutOffset: stdoutBytes,
-            stderrOffset: stderrBytes,
-            ...(launched ? {} : { supervisor: spoolSupervisor }),
-          }),
-        ).toString("base64");
-        // New channels on a shared SSH connection inherit its original groups.
-        // Re-enter the current account through sudo so each command receives
-        // today's primary/supplementary groups, including before-action edits.
-        // Keep the SSH environment; command env/cwd/argv are applied by the
-        // supervisor. Recovery still attaches to the existing target spool.
-        const identity = input.root ? "" : '-E -u "$(id -un)" ';
-        const command = `sudo -n ${identity}-- node -e ${shellQuote(spoolReader)} ${shellQuote(config)}`;
-        client.exec(command, { pty: false }, (error, opened) => {
+      const onError = (error: Error) => fault(error);
+      const onClose = () => fault(new Error("SSH connection closed by peer"));
+      attachedClient.on("error", onError);
+      attachedClient.on("close", onClose);
+      detach = () => {
+        active = false;
+        attachedClient.removeListener("error", onError);
+        attachedClient.removeListener("close", onClose);
+      };
+      const config = Buffer.from(
+        JSON.stringify({
+          ...input.process,
+          pathPrepend: input.pathPrepend,
+          spool,
+          launch: !launched,
+          stdoutOffset: stdoutBytes,
+          stderrOffset: stderrBytes,
+          ...(launched ? {} : { supervisor: spoolSupervisor }),
+        }),
+      ).toString("base64");
+      // New channels on a shared SSH connection inherit its original groups.
+      // Re-enter the current account through sudo so each command receives
+      // today's primary/supplementary groups, including before-action edits.
+      // Keep the SSH environment; command env/cwd/argv are applied by the
+      // supervisor. Recovery still attaches to the existing target spool.
+      const identity = input.root ? "" : '-E -u "$(id -un)" ';
+      const command = `sudo -n ${identity}-- node -e ${shellQuote(spoolReader)} ${shellQuote(config)}`;
+      try {
+        attachedClient.exec(command, { pty: false }, (error, opened) => {
+          if (opened) {
+            permitBound = true;
+            permit.bind(opened);
+          } else {
+            permit.release();
+          }
           if (!active || terminal) {
-            opened?.destroy();
+            if (opened) {
+              opened.resume();
+              opened.destroy();
+            }
             return;
           }
-          if (error) {
-            fault(error);
+          if (error || !opened) {
+            fault(error ?? new Error("SSH channel did not open"));
             return;
           }
           channel = opened;
@@ -341,7 +416,10 @@ export async function startInstaboxProcess(input: {
             if (active && !terminal) fault(new Error(readerError || "channel closed without a spool exit"));
           });
         });
-      }, reject);
+      } catch (error) {
+        if (!permitBound) permit.release();
+        fault(error);
+      }
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -353,8 +431,9 @@ export async function startInstaboxProcess(input: {
       ]);
     } catch (error) {
       active = false;
+      if (!permitBound) permit.release();
       closeChannel();
-      if (attachedClient) input.connection.invalidate(attachedClient);
+      input.connection.invalidate(attachedClient);
       throw error;
     } finally {
       clearTimeout(timer);
@@ -364,6 +443,11 @@ export async function startInstaboxProcess(input: {
   try {
     await attach();
   } catch (error) {
+    if (error instanceof InstaboxLaunchAbortedError) {
+      terminal = true;
+      output.end();
+      throw error;
+    }
     // The target may or may not have been launched before the ready frame was
     // lost. The reader claims the spool directory atomically, so it launches
     // the target only when no earlier request did.
