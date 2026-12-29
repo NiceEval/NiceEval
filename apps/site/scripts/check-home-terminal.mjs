@@ -23,7 +23,7 @@ async function translate(locator, text) {
 }
 
 try {
-  for (const path of ["/", "/zh"]) {
+  for (const { path, missingReferrer } of [{ path: "/" }, { path: "/zh" }, { path: "/", missingReferrer: true }]) {
     const page = await browser.newPage({ reducedMotion: "no-preference" });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -36,6 +36,9 @@ try {
         ? route.continue()
         : route.fulfill({ status: 200, body: "" });
     });
+    if (missingReferrer) {
+      await page.addInitScript(() => Object.defineProperty(document, "referrer", { value: undefined }));
+    }
     await page.addInitScript(() => {
       let copied = false;
       Object.defineProperty(navigator, "clipboard", {
@@ -78,7 +81,9 @@ try {
     await expect(row).toHaveText("");
     assert.deepEqual(errors, []);
     await page.close();
-    console.log(`PASS ${path} asciinema terminal playback & copy feedback`);
+    console.log(
+      `PASS ${path} asciinema terminal playback & copy feedback${missingReferrer ? " without referrer" : ""}`,
+    );
   }
 } finally {
   await browser.close();
