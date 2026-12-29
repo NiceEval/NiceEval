@@ -1,3 +1,4 @@
+import { isAttemptExecutionRoot } from "./attempt-timing.ts";
 import { Result, Schema } from "effect";
 import { ExactEvaluationParseOptions, FiniteNonNegativeNumberSchema } from "./attachment.ts";
 
@@ -53,6 +54,8 @@ export interface AttemptExecutionTimingFacts {
   readonly segments: readonly {
     readonly startOffsetMs: number;
     readonly durationMs: number;
+    readonly phase: string;
+    readonly label: string;
     readonly parentActivityId: string | null;
   }[];
 }
@@ -68,7 +71,7 @@ export function readAttemptExecutionDuration(activities: AttemptExecutionTimingF
   if (activities.collection.state !== "complete") {
     return { state: "unavailable" as const, reason: "timing-partial" as const };
   }
-  const roots = activities.segments.filter((activity) => activity.parentActivityId === null);
+  const roots = activities.segments.filter(isAttemptExecutionRoot);
   if (roots.length === 0) {
     return { state: "unavailable" as const, reason: "timing-empty" as const };
   }

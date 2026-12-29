@@ -5,8 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Result, Scope } from "effect";
 import { experimentHost } from "niceeval/experiment/host";
+import { decodeInspectionOperation } from "niceeval/inspection";
+import { withInspectionReader } from "niceeval/inspection/host";
+import { readRunArchive } from "../../packages/niceeval/src/run/archive/index.ts";
 import { runHost } from "niceeval/run/host";
 import {
   externalInspectionSource,
@@ -56,6 +59,7 @@ describe("portable trace", () => {
   let partialEmptyLocator: string;
   let partialSingleLocator: string;
   let partialPagedLocator: string;
+  const durations = new Map<string, { runId: string; archived: number | null }>();
   let timingLocator: string;
   let otherTimingLocator: string;
   let toolAgentLocator: string;
@@ -391,6 +395,15 @@ describe("portable trace", () => {
     otherTimingLocator = publishedLocator("timing-pages", "timing-pages", 1);
     toolAgentLocator = publishedLocator("truncated-tool");
 
+    for (const run of runs.filter((run) => ["timing-pages", "truncated-tool"].includes(run.experimentId))) {
+      const archive = Result.getOrThrow(readRunArchive(join(cwd, ".niceeval", "archive"), run.runId));
+      for (const { publication } of run.slots) {
+        if (publication.state !== "published") continue;
+        const attempt = archive.run.attempts.find((item) => item.attemptId === publication.attemptId)!;
+        durations.set(publication.attemptLocator, { runId: run.runId, archived: attempt.durationMs });
+      }
+    }
+
     const portableRecord = join(cwd, "portable-trace.sqlite");
     await copyFile(join(cwd, ".niceeval", "record-4.sqlite"), portableRecord);
     await rm(join(cwd, ".niceeval"), { recursive: true, force: true });
@@ -404,6 +417,50 @@ describe("portable trace", () => {
     } finally {
       if (cwd !== undefined) await rm(cwd, { recursive: true, force: true });
     }
+  });
+
+  // @feature docs/feature/inspection/README.md#exact-read-and-comparison
+  test.each([0, 1, 2])("Attempt duration ends at verdict across timing pages, summaries, details and archives (%i)", async (index) => {
+    await withInspectionReader({ cwd, recordPath: join(cwd, "portable-trace.sqlite") }, async (reader) => {
+      const locators = [toolAgentLocator, timingLocator, otherTimingLocator];
+      const locator = locators[index]!;
+      const { runId, archived } = durations.get(locator)!;
+      const first = selectInspectionOperation(facts, { kind: "attempt.timing", locator }).timing;
+      expect(first.hasMore).toBe(index !== 0);
+      const activities = [...first.activities];
+      let page = first;
+      while (page.hasMore) {
+        page = selectInspectionOperation(facts, {
+          kind: "attempt.timing",
+          locator,
+          continuation: page.continuation,
+        }).timing;
+        activities.push(...page.activities);
+      }
+      const verdict = activities.find((item) => item.label === "assertions.evaluate")!;
+      const expected = verdict.startOffsetMs + verdict.durationMs;
+      expect(activities.some((item) => item.label === "workspace.diff")).toBe(true);
+      expect(activities.some((item) => item.label === "sandbox.stop" && item.startOffsetMs >= expected)).toBe(true);
+      const op = Result.getOrThrow(decodeInspectionOperation({ kind: "run.get", runId }));
+      if (op.kind !== "run.get") throw new Error("Expected run.get");
+      const { run } = await reader.query.inspect<"run.get">(op);
+      const slot = run.plannedAttempts.find(({ publication }) =>
+        publication.state === "published" && publication.attemptLocator === locator,
+      );
+      expect(slot?.durationMs).toMatchObject({ state: "available", value: expected });
+      expect(archived).toBe(expected);
+      expect(first.totalDurationMs).toBe(expected);
+      expect(page.totalDurationMs).toBe(expected);
+      await fc.assert(
+        fc.asyncProperty(fc.integer({ min: 1, max: 150 }), async (limit) => {
+          const detail = await reader.readAttemptDetail(locator, { maxTimingActivities: limit });
+          expect(detail.durationMs).toBe(expected);
+          expect(detail.timing.totalActivityCount).toBe(activities.length);
+          expect(detail.timing.activities).toHaveLength(Math.min(limit, activities.length));
+        }),
+        { numRuns: 3, examples: [[1], [65]] },
+      );
+    });
   });
 
   // @feature docs/feature/inspection/README.md#portable-trace

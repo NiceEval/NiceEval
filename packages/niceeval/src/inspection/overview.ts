@@ -633,10 +633,7 @@ function attemptOperationalMetrics(
   const timing = projectAttemptTiming({
     runnerActivities,
   });
-  const durationMs = timing.activities.reduce<number | undefined>((maximum, activity) => {
-    const end = activity.startOffsetMs + activity.durationMs;
-    return Math.max(maximum ?? 0, end);
-  }, undefined);
+  const durationMs = timing.totalDurationMs ?? undefined;
   const adapterUsage = attemptAttachment(resolved, NiceEvalRecordAttachments.adapterUsage.family);
   const agentTurns = attemptAttachment(resolved, NiceEvalRecordAttachments.agentTurns.family);
   const usage = projectAttemptUsage({
@@ -661,7 +658,7 @@ function attemptOperationalMetrics(
   function durationState(): OperationalMetric["state"] {
     if (timing.state === "invalid") return "failed";
     if (durationMs === undefined) return "unavailable";
-    return timing.state === "complete" && !timing.hasMore ? "available" : "partial";
+    return timing.state === "complete" ? "available" : "partial";
   }
   const tokens =
     adapterUsage === undefined

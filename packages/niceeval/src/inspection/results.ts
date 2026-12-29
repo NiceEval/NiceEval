@@ -1711,7 +1711,7 @@ export const InspectionAttemptTimingResultSchema = Schema.Struct({
   limitations: Schema.Array(ProjectionLimitationSchema),
   limitationsTruncated: Schema.Boolean,
   omittedLimitationCount: Schema.Number,
-  /** Only for an archived Attempt. Its archive keeps this total without the activities; null means none was known. */
+  /** Observed execution window across all pages, or the archived duration. Null means no window was known. */
   totalDurationMs: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   activities: Schema.Array(
     Schema.Struct({

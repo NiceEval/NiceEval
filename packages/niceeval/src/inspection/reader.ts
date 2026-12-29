@@ -947,7 +947,14 @@ export function withInspectionReader<A>(
                 : [];
             const otlpEventCount = executionTraces.reduce((sum, trace) => sum + trace.eventCount, 0);
 
-            const rawActivities = timingDoc.timing.activities;
+            const rawActivities = [...timingDoc.timing.activities];
+            const totalActivityCount = rawActivities.length + timingDoc.timing.omittedActivityCount;
+            let continuation = timingDoc.timing.continuation;
+            while (continuation !== undefined && rawActivities.length < maxTimingActivities) {
+              const page = await runOperation<"attempt.timing">({ kind: "attempt.timing", locator, continuation });
+              rawActivities.push(...page.timing.activities);
+              continuation = page.timing.continuation;
+            }
             const activities: InspectionAttemptTimingActivity[] = rawActivities
               .slice(0, maxTimingActivities)
               .map((act) => ({
@@ -1037,11 +1044,6 @@ export function withInspectionReader<A>(
 
             const usageTotals = usageDoc.usage.totals;
             const costUSD = extractUsdCost(usageDoc.usage.totalCosts);
-            const totalDurationMs =
-              rawActivities.length > 0
-                ? rawActivities.reduce((maxEnd, act) => Math.max(maxEnd, act.startOffsetMs + act.durationMs), 0)
-                : null;
-
             const detail: InspectionAttemptDetail = {
               locator,
               evalId: attemptDoc.attempt.core.evalId,
@@ -1058,7 +1060,7 @@ export function withInspectionReader<A>(
                 state: attemptScore.state,
               },
               costUSD,
-              durationMs: totalDurationMs,
+              durationMs: timingDoc.timing.totalDurationMs ?? null,
               tokens: {
                 input:
                   extractAvailableNumber(usageTotals.inputTotalTokens) ??
@@ -1094,7 +1096,7 @@ export function withInspectionReader<A>(
                 otlpEventCount,
               },
               timing: {
-                totalActivityCount: rawActivities.length,
+                totalActivityCount,
                 activities,
               },
               diff: {

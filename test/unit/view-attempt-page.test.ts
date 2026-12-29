@@ -161,6 +161,9 @@ test("the Attempt duration spans its recorded activities and marks incomplete ti
   expect(attemptDuration(timing({ activities }))).toEqual({ ms: 2000, partial: false });
   expect(attemptDuration(timing({ activities, hasMore: true }))).toEqual({ ms: 2000, partial: true });
   expect(attemptDuration(timing({ activities, state: "partial" }))).toEqual({ ms: 2000, partial: true });
+  expect(attemptDuration(timing({ activities, totalDurationMs: 1700, hasMore: true }))).toEqual({ ms: 1700, partial: false });
+  expect(attemptDuration(timing({ activities, totalDurationMs: 1700, state: "partial" }))).toEqual({ ms: 1700, partial: true });
+  expect(attemptDuration(timing({ activities, totalDurationMs: null }))).toBeUndefined();
   expect(attemptDuration(timing({ state: "not-recorded" }))).toBeUndefined();
 });
 

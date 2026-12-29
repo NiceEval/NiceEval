@@ -1,6 +1,7 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/README.md
 // @concord-implements docs/feature/insight/README.md
+import { isAttemptExecutionRoot } from "../eval/record/attempt-timing.ts";
 import { projectLifecyclePhase } from "./lifecycle.ts";
 import { toolCommandBytes, toolCommandDetail, toolCommandPreview } from "./tool-command.ts";
 import { repriceRecordedUsage, type InspectionRepricingInput, type InspectionRepricingResult } from "./repricing.ts";
@@ -1943,6 +1944,11 @@ function projectTiming(
       omittedActivityCount: 0,
     };
   }
+  // The observed window belongs to the whole source, independent of the requested page.
+  const totalDurationMs = activities.value.segments.reduce<number | null>((end, activity) => {
+    if (!isAttemptExecutionRoot(activity)) return end;
+    return Math.max(end ?? 0, activity.startOffsetMs + activity.durationMs);
+  }, null);
   const items = activities.value.segments.slice(offset, offset + MAX_ACTIVITIES).map((activity) => ({
     activityId: activity.activityId,
     sequence: activity.sequence,
@@ -1964,6 +1970,7 @@ function projectTiming(
     limitations: limitations,
     limitationsTruncated: limitations.length < sourceState.limitations.length,
     omittedLimitationCount: sourceState.limitations.length - limitations.length,
+    totalDurationMs,
     activities: items,
     hasMore: offset + items.length < activities.value.segments.length,
     omittedActivityCount: Math.max(0, activities.value.segments.length - offset - items.length),

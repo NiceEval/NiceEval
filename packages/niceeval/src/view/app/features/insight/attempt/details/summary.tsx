@@ -31,7 +31,8 @@ export function attemptNumber(attempt: Attempt): number | undefined {
 
 /** Recorded activities may be incomplete; the span is then only a lower bound. */
 export function attemptDuration(timing: Timing): { readonly ms: number; readonly partial: boolean } | undefined {
-  if (timing.totalDurationMs != null) return { ms: timing.totalDurationMs, partial: false };
+  if (timing.totalDurationMs === null) return undefined;
+  if (timing.totalDurationMs !== undefined) return { ms: timing.totalDurationMs, partial: timing.state === "partial" };
   if (timing.activities.length === 0) return undefined;
   return { ms: timingSpan(timing), partial: timing.state !== "complete" || timing.hasMore };
 }
