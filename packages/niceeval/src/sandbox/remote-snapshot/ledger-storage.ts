@@ -258,10 +258,20 @@ function dispatchInside(database: DatabaseSync, request: BeforeCacheSnapshotRepo
       insertRunHold(database, published, request.holdId, now);
       return { _tag: "Published", entry: published, holdId: request.holdId };
     }
+    case "rejected":
     case "uncertain": {
       const row = current(database, request, request.artifactId);
       if (!ownsPreparing(row, request.token, now)) return { _tag: "LeaseLost" };
-      retire(database, request.artifactId, null);
+      // Use the persisted request marker: a cancelled owner may only have an earlier reservation in memory.
+      if (request.operation === "rejected" || row.requested_at === null) {
+        database
+          .prepare(
+            "UPDATE before_cache_snapshots SET state = 'deleted', lease_token = NULL, lease_until = NULL WHERE artifact_id = ?",
+          )
+          .run(row.artifact_id);
+      } else {
+        retire(database, row.artifact_id, null);
+      }
       return { _tag: "Updated" };
     }
     case "handoff": {

@@ -364,3 +364,70 @@ test.for([true, false])("a failed restore retains its cause through Base fallbac
     { seed: 92873, numRuns: 1 },
   );
 });
+
+// @feature docs/feature/sandbox/README.md#snapshot-takeover
+test("unrequested and explicitly rejected reservations never require remote cleanup", async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.boolean(), async (send) => {
+      const calls: string[] = [];
+      await withLedger(
+        {
+          createSnapshot: () => {
+            calls.push("create");
+            return Effect.succeed({ _tag: "Rejected", reason: "HTTP 403" });
+          },
+          findSnapshot: () => {
+            calls.push("find");
+            return Effect.fail(providerFailure("find"));
+          },
+          deleteSnapshot: () => {
+            calls.push("delete");
+            return Effect.fail(providerFailure("delete"));
+          },
+          createFromSnapshot: () => Effect.fail(providerFailure("restore")),
+        },
+        ({ preparer, context, capture, collectAgain }) =>
+          Effect.gen(function* () {
+            if (send) {
+              expect(yield* Effect.scoped(capture)).toMatchObject({ _tag: "Degraded", reason: "snapshot-rejected" });
+            } else {
+              expect(yield* Effect.scoped(preparer.lookup(undefined, context, [step]))).toEqual({ _tag: "Miss" });
+            }
+            yield* collectAgain;
+          }),
+      );
+      expect(calls).toEqual(send ? ["create"] : []);
+    }),
+    { examples: [[true], [false]], seed: 163457, numRuns: 2 },
+  );
+});
+
+// @feature docs/feature/sandbox/README.md#snapshot-takeover
+test("an uncertain POST survives a failed lookup and is collected once access returns", async () => {
+  const deleted: string[] = [];
+  let denied = true;
+  await withLedger(
+    {
+      createSnapshot: () => Effect.fail(providerFailure("create")),
+      findSnapshot: () => denied
+        ? Effect.fail(providerFailure("find"))
+        : Effect.succeed({ _tag: "Failed", snapshotId: "late-snapshot" }),
+      deleteSnapshot: (_, id) => {
+        deleted.push(id);
+        return Effect.succeed("deleted");
+      },
+      createFromSnapshot: () => Effect.fail(providerFailure("restore")),
+    },
+    ({ capture, collectAgain }) =>
+      Effect.gen(function* () {
+        const exit = yield* Effect.exit(Effect.scoped(capture));
+        if (!Exit.isFailure(exit)) throw new Error("Expected a cleanup failure");
+        expect(Cause.pretty(exit.cause)).toContain("snapshot lookup failed: Fixture Provider failed");
+        expect(deleted).toEqual([]);
+        denied = false;
+        yield* collectAgain;
+        yield* collectAgain;
+        expect(deleted).toEqual(["late-snapshot"]);
+      }),
+  );
+});

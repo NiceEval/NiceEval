@@ -14,7 +14,8 @@ const statuses = [
 ] as const;
 const observations = new Map<number, { trace: string; snapshotName: string; locator: string; human: readonly string[] }>();
 
-for (const { status, code } of statuses) {
+for (const { status, code } of [...statuses, { status: 403, code: "missing_scope" }]) {
+  const rejected = code === "missing_scope";
   beforeAll(async () => {
     vi.stubEnv("INSTABOX_API_KEY", secret);
     const project = await createLifecycleProject({
@@ -27,6 +28,7 @@ for (const { status, code } of statuses) {
       vi.stubEnv("NICEEVAL_HOME", project.cwd);
       let snapshotName = "";
       let statusReads = 0;
+      let listReads = 0;
       const probe = vi.spyOn(InstaboxBackend.prototype, "runCommand").mockImplementation(async (command, args) => ({
         exitCode: 0,
         stdout:
@@ -78,6 +80,7 @@ for (const { status, code } of statuses) {
             expect(body.description).toContain("project=");
             expect(body.description).toContain("step=fixture-prefix");
             expect(body.description).not.toContain(secret);
+            if (rejected) return Response.json({ error: { code, message: secret } }, { status });
             return Response.json({ id: "sn_fixture", name: snapshotName, status: "pending" }, { status: 202 });
           }
           case "GET /v1/snapshots/sn_fixture":
@@ -87,6 +90,8 @@ for (const { status, code } of statuses) {
               { status },
             );
           case "GET /v1/snapshots":
+            listReads++;
+            if (rejected) return Response.json({ error: { code, message: secret } }, { status });
             return Response.json({ snapshots: [{ id: "sn_fixture", name: snapshotName, status: "pending" }] });
           default:
             throw new Error(`Unexpected fixture request: ${init?.method ?? "GET"} ${url.pathname}`);
@@ -127,12 +132,21 @@ evals: "*",
             .filter((event) => event.event === "prepare")
             .map(decodeExpPrepareEvent)
             .at(-1),
-        ).toMatchObject({ phase: "settled", outcome: "degraded", reason: "snapshot-uncertain" });
-        expect(statusReads).toBe(1);
+        ).toMatchObject({ phase: "settled", outcome: "degraded", reason: rejected ? "snapshot-rejected" : "snapshot-uncertain" });
+        expect(statusReads).toBe(rejected ? 0 : 1);
+        expect(listReads).toBe(rejected ? 0 : 1);
         const locator = events.find((event) => event.event === "eval")?.locator;
         expect(locator).toEqual(expect.any(String));
         const show = await runCli(project.cwd, ["show", locator, "execution", "--json"]);
         expect(show.code, show.stderr || show.stdout).toBe(0);
+        if (rejected) {
+          const listed = await runCli(project.cwd, ["sandbox", "cache", "ls", "--provider", "instabox", "--json"]);
+          expect(listed.code).toBe(0);
+          expect(JSON.parse(listed.stdout).entries).toEqual([]);
+          expect(show.stdout).toContain("missing_scope");
+          expect(show.stdout).not.toContain(secret);
+          return;
+        }
         const human: string[] = [];
         for (const slice of [[], ["execution"]]) {
           const shown = await runCli(project.cwd, ["show", locator, ...slice]);

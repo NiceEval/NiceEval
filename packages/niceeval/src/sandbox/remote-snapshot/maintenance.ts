@@ -858,12 +858,14 @@ const runPrune = Effect.fn("sandboxCache.prune")(function* (
         Effect.gen(function* () {
           let snapshotId = row.snapshot_id;
           if (snapshotId === null) {
+            if (row.requested_at === null)
+              return { status: "already-absent" as const, reason: "snapshot-not-requested", snapshotId: null };
             const lookupStartedAt = yield* Clock.currentTimeMillis;
             const found = yield* adapter.findSnapshot(row.snapshot_name);
             if (found._tag === "Pending")
               return { status: "deferred" as const, reason: "snapshot-pending", snapshotId: null };
             if (found._tag === "Absent") {
-              if (row.requested_at === null || lookupStartedAt >= row.requested_at + adapter.snapshotSettleMs) {
+              if (lookupStartedAt >= row.requested_at + adapter.snapshotSettleMs) {
                 return { status: "already-absent" as const, reason: "settled-absent", snapshotId: null };
               }
               return { status: "deferred" as const, reason: "within-settle-window", snapshotId: null };

@@ -24,8 +24,14 @@ const Snapshot = Schema.Struct({
 });
 const SnapshotList = Schema.Struct({ snapshots: Schema.Array(Snapshot) });
 export type InstaboxRemoteSnapshotSummary = typeof Snapshot.Type;
-const fail = (operation: string) =>
-  new BeforeCacheSnapshotError({ operation, reason: "Instabox snapshot operation failed" });
+const fail = (operation: string, cause?: unknown) =>
+  new BeforeCacheSnapshotError({
+    operation,
+    reason:
+      cause instanceof InstaboxApiError
+        ? `Instabox snapshot ${operation} failed (HTTP ${cause.status}, ${cause.code})`
+        : "Instabox snapshot operation failed",
+  });
 const snapshotSettleMs = 300_000;
 const snapshotReadyLimitMs = 20 * 60_000;
 const publicationReadRetry = { schedule: Schedule.spaced("5 seconds"), while: isRetryableInstaboxReadError };
@@ -42,12 +48,12 @@ const api = () => {
   return new InstaboxApi(key);
 };
 const boundary = <A>(operation: string, run: (signal: AbortSignal) => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: () => fail(operation) });
+  Effect.tryPromise({ try: run, catch: (cause) => fail(operation, cause) });
 
 export const listInstaboxSnapshots = Effect.fn("instaboxSnapshotDriver.listSnapshots")(function* () {
   const client = yield* Effect.try({ try: api, catch: () => fail("list") });
   const result = yield* instaboxReadRequest((signal) => client.json(SnapshotList, "/snapshots", { signal })).pipe(
-    Effect.mapError(() => fail("list")),
+    Effect.mapError((cause) => fail("list", cause)),
   );
   return result.snapshots;
 });
@@ -174,7 +180,7 @@ export const instaboxSnapshotDriver: BeforeCacheSnapshotDriver<InstaboxProviderP
               if (cause instanceof InstaboxApiError && [400, 401, 403, 404, 429].includes(cause.status))
                 return {
                   _tag: "Rejected" as const,
-                  reason: `Instabox rejected the snapshot request (HTTP ${cause.status})`,
+                  reason: `Instabox rejected the snapshot request (HTTP ${cause.status}, ${cause.code})`,
                 };
               postCauses = preparationFailure("snapshot POST", cause).diagnosticCauses;
               throw cause;
@@ -236,7 +242,7 @@ export const instaboxSnapshotDriver: BeforeCacheSnapshotDriver<InstaboxProviderP
   findSnapshot: Effect.fn("instaboxSnapshotDriver.findSnapshot")(function* (_plan, name) {
     const client = yield* Effect.try({ try: api, catch: () => fail("find") });
     const snapshot = yield* findByName(client, name).pipe(
-      Effect.mapError((error) => (error instanceof BeforeCacheSnapshotError ? error : fail("find"))),
+      Effect.mapError((error) => (error instanceof BeforeCacheSnapshotError ? error : fail("find", error))),
     );
     if (snapshot === undefined) return { _tag: "Absent" as const };
     if (snapshot.status === "pending") return { _tag: "Pending" as const };

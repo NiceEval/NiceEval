@@ -34,7 +34,7 @@
 - `(provider, execution_domain_id, snapshot_id)` 唯一。
 - `(provider, execution_domain_id, before_cache_key)` 在 `state = 'ready'` 上条件唯一。
 - `preparing` 必须同时有 `lease_token` 与 `lease_until`；`ready` 与 `deleted` 两者都为空；`deleting` 两者同时为空或同时非空，同时为空表示任意进程可立即领取。
-- `ready` 必须有 `snapshot_id`；`deleting` 可以没有，此时回收按 `snapshot_name` 查询。
+- `ready` 必须有 `snapshot_id`；`deleting` 可以没有，此时仅在已发出请求时按 `snapshot_name` 查询。
 
 索引：`(provider, execution_domain_id, before_cache_key, state)` 服务 lookup；`(provider, execution_domain_id, replacement_scope, state)` 服务替换；`(provider, execution_domain_id, state, lease_until)` 服务过期接管与删除。generation 分配只读唯一索引的端点，成本不随 `deleted` 行数增长。
 
@@ -64,6 +64,7 @@
 | 接管 | 比较旧 `lease_token` 与已过期的 `lease_until`，换上新 token 与新 lease |
 | 发布 | 校验 lease 与 generation、写 `snapshot_id` 与 `ready`、插入 `run` hold、把同 scope 更小的 ready 改为 `deleting` |
 | 请求前 | 以当前 lease 写入 `requested_at` |
+| 请求尚未发出或服务明确拒绝 | 以当前 lease 把 `preparing` 改为 `deleted` 并清空 lease |
 | 请求结果不确定 | 以当前 lease 把 `preparing` 改为 `deleting`，`snapshot_id` 留空，清空 lease |
 | 交接 | 插入 `sandbox` hold；依赖该 artifact 的 Planned attempts 都已交接时删除对应 `run` hold |
 | 列出库存 | 只读查询账本行及每个 artifact 当前存活的 `sandbox` hold 与未过期 `run` hold 计数 |

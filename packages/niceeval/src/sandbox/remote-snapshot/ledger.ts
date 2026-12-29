@@ -54,7 +54,11 @@ const Publish = Schema.Struct({
   snapshotId: Schema.String,
   holdId: Schema.String,
 });
-const Uncertain = Schema.Struct({ ...Request, operation: Schema.Literal("uncertain"), ...Ownership });
+const ReleaseReservation = Schema.Struct({
+  ...Request,
+  operation: Schema.Literals(["uncertain", "rejected"]),
+  ...Ownership,
+});
 const Handoff = Schema.Struct({
   ...Request,
   operation: Schema.Literal("handoff"),
@@ -111,7 +115,7 @@ export const SnapshotRepositoryRequest = Schema.Union([
   Renew,
   Requested,
   Publish,
-  Uncertain,
+  ReleaseReservation,
   Handoff,
   BindSandbox,
   ReleaseSandbox,

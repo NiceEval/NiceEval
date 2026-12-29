@@ -264,3 +264,28 @@ test("cancelling during snapshot GET backoff stops further polling", async () =>
   );
   expect(requests).toEqual([`POST ${createPath}`, `GET ${snapshotPath}`]);
 });
+
+// @feature docs/feature/sandbox/README.md#preparation-failure
+test("snapshot failures report the denied operation and safe provider code without response text", async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.constantFrom("create", "find", "delete"), async (operation) => {
+      const requests = stubRequests(() => Response.json(
+        { error: { code: "missing_scope", message: "private raw body", requestId: "req-403" } },
+        { status: 403 },
+      ));
+      const driver = instaboxSnapshotDriver;
+      const result = operation === "create"
+        ? await advanceToSettlement(driver.createSnapshot(plan, staging, snapshot.name))
+        : operation === "find"
+          ? await advanceToSettlement(Effect.flip(driver.findSnapshot(plan, snapshot.name)))
+          : await advanceToSettlement(Effect.flip(driver.deleteSnapshot(plan, snapshot.id)));
+      expect(result).toMatchObject({
+        _tag: operation === "create" ? "Rejected" : "BeforeCacheSnapshotError",
+        reason: expect.stringMatching(/HTTP 403.*missing_scope/u),
+      });
+      expect(JSON.stringify(result)).not.toContain("private raw body");
+      expect(requests).toHaveLength(1);
+    }),
+    { examples: [["create"], ["find"], ["delete"]], seed: 163458, numRuns: 3 },
+  );
+});

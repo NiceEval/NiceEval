@@ -208,21 +208,21 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
         Effect.gen(function* () {
           let snapshotId = row.snapshot_id;
           if (snapshotId === null) {
+            if (row.requested_at === null) return true;
             // An empty answer can describe an observation from before the reply arrived.
             const lookupStartedAt = yield* Clock.currentTimeMillis;
             const found = yield* driver
               .findSnapshot(state.plan, row.snapshot_name)
-              .pipe(Effect.mapError(() => "snapshot lookup failed"));
+              .pipe(Effect.mapError((error) => `snapshot lookup failed: ${error.reason}`));
             if (found._tag === "Pending") return false;
-            if (found._tag === "Absent")
-              return row.requested_at === null || lookupStartedAt >= row.requested_at + driver.snapshotSettleMs;
+            if (found._tag === "Absent") return lookupStartedAt >= row.requested_at + driver.snapshotSettleMs;
             snapshotId = found.snapshotId;
           }
           if (snapshotId === state.target.baseIdentity || snapshotId === state.target.baseReference)
             return yield* Effect.fail("matched the declared Base");
           const deleted = yield* driver
             .deleteSnapshot(state.plan, snapshotId)
-            .pipe(Effect.mapError(() => "snapshot deletion failed"));
+            .pipe(Effect.mapError((error) => `snapshot deletion failed: ${error.reason}`));
           return deleted !== "in-use";
         }),
       );
@@ -432,7 +432,7 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
             return degraded("lease-lost", "Snapshot reservation was not acquired");
           const reservation: Reservation = { entry: result.entry, token, lost: false };
           state.reservations.set(step.declaration.beforeCacheKey, reservation);
-          if (result._tag === "Reserved") return { _tag: "Miss" };
+          if (result._tag === "Reserved" || result.entry.requested_at === null) return { _tag: "Miss" };
           while (true) {
             if (reservation.lost) return degraded("lease-lost", "Snapshot publication lease was lost");
             const found = yield* driver.findSnapshot(plan, result.entry.snapshot_name).pipe(
@@ -817,7 +817,11 @@ export function remoteSnapshotPreparer<Plan>(driver: BeforeCacheSnapshotDriver<P
               )
             : created.success;
       if (outcome._tag === "Degraded") {
-        const retired = yield* timedRequest(state, { operation: "uncertain", artifactId, token: reservation.token });
+        const retired = yield* timedRequest(state, {
+          operation: outcome.reason === "snapshot-rejected" ? "rejected" : "uncertain",
+          artifactId,
+          token: reservation.token,
+        });
         state.reservations.delete(step.declaration.beforeCacheKey);
         if (retired._tag !== "Updated") return degraded("lease-lost", "Snapshot publication lease was lost");
         return outcome;

@@ -282,7 +282,7 @@ busy 的节点等待对方结算，不在等待期间创建 staging。对方发�
 
 **lease。** `preparing` 行的 lease 单次有效 2 分钟，持有者每 30 秒续期。续期以 `artifact_id`、`lease_token`、`state = 'preparing'` 与 `lease_until >= now` 为条件；条件不满足即失去 lease。失去 lease 的进程只删除自己的 staging，不发布、不删除 snapshot，也不再操作该行，节点结算为 `degraded(lease-lost)`。
 
-**接管。** 发现过期的 `preparing` 行时，接管者先在一个写事务中比较旧 `lease_token` 与 `lease_until`，原子换上自己的 token 与新 lease，再调用 `findSnapshot(snapshot_name)`：
+**接管。** 发现过期的 `preparing` 行时，接管者先在一个写事务中比较旧 `lease_token` 与 `lease_until`，原子换上自己的 token 与新 lease。若 `requested_at` 为空，接管者可直接使用该预留。已有请求时调用 `findSnapshot(snapshot_name)`：
 
 - `Ready`：以新 token 发布。
 - `Pending`：续期并等待它结束。
@@ -307,6 +307,10 @@ replacement scope 使用声明位置与声明方的实际内容摘要，不附�
 账本只接受当前缓存格式；旧格式在 lookup 或发布之前明确拒绝，不尝试解释旧替换线。
 
 **发布。** publish 要求同一 artifact、当前 lease token、lease 未过期且 snapshot ID 已确认，并在同一事务插入 `run` hold。同一 replacement scope 已有更大 generation 发布时，较小 generation 改为 `deleting`，不发布。新 generation 发布时，同 scope 中较小的 ready 改为 `deleting`；scope 由声明位置决定，旧 artifact 的后代层也在各自位置被新链取代。lookup 只返回 ready。
+
+### 请求结算
+
+尚未发出请求的预留在释放时直接改为 `deleted`。服务明确拒绝创建时，节点降级为 `snapshot-rejected`，当前持有者也直接结清预留。两种情况都没有远端对象，无需查询或删除快照。
 
 ### 结果不确定的请求
 
@@ -337,9 +341,9 @@ driver 等待 Ready 的预算独立于 `snapshotSettleMs`。Instabox 保持源 s
 **删除。** 每个使用某 `(provider, execution_domain_id)` 的 Run 在结束时处理一次该 domain 的 `deleting` 行，总数受 Run 取消约束。删除者先在一个写事务中领取：lease 为空或已过期、且没有 `sandbox` hold 与未过期的 `run` hold 时，写入自己的 token 与 lease。领取后：
 
 - 有 `snapshot_id`：`deleteSnapshot`；`deleted` 或 `absent` 都以同一 token 改为 `deleted`。`in-use` 只放弃 lease，不算失败，留到下次。
-- 没有 `snapshot_id`：先 `findSnapshot(snapshot_name)`。`Ready` 或 `Failed` 时按 ID 删除，收到确认或 404 后结账。`Pending` 时放弃 lease，留到下次。`Absent` 只有在 `now ≥ requested_at + snapshotSettleMs` 之后才改为 `deleted`：在此之前查不到，不能排除对象稍后才出现，只放弃 lease。
+- 没有 `snapshot_id`：`requested_at` 为空时直接结清。其余情况先 `findSnapshot(snapshot_name)`。`Ready` 或 `Failed` 时按 ID 删除，收到确认或 404 后结账。`Pending` 时放弃 lease，留到下次。`Absent` 只有在 `now ≥ requested_at + snapshotSettleMs` 之后才改为 `deleted`：在此之前查不到，不能排除对象稍后才出现，只放弃 lease。
 
-单行查询或删除失败时放弃该行 lease，继续处理其它可领取行，最后汇总失败。用户声明的 Base template 与 snapshot 永不由 NiceEval 删除。
+单行查询或删除失败时放弃该行 lease，继续处理其它可领取行，最后汇总失败并保留服务返回的安全错误分类。用户声明的 Base template 与 snapshot 永不由 NiceEval 删除。
 
 取消、失败与正常结束后，本 Run 不留下活跃的 staging 或 consumer 实例，也不留下自己持有且未过期的 `preparing` lease 或 `run` hold。回收失败保留登记并呈现错误，不改成静默成功。
 
