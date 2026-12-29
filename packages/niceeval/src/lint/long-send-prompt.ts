@@ -15,7 +15,7 @@ const TRIM_METHODS = new Set(["trim", "trimStart", "trimEnd"]);
 
 type Bindings = ReadonlyMap<string, SyntaxNode>;
 
-interface ExtractedPrompt {
+export interface ExtractedPrompt {
   readonly segments: readonly string[];
   readonly exact: boolean;
 }
@@ -31,7 +31,7 @@ export function countPromptUnits(text: string): number {
   return count;
 }
 
-function extractPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPrompt | undefined {
+export function extractStaticPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPrompt | undefined {
   const node = unwrap(raw);
   if (node === undefined || depth > 6) return undefined;
 
@@ -39,7 +39,7 @@ function extractPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPr
   if (exact !== undefined) return { segments: [exact], exact: true };
 
   if (node.type === "Identifier" && typeof node.name === "string") {
-    return extractPrompt(bindings.get(node.name), bindings, depth + 1);
+    return extractStaticPrompt(bindings.get(node.name), bindings, depth + 1);
   }
 
   if (node.type === "TemplateLiteral") {
@@ -55,7 +55,7 @@ function extractPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPr
           : "";
       if (cooked.length > 0) segments.push(cooked);
       if (i < expressions.length) {
-        const expr = extractPrompt(expressions[i], bindings, depth + 1);
+        const expr = extractStaticPrompt(expressions[i], bindings, depth + 1);
         if (expr !== undefined) {
           segments.push(...expr.segments);
           if (!expr.exact) allExact = false;
@@ -69,8 +69,8 @@ function extractPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPr
   }
 
   if (node.type === "BinaryExpression" && node.operator === "+") {
-    const left = extractPrompt(node.left, bindings, depth + 1);
-    const right = extractPrompt(node.right, bindings, depth + 1);
+    const left = extractStaticPrompt(node.left, bindings, depth + 1);
+    const right = extractStaticPrompt(node.right, bindings, depth + 1);
     if (left === undefined && right === undefined) return undefined;
     if (left?.exact === true && right?.exact === true) {
       return { segments: [(left.segments[0] ?? "") + (right.segments[0] ?? "")], exact: true };
@@ -86,7 +86,7 @@ function extractPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPr
     if (called === undefined) return undefined;
     const args = callArguments(node);
     if (TRIM_METHODS.has(called.method) && args.length === 0) {
-      return extractPrompt(called.receiver, bindings, depth + 1);
+      return extractStaticPrompt(called.receiver, bindings, depth + 1);
     }
     if (called.method === "join") {
       let receiver = unwrap(called.receiver);
@@ -102,7 +102,7 @@ function extractPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPr
           allExact = false;
           continue;
         }
-        const extracted = extractPrompt(element, bindings, depth + 1);
+        const extracted = extractStaticPrompt(element, bindings, depth + 1);
         if (extracted !== undefined) {
           segments.push(...extracted.segments);
           if (!extracted.exact) allExact = false;
@@ -119,7 +119,7 @@ function extractPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPr
   }
 
   if (node.type === "ObjectExpression") {
-    return extractPrompt(objectProperty(node, "text")?.value, bindings, depth + 1);
+    return extractStaticPrompt(objectProperty(node, "text")?.value, bindings, depth + 1);
   }
 
   return undefined;
@@ -172,7 +172,7 @@ export function lintLongSendPrompt(input: {
 
   for (const call of sendCalls) {
     const firstArg = callArguments(call)[0];
-    const extracted = extractPrompt(firstArg, bindings);
+    const extracted = extractStaticPrompt(firstArg, bindings);
     if (extracted === undefined) continue;
     const count = extracted.segments.reduce((sum, segment) => sum + countPromptUnits(segment), 0);
     if (count <= LONG_SEND_PROMPT_LIMIT) continue;

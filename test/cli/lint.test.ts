@@ -1009,3 +1009,365 @@ export default rows.map((row) =>
   expect(hits[2]?.message).toContain("18 words/characters (limit 15)");
   expect(hits[0]?.suggestion).toContain("niceeval-lint-disable-next-line taste/long-send-prompt -- <reason>");
 });
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("taste/non-inline-prompt flags imported prompt dictionaries and long/multiline top-level constants while exempting loaders, fanout rows, and reused short constants", async () => {
+  const cwd = await createTempProject({
+    "evals/bad.eval.ts": `import { defineEval } from "niceeval";
+import { PROMPTS } from "./prompts.ts";
+import prompts from "./more-prompts.ts";
+
+const MULTI_LINE_PROMPT = \`查一下我的余额
+并列出最近三笔账单\`;
+
+const ARRAY_JOIN_PROMPT = [
+  "请先查看账户状态",
+  "然后告诉我是否异常",
+].join("\\n");
+
+const LONG_SINGLE_LINE =
+  "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen";
+
+const ALIAS_FROM_DICT = PROMPTS.caseA;
+
+export default defineEval({
+  async test(t) {
+    const key = "caseA";
+    await t.send(PROMPTS[key]); // hit
+    await t.send(prompts.caseA); // hit
+    await t.send({ text: PROMPTS.caseA }); // hit
+    const other = t.newSession();
+    await other.send(prompts.nested.caseB.trim()); // hit
+    await t.send(MULTI_LINE_PROMPT); // hit
+    await t.send(ARRAY_JOIN_PROMPT); // hit
+    await t.send(LONG_SINGLE_LINE); // hit
+    await t.send(LONG_SINGLE_LINE); // hit
+    await t.send(ALIAS_FROM_DICT); // hit
+    // niceeval-lint-disable-next-line taste/non-inline-prompt -- shared regression fixture
+    await t.send(PROMPTS.caseB);
+    t.succeeded();
+  },
+});
+`,
+    "evals/clean.eval.ts": `import { defineEval } from "niceeval";
+import { loadJson, loadText, loadYaml } from "niceeval/loaders";
+import { CFG } from "./config.ts";
+
+const loadedText = await loadText("./prompt.txt");
+const loadedJson = await loadJson("./cases.json");
+const loadedYaml = await loadYaml("./suite.yaml");
+const SHORT_SINGLE = "查下我余额";
+const SHARED_SHORT = "ping";
+const SHARED_SHORT_MULTI = "line one\\nline two";
+
+export default defineEval({
+  async test(t) {
+    await t.send("查下我余额");
+    await t.send(\`Check \${CFG.service} status\`);
+    await t.send(loadedText);
+    await t.send(loadedJson[0].prompt);
+    await t.send(loadedYaml.prompt);
+    await t.send(await loadText("./inline.txt"));
+    await t.send(SHORT_SINGLE);
+    await t.send(SHARED_SHORT);
+    await t.send(SHARED_SHORT);
+    await t.send(SHARED_SHORT_MULTI);
+    await t.send(SHARED_SHORT_MULTI);
+    t.succeeded();
+  },
+});
+`,
+    "evals/fanout.eval.ts": `import { defineEval } from "niceeval";
+import { loadJson } from "niceeval/loaders";
+
+const rows = await loadJson("./rows.json");
+export default rows.map((row) =>
+  defineEval({
+    async test(t) {
+      await t.send(row.prompt);
+      t.succeeded();
+    },
+  }),
+);
+`,
+    "evals/suppressed-file.eval.ts": `// niceeval-lint-disable-file taste/non-inline-prompt -- legacy external prompt pack
+import { defineEval } from "niceeval";
+import { PROMPTS } from "./prompts.ts";
+
+export default defineEval({
+  async test(t) {
+    await t.send(PROMPTS.caseA);
+    t.succeeded();
+  },
+});
+`,
+  });
+
+  const hits = await ruleHits(cwd, "taste/non-inline-prompt");
+  const expectedLines = [21, 22, 23, 25, 26, 27, 28, 29, 30];
+  expect(hits.map((item) => `${item.file}:${item.line}`)).toEqual(
+    expectedLines.map((line) => `evals/bad.eval.ts:${line}`),
+  );
+  expect(hits.every((item) => item.severity === "warning" && item.tasteRef === "T-26")).toBe(true);
+  expect(hits[0]?.suggestion).toContain("niceeval-lint-disable-next-line taste/non-inline-prompt -- <reason>");
+});
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("taste/multi-eval-in-single-file flags packed explicit eval exports and exempts data-driven fanout", async () => {
+  const hits = await expectMarkedHits(
+    {
+      "evals/packed-object.eval.ts": `import { defineEval } from "niceeval";
+export default { // hit
+  a: defineEval({ async test(t) { await t.send("a"); t.succeeded(); } }),
+  b: defineEval({ async test(t) { await t.send("b"); t.succeeded(); } }),
+};
+`,
+      "evals/packed-array.eval.tsx": `import { defineEval, defineScoreEval } from "niceeval";
+export default [ // hit
+  defineEval({ async test(t) { await t.send("a"); t.succeeded(); } }),
+  defineScoreEval({ async test(t) { await t.send("b"); t.score(1); } }),
+];
+`,
+      "evals/packed-consts.eval.ts": `import { defineEval } from "niceeval";
+const first = defineEval({ async test(t) { await t.send("a"); t.succeeded(); } });
+const second = defineEval({ async test(t) { await t.send("b"); t.succeeded(); } });
+const suite = { first, second };
+export default suite; // hit
+`,
+      "evals/suppressed.eval.ts": `import { defineEval } from "niceeval";
+// niceeval-lint-disable-next-line taste/multi-eval-in-single-file -- tightly coupled pair
+export default {
+  a: defineEval({ async test(t) { await t.send("a"); t.succeeded(); } }),
+  b: defineEval({ async test(t) { await t.send("b"); t.succeeded(); } }),
+};
+`,
+      "evals/single.eval.ts": `import { defineEval } from "niceeval";
+export default defineEval({ async test(t) { await t.send("a"); t.succeeded(); } });
+`,
+      "evals/single-wrapped.eval.ts": `import { defineEval } from "niceeval";
+export default { only: defineEval({ async test(t) { await t.send("a"); t.succeeded(); } }) };
+`,
+      "evals/json-fanout.eval.ts": `import { defineEval } from "niceeval";
+import { loadJson } from "niceeval/loaders";
+const rows = await loadJson("./cases.json");
+export default rows.map((row) =>
+  defineEval({ async test(t) { await t.send(row.prompt); t.succeeded(); } }),
+);
+`,
+      "evals/yaml-fanout.eval.ts": `import { defineEval } from "niceeval";
+import { loadYaml } from "niceeval/loaders";
+const rows = await loadYaml("./cases.yaml");
+export default Object.fromEntries(
+  rows.map((row) => [row.id, defineEval({ async test(t) { await t.send(row.prompt); t.succeeded(); } })]),
+);
+`,
+    },
+    "taste/multi-eval-in-single-file",
+  );
+
+  expect(hits.every((item) => item.tasteRef === "T-26")).toBe(true);
+  expect(hits[0]?.message).toContain("2 explicit eval definitions");
+  expect(hits[0]?.suggestion).toContain("evals/<suite>/<case>.eval.ts");
+});
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("sandbox/cache-bypass flags hardcoded bypass across config, experiments, and evals and honors suppressions", async () => {
+  const hits = await expectMarkedHits(
+    {
+      "niceeval.config.ts": `import { defineConfig } from "niceeval";
+export default defineConfig({
+  sandboxCache: { before: "bypass" }, // hit
+});
+`,
+      "experiments/bypass-direct.ts": `import { defineExperiment } from "niceeval";
+export default defineExperiment({
+  model: "demo",
+  evals: "*",
+  sandboxCache: { before: "bypass" }, // hit
+});
+`,
+      "experiments/bypass-const.ts": `import { defineExperiment } from "niceeval";
+const BEFORE_MODE = "bypass";
+const cachePolicy = { before: BEFORE_MODE } as const;
+export default defineExperiment({
+  model: "demo",
+  evals: "*",
+  sandboxCache: cachePolicy, // hit
+});
+`,
+      "experiments/clean.ts": `import { defineExperiment } from "niceeval";
+export default defineExperiment({
+  model: "demo",
+  evals: "*",
+  sandboxCache: { before: "use" },
+});
+`,
+      "experiments/dynamic-env.ts": `import { defineExperiment } from "niceeval";
+export default defineExperiment({
+  model: "demo",
+  evals: "*",
+  sandboxCache: { before: process.env.COLD ? "bypass" : "use" },
+});
+`,
+      "experiments/suppressed.ts": `import { defineExperiment } from "niceeval";
+export default defineExperiment({
+  model: "demo",
+  evals: "*",
+  // niceeval-lint-disable-next-line sandbox/cache-bypass -- cold start benchmark
+  sandboxCache: { before: "bypass" },
+});
+`,
+      "experiments/suppressed-multiline.ts": `import { defineExperiment } from "niceeval";
+export default defineExperiment({
+  model: "demo",
+  evals: "*",
+  sandboxCache: {
+    // niceeval-lint-disable-next-line sandbox/cache-bypass -- cold start benchmark
+    before: "bypass",
+  },
+});
+`,
+      "evals/case.eval.ts": `import { defineEval } from "niceeval";
+const preset = {
+  sandboxCache: { before: "bypass" }, // hit
+};
+export default defineEval({
+  async test(t) {
+    void preset;
+    t.succeeded();
+  },
+});
+`,
+    },
+    "sandbox/cache-bypass",
+  );
+
+  expect(hits.every((item) => item.tasteRef === "T-5")).toBe(true);
+  expect(hits[0]?.suggestion).toContain("--sandbox-before-cache bypass");
+  expect(hits[0]?.suggestion).toContain("niceeval-lint-disable-next-line sandbox/cache-bypass -- <reason>");
+});
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("assertion/dynamic-label allows imported constants and outer dataset fanout params while catching runtime expressions", async () => {
+  await expectMarkedHits(
+    {
+      "evals/imported-and-fanout.eval.ts": `import { defineEval } from "niceeval";
+import { equals } from "niceeval/expect";
+import { SUITE_TAG, META } from "./constants.ts";
+import DEFAULT_TAG from "./default-tag.ts";
+import * as NS from "./ns.ts";
+
+const rows = [{ id: "c1", prompt: "go" }];
+
+export default rows.map((row) => {
+  const slug = row.id;
+  return defineEval({
+    async test(t) {
+      const turn = await t.send(row.prompt);
+      const localStatic = row.id;
+      t.check(turn.reply, equals("ok")).label(\`\${SUITE_TAG}: ok\`);
+      t.check(turn.reply, equals("ok")).label(\`\${DEFAULT_TAG}: \${META.name} \${NS.ver}\`);
+      t.check(turn.reply, equals("ok")).label(\`case \${row.id}\`);
+      t.check(turn.reply, equals("ok")).label(\`slug \${slug} \${localStatic}\`);
+      const runtimeStatus = turn.status;
+      t.check(turn.reply, equals("ok")).label(\`case \${row.id} \${runtimeStatus}\`); // hit
+      t.check(turn.reply, equals("ok")).label(turn.ok ? "yes" : "no"); // hit
+      t.check(turn.reply, equals("ok")).label(\`\${META[turn.mode]}\`); // hit
+    },
+  });
+});
+`,
+      "evals/destructured-fanout.eval.ts": `import { defineEval } from "niceeval";
+import { equals } from "niceeval/expect";
+import { SUITE_TAG } from "./constants.ts";
+
+const rows = [{ id: "c1", prompt: "go" }];
+
+export default Object.fromEntries(
+  rows.map(({ id, prompt }) => [
+    id,
+    defineEval({
+      async test(t) {
+        const turn = await t.send(prompt);
+        t.check(turn.reply, equals("ok")).label(\`case \${id}\`);
+        const SUITE_TAG = turn.status;
+        t.check(turn.reply, equals("ok")).label(\`shadowed \${SUITE_TAG}\`); // hit
+      },
+    }),
+  ]),
+);
+`,
+    },
+    "assertion/dynamic-label",
+  );
+});
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("taste/loop-registered-assertions detects Object.entries/keys/values over static objects while ignoring runtime objects", async () => {
+  const hits = await expectMarkedHits(
+    {
+      "evals/object-loops.eval.ts": `import { defineEval } from "niceeval";
+import { equals, includes, isDefined } from "niceeval/expect";
+import { loadJson } from "niceeval/loaders";
+import { IMPORTED_EXPECTED } from "./expected.ts";
+import * as FIXTURES from "./fixtures.ts";
+
+const STATIC_EXPECTED = { status: "ok", count: 2 } as const;
+const LOADED_EXPECTED = await loadJson("./expected.json");
+
+export default defineEval({
+  async test(t) {
+    const turn = await t.send("go");
+    const actual: Record<string, unknown> = JSON.parse(turn.reply);
+    for (const [key, val] of Object.entries(STATIC_EXPECTED)) { // hit
+      t.check(actual[key], equals(val)).label(\`field \${key}\`);
+    }
+    for (const key of Object.keys(IMPORTED_EXPECTED)) { // hit
+      t.check(actual[key], equals(IMPORTED_EXPECTED[key]));
+    }
+    for (const val of Object.values({ first: "a", second: "b" })) { // hit
+      await t.require(turn.reply, includes(val));
+    }
+    Object.entries(FIXTURES.expected).forEach(([key, val]) => { // hit
+      t.check(actual[key], equals(val));
+    });
+    // Suppressed
+    // niceeval-lint-disable-next-line taste/loop-registered-assertions -- dynamic checklist
+    for (const [key, val] of Object.entries(STATIC_EXPECTED)) {
+      t.check(actual[key], equals(val));
+    }
+    // Counterexamples: runtime object, loader data, and non-assertion loop
+    for (const [key, val] of Object.entries(actual)) {
+      t.check(val, isDefined());
+    }
+    for (const [key, val] of Object.entries(LOADED_EXPECTED)) {
+      t.check(actual[key], equals(val));
+    }
+    for (const [key, val] of Object.entries(STATIC_EXPECTED)) {
+      void key;
+      void val;
+    }
+  },
+});
+`,
+      "evals/fanout-runtime.eval.ts": `import { defineEval } from "niceeval";
+import { equals } from "niceeval/expect";
+const rows = [{ id: "a", expected: { x: 1 } }];
+export default rows.map((row) =>
+  defineEval({
+    async test(t) {
+      const actual: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(row.expected)) {
+        t.check(actual[key], equals(val));
+      }
+    },
+  }),
+);
+`,
+    },
+    "taste/loop-registered-assertions",
+  );
+
+  expect(hits[0]?.suggestion).toContain("equals(...)");
+  expect(hits[0]?.suggestion).toContain("jsonMatch(...)");
+});

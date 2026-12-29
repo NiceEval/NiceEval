@@ -59,7 +59,7 @@ niceeval lint --help
 | `assertion/missing-evidence-coercion` | [T-9](../../taste.md#t-9) | `(x?.y ?? 0) === 0` / `<= 0`、`.check(x ?? <非零数>)`、`toolCalls?.some(...) ?? false` 或 `readText().catch(() => "")` |
 | `assertion/nullable-equals-expected` | [T-9](../../taste.md#t-9) | 未配 `isDefined()` 且无回退值的 `equals(foo?.bar)` 可空预期值 |
 | `assertion/conditional-registration` | [T-7](../../taste.md#t-7) | `test(t)` 中 `if` 登记 `.score()` / `.gate()` 缺少匹配 `else`，或分支静态 `.label()` 不一致 |
-| `assertion/dynamic-label` | [T-12](../../taste.md#t-12) | `test(t)` 中 `.label()` 使用三元式或插值运行期表达式（允许顶层常量表达式） |
+| `assertion/dynamic-label` | [T-12](../../taste.md#t-12) | `test(t)` 中 `.label()` 使用三元式或插值运行期表达式（允许顶层/导入只读常量与外层数据集 fanout 回调参数） |
 | `assertion/answer-in-prompt` | [T-27](../../taste.md#t-27) | 对某一轮回复的 `includes(...)` 或 `pattern(...)` 检查，用[同一轮的题面](#题面已含答案)就能通过 |
 | `assertion/duplicate-label` | [T-12](../../taste.md#t-12) | 同一 Eval 里两个检查的 group 路径与静态 `.label()` [完全相同](#重复的-label) |
 | `assertion/dynamic-score-weight` | [T-7](../../taste.md#t-7) | `.score(w)` 或 `t.score(v, { weight: w })` 的权重由条件表达式或条件变量动态决定 |
@@ -72,13 +72,14 @@ niceeval lint --help
 | `sandbox/compose-fixed-host-port` | [T-11](../../taste.md#t-11) | Compose 服务绑定固定宿主端口 `HOST:CONTAINER`，并发运行时可能冲突 |
 | `sandbox/setup-in-test` | [T-36](../../taste.md#t-36) | 首次 `t.send()` 之前在 `test(t)` 内执行 `git clone` 或包管理安装命令 |
 | `sandbox/multi-step-setup` | [T-36](../../taste.md#t-36) | 一段准备脚本里有[两个以上慢步骤](#一段脚本里的慢步骤)，应拆成多个 `.before(...)` |
+| `sandbox/cache-bypass` | [T-5](../../taste.md#t-5)、[T-13](../../taste.md#t-13) | 在配置、Experiment 或 Eval 源码中[硬编码 `sandboxCache: { before: "bypass" }`](#硬编码绕过-sandbox-缓存) |
 | `experiment/duplicate-config` | [T-13](../../taste.md#t-13) | 两个不同 Experiment 规范化后的可执行 AST 完全相同 |
 | `experiment/timeout-truncates-eval` | [T-7](../../taste.md#t-7) | Experiment 的静态 `timeoutMs` 小于其选中 Eval 的静态 `timeoutMs` |
 | `taste/manual-collection-count` | [T-17](../../taste.md#t-17) | `.check(items.filter(...).length, ...)` 或局部 `.filter()` 计数而非 `countWhere` |
 | `taste/boolean-collapsed-check` | [T-9](../../taste.md#t-9) | 把比较或谓词折叠为布尔后配 `equals(true/false)` / `isTrue()` / `isFalse()`，或 `t.score(cond ? 1 : 0)` |
 | `taste/redundant-succeeded-label` | [T-23](../../taste.md#t-23) | `*.succeeded()` 链上写复读方法名的 `.label()` |
 | `taste/wrapped-definition` | [T-35](../../taste.md#t-35) | 入口默认导出包在自定义工厂函数里，或向 `defineExperiment(...)` 传入工厂调用；[同一个工厂只报一条](#同一个工厂只报一条) |
-| `taste/loop-registered-assertions` | [T-37](../../taste.md#t-37) | 在 `for...of`、`for` 或 `.forEach()` 遍历静态数组时登记断言或裁判检查 |
+| `taste/loop-registered-assertions` | [T-37](../../taste.md#t-37) | 在 `for...of`、`for` 或 `.forEach()` 遍历静态数组或静态对象的 `Object.entries()` / `Object.keys()` / `Object.values()` 时登记断言或裁判检查 |
 | `taste/manual-waiting-loop` | [T-39](../../taste.md#t-39) | 手写 `status === "waiting"` 分支或在其中调用 `.respond()`；或回答了同一 `test(t)` 从未用 `requireInputRequest` 断言、也未写明 `{ request, optionId }` 的请求 |
 | `taste/judge-protocol-in-rubric` | [T-39](../../taste.md#t-39) | `.judge()` 含 `Y/N` 协议词或 0-1 口述打分，或无 `anchors` 的 `.grade()` 含 0-1 口述打分 |
 | `taste/judge-truncated-or-filtered-material` | [T-9](../../taste.md#t-9) | 传给 `judge` / `grade` 的材料被 `.slice()` 截断或直接过滤发言与事件集合 |
@@ -89,6 +90,8 @@ niceeval lint --help
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
 | `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
 | `taste/long-send-prompt` | [T-27](../../taste.md#t-27) | `send()` 静态题面超过 [15 字或词](#过长的-send-题面)，可能把规格书或实现细节写入单轮请求 |
+| `taste/non-inline-prompt` | [T-26](../../taste.md#t-26) | `send()` 首参（或 `{ text }`）引用外部导入 prompts 字典或本文件顶层多行/长常量，而非[内联题面](#非内联题面) |
+| `taste/multi-eval-in-single-file` | [T-26](../../taste.md#t-26)、[T-35](../../taste.md#t-35) | 单个 Eval 入口文件默认导出[两条以上显式 Eval 声明](#单文件打包多道-eval)的对象或数组字面量 |
 
 ### 没有任何检查
 
@@ -145,6 +148,35 @@ niceeval lint --help
 总数大于 15 时在 `send(...)` 调用行报 `warning`。
 把环境约定移到 Sandbox 的 `AGENTS.md` 或配置中，把多轮澄清交给 `t.user()`；若某道题确需较长题面，可在上一行写 `// niceeval-lint-disable-next-line taste/long-send-prompt -- <原因>` 显式抑制。
 
+### 非内联题面
+
+`taste/non-inline-prompt` 检查 `test(t)` 中 `t.send(arg)` / `session.send(arg)` 首参（以及 `{ text: arg }` 形态）是否把题面抽离调用处：
+
+- 引用外部导入模块的 prompts 字典成员（如 `PROMPTS[key]`、`prompts.caseA`），或经由局部/顶层 `const` 别名间接引用此类外部字典；
+- 引用本文件顶层多行或超过 15 单位的静态字符串/拼接/数组 `.join(...)` 常量（如 `const PROMPT = ...`）。
+
+以下合法数据驱动与共享写法自动豁免：
+
+- 通过 `loadJson`、`loadYaml` 或 `loadText` 加载的数据源及其派生属性；
+- 外层 `.map((row) => defineEval(...))` / `Object.fromEntries(...map(...))` 数据集 fanout 中的 `row.*`；
+- 极短（≤15 单位）单行常量，或在多个 `defineEval` / 多次 `send()` 中明确复用的极短（≤15 单位）共享常量。
+
+直接将题面内联在 `t.send("...")` 调用处；确需保留外部字典或顶层常量时，在上一行写 `// niceeval-lint-disable-next-line taste/non-inline-prompt -- <原因>`。
+
+### 单文件打包多道 Eval
+
+`taste/multi-eval-in-single-file` 检查单个 `.eval.ts` / `.eval.tsx`（含文件夹入口 `eval.ts` / `eval.tsx`）的默认导出是否将两条以上显式 `defineEval(...)` 或 `defineScoreEval(...)` 声明打包进对象字面量或数组字面量，包括将本文件顶层多个 `const a = defineEval(...)` 组合成 `export default { a, b }` 或 `export default [a, b]`。
+
+数据驱动 fanout（如 `loadJson` / `loadYaml` 驱动的 `.map(...)` 或 `Object.fromEntries(...map(...))` 单模板展开）自动豁免。
+独立场景按目录一题一文件拆分为 `evals/<suite>/<case>.eval.ts`；若确需同文件组织，在默认导出上一行写 `// niceeval-lint-disable-next-line taste/multi-eval-in-single-file -- <原因>`。
+
+### 硬编码绕过 Sandbox 缓存
+
+`sandbox/cache-bypass` 检查 `niceeval.config.ts`、`experiments/*.ts`、`eval-group.ts` 与 `evals/**/*.eval.ts` 源码中硬编码的 `sandboxCache: { before: "bypass" }`，包括通过 `const` 对象变量或字符串常量间接拼出的等价字面量。
+
+`sandboxCache: { before: "use" }` 以及依赖环境变量的条件表达式不报告。
+临时排障或验证冷启动时，在命令行传入 `--sandbox-before-cache bypass`，不要把 `bypass` 签入源码；若某份实验专门用于长期测量冷启动，可在 `sandboxCache` 属性上一行写 `// niceeval-lint-disable-next-line sandbox/cache-bypass -- <原因>`。
+
 ### 一段脚本里的慢步骤
 
 `sandbox/multi-step-setup` 检查 `niceeval/sandbox` 的 `shell(...)`，以及直接传给 `.before(...)` 的函数里的 `runShell()` 与 `runShellOrThrow()`。
@@ -191,7 +223,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 45 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 48 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

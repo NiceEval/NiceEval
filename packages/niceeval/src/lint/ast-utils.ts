@@ -271,3 +271,69 @@ export function hasDefaultExport(program: SyntaxNode): boolean {
 export function defaultExportNode(program: SyntaxNode): SyntaxNode | undefined {
   return nodesOf(program.body).find((stmt) => stmt.type === "ExportDefaultDeclaration");
 }
+
+export interface ImportedBinding {
+  readonly local: string;
+  readonly source: string;
+  readonly imported: string | undefined;
+  readonly kind: "named" | "default" | "namespace";
+}
+
+export function collectImports(program: SyntaxNode): Map<string, ImportedBinding> {
+  const imports = new Map<string, ImportedBinding>();
+  for (const stmt of nodesOf(program.body)) {
+    if (stmt.type !== "ImportDeclaration" || stmt.importKind === "type") continue;
+    const source = staticString(stmt.source);
+    if (source === undefined) continue;
+    for (const spec of nodesOf(stmt.specifiers)) {
+      if (spec.importKind === "type") continue;
+      const local = identifierName(spec.local);
+      if (local === undefined) continue;
+      if (spec.type === "ImportSpecifier") {
+        const imported = identifierName(spec.imported) ?? staticString(spec.imported) ?? local;
+        imports.set(local, { local, source, imported, kind: "named" });
+      } else if (spec.type === "ImportDefaultSpecifier") {
+        imports.set(local, { local, source, imported: "default", kind: "default" });
+      } else if (spec.type === "ImportNamespaceSpecifier") {
+        imports.set(local, { local, source, imported: undefined, kind: "namespace" });
+      }
+    }
+  }
+  return imports;
+}
+
+export function collectBindingNames(raw: unknown, out: Set<string>): void {
+  const node = unwrap(raw);
+  if (node === undefined) return;
+  if (node.type === "Identifier" && typeof node.name === "string") {
+    out.add(node.name);
+    return;
+  }
+  if (node.type === "AssignmentPattern") {
+    collectBindingNames(node.left, out);
+    return;
+  }
+  if (node.type === "RestElement") {
+    collectBindingNames(node.argument, out);
+    return;
+  }
+  if (node.type === "ArrayPattern") {
+    for (const el of nodesOf(node.elements)) collectBindingNames(el, out);
+    return;
+  }
+  if (node.type === "ObjectPattern") {
+    for (const prop of nodesOf(node.properties)) {
+      if (prop.type === "RestElement") {
+        collectBindingNames(prop.argument, out);
+      } else if (prop.type === "Property") {
+        collectBindingNames(prop.value, out);
+      }
+    }
+    return;
+  }
+  if (node.type === "VariableDeclaration") {
+    for (const decl of nodesOf(node.declarations)) {
+      collectBindingNames(decl.id, out);
+    }
+  }
+}

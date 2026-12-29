@@ -31,6 +31,7 @@ export type LintRuleId =
   | "sandbox/compose-fixed-host-port"
   | "sandbox/setup-in-test"
   | "sandbox/multi-step-setup"
+  | "sandbox/cache-bypass"
   | "security/secret-env-in-prompt-or-layer"
   | "experiment/duplicate-config"
   | "experiment/mixed-evaluation-kind"
@@ -49,7 +50,9 @@ export type LintRuleId =
   | "taste/hidden-assertion-helper"
   | "taste/private-store-access"
   | "taste/agent-judge-warmup-chat"
-  | "taste/long-send-prompt";
+  | "taste/long-send-prompt"
+  | "taste/non-inline-prompt"
+  | "taste/multi-eval-in-single-file";
 
 export interface LintRuleMeta {
   readonly id: LintRuleId;
@@ -346,6 +349,27 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     tasteRef: "T-27",
     summary:
       "Warn when a static t.send() prompt exceeds 15 words/characters, which often signals spec packing or answer leakage.",
+  }),
+  Object.freeze({
+    id: "taste/non-inline-prompt",
+    defaultSeverity: "warning",
+    tasteRef: "T-26",
+    summary:
+      "Inline prompts at t.send() instead of pulling from imported prompt dictionaries or long/multiline top-level constants.",
+  }),
+  Object.freeze({
+    id: "taste/multi-eval-in-single-file",
+    defaultSeverity: "warning",
+    tasteRef: "T-26",
+    summary:
+      "Split multiple explicit defineEval()/defineScoreEval() definitions into one file per case instead of packing one file.",
+  }),
+  Object.freeze({
+    id: "sandbox/cache-bypass",
+    defaultSeverity: "warning",
+    tasteRef: "T-5",
+    summary:
+      'Avoid hardcoding sandboxCache: { before: "bypass" } in source; pass --sandbox-before-cache bypass on the CLI instead.',
   }),
 ]);
 

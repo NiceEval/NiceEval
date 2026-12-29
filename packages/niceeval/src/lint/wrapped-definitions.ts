@@ -16,11 +16,13 @@ import {
   unwrap,
 } from "./ast-utils.ts";
 import { ruleMeta, type LintDiagnostic } from "./catalog.ts";
+import type { EmitDiagnostic } from "./eval-body.ts";
 import { isSuppressed, type SuppressionIndex } from "./suppressions.ts";
 
 const RULE_ID = "taste/wrapped-definition";
 
 const DIRECT_DEFINITION_CALLEES = new Set(["defineEval", "defineScoreEval", "defineExperiment", "defineEvalGroup"]);
+const EVAL_DEFINITION_CALLEES = new Set(["defineEval", "defineScoreEval"]);
 
 export type DefinitionFileKind = "eval" | "eval-group" | "experiment";
 
@@ -157,4 +159,114 @@ export function lintWrappedDefinitions(entries: readonly DefinitionEntry[]): rea
       tasteRef: meta.tasteRef,
     };
   });
+}
+
+function countExplicitEvalDefinitions(
+  raw: unknown,
+  topLevelConsts: ReadonlyMap<string, SyntaxNode>,
+  seen: ReadonlySet<string>,
+): number {
+  const node = unwrap(raw);
+  if (node === undefined) return 0;
+
+  if (node.type === "Identifier" && typeof node.name === "string") {
+    if (seen.has(node.name)) return 0;
+    const init = topLevelConsts.get(node.name);
+    if (init === undefined) return 0;
+    const nextSeen = new Set(seen);
+    nextSeen.add(node.name);
+    return countExplicitEvalDefinitions(init, topLevelConsts, nextSeen);
+  }
+
+  if (node.type === "CallExpression") {
+    const name = calleeName(node);
+    return name !== undefined && EVAL_DEFINITION_CALLEES.has(name) ? 1 : 0;
+  }
+
+  if (node.type === "ObjectExpression") {
+    let total = 0;
+    for (const prop of nodesOf(node.properties)) {
+      if (prop.type === "Property") {
+        total += countExplicitEvalDefinitions(prop.value, topLevelConsts, seen);
+      } else if (prop.type === "SpreadElement") {
+        total += countExplicitEvalDefinitions(prop.argument, topLevelConsts, seen);
+      }
+    }
+    return total;
+  }
+
+  if (node.type === "ArrayExpression") {
+    let total = 0;
+    for (const element of nodesOf(node.elements)) {
+      if (element.type === "SpreadElement") {
+        total += countExplicitEvalDefinitions(element.argument, topLevelConsts, seen);
+      } else {
+        total += countExplicitEvalDefinitions(element, topLevelConsts, seen);
+      }
+    }
+    return total;
+  }
+
+  return 0;
+}
+
+/**
+ * Warns when a single eval entry file packs two or more explicit `defineEval()`
+ * / `defineScoreEval()` declarations into a default-exported object or array
+ * literal. Data-driven `.map()` / `Object.fromEntries(...map(...))` fanout is
+ * exempt because the default export is a call expression rather than an
+ * explicit multi-definition literal.
+ */
+export function lintMultiEvalInSingleFile(input: {
+  readonly program: SyntaxNode;
+  readonly topLevelConsts: ReadonlyMap<string, SyntaxNode>;
+  readonly emit: EmitDiagnostic;
+}): void {
+  const statement = defaultExportNode(input.program);
+  let targetExpr: SyntaxNode | undefined;
+  let reportOffset = 0;
+
+  if (statement !== undefined) {
+    targetExpr = unwrap(statement.declaration);
+    reportOffset = statement.start;
+  } else {
+    for (const stmt of nodesOf(input.program.body)) {
+      if (stmt.type !== "ExportNamedDeclaration") continue;
+      for (const spec of nodesOf(stmt.specifiers)) {
+        const exported = spec.exported;
+        const isDefault =
+          syntaxNode(exported) &&
+          ((exported.type === "Identifier" && exported.name === "default") ||
+            (exported.type === "Literal" && exported.value === "default"));
+        if (isDefault) {
+          targetExpr = unwrap(spec.local);
+          reportOffset = stmt.start;
+          break;
+        }
+      }
+      if (targetExpr !== undefined) break;
+    }
+  }
+
+  if (targetExpr === undefined) return;
+  let resolved: SyntaxNode | undefined = targetExpr;
+  const seenAliases = new Set<string>();
+  while (resolved?.type === "Identifier" && typeof resolved.name === "string") {
+    if (seenAliases.has(resolved.name)) break;
+    seenAliases.add(resolved.name);
+    const init = input.topLevelConsts.get(resolved.name);
+    if (init === undefined) break;
+    resolved = unwrap(init);
+  }
+  const unwrapped = unwrap(resolved);
+  if (unwrapped?.type !== "ObjectExpression" && unwrapped?.type !== "ArrayExpression") return;
+
+  const count = countExplicitEvalDefinitions(unwrapped, input.topLevelConsts, new Set());
+  if (count < 2) return;
+
+  input.emit(
+    reportOffset,
+    `Default export packs ${count} explicit eval definitions into a single file.`,
+    'Split independent evals into one file per case under evals/<suite>/<case>.eval.ts (reserve multi-eval exports for loadJson/loadYaml data-driven fanout), or add "// niceeval-lint-disable-next-line taste/multi-eval-in-single-file -- <reason>".',
+  );
 }

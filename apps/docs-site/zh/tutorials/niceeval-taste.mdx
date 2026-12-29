@@ -183,9 +183,9 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 - **保持约 15 字或词的一句极短自然请求。** 像用户在对话框里随手敲出的一句话，例如 `"查下我余额"`、`"卡丢了帮我锁一下"` 或 `"把今天到期任务标出来"`，只说用户要什么。不要把上百字规格书、分步实现清单、内部 API 名或预期答案写入 `t.send()`。
 - **环境约定放入 Sandbox 配置，不写入题面。** CLI 参数、HTTP 地址、凭据路径与工作区规则属于运行环境，写入起始仓库的 `AGENTS.md`、`README.md`、配置文件或环境变量，让被测对象自行发现。
 - **多轮决策与澄清交给 `t.user()`。** 任务需要中途确认目标、预算或边界时，首轮 `t.send()` 仍只发一句简短请求，把用户已决定的事实交给 `defineUser` 与 `t.send(prompt, { user })` 自动多轮回答，不要把全套背景一次写入单轮。
-- **普通平行评估用例按目录一题一文件，题面直接内联。** 独立场景按 `evals/<suite>/<case>.eval.ts` 一题一文件组织，把 `t.send("...")` 原文直接写在调用处，不抽成外部 prompts 字典按 key 引用，也不打包进单文件对象映射。单文件导出数组或对象仅用于 `loadJson` / `loadYaml` 同构测试集。
+- **普通平行评估用例按目录一题一文件，题面直接内联。** 独立场景按 `evals/<suite>/<case>.eval.ts` 一题一文件组织，把 `t.send("...")` 原文直接写在调用处，不抽成外部 prompts 字典按 key 引用，也不打包进单文件对象或数组字面量。单文件导出多条评估仅用于 `loadJson` / `loadYaml` 同构测试集的 `.map(...)` 或 `Object.fromEntries(...map(...))` 展开。
 
-交付前运行 `pnpm exec niceeval lint` 做静态检查。静态 `t.send()` 超过 15 个中文字或英文词时，`taste/long-send-prompt` 会发出 warning；若某道题确需较长题面，在上一行写 `// niceeval-lint-disable-next-line taste/long-send-prompt -- <原因>` 说明例外。
+交付前运行 `pnpm exec niceeval lint` 做静态检查。静态 `t.send()` 超过 15 个中文字或英文词时，`taste/long-send-prompt` 会发出 warning；引用外部 prompts 字典或顶层多行/长常量时，`taste/non-inline-prompt` 会发出 warning；单文件默认导出多条显式 `defineEval` 时，`taste/multi-eval-in-single-file` 会发出 warning。若某道题确需例外，可在上一行写 `// niceeval-lint-disable-next-line <rule-id> -- <原因>` 显式抑制。
 
 ### 判据平铺、定义展开、原语优先
 
@@ -199,6 +199,7 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 | 在 `defineScoreEval` 里写悬空 `turn.succeeded()`，或 `.require()` 漏了 `await` | 没写用途的检查让 Attempt `errored`；漏 `await` 时后续步骤不会停 | 所有驱动方法默认对失败 Turn 自动失败即停（需续跑时传 `{ allowFailed: true }`）；前置门槛统一用 `await handle.require()` 或 `await t.require(...)`；硬底线设 `.gate()`，软质量只用 `.score()`，诊断用 `.recordOnly()` |
 | 只用一次的 `PROMPT` 或单行 Match 抽常量/封装 | 增加跳转层，隐藏真实输入或匹配条件 | 直接内联在 `t.send("...")` 与 `t.notCalledTool({ input: jsonMentionsAnyPath([...]) })` 处 |
 | 在 `test(t)` 开头跑环境准备、种子脚本、手搓 `pid`/`try finally` 或改源码跑假探针 | 准备与交互混在同一阶段，失去缓存，清理脆弱且测不到真实对象 | 确定性准备进 `sandboxLayer` 声明式动作；后台进程走 `startCommand` + `t.onCleanup`；文件检查用 `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()` |
+| 在配置、Experiment 或评估源码里硬编码 `sandboxCache: { before: "bypass" }` | 每次运行都被迫跳过缓存重做准备，白烧时间和云实例费用 | 排障时临时在 CLI 传 `--sandbox-before-cache bypass`；确需专门测量冷启动时加 `// niceeval-lint-disable-next-line sandbox/cache-bypass -- <原因>` |
 | 手算 `.filter().length` 或手搬 `{ reply: turn.reply, commands }` 给 `t.judge` | 丢失不可判定诊断，重复搬运内部状态 | 集合计数用 `countWhere` / `hasLength`；评本轮直接 `turn.judge("...", { context })` |
 | 手写 `while (turn.status === "waiting")` 或关键词续答分支 | 把对话编排写进题目，换种问法就断 | 用 `t.user("...")` 与 `t.send(prompt, { user })` 自动续答 |
 | 有状态业务 Agent 用模块级全局单例加 `openApp(t)` | 多条 Attempt 互相污染，清理逻辑散落在每道题 | 用 `defineAgent({ create(ctx), send(input, ctx) })` 与 `agent.defineEval` 按 Attempt 隔离 |
@@ -259,6 +260,7 @@ Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，�
 - 不打开函数实现，能读出状态、数量、阈值和组合关系吗？
 - 每个 `.eval.ts` 和 Experiment 文件都直接展开定义了吗？普通平行评估用例都按目录一题一文件组织、且 `t.send()` 保持约 15 字或词的极短自然请求并原文内联了吗？
 - 环境约定是否放在 Sandbox 的 `AGENTS.md`、配置或环境变量中，没有写入 `t.send()`？
+- `niceeval.config.ts`、`experiments/*.ts` 与评估源码里没有硬编码 `sandboxCache: { before: "bypass" }`，临时排障改用 CLI 参数 `--sandbox-before-cache bypass` 吗？
 - 交付前是否运行了 `pnpm exec niceeval lint`，并处理了全部 error 与未说明原因的 warning？
 - 环境准备、多轮续答和客户端清理都交给了 `sandboxLayer`、`t.user` 和 `defineAgent({ create })` 吗？
 - 运行、查看、裁判校准与环境准备都走 NiceEval 原生入口了吗？有没有在下游另写私有运行壳、自定义报表脚本或旁路裁判脚本？

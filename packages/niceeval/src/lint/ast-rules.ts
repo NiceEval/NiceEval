@@ -13,6 +13,8 @@ import {
 import {
   callArguments,
   calleeName,
+  collectBindingNames,
+  collectImports,
   collectTopLevelConsts,
   fluentMethodChain,
   hasDefaultExport,
@@ -30,12 +32,14 @@ import {
 } from "./ast-utils.ts";
 import { compareDiagnostics, ruleMeta, type LintDiagnostic, type LintRuleId } from "./catalog.ts";
 import { lintAnswerInPrompt } from "./answer-in-prompt.ts";
-import { collectInlineEvalTests, type EmitDiagnostic } from "./eval-body.ts";
+import { collectInlineEvalTests, isFunctionNode, type EmitDiagnostic } from "./eval-body.ts";
 import { lintLongSendPrompt } from "./long-send-prompt.ts";
 import { lintMissingChecks } from "./missing-checks.ts";
+import { lintNonInlinePrompt } from "./non-inline-prompt.ts";
 import { lintDuplicateLabels } from "./duplicate-labels.ts";
 import { lintSetupSteps } from "./setup-steps.ts";
 import { isSuppressed, parseSuppressions, type SuppressionIndex } from "./suppressions.ts";
+import { lintMultiEvalInSingleFile } from "./wrapped-definitions.ts";
 
 export type LintFileKind = "eval" | "eval-group" | "experiment" | "config" | "helper";
 
@@ -77,6 +81,7 @@ const ASSERTION_ROOT_METHODS = new Set([
 /** A Score Eval assertion must end in one of these; otherwise its Attempt is errored. */
 const RESULT_USE_METHODS = new Set(["score", "gate", "require", "recordOnly"]);
 const LOOP_ASSERTION_METHODS = new Set(["judge", "grade"]);
+const OBJECT_ITERATION_METHODS = new Set(["entries", "keys", "values"]);
 const SANDBOX_EXEC_METHODS = new Set(["runShell", "runShellOrThrow", "runCommand", "runCommandOrThrow"]);
 const SANDBOX_UNCHECKED_METHODS = new Set(["runShell", "runCommand"]);
 const JUDGE_MATERIAL_METHODS = new Set(["judge", "grade"]);
@@ -206,7 +211,7 @@ function isWaitingComparison(node: SyntaxNode): boolean {
   return found;
 }
 
-function containsLoopAssertion(body: SyntaxNode): boolean {
+function containsLoopAssertion(body: SyntaxNode, includeBareChecks = false): boolean {
   let found = false;
   const scan = (node: SyntaxNode): void => {
     if (found) return;
@@ -221,13 +226,22 @@ function containsLoopAssertion(body: SyntaxNode): boolean {
       const chain = fluentMethodChain(node);
       const root = chain[0];
       if (root !== undefined) {
-        if (LOOP_ASSERTION_METHODS.has(root.method)) {
+        if (LOOP_ASSERTION_METHODS.has(root.method) || root.method === "require") {
           found = true;
           return;
         }
         if (
           root.method === "check" &&
-          chain.some((link) => link.method === "score" || link.method === "gate" || link.method === "require")
+          (includeBareChecks ||
+            chain.some((link) => link.method === "score" || link.method === "gate" || link.method === "require"))
+        ) {
+          found = true;
+          return;
+        }
+        if (
+          includeBareChecks &&
+          ASSERTION_ROOT_METHODS.has(root.method) &&
+          !chain.some((link) => link.method === "recordOnly")
         ) {
           found = true;
           return;
@@ -242,6 +256,165 @@ function containsLoopAssertion(body: SyntaxNode): boolean {
     scan(body);
   }
   return found;
+}
+
+function isStaticTableObject(raw: unknown): boolean {
+  const node = unwrap(raw);
+  return node?.type === "ObjectExpression" && nodesOf(node.properties).length > 0;
+}
+
+function isStaticObjectRef(raw: unknown, staticObjects: ReadonlySet<string>): boolean {
+  const node = unwrap(raw);
+  if (node === undefined) return false;
+  if (isStaticTableObject(node)) return true;
+  if (node.type === "Identifier" && typeof node.name === "string") {
+    return staticObjects.has(node.name);
+  }
+  if (node.type === "MemberExpression" && node.computed !== true) {
+    return isStaticObjectRef(node.object, staticObjects);
+  }
+  return false;
+}
+
+function staticObjectIterationMethod(
+  raw: unknown,
+  staticObjects: ReadonlySet<string>,
+  localConsts: ReadonlyMap<string, SyntaxNode>,
+  seen: ReadonlySet<string> = new Set(),
+): string | undefined {
+  const node = unwrap(raw);
+  if (node === undefined) return undefined;
+  if (node.type === "Identifier" && typeof node.name === "string") {
+    if (seen.has(node.name)) return undefined;
+    const init = localConsts.get(node.name);
+    if (init === undefined) return undefined;
+    const nextSeen = new Set(seen);
+    nextSeen.add(node.name);
+    return staticObjectIterationMethod(init, staticObjects, localConsts, nextSeen);
+  }
+  if (node.type !== "CallExpression") return undefined;
+  const callee = unwrap(node.callee);
+  if (callee?.type !== "MemberExpression") return undefined;
+  if (identifierName(callee.object) !== "Object") return undefined;
+  const method = uncomputedMemberProperty(callee);
+  if (method === undefined || !OBJECT_ITERATION_METHODS.has(method)) return undefined;
+  const arg = callArguments(node)[0];
+  if (arg === undefined) return undefined;
+  return isStaticObjectRef(arg, staticObjects) ? method : undefined;
+}
+
+function resolveStaticStringWithBindings(
+  raw: unknown,
+  bindings: ReadonlyMap<string, SyntaxNode>,
+  seen: ReadonlySet<string>,
+): string | undefined {
+  const exact = staticString(raw);
+  if (exact !== undefined) return exact;
+  const node = unwrap(raw);
+  if (node?.type === "Identifier" && typeof node.name === "string") {
+    if (seen.has(node.name)) return undefined;
+    const init = bindings.get(node.name);
+    if (init === undefined) return undefined;
+    const nextSeen = new Set(seen);
+    nextSeen.add(node.name);
+    return resolveStaticStringWithBindings(init, bindings, nextSeen);
+  }
+  return undefined;
+}
+
+function findHardcodedBeforeBypass(
+  raw: unknown,
+  bindings: ReadonlyMap<string, SyntaxNode>,
+  seen: ReadonlySet<string>,
+  inline: boolean,
+): { readonly bypass: boolean; readonly inlineBeforeNode: SyntaxNode | undefined } {
+  const node = unwrap(raw);
+  if (node === undefined) return { bypass: false, inlineBeforeNode: undefined };
+  if (node.type === "Identifier" && typeof node.name === "string") {
+    if (seen.has(node.name)) return { bypass: false, inlineBeforeNode: undefined };
+    const init = bindings.get(node.name);
+    if (init === undefined) return { bypass: false, inlineBeforeNode: undefined };
+    const nextSeen = new Set(seen);
+    nextSeen.add(node.name);
+    return findHardcodedBeforeBypass(init, bindings, nextSeen, false);
+  }
+  if (node.type !== "ObjectExpression") return { bypass: false, inlineBeforeNode: undefined };
+
+  let bypass = false;
+  let inlineBeforeNode: SyntaxNode | undefined;
+  for (const prop of nodesOf(node.properties)) {
+    if (prop.type === "SpreadElement" && syntaxNode(prop.argument)) {
+      const spread = findHardcodedBeforeBypass(prop.argument, bindings, seen, false);
+      if (spread.bypass) {
+        bypass = true;
+        inlineBeforeNode = undefined;
+      }
+      continue;
+    }
+    if (propertyKeyName(prop) === "before") {
+      const val = resolveStaticStringWithBindings(prop.value, bindings, seen);
+      if (val === "bypass") {
+        bypass = true;
+        inlineBeforeNode = inline ? prop : undefined;
+      } else {
+        bypass = false;
+        inlineBeforeNode = undefined;
+      }
+    }
+  }
+  return { bypass, inlineBeforeNode };
+}
+
+function lintSandboxCacheBypass(input: {
+  readonly program: SyntaxNode;
+  readonly source: string;
+  readonly suppressions: SuppressionIndex;
+  readonly topLevelConsts: ReadonlyMap<string, SyntaxNode>;
+  readonly emit: EmitDiagnostic;
+}): void {
+  const walkNode = (node: SyntaxNode, bindings: ReadonlyMap<string, SyntaxNode>): void => {
+    if (node.type === "BlockStatement" || node.type === "Program") {
+      const scoped = new Map(bindings);
+      for (const stmt of nodesOf(node.body)) {
+        const decl = stmt.type === "ExportNamedDeclaration" && syntaxNode(stmt.declaration) ? stmt.declaration : stmt;
+        if (decl.type === "VariableDeclaration") {
+          for (const item of nodesOf(decl.declarations)) {
+            const name = identifierName(item.id);
+            if (name === undefined) continue;
+            const init = unwrap(item.init);
+            if (decl.kind === "const" && init !== undefined) scoped.set(name, init);
+            else scoped.delete(name);
+          }
+        }
+        walkNode(stmt, scoped);
+      }
+      return;
+    }
+
+    if (node.type === "Property" && propertyKeyName(node) === "sandboxCache" && syntaxNode(node.value)) {
+      const match = findHardcodedBeforeBypass(node.value, bindings, new Set(), true);
+      if (match.bypass) {
+        const beforeSuppressed =
+          match.inlineBeforeNode !== undefined &&
+          isSuppressed(
+            input.suppressions,
+            sourcePosition(input.source, match.inlineBeforeNode.start).line,
+            "sandbox/cache-bypass",
+          );
+        if (!beforeSuppressed) {
+          input.emit(
+            node.start,
+            'Hardcoded sandboxCache: { before: "bypass" } disables Sandbox before-cache for every run.',
+            'Remove hardcoded bypass from source and pass --sandbox-before-cache bypass temporarily on the CLI when troubleshooting, or add "// niceeval-lint-disable-next-line sandbox/cache-bypass -- <reason>" if measuring cold starts intentionally.',
+          );
+        }
+      }
+    }
+
+    for (const child of childNodes(node)) walkNode(child, bindings);
+  };
+
+  walkNode(input.program, input.topLevelConsts);
 }
 
 function referencesStaticArray(node: SyntaxNode, staticArrays: ReadonlySet<string>): boolean {
@@ -901,50 +1074,113 @@ function collectConditionalAssignedVars(testFn: SyntaxNode): ReadonlySet<string>
 function collectDynamicLabelVars(
   testFn: SyntaxNode,
   topLevelConsts: ReadonlyMap<string, SyntaxNode>,
-  rowParam: string | undefined,
-): ReadonlySet<string> {
-  const dynamicVars = new Set<string>();
+  staticAllowedNames: ReadonlySet<string>,
+): {
+  readonly dynamicLabelVars: ReadonlySet<string>;
+  readonly localDynamicNames: ReadonlySet<string>;
+  readonly localStaticNames: ReadonlySet<string>;
+} {
+  const localDynamicNames = new Set<string>();
+  const localStaticNames = new Set<string>();
+  const dynamicLabelVars = new Set<string>();
+  const reassignedNames = new Set<string>();
+  const declarators: { readonly name: string; readonly isConst: boolean; readonly init: SyntaxNode | undefined }[] = [];
+
   walkSyntax(testFn, (node) => {
-    if (node.type !== "VariableDeclarator") return;
-    const name = identifierName(node.id);
-    if (name === undefined) return;
-    if (isDynamicLabelExpr(node.init, topLevelConsts, rowParam, new Set())) {
-      dynamicVars.add(name);
+    if (node === testFn) return;
+    if (node.type === "VariableDeclaration") {
+      const isConst = node.kind === "const";
+      for (const item of nodesOf(node.declarations)) {
+        const name = identifierName(item.id);
+        if (name !== undefined) {
+          declarators.push({ name, isConst, init: unwrap(item.init) });
+        } else {
+          collectBindingNames(item.id, localDynamicNames);
+        }
+      }
+    } else if (node.type === "ForOfStatement" || node.type === "ForInStatement") {
+      collectBindingNames(node.left, localDynamicNames);
+    } else if (node.type === "CatchClause" && syntaxNode(node.param)) {
+      collectBindingNames(node.param, localDynamicNames);
+    } else if (isFunctionNode(node)) {
+      for (const param of nodesOf(node.params)) collectBindingNames(param, localDynamicNames);
+    } else if (node.type === "AssignmentExpression") {
+      const leftName = identifierName(node.left);
+      if (leftName !== undefined) {
+        reassignedNames.add(leftName);
+        localDynamicNames.add(leftName);
+      }
     }
   });
-  return dynamicVars;
+
+  // Two passes catch chained local bindings such as `const a = turn.status; const b = \`x \${a}\`;`
+  const combinedStatic = new Set<string>(staticAllowedNames);
+  for (let pass = 0; pass < 2; pass++) {
+    for (const decl of declarators) {
+      const isStaticInit =
+        decl.isConst &&
+        !reassignedNames.has(decl.name) &&
+        !localDynamicNames.has(decl.name) &&
+        decl.init !== undefined &&
+        isStaticConstExpression(decl.init, topLevelConsts, combinedStatic, localDynamicNames);
+      if (isStaticInit) {
+        localStaticNames.add(decl.name);
+        combinedStatic.add(decl.name);
+      } else {
+        localStaticNames.delete(decl.name);
+        combinedStatic.delete(decl.name);
+        localDynamicNames.add(decl.name);
+      }
+      if (
+        decl.init !== undefined &&
+        isDynamicLabelExpr(decl.init, topLevelConsts, combinedStatic, dynamicLabelVars, localDynamicNames)
+      ) {
+        dynamicLabelVars.add(decl.name);
+      }
+    }
+  }
+
+  return { dynamicLabelVars, localDynamicNames, localStaticNames };
 }
 
 function isStaticConstExpression(
   raw: unknown,
   topLevelConsts: ReadonlyMap<string, SyntaxNode>,
-  rowParam: string | undefined,
-  seen: Set<string>,
+  staticAllowedNames: ReadonlySet<string>,
+  localDynamicNames: ReadonlySet<string>,
 ): boolean {
   const node = unwrap(raw);
   if (node === undefined) return false;
   if (node.type === "Literal") return true;
   if (node.type === "Identifier" && typeof node.name === "string") {
-    if (rowParam !== undefined && node.name === rowParam) return true;
-    if (topLevelConsts.has(node.name)) return true;
+    if (localDynamicNames.has(node.name)) return false;
+    if (staticAllowedNames.has(node.name) || topLevelConsts.has(node.name)) return true;
     return false;
   }
   if (node.type === "MemberExpression") {
-    return isStaticConstExpression(node.object, topLevelConsts, rowParam, seen);
+    if (!isStaticConstExpression(node.object, topLevelConsts, staticAllowedNames, localDynamicNames)) {
+      return false;
+    }
+    return (
+      node.computed !== true ||
+      isStaticConstExpression(node.property, topLevelConsts, staticAllowedNames, localDynamicNames)
+    );
   }
   if (node.type === "TemplateLiteral") {
-    return nodesOf(node.expressions).every((expr) => isStaticConstExpression(expr, topLevelConsts, rowParam, seen));
+    return nodesOf(node.expressions).every((expr) =>
+      isStaticConstExpression(expr, topLevelConsts, staticAllowedNames, localDynamicNames),
+    );
   }
   if (node.type === "UnaryExpression" && (node.operator === "-" || node.operator === "+")) {
-    return isStaticConstExpression(node.argument, topLevelConsts, rowParam, seen);
+    return isStaticConstExpression(node.argument, topLevelConsts, staticAllowedNames, localDynamicNames);
   }
   if (
     node.type === "BinaryExpression" &&
     (node.operator === "+" || node.operator === "-" || node.operator === "*" || node.operator === "/")
   ) {
     return (
-      isStaticConstExpression(node.left, topLevelConsts, rowParam, seen) &&
-      isStaticConstExpression(node.right, topLevelConsts, rowParam, seen)
+      isStaticConstExpression(node.left, topLevelConsts, staticAllowedNames, localDynamicNames) &&
+      isStaticConstExpression(node.right, topLevelConsts, staticAllowedNames, localDynamicNames)
     );
   }
   return false;
@@ -953,8 +1189,9 @@ function isStaticConstExpression(
 function isDynamicLabelExpr(
   raw: unknown,
   topLevelConsts: ReadonlyMap<string, SyntaxNode>,
-  rowParam: string | undefined,
+  staticAllowedNames: ReadonlySet<string>,
   dynamicLabelVars: ReadonlySet<string>,
+  localDynamicNames: ReadonlySet<string>,
 ): boolean {
   const node = unwrap(raw);
   if (node === undefined) return false;
@@ -965,7 +1202,9 @@ function isDynamicLabelExpr(
   if (node.type === "TemplateLiteral") {
     const expressions = nodesOf(node.expressions);
     if (expressions.length === 0) return false;
-    return expressions.some((expr) => !isStaticConstExpression(expr, topLevelConsts, rowParam, new Set()));
+    return expressions.some(
+      (expr) => !isStaticConstExpression(expr, topLevelConsts, staticAllowedNames, localDynamicNames),
+    );
   }
   return false;
 }
@@ -993,7 +1232,11 @@ interface WalkContext {
   readonly inWaitingBranch: boolean;
   readonly contextParam: string | undefined;
   readonly rowParam: string | undefined;
+  readonly fanoutParams: ReadonlySet<string>;
+  readonly staticLabelNames: ReadonlySet<string>;
+  readonly localDynamicLabelNames: ReadonlySet<string>;
   readonly staticArrays: ReadonlySet<string>;
+  readonly staticObjects: ReadonlySet<string>;
   readonly filterVars: ReadonlySet<string>;
   readonly filterLengthVars: ReadonlySet<string>;
   readonly slicedVars: ReadonlySet<string>;
@@ -1066,14 +1309,33 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
 
   const topLevelStatements = nodesOf(program.body);
   const topLevelConstInits = collectTopLevelConsts(program);
+  const imports = collectImports(program);
+  const importedNames = new Set<string>(imports.keys());
   const topLevelStaticArrays = new Set<string>();
+  const topLevelStaticObjects = new Set<string>();
   const topLevelSecretVars = new Set<string>();
   const localJudgeAgents = collectLocalJudgeAgents(program);
 
+  for (const [local, binding] of imports) {
+    if (
+      binding.source !== "niceeval" &&
+      !binding.source.startsWith("niceeval/") &&
+      !binding.source.startsWith("node:")
+    ) {
+      topLevelStaticObjects.add(local);
+    }
+  }
+
   for (const [name, init] of topLevelConstInits) {
     if (isStaticTableArray(init)) topLevelStaticArrays.add(name);
+    if (isStaticTableObject(init)) topLevelStaticObjects.add(name);
     if (findSecretEnvInExpr(init, topLevelSecretVars) !== undefined) topLevelSecretVars.add(name);
   }
+
+  const emitAs =
+    (ruleId: LintRuleId): EmitDiagnostic =>
+    (offset, message, suggestion) =>
+      emit(ruleId, offset, message, suggestion);
 
   // Rule: eval/missing-default-export
   if (input.kind === "eval" && !hasDefaultExport(program)) {
@@ -1175,6 +1437,13 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       for (const child of childNodes(node)) walkConfig(child, inFn);
     };
     walkConfig(program, false);
+    lintSandboxCacheBypass({
+      program,
+      source: input.source,
+      suppressions,
+      topLevelConsts: topLevelConstInits,
+      emit: emitAs("sandbox/cache-bypass"),
+    });
     return diagnostics.toSorted(compareDiagnostics);
   }
 
@@ -1358,7 +1627,11 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       inWaitingBranch: false,
       contextParam: undefined,
       rowParam: undefined,
+      fanoutParams: new Set(),
+      staticLabelNames: importedNames,
+      localDynamicLabelNames: new Set(),
       staticArrays: topLevelStaticArrays,
+      staticObjects: topLevelStaticObjects,
       filterVars: new Set(),
       filterLengthVars: new Set(),
       slicedVars: new Set(),
@@ -1378,6 +1651,13 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
         checkOpenAIProviderContextWindow(node);
       }
     });
+    lintSandboxCacheBypass({
+      program,
+      source: input.source,
+      suppressions,
+      topLevelConsts: topLevelConstInits,
+      emit: emitAs("sandbox/cache-bypass"),
+    });
     return diagnostics.toSorted(compareDiagnostics);
   }
 
@@ -1388,7 +1668,11 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       inWaitingBranch: false,
       contextParam: undefined,
       rowParam: undefined,
+      fanoutParams: new Set(),
+      staticLabelNames: importedNames,
+      localDynamicLabelNames: new Set(),
       staticArrays: topLevelStaticArrays,
+      staticObjects: topLevelStaticObjects,
       filterVars: new Set(),
       filterLengthVars: new Set(),
       slicedVars: new Set(),
@@ -1465,7 +1749,9 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
 
   // Eval file traversal (`input.kind === "eval"`)
   const walkBlock = (statements: readonly SyntaxNode[], ctx: WalkContext): void => {
+    const fanoutParams = new Set(ctx.fanoutParams);
     const localArrays = new Set(ctx.staticArrays);
+    const localObjects = new Set(ctx.staticObjects);
     const filterVars = new Set(ctx.filterVars);
     const filterLengthVars = new Set(ctx.filterLengthVars);
     const slicedVars = new Set(ctx.slicedVars);
@@ -1475,7 +1761,9 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
 
     const nextCtx = (): WalkContext => ({
       ...ctx,
+      fanoutParams,
       staticArrays: localArrays,
+      staticObjects: localObjects,
       filterVars,
       filterLengthVars,
       slicedVars,
@@ -1497,6 +1785,17 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
             localConsts.set(name, init);
             if (isStaticTableArray(init)) localArrays.add(name);
             else localArrays.delete(name);
+            if (isStaticTableObject(init)) localObjects.add(name);
+            else localObjects.delete(name);
+            if (!ctx.inTestFn) {
+              const outerAllowed = new Set<string>([...importedNames, ...fanoutParams]);
+              if (isStaticConstExpression(init, topLevelConstInits, outerAllowed, new Set())) {
+                fanoutParams.add(name);
+              }
+            }
+          } else {
+            localArrays.delete(name);
+            localObjects.delete(name);
           }
           if (isFilterCall(init)) filterVars.add(name);
           else filterVars.delete(name);
@@ -1632,6 +1931,36 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
   };
 
   const walk = (node: SyntaxNode, ctx: WalkContext): void => {
+    // Track outer dataset fanout callbacks (e.g. `rows.map((row) => defineEval(...))`) before entering `test(t)`
+    if (!ctx.inTestFn && node.type === "CallExpression") {
+      const callee = unwrap(node.callee);
+      if (callee?.type === "MemberExpression") {
+        const method = uncomputedMemberProperty(callee);
+        if (method === "map" || method === "flatMap" || method === "reduce") {
+          const args = callArguments(node);
+          const cb = unwrap(args[0]);
+          if (cb !== undefined && isFunctionNode(cb)) {
+            if (syntaxNode(callee.object)) walk(callee.object, ctx);
+            const nextFanout = new Set(ctx.fanoutParams);
+            const cbParams = method === "reduce" ? nodesOf(cb.params).slice(1) : nodesOf(cb.params);
+            for (const param of cbParams) collectBindingNames(param, nextFanout);
+            const cbCtx: WalkContext = { ...ctx, fanoutParams: nextFanout };
+            if (syntaxNode(cb.body)) walk(cb.body, cbCtx);
+            for (let i = 1; i < args.length; i++) walk(args[i]!, ctx);
+            return;
+          }
+        }
+      }
+    }
+
+    if (!ctx.inTestFn && node.type === "ForOfStatement") {
+      if (syntaxNode(node.right)) walk(node.right, ctx);
+      const nextFanout = new Set(ctx.fanoutParams);
+      collectBindingNames(node.left, nextFanout);
+      if (syntaxNode(node.body)) walk(node.body, { ...ctx, fanoutParams: nextFanout });
+      return;
+    }
+
     // Track entering defineEval / defineScoreEval test(t)
     if (node.type === "CallExpression") {
       const name = calleeName(node);
@@ -1643,6 +1972,14 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
           for (const prop of nodesOf(configArg.properties)) {
             if (isEvalTestProperty(prop) && syntaxNode(prop.value)) {
               const { contextParam, rowParam } = extractTestParamNames(prop.value);
+              const staticLabelNames = new Set<string>([...importedNames, ...ctx.fanoutParams]);
+              if (rowParam !== undefined) staticLabelNames.add(rowParam);
+              const { dynamicLabelVars, localDynamicNames, localStaticNames } = collectDynamicLabelVars(
+                prop.value,
+                topLevelConstInits,
+                staticLabelNames,
+              );
+              for (const name of localStaticNames) staticLabelNames.add(name);
               const testCtx: WalkContext = {
                 ...ctx,
                 inScoreEval: isScore,
@@ -1650,8 +1987,10 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
                 inWaitingBranch: false,
                 contextParam,
                 rowParam,
+                staticLabelNames,
+                localDynamicLabelNames: localDynamicNames,
                 dynamicWeightVars: collectConditionalAssignedVars(prop.value),
-                dynamicLabelVars: collectDynamicLabelVars(prop.value, topLevelConstInits, rowParam),
+                dynamicLabelVars,
                 judgeAgentHandles: collectAgentJudgeHandles(prop.value, contextParam, localJudgeAgents),
                 testHasSend: hasMethodCallInNode(prop.value, "send"),
                 testAssertsInputRequest: hasMethodCallInNode(prop.value, "requireInputRequest"),
@@ -1796,7 +2135,7 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       }
     }
 
-    // Rule: taste/loop-registered-assertions (ForOfStatement & ForStatement over static table)
+    // Rule: taste/loop-registered-assertions (ForOfStatement & ForStatement over static table or static object)
     if (ctx.inTestFn && node.type === "ForOfStatement" && syntaxNode(node.body)) {
       const right = unwrap(node.right);
       const isStaticRight =
@@ -1809,6 +2148,16 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
           "Assertions are registered in a loop over a static array table.",
           "Write each assertion inline in test(t) with its prompt, score, and label in one place.",
         );
+      } else {
+        const objMethod = staticObjectIterationMethod(right, ctx.staticObjects, ctx.localConsts);
+        if (objMethod !== undefined && containsLoopAssertion(node.body, true)) {
+          emit(
+            "taste/loop-registered-assertions",
+            node.start,
+            `Assertions are registered in a loop over Object.${objMethod}(...) on a static object.`,
+            "Use a structured object matcher such as equals(...) or jsonMatch(...), or write each assertion inline in test(t).",
+          );
+        }
       }
     }
 
@@ -1987,12 +2336,21 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
             }
           }
 
-          if (ctx.inTestFn && isDynamicLabelExpr(args[0], topLevelConstInits, ctx.rowParam, ctx.dynamicLabelVars)) {
+          if (
+            ctx.inTestFn &&
+            isDynamicLabelExpr(
+              args[0],
+              topLevelConstInits,
+              ctx.staticLabelNames,
+              ctx.dynamicLabelVars,
+              ctx.localDynamicLabelNames,
+            )
+          ) {
             emit(
               "assertion/dynamic-label",
               args[0]!.start,
               ".label() constructs a dynamic label from runtime values or a conditional expression.",
-              "Keep assertion labels static (or interpolate only top-level constants) so reports and diffs group the same criterion across runs.",
+              "Keep assertion labels static (or interpolate only top-level/imported constants or dataset row fields) so reports and diffs group the same criterion across runs.",
             );
           }
         }
@@ -2109,25 +2467,35 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
           }
         }
 
-        // Rule: taste/loop-registered-assertions (.forEach over static table)
+        // Rule: taste/loop-registered-assertions (.forEach over static table or static object)
         if (ctx.inTestFn && method === "forEach" && args.length >= 1) {
           const target = unwrap(callee.object);
           const callback = unwrap(args[0]);
-          const isStaticTarget =
-            isStaticTableArray(target) ||
-            (target?.type === "Identifier" && typeof target.name === "string" && ctx.staticArrays.has(target.name));
           if (
-            isStaticTarget &&
             (callback?.type === "ArrowFunctionExpression" || callback?.type === "FunctionExpression") &&
-            syntaxNode(callback.body) &&
-            containsLoopAssertion(callback.body)
+            syntaxNode(callback.body)
           ) {
-            emit(
-              "taste/loop-registered-assertions",
-              node.start,
-              "Assertions are registered in .forEach() over a static array table.",
-              "Write each assertion inline in test(t) with its prompt, score, and label in one place.",
-            );
+            const isStaticTarget =
+              isStaticTableArray(target) ||
+              (target?.type === "Identifier" && typeof target.name === "string" && ctx.staticArrays.has(target.name));
+            if (isStaticTarget && containsLoopAssertion(callback.body)) {
+              emit(
+                "taste/loop-registered-assertions",
+                node.start,
+                "Assertions are registered in .forEach() over a static array table.",
+                "Write each assertion inline in test(t) with its prompt, score, and label in one place.",
+              );
+            } else {
+              const objMethod = staticObjectIterationMethod(target, ctx.staticObjects, ctx.localConsts);
+              if (objMethod !== undefined && containsLoopAssertion(callback.body, true)) {
+                emit(
+                  "taste/loop-registered-assertions",
+                  node.start,
+                  `Assertions are registered in Object.${objMethod}(...).forEach() on a static object.`,
+                  "Use a structured object matcher such as equals(...) or jsonMatch(...), or write each assertion inline in test(t).",
+                );
+              }
+            }
           }
         }
 
@@ -2164,11 +2532,8 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
     for (const child of childNodes(node)) walk(child, ctx);
   };
 
-  for (const inlineTest of collectInlineEvalTests(program)) {
-    const emitAs =
-      (ruleId: LintRuleId): EmitDiagnostic =>
-      (offset, message, suggestion) =>
-        emit(ruleId, offset, message, suggestion);
+  const inlineTests = collectInlineEvalTests(program);
+  for (const inlineTest of inlineTests) {
     lintAnswerInPrompt({
       eval: inlineTest,
       topLevelConsts: topLevelConstInits,
@@ -2192,13 +2557,39 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
     });
   }
 
+  lintNonInlinePrompt({
+    program,
+    source: input.source,
+    evals: inlineTests,
+    topLevelConsts: topLevelConstInits,
+    emit: emitAs("taste/non-inline-prompt"),
+  });
+
+  lintMultiEvalInSingleFile({
+    program,
+    topLevelConsts: topLevelConstInits,
+    emit: emitAs("taste/multi-eval-in-single-file"),
+  });
+
+  lintSandboxCacheBypass({
+    program,
+    source: input.source,
+    suppressions,
+    topLevelConsts: topLevelConstInits,
+    emit: emitAs("sandbox/cache-bypass"),
+  });
+
   walkBlock(topLevelStatements, {
     inScoreEval: false,
     inTestFn: false,
     inWaitingBranch: false,
     contextParam: undefined,
     rowParam: undefined,
+    fanoutParams: new Set(),
+    staticLabelNames: importedNames,
+    localDynamicLabelNames: new Set(),
     staticArrays: topLevelStaticArrays,
+    staticObjects: topLevelStaticObjects,
     filterVars: new Set(),
     filterLengthVars: new Set(),
     slicedVars: new Set(),
