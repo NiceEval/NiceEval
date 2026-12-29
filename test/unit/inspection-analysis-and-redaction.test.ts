@@ -845,6 +845,9 @@ describe("hardened public redaction patterns", () => {
     expect(
       redactPublicText('cli --api-key mykey123 --token=mytok456 --password "mypw789" --access-key myacc --verbose'),
     ).toBe('cli --api-key [redacted] --token=[redacted] --password "[redacted]" --access-key [redacted] --verbose');
+    expect(redactPublicText("cli --api-key 'private-value with spaces' sig=deadbeef auth=ok123 pwd=secret")).toBe(
+      "cli --api-key '[redacted]' sig=[redacted] auth=[redacted] pwd=[redacted]",
+    );
     expect(redactPublicText("cli --token --verbose")).toBe("cli --token --verbose");
 
     // Windows + Unix home paths

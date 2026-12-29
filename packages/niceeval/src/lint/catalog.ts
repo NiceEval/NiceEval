@@ -57,15 +57,15 @@ export type LintRuleId =
   | "taste/multi-eval-in-single-file";
 
 /** Catalog metadata describing one built-in NiceEval lint rule. */
-export interface LintRuleMeta {
+export type LintRuleMeta = {
   readonly id: LintRuleId;
   readonly defaultSeverity: LintSeverity;
   readonly tasteRef: string;
   readonly summary: string;
-}
+};
 
 /** A single static lint finding reported for a NiceEval project file. */
-export interface LintDiagnostic {
+export type LintDiagnostic = {
   readonly ruleId: string;
   readonly severity: LintSeverity;
   readonly file: string;
@@ -74,7 +74,7 @@ export interface LintDiagnostic {
   readonly message: string;
   readonly suggestion: string;
   readonly tasteRef: string;
-}
+};
 
 /** Complete catalog of built-in NiceEval lint rules and their metadata. */
 export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([

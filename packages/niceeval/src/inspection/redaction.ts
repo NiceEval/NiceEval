@@ -85,12 +85,32 @@ const BUILTIN_CREDENTIAL_PATTERNS: readonly PublicRedactionPattern[] = Object.fr
   },
   {
     pattern:
-      /(--[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id)(?:\s*=\s*["']?(?!\s*(?:\[redacted\b|[{[]))|\s+["']?(?!\s*(?:\[redacted\b|-|[{[]))))[^\s"'`,;}{\[\]\\]+/gi,
+      /(--[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id|auth|pwd|sig)(?:\s*=\s*|\s+))"(?!\s*(?:\[redacted\b|[{[]))(?:\\.|[^"\\])*"/gi,
+    replacement: '$1"[redacted]"',
+  },
+  {
+    pattern:
+      /(--[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id|auth|pwd|sig)(?:\s*=\s*|\s+))'(?!\s*(?:\[redacted\b|[{[]))(?:\\.|[^'\\])*'/gi,
+    replacement: "$1'[redacted]'",
+  },
+  {
+    pattern:
+      /(--[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id|auth|pwd|sig)(?:\s*=\s*["']?(?!\s*(?:\[redacted\b|[{[]))|\s+["']?(?!\s*(?:\[redacted\b|-|[{[]))))[^\s"'`,;}{\[\]\\]+/gi,
     replacement: "$1[redacted]",
   },
   {
     pattern:
-      /\b([A-Za-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id))(["']?\s*[:=]\s*["']?)(?!\s*(?:\[redacted\b|(?:Bearer|Basic)\s+\[redacted\b|[{[]))[^\s"'`,;}{\[\]\\]+/gi,
+      /\b([A-Za-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id)|auth|pwd|sig)(["']?\s*[:=]\s*)"(?!\s*(?:\[redacted\b|(?:Bearer|Basic)\s+\[redacted\b|[{[]))(?:\\.|[^"\\])*"/gi,
+    replacement: '$1$2"[redacted]"',
+  },
+  {
+    pattern:
+      /\b([A-Za-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id)|auth|pwd|sig)(["']?\s*[:=]\s*)'(?!\s*(?:\[redacted\b|(?:Bearer|Basic)\s+\[redacted\b|[{[]))(?:\\.|[^'\\])*'/gi,
+    replacement: "$1$2'[redacted]'",
+  },
+  {
+    pattern:
+      /\b([A-Za-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id)|auth|pwd|sig)(["']?\s*[:=]\s*["']?)(?!\s*(?:\[redacted\b|(?:Bearer|Basic)\s+\[redacted\b|[{[]))[^\s"'`,;}{\[\]\\]+/gi,
     replacement: "$1$2[redacted]",
   },
 ]);

@@ -1019,10 +1019,15 @@ export function withInspectionReader<A>(
             locator: string,
             options?: InspectionAttemptDetailOptions,
           ): Promise<InspectionAttemptDetail> {
-            const maxTraceItems = options?.maxTraceItems ?? DEFAULT_MAX_TRACE_ITEMS;
-            const maxTextChars = options?.maxTextChars ?? DEFAULT_MAX_TOOL_TEXT_CHARS;
-            const maxToolPreviewChars = options?.maxToolPreviewChars ?? Math.min(maxTextChars, 1_200);
             const expandTruncatedTrace = options?.expandTruncatedTrace === true;
+            const maxTraceItems = options?.maxTraceItems ?? DEFAULT_MAX_TRACE_ITEMS;
+            const maxTextChars =
+              options?.maxTextChars ?? (expandTruncatedTrace ? Number.MAX_SAFE_INTEGER : DEFAULT_MAX_TOOL_TEXT_CHARS);
+            const maxToolPreviewChars =
+              options?.maxToolPreviewChars ??
+              (expandTruncatedTrace && options?.maxTextChars === undefined
+                ? Number.MAX_SAFE_INTEGER
+                : Math.min(maxTextChars, 1_200));
             const maxTimingActivities = options?.maxTimingActivities ?? DEFAULT_MAX_TIMING_ACTIVITIES;
             const maxInlinedDiffFiles = options?.maxInlinedDiffFiles ?? DEFAULT_MAX_INLINED_DIFF_FILES;
             const maxDiffFileBytes = options?.maxDiffFileBytes ?? DEFAULT_MAX_DIFF_FILE_BYTES;
@@ -1164,6 +1169,12 @@ export function withInspectionReader<A>(
             const explicitExpandedTextBound = options?.maxTextChars;
             const explicitExpandedToolBound = options?.maxToolPreviewChars ?? options?.maxTextChars;
 
+            const upstreamOmittedItemCount =
+              typeof conv?.omittedItemCount === "number" &&
+              Number.isFinite(conv.omittedItemCount) &&
+              conv.omittedItemCount > 0
+                ? conv.omittedItemCount
+                : 0;
             const traceItems: InspectionAttemptTraceItem[] = slicedItems.map((it) => {
               const expanded = expandedItemDetails.get(it.itemId);
               const recordingTruncations = recordingTruncationsByItemId.get(it.itemId);
@@ -1424,8 +1435,8 @@ export function withInspectionReader<A>(
               assertions,
               trace: {
                 turnCount: rawTurns.length,
-                totalItemCount: rawItems.length,
-                omittedItemCount: Math.max(0, rawItems.length - traceItems.length),
+                totalItemCount: rawItems.length + upstreamOmittedItemCount,
+                omittedItemCount: upstreamOmittedItemCount + Math.max(0, rawItems.length - traceItems.length),
                 turns: rawTurns.map((turn) => ({
                   turnId: turn.turnId,
                   sequence: turn.sequence,

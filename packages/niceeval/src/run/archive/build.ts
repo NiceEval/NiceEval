@@ -35,7 +35,18 @@ import type {
   ArchivedSlot,
 } from "./format.ts";
 
-const { version: niceevalVersion } = createRequire(import.meta.url)("../../../package.json") as { version: string };
+let cachedNiceEvalVersion: string | undefined;
+
+function readNiceEvalVersion(): string {
+  if (cachedNiceEvalVersion !== undefined) return cachedNiceEvalVersion;
+  try {
+    const pkg = createRequire(import.meta.url)("../../../package.json") as { version?: unknown };
+    cachedNiceEvalVersion = typeof pkg.version === "string" && pkg.version.length > 0 ? pkg.version : "0.0.0-unknown";
+  } catch {
+    cachedNiceEvalVersion = "0.0.0-unknown";
+  }
+  return cachedNiceEvalVersion;
+}
 
 type ArchivedCost = ArchivedAttempt["costs"][number];
 type Entry = Extract<InspectionAssertionsRead, { readonly state: "available" }>["value"]["entries"][number];
@@ -123,7 +134,7 @@ export function buildRunArchive(source: InspectionFactSource, runId: string): Ru
   );
   return {
     run: {
-      niceevalVersion,
+      niceevalVersion: readNiceEvalVersion(),
       runId,
       invocationId: own.physical.invocationId,
       experimentId: own.physical.experimentId,

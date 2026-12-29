@@ -35,18 +35,18 @@ export interface LintRequest {
 }
 
 /** Aggregate counts of errors and warnings returned by a lint run. */
-export interface LintSummary {
+export type LintSummary = {
   readonly errors: number;
   readonly warnings: number;
-}
+};
 
 /** Structured outcome returned by linting a NiceEval project. */
-export interface LintResult {
+export type LintResult = {
   readonly filesScanned: number;
   readonly rulesRun: readonly LintRuleId[];
   readonly summary: LintSummary;
   readonly diagnostics: readonly LintDiagnostic[];
-}
+};
 
 /** Error raised when linting fails due to unknown rules, missing targets, or filesystem issues. */
 export class LintError extends Data.TaggedError("LintError")<{
