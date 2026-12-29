@@ -712,6 +712,10 @@ type ExperimentIdComesFromEntry = {
 export interface EvalAuthorFields {
   /** 一句话描述,展示在 `niceeval exp list --evals` 和 view 里;纯说明,不影响调度或打分。 */
   description?: string | undefined;
+  /** 简短展示标题,持久化到 eval-presentation 供报告与界面展示;纯展示元数据,不参与执行或判分身份。 */
+  readonly title?: string | undefined;
+  /** 所属领域或分类标签,持久化到 eval-presentation 供报告与界面分组;纯展示元数据,不参与执行或判分身份。 */
+  readonly domain?: string | undefined;
   /** 标签,供 CLI `--tag` 过滤和 view 分类;与 id 前缀过滤是两套独立的筛选维度。 */
   tags?: string[] | undefined;
   /**
@@ -769,6 +773,8 @@ export type ScoreEvalInput<Sandbox extends SandboxLayer | undefined = SandboxLay
 export interface EvalDefinitionFields<Sandbox extends SandboxLayer | undefined = SandboxLayer | undefined> {
   readonly requiredModelRoles: readonly string[];
   readonly description: string | undefined;
+  readonly title: string | undefined;
+  readonly domain: string | undefined;
   readonly tags: readonly string[];
   /**
    * 保留“作者省略”和“作者显式声明空 layer”的来源差异：Direct Agent 只允许前者，
@@ -989,6 +995,16 @@ export interface ExperimentAuthorFields extends ExperimentPresentationInput {
    * 见 docs/feature/experiments/library/README.md「labels」。
    */
   labels?: globalThis.Record<string, string | number> | undefined;
+  /**
+   * 基准套件分组坐标(规范化写入 `labels.suite`);纯报告归类元数据,不透传运行时,不参与执行或判分身份。
+   * 与 `labels.suite` 同时声明且值不同时在定义期抛出 `TypeError`。
+   */
+  readonly suite?: string | undefined;
+  /**
+   * 实验轨道分组坐标(规范化写入 `labels.track`);纯报告归类元数据,不透传运行时,不参与执行或判分身份。
+   * 与 `labels.track` 同时声明且值不同时在定义期抛出 `TypeError`。
+   */
+  readonly track?: string | undefined;
   /** 同一 eval 重复跑几次(结果各计一条 attempt);省略/CLI `--attempts` 覆盖时默认 1。 */
   attempts?: number | undefined;
   /** 一次重复(attempts > 1)里某次 attempt 通过后是否跳过剩余重复;省略默认 false(`attempts` 跑满、测完整通过率),

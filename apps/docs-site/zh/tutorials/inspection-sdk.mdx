@@ -10,7 +10,7 @@ description: "使用 niceeval/inspection/host 的 withInspectionReader 从本地
 
 ## 打开 Reader 并列出 Run
 
-`withInspectionReader` 负责打开 Record 并在回调结束时自动关闭连接，默认读取当前项目的 `.niceeval/record-4.sqlite`，也可通过 `recordPath` 读取 `niceeval run export --public` 导出的单文件：
+`withInspectionReader` 负责打开 Record 并在回调结束时自动关闭连接。默认读取当前项目的 `.niceeval/record-4.sqlite`，也可传入 `recordPath` 或内存中的 `recordBytes`（`Uint8Array`，与 `recordPath` 互斥）读取 `niceeval run export --public` 导出的单文件：
 
 ```ts
 import { withInspectionReader } from "niceeval/inspection/host";
@@ -39,25 +39,57 @@ await withInspectionReader(
 
 | 方法 | 返回内容 | 常见用途 |
 | --- | --- | --- |
-| `listRuns(filter?)` | 轻量 `InspectionRunHeader[]`（不含逐题明细） | 渲染索引表、按 `experimentPrefix` / `labels` / `states` 筛选 |
-| `readRunSnapshot(runId)` | 单次 Run 的元数据、评估描述与全部 `cells` | 生成单次发版成绩单或跨版本演进表 |
-| `readExperimentSnapshot(id, opts?)` | 实验最新计划快照与来源 `sourceRunIds` | 计算 A/B 增量与同步 README 汇总表 |
-| `readAttemptDetail(locator, opts?)` | 单条 Attempt 的断言、诊断、`notes`、对话轨迹、耗时与 diff | 静态站按需证据抽屉或失败归因分析 |
+| `listRuns(filter?)` | 轻量 `InspectionRunHeader[]`（含 `planDigest` 与聚合 `timingBreakdown`） | 渲染索引表、按 `experimentPrefix` / `labels` / `states` 筛选 |
+| `readRunSnapshot(runId)` | 单次 Run 的元数据、评估标题/领域与全部 `cells`（含 `assertionSummary`、`diffFileCount`、`timingBreakdown`） | 生成单次发版成绩单或跨版本演进表 |
+| `readExperimentSnapshot(id, opts?)` | 实验最新计划快照、来源 `sourceRunIds` 与单元格摘要 | 计算 A/B 增量与同步 README 汇总表 |
+| `readAttemptDetail(locator, opts?)` | 单条 Attempt 的断言、诊断、`notes`、对话轨迹、耗时拆解与 diff | 静态站按需证据抽屉或失败归因分析 |
 
 ## 按需读取 Attempt 详情并控制体积
 
-为静态站点生成按需加载的详情 JSON 时，用 `readAttemptDetail` 的选项限制轨迹条数、文本截断长度与内联 diff 体积，并自动跳过 lockfile 与缓存目录：
+为静态站点生成按需加载的详情 JSON 时，用 `readAttemptDetail` 的选项限制轨迹条数、文本与工具预览长度以及内联 diff 体积，并自动跳过 lockfile 与缓存目录。需要回读被截断的长轨迹项时，传入 `expandTruncatedTrace: true`：
 
 ```ts
 const detail = await reader.readAttemptDetail(locator, {
   maxTraceItems: 120,
   maxTextChars: 2400,
+  maxToolPreviewChars: 1200,
   maxTimingActivities: 48,
   maxInlinedDiffFiles: 18,
   maxDiffFileBytes: 16_000,
   ignoreLockfiles: true,
 });
 ```
+
+## 编程导出、便携交换包与跨运行时分析
+
+无需派生 CLI 子进程即可在 Node.js 中导出便携文件或 SQLite 无关的 JSON 交换包，并在浏览器或静态站中直接复算可比性与稳定性统计：
+
+```ts
+import {
+  areRunsComparable,
+  createBundleInspectionReader,
+  decodeInspectionBundle,
+  encodeInspectionBundle,
+  pairToolCalls,
+  selectCurrentComparableRuns,
+  summarizeRunStability,
+} from "niceeval/inspection";
+import { exportInspectionBundle, exportRecordBytes } from "niceeval/inspection/host";
+
+const { bytes } = await exportRecordBytes({ cwd: process.cwd(), experimentPrefixes: ["skill-ab/"], public: true });
+const bundle = await exportInspectionBundle({ recordBytes: bytes });
+const json = encodeInspectionBundle(bundle);
+
+const browserReader = createBundleInspectionReader(decodeInspectionBundle(json));
+const runs = await browserReader.listRuns();
+const comparable = selectCurrentComparableRuns(
+  await Promise.all(runs.map((run) => browserReader.readRunSnapshot(run.runId))),
+);
+```
+
+- `exportRecord` / `exportRecordBytes` / `exportInspectionBundle`（`niceeval/inspection/host`）：以编程方式导出单文件便携 Record、内存字节或版本化的 `niceeval.inspection-bundle/v1` 交换包。
+- `areRunsComparable`、`selectCurrentComparableRuns`、`inferRunTrack`、`selectFreshCells` 与 `summarizeRunStability`（`niceeval/inspection`）：按 `planDigest` 与 `definitionDigest` 校验跨 Run 可比性并计算独立运行稳定性。
+- `summarizeAttemptTimingBreakdown`、`aggregateTimingBreakdowns`、`pairToolCalls` 与 `parseShellToolCall`（`niceeval/inspection`）：拆解准备/Agent/断言/收尾耗时，并按 `toolOccurrenceId` 配对工具调用与结果。
 
 ## 公开展示前的双层脱敏
 

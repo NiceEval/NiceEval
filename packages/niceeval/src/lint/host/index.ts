@@ -34,11 +34,13 @@ export interface LintRequest {
   readonly rules: readonly string[] | undefined;
 }
 
+/** Aggregate counts of errors and warnings returned by a lint run. */
 export interface LintSummary {
   readonly errors: number;
   readonly warnings: number;
 }
 
+/** Structured outcome returned by linting a NiceEval project. */
 export interface LintResult {
   readonly filesScanned: number;
   readonly rulesRun: readonly LintRuleId[];
@@ -46,6 +48,7 @@ export interface LintResult {
   readonly diagnostics: readonly LintDiagnostic[];
 }
 
+/** Error raised when linting fails due to unknown rules, missing targets, or filesystem issues. */
 export class LintError extends Data.TaggedError("LintError")<{
   readonly code: "unknown-rule" | "target-not-found" | "filesystem" | "discovery";
   readonly message: string;

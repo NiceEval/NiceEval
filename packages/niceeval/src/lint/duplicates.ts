@@ -26,7 +26,7 @@ import {
 import { compareDiagnostics, ruleMeta, type LintDiagnostic } from "./catalog.ts";
 import { isSuppressed, type SuppressionIndex } from "./suppressions.ts";
 
-const METADATA_PROPERTIES = new Set(["displayName", "description", "labels"]);
+const METADATA_PROPERTIES = new Set(["displayName", "description", "labels", "suite", "track"]);
 
 export interface ParsedExperimentEntry {
   readonly absolutePath: string;
@@ -114,7 +114,7 @@ function collectMetadataOmissions(
  * Produces a path-independent normalized AST representation of an Experiment
  * entry without importing or executing user code: resolves relative import and
  * `new URL("./...", import.meta.url)` paths to project-root POSIX paths, strips
- * `displayName` / `description` / `labels` / `export const id`, and strips
+ * `displayName` / `description` / `labels` / `suite` / `track` / `export const id`, and strips
  * whitespace and comments.
  */
 function pathIndependentExperimentSignature(

@@ -1,6 +1,8 @@
 // @concord-file
 // @concord-implements docs/feature/run/cli.md
 import { createHash } from "node:crypto";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import {
   assertNoUnredactedSecrets,
   redactPublicText,
@@ -8,7 +10,13 @@ import {
   type PublicRedactionOptions,
   type PublicRedactionSecret,
 } from "../../inspection/redaction.ts";
+import {
+  IdentityManifestsAttachmentSchema,
+  validateIdentityManifestsAttachment,
+  type IdentityManifestsAttachment,
+} from "../../record/family/identity-manifests/schema.ts";
 import { RECORD_ATTACHMENT_OWNERS } from "../../record/model/core.ts";
+import { isCanonicalProjectRelativePath, isSha256Digest } from "../../record/model/identifiers.ts";
 import { ATTACHMENT_PAYLOAD_HANDLE } from "../../record/sqlite/attachment-payload.ts";
 import { recordStatement, type RecordDatabase } from "../../record/sqlite/database.ts";
 import { sqliteError } from "../../record/sqlite/errors.ts";
@@ -36,7 +44,6 @@ const DEFAULT_MAX_DIFF_FILE_BYTES = 16_000;
 const DROPPED_PUBLIC_FAMILIES = new Set([
   "niceeval.sandbox-commands",
   "niceeval.interaction-log",
-  "niceeval.identity-manifests",
   "niceeval.artifacts",
   "niceeval.turn-contexts",
   "niceeval.execution-traces",
@@ -234,6 +241,66 @@ function transformFileEndpoint(
   };
 }
 
+function sanitizePublicIdentityManifests(
+  parsed: unknown,
+  attachmentId: string,
+  redactionOptions: PublicRedactionOptions,
+): IdentityManifestsAttachment {
+  const decoded = Schema.decodeUnknownResult(IdentityManifestsAttachmentSchema)(parsed);
+  if (Result.isFailure(decoded)) {
+    throw sqliteError(
+      "record-content-invalid",
+      "public-export",
+      `Attachment niceeval.identity-manifests (${attachmentId}) failed schema validation`,
+    );
+  }
+
+  const entries = decoded.success.entries.map((entry) => {
+    const evalSource: Record<string, (typeof entry.source)[string]> = {};
+    for (const [path, digest] of Object.entries(entry.source)) {
+      if (path.startsWith("experiments/")) continue;
+      if (!isCanonicalProjectRelativePath(path) || !isSha256Digest(digest)) {
+        throw sqliteError(
+          "record-content-invalid",
+          "public-export",
+          `Attachment niceeval.identity-manifests (${attachmentId}) has invalid source entry ${path}`,
+        );
+      }
+      evalSource[path] = digest;
+    }
+
+    const evalData: Record<string, (typeof entry.data)[string]> = {};
+    for (const [path, digest] of Object.entries(entry.data)) {
+      if (!isCanonicalProjectRelativePath(path) || !isSha256Digest(digest)) {
+        throw sqliteError(
+          "record-content-invalid",
+          "public-export",
+          `Attachment niceeval.identity-manifests (${attachmentId}) has invalid data entry ${path}`,
+        );
+      }
+      evalData[path] = digest;
+    }
+
+    return {
+      evalId: entry.evalId,
+      niceeval: redactPublicValue(entry.niceeval, redactionOptions),
+      config: {},
+      source: evalSource,
+      data: evalData,
+    };
+  });
+
+  const sanitized: IdentityManifestsAttachment = { entries };
+  if (validateIdentityManifestsAttachment(sanitized).length > 0) {
+    throw sqliteError(
+      "record-content-invalid",
+      "public-export",
+      `Sanitized niceeval.identity-manifests (${attachmentId}) failed validation`,
+    );
+  }
+  return sanitized;
+}
+
 /**
  * Writes one Attachment as redacted, pruned, schema-valid content with recomputed digests. The caller owns the
  * transaction and the owner's phase, and computes closure digests from what this wrote.
@@ -276,7 +343,9 @@ export function publicAttachmentWriter(config: PublicExportConfig): {
     const pendingContents = new Map<string, Uint8Array>();
     let transformed: unknown;
 
-    if (family === "niceeval.assertions") {
+    if (family === "niceeval.identity-manifests") {
+      transformed = sanitizePublicIdentityManifests(parsed, attachmentId, redactionOptions);
+    } else if (family === "niceeval.assertions") {
       transformed = redactPublicValue(stripAssertionContentMaterials(parsed), redactionOptions);
     } else if (family === "niceeval.agent-turns") {
       transformed = pruneAgentTurns(parsed, redactionOptions, maxTurnTextChars, maxToolTextChars);

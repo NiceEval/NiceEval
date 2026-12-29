@@ -177,6 +177,11 @@ export default defineExperiment({
 求值后的 labels、配置 manifest 和 identity 属于这次 Run 的不可变配置上下文。历史 Run 不随源码改变；再次运行会保存当前值。
 labels 按原值类型保存字符串或有限数值；数值 `0` 与字符串 `"0"` 是不同坐标，JSON 读取保留各自类型。
 
+`defineExperiment()` 同时提供两个常用分组坐标简写：`suite?: string` 与 `track?: string`。
+两者在定义期校验为去首尾空白后的非空字符串，规范化并入 `labels.suite` 与 `labels.track`；省略且未声明 `labels` 时保持原有空映射不变。
+若与 `labels.suite` 或 `labels.track` 同时声明且值不一致，定义期直接抛出 `TypeError`。
+与 `labels` 一样，两者仅用于报告分组，不透传给 Agent 或 Eval，也不参与执行身份或判分身份。
+
 隧道 URL、临时服务地址和实际服务版本在运行时才知道，因此不写进 `flags` 或 `labels`。Hook 可以通过闭包把它交给后续的 Agent factory 或 Sandbox command；这不授予 Hook 通用 Record writer。
 
 运行时观测只有语义正好落入 NiceEval 已发布 typed collector 或 Adapter 能力时，才会进入九个固定 family 中对应的 Assertions、source receipt、File Changes、Sources 或 Artifacts。每个 collector 的 owner、payload 与 blob closure 都由 NiceEval 定义。
@@ -295,9 +300,11 @@ type ExperimentGroupIdentity =
 
 内建 `Remote(config?)`（导出自 `niceeval/reporters`）实现中立的 HTTP 上报协议，上报失败只作降级记录，不中断本地运行：
 
-- 通过 `config.url` 或环境变量 `NICEEVAL_REPORT_URL` 指定接收端地址，用 `config.project` 或 `NICEEVAL_REPORT_PROJECT` 指定项目标识（省略时取项目目录名），设置 `NICEEVAL_REPORT_DISABLE=1` 关闭。配置了 `NICEEVAL_REPORT_URL` 且未显式声明 `Remote()` 时，CLI 会自动挂载默认 `Remote()`。
-- 实时阶段与评测事件以 JSON `POST` 至 `${baseUrl}/api/projects/${slug}/live`；`invocation:saved` 时默认按 `--public` 脱敏导出便携 `.niceeval` 文件，并以二进制 `POST` 至 `${baseUrl}/api/projects/${slug}/upload`（可选显示名经请求头 `X-NiceEval-Project-Name` 传递）。
+- 通过 `config.url` 或 `NICEEVAL_REPORT_URL` 指定接收端地址，`config.project` 或 `NICEEVAL_REPORT_PROJECT` 指定项目标识（省略时取项目目录名），设 `NICEEVAL_REPORT_DISABLE=1` 关闭。配置了 `NICEEVAL_REPORT_URL` 且未显式声明 `Remote()` 时，CLI 自动挂载默认 `Remote()`。
+- 通过 `config.token` 或 `NICEEVAL_REPORT_TOKEN` 配置 Bearer 鉴权；当 `config.headers` 未显式设置 `Authorization` 时，实时与上传请求都会附带 `Authorization: Bearer <token>`，并统一发送协议版本头 `X-NiceEval-Remote-Protocol: niceeval.remote/v1`。
+- 实时事件以 JSON `POST` 至 `${baseUrl}/api/projects/${slug}/live`，`eval:complete` 事件在可用时携带 `score` 与 `tokens` 指标；`invocation:saved` 时默认按 `--public` 脱敏导出便携 `.niceeval` 文件，并以二进制 `POST` 至 `${baseUrl}/api/projects/${slug}/upload`（可选显示名经 `X-NiceEval-Project-Name` 传递）。
 - 接收端返回 JSON 中的 `url` 字段非空时，终端输出该地址作为报告入口；核心不硬编码特定平台域名或前端路由。
+- `niceeval/reporters` 同时导出完整远端协议常量、Effect Schema 与解码器（`REMOTE_PROTOCOL_VERSION`、`REMOTE_PROJECT_NAME_HEADER`、`REMOTE_PROTOCOL_VERSION_HEADER`、`RemoteLiveEventSchema`、`RemoteLiveBatchPayloadSchema`、`RemoteLivePayloadSchema`、`RemoteUploadResponseSchema`、`decodeRemoteLiveEvent`、`decodeRemoteLivePayload` 与 `decodeRemoteUploadResponse`），供接收端服务复用同一协议契约。
 
 ## 相关阅读
 

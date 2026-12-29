@@ -18,6 +18,12 @@ Eval 和 Experiment 的入口模块都可以在默认导出旁声明一个稳定
 一个 Eval 入口导出多题时，声明固定整组 ID 的前缀。对象继续追加业务 key，数组继续追加四位序号。外部 Eval 仍在最前面加消费项目的挂载前缀。
 声明 ID 的入口移动后保留原 ID。复制后要独立采样，为副本声明另一个 ID；若原件与副本同时声明同一 ID，发现失败。
 
+## 展示元数据：`title` 与 `domain` {#eval-display-metadata}
+
+`defineEval()` 与 `defineScoreEval()` 支持可选展示字段 `title?: string` 与 `domain?: string`。
+两者在定义期校验为去首尾空白后的非空字符串，传入非字符串或空白字符串时同步抛出 `TypeError`。
+`title` 与 `domain` 仅属于展示信息，写入 `evalPresentation` 附件并由 Inspection 读取器回读；两者不进入执行身份或判分身份，修改它们不会导致已有结果失效。
+
 ## 自定义应用
 
 `defineAdapter` 从 `niceeval` 导出。作者在 `create(ctx)` 中返回一个普通对象，其字段与方法成为评估的 `t`。

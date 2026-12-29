@@ -15,11 +15,11 @@ Run 保存已发布 Attempt 与运行生命周期事实，固定 Inspection Oper
 | Docker profile、image cache 与 BuildKit 管理 CLI | `packages/niceeval/src/docker/cli/contribution.ts` 拥有 `niceeval docker` 命令树；Docker-owned cache/profile 操作不进入通用 Sandbox contract |
 | Sandbox 留存与 orphan 管理 CLI | `packages/niceeval/src/sandbox/cli/contribution.ts` 拥有 `niceeval sandbox`，调用 Sandbox 自己的 detached/registry 操作；不加载 Eval 配置 |
 | Eval catalog | `packages/niceeval/src/eval/host/` 拥有 Eval 发现投影；`niceeval exp list --evals` 由 `packages/niceeval/src/experiment/host/cli/` 呈现 |
-| 静态品味检查 CLI | `packages/niceeval/src/lint/{catalog,suppressions,ast-rules,duplicates}.ts` 与 `lint/{host,cli}/` 拥有 `niceeval lint` 的静态检查与重复 Experiment 检测 |
+| 静态品味检查 CLI 与编程入口 | `packages/niceeval/src/lint/{catalog,suppressions,ast-rules,duplicates}.ts`、`lint/{host,cli}/` 拥有 `niceeval lint` 静态检查；`lint/public.ts` 提供 `niceeval/lint` 编程入口 |
 | Experiment 命令与 Invocation status | `packages/niceeval/src/experiment/host/` 的内部 typed operations 与 `cli/` contributions；公开 decoder 由 `packages/niceeval/src/experiment/index.ts` 导出；Runner 与 session 存储保持 Host 私有 |
 | 项目初始化 | `packages/niceeval/src/project/` 的 Host operation、平台 capability 与 `init` contribution |
-| Run 发现、读取、删除与 recovery | `packages/niceeval/src/run/host/index.ts` 是内部 Node Host；`packages/niceeval/src/run/index.ts` 是公开 decoder；`runtime.ts` 保留真实 Service requirement，供 CLI bootstrap 组合；`packages/niceeval/src/record/` 是内部 SQLite adapter，不是公开边界 |
-| 固定运行后 discovery、detail 与 comparison | `packages/niceeval/src/inspection/{protocol,public,select,facts,source,sources}.ts`：`protocol.ts` 的 typed registry 是 operation 全集的唯一出处，并唯一派生 request、success、explanation、failure、Schema、公开类型与 decoder；`niceeval/inspection` 是唯一纯跨运行时公开入口。Node CLI 与 View Host 都在 Node 进程内打开 Run facts 并调用内部 selector；浏览器只经 HTTP 取得关闭后的 document。 |
+| Run 发现、读取、删除、导出与 recovery | `packages/niceeval/src/run/host/index.ts` 是内部 Node Host，`run/host/export.ts` 提供由 `niceeval/inspection/host` 导出的便携 Record 编程导出；`packages/niceeval/src/run/index.ts` 是公开 decoder；`runtime.ts` 保留真实 Service requirement，供 CLI bootstrap 组合；`packages/niceeval/src/record/` 是内部 SQLite adapter，不是公开边界 |
+| 固定运行后 discovery、detail、comparison、分析与交换包 | `packages/niceeval/src/inspection/{protocol,public,select,facts,source,sources,timing-breakdown,analysis,bundle,redaction}.ts`：`protocol.ts` 拥有固定操作全集，`timing-breakdown.ts`、`analysis.ts` 与 `bundle.ts` 提供纯跨运行时耗时拆解、可比性/稳定性分析与 `niceeval.inspection-bundle/v1` 交换包，统一经 `niceeval/inspection` 导出。Node 侧 `inspection/host.ts` 提供 `withInspectionQuery`、`withInspectionReader` 与编程导出。 |
 | `show` / `compare` 与 runtime View | `packages/niceeval/src/show/`、`packages/niceeval/src/inspection/cli/` 与 `packages/niceeval/src/view/`；Delivery 不重新解释 Run facts |
 
 `packages/niceeval/src/cli/bootstrap.ts` 只能组合这些 Host、source adapter 与 Feature contribution。它不直接调用 `packages/niceeval/src/runner/`、内部 SQLite reader、family decoder 或
@@ -81,7 +81,8 @@ direct read、reference closure 或完整性检查需要它时返回 `family-def
 | Eval 与公开定义类型 | `packages/niceeval/src/{index,types}.ts`、`packages/niceeval/src/eval/` |
 | Adapter 接口、单一强类型 `t` 与共享契约 | `packages/niceeval/src/adapter.ts`；`define.ts` 共享评估定义，`context/assert-first.ts` 共享值断言与分组，`runner/attempt.ts` 拥有共同 Attempt 生命周期，`record/model/run-context.ts` 拥有持久身份 |
 | Agent 与 Adapter public API | `packages/niceeval/src/agents/`（`niceeval/adapter` 导出入口）与 `packages/niceeval/src/adapter.ts` |
-| Sandbox provider 与生命周期 | `packages/niceeval/src/sandbox/` |
+| Sandbox provider、声明式预设与生命周期 | `packages/niceeval/src/sandbox/`（含 `presets.ts` 声明式准备预设与宿主机端点预检） |
+| 内置 Reporter 与远端上报协议 | `packages/niceeval/src/runner/reporters/`（含 `remote-protocol.ts` 协议 Schema/解码器与 `remote.ts` 上报器，经 `niceeval/reporters` 导出） |
 | 用户 State、service module 与 SQLite worker | `packages/niceeval/src/user-database/{client,path,protocol,repository,storage-worker}.ts` 与 `user-database/repositories/` 拥有单一存储格式、原子初始化与具名 Repository。 |
 | 第一方 Insight SPA、loopback session 与运行时资源 | `packages/niceeval/src/view/`；读取同一 PublicationCutoff 上的固定 Inspection query，不能成为作者 renderer 管线。 |
 

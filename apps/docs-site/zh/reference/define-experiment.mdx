@@ -105,6 +105,24 @@ labels 不透传 ctx / t(agent 和 eval 看不见)、不参与可比性配置(�
 分组。`line` 键被默认报告识别:组内任一实验声明了它,散点按线归类并连线。
 见 docs/feature/experiments/library/README.md「labels」。
 
+#### `suite`
+
+```ts
+readonly suite?: string | undefined;
+```
+
+基准套件分组坐标(规范化写入 `labels.suite`);纯报告归类元数据,不透传运行时,不参与执行或判分身份。
+与 `labels.suite` 同时声明且值不同时在定义期抛出 `TypeError`。
+
+#### `track`
+
+```ts
+readonly track?: string | undefined;
+```
+
+实验轨道分组坐标(规范化写入 `labels.track`);纯报告归类元数据,不透传运行时,不参与执行或判分身份。
+与 `labels.track` 同时声明且值不同时在定义期抛出 `TypeError`。
+
 #### `attempts`
 
 ```ts

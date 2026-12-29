@@ -9,12 +9,14 @@
 import type { InspectionQuery } from "niceeval/inspection";
 
 declare function withInspectionQuery<A>(
-  input: { readonly cwd: string; readonly recordPath?: string },
+  input: { readonly cwd?: string; readonly recordPath?: string; readonly recordBytes?: Uint8Array },
   read: (query: InspectionQuery) => A | Promise<A>,
 ): Promise<A>;
 ```
 
-`cwd` 指向项目目录。省略 `recordPath` 时读取项目 Record，指定时按 CLI `--record` 的规则读取外部 Record。
+`cwd` 指向项目目录，省略时默认 `process.cwd()`。省略 `recordPath` 与 `recordBytes` 时读取项目 Record。
+传入 `recordPath` 时按 CLI `--record` 的规则读取外部 Record；传入 `recordBytes` 时在受管 `0o700` 临时目录中读取便携 Record 字节，作用域结束自动清理。
+`recordPath` 与 `recordBytes` 互斥，同时传入会直接拒绝。
 查询对象通过 `inspect(operation)` 执行固定 operation，返回对应的成功 document。失败时 Promise 拒绝。
 
 一次调用固定一个 `PublicationCutoff`。Host 在回调返回或失败后释放 reader。
@@ -143,12 +145,33 @@ Record 只能证明已记录的计划；读取可移植文件不加载项目代�
 
 ### 读取方法
 
-- `listRuns(filter?)`：按 `experimentPrefix`、`experimentIds`、`runIds`、`labels` 或 `states` 筛选 Run，返回包含模型、`flags`、`labels`、覆盖度、Verdict 计数、分数（含 `rawEarned` 与 `zeroedByGateCount`）、费用、Token 用量与总耗时的 `InspectionRunHeader[]`。
-- `readExperimentSnapshot(experimentId, options?)`：按上述范围与 `InspectionExperimentSnapshotOptions` 返回 `InspectionExperimentSnapshot`，包含每个 Eval 的 `description`、`tags`、`definitionDigest` 以及每个位置的 `originRunId` 与 `@locator`。
-- `readRunSnapshot(runId)`：按明确指定的 ID 读取一次 Run（包括历史 Run），返回该次封存的 Eval 展示信息与全部位置。
-- `readAttemptDetail(locator, options?)`：一次汇总 `attempt.get`、`attempt.assertions`（展平 `rationale`、`citations` 与 `observedSummary`）、有界 `trace`、`timing`、默认跳过 lockfile 与构建缓存目录的有界 `diff`、`diagnostics`、`notes` 与 `agentInstall`。
+- `listRuns(filter?)`：按 `experimentPrefix`、`experimentIds`、`runIds`、`labels` 或 `states` 筛选 Run，返回 `InspectionRunHeader[]`。
+  每项包含模型、`flags`、`labels`、覆盖度、Verdict 计数、分数（含 `rawEarned` 与 `zeroedByGateCount`）、费用、Token 用量、总耗时、`planDigest` 与聚合 `timingBreakdown`。
+- `readExperimentSnapshot(experimentId, options?)`：返回 `InspectionExperimentSnapshot`，包含 `planDigest`、聚合 `timingBreakdown`，各 Eval 的 `title`、`domain`、`description`、`tags`、`definitionDigest`，以及各单元格的 `originRunId`、`@locator`、`timingBreakdown`、`assertionSummary` 与 `diffFileCount`。
+- `readRunSnapshot(runId)`：按明确指定的 ID 读取一次 Run（包括历史 Run），返回该次封存的 Eval 展示信息（含 `title`、`domain`）、`planDigest`、聚合 `timingBreakdown` 与全部单元格明细。
+- `readAttemptDetail(locator, options?)`：汇总 `attempt.get`、`attempt.assertions`（展平 `rationale`、`citations` 与 `observedSummary`）、有界 `trace`、`timing`（含 `sequence` 与 `timingBreakdown`）、有界 `diff`、`diagnostics`、`notes` 与 `agentInstall`。
+  `tool-result` 项保留 `toolOccurrenceId` 以与 `tool-call` 配对；选项支持 `maxToolPreviewChars` 控制工具预览上限，以及 `expandTruncatedTrace: true` 自动按 `attempt.trace.detail` 展开截断的轨迹项。
 
-快照中的 `evals[evalId].definitionDigest` 供跨 Experiment 核对同名题目。它摘要封存的 Eval 源码、依赖、受管数据和评分算法，排除 `experiments/` 下的实验声明及模型配置。缺少可读的身份清单时返回 `null`。比较成绩还应核对题目、尝试序号与各题满分。这个摘要不能替代执行前的复用判定。
+`withInspectionReader` 同样接受可选 `cwd` 与 `recordBytes?: Uint8Array`（与 `recordPath` 互斥），可在不手写临时文件的情况下读取内存中的便携 Record。
+
+快照中的 `evals[evalId].definitionDigest` 供跨 Experiment 核对同名题目。它摘要封存的 Eval 源码、依赖、受管数据和评分算法，排除 `experiments/` 下的实验声明及模型配置。缺少可读的身份清单时返回 `null`。
+`planDigest` 按排序后的单元格计划、各题 `definitionDigest` 与 `scoreMax` 计算 SHA-256，任一题缺少 `definitionDigest` 时返回 `null`。这个摘要不能替代执行前的复用判定。
+
+### 编程导出与便携交换包 {#programmatic-export-and-bundle}
+
+`niceeval/inspection/host` 同时导出三个 Node 编程导出函数，供外部报告站、接收服务与 CI 脚本使用，无需派生 CLI 子进程：
+
+- `exportRecord(options)`：按 `runIds` 或 `experimentPrefixes` 导出单文件便携 Record（支持 `public`、`envFile`、`overwrite`），返回 `{ runIds, experimentIds }`。
+- `exportRecordBytes(options)`：经 `0o700` 临时目录导出并返回 `{ bytes, runIds, experimentIds }`，完成后自动清理临时目录。
+- `exportInspectionBundle(options)`：读取匹配 Run 及其已发布 Attempt 详情，组装独立于 SQLite 格式的 `InspectionBundleV1` 快照。
+
+### 跨运行时分析、时间拆解、交换包与脱敏 {#browser-neutral-utilities}
 
 配置 `redaction` 后，读取器在结果越过 SDK 边界前自动脱敏凭据模式、宿主机用户路径与显式密钥，并执行 fail-closed 泄漏检查；检测到任何未脱敏密钥时抛出 `PublicRedactionError`（`code: "unredacted-secret-detected"`）。
-跨运行时协议入口 `niceeval/inspection` 同时导出纯脱敏函数 `redactPublicText`、`redactPublicValue`、`assertNoUnredactedSecrets`、`PublicRedactionError` 以及全部读取器返回类型，不依赖 Node.js。
+`redactPublicText` 与 `redactPublicValue` 覆盖 PEM 私钥、`Bearer` / `Basic` 认证头、`Cookie` / `Set-Cookie`、URI userinfo、常见 API Token 与 JWT、大小写无关的凭据键值与参数，以及 Unix 和 Windows 用户目录路径。
+
+跨运行时入口 `niceeval/inspection` 不依赖 Node.js，除协议 Schema、脱敏函数与全部读取器返回类型外，还导出以下纯函数与 Schema：
+
+- **耗时拆解与工具配对**：`summarizeAttemptTimingBreakdown`、`aggregateTimingBreakdowns`、`parseShellToolCall` 与 `pairToolCalls`。
+- **可比性与稳定性分析**：`hasCompleteRunResults`、`areRunsComparable`、`selectCurrentComparableRuns`、`inferRunTrack`、`selectFreshCells` 与 `summarizeRunStability`。
+- **SQLite 无关的便携交换包**：`INSPECTION_BUNDLE_SCHEMA_VERSION`（`"niceeval.inspection-bundle/v1"`）、`InspectionBundleV1Schema`、`encodeInspectionBundle`、`decodeInspectionBundle`、`InspectionBundleDecodeError` 与纯内存只读读取器 `createBundleInspectionReader`。

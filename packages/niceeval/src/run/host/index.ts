@@ -22,12 +22,21 @@ const deleteRun: RunHost["delete"] = (request) =>
 const recover: RunHost["recover"] = (request) =>
   Effect.suspend(() => rawRunHost.recover(request)).pipe(Effect.provide(ProjectStateDatabaseLive, { local: true }));
 
+/** High-level Node Run lifecycle Host for listing, inspecting, deleting, and recovering project Runs. */
 export const runHost: RunHost = Object.freeze({
   list,
   get,
   delete: deleteRun,
   recover,
 });
+export {
+  exportRecord,
+  exportRecordBytes,
+  type ExportRecordBytesOptions,
+  type ExportRecordBytesResult,
+  type ExportRecordOptions,
+  type ExportRecordReceipt,
+} from "./export.ts";
 export {
   RunDeleteError,
   RunReadError,

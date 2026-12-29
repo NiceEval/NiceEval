@@ -38,6 +38,22 @@ description?: string | undefined;
 
 一句话描述,展示在 `niceeval exp list --evals` 和 view 里;纯说明,不影响调度或打分。
 
+#### `title`
+
+```ts
+readonly title?: string | undefined;
+```
+
+简短展示标题,持久化到 eval-presentation 供报告与界面展示;纯展示元数据,不参与执行或判分身份。
+
+#### `domain`
+
+```ts
+readonly domain?: string | undefined;
+```
+
+所属领域或分类标签,持久化到 eval-presentation 供报告与界面分组;纯展示元数据,不参与执行或判分身份。
+
 #### `tags`
 
 ```ts

@@ -3,25 +3,27 @@
 // Failures are best-effort and never interrupt or fail the local run.
 
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { Result, Schema } from "effect";
-import type { Reporter, ReporterEvent } from "../../types.ts";
+import type { EvalResult, Reporter, ReporterEvent } from "../../types.ts";
 import { projectLifecyclePhase } from "../../inspection/lifecycle.ts";
 import { reportActivity } from "../feedback/sink.ts";
 import type { InvocationReceipt } from "../types.ts";
+import {
+  REMOTE_PROJECT_NAME_HEADER,
+  REMOTE_PROTOCOL_VERSION,
+  REMOTE_PROTOCOL_VERSION_HEADER,
+  decodeRemoteUploadResponse,
+  type RemoteEvalScore,
+  type RemoteEvalTokens,
+  type RemoteLiveEvent,
+  type RemoteLivePayload,
+} from "./remote-protocol.ts";
+
+export { REMOTE_PROJECT_NAME_HEADER } from "./remote-protocol.ts";
 
 const REMOTE_REPORTER_TAG = Symbol.for("niceeval.reporter.remote");
-export const REMOTE_PROJECT_NAME_HEADER = "X-NiceEval-Project-Name";
-
-const RemoteUploadResponseSchema = Schema.Struct({
-  importedRunIds: Schema.optional(Schema.Array(Schema.String)),
-  updatedRunIds: Schema.optional(Schema.Array(Schema.String)),
-  url: Schema.optional(Schema.String),
-});
-
-const decodeUploadResponse = Schema.decodeUnknownResult(RemoteUploadResponseSchema);
 
 /** Configuration for the built-in Remote HTTP reporter. */
 export interface RemoteConfig {
@@ -31,6 +33,8 @@ export interface RemoteConfig {
   project?: string | undefined;
   /** Optional display name sent to the receiver when creating or updating the project. */
   projectName?: string | undefined;
+  /** Optional bearer token sent as `Authorization: Bearer <token>`. Defaults to NICEEVAL_REPORT_TOKEN. */
+  token?: string | undefined;
   /** Stream live progress events while the invocation runs. Defaults to true. */
   live?: boolean | undefined;
   /** Export and upload the sealed `.niceeval` record when the invocation is saved. Defaults to true. */
@@ -49,6 +53,7 @@ export interface RemoteConfig {
 
 type TaggedReporter = Reporter & { readonly [REMOTE_REPORTER_TAG]?: true };
 
+/** Returns whether a Reporter instance was created by {@link Remote}. */
 export function isRemoteReporter(reporter: Reporter): boolean {
   return (reporter as TaggedReporter)[REMOTE_REPORTER_TAG] === true;
 }
@@ -57,6 +62,20 @@ function normalizeUrl(raw: string | undefined): string | null {
   const trimmed = raw?.trim();
   if (!trimmed) return null;
   return trimmed.replace(/\/+$/, "");
+}
+
+function normalizeToken(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : null;
+}
+
+function hasHeaderCaseInsensitive(
+  headers: Readonly<globalThis.Record<string, string>> | undefined,
+  name: string,
+): boolean {
+  if (!headers) return false;
+  const target = name.toLowerCase();
+  return Object.keys(headers).some((key) => key.toLowerCase() === target);
 }
 
 function sanitizeSlug(raw: string): string {
@@ -73,6 +92,41 @@ function isDisabledByEnv(): boolean {
   return flag === "1" || flag === "true";
 }
 
+function nonNegativeFinite(value: number | undefined): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function nonNegativeSafeInt(value: number | undefined): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function extractRemoteScore(result: EvalResult): RemoteEvalScore | undefined {
+  const scoreResult = result.scoreResult;
+  if (scoreResult?.status !== "scored" || !Number.isFinite(scoreResult.score)) return undefined;
+  return {
+    earned: scoreResult.score,
+    ...(Number.isFinite(scoreResult.rawScore) ? { rawEarned: scoreResult.rawScore } : {}),
+    zeroedByGate: scoreResult.zeroedByGate,
+  };
+}
+
+function extractRemoteTokens(usage: EvalResult["usage"]): RemoteEvalTokens | undefined {
+  if (!usage) return undefined;
+  const inputBuckets = [usage.inputTokens, usage.cacheReadTokens, usage.cacheCreationTokens].filter(
+    (value): value is number => nonNegativeSafeInt(value) !== undefined,
+  );
+  const inputSum = inputBuckets.length > 0 ? inputBuckets.reduce((sum, value) => sum + value, 0) : undefined;
+  const input = nonNegativeSafeInt(inputSum);
+  const output = nonNegativeSafeInt(usage.outputTokens);
+  const requests = nonNegativeSafeInt(usage.requests);
+  if (input === undefined && output === undefined && requests === undefined) return undefined;
+  return {
+    ...(input === undefined ? {} : { input }),
+    ...(output === undefined ? {} : { output }),
+    ...(requests === undefined ? {} : { requests }),
+  };
+}
+
 /**
  * Built-in Remote reporter: pushes live execution progress and automatically
  * uploads the sealed `.niceeval` record once the invocation publishes locally.
@@ -80,6 +134,8 @@ function isDisabledByEnv(): boolean {
 export function Remote(config: RemoteConfig = {}): Reporter {
   const baseUrl = normalizeUrl(config.url ?? process.env.NICEEVAL_REPORT_URL);
   const configuredProject = config.project ?? process.env.NICEEVAL_REPORT_PROJECT;
+  const token = normalizeToken(config.token ?? process.env.NICEEVAL_REPORT_TOKEN);
+  const hasExplicitAuthorization = hasHeaderCaseInsensitive(config.headers, "authorization");
   const liveEnabled = config.live !== false;
   const uploadEnabled = config.uploadRecord !== false;
   const redact = config.redact !== false;
@@ -101,18 +157,31 @@ export function Remote(config: RemoteConfig = {}): Reporter {
   let uploaded = false;
   let uploadedRunIds: string[] = [];
 
-  const postLive = async (payload: globalThis.Record<string, unknown>): Promise<void> => {
+  const buildHeaders = (contentType: string, projectNameHeader?: string): globalThis.Record<string, string> => {
+    const headers: globalThis.Record<string, string> = {
+      "Content-Type": contentType,
+      [REMOTE_PROTOCOL_VERSION_HEADER]: REMOTE_PROTOCOL_VERSION,
+      ...(token !== null && !hasExplicitAuthorization ? { Authorization: `Bearer ${token}` } : {}),
+      ...config.headers,
+    };
+    if (projectNameHeader !== undefined) {
+      headers[REMOTE_PROJECT_NAME_HEADER] = projectNameHeader;
+    }
+    return headers;
+  };
+
+  const postLive = async (event: RemoteLiveEvent): Promise<void> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), liveTimeoutMs);
     timer.unref?.();
+    const payload: RemoteLivePayload = config.projectName
+      ? { events: [event], projectName: config.projectName }
+      : event;
     try {
       await fetch(`${baseUrl}/api/projects/${encodeURIComponent(projectSlug)}/live`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...config.headers,
-        },
-        body: JSON.stringify(config.projectName ? { events: [payload], projectName: config.projectName } : payload),
+        headers: buildHeaders("application/json"),
+        body: JSON.stringify(payload),
         signal: controller.signal,
       });
     } catch {
@@ -122,9 +191,9 @@ export function Remote(config: RemoteConfig = {}): Reporter {
     }
   };
 
-  const enqueueLive = (payload: globalThis.Record<string, unknown>): void => {
+  const enqueueLive = (event: RemoteLiveEvent): void => {
     if (!liveEnabled) return;
-    pendingLive = pendingLive.then(() => postLive(payload));
+    pendingLive = pendingLive.then(() => postLive(event));
   };
 
   const stopHeartbeat = (): void => {
@@ -170,9 +239,9 @@ export function Remote(config: RemoteConfig = {}): Reporter {
             type: "eval:start",
             invocationId,
             evalId: event.eval.id,
-            experimentId: event.experimentId,
+            ...(event.experimentId === undefined ? {} : { experimentId: event.experimentId }),
             attempt: event.attempt,
-            model: event.model,
+            ...(event.model === undefined ? {} : { model: event.model }),
             at: new Date().toISOString(),
           });
           return;
@@ -182,28 +251,36 @@ export function Remote(config: RemoteConfig = {}): Reporter {
             type: "attempt:phase",
             invocationId,
             evalId: event.evalId,
-            experimentId: event.experimentId,
+            ...(event.experimentId === undefined ? {} : { experimentId: event.experimentId }),
             attempt: event.attempt,
             phase: projectLifecyclePhase(event.phase),
             at: new Date().toISOString(),
           });
           return;
 
-        case "eval:complete":
+        case "eval:complete": {
+          const durationMs = nonNegativeFinite(event.result.durationMs);
+          const costUSD = nonNegativeFinite(event.result.estimatedCostUSD ?? event.result.usage?.costUSD);
+          const score = extractRemoteScore(event.result);
+          const tokens = extractRemoteTokens(event.result.usage);
+          const errorMessage = event.result.error?.message;
           enqueueLive({
             type: "eval:complete",
             invocationId,
             evalId: event.result.id,
-            experimentId: event.result.experimentId,
+            ...(event.result.experimentId === undefined ? {} : { experimentId: event.result.experimentId }),
             attempt: event.result.attempt,
-            model: event.result.model,
+            ...(event.result.model === undefined ? {} : { model: event.result.model }),
             verdict: event.result.verdict,
-            durationMs: event.result.durationMs,
-            costUSD: event.result.estimatedCostUSD ?? event.result.usage?.costUSD,
-            error: event.result.error?.message,
+            ...(durationMs === undefined ? {} : { durationMs }),
+            ...(costUSD === undefined ? {} : { costUSD }),
+            ...(score === undefined ? {} : { score }),
+            ...(tokens === undefined ? {} : { tokens }),
+            ...(errorMessage === undefined ? {} : { error: errorMessage }),
             at: new Date().toISOString(),
           });
           return;
+        }
 
         case "invocation:saved": {
           completion = event.receipt.completion;
@@ -215,6 +292,7 @@ export function Remote(config: RemoteConfig = {}): Reporter {
           const tempDir = await mkdtemp(join(tmpdir(), "niceeval-remote-"));
           const outPath = join(tempDir, "runs.niceeval");
           try {
+            await chmod(tempDir, 0o700);
             await event.exportRecord(outPath, {
               public: redact,
               ...(config.envFile === undefined ? {} : { envFile: config.envFile }),
@@ -224,13 +302,10 @@ export function Remote(config: RemoteConfig = {}): Reporter {
             const timer = setTimeout(() => controller.abort(), uploadTimeoutMs);
             timer.unref?.();
             try {
-              const headers: globalThis.Record<string, string> = {
-                "Content-Type": "application/octet-stream",
-                ...config.headers,
-              };
-              if (config.projectName) {
-                headers[REMOTE_PROJECT_NAME_HEADER] = encodeURIComponent(config.projectName);
-              }
+              const headers = buildHeaders(
+                "application/octet-stream",
+                config.projectName ? encodeURIComponent(config.projectName) : undefined,
+              );
               const res = await fetch(`${baseUrl}/api/projects/${encodeURIComponent(projectSlug)}/upload`, {
                 method: "POST",
                 headers,
@@ -242,8 +317,8 @@ export function Remote(config: RemoteConfig = {}): Reporter {
                 throw new Error(`HTTP ${res.status}: ${body.slice(0, 200)}`);
               }
               const rawPayload: unknown = await res.json().catch(() => ({}));
-              const decoded = decodeUploadResponse(rawPayload);
-              const payload = Result.isSuccess(decoded) ? decoded.success : {};
+              const decoded = decodeRemoteUploadResponse(rawPayload);
+              const payload = decoded.success ? decoded.value : {};
               uploadedRunIds = [...(payload.importedRunIds ?? []), ...(payload.updatedRunIds ?? [])];
               uploaded = true;
               const reportUrl = payload.url?.trim();
@@ -256,7 +331,7 @@ export function Remote(config: RemoteConfig = {}): Reporter {
               clearTimeout(timer);
             }
           } finally {
-            await rm(tempDir, { recursive: true, force: true });
+            await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
           }
           return;
         }

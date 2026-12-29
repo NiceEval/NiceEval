@@ -684,6 +684,8 @@ export function prepareCurrentAdoptionTarget(input: {
               {
                 evalId: Schema.decodeUnknownSync(EvalIdSchema)(pair.pair.evalDef.id),
                 ...(pair.pair.evalDef.description === undefined ? {} : { description: pair.pair.evalDef.description }),
+                ...(pair.pair.evalDef.title === undefined ? {} : { title: pair.pair.evalDef.title }),
+                ...(pair.pair.evalDef.domain === undefined ? {} : { domain: pair.pair.evalDef.domain }),
                 tags: [...pair.pair.evalDef.tags],
               },
             ]),

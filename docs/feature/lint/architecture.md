@@ -24,6 +24,7 @@
 | `src/lint/cross-file.ts` | 纯静态跨文件检查器，覆盖混型选择、超时截断与局部覆盖适配器下的 `judge(..., { evidence })` |
 | `src/lint/compose.ts` | Docker Compose YAML 静态检查器，检验 `dockerComposeSandbox({ file })` 引用的编排文件 |
 | `src/lint/host/index.ts` | 闭合的 `lintHost.lint()` Effect 操作：定位评估根目录、一次解析源码并编排全部静态检查 |
+| `src/lint/public.ts` | `niceeval/lint` 公开编程入口：封装 `lintProject()` Promise API 并转导出 `LINT_RULES`、`LINT_RULE_IDS`、`LintError` 与诊断类型 |
 | `src/lint/cli/contribution.ts` | `niceeval lint` 命令 schema、帮助文本、人读与 JSON 呈现及退出码判定 |
 
 ## 数据流
@@ -31,7 +32,9 @@
 ```mermaid
 flowchart LR
   Argv["argv"] --> Cli["lint/cli/contribution.ts"]
+  Api["niceeval/lint"] --> Pub["lint/public.ts"]
   Cli --> Host["lint/host/index.ts"]
+  Pub --> Host
   Host --> Root["定位评估根目录与目标文件"]
   Root --> Parse["oxc-parser 单次解析 + 抑制索引"]
   Parse --> AstRules["ast-rules.ts 单文件规则"]

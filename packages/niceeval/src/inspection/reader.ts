@@ -1,24 +1,40 @@
 // @concord-file
 // @concord-implements docs/feature/inspection/library.md
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
+import type * as Scope from "effect/Scope";
+import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../record/family/current.ts";
 import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
 import type { RunExecutionContext } from "../record/model/run-context.ts";
 import type { RunSummary } from "../run/protocol.ts";
+import { archivedAttemptOf, archivedGradingOf } from "./archived.ts";
 import { projectAttemptAssertionImageIndex } from "./assertions.ts";
-import { decodeBase64Bytes } from "./bytes.ts";
+import { InspectionSha256, decodeBase64Bytes } from "./bytes.ts";
 import { canonicalJsonValue } from "./canonical.ts";
-import { inspectRunEvalDefinitionDigests, inspectRunEvalPresentations } from "./eval-presentation.ts";
-import { loadSelectedInspectionRuns, readInspectionAssertions, resolveInspectionAttempt } from "./facts.ts";
+import {
+  inspectRunEvalDefinitionDigests,
+  inspectRunEvalPresentations,
+  type InspectionEvalPresentationEntry,
+} from "./eval-presentation.ts";
+import {
+  attemptAttachment,
+  loadSelectedInspectionRuns,
+  readInspectionAssertions,
+  resolveInspectionAttempt,
+  type ResolvedInspectionAttempt,
+} from "./facts.ts";
 import type { InspectionOperationFor, InspectionOperationId, InspectionSuccessDocumentFor } from "./protocol.ts";
 import { decodeInspectionOperation, type InspectionQuery } from "./query.ts";
 import type {
   InspectionAdapterSummary,
   InspectionAssertionImage,
   InspectionAssertionImageContent,
+  InspectionAssertionSummary,
   InspectionAttemptAssertion,
   InspectionAttemptDetail,
   InspectionAttemptDetailOptions,
@@ -35,6 +51,7 @@ import type {
   InspectionRunHeader,
   InspectionRunSnapshot,
   InspectionScoreSummary,
+  InspectionTimingBreakdown,
   InspectionTokenTotals,
   InspectionVerdictCounts,
 } from "./reader-types.ts";
@@ -46,7 +63,14 @@ import {
   type PublicRedactionSecret,
 } from "./redaction.ts";
 import { InspectionOperationError, selectInspectionOperation } from "./select.ts";
-import { externalInspectionSource, openInspectionSource, operationalInspectionSource } from "./source.ts";
+import {
+  externalInspectionSource,
+  openInspectionSource,
+  operationalInspectionSource,
+  type InspectionSource,
+} from "./source.ts";
+import { aggregateTimingBreakdowns, summarizeAttemptTimingBreakdown } from "./timing-breakdown.ts";
+import { readCurrentAttachment, readInspectionAgentTurns } from "./trace.ts";
 
 /** Options for collecting secret values from `.env` files and environment variables. */
 export interface CollectEnvRedactionSecretsOptions {
@@ -68,9 +92,55 @@ export interface InspectionReaderRedactionConfig extends PublicRedactionOptions 
 
 /** Input options for opening a pinned high-level Inspection reader scope. */
 export interface WithInspectionReaderInput {
-  readonly cwd: string;
+  /** Project working directory. Defaults to `process.cwd()` when omitted. */
+  readonly cwd?: string;
+  /** Path to a portable Record SQLite file (mutually exclusive with `recordBytes`). */
   readonly recordPath?: string;
+  /** In-memory bytes of a portable Record SQLite file (mutually exclusive with `recordPath`). */
+  readonly recordBytes?: Uint8Array;
   readonly redaction?: InspectionReaderRedactionConfig;
+}
+
+/**
+ * Resolves an Inspection source inside an Effect `Scope`, writing `recordBytes` to a scoped `0o700`
+ * temporary directory that is automatically deleted when the scope closes.
+ */
+export function acquireInspectionSource(input: {
+  readonly cwd?: string;
+  readonly recordPath?: string;
+  readonly recordBytes?: Uint8Array;
+}): Effect.Effect<InspectionSource, Error, Scope.Scope> {
+  return Effect.gen(function* () {
+    if (input.recordPath !== undefined && input.recordBytes !== undefined) {
+      return yield* Effect.fail(new Error("Cannot specify both recordPath and recordBytes."));
+    }
+    const cwd = input.cwd ?? process.cwd();
+    if (input.recordBytes !== undefined) {
+      const recordBytes = input.recordBytes;
+      const tempRecord = yield* Effect.acquireRelease(
+        Effect.tryPromise({
+          try: async () => {
+            const tempDir = await mkdtemp(join(tmpdir(), "niceeval-inspection-bytes-"));
+            try {
+              await chmod(tempDir, 0o700);
+              const filePath = join(tempDir, "record.sqlite");
+              await writeFile(filePath, recordBytes, { mode: 0o600 });
+              return { tempDir, filePath };
+            } catch (cause) {
+              await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+              throw cause;
+            }
+          },
+          catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+        }),
+        ({ tempDir }) => Effect.promise(() => rm(tempDir, { recursive: true, force: true }).catch(() => undefined)),
+      );
+      return externalInspectionSource(cwd, tempRecord.filePath);
+    }
+    return input.recordPath === undefined
+      ? operationalInspectionSource(cwd)
+      : externalInspectionSource(cwd, input.recordPath);
+  });
 }
 
 const DEFAULT_MAX_TOOL_TEXT_CHARS = 2_400;
@@ -346,10 +416,14 @@ export function mergeInspectionEvalMeta(
 ): InspectionEvalMeta {
   if (existing === undefined) return candidate;
   const description = existing.description ?? candidate.description;
+  const title = existing.title ?? candidate.title;
+  const domain = existing.domain ?? candidate.domain;
   const tags = existing.tags.length > 0 ? existing.tags : candidate.tags;
   const definitionDigest = existing.definitionDigest ?? candidate.definitionDigest;
   if (
     description === existing.description &&
+    title === existing.title &&
+    domain === existing.domain &&
     tags === existing.tags &&
     definitionDigest === existing.definitionDigest
   ) {
@@ -357,10 +431,126 @@ export function mergeInspectionEvalMeta(
   }
   return {
     evalId: existing.evalId,
+    ...(title !== undefined ? { title } : {}),
+    ...(domain !== undefined ? { domain } : {}),
     description,
     tags,
     definitionDigest,
   };
+}
+
+/**
+ * Computes a deterministic SHA-256 hex digest over sorted `(evalId, attemptOrdinal, definitionDigest, scoreMax)`
+ * tuples for planned or merged cells. Returns `null` when `cells` is empty or when any cell's Eval lacks a
+ * `definitionDigest` so incomplete identity never produces a false cross-run plan match.
+ */
+export function computePlanDigest(
+  cells: readonly Pick<InspectionCellSnapshot, "evalId" | "attemptOrdinal" | "scoreMax">[],
+  evals: Readonly<Record<string, Pick<InspectionEvalMeta, "definitionDigest">>>,
+): string | null {
+  if (cells.length === 0) return null;
+  const sorted = [...cells].sort(
+    (left, right) => compareCanonicalIdentity(left.evalId, right.evalId) || left.attemptOrdinal - right.attemptOrdinal,
+  );
+  const entries: {
+    readonly evalId: string;
+    readonly attemptOrdinal: number;
+    readonly definitionDigest: string;
+    readonly scoreMax: number | null;
+  }[] = [];
+  for (const cell of sorted) {
+    const definitionDigest = evals[cell.evalId]?.definitionDigest ?? null;
+    if (definitionDigest === null) return null;
+    entries.push({
+      evalId: cell.evalId,
+      attemptOrdinal: cell.attemptOrdinal,
+      definitionDigest,
+      scoreMax: cell.scoreMax,
+    });
+  }
+  const encoded = canonicalJsonValue(entries);
+  if (Result.isFailure(encoded)) return null;
+  return new InspectionSha256().update(new TextEncoder().encode(encoded.success)).digestHex();
+}
+
+function readResolvedTimingBreakdown(
+  resolved: ResolvedInspectionAttempt | undefined,
+): InspectionTimingBreakdown | null {
+  if (resolved === undefined || archivedAttemptOf(resolved) !== undefined) return null;
+  try {
+    const attachment = attemptAttachment(resolved, NiceEvalRecordAttachments.runnerActivities.attempt.family);
+    const read = readCurrentAttachment(NiceEvalCurrentRecordAttachments.runnerActivities.attempt, attachment);
+    if (read.state !== "available") return null;
+    return summarizeAttemptTimingBreakdown(read.value.segments);
+  } catch {
+    return null;
+  }
+}
+
+function readResolvedAssertionSummary(
+  resolved: ResolvedInspectionAttempt | undefined,
+): InspectionAssertionSummary | null {
+  if (resolved === undefined) return null;
+  try {
+    const archived = archivedGradingOf(resolved);
+    if (archived !== undefined) {
+      let passed = 0;
+      let failed = 0;
+      let scored = 0;
+      let unavailable = 0;
+      for (const item of archived.assertions) {
+        if (item.result === "unavailable" || item.result === "errored") {
+          unavailable += 1;
+          continue;
+        }
+        if (item.result === "passed") passed += 1;
+        else if (item.result === "failed") failed += 1;
+        if (item.points !== undefined) scored += 1;
+      }
+      return { total: archived.assertions.length, passed, failed, scored, unavailable };
+    }
+
+    const read = readInspectionAssertions(resolved);
+    if (read.state !== "available") return null;
+    let passed = 0;
+    let failed = 0;
+    let scored = 0;
+    let unavailable = 0;
+    for (const entry of read.value.entries) {
+      const result = entry.decision.result;
+      if (
+        result === "unavailable" ||
+        result === "errored" ||
+        result === "not-applicable" ||
+        entry.contribution.state === "unavailable"
+      ) {
+        unavailable += 1;
+        continue;
+      }
+      if (result === "matched") passed += 1;
+      else if (result === "mismatched") failed += 1;
+      if (entry.contribution.state === "earned") scored += 1;
+    }
+    return { total: read.value.entries.length, passed, failed, scored, unavailable };
+  } catch {
+    return null;
+  }
+}
+
+function readResolvedDiffFileCount(resolved: ResolvedInspectionAttempt | undefined): number | null {
+  if (resolved === undefined || archivedAttemptOf(resolved) !== undefined) return null;
+  try {
+    const attachment = attemptAttachment(resolved, NiceEvalRecordAttachments.fileChanges.family);
+    const read = readCurrentAttachment(NiceEvalCurrentRecordAttachments.fileChanges, attachment);
+    if (read.state !== "available") return null;
+    let count = 0;
+    for (const win of read.value.windows) {
+      count += win.changes.length;
+    }
+    return count;
+  } catch {
+    return null;
+  }
 }
 
 function toIsoTimestamp(value: unknown): string | null {
@@ -398,6 +588,7 @@ function aggregateCells(cells: readonly InspectionCellSnapshot[]): {
   readonly costUSD: number | null;
   readonly tokens: InspectionTokenTotals;
   readonly totalDurationMs: number;
+  readonly timingBreakdown: InspectionTimingBreakdown | null;
 } {
   let passed = 0;
   let failed = 0;
@@ -470,6 +661,7 @@ function aggregateCells(cells: readonly InspectionCellSnapshot[]): {
     costUSD: costSamples > 0 ? Number(totalCostUSD.toFixed(4)) : null,
     tokens: { input, uncachedInput, cacheRead, cacheWrite, output, requests },
     totalDurationMs,
+    timingBreakdown: aggregateTimingBreakdowns(cells.map((cell) => cell.timingBreakdown)),
   };
 }
 
@@ -481,15 +673,13 @@ export function withInspectionReader<A>(
   input: WithInspectionReaderInput,
   read: (reader: InspectionReader) => A | Promise<A>,
 ): Promise<A> {
-  const source =
-    input.recordPath === undefined
-      ? operationalInspectionSource(input.cwd)
-      : externalInspectionSource(input.cwd, input.recordPath);
-  const redaction = resolveRedactionOptions(input.cwd, input.redaction);
+  const cwd = input.cwd ?? process.cwd();
+  const redaction = resolveRedactionOptions(cwd, input.redaction);
 
   return Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
+        const source = yield* acquireInspectionSource(input);
         const opened = yield* openInspectionSource(source);
         let active = true;
 
@@ -565,6 +755,15 @@ export function withInspectionReader<A>(
                 }
               }
 
+              let resolvedCellAttempt: ResolvedInspectionAttempt | undefined;
+              if (locator !== null) {
+                try {
+                  resolvedCellAttempt = resolveInspectionAttempt(opened, locator);
+                } catch {
+                  resolvedCellAttempt = undefined;
+                }
+              }
+
               const totals = planned.usage.totals;
               const summary = planned.usage.summary;
               return {
@@ -589,6 +788,9 @@ export function withInspectionReader<A>(
                 outputTokens: extractAvailableNumber(totals.outputTokens),
                 requests: extractAvailableNumber(totals.requests),
                 turnCount: isPlainRecord(summary) && typeof summary.turnCount === "number" ? summary.turnCount : 0,
+                timingBreakdown: readResolvedTimingBreakdown(resolvedCellAttempt),
+                assertionSummary: readResolvedAssertionSummary(resolvedCellAttempt),
+                diffFileCount: readResolvedDiffFileCount(resolvedCellAttempt),
               };
             }),
           );
@@ -596,9 +798,18 @@ export function withInspectionReader<A>(
           const definitions = inspectRunEvalDefinitionDigests(loadedRun);
           const evals: Record<string, InspectionEvalMeta> = {};
           for (const { evalId } of cells) {
-            const meta = evalPresentations.get(evalId);
+            const meta = evalPresentations.get(evalId) as
+              | (InspectionEvalPresentationEntry & {
+                  readonly title?: string | null;
+                  readonly domain?: string | null;
+                })
+              | undefined;
+            const title = meta?.title;
+            const domain = meta?.domain;
             evals[evalId] = {
               evalId,
+              ...(title !== undefined && title !== null ? { title } : {}),
+              ...(domain !== undefined && domain !== null ? { domain } : {}),
               description: meta?.description ?? null,
               tags: meta?.tags ?? [],
               definitionDigest: definitions.get(evalId) ?? null,
@@ -606,6 +817,7 @@ export function withInspectionReader<A>(
           }
 
           const aggregates = aggregateCells(cells);
+          const planDigest = computePlanDigest(cells, evals);
           const adapter: InspectionAdapterSummary | null =
             execCtx === undefined || execCtx.adapter === null
               ? null
@@ -638,6 +850,7 @@ export function withInspectionReader<A>(
               expected: doc.run.coverage.expectedMemberCount,
             },
             ...aggregates,
+            planDigest,
             evals,
             cells,
           };
@@ -781,6 +994,7 @@ export function withInspectionReader<A>(
                 compareCanonicalIdentity(left.evalId, right.evalId) || left.attemptOrdinal - right.attemptOrdinal,
             );
             const aggregates = aggregateCells(mergedCells);
+            const planDigest = computePlanDigest(mergedCells, evals);
             const result: InspectionExperimentSnapshot = {
               experimentId,
               displayName: latest.displayName,
@@ -794,6 +1008,7 @@ export function withInspectionReader<A>(
               flags: latest.flags,
               labels: latest.labels,
               ...aggregates,
+              planDigest,
               evals,
               cells: mergedCells,
             };
@@ -806,6 +1021,8 @@ export function withInspectionReader<A>(
           ): Promise<InspectionAttemptDetail> {
             const maxTraceItems = options?.maxTraceItems ?? DEFAULT_MAX_TRACE_ITEMS;
             const maxTextChars = options?.maxTextChars ?? DEFAULT_MAX_TOOL_TEXT_CHARS;
+            const maxToolPreviewChars = options?.maxToolPreviewChars ?? Math.min(maxTextChars, 1_200);
+            const expandTruncatedTrace = options?.expandTruncatedTrace === true;
             const maxTimingActivities = options?.maxTimingActivities ?? DEFAULT_MAX_TIMING_ACTIVITIES;
             const maxInlinedDiffFiles = options?.maxInlinedDiffFiles ?? DEFAULT_MAX_INLINED_DIFF_FILES;
             const maxDiffFileBytes = options?.maxDiffFileBytes ?? DEFAULT_MAX_DIFF_FILE_BYTES;
@@ -888,8 +1105,87 @@ export function withInspectionReader<A>(
             const conv = traceDoc.trace.conversation;
             const rawTurns = conv?.turns ?? [];
             const rawItems = conv?.items ?? [];
-            const traceItems: InspectionAttemptTraceItem[] = rawItems.slice(0, maxTraceItems).map((it) => {
+            const slicedItems = rawItems.slice(0, maxTraceItems);
+
+            const recordingTruncationsByItemId = new Map<string, Readonly<Record<string, unknown>>>();
+            if (resolvedAttempt !== undefined) {
+              try {
+                const turnsRead = readInspectionAgentTurns(
+                  attemptAttachment(resolvedAttempt, NiceEvalRecordAttachments.agentTurns.family),
+                );
+                if (turnsRead.state === "available") {
+                  for (const turn of turnsRead.value.segments) {
+                    for (const item of turn.items) {
+                      if (item.textTruncations !== undefined) {
+                        recordingTruncationsByItemId.set(item.itemId, item.textTruncations);
+                      }
+                    }
+                  }
+                }
+              } catch {
+                // Recording-time truncation metadata is optional; fall back to trace projection flags.
+              }
+            }
+
+            const expandedItemDetails = new Map<
+              string,
+              Extract<InspectionSuccessDocumentFor<"attempt.trace.detail">["detail"], { readonly kind: "item" }>["item"]
+            >();
+            if (expandTruncatedTrace) {
+              const toExpand = slicedItems.filter(
+                (it) =>
+                  typeof it.itemId === "string" &&
+                  it.itemId.length > 0 &&
+                  ((it.kind === "message" && Boolean(it.textTruncated)) ||
+                    (it.kind === "tool-call" && Boolean(it.inputTruncated)) ||
+                    (it.kind === "tool-result" && Boolean(it.outputTruncated))),
+              );
+              await Promise.all(
+                toExpand.map(async (it) => {
+                  try {
+                    const detailDoc = await runOperation<"attempt.trace.detail">({
+                      kind: "attempt.trace.detail",
+                      locator,
+                      selector: { kind: "item", itemId: it.itemId },
+                    });
+                    if (detailDoc.detail.kind === "item") {
+                      expandedItemDetails.set(it.itemId, detailDoc.detail.item);
+                    }
+                  } catch (cause) {
+                    if (cause instanceof InspectionOperationError && cause.code === "inspection-selection-missing") {
+                      return;
+                    }
+                    throw cause;
+                  }
+                }),
+              );
+            }
+
+            const explicitExpandedTextBound = options?.maxTextChars;
+            const explicitExpandedToolBound = options?.maxToolPreviewChars ?? options?.maxTextChars;
+
+            const traceItems: InspectionAttemptTraceItem[] = slicedItems.map((it) => {
+              const expanded = expandedItemDetails.get(it.itemId);
+              const recordingTruncations = recordingTruncationsByItemId.get(it.itemId);
               if (it.kind === "message") {
+                const recordedTruncated = recordingTruncations?.text !== undefined;
+                if (expanded?.kind === "message") {
+                  const fullText = expanded.text;
+                  const bounded =
+                    explicitExpandedTextBound === undefined
+                      ? { text: fullText, truncated: false, originalLength: fullText.length }
+                      : truncateText(fullText, explicitExpandedTextBound);
+                  return {
+                    itemId: it.itemId,
+                    kind: "message",
+                    role: it.role,
+                    turnId: it.turnId,
+                    sequence: it.sequence,
+                    text: bounded.text,
+                    truncated: bounded.truncated || expanded.textTruncation !== undefined || recordedTruncated,
+                    originalLength: bounded.originalLength,
+                  };
+                }
                 const truncated = truncateText(String(it.text ?? ""), maxTextChars);
                 return {
                   itemId: it.itemId,
@@ -898,14 +1194,33 @@ export function withInspectionReader<A>(
                   turnId: it.turnId,
                   sequence: it.sequence,
                   text: truncated.text,
-                  truncated: truncated.truncated || Boolean(it.textTruncated),
+                  truncated: truncated.truncated || Boolean(it.textTruncated) || recordedTruncated,
                   originalLength: truncated.originalLength,
                 };
               }
               if (it.kind === "tool-call") {
+                const recordedTruncated = recordingTruncations?.inputSummary !== undefined;
+                if (expanded?.kind === "tool-call") {
+                  const fullInput = expanded.input;
+                  const bounded =
+                    explicitExpandedToolBound === undefined
+                      ? { text: fullInput, truncated: false, originalLength: fullInput.length }
+                      : truncateText(fullInput, explicitExpandedToolBound);
+                  return {
+                    itemId: it.itemId,
+                    kind: "tool-call",
+                    tool: it.tool,
+                    toolOccurrenceId: expanded.toolOccurrenceId ?? it.toolOccurrenceId ?? null,
+                    turnId: it.turnId,
+                    sequence: it.sequence,
+                    inputPreview: bounded.text,
+                    truncated: bounded.truncated || expanded.inputTruncation !== undefined || recordedTruncated,
+                    originalLength: bounded.originalLength,
+                  };
+                }
                 const rawInput =
                   typeof it.input === "string" ? it.input : it.input !== undefined ? JSON.stringify(it.input) : "";
-                const truncated = truncateText(rawInput, Math.min(maxTextChars, 1_200));
+                const truncated = truncateText(rawInput, maxToolPreviewChars);
                 return {
                   itemId: it.itemId,
                   kind: "tool-call",
@@ -914,21 +1229,41 @@ export function withInspectionReader<A>(
                   turnId: it.turnId,
                   sequence: it.sequence,
                   inputPreview: truncated.text,
-                  truncated: truncated.truncated,
+                  truncated: truncated.truncated || Boolean(it.inputTruncated) || recordedTruncated,
                 };
               }
               if (it.kind === "tool-result") {
+                const recordedTruncated = recordingTruncations?.outputSummary !== undefined;
+                if (expanded?.kind === "tool-result") {
+                  const fullOutput = expanded.output;
+                  const bounded =
+                    explicitExpandedToolBound === undefined
+                      ? { text: fullOutput, truncated: false, originalLength: fullOutput.length }
+                      : truncateText(fullOutput, explicitExpandedToolBound);
+                  return {
+                    itemId: it.itemId,
+                    kind: "tool-result",
+                    toolOccurrenceId: expanded.toolOccurrenceId ?? it.toolOccurrenceId ?? null,
+                    outcome: it.outcome,
+                    turnId: it.turnId,
+                    sequence: it.sequence,
+                    outputPreview: bounded.text,
+                    truncated: bounded.truncated || expanded.outputTruncation !== undefined || recordedTruncated,
+                    originalLength: bounded.originalLength,
+                  };
+                }
                 const rawOut =
                   typeof it.output === "string" ? it.output : it.output !== undefined ? JSON.stringify(it.output) : "";
-                const truncated = truncateText(rawOut, Math.min(maxTextChars, 1_200));
+                const truncated = truncateText(rawOut, maxToolPreviewChars);
                 return {
                   itemId: it.itemId,
                   kind: "tool-result",
+                  toolOccurrenceId: it.toolOccurrenceId ?? null,
                   outcome: it.outcome,
                   turnId: it.turnId,
                   sequence: it.sequence,
                   outputPreview: truncated.text,
-                  truncated: truncated.truncated,
+                  truncated: truncated.truncated || Boolean(it.outputTruncated) || recordedTruncated,
                 };
               }
               return {
@@ -959,6 +1294,7 @@ export function withInspectionReader<A>(
               .slice(0, maxTimingActivities)
               .map((act) => ({
                 activityId: act.activityId,
+                ...(typeof act.sequence === "number" ? { sequence: act.sequence } : {}),
                 label: act.label,
                 phase: act.phase,
                 startOffsetMs: act.startOffsetMs,
@@ -966,6 +1302,8 @@ export function withInspectionReader<A>(
                 outcome: act.outcome,
                 parentActivityId: act.parentActivityId ?? null,
               }));
+            const timingBreakdown =
+              readResolvedTimingBreakdown(resolvedAttempt) ?? summarizeAttemptTimingBreakdown(activities);
 
             const diffFiles: InspectionAttemptDiffFile[] = [];
             let totalFiles = 0;
@@ -1061,6 +1399,7 @@ export function withInspectionReader<A>(
               },
               costUSD,
               durationMs: timingDoc.timing.totalDurationMs ?? null,
+              timingBreakdown,
               tokens: {
                 input:
                   extractAvailableNumber(usageTotals.inputTotalTokens) ??

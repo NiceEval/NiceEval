@@ -9,13 +9,27 @@
 before action 面向题目或实验自己的运行依赖：安装系统工具、检出 fixture、预热数据或写入这次实验的配置。
 选择 `codexAgent()`、`claudeCodeAgent()` 等内置 Sandbox Agent 时，CLI 的检查与安装由对应 Adapter 自动完成；作者不需要复制官方安装脚本，也不应把它写进题目 fixture。
 
-Adapter 知道目标 CLI 的精确版本、官方发行物、目标平台与复检方式。这些信息进入 Agent 身份和结果可比性；把安装降成普通 Sandbox action 会丢失该绑定，并让用户手工维护两份版本声明。
-需要安装的不是被测 Agent，而是实验自身的工具时，才使用本页的 `shell()` 或第三方 `defineSandboxAction()` family。完整分工见 [Adapter · Agent Install](../../adapters/architecture/agent-install.md)。
+Adapter 知道目标 CLI 的精确版本、官方发行物、目标平台与复检方式。这些信息进入 Agent 身份和结果可比性；把安装降成手工编写的普通脚本会丢失该绑定，并让用户维护两份版本声明。
+需要在最小云端模板上预热共享依赖或官方同步版本时，使用本页提供的声明式预设（例如与 `DEFAULT_CODEX_CLI_VERSION` 单源同步的 `codexCli()`），不要手抄第三方安装脚本。
+需要安装的不是被测 Agent，而是实验自身的工具时，使用本页的 `shell()`、预设动作或第三方 `defineSandboxAction()` family。完整分工见 [Adapter · Agent Install](../../adapters/architecture/agent-install.md)。
 
 ## 导出入口
 
 ```typescript
-import { gitCheckout, secretEnvFile, shell } from "niceeval/sandbox";
+import {
+  checkEndpointReachable,
+  codexCli,
+  codexCliLayer,
+  commonCliTools,
+  commonCliToolsLayer,
+  DEFAULT_CODEX_CLI_VERSION,
+  gitCheckout,
+  nodeRuntime,
+  nodeRuntimeLayer,
+  secretEnvFile,
+  shell,
+  workspaceInstructions,
+} from "niceeval/sandbox";
 ```
 
 ## `gitCheckout()`:源码检出
@@ -115,6 +129,21 @@ template 预装只是让版本检查首测即成功的一种手段。
 声明照常保留；预装缺失或漂移时命令现场补齐。
 
 安装进 workdir 的内容会成为 action artifact 的一部分；restore 后仍存在。Sandbox reuse reset 必须回到包含 physical prefix 的 verified baseline，不能只按旧 workdir 规则猜测安装是否存续。分摊判据见 [沙箱预置放哪](README.md#沙箱预置放哪)。
+
+## 官方声明式预设与宿主机端点预检 {#sandbox-presets}
+
+为减少下游重复编写环境准备脚本，`niceeval/sandbox` 提供一组基于 `shell()` 构造、可进入 before 缓存的声明式 `SandboxAction` 预设，并支持 `id`、`label`、`changeFrequency`、`dependsOn`、`requires`、`provides` 等调度选项：
+
+- `commonCliTools(options?)` / `commonCliToolsLayer(options?)`：按需安装常用 CLI 工具（默认 `ripgrep`、`jq`、`python3` 及可选 `python` 软链），支持经校验的 `extraAptPackages`；输入排序去重并幂等探测、安装与复检。
+- `nodeRuntime(options)` / `nodeRuntimeLayer(options)`：按精确版本号从官方 npm 平台包安装固定 Node.js 二进制到 `binDir`（默认 `/usr/local/bin`），不依赖 nvm 或已有 Node 运行时。
+- `codexCli(options?)` / `codexCliLayer(options?)`：按精确版本安装 `@openai/codex` 原生平台二进制与可选 `apply_patch` 软链，默认绑定单源常量 `DEFAULT_CODEX_CLI_VERSION`（同时导出 `DEFAULT_CLAUDE_CODE_CLI_VERSION`、`DEFAULT_AMP_CLI_VERSION`、`AGENT_BASELINE_VERSION`），拒绝浮动版本。
+- `workspaceInstructions(options)`：按内容摘要将说明文本以 `append`、`replace` 或 `create-if-missing` 写入工作区相对路径（默认 `AGENTS.md`）。新建文件时默认自动写入 `.git/info/exclude`，避免污染 Agent 的 `workspace.diff`。
+
+宿主机侧在分配云端 Sandbox 之前，可用 `checkEndpointReachable(options)` 预检 OpenAI 兼容或自定义模型网关：
+
+- 支持 `baseUrl`、`path`（默认 `"/models"`）、`apiKey` / `apiKeyEnv`、自定义 `headers`、`timeoutMs`、`requireOk`、`allowedStatuses`，以及默认开启的 `cloudflareAccess`（自动附加环境变量中的 Cloudflare Access 凭据头）。
+- 传入 `requiredModels` 时，校验 HTTP 2xx 与 JSON `{ data: [{ id }] }` 响应体，缺模型或格式无效时抛出带结构化 `reason` 与 `missingModels` 的 `EndpointReachabilityError`。
+- 始终拒绝 `403`、`5xx` 与网络超时错误，并在错误信息与 `cause` 中彻底脱敏密钥与凭据头。
 
 ## 运行期凭据注入：`secretEnvFile()` 与 `credentials`
 

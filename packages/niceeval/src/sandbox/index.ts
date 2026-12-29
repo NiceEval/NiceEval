@@ -45,6 +45,35 @@ export {
 } from "./action.ts";
 export { checkout, installTool } from "./prepare-commands.ts";
 export {
+  commonCliTools,
+  commonCliToolsLayer,
+  codexCli,
+  codexCliLayer,
+  nodeRuntime,
+  nodeRuntimeLayer,
+  workspaceInstructions,
+  checkEndpointReachable,
+  EndpointReachabilityError,
+  type PresetActionOptions,
+  type CommonCliTool,
+  type CommonCliToolsOptions,
+  type CodexCliInstallOptions,
+  type NodeRuntimeInstallOptions,
+  type WorkspaceInstructionsMode,
+  type WorkspaceInstructionsOptions,
+  type CheckEndpointReachableOptions,
+  type EndpointReachabilityResult,
+  type EndpointReachabilityFailureReason,
+} from "./presets.ts";
+/** Official pinned CLI versions and baseline agent version map shared by Sandbox presets and recipes. */
+export {
+  DEFAULT_CODEX_CLI_VERSION,
+  DEFAULT_CLAUDE_CODE_CLI_VERSION,
+  DEFAULT_AMP_CLI_VERSION,
+  AGENT_BASELINE_VERSION,
+  type CodingAgentBaseline,
+} from "../agents/coding-cli-versions.ts";
+export {
   secretEnvFile,
   type SecretEnvFileOptions,
   type SecretEnvVarSource,

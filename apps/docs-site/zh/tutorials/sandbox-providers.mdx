@@ -310,6 +310,36 @@ const sandbox = e2bSandbox({ template: "niceeval-agents" })
 
 自定义步骤只能组合 NiceEval 提供的固定操作，拿不到运行中的 `Sandbox`。上面关于缓存范围和自动比较的规则同样适用。
 
+### 常用环境预设与宿主机端点预检
+
+常见环境准备不必手写重复的 shell 脚本，`niceeval/sandbox` 提供可直接传给 `.before()` 的声明式预设，支持 before 缓存与 `changeFrequency` 等调度选项：
+
+- `commonCliTools()` / `commonCliToolsLayer()`：按需安装 `ripgrep`、`jq`、`python3`（含可选 `python` 软链）及自定义 Debian 包。
+- `nodeRuntime({ version })` / `nodeRuntimeLayer({ version })`：按精确版本安装官方 Node.js 二进制，不依赖 nvm。
+- `codexCli()` / `codexCliLayer()`：在最小云端模板上预热与 `DEFAULT_CODEX_CLI_VERSION` 同步的 Codex CLI。
+- `workspaceInstructions({ content, path? })`：安全写入或追加 `AGENTS.md` 等工作区说明，新建文件默认自动加入 `.git/info/exclude`。
+
+分配云端 Sandbox 前，可在宿主机侧调用 `checkEndpointReachable` 验证自定义模型网关是否连通、鉴权是否有效，以及 `requiredModels` 是否就绪：
+
+```ts
+import {
+  checkEndpointReachable,
+  commonCliTools,
+  dockerSandbox,
+  workspaceInstructions,
+} from "niceeval/sandbox";
+
+await checkEndpointReachable({
+  baseUrl: "https://gateway.example.com/v1",
+  apiKeyEnv: "OPENAI_API_KEY",
+  requiredModels: ["gpt-5.4"],
+});
+
+const prepared = dockerSandbox({ source: { type: "image", image: "node:24-slim" } })
+  .before(commonCliTools())
+  .before(workspaceInstructions({ content: "Follow repository conventions." }));
+```
+
 ### 写入、上传与 Git checkout
 
 这些内置函数可以直接传给 `.before()`：

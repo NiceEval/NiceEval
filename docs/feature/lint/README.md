@@ -31,6 +31,20 @@ niceeval lint
 存在 `error` 时以状态码 `1` 退出；只有 `warning` 时默认以 `0` 退出，传入 `--strict` 后同样以 `1` 退出。
 传入 `--json` 可获得单条结构化 JSON 文档，供脚本或 Coding Agent 消费。
 
+## 编程入口：`niceeval/lint` {#programmatic-api}
+
+在 CI 脚本、元评测或测试工具中需要无子进程调用静态检查时，直接从 `niceeval/lint` 导入 `lintProject`：
+
+```ts
+import { lintProject, LINT_RULES, LINT_RULE_IDS, LintError } from "niceeval/lint";
+
+const result = await lintProject({ cwd: process.cwd(), targets: ["evals/"] });
+```
+
+`lintProject(options)` 接受 `{ cwd, targets?, rules? }`，返回结构化 `LintResult`（含 `filesScanned`、`rulesRun`、`summary`、`diagnostics`）。
+传入未知规则、未命中目标或遇到文件系统错误时，Promise 以带结构化 `code` 的 `LintError` 拒绝。
+入口同时导出规则清单 `LINT_RULES`、`LINT_RULE_IDS` 以及全部结果与诊断类型。
+
 ## 与 `niceeval exp --dry=check` 的边界
 
 | 命令 | 职责 | 典型输入 |
@@ -59,7 +73,7 @@ niceeval lint
 ### 跨文件重复实验识别 {#duplicate-experiment-detection}
 
 观察 `niceeval lint --json` 对多 Experiment 项目的 `experiment/duplicate-config` 诊断。
-在不动态导入任何用户模块的前提下，两个不同 Experiment 在规范化相对导入与 URL 路径并忽略 `displayName`、`description`、`labels` 与 `export const id` 后具有相同可执行 AST 时必报重复；任意执行配置不同时不得误报。
+在不动态导入任何用户模块的前提下，两个不同 Experiment 在规范化相对导入与 URL 路径并忽略 `displayName`、`description`、`labels`、`suite`、`track` 与 `export const id` 后具有相同可执行 AST 时必报重复；任意执行配置不同时不得误报。
 动作包括生成配对相同、仅元数据不同、含顶层副作用模块与仅单字段不同的 Experiment 集合并经公开 CLI 执行。
 
 ### 嵌套目录、跨文件关系与 Compose 检查 {#cross-file-and-compose-checks}

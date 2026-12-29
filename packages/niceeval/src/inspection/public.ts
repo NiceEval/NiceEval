@@ -62,10 +62,48 @@ export {
   type PublicRedactionPattern,
   type PublicRedactionSecret,
 } from "./redaction.ts";
+export {
+  aggregateTimingBreakdowns,
+  pairToolCalls,
+  parseShellToolCall,
+  summarizeAttemptTimingBreakdown,
+  type InspectionPairedToolCall,
+  type InspectionParsedShellCommand,
+  type InspectionTimingBreakdown,
+} from "./timing-breakdown.ts";
+export {
+  areRunsComparable,
+  hasCompleteRunResults,
+  inferRunTrack,
+  selectCurrentComparableRuns,
+  selectFreshCells,
+  summarizeRunStability,
+  type ComparableRunCell,
+  type ComparableRunEvalMeta,
+  type ComparableRunLike,
+  type FreshCellObservation,
+  type RunStabilitySummary,
+  type SlotStabilitySummary,
+  type StabilityDistribution,
+  type StabilitySummaryOptions,
+} from "./analysis.ts";
+export {
+  INSPECTION_BUNDLE_SCHEMA_VERSION,
+  InspectionBundleDecodeError,
+  InspectionBundleV1Schema,
+  createBundleInspectionReader,
+  decodeInspectionBundle,
+  encodeInspectionBundle,
+  type BundleInspectionReader,
+  type EncodeInspectionBundleOptions,
+  type InspectionBundleDecodeErrorCode,
+  type InspectionBundleV1,
+} from "./bundle.ts";
 export type {
   InspectionAdapterSummary,
   InspectionAssertionImage,
   InspectionAssertionImageContent,
+  InspectionAssertionSummary,
   InspectionAttemptAssertion,
   InspectionAttemptDetail,
   InspectionAttemptDetailOptions,

@@ -1,9 +1,25 @@
 /** Pure, browser-neutral types for the high-level Inspection SDK reader. */
 import type { InspectionQuery } from "./query.ts";
+import type { InspectionTimingBreakdown } from "./timing-breakdown.ts";
+
+export type { InspectionTimingBreakdown } from "./timing-breakdown.ts";
+
+/** Lightweight assertion outcome counts for one Attempt cell (`scored` counts entries with earned score contributions). */
+export interface InspectionAssertionSummary {
+  readonly total: number;
+  readonly passed: number;
+  readonly failed: number;
+  readonly scored: number;
+  readonly unavailable: number;
+}
 
 /** Persisted display metadata for one Eval sealed alongside a Run. */
 export interface InspectionEvalMeta {
   readonly evalId: string;
+  /** Optional display title sealed alongside a Run. */
+  readonly title?: string | null;
+  /** Optional domain classification sealed alongside a Run. */
+  readonly domain?: string | null;
   readonly description: string | null;
   /** Sealed Eval definition across experiments, or null without an identity manifest. */
   readonly definitionDigest: string | null;
@@ -75,6 +91,14 @@ export interface InspectionRunHeader {
   readonly costUSD: number | null;
   readonly tokens: InspectionTokenTotals;
   readonly totalDurationMs: number;
+  /**
+   * Deterministic SHA-256 hex digest over sorted `(evalId, attemptOrdinal, definitionDigest, scoreMax)`
+   * entries for planned cells. Returns `null` when there are no cells or when any cell's Eval lacks
+   * a `definitionDigest` so incomplete identity never produces a false match.
+   */
+  readonly planDigest: string | null;
+  /** Aggregated per-category timing breakdown across cells, or `null` when no cell has timing data. */
+  readonly timingBreakdown?: InspectionTimingBreakdown | null;
 }
 
 /** One Eval × Attempt cell within a Run or merged Experiment snapshot. */
@@ -99,6 +123,12 @@ export interface InspectionCellSnapshot {
   readonly outputTokens: number | null;
   readonly requests: number | null;
   readonly turnCount: number;
+  /** Per-category timing breakdown for this cell's Attempt, or `null` when unavailable. */
+  readonly timingBreakdown?: InspectionTimingBreakdown | null;
+  /** Lightweight assertion outcome counts for this cell's Attempt, or `null` when unavailable. */
+  readonly assertionSummary?: InspectionAssertionSummary | null;
+  /** Total workspace diff file change count recorded for this cell's Attempt, or `null` when unavailable. */
+  readonly diffFileCount?: number | null;
 }
 
 /** Complete snapshot of one Run including persisted Eval metadata and planned cells. */
@@ -125,6 +155,14 @@ export interface InspectionExperimentSnapshot {
   readonly costUSD: number | null;
   readonly tokens: InspectionTokenTotals;
   readonly totalDurationMs: number;
+  /**
+   * Deterministic SHA-256 hex digest over sorted `(evalId, attemptOrdinal, definitionDigest, scoreMax)`
+   * entries for merged cells. Returns `null` when there are no cells or when any cell's Eval lacks
+   * a `definitionDigest` so incomplete identity never produces a false match.
+   */
+  readonly planDigest: string | null;
+  /** Aggregated per-category timing breakdown across merged cells, or `null` when no cell has timing data. */
+  readonly timingBreakdown?: InspectionTimingBreakdown | null;
   readonly evals: Readonly<Record<string, InspectionEvalMeta>>;
   readonly cells: readonly InspectionCellSnapshot[];
 }
@@ -186,6 +224,8 @@ export interface InspectionAttemptTraceItem {
 /** Single timing activity span inside an Attempt execution waterfall. */
 export interface InspectionAttemptTimingActivity {
   readonly activityId: string;
+  /** One-based activity sequence number within the Attempt, when recorded. */
+  readonly sequence?: number;
   readonly label: string;
   readonly phase: string;
   readonly startOffsetMs: number;
@@ -224,6 +264,8 @@ export interface InspectionAttemptDetail {
   };
   readonly costUSD: number | null;
   readonly durationMs: number | null;
+  /** Per-category timing breakdown for this Attempt, or `null` when no valid timing activities exist. */
+  readonly timingBreakdown?: InspectionTimingBreakdown | null;
   readonly tokens: {
     readonly input: number | null;
     readonly uncachedInput?: number | null;
@@ -267,6 +309,14 @@ export interface InspectionAttemptDetail {
 export interface InspectionAttemptDetailOptions {
   readonly maxTraceItems?: number;
   readonly maxTextChars?: number;
+  /** Maximum characters retained for `tool-call` input previews and `tool-result` output previews. */
+  readonly maxToolPreviewChars?: number;
+  /**
+   * Expand truncated trace items via `attempt.trace.detail` to recover full recorded text beyond
+   * bounded `attempt.trace` previews. When `true` and `maxTextChars` / `maxToolPreviewChars` are not
+   * explicitly provided, full expanded text is preserved while keeping recording-time truncation flags accurate.
+   */
+  readonly expandTruncatedTrace?: boolean;
   readonly maxTimingActivities?: number;
   readonly maxInlinedDiffFiles?: number;
   readonly maxDiffFileBytes?: number;

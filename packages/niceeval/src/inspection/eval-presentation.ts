@@ -31,12 +31,16 @@ export function inspectRunEvalDefinitionDigests(run: LoadedInspectionRun | undef
   return result;
 }
 
+/** Read-only Eval display metadata projected from a Run's optional eval-presentation attachment. */
 export interface InspectionEvalPresentationEntry {
   readonly evalId: string;
   readonly description: string | null;
+  readonly title: string | null;
+  readonly domain: string | null;
   readonly tags: readonly string[];
 }
 
+/** Reads optional Eval presentation metadata (`description`, `title`, `domain`, `tags`) for a loaded Run. */
 export function inspectRunEvalPresentations(
   run: LoadedInspectionRun | undefined,
 ): ReadonlyMap<string, InspectionEvalPresentationEntry> {
@@ -52,6 +56,8 @@ export function inspectRunEvalPresentations(
       result.set(entry.evalId, {
         evalId: entry.evalId,
         description: entry.description ?? null,
+        title: entry.title ?? null,
+        domain: entry.domain ?? null,
         tags: [...entry.tags],
       });
     }

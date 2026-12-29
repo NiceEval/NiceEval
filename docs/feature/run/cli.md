@@ -243,6 +243,8 @@ interface RunImportDocument {
 
 加上 `--public` 时，进一步裁剪重型内部附件族（包括[交互记录](../replayable-grading/architecture.md#interaction-log)）、原始断言大块 material 与锁文件或超大文件 diff。
 同时对保留载荷与源码正文做密钥与宿主机路径脱敏（默认采集 `.env`，可用 `--env-file <file>` 指定）并执行 fail-closed 泄漏检查；显式传入的 `--env-file` 不存在或为目录时直接拒绝。
+对 `niceeval.identity-manifests`，导出器执行净化保留：仅留下 `evalId`、脱敏后的 `niceeval`、`config: {}` 以及剔除 `experiments/` 前缀后的 `source` 与 `data` SHA-256 哈希，剥离运行配置、路径与凭据。
+这使公开导出的 Record 在不泄漏密钥或宿主机路径的前提下，完整保留 `definitionDigest` 与 `planDigest` 供跨实验可比性校验。
 导出器重算全部 closure digest 与 Run seal digest；产出仍是合法的 canonical portable Record，可由 `show`、`view` 与 [Inspection SDK](../inspection/library.md#high-level-reader) 无差别打开。
 
 `--out <file>` 默认保护已有文件：目标路径已存在时立即返回 `record-command-conflict` 且零覆盖，交付时以原子无覆盖方式落盘。

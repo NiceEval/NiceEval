@@ -105,6 +105,22 @@ they are only projected verbatim into the snapshot's `ExperimentRunInfo.labels` 
 to group by. The default report recognizes the `line` key: when any Experiment in the group declares it, scatter points are grouped by line and connected.
 See docs/feature/experiments/library/README.md "labels".
 
+#### `suite`
+
+```ts
+readonly suite?: string | undefined;
+```
+
+An optional logical benchmark suite identifier normalized into `labels.suite` for dashboard grouping; conflicts with a different `labels.suite` throw a `TypeError`. Never enters execution identity.
+
+#### `track`
+
+```ts
+readonly track?: string | undefined;
+```
+
+An optional logical benchmark track identifier normalized into `labels.track` for dashboard grouping; conflicts with a different `labels.track` throw a `TypeError`. Never enters execution identity.
+
 #### `attempts`
 
 ```ts

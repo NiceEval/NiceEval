@@ -38,6 +38,22 @@ description?: string | undefined;
 
 A one-sentence description shown in `niceeval exp list --evals` and the view; purely informational, it does not affect scheduling or scoring.
 
+#### `title`
+
+```ts
+readonly title?: string | undefined;
+```
+
+An optional human-readable display title persisted in the Run's Eval presentation snapshot; purely informational and never enters execution or grading identity.
+
+#### `domain`
+
+```ts
+readonly domain?: string | undefined;
+```
+
+An optional logical domain or category name persisted in the Run's Eval presentation snapshot for dashboard and catalog grouping; never enters execution or grading identity.
+
 #### `tags`
 
 ```ts

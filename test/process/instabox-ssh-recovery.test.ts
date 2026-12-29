@@ -1,6 +1,12 @@
 // 跨进程保证：网络——Instabox 的 SSH 连接在命令启动前后任意时刻断开，目标进程都只启动一次，输出与退出码完整
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  type KeyPairKeyObjectResult,
+} from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import type { AddressInfo, Socket } from "node:net";
@@ -34,10 +40,58 @@ interface Ssh2 {
     readonly _srv: { on(event: "connection", listener: (socket: Socket) => void): void };
   };
   utils: {
-    generateKeyPairSync(type: "ed25519"): { private: string; public: string };
+    parseKey(key: string): { getPublicSSH(): Buffer } | Error;
   };
 }
 const ssh2 = createRequire(new URL("../../packages/niceeval/package.json", import.meta.url))("ssh2") as Ssh2;
+
+function encodeSshString(value: Buffer | string): Buffer {
+  const body = typeof value === "string" ? Buffer.from(value, "utf8") : value;
+  const length = Buffer.allocUnsafe(4);
+  length.writeUInt32BE(body.length, 0);
+  return Buffer.concat([length, body]);
+}
+
+/**
+ * Encodes a Node Ed25519 key pair into OpenSSH `openssh-key-v1` PEM directly instead of calling
+ * `ssh2.utils.generateKeyPairSync("ed25519")`, whose DER BitString parser strips all leading `0x00`
+ * bytes and truncates valid 32-byte public keys that begin with `0x00` (1/256 chance).
+ */
+function encodeOpenSshEd25519(pair: KeyPairKeyObjectResult): {
+  readonly private: string;
+  readonly publicBlob: Buffer;
+} {
+  const spki = pair.publicKey.export({ type: "spki", format: "der" });
+  const pkcs8 = pair.privateKey.export({ type: "pkcs8", format: "der" });
+  const publicKey = spki.subarray(-32);
+  const privateSeed = pkcs8.subarray(-32);
+  const publicBlob = Buffer.concat([encodeSshString("ssh-ed25519"), encodeSshString(publicKey)]);
+  const checkInt = Buffer.from([0x01, 0x02, 0x03, 0x04]);
+  const privateInner = Buffer.concat([
+    checkInt,
+    checkInt,
+    encodeSshString("ssh-ed25519"),
+    encodeSshString(publicKey),
+    encodeSshString(Buffer.concat([privateSeed, publicKey])),
+    encodeSshString(Buffer.alloc(0)),
+  ]);
+  const padLength = (8 - (privateInner.length % 8)) % 8;
+  const padding = Buffer.from(Array.from({ length: padLength }, (_, index) => index + 1));
+  const payload = Buffer.concat([
+    Buffer.from("openssh-key-v1\0", "utf8"),
+    encodeSshString("none"),
+    encodeSshString("none"),
+    encodeSshString(Buffer.alloc(0)),
+    Buffer.from([0, 0, 0, 1]),
+    encodeSshString(publicBlob),
+    encodeSshString(Buffer.concat([privateInner, padding])),
+  ]);
+  const base64 = payload.toString("base64").match(/.{1,64}/g)!.join("\n");
+  return {
+    private: `-----BEGIN OPENSSH PRIVATE KEY-----\n${base64}\n-----END OPENSSH PRIVATE KEY-----\n`,
+    publicBlob,
+  };
+}
 
 let root: string;
 let cleanup: (() => Promise<void>)[];
@@ -64,7 +118,7 @@ async function gateway(input: {
   readonly onConnection?: (index: number, socket: Socket) => void;
   readonly onExec: (exec: Exec) => void | Promise<void>;
 }) {
-  const key = ssh2.utils.generateKeyPairSync("ed25519");
+  const key = encodeOpenSshEd25519(generateKeyPairSync("ed25519"));
   const sockets: Socket[] = [];
   const spools = new Set<string>();
   let execs = 0;
@@ -115,13 +169,12 @@ async function gateway(input: {
     input.onConnection?.(sockets.length, socket);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const blob = Buffer.from(key.public.split(" ")[1]!, "base64");
   const token = {
     host: "127.0.0.1",
     port: server.address().port,
     token: "fixture-token",
     machineId: "m_fixture",
-    hostKeyFingerprint: `SHA256:${createHash("sha256").update(blob).digest("base64")}`,
+    hostKeyFingerprint: `SHA256:${createHash("sha256").update(key.publicBlob).digest("base64")}`,
   } as ConstructorParameters<typeof InstaboxConnection>[0];
   const connection = new InstaboxConnection(token, async () => token);
   cleanup.push(async () => {
@@ -222,4 +275,21 @@ test("a confirmed command whose spool disappears retires the Machine and is neve
   await expect(process.wait()).rejects.toThrow(/retiring the Machine/);
   expect(retire).toHaveBeenCalledTimes(1);
   expect(await launches()).toBe("launched\n");
+});
+
+test("OpenSSH Ed25519 host key encoding preserves leading zero bytes in the 32-byte public key", () => {
+  const pkcs8Prefix = Buffer.from("302e020100300506032b657004220420", "hex");
+  const seed = Buffer.alloc(32);
+  seed.writeUInt32BE(36, 28);
+  const privateKey = createPrivateKey({ key: Buffer.concat([pkcs8Prefix, seed]), format: "der", type: "pkcs8" });
+  const publicKey = createPublicKey(privateKey);
+  expect(publicKey.export({ type: "spki", format: "der" }).subarray(-32)[0]).toBe(0);
+
+  const encoded = encodeOpenSshEd25519({ privateKey, publicKey });
+  expect(encoded.publicBlob).toHaveLength(51);
+
+  const parsed = ssh2.utils.parseKey(encoded.private);
+  expect(parsed).not.toBeInstanceOf(Error);
+  expect((parsed as { getPublicSSH(): Buffer }).getPublicSSH()).toEqual(encoded.publicBlob);
+  expect(() => new ssh2.Server({ hostKeys: [encoded.private] }, () => {})).not.toThrow();
 });

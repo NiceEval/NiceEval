@@ -15,7 +15,7 @@ export interface PublicRedactionPattern {
 /** Options controlling public text and value redaction for external consumers. */
 export interface PublicRedactionOptions {
   readonly secrets?: readonly PublicRedactionSecret[];
-  /** Replace `/home/<user>/` and `/Users/<user>/` with `/home/[user]/` and `/Users/[user]/`. Defaults to `true`. */
+  /** Replace `/home/<user>/`, `/Users/<user>/`, and Windows `<drive>:/Users/<user>/` paths. Defaults to `true`. */
   readonly redactHomePaths?: boolean;
   readonly extraPatterns?: readonly PublicRedactionPattern[];
 }
@@ -43,20 +43,54 @@ export class PublicRedactionError extends Error {
 export const DEFAULT_SECRET_KEY_PATTERN = /(KEY|SECRET|TOKEN|PASSWORD|CLIENT_ID)/i;
 
 const BUILTIN_CREDENTIAL_PATTERNS: readonly PublicRedactionPattern[] = Object.freeze([
-  { pattern: /https?:\/\/[^/\s:@]+:[^/\s@]+@/gi, replacement: "https://[redacted]@" },
-  { pattern: /\bBearer\s+[A-Za-z0-9._-]{8,}\b/gi, replacement: "Bearer [redacted]" },
+  {
+    pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
+    replacement: "[redacted-private-key]",
+  },
+  { pattern: /(?<![a-z0-9+.-])https?:\/\/[^/\s?#"'<>@]+@/gi, replacement: "https://[redacted]@" },
+  { pattern: /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*:\/\/)[^/\s?#"'<>@]+@/gi, replacement: "$1[redacted]@" },
+  { pattern: /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, replacement: "$1 [redacted]" },
+  { pattern: /(\b(?:set-cookie|cookie)\s*:\s*)(?!\s*\[redacted\b)[^\r\n]+/gi, replacement: "$1[redacted]" },
+  {
+    pattern: /(\b(?:set-cookie|cookie)["']?\s*[:=]\s*["'])(?!\s*\[redacted\b)[^"'\r\n]+/gi,
+    replacement: "$1[redacted]",
+  },
+  {
+    pattern: /\b(authorization\s*:\s*)(?!\s*(?:\[redacted\b|(?:Bearer|Basic)\s+\[redacted\b))[^\r\n"',;}\]]+/gi,
+    replacement: "$1[redacted]",
+  },
+  {
+    pattern: /\b(authorization["']?\s*[:=]\s*["'])(?!\s*(?:\[redacted\b|(?:Bearer|Basic)\s+\[redacted\b))[^"'\r\n]+/gi,
+    replacement: "$1[redacted]",
+  },
   { pattern: /\b(?:sk|pk)-[A-Za-z0-9_-]{8,}\b/g, replacement: "[redacted-key]" },
   { pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b/g, replacement: "[redacted-key]" },
+  { pattern: /\bgithub_pat_[A-Za-z0-9_]{16,}\b/g, replacement: "[redacted-key]" },
+  { pattern: /\bAKIA[A-Z0-9]{16}\b/g, replacement: "[redacted-key]" },
   { pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, replacement: "[redacted-key]" },
   { pattern: /\bAIza[0-9A-Za-z_-]{20,}\b/g, replacement: "[redacted-key]" },
+  {
+    pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])/g,
+    replacement: "[redacted-key]",
+  },
   { pattern: /\b[0-9a-f]{32}\.access\b/gi, replacement: "[redacted-cf-access-id]" },
   {
-    pattern: /(CF-Access-Client-(?:Id|Secret))(["']?\s*[:=]\s*["']?)[^\s"'`,;}\\]+/gi,
+    pattern: /(CF-Access-Client-(?:Id|Secret))(["']?\s*[:=]\s*["']?)(?!\s*\[redacted\b)[^\s"'`,;}\\]+/gi,
     replacement: "$1$2[redacted]",
   },
   {
     pattern:
-      /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|ACCESS_CLIENT_ID|ACCESS_CLIENT_SECRET))(["']?\s*[:=]\s*["']?)[^\s"'`,;}\\]+/g,
+      /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|ACCESS_CLIENT_ID|ACCESS_CLIENT_SECRET))(["']?\s*[:=]\s*["']?)(?!\s*\[redacted\b)[^\s"'`,;}{\[\]\\]+/g,
+    replacement: "$1$2[redacted]",
+  },
+  {
+    pattern:
+      /(--[a-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id)(?:\s*=\s*["']?(?!\s*(?:\[redacted\b|[{[]))|\s+["']?(?!\s*(?:\[redacted\b|-|[{[]))))[^\s"'`,;}{\[\]\\]+/gi,
+    replacement: "$1[redacted]",
+  },
+  {
+    pattern:
+      /\b([A-Za-z0-9_-]{0,32}(?:api[-_]?key|access[-_]?key|secret[-_]?key|private[-_]?key|secret|token|password|passwd|authorization|credential|session[-_]?id))(["']?\s*[:=]\s*["']?)(?!\s*(?:\[redacted\b|(?:Bearer|Basic)\s+\[redacted\b|[{[]))[^\s"'`,;}{\[\]\\]+/gi,
     replacement: "$1$2[redacted]",
   },
 ]);
@@ -64,6 +98,7 @@ const BUILTIN_CREDENTIAL_PATTERNS: readonly PublicRedactionPattern[] = Object.fr
 const HOME_PATH_PATTERNS: readonly PublicRedactionPattern[] = Object.freeze([
   { pattern: /\/home\/[A-Za-z0-9._-]+\//g, replacement: "/home/[user]/" },
   { pattern: /\/Users\/[A-Za-z0-9._-]+\//g, replacement: "/Users/[user]/" },
+  { pattern: /[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s"'<>]+[\\/]/gi, replacement: "C:/Users/[user]/" },
 ]);
 
 function normalizeSecrets(secrets: readonly PublicRedactionSecret[] | undefined): readonly PublicRedactionSecret[] {

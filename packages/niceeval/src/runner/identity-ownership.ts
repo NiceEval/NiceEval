@@ -71,6 +71,8 @@ const EVAL_OWNERS = {
   // Source graph
   test: "elsewhere",
   description: "elsewhere",
+  title: "elsewhere",
+  domain: "elsewhere",
   source: "elsewhere",
   definition: "elsewhere",
   // Managed data

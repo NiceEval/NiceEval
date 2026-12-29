@@ -7,6 +7,8 @@ import { isCanonicalIdentitySequence } from "../common.ts";
 export const EvalPresentationEntrySchema = Schema.Struct({
   evalId: EvalIdSchema,
   description: Schema.optionalKey(Schema.String),
+  title: Schema.optionalKey(Schema.String),
+  domain: Schema.optionalKey(Schema.String),
   tags: Schema.Array(Schema.String),
 });
 

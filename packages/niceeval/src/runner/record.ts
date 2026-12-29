@@ -622,6 +622,8 @@ export function openRunnerRecordCoordinator<E>(input: {
               {
                 evalId: entry.slot.evalId,
                 ...(entry.evalDef.description === undefined ? {} : { description: entry.evalDef.description }),
+                ...(entry.evalDef.title === undefined ? {} : { title: entry.evalDef.title }),
+                ...(entry.evalDef.domain === undefined ? {} : { domain: entry.evalDef.domain }),
                 tags: [...entry.evalDef.tags],
               },
             ]),

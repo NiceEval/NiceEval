@@ -96,6 +96,11 @@
       "types": "./dist/inspection/host.d.ts",
       "default": "./dist/inspection/host.js"
     },
+    "./lint": {
+      "niceeval-source": "./src/lint/public.ts",
+      "types": "./dist/lint/public.d.ts",
+      "default": "./dist/lint/public.js"
+    },
     "./view": {
       "niceeval-source": "./src/view/index.ts",
       "types": "./dist/view/index.d.ts",

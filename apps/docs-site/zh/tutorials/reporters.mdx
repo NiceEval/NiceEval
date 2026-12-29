@@ -53,10 +53,26 @@ export default defineConfig({
 
 也可以省略代码里的 `url` 和 `project`，改由环境变量 `NICEEVAL_REPORT_URL` 与 `NICEEVAL_REPORT_PROJECT` 提供。临时关闭远端上报时，设置 `NICEEVAL_REPORT_DISABLE=1`。
 
-- `live`：默认为 `true`，在执行期间推送实时进度。
+- `token`：Bearer 鉴权令牌，省略时自动读取 `NICEEVAL_REPORT_TOKEN`；若 `headers` 未显式设置 `Authorization`，会自动附带 `Authorization: Bearer <token>`。
+- `live`：默认为 `true`，在执行期间推送实时进度（`eval:complete` 事件在可用时携带 `score` 与 `tokens`），请求附带 `X-NiceEval-Remote-Protocol: niceeval.remote/v1`。
 - `uploadRecord`：默认为 `true`，在运行保存后自动导出并上传可移植 Record。
-- `redact`：默认为 `true`，上传前移除大体积原始附件，并按 `envFile`（默认 `.env`）脱敏密钥与宿主路径。
+- `redact`：默认为 `true`，上传前移除大体积原始附件，保留脱敏后的题目身份哈希，并按 `envFile`（默认 `.env`）脱敏密钥与宿主路径。
 - `headers`：附带自定义请求头，例如服务网关鉴权头。
+
+自建接收服务可直接从 `niceeval/reporters` 导入 `decodeRemoteLivePayload` 与 `RemoteUploadResponseSchema` 校验请求与响应，无需重复维护协议类型：
+
+```ts
+import { decodeRemoteLivePayload } from "niceeval/reporters";
+
+const decoded = decodeRemoteLivePayload(requestBody);
+if (decoded.success) {
+  for (const event of decoded.value.events) {
+    console.log(event.type, event.invocationId);
+  }
+}
+```
+
+需要在脚本或服务中以编程方式导出便携 Record 时，调用 `niceeval/inspection/host` 的 `exportRecord` 或 `exportRecordBytes`，无需派生 CLI 子进程。
 
 ## 导出可公开分享的单文件 Record
 

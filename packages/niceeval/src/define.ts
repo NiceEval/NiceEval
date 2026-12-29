@@ -362,7 +362,7 @@ export function defineEvalForContext<
   }
   assertSandboxLayer(def.sandbox, factory);
   const result = brandEvalDefinition({
-    ...normalizeEvalFields(def),
+    ...normalizeEvalFields(def, factory),
     ...internalFields,
     evaluationKind: kind,
     test: def.test,
@@ -443,6 +443,25 @@ export function defineExperiment(
         );
     }
   }
+  const suite = normalizeOptionalMetadataString(def.suite, "defineExperiment", "suite");
+  const track = normalizeOptionalMetadataString(def.track, "defineExperiment", "track");
+  const mergedLabels: globalThis.Record<string, string | number> = { ...(def.labels ?? {}) };
+  if (suite !== undefined) {
+    if (Object.hasOwn(mergedLabels, "suite") && mergedLabels.suite !== suite) {
+      throw new TypeError(
+        `defineExperiment received conflicting suite (${JSON.stringify(suite)}) and labels.suite (${JSON.stringify(mergedLabels.suite)}).`,
+      );
+    }
+    mergedLabels.suite = suite;
+  }
+  if (track !== undefined) {
+    if (Object.hasOwn(mergedLabels, "track") && mergedLabels.track !== track) {
+      throw new TypeError(
+        `defineExperiment received conflicting track (${JSON.stringify(track)}) and labels.track (${JSON.stringify(mergedLabels.track)}).`,
+      );
+    }
+    mergedLabels.track = track;
+  }
   const displayName = normalizeExperimentDisplayName(def.displayName);
   const sharedState = normalizeSharedState(def.sharedState);
   const sandboxCache = normalizeSandboxCache(def.sandboxCache, "defineExperiment");
@@ -454,6 +473,8 @@ export function defineExperiment(
     sandboxCache: _sandboxCache,
     diff: _diff,
     models: _models,
+    suite: _suite,
+    track: _track,
     ...author
   } = def;
   const flags = decodeExperimentFlags(def.flags === undefined ? {} : def.flags);
@@ -469,7 +490,7 @@ export function defineExperiment(
       adapter?.kind === "custom" && adapter.parseFlags !== undefined
         ? parseAdapterFlags(adapter.parseFlags, flags)
         : flags,
-    labels: Object.freeze({ ...(def.labels ?? {}) }),
+    labels: Object.freeze(mergedLabels),
     attempts: def.attempts ?? 1,
     earlyExit: def.earlyExit ?? false,
     evals: Array.isArray(def.evals) ? Object.freeze([...def.evals]) : (def.evals ?? "*"),
@@ -558,14 +579,31 @@ function normalizeSharedState(value: unknown): SharedStateConfig | undefined {
   return Object.freeze({ key: candidate.key });
 }
 
+function normalizeOptionalMetadataString(value: unknown, factory: string, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") {
+    throw new TypeError(`${factory} ${field} must be a non-empty string.`);
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    throw new TypeError(`${factory} ${field} must be a non-empty string.`);
+  }
+  return trimmed;
+}
+
 function normalizeEvalFields<const Sandbox extends SandboxLayer | undefined>(
   def: EvalInput<Sandbox> | ScoreEvalInput<Sandbox>,
+  factory: "defineEval" | "defineScoreEval",
 ): EvalDefinitionFields<Sandbox> {
   rejectRemovedField(def, "reporters", "Use Config.reporters for project-level reporting.");
   const judge = def.judge === undefined ? undefined : normalizeDefinitionJudge(def.judge, "defineEval() judge");
+  const title = normalizeOptionalMetadataString(def.title, factory, "title");
+  const domain = normalizeOptionalMetadataString(def.domain, factory, "domain");
   return {
     requiredModelRoles: Object.freeze([]),
     description: def.description,
+    title,
+    domain,
     tags: Object.freeze([...(def.tags ?? [])]),
     sandbox: def.sandbox,
     plugins: normalizePlugins(def.plugins ?? [], "defineEval plugins", "eval"),

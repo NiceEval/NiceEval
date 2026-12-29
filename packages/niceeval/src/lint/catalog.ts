@@ -2,8 +2,10 @@
 // @concord-implements docs/feature/lint/cli.md
 // @concord-implements docs/feature/lint/architecture.md
 
+/** Severity level of a NiceEval static lint diagnostic. */
 export type LintSeverity = "error" | "warning";
 
+/** Identifier of a built-in NiceEval static lint rule. */
 export type LintRuleId =
   | "assertion/unawaited-control"
   | "assertion/awaited-non-control"
@@ -54,6 +56,7 @@ export type LintRuleId =
   | "taste/non-inline-prompt"
   | "taste/multi-eval-in-single-file";
 
+/** Catalog metadata describing one built-in NiceEval lint rule. */
 export interface LintRuleMeta {
   readonly id: LintRuleId;
   readonly defaultSeverity: LintSeverity;
@@ -61,6 +64,7 @@ export interface LintRuleMeta {
   readonly summary: string;
 }
 
+/** A single static lint finding reported for a NiceEval project file. */
 export interface LintDiagnostic {
   readonly ruleId: string;
   readonly severity: LintSeverity;
@@ -72,6 +76,7 @@ export interface LintDiagnostic {
   readonly tasteRef: string;
 }
 
+/** Complete catalog of built-in NiceEval lint rules and their metadata. */
 export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
   Object.freeze({
     id: "assertion/unawaited-control",
@@ -373,6 +378,7 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
   }),
 ]);
 
+/** Ordered list of all built-in NiceEval lint rule identifiers. */
 export const LINT_RULE_IDS: readonly LintRuleId[] = Object.freeze(LINT_RULES.map((rule) => rule.id));
 
 const RULE_MAP: ReadonlyMap<string, LintRuleMeta> = new Map(LINT_RULES.map((rule) => [rule.id, rule]));
