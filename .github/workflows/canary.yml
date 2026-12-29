@@ -35,7 +35,10 @@ jobs:
       - name: Checkout the default-branch commit for this run
         uses: actions/checkout@v7
         with:
+          # Keep tag history, but tagging does not need the application tree.
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /package.json
 
       - name: Compare with the newest Canary tag
         id: previous

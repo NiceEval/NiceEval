@@ -17,11 +17,15 @@ jobs:
       DEEPSEEK_BASE_URL: ${{ secrets.DEEPSEEK_BASE_URL }}
     steps:
       - uses: actions/checkout@v7
-
-      - uses: pnpm/setup@v3
         with:
-          runtime: node@26.15.1
-          install: false
+          sparse-checkout: |
+            .github/scripts
+            .github/actions/model-network
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
 
       - name: Mask endpoints
         run: node .github/scripts/model-privacy.ts mask

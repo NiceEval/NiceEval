@@ -78,6 +78,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            sandbox/docker
+            packages/niceeval/src/agents
 
       - name: Set up Node
         uses: actions/setup-node@v7
@@ -88,27 +92,14 @@ jobs:
         id: version
         env:
           AGENT: ${{ matrix.image }}
-        # 版本号的单源是 src/agents/coding-cli-versions.ts，workflow 不再拼一份自己的。
         run: |
-          VERSION=$(node -e '
-            import("./packages/niceeval/src/agents/coding-cli-versions.ts").then((m) => {
-              process.stdout.write(m.agentBaselineVersionTag(process.env.AGENT));
-            });
-          ')
-          AGENT_VERSION=$(node -e '
-            import("./packages/niceeval/src/agents/coding-cli-versions.ts").then((m) => {
-              process.stdout.write(m.AGENT_BASELINE_VERSION[process.env.AGENT]);
-            });
-          ')
-          BUN_VERSION=$(node -e '
-            import("./packages/niceeval/src/agents/coding-cli-versions.ts").then((m) => {
-              process.stdout.write(m.DEFAULT_BUN_VERSION);
-            });
-          ')
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "agent_version=$AGENT_VERSION" >> "$GITHUB_OUTPUT"
-          echo "bun_version=$BUN_VERSION" >> "$GITHUB_OUTPUT"
-          echo "已解析 niceeval/$AGENT:$VERSION"
+          node --input-type=module >> "$GITHUB_OUTPUT" <<'JS'
+          import { AGENT_BASELINE_VERSION, DEFAULT_BUN_VERSION, agentBaselineVersionTag } from "./packages/niceeval/src/agents/coding-cli-versions.ts";
+          const agent = process.env.AGENT;
+          console.log(`version=${agentBaselineVersionTag(agent)}`);
+          console.log(`agent_version=${AGENT_BASELINE_VERSION[agent]}`);
+          console.log(`bun_version=${DEFAULT_BUN_VERSION}`);
+          JS
 
       - name: Decide whether to publish
         id: gate
@@ -154,6 +145,8 @@ jobs:
       - name: Set up QEMU
         if: steps.gate.outputs.publish == 'true'
         uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
 
       - name: Set up Docker Buildx
         if: steps.gate.outputs.publish == 'true'
@@ -172,8 +165,10 @@ jobs:
             OMP_VERSION=${{ steps.version.outputs.agent_version }}
             BUN_VERSION=${{ steps.version.outputs.bun_version }}
             DEEPSEEK_HARNESS_VERSION=${{ steps.version.outputs.agent_version }}
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          # Reuse the local builder for the publish step. Export both platforms once.
+          cache-from: |
+            type=gha,scope=${{ matrix.image }}
+            type=gha,scope=selfcheck-${{ matrix.image }}
 
       - name: Assert baseline tool surface
         if: github.event_name == 'push' && steps.gate.outputs.publish == 'true'
@@ -219,7 +214,9 @@ jobs:
             OMP_VERSION=${{ steps.version.outputs.agent_version }}
             BUN_VERSION=${{ steps.version.outputs.bun_version }}
             DEEPSEEK_HARNESS_VERSION=${{ steps.version.outputs.agent_version }}
-          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-from: |
+            type=gha,scope=${{ matrix.image }}
+            type=gha,scope=selfcheck-${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
           provenance: mode=max
           sbom: true

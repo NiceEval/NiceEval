@@ -154,7 +154,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
       - name: Install Concord CLI
         uses: ./.github/actions/setup-concord
@@ -193,6 +193,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: niceeval-release-candidate
+          compression-level: 0
           path: ${{ runner.temp }}/niceeval-release-candidate
           if-no-files-found: error
           retention-days: 14

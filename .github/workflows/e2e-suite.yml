@@ -88,7 +88,7 @@ jobs:
       - name: Install dependencies
         # `pnpm e2e pack` below invokes `pnpm pack`, whose prepare lifecycle
         # builds dist/ and INDEX.md. Do not perform the same build during install.
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
       - name: Install Concord CLI
         id: concord
@@ -308,11 +308,13 @@ jobs:
           CONCORD_PACKAGE_ROOT: ${{ steps.concord.outputs.package-root }}
         run: bash .github/scripts/e2e-toolchain.sh capture "${RUNNER_TEMP}/e2e-toolchain.tgz"
 
+      # Keep the large toolchain outside the gate's e2e-* receipt downloads.
       - name: Upload verified E2E tools
         if: steps.plan.outputs.has-jobs == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.E2E_ARTIFACT_PREFIX }}e2e-toolchain
+          name: ${{ env.E2E_ARTIFACT_PREFIX }}niceeval-e2e-toolchain
+          compression-level: 0
           path: ${{ runner.temp }}/e2e-toolchain.tgz
           if-no-files-found: error
           retention-days: 14
@@ -354,6 +356,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.E2E_ARTIFACT_PREFIX }}niceeval-e2e-candidate
+          compression-level: 0
           path: |
             ${{ steps.pack.outputs.candidate_path }}
             ${{ steps.pack.outputs.candidate_path }}.sha256
@@ -390,7 +393,7 @@ jobs:
       - name: Download verified E2E tools
         uses: actions/download-artifact@v8
         with:
-          name: ${{ env.E2E_ARTIFACT_PREFIX }}e2e-toolchain
+          name: ${{ env.E2E_ARTIFACT_PREFIX }}niceeval-e2e-toolchain
           path: ${{ runner.temp }}/e2e-toolchain-download
 
       - name: Verify tools and repository environment
@@ -410,7 +413,7 @@ jobs:
       - name: Install orchestrator dependencies
         # prepare 已从同一 checkout 构建并封装 exact candidate；matrix 只需要根 CLI 的
         # JS 依赖，不能为每个 cell 重跑根 prepare 的 report/index 构建。
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
       - name: Derive safe artifact id
         id: safe
@@ -642,7 +645,7 @@ jobs:
       - name: Download verified E2E tools
         uses: actions/download-artifact@v8
         with:
-          name: e2e-toolchain
+          name: niceeval-e2e-toolchain
           path: ${{ runner.temp }}/e2e-toolchain-download
 
       - name: Verify tools and repository environment
@@ -662,7 +665,7 @@ jobs:
       - name: Install orchestrator dependencies
         # prepare 已从同一 checkout 构建并封装 exact candidate；matrix 只需要根 CLI 的
         # JS 依赖，不能为每个 cell 重跑根 prepare 的 report/index 构建。
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
       - name: Derive safe artifact id
         id: safe
@@ -748,7 +751,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
+        with:
+          sparse-checkout: packages/e2e-runner/scripts
       - name: Set up Node for E2E summaries
         uses: actions/setup-node@v7
         with:

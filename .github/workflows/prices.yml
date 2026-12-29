@@ -37,6 +37,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+          filter: blob:none
 
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3
@@ -96,6 +97,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            packages/niceeval/scripts
+            packages/niceeval/src/o11y
 
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3

@@ -19,6 +19,7 @@ on:
 permissions:
   contents: read
 
+# The unit job seeds the workspace store. Matrix jobs only restore it.
 jobs:
   package-smoke:
     if: inputs.deterministic && inputs.package-smoke
@@ -29,8 +30,9 @@ jobs:
         with:
           runtime: node@26.15.1
           cache: true
+          save-cache: false
           install: false
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Verify packed NiceEval in an empty project
         run: |
           set -euo pipefail
@@ -55,7 +57,7 @@ jobs:
           install: false
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
       - name: Check site Sentry error diagnostics
         env:
@@ -96,8 +98,9 @@ jobs:
         with:
           runtime: node@26.15.1
           cache: true
+          save-cache: false
           install: false
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Run property tests
         env:
           NICEEVAL_PROPERTY_RUNS: "8"
@@ -114,8 +117,9 @@ jobs:
         with:
           runtime: node@26.15.1
           cache: true
+          save-cache: false
           install: false
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
       - run: pnpm exec vitest run --project live --passWithNoTests
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -135,8 +139,9 @@ jobs:
         with:
           runtime: node@26.15.1
           cache: true
+          save-cache: false
           install: false
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
       - name: Install and verify Bombadil
         run: |
           version="$(node -p 'require("./package.json").devDependencies["@antithesishq/bombadil"]')"

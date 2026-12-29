@@ -9,6 +9,7 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Only the full package job writes the shared store on a cache miss.
 jobs:
   package:
     name: Typecheck and lint
@@ -25,7 +26,7 @@ jobs:
           install: false
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
       - name: Install Concord CLI
         uses: ./.github/actions/setup-concord
@@ -54,10 +55,11 @@ jobs:
         with:
           runtime: node@26.15.1
           cache: true
+          save-cache: false
           install: false
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
 
       - name: Check site Sentry error diagnostics
         env:
@@ -72,20 +74,32 @@ jobs:
   docs-site:
     name: docs-site
     runs-on: ubuntu-latest
+    # Only the root CLI and the docs tooling are needed by this job.
+    env:
+      PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # mint CLI 要 LTS Node；这个 job 与 package job 并行，不拖住代码侧反馈。
+      # Mint runs on Node 24. Keep the workspace CLI on its pinned runtime.
+      - name: Locate Node 24 for Mint
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Save the Mint runtime path
+        run: node -p '"NICEEVAL_DOCS_NODE_BIN=" + require("node:path").dirname(process.execPath)' >> "$GITHUB_ENV"
+
       - name: Set up pnpm and Node
         uses: pnpm/setup@v3
         with:
           runtime: node@26.15.1
           cache: true
+          save-cache: false
           install: false
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm --filter . --filter @niceeval/repo-tools... install --frozen-lockfile --ignore-scripts --prefer-offline
 
       # Mint 不进根 devDependencies，避免所有非文档 job 都安装它的大依赖树。
       # npx 环境按精确 CLI 版本单独缓存；lint:docs-site 先预热，
