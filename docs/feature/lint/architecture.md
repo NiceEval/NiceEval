@@ -14,6 +14,7 @@
 | `src/lint/ast-rules.ts` | 纯函数单文件 AST 检查器，针对 Eval、Eval Group、Experiment、配置与本地适配器产出诊断 |
 | `src/lint/eval-body.ts` | 定位 `defineEval` / `defineScoreEval` 里直接写出的 `test(t)`，供逐个 Eval 的规则共用 |
 | `src/lint/answer-in-prompt.ts` | 把每次发送的静态题面与同一轮回复的检查对应起来，找出题面已满足的预期 |
+| `src/lint/long-send-prompt.ts` | 统计 `send()` 静态题面的中文字与英文词数，提醒超过 15 字或词的题面 |
 | `src/lint/missing-checks.ts` | 找出不登记任何 Assertion、也没有把 `t` 或 Turn 交给其它代码的 `test(t)` |
 | `src/lint/duplicate-labels.ts` | 按 group 路径与静态 label 找重复检查，排除不会同时执行的分支 |
 | `src/lint/setup-steps.ts` | 去掉 heredoc、引号与注释后，数出准备脚本里的慢步骤 |

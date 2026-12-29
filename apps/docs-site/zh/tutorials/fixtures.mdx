@@ -65,23 +65,15 @@ export default defineEval({
 
 ## 写任务 prompt
 
-Prompt 要像一张真实工单：写清目标和约束，但不要把验证答案透露出去。
+`t.send()` 只发一句接近真实用户的极短自然请求（一般约 15 字或词），直接内联在当前 `.eval.ts` 中，不透露实现细节、API 名或验证答案：
 
 ```ts
-await t
-  .send(
-    `在 src/config/env.ts 里实现环境变量校验。
-要求：
-- 用 Zod 定义 EnvSchema
-- PORT 转成 number
-- DATABASE_URL 必须是合法 URL
-- JWT_SECRET 最少 32 个字符
-- 导出 env 对象和 Env 类型`,
-  )
-  .then((turn) => turn.succeeded());
+await t.send("给项目补上环境变量启动校验。");
 ```
 
-“是否防路径穿越”“是否复用现有工具”这类没写进需求的质量要求，留到验证阶段再查。这样才能测出 Skill 或插件是否真的让 Agent 主动补上了这些考虑。
+仓库里已约定的配置字段、目录规范、CLI 参数、服务地址与工作区说明，放入起始项目的 `README.md`、`AGENTS.md` 或配置文件中，让 Agent 自己去读，不要写入 `t.send()`。需要中途澄清或确认的需求决策，交给 `t.user()` 多轮回答。
+
+“是否使用 Zod”“是否防路径穿越”“是否复用现有工具”这类质量要求，留到验证阶段再查。这样才能测出 Skill 或插件是否真的让 Agent 主动补上了这些考虑。
 
 ## 验证文件和代码
 

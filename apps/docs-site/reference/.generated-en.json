@@ -401,5 +401,9 @@
   "cli-flags/run delete,run recover/--yes": "Confirm Run recovery or deletion.",
   "cli-flags/run delete,run export,run import,run list,run recover,run upgrade/--help": "Print Run command help.",
   "turn-handle/evaluationKind": "Evaluation kind of the enclosing Eval (\"pass\" or \"score\").",
-  "cli-flags/show/--reprice": "Reprice recorded usage using a JSON pricing file."
+  "cli-flags/show/--reprice": "Reprice recorded usage using a JSON pricing file.",
+  "cli-flags/lint/--rule": "Run only the named lint rule (repeatable).",
+  "cli-flags/lint/--strict": "Exit with code 1 when warnings are reported.",
+  "cli-flags/lint/--json": "Emit a single structured JSON document to stdout.",
+  "cli-flags/lint/--help": "Show lint command help and built-in rules."
 }

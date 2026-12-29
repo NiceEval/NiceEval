@@ -88,6 +88,7 @@ niceeval lint --help
 | `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()` |
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
 | `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
+| `taste/long-send-prompt` | [T-27](../../taste.md#t-27) | `send()` 静态题面超过 [15 字或词](#过长的-send-题面)，可能把规格书或实现细节写入单轮请求 |
 
 ### 没有任何检查
 
@@ -131,6 +132,19 @@ niceeval lint --help
 
 从题面里提取或选择答案的题，改用 `equals(...)` 检查完整回复，或让题面之外的事实决定答案。
 
+### 过长的 send 题面
+
+`taste/long-send-prompt` 检查 `test(t)` 中 `send(...)` 的静态题面长度，包括字符串字面量、模板字面量的静态片段、`+` 拼接、单次赋值的顶层或局部 `const` 绑定、静态数组 `.join(...)` 以及 `{ text }` 对象参数。
+动态读取的内容（例如 `loadText(...)`、函数返回值或测试集行属性）不统计，也不报告。
+
+计数按真实用户请求的语义单位汇总，标点与空白不计入：
+
+- 每个 CJK 字符（汉字、假名、谚文）计为 1；
+- 去除 CJK 字符后的每个连续字母数字词（允许内部含 `'`、`_`、`-`）计为 1。
+
+总数大于 15 时在 `send(...)` 调用行报 `warning`。
+把环境约定移到 Sandbox 的 `AGENTS.md` 或配置中，把多轮澄清交给 `t.user()`；若某道题确需较长题面，可在上一行写 `// niceeval-lint-disable-next-line taste/long-send-prompt -- <原因>` 显式抑制。
+
 ### 一段脚本里的慢步骤
 
 `sandbox/multi-step-setup` 检查 `niceeval/sandbox` 的 `shell(...)`，以及直接传给 `.before(...)` 的函数里的 `runShell()` 与 `runShellOrThrow()`。
@@ -164,8 +178,8 @@ niceeval lint --help
 规则诊断可通过标准注释按行或按文件抑制：
 
 - `// niceeval-lint-disable-next-line`：抑制下一行全部规则。
-- `// niceeval-lint-disable-next-line <rule-id> [<rule-id>...]`：仅抑制下一行指定规则（空格或逗号分隔）。
-- `// niceeval-lint-disable-file` 或 `// niceeval-lint-disable-file <rule-id>...`：抑制整份文件的全部或指定规则。
+- `// niceeval-lint-disable-next-line <rule-id> [<rule-id>...] [-- <原因>]`：仅抑制下一行指定规则（空格或逗号分隔），`--` 后可附抑制原因。
+- `// niceeval-lint-disable-file` 或 `// niceeval-lint-disable-file <rule-id>... [-- <原因>]`：抑制整份文件的全部或指定规则。
 
 TypeScript 注释只从语法注释节点读取，字符串字面量内的同名文本不生效。
 Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(...)` 的 TypeScript 调用行抑制。
@@ -177,7 +191,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 44 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 45 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

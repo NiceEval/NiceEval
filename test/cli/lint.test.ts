@@ -913,3 +913,99 @@ install -m 0755 "$d/tool" /usr/local/bin/tool\`))
     "sandbox/multi-step-setup",
   );
 });
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("long static t.send() prompts warn above 15 words/characters and honor suppressions", async () => {
+  const cwd = await createTempProject({
+    "evals/short.eval.ts": `import { defineEval } from "niceeval";
+import { loadText } from "niceeval/loaders";
+
+const loaded = await loadText("./prompt.txt");
+const dynamicPrompt = () => "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen";
+
+export default defineEval({
+  async test(t) {
+    // Exactly 15 CJK characters (punctuation ignored)
+    await t.send("查询台北当前天气，温度使用摄氏度。");
+    // Exactly 15 English words (contractions, hyphens, underscores stay single words)
+    await t.send("Don't break user_id or order-item while checking all nine remaining words right here today!");
+    // Mixed CJK (12) + non-CJK words (2) = 14 <= 15
+    await t.send("给 bank_support 接上 NiceEval 做对照，先对齐再动手！");
+    // Dynamic inputs must not false-positive
+    await t.send(loaded);
+    await t.send(dynamicPrompt());
+    let reassigned = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen";
+    reassigned = loaded;
+    await t.send(reassigned);
+    t.succeeded();
+  },
+});
+`,
+    "evals/long.eval.ts": `import { defineEval } from "niceeval";
+
+const TOP_LEVEL_SPEC = [
+  "请先阅读整个仓库并实现完整适配器，",
+  "然后运行所有对照实验并输出详细报告。",
+].join("");
+
+export default defineEval({
+  async test(t) {
+    // 16 CJK chars
+    await t.send("查询台北当前天气，温度请使用摄氏度。"); // hit
+    // 16 English words
+    await t.send("Please inspect this repository and write a complete evaluation suite with detailed scoring criteria for release."); // hit
+    // Mixed: 16 CJK + 2 non-CJK = 18
+    await t.send("给 bank_support 接上 NiceEval 做对照实验，先对齐需求再动手"); // hit
+    // Top-level const array join
+    await t.send(TOP_LEVEL_SPEC); // hit
+    // Local const + concatenation
+    const localPart = "Please review every module and";
+    const localFull = localPart + " refactor all error handling, logging, configuration, and retry policies before running tests.";
+    await t.send(localFull); // hit
+    // Object form { text }
+    await t.send({ text: "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen" }); // hit
+    // Secondary session + template literal static segments
+    const other = t.newSession();
+    await other.send(\`Check \${t.model} after reading the repository and implement all sixteen remaining words in this static prompt right now.\`); // hit
+    // Suppressed with reason
+    // niceeval-lint-disable-next-line taste/long-send-prompt -- intentional long ticket input
+    await t.send("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen");
+    t.succeeded();
+  },
+});
+`,
+    "evals/suppressed-file.eval.ts": `// niceeval-lint-disable-file taste/long-send-prompt -- legacy fixture prompt
+import { defineEval } from "niceeval";
+
+export default defineEval({
+  async test(t) {
+    await t.send("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen");
+    t.succeeded();
+  },
+});
+`,
+    "evals/dataset.eval.ts": `import { defineEval } from "niceeval";
+
+const rows = [{ prompt: "a" }];
+export default rows.map((row) =>
+  defineEval({
+    async test(t) {
+      await t.send(row.prompt);
+      t.succeeded();
+    },
+  }),
+);
+`,
+  });
+
+  const hits = await ruleHits(cwd, "taste/long-send-prompt");
+  const expectedLines = [11, 13, 15, 17, 21, 23, 26];
+  expect(hits.map((item) => `${item.file}:${item.line}`)).toEqual(
+    expectedLines.map((line) => `evals/long.eval.ts:${line}`),
+  );
+  expect(hits.every((item) => item.severity === "warning" && item.tasteRef === "T-27")).toBe(true);
+  expect(hits[0]?.message).toContain("16 words/characters (limit 15)");
+  expect(hits[1]?.message).toContain("16 words/characters (limit 15)");
+  expect(hits[2]?.message).toContain("18 words/characters (limit 15)");
+  expect(hits[0]?.suggestion).toContain("niceeval-lint-disable-next-line taste/long-send-prompt -- <reason>");
+});

@@ -48,7 +48,8 @@ export type LintRuleId =
   | "taste/manual-git-diff-check"
   | "taste/hidden-assertion-helper"
   | "taste/private-store-access"
-  | "taste/agent-judge-warmup-chat";
+  | "taste/agent-judge-warmup-chat"
+  | "taste/long-send-prompt";
 
 export interface LintRuleMeta {
   readonly id: LintRuleId;
@@ -338,6 +339,13 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     defaultSeverity: "warning",
     tasteRef: "T-36",
     summary: "One setup script packs several slow steps that should each be a .before(...).",
+  }),
+  Object.freeze({
+    id: "taste/long-send-prompt",
+    defaultSeverity: "warning",
+    tasteRef: "T-27",
+    summary:
+      "Warn when a static t.send() prompt exceeds 15 words/characters, which often signals spec packing or answer leakage.",
   }),
 ]);
 

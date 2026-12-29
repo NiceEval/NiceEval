@@ -676,6 +676,10 @@ const CHINESE_CLI_REFERENCE_SUMMARIES: Readonly<Record<string, string>> = Object
   "src/view/cli/contribution.ts#VIEW_CLI_OPTIONS#no-open": "不请求操作系统打开浏览器。",
   "src/view/cli/contribution.ts#VIEW_CLI_OPTIONS#port": "选择 loopback 监听端口；0 表示自动选择。",
   "src/view/cli/contribution.ts#VIEW_CLI_OPTIONS#json": "输出 View lifecycle NDJSON，不输出 Inspection 结果。",
+  "src/lint/cli/contribution.ts#LINT_CLI_OPTIONS#rule": "只运行指定的 lint 规则（可重复传入）。",
+  "src/lint/cli/contribution.ts#LINT_CLI_OPTIONS#strict": "存在 warning 时也以退出码 1 结束。",
+  "src/lint/cli/contribution.ts#LINT_CLI_OPTIONS#json": "向 stdout 输出单条结构化 JSON 文档。",
+  "src/lint/cli/contribution.ts#LINT_CLI_OPTIONS#help": "打印 lint 命令用法与全部内置规则。",
 });
 
 interface CliOptionSchemaSource {
@@ -702,6 +706,7 @@ const CLI_OPTION_SCHEMA_SOURCES = [
   { source: "src/show/contribution.ts", schema: "COMPARE_CLI_OPTIONS", commands: ["compare"] },
   { source: "src/view/cli/contribution.ts", schema: "VIEW_CLI_OPTIONS", commands: ["view"] },
   { source: "src/project/cli/contribution.ts", schema: "PROJECT_INIT_CLI_OPTIONS", commands: ["init"] },
+  { source: "src/lint/cli/contribution.ts", schema: "LINT_CLI_OPTIONS", commands: ["lint"] },
   { source: "src/docker/cli/contribution.ts", schema: "DOCKER_OPTIONS", commands: ["docker"] },
   { source: "src/sandbox/cli/contribution.ts", schema: "SANDBOX_CLI_OPTIONS", commands: ["sandbox"] },
 ] as const satisfies readonly CliOptionSchemaSource[];
@@ -991,6 +996,7 @@ export const SOURCE_FILES = [
   "src/show/contribution.ts",
   "src/view/cli/contribution.ts",
   "src/project/cli/contribution.ts",
+  "src/lint/cli/contribution.ts",
   "src/docker/cli/contribution.ts",
   "src/sandbox/cli/contribution.ts",
   "src/agents/claude-code.ts",

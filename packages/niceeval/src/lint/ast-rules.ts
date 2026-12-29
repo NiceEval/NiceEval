@@ -31,6 +31,7 @@ import {
 import { compareDiagnostics, ruleMeta, type LintDiagnostic, type LintRuleId } from "./catalog.ts";
 import { lintAnswerInPrompt } from "./answer-in-prompt.ts";
 import { collectInlineEvalTests, type EmitDiagnostic } from "./eval-body.ts";
+import { lintLongSendPrompt } from "./long-send-prompt.ts";
 import { lintMissingChecks } from "./missing-checks.ts";
 import { lintDuplicateLabels } from "./duplicate-labels.ts";
 import { lintSetupSteps } from "./setup-steps.ts";
@@ -2172,6 +2173,11 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       eval: inlineTest,
       topLevelConsts: topLevelConstInits,
       emit: emitAs("assertion/answer-in-prompt"),
+    });
+    lintLongSendPrompt({
+      eval: inlineTest,
+      topLevelConsts: topLevelConstInits,
+      emit: emitAs("taste/long-send-prompt"),
     });
     lintMissingChecks({
       eval: inlineTest,

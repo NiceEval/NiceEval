@@ -99,6 +99,7 @@ export default defineConfig({
 3. **评估用例**（`evals/*.eval.ts`）——**先探明这个应用是干嘛的，再写一条贴着它真实功能的评估用例**。读它的 README、路由、工具定义或系统提示，找出它的核心用例（客服机器人就问一条真实的客服问题、SQL agent 就给一个真实的查询任务），拿这个用例做第一条评估用例的输入和断言。两类输入都不合格：「你好」这种和应用无关的占位输入，以及「你是什么/你能做什么」这种**问被测系统它自己的元问题**——那不是用户拿它干活的用例。形式上仍从最小写起：一句输入，`t.succeeded()` + 一个针对预期回答的内容断言——但最小形式只是调通的脚手架，不是交付标准，收尾前还要满足两条：
    - **断言在被测系统胡编时要会变红**。不要断言输入里本来就有的词（问「X 是什么」再断言回答含「X」，被测方复读题目就能通过）。断言预期回答独有的实质内容——具体事实、结构（`pattern(...)` / `matches(...)`）、或用 `turn.judge("判据陈述")` / `t.judge(material, "判据陈述")` 做语义判定。
    - **至少一条负例**。喂一个被测系统应该答不了的输入（不存在的表、检索不到的主题），断言它明确说查不到/做不到，而不是编造一个看似合理的结果——对连着真实数据/检索源的 agent，这是最值得先测的失败形态。
+   - **题面极短自然、原文内联且一题一文件**。普通平行评估用例按目录一题一文件组织（`evals/<suite>/<case>.eval.ts`），`t.send()` 直接内联一句约 15 字或词的真实用户请求，不写百字规格书或分步清单，也不抽外部 prompts 字典。CLI 参数、服务地址、凭据路径与工作区约定放入 Sandbox 的 `AGENTS.md`、配置或环境变量；需要多轮澄清的交给 `t.user()`。
    写法见[编写评估用例](/zh/tutorials/authoring)，断言与题型见[题型与断言](/zh/tutorials/evaluation-kinds)，签名见 [defineEval 参考](/zh/reference/define-eval)。
 
 参数怎么从 Experiment 流到 Adapter、静态配置和每轮动态值怎么分（工厂参数 vs `ctx`），见[接入自己的 Agent](/zh/tutorials/connect-your-agent)。
@@ -110,9 +111,10 @@ export default defineConfig({
 
 ## 第 4 步：跑通并验证
 
-先用 `--dry` 确认会跑哪些评估用例、每个跑几次，再正式运行。下面以 pnpm 为例，用户项目用其它包管理器时换成对应的 `exec`：
+先运行 `niceeval lint` 做静态品味检查，再用 `--dry` 确认会跑哪些评估用例、每个跑几次，最后正式运行。下面以 pnpm 为例，用户项目用其它包管理器时换成对应的 `exec`：
 
 ```sh
+pnpm exec niceeval lint               # 静态检查断言、题面长度、配置与品味反模式
 pnpm exec niceeval exp models --dry   # 确认两个模型配置各跑哪些评估用例
 pnpm exec niceeval exp models         # 按路径运行两个模型配置
 pnpm exec niceeval show               # 在终端查看结果
@@ -149,6 +151,8 @@ pnpm exec niceeval show @<locator> source
 - [ ] 从仓库根目录实际执行交付给用户的本地 CLI 命令，确认版本、发现结果和 `--dry`。子目录安装给出根脚本或带目录参数的完整命令
 - [ ] 更新后的锁文件通过冻结安装，受影响的宿主检查通过；外部条件阻塞的检查如实标注，不把未验证写成通过
 - [ ] 评估用例的输入是被测系统的核心用例，不是问它自己的元问题或占位寒暄
+- [ ] 普通平行评估用例按目录一题一文件组织，`t.send()` 直接内联一句约 15 字或词的自然请求，不剧透实现细节、答案或环境约定
+- [ ] `pnpm exec niceeval lint` 通过（无 error，warning 已修复或用 `niceeval-lint-disable-next-line` 注明原因）
 - [ ] 每条内容断言在被测系统复读题目/胡编时会变红（断言的词不是输入里本来就有的）
 - [ ] 至少有一条负例（应该答不了的输入，断言它明确说做不到）
 - [ ] 有 key 时 Judge 已配置，且在 `niceeval show` 或 `niceeval view` 里看到过 Judge 分数。没 key 时总结里说明了

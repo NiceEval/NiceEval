@@ -206,6 +206,32 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 最后一个 Run 收口时，恢复会重新取证 Session owner 已终止，再共同终结 Session；只释放有精确 owner 终止证据的遗留 case lock。
 
 
+## `niceeval lint`
+
+在创建 Sandbox 与调用模型之前，纯静态检查评估用例、评估组、Experiment、配置、本地 Adapter 与引用到的 Docker Compose 文件。命令不执行用户模块，不写入 `.niceeval/`，也不访问网络。
+
+```sh
+niceeval lint
+niceeval lint evals/billing --strict
+niceeval lint --rule taste/long-send-prompt --json
+niceeval lint --help
+```
+
+- 存在任意 `error` 时以退出码 `1` 结束；只有 `warning` 时默认返回 `0`，加上 `--strict` 后同样返回 `1`。
+- 传入 `--json` 输出单条结构化 JSON 文档（含 `filesScanned`、`rulesRun`、`summary`、`diagnostics`），便于脚本与 Coding Agent 消费。
+- 传入 `--rule <rule-id>` 只运行指定规则（可重复传入）；`niceeval lint --help` 列出全部内置规则。
+
+对确有理由的例外，可在源码注释中按行或按文件抑制（Compose YAML 使用 `#` 注释）：
+
+```ts
+// niceeval-lint-disable-next-line taste/long-send-prompt -- 该题专门评估长工单解析
+const turn = await t.send("...");
+
+// niceeval-lint-disable-file taste/long-send-prompt -- 本文件使用外部固定题面
+```
+
+省略 `<rule-id>` 时抑制该行或整份文件的全部规则，`--` 后可附抑制原因。
+
 ## CLI flags
 
 下表从各命令自己的选项定义生成。表里没有的 flag 会被当作未知参数拒绝。
@@ -293,6 +319,10 @@ recovering 表示恢复已经取得写入权，但这个 Run 还没有被标为�
 | `--json` | `niceeval view` | boolean | 输出 View lifecycle NDJSON，不输出 Inspection 结果。 |
 | `--help` | `niceeval view` | boolean | 打印该命令的帮助。 |
 | `--help` | `niceeval init` | boolean | 打印该命令的帮助。 |
+| `--rule` | `niceeval lint` | string[] | 只运行指定的 lint 规则（可重复传入）。 |
+| `--strict` | `niceeval lint` | boolean | 存在 warning 时也以退出码 1 结束。 |
+| `--json` | `niceeval lint` | boolean | 向 stdout 输出单条结构化 JSON 文档。 |
+| `--help` | `niceeval lint` | boolean | 打印 lint 命令用法与全部内置规则。 |
 | `--json` | `niceeval docker cache inventory`、`niceeval docker cache gc` | boolean | 写出该命令的机器文档或事件流。 |
 | `--domain` | `niceeval docker cache inventory`、`niceeval docker cache gc` | string | 选择一个由 NiceEval 管理的 Docker 缓存域。 |
 | `--apply` | `niceeval docker cache gc` | string | 应用先前签发的 Docker 缓存回收计划。 |

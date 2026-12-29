@@ -293,6 +293,10 @@ The table below is generated from each command's own option definitions. Flags n
 | `--json` | `niceeval view` | boolean | Output View lifecycle NDJSON, not Inspection results. |
 | `--help` | `niceeval view` | boolean | Print help for this command. |
 | `--help` | `niceeval init` | boolean | Print help for this command. |
+| `--rule` | `niceeval lint` | string[] | Run only the named lint rule (repeatable). |
+| `--strict` | `niceeval lint` | boolean | Exit with code 1 when warnings are reported. |
+| `--json` | `niceeval lint` | boolean | Emit a single structured JSON document to stdout. |
+| `--help` | `niceeval lint` | boolean | Show lint command help and built-in rules. |
 | `--json` | `niceeval docker cache inventory`, `niceeval docker cache gc` | boolean | Write this command's machine document or event stream. |
 | `--domain` | `niceeval docker cache inventory`, `niceeval docker cache gc` | string | Select one Docker cache domain managed by NiceEval. |
 | `--apply` | `niceeval docker cache gc` | string | Apply a previously issued Docker cache reclamation plan. |
