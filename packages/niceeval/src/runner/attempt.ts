@@ -1473,10 +1473,9 @@ ${recentLogs.map((l) => `  · ${l}`).join("\n")}`;
               }
               if (agent.kind !== "sandbox") log(`using Direct Agent (no Sandbox created)...`);
 
-              // A fresh author facade forks requests into this Attempt Scope. Once Scope.close starts,
-              // forkIn() interrupts new children immediately even before the executor's own finalizer flips
-              // its closed flag. Cleanup therefore uses the provider-owned resource facade; before/Agent/test
-              // continue to use the interruptible author facade above.
+              // Layer cleanup commands run via the provider-owned resource facade, while author
+              // callbacks (including `t.onCleanup`) use the executor-backed author facade whose
+              // child scope stays open until all LIFO cleanups complete.
               const cleanupSandbox = reusedSandbox?.resourceSandbox ?? materializedCase?.sandbox ?? sandbox;
               const cleanupCommandTarget = createSandboxCommandTarget(cleanupSandbox);
               const ownedBackgroundCommands = new AttemptBackgroundCommands();
