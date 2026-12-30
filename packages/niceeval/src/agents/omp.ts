@@ -2,12 +2,12 @@ import { knownSensitiveValues } from "../sandbox/redaction.ts";
 import { Effect } from "effect";
 import { makeSandboxAgent } from "../define.ts";
 import { getEnv, requireEnv } from "../util.ts";
-import type { Agent, EvidenceCoverage, StreamEvent } from "../types.ts";
+import type { Agent, EvidenceCoverage, JsonValue, StreamEvent } from "../types.ts";
 import { makeSendFailure, normalizeSendFailure, sendAcceptanceFromEvents } from "../context/send-failures.ts";
 import { shared } from "./shared.ts";
 import { createPiAgentEventStream, type PiAgentEventLike } from "./sdk-streams.ts";
 import { normalizeToolName } from "../o11y/tool-names.ts";
-import { notCommandProjection, opaqueCommandProjection } from "../o11y/command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../o11y/command-projection.ts";
 import { createNpmCliInstaller, resolveAgentBinEffect } from "./npm-staged.ts";
 import { AGENT_BASELINE_RECIPE_REVISION, DEFAULT_BUN_VERSION, DEFAULT_OMP_CLI_VERSION } from "./coding-cli-versions.ts";
 import type { AgentArtifactPlatform } from "./types.ts";
@@ -80,6 +80,36 @@ function parseJsonl(raw: string): PiAgentEventLike[] {
     });
 }
 
+const NATIVE_SKILL_TOOLS = new Set(["skill", "load_skill", "read_skill", "skill_view", "use_skill", "skill_load"]);
+const FILE_READ_SKILL_TOOLS = new Set(["read_file", "read", "view_file"]);
+const SKILL_READ_PATH =
+  /(?:^|\/)(?:\.agents|\.claude|\.codex|\.hermes|\.openclaw|\.omp)\/skills\/([^/]+)\/SKILL\.md$/iu;
+
+function isRecord(value: JsonValue | undefined): value is globalThis.Record<string, JsonValue> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function nativeSkillName(name: string, input: JsonValue | undefined): string | undefined {
+  if (!NATIVE_SKILL_TOOLS.has(name.toLowerCase()) || !isRecord(input)) return undefined;
+  const candidate = input.skill ?? input.name ?? input.Skill ?? input.Name;
+  if (typeof candidate !== "string") return undefined;
+  const trimmed = candidate.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function skillNameFromReadPath(rawPath: string): string | undefined {
+  const normalized = rawPath.trim().replaceAll("\\", "/").replace(/\/+/gu, "/");
+  const match = SKILL_READ_PATH.exec(normalized);
+  const name = match?.[1]?.trim();
+  return name && name !== "." && name !== ".." ? name : undefined;
+}
+
+function fileReadSkillName(name: string, input: JsonValue | undefined): string | undefined {
+  if (!FILE_READ_SKILL_TOOLS.has(name.toLowerCase()) || !isRecord(input)) return undefined;
+  const candidate = input.path ?? input.file_path ?? input.filePath ?? input.Path ?? input.AbsolutePath ?? input.file;
+  return typeof candidate === "string" ? skillNameFromReadPath(candidate) : undefined;
+}
+
 function enrichOmpEvent(event: StreamEvent): StreamEvent {
   if (event.type !== "operation.started" || event.operation.kind !== "tool") return event;
   const tool = normalizeToolName(event.operation.name);
@@ -88,9 +118,61 @@ function enrichOmpEvent(event: StreamEvent): StreamEvent {
     operation: {
       ...event.operation,
       tool,
-      command: tool === "shell" ? opaqueCommandProjection("unsupported-protocol") : notCommandProjection(),
+      command:
+        tool === "shell"
+          ? projectShellCommand(
+              isRecord(event.operation.input)
+                ? (event.operation.input.command ?? event.operation.input.cmd)
+                : undefined,
+            )
+          : notCommandProjection(),
     },
   };
+}
+
+function normalizeOmpEvents(rawEvents: readonly StreamEvent[]): StreamEvent[] {
+  const events: StreamEvent[] = [];
+  const nativeSkillEvents = new Map<string, StreamEvent>();
+  const fileReadSkills = new Map<string, string>();
+  for (const event of rawEvents) {
+    if (event.type === "operation.started" && event.operation.kind === "tool") {
+      const nativeSkill = nativeSkillName(event.operation.name, event.operation.input);
+      if (nativeSkill !== undefined) {
+        const skillEvent: StreamEvent = {
+          type: "skill.loaded",
+          skill: nativeSkill,
+          operationId: event.operationId,
+        };
+        events.push(skillEvent);
+        nativeSkillEvents.set(event.operationId, skillEvent);
+        continue;
+      }
+      const readSkill = fileReadSkillName(event.operation.name, event.operation.input);
+      if (readSkill !== undefined) fileReadSkills.set(event.operationId, readSkill);
+      events.push(enrichOmpEvent(event));
+      continue;
+    }
+    if (event.type === "operation.finished" && event.kind === "tool") {
+      const nativeSkillEvent = nativeSkillEvents.get(event.operationId);
+      if (nativeSkillEvent !== undefined) {
+        nativeSkillEvents.delete(event.operationId);
+        if (event.status !== "completed") {
+          const eventIndex = events.indexOf(nativeSkillEvent);
+          if (eventIndex !== -1) events.splice(eventIndex, 1);
+        }
+        continue;
+      }
+      events.push(event);
+      const readSkill = fileReadSkills.get(event.operationId);
+      fileReadSkills.delete(event.operationId);
+      if (readSkill !== undefined && event.status === "completed") {
+        events.push({ type: "skill.loaded", skill: readSkill, operationId: event.operationId });
+      }
+      continue;
+    }
+    events.push(event);
+  }
+  return events;
 }
 
 /** Oh My Pi sandbox adapter backed by `omp --print --mode json`. */
@@ -198,7 +280,7 @@ export function ompAgent(config?: OmpConfig): Agent {
             }),
         });
         const stream = createPiAgentEventStream();
-        const events: StreamEvent[] = nativeEvents.flatMap((event) => stream.add(event)).map(enrichOmpEvent);
+        const events = normalizeOmpEvents(nativeEvents.flatMap((event) => stream.add(event)));
         const terminal = nativeEvents.filter(
           (event) => event.type === "agent_end" && event.isTerminal === true && Array.isArray(event.messages),
         );

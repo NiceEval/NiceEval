@@ -19,14 +19,17 @@ export default defineEval({
     );
     t.check(
       turn.events,
-      satisfies<typeof turn.events>("OMP bash operation carries an opaque command projection", (events) =>
+      satisfies<typeof turn.events>("OMP bash operation carries a command projection", (events) =>
         events.some(
           (event) =>
             event.type === "operation.started" &&
             event.operation.kind === "tool" &&
             event.operation.name === "bash" &&
             event.operation.command?.kind === "command" &&
-            event.operation.command.original.state === "opaque",
+            (event.operation.command.original.state === "available"
+              ? event.operation.command.original.executable === "printf" &&
+                event.operation.command.original.args.some((arg) => arg.includes(OMP_TOOL_MARKER))
+              : event.operation.command.original.state === "opaque"),
         ),
       ),
     );

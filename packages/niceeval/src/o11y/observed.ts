@@ -106,7 +106,12 @@ export type ObservedSourceEvent =
       readonly responseSummary: SafeText | null;
     })
   | (ObservedSourceEventBase & {
-      readonly kind: "skill-load" | "conversation-error";
+      readonly kind: "skill-load";
+      readonly code: SourceNativeToolName;
+      readonly summary: SafeText;
+    })
+  | (ObservedSourceEventBase & {
+      readonly kind: "conversation-error";
       readonly code: SafeIdentifier;
       readonly summary: SafeText;
     });
@@ -508,7 +513,7 @@ export class ObservedEventIngestionCorrelator {
         observed = {
           ...base,
           kind: "skill-load" as const,
-          code: project("code", (projection, normalize) => this.identifier(event.skill, projection, normalize)),
+          code: project("code", (projection, normalize) => this.toolName(event.skill, projection, normalize)),
           summary: field("summary", (projection, normalize) =>
             this.text(unavailableText ?? "Skill loaded.", projection, normalize),
           ),

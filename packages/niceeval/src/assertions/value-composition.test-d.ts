@@ -167,4 +167,53 @@ expectTypeOf(skillLoadedAny).toEqualTypeOf(skillLoadedPattern);
 eventMatch("skill.loaded", { skill: 42 });
 // @ts-expect-error Skill filter cannot accept a tool-domain Match.
 eventMatch("skill.loaded", { skill: toolMatch("shell") });
+
+const contextAny = eventMatch("context.injected");
+const contextExact = eventMatch("context.injected", { source: "SessionStart", text: includes("policy") });
+const contextSourceMatch = eventMatch("context.injected", { source: includes("Start") });
+expectTypeOf(contextAny).toEqualTypeOf(contextExact);
+expectTypeOf(contextAny).toEqualTypeOf(contextSourceMatch);
+// @ts-expect-error context.injected text filter requires a string BooleanMatch, not a raw string.
+eventMatch("context.injected", { text: "policy" });
+// @ts-expect-error context.injected source filter cannot accept a tool-domain Match.
+eventMatch("context.injected", { source: toolMatch("shell") });
+
+const compactionAny = eventMatch("compaction");
+const compactionExact = eventMatch("compaction", { reason: "token-limit" });
+const compactionMatch = eventMatch("compaction", { reason: includes("limit") });
+expectTypeOf(compactionAny).toEqualTypeOf(compactionExact);
+expectTypeOf(compactionAny).toEqualTypeOf(compactionMatch);
+// @ts-expect-error compaction reason filter only accepts a string or string BooleanMatch.
+eventMatch("compaction", { reason: 42 });
+
+const subagentAny = eventMatch("subagent");
+const subagentExact = eventMatch("subagent", { name: "researcher", state: "completed" });
+const subagentMatch = eventMatch("subagent", { name: includes("research"), state: "started" });
+expectTypeOf(subagentAny).toEqualTypeOf(subagentExact);
+expectTypeOf(subagentAny).toEqualTypeOf(subagentMatch);
+// @ts-expect-error subagent state only allows started, completed, or failed.
+eventMatch("subagent", { state: "rejected" });
+// @ts-expect-error subagent name filter cannot accept a tool-domain Match.
+eventMatch("subagent", { name: toolMatch("shell") });
+
+const inputAny = eventMatch("input.requested");
+const inputExact = eventMatch("input.requested", { prompt: includes("Approve"), action: "shell" });
+const inputActionMatch = eventMatch("input.requested", { action: includes("sh") });
+expectTypeOf(inputAny).toEqualTypeOf(inputExact);
+expectTypeOf(inputAny).toEqualTypeOf(inputActionMatch);
+// @ts-expect-error input.requested prompt filter requires a string BooleanMatch, not a raw string.
+eventMatch("input.requested", { prompt: "Approve" });
+// @ts-expect-error input.requested action filter only accepts a string or string BooleanMatch.
+eventMatch("input.requested", { action: 123 });
+
+const errorAny = eventMatch("error");
+const errorMatch = eventMatch("error", { message: includes("timeout") });
+expectTypeOf(errorAny).toEqualTypeOf(errorMatch);
+// @ts-expect-error error message filter requires a string BooleanMatch, not a raw string.
+eventMatch("error", { message: "timeout" });
+
+inOrder([contextExact, subagentMatch, compactionExact, inputExact, errorMatch]);
+and(subagentMatch, eventMatch("subagent", { state: "started" }));
+or(compactionAny, errorAny);
+
 expectTypeOf(requiredScore).toMatchTypeOf<PromiseLike<number>>();

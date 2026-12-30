@@ -89,6 +89,8 @@ export {
   type PublicTimingSpanOutcome,
   type PublicToolCall,
   type PublicToolCallState,
+  type PublicTraceEvent,
+  type PublicTraceEventKind,
   type PublicTraceMessage,
 } from "./public-projection.ts";
 export {

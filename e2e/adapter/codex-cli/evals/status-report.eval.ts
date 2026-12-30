@@ -1,5 +1,5 @@
-// 协议行为:Skills——status-report Skill 写入可发现目录后,验证走**读取行为**(事件流中出现对 Skill 文件
-// 的读取)或 Skill 特有结果——不假设存在 Claude Code 式的自动加载事件。
+// 协议行为:Skills——status-report Skill 写入可发现目录后,验证读取行为、Codex commandActions
+// 归一出的 skill.loaded 事件以及 Skill 特有产出结果。
 //
 // codex 没有原生 Skill 工具,不显式提示"检查有没有 skill/guide 文件"就几乎不会主动去读装好
 // 的 skill(见 memory/codex-no-native-skill-tool.md)——prompt 里必须点名这一步。
@@ -65,19 +65,13 @@ export default defineEval({
           }),
         );
       }
-      // Codex 没有原生 Skill 工具；真实读取成立时仍不得伪造 Claude 式 skill.loaded。
-      t.check(
-        turn.events,
-        satisfies<typeof turn.events>("no skill.loaded event", (events) =>
-          events.every((event) => event.type !== "skill.loaded"),
-        ),
-      );
-      t.check(
-        t.events,
-        satisfies<typeof t.events>("no skill.loaded event", (events) =>
-          events.every((event) => event.type !== "skill.loaded"),
-        ),
-      );
+      // Codex app-server v2 对 SKILL.md 的结构化 commandActions 读取会归一为 skill.loaded。
+      turn.loadedSkill(SKILL_NAME);
+      t.loadedSkill(SKILL_NAME);
+      for (const other of OTHER_SKILLS) {
+        turn.notLoadedSkill(other);
+        t.notLoadedSkill(other);
+      }
     });
     await t.group("结果痕迹:产出文件采用了 skill 里的约定标记", async () => {
       const content = await t.sandbox.readText(relPath);

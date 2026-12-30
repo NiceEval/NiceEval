@@ -10,7 +10,7 @@ Adapter 不实现断言，但其数据出处决定判定能否成立。
 | Turn data | `t.check(turn.data, equals(...) / matches(...))` | 正断言失败 |
 | 完整 action 生命周期 | 工具正负断言、顺序、失败 | 未声明缺口时负断言假通过；声明后记 unavailable |
 | skill.loaded | `loadedSkill(...)` / `notLoadedSkill(...)` / `eventMatch("skill.loaded", ...)` | 未声明缺口时 `notLoadedSkill` 假通过；声明后记 unavailable |
-| 完整事件流 | `event(eventMatch(...))` / `notEvent(eventMatch(...))` / receiver 上的 `eventOrder` | 未声明缺口时 notEvent 假通过；声明后记 unavailable |
+| 完整事件流 | `event(eventMatch(...))` / `notEvent(eventMatch(...))` / receiver 上的 `eventOrder`（覆盖 `message`、`operation.started`、`operation.finished`、`skill.loaded`、`context.injected`、`compaction`、`subagent`、`input.requested`、`error`） | 未声明缺口时 notEvent 假通过；声明后记 unavailable |
 | usage 与 Runner estimate | token / cost 上限 | 缺少所需 Usage 或无法形成 cost estimate 时记 unavailable；绝不按零聚合 |
 
 ## 完整性不变量
@@ -95,7 +95,9 @@ const command = commandProjection({
 `commandProjection()` 保留 original tokens，并调用公开的 `normalizeLogicalCommand()` 生成 `logical-command/v1` 投影。
 上例的 logical executable 是 `niceeval`，args 是 `["show", "weather"]`，因此能给 `commandMatch("niceeval", { argsStart: ["show"] })` 提供 definite-positive 证据。
 
-协议只给 shell source、内容已截断或脱敏时，Adapter 使用 `opaqueCommandProjection(reason)`。
+协议只交付单条 shell 文本时，Adapter 在协议边界调用 `projectShellCommand(rawCommand)`：仅当输入可无歧义解析为单条静态 POSIX 命令（最多解包一层精确 shell wrapper，如 `/bin/bash -lc '...'` 或 `sh -c '...'`）时，才经 `commandProjection()` 产出 `available` 投影。
+凡包含管道、逻辑连接、重定向、多行、环境变量赋值前缀、变量或命令替换、通配符或 `eval` 等复合或动态语法，一律失败闭合为 `opaque("compound-shell")` 或 `opaque("dynamic-shell")`。
+内容已截断或脱敏时使用 `opaqueCommandProjection("truncated" | "redacted")`。
 能确认这笔 tool operation 不是 command 时使用 `notCommandProjection()`。
 不能确认分类时必须降低 actions coverage；core 不从 tool name、input 或 shell text 补造 command。
 

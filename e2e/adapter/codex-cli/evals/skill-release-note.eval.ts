@@ -1,5 +1,5 @@
-// Codex 没有 skill.loaded，一条 Skill 的正调由「只读取目标文件 + 采用独有 marker」证明；
-// 未读取其它已安装 Skill 是同一轮里的反选证据。
+// Codex app-server v2 通过 commandActions 识别对 SKILL.md 的读取并归一为 skill.loaded；
+// 一条 Skill 的正调由「读取目标文件 + skill.loaded + 采用独有 marker」共同证明，未读取其它已安装 Skill 是反选证据。
 import { defineEval } from "niceeval";
 import { includes, satisfies, toolMatch } from "niceeval/expect";
 const SKILL_DIR = ".agents/skills";
@@ -53,18 +53,12 @@ export default defineEval({
         }),
       );
     }
-    t.check(
-      turn.events,
-      satisfies<typeof turn.events>("no skill.loaded event", (events) =>
-        events.every((event) => event.type !== "skill.loaded"),
-      ),
-    );
-    t.check(
-      t.events,
-      satisfies<typeof t.events>("no skill.loaded event", (events) =>
-        events.every((event) => event.type !== "skill.loaded"),
-      ),
-    );
+    turn.loadedSkill(SKILL_NAME);
+    t.loadedSkill(SKILL_NAME);
+    for (const other of OTHER_SKILLS) {
+      turn.notLoadedSkill(other);
+      t.notLoadedSkill(other);
+    }
     const content = await t.sandbox.readText(relPath);
     t.check(content, includes(MARKER));
   },

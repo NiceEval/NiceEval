@@ -4,7 +4,7 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import type { StreamEvent, Usage, ToolName, JsonValue } from "../../types.ts";
 import type { ParsedTranscript } from "./index.ts";
 import { GENERIC_VERB_ALIASES, normalizeToolName as normalizeShared } from "../tool-names.ts";
-import { notCommandProjection, opaqueCommandProjection } from "../command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../command-projection.ts";
 import { assertNever, coerceArgs, field, lineDecoder, nonEmptyString, unrecognized, UnknownPart } from "./shared.ts";
 import { addUsage, normalizeUsage, TokenUsage, transcriptUsage } from "./usage.ts";
 
@@ -93,10 +93,41 @@ function extractText(content: JsonValue | undefined): string {
     .join("\n");
 }
 
+const NATIVE_SKILL_TOOLS = new Set(["skill", "load_skill", "read_skill", "skill_view", "use_skill", "skill_load"]);
+const SKILL_READ_PATH =
+  /(?:^|\/)(?:\.agents|\.claude|\.codex|\.hermes|\.openclaw|\.omp)\/skills\/([^/]+)\/SKILL\.md$/iu;
+
+function isRecord(value: JsonValue | undefined): value is globalThis.Record<string, JsonValue> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function nativeSkillName(name: string, input: JsonValue): string | undefined {
+  if (!NATIVE_SKILL_TOOLS.has(name.toLowerCase()) || !isRecord(input)) return undefined;
+  const candidate = input.skill ?? input.name ?? input.Skill ?? input.Name;
+  if (typeof candidate !== "string") return undefined;
+  const trimmed = candidate.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function skillNameFromReadPath(rawPath: string): string | undefined {
+  const normalized = rawPath.trim().replaceAll("\\", "/").replace(/\/+/gu, "/");
+  const match = SKILL_READ_PATH.exec(normalized);
+  const name = match?.[1]?.trim();
+  return name && name !== "." && name !== ".." ? name : undefined;
+}
+
+function fileReadSkillName(name: string, tool: ToolName, input: JsonValue): string | undefined {
+  if ((tool !== "file_read" && name.toLowerCase() !== "view_file") || !isRecord(input)) return undefined;
+  const candidate = input.path ?? input.file_path ?? input.filePath ?? input.Path ?? input.AbsolutePath ?? input.file;
+  return typeof candidate === "string" ? skillNameFromReadPath(candidate) : undefined;
+}
+
 export function parseOpenClawTranscript(raw: string | undefined): ParsedTranscript {
   const events: StreamEvent[] = [];
   const usage: Usage = {};
   const unrecognizedEvents: Record<string, number> = Object.create(null);
+  const nativeSkillEvents = new Map<string, StreamEvent>();
+  const fileReadSkills = new Map<string, string>();
   let compactions = 0;
   let parseSuccess = true;
   let synth = 0;
@@ -149,6 +180,17 @@ export function parseOpenClawTranscript(raw: string | undefined): ParsedTranscri
                 case "toolUse": {
                   const name = String(part.name ?? part.toolName ?? "unknown");
                   const callId = part.id ?? part.toolCallId ?? part.tool_call_id ?? nextSynthId();
+                  const input = coerceArgs(part.arguments ?? part.args ?? part.input);
+                  const nativeSkill = nativeSkillName(name, input);
+                  if (nativeSkill !== undefined) {
+                    const skillEvent: StreamEvent = { type: "skill.loaded", skill: nativeSkill, operationId: callId };
+                    events.push(skillEvent);
+                    nativeSkillEvents.set(callId, skillEvent);
+                    break;
+                  }
+                  const tool = normalizeShared(name, OPENCLAW_TOOL_ALIASES);
+                  const readSkill = fileReadSkillName(name, tool, input);
+                  if (readSkill !== undefined) fileReadSkills.set(callId, readSkill);
                   const lower = name.toLowerCase();
                   events.push({
                     type: "operation.started",
@@ -156,11 +198,11 @@ export function parseOpenClawTranscript(raw: string | undefined): ParsedTranscri
                     operation: {
                       kind: "tool",
                       name,
-                      input: coerceArgs(part.arguments ?? part.args ?? part.input),
-                      tool: normalizeShared(name, OPENCLAW_TOOL_ALIASES),
+                      input,
+                      tool,
                       command:
                         lower === "exec" || lower === "process"
-                          ? opaqueCommandProjection("unsupported-protocol")
+                          ? projectShellCommand(isRecord(input) ? (input.command ?? input.cmd) : undefined)
                           : notCommandProjection(),
                     },
                   });
@@ -184,13 +226,28 @@ export function parseOpenClawTranscript(raw: string | undefined): ParsedTranscri
           case "tool": {
             const callId = message.toolCallId ?? message.tool_call_id ?? message.id ?? nextSynthId();
             const output = message.output ?? message.result ?? message.content;
+            const status = message.isError === true || message.is_error === true ? "failed" : "completed";
+            const nativeSkillEvent = nativeSkillEvents.get(callId);
+            if (nativeSkillEvent !== undefined) {
+              nativeSkillEvents.delete(callId);
+              if (status !== "completed") {
+                const eventIndex = events.indexOf(nativeSkillEvent);
+                if (eventIndex !== -1) events.splice(eventIndex, 1);
+              }
+              break;
+            }
             events.push({
               type: "operation.finished",
               operationId: callId,
               kind: "tool",
               output: typeof output === "string" ? output : extractText(output) || output,
-              status: message.isError === true || message.is_error === true ? "failed" : "completed",
+              status,
             });
+            const readSkill = fileReadSkills.get(callId);
+            fileReadSkills.delete(callId);
+            if (readSkill !== undefined && status === "completed") {
+              events.push({ type: "skill.loaded", skill: readSkill, operationId: callId });
+            }
             break;
           }
           case "system":

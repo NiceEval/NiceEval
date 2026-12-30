@@ -42,6 +42,15 @@ export interface PublicTraceMessage {
   readonly truncated: boolean;
 }
 
+/** Closed event kind vocabulary emitted on public trace events. */
+export type PublicTraceEventKind = "skill-load" | "context-injection" | "compaction";
+
+/** Approved public trace lifecycle event projected from an Attempt trace. */
+export type PublicTraceEvent =
+  | { readonly kind: "skill-load"; readonly sequence: number; readonly turn: number; readonly skill: string }
+  | { readonly kind: "context-injection"; readonly sequence: number; readonly turn: number; readonly summary: string }
+  | { readonly kind: "compaction"; readonly sequence: number; readonly turn: number; readonly summary: string };
+
 /** Closed outcome vocabulary emitted on projected public tool calls. */
 export type PublicToolCallState = "completed" | "failed" | "rejected" | "cancelled" | "unknown";
 
@@ -136,6 +145,7 @@ export interface PublicAttemptProjection {
   readonly truncated: boolean;
   readonly messages: readonly PublicTraceMessage[];
   readonly calls: readonly PublicToolCall[];
+  readonly events?: readonly PublicTraceEvent[];
   readonly assertions: readonly PublicAssertion[];
   readonly timing: readonly PublicTimingSpan[];
   readonly timingBreakdown: InspectionTimingBreakdown | null;
@@ -151,6 +161,8 @@ export interface ProjectPublicAttemptOptions {
   readonly includeDiff?: boolean;
   /** Include Attempt notes with redacted labels, units, and values. Defaults to `false`. */
   readonly includeNotes?: boolean;
+  /** Include `context-injection` trace events with redacted summaries. Defaults to `false`. */
+  readonly includeContextInjections?: boolean;
 }
 
 const PUBLIC_ACTIVITY_LABELS: ReadonlyMap<string, string> = new Map([
@@ -448,6 +460,183 @@ function projectPublicDiffFile(
   };
 }
 
+const TRACE_ITEM_KIND_PATTERNS: Readonly<Record<PublicTraceEventKind, RegExp>> = {
+  "skill-load": /"kind"\s*:\s*"skill-load"/,
+  "context-injection": /"kind"\s*:\s*"context-injection"/,
+  compaction: /"kind"\s*:\s*"compaction"/,
+};
+
+type TraceEventJsonField = "skill" | "code" | "summary" | "reason" | "text";
+
+const TRUNCATED_JSON_FIELD_PATTERNS: Readonly<Record<TraceEventJsonField, RegExp>> = {
+  skill: /(?:^|[,{])\s*"skill"\s*:\s*"/,
+  code: /(?:^|[,{])\s*"code"\s*:\s*"/,
+  summary: /(?:^|[,{])\s*"summary"\s*:\s*"/,
+  reason: /(?:^|[,{])\s*"reason"\s*:\s*"/,
+  text: /(?:^|[,{])\s*"text"\s*:\s*"/,
+};
+
+function readOwnStringField(value: object, key: string): string | undefined {
+  if (!Object.prototype.hasOwnProperty.call(value, key)) return undefined;
+  const field = Reflect.get(value, key);
+  return typeof field === "string" ? field : undefined;
+}
+
+function parseSerializedTraceItem(
+  text: string | undefined,
+  expectedKind: PublicTraceEventKind,
+): Record<string, unknown> | null {
+  if (typeof text !== "string") return null;
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (record.kind === expectedKind) return record;
+    if (expectedKind === "skill-load" && (typeof record.skill === "string" || typeof record.code === "string")) {
+      return record;
+    }
+  } catch {
+    // Fall through to truncated-JSON handling below.
+  }
+  return null;
+}
+
+function isTruncatedSerializedTraceItem(text: string | undefined, expectedKind: PublicTraceEventKind): boolean {
+  if (typeof text !== "string") return false;
+  const trimmed = text.trim();
+  return trimmed.startsWith("{") && TRACE_ITEM_KIND_PATTERNS[expectedKind].test(trimmed);
+}
+
+function extractTruncatedJsonStringField(text: string, key: TraceEventJsonField): string | undefined {
+  const match = TRUNCATED_JSON_FIELD_PATTERNS[key].exec(text);
+  if (match === null) return undefined;
+  let index = match.index + match[0].length;
+  let raw = "";
+  let escaped = false;
+  let closed = false;
+  while (index < text.length) {
+    const ch = text[index]!;
+    if (escaped) {
+      raw += ch;
+      escaped = false;
+      index += 1;
+      continue;
+    }
+    if (ch === "\\") {
+      raw += ch;
+      escaped = true;
+      index += 1;
+      continue;
+    }
+    if (ch === '"') {
+      closed = true;
+      break;
+    }
+    if (ch === "\n" && text.startsWith("\n... [truncated ", index)) {
+      break;
+    }
+    raw += ch;
+    index += 1;
+  }
+  if (escaped && raw.endsWith("\\")) {
+    raw = raw.slice(0, -1);
+  }
+  raw = raw.replace(/\\u[0-9a-fA-F]{0,3}$/, "");
+  try {
+    const decoded: unknown = JSON.parse(`"${raw}"`);
+    if (typeof decoded === "string") {
+      return closed ? decoded : `${decoded}…`;
+    }
+  } catch {
+    // Ignore malformed escapes in truncated input.
+  }
+  return undefined;
+}
+
+function projectPublicTraceEvent(
+  item: InspectionAttemptDetail["trace"]["items"][number],
+  turn: number,
+  includeContextInjections: boolean,
+  redaction: PublicRedactionOptions | undefined,
+): PublicTraceEvent | null {
+  if (!Number.isFinite(item.sequence)) return null;
+
+  if (item.kind === "skill-load") {
+    let rawSkill = readOwnStringField(item, "skill") ?? readOwnStringField(item, "code");
+    if (rawSkill === undefined && typeof item.text === "string") {
+      const parsed = parseSerializedTraceItem(item.text, "skill-load");
+      if (parsed !== null) {
+        rawSkill = readOwnStringField(parsed, "skill") ?? readOwnStringField(parsed, "code");
+      } else if (isTruncatedSerializedTraceItem(item.text, "skill-load")) {
+        rawSkill =
+          extractTruncatedJsonStringField(item.text, "skill") ?? extractTruncatedJsonStringField(item.text, "code");
+      } else {
+        rawSkill = item.text;
+      }
+    }
+    const trimmed = rawSkill?.trim() ?? "";
+    if (trimmed.length === 0) return null;
+    const skill = redactPublicText(trimmed, redaction).trim();
+    if (skill.length === 0) return null;
+    return {
+      kind: "skill-load",
+      sequence: item.sequence,
+      turn,
+      skill,
+    };
+  }
+
+  if (item.kind === "compaction") {
+    let rawSummary = readOwnStringField(item, "summary");
+    if (rawSummary === undefined && typeof item.text === "string") {
+      const parsed = parseSerializedTraceItem(item.text, "compaction");
+      if (parsed !== null) {
+        rawSummary = readOwnStringField(parsed, "summary") ?? readOwnStringField(parsed, "reason");
+      } else if (isTruncatedSerializedTraceItem(item.text, "compaction")) {
+        rawSummary =
+          extractTruncatedJsonStringField(item.text, "summary") ?? extractTruncatedJsonStringField(item.text, "reason");
+      } else {
+        rawSummary = item.text;
+      }
+    }
+    const trimmed = rawSummary?.trim() ?? "";
+    const summary = redactPublicText(trimmed.length > 0 ? trimmed : "Context compacted.", redaction);
+    return {
+      kind: "compaction",
+      sequence: item.sequence,
+      turn,
+      summary,
+    };
+  }
+
+  if (item.kind === "context-injection") {
+    if (!includeContextInjections) return null;
+    let rawSummary = readOwnStringField(item, "summary");
+    if (rawSummary === undefined && typeof item.text === "string") {
+      const parsed = parseSerializedTraceItem(item.text, "context-injection");
+      if (parsed !== null) {
+        rawSummary = readOwnStringField(parsed, "summary") ?? readOwnStringField(parsed, "text");
+      } else if (isTruncatedSerializedTraceItem(item.text, "context-injection")) {
+        rawSummary =
+          extractTruncatedJsonStringField(item.text, "summary") ?? extractTruncatedJsonStringField(item.text, "text");
+      } else {
+        rawSummary = item.text;
+      }
+    }
+    if (rawSummary === undefined) return null;
+    return {
+      kind: "context-injection",
+      sequence: item.sequence,
+      turn,
+      summary: redactPublicText(rawSummary, redaction),
+    };
+  }
+
+  return null;
+}
+
 function copyTimingBreakdown(breakdown: InspectionTimingBreakdown | null): InspectionTimingBreakdown | null {
   if (breakdown === null) return null;
   return {
@@ -479,19 +668,26 @@ export function projectPublicAttempt(
   }
   const resolveTurn = (turnId: string | null): number => (turnId === null ? 1 : (turnNumberById.get(turnId) ?? 1));
 
+  const includeContextInjections = options?.includeContextInjections === true;
   const messages: PublicTraceMessage[] = [];
+  const events: PublicTraceEvent[] = [];
   for (const item of detail.trace.items) {
-    if (item.kind !== "message") continue;
-    if (item.role !== "user" && item.role !== "assistant") continue;
-    if (!Number.isFinite(item.sequence)) continue;
-    messages.push({
-      sequence: item.sequence,
-      turn: resolveTurn(item.turnId),
-      role: item.role,
-      text: redactPublicText(item.text ?? "", redaction),
-      truncated: Boolean(item.truncated),
-    });
+    if (item.kind === "message") {
+      if (item.role !== "user" && item.role !== "assistant") continue;
+      if (!Number.isFinite(item.sequence)) continue;
+      messages.push({
+        sequence: item.sequence,
+        turn: resolveTurn(item.turnId),
+        role: item.role,
+        text: redactPublicText(item.text ?? "", redaction),
+        truncated: Boolean(item.truncated),
+      });
+      continue;
+    }
+    const event = projectPublicTraceEvent(item, resolveTurn(item.turnId), includeContextInjections, redaction);
+    if (event !== null) events.push(event);
   }
+  events.sort((left, right) => left.sequence - right.sequence);
 
   const calls: PublicToolCall[] = pairToolCalls(detail.trace.items).map((paired): PublicToolCall => {
     let shell: PublicShellToolCall | undefined;
@@ -591,6 +787,7 @@ export function projectPublicAttempt(
     truncated,
     messages,
     calls,
+    ...(events.length === 0 ? {} : { events }),
     assertions,
     timing,
     timingBreakdown,

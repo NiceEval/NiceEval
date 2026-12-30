@@ -124,7 +124,13 @@ export const CurrentAgentTurnItemSchema = Schema.Union([
   }),
   Schema.Struct({
     ...CurrentAgentTurnItemBase,
-    kind: Schema.Literals(["skill-load", "conversation-error"]),
+    kind: Schema.Literal("skill-load"),
+    code: SourceNativeToolNameSchema,
+    summary: SafeTextSchema,
+  }),
+  Schema.Struct({
+    ...CurrentAgentTurnItemBase,
+    kind: Schema.Literal("conversation-error"),
     code: SafeIdentifierSchema,
     summary: SafeTextSchema,
   }),

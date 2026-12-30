@@ -48,12 +48,8 @@ export default defineEval({
         ),
       }),
     );
-    t.check(
-      turn.events,
-      satisfies<typeof turn.events>("no skill.loaded event", (events) =>
-        events.every((event) => event.type !== "skill.loaded"),
-      ),
-    );
+    turn.loadedSkill(SKILL_NAME);
+    turn.notLoadedSkill("niceeval-decoy");
     t.check(turn.reply, includes(EXPECTED_COMMAND));
     t.check(
       t.events,

@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
-import { notCommandProjection, opaqueCommandProjection } from "../o11y/command-projection.ts";
+import { notCommandProjection, opaqueCommandProjection, projectShellCommand } from "../o11y/command-projection.ts";
 import { field, jsonField, lineDecoder } from "../o11y/parsers/shared.ts";
 import { normalizeToolName } from "../o11y/tool-names.ts";
-import type { StreamEvent, Usage } from "../types.ts";
+import type { JsonValue, StreamEvent, Usage } from "../types.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const StepUsage = Schema.Struct({
@@ -98,10 +98,42 @@ function terminalStatus(exitCode: number, final: Final | undefined): "completed"
   return undefined;
 }
 
+const NATIVE_SKILL_TOOLS = new Set(["skill", "load_skill", "read_skill", "skill_view", "use_skill", "skill_load"]);
+const FILE_READ_SKILL_TOOLS = new Set(["read_file", "read", "view_file"]);
+const SKILL_READ_PATH =
+  /(?:^|\/)(?:\.agents|\.claude|\.codex|\.hermes|\.openclaw|\.omp)\/skills\/([^/]+)\/SKILL\.md$/iu;
+
+function isRecord(value: JsonValue | undefined): value is globalThis.Record<string, JsonValue> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function nativeSkillName(name: string, input: JsonValue | undefined): string | undefined {
+  if (!NATIVE_SKILL_TOOLS.has(name.toLowerCase()) || !isRecord(input)) return undefined;
+  const candidate = input.skill ?? input.name ?? input.Skill ?? input.Name;
+  if (typeof candidate !== "string") return undefined;
+  const trimmed = candidate.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function skillNameFromReadPath(rawPath: string): string | undefined {
+  const normalized = rawPath.trim().replaceAll("\\", "/").replace(/\/+/gu, "/");
+  const match = SKILL_READ_PATH.exec(normalized);
+  const name = match?.[1]?.trim();
+  return name && name !== "." && name !== ".." ? name : undefined;
+}
+
+function fileReadSkillName(name: string, input: JsonValue | undefined): string | undefined {
+  if (!FILE_READ_SKILL_TOOLS.has(name.toLowerCase()) || !isRecord(input)) return undefined;
+  const candidate = input.path ?? input.file_path ?? input.filePath ?? input.Path ?? input.AbsolutePath ?? input.file;
+  return typeof candidate === "string" ? skillNameFromReadPath(candidate) : undefined;
+}
+
 export function parseDeepSeekHarnessRun(stdout: string, exitCode: number) {
   const events: StreamEvent[] = [];
   const steps = new Map<string, Tokens | undefined>();
   const calls = new Set<string>();
+  const nativeSkillEvents = new Map<string, StreamEvent>();
+  const fileReadSkills = new Map<string, string>();
   let sessionId: string | undefined;
   let final: Final | undefined;
   let accepted = false;
@@ -177,10 +209,21 @@ export function parseDeepSeekHarnessRun(stdout: string, exitCode: number) {
           break;
         }
         calls.add(frame.callId);
+        const nativeSkill = nativeSkillName(frame.tool, frame.input);
+        if (nativeSkill !== undefined) {
+          const skillEvent: StreamEvent = { type: "skill.loaded", skill: nativeSkill, operationId: frame.callId };
+          events.push(skillEvent);
+          nativeSkillEvents.set(frame.callId, skillEvent);
+          break;
+        }
+        const readSkill = fileReadSkillName(frame.tool, frame.input);
+        if (readSkill !== undefined) fileReadSkills.set(frame.callId, readSkill);
         const tool = normalizeToolName(frame.tool, { read: "file_read", write: "file_write", edit: "file_edit" });
         const command =
           tool === "shell"
-            ? opaqueCommandProjection(frame.truncated ? "truncated" : "unsupported-protocol")
+            ? frame.truncated
+              ? opaqueCommandProjection("truncated")
+              : projectShellCommand(isRecord(frame.input) ? (frame.input.command ?? frame.input.cmd) : undefined)
             : tool === "unknown"
               ? undefined
               : notCommandProjection();
@@ -191,24 +234,43 @@ export function parseDeepSeekHarnessRun(stdout: string, exitCode: number) {
         });
         break;
       }
-      case "tool_result":
+      case "tool_result": {
         if (!calls.delete(frame.callId)) {
           protocolGap = true;
+          break;
+        }
+        const status =
+          frame.status === "completed"
+            ? "completed"
+            : frame.error?.code === "APPROVAL_REJECTED"
+              ? "rejected"
+              : "failed";
+        const nativeSkillEvent = nativeSkillEvents.get(frame.callId);
+        if (nativeSkillEvent !== undefined) {
+          nativeSkillEvents.delete(frame.callId);
+          if (status !== "completed") {
+            const eventIndex = events.indexOf(nativeSkillEvent);
+            if (eventIndex !== -1) {
+              events.splice(eventIndex, 1);
+              if (lastMessage !== undefined && eventIndex < lastMessage) lastMessage -= 1;
+            }
+          }
           break;
         }
         events.push({
           type: "operation.finished",
           operationId: frame.callId,
           kind: "tool",
-          status:
-            frame.status === "completed"
-              ? "completed"
-              : frame.error?.code === "APPROVAL_REJECTED"
-                ? "rejected"
-                : "failed",
+          status,
           output: frame.result,
         });
+        const readSkill = fileReadSkills.get(frame.callId);
+        fileReadSkills.delete(frame.callId);
+        if (readSkill !== undefined && status === "completed") {
+          events.push({ type: "skill.loaded", skill: readSkill, operationId: frame.callId });
+        }
         break;
+      }
       case "error":
         flushText();
         events.push({ type: "error", message: frame.message });

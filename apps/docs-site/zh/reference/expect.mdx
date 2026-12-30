@@ -172,7 +172,7 @@ export function eventMatch<K extends keyof EventOptionsByType>(
 ): EventMatch<Extract<EventOccurrenceView, { readonly type: K }>> { ... }
 ```
 
-Matches a supported message or operation event. Use event-specific filters; tool filters belong on operation events.
+Matches a supported first-class stream event. Use event-specific filters; tool filters belong on operation events.
 
 #### `mapValue`
 

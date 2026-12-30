@@ -177,6 +177,7 @@ Record 只能证明已记录的计划；读取可移植文件不加载项目代�
 跨运行时入口 `niceeval/inspection` 不依赖 Node.js，除协议 Schema、脱敏函数与全部读取器返回类型外，还导出以下纯函数与 Schema：
 
 - **耗时拆解与工具配对**：`summarizeAttemptTimingBreakdown`、`aggregateTimingBreakdowns`、`parseShellToolCall` 与 `pairToolCalls`。
-- **公开投影与时间线清洗**：`projectPublicAttempt`、`projectPublicTiming`、`publicAttemptKey` 与 `PUBLIC_BUNDLE_SCHEMA_VERSION`（`"niceeval.public-bundle/v1"`）。
+- **公开投影与时间线清洗**：`projectPublicAttempt`、`projectPublicTiming`、`publicAttemptKey`、`PUBLIC_BUNDLE_SCHEMA_VERSION`（`"niceeval.public-bundle/v1"`）及 `PublicTraceEvent`。
+  `projectPublicAttempt` 默认投影公开消息、配对工具调用，以及脱敏后的 `skill-load` 与 `compaction` 轨迹事件（`events`，无事件时省略）；`context-injection` 与 `notes`、`diff` 均按需通过 `includeContextInjections`、`includeNotes`、`includeDiff` 显式开启。
 - **可比性与稳定性分析**：`hasCompleteRunResults`、`areRunsComparable`、`selectCurrentComparableRuns`、`inferRunTrack`、`selectFreshCells` 与 `summarizeRunStability`。
 - **SQLite 无关的便携交换包**：`INSPECTION_BUNDLE_SCHEMA_VERSION`（`"niceeval.inspection-bundle/v1"`）、`InspectionBundleV1Schema`、`encodeInspectionBundle`、`decodeInspectionBundle`、`InspectionBundleDecodeError` 与纯内存只读读取器 `createBundleInspectionReader`。

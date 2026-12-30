@@ -223,12 +223,13 @@ test("parses stream-json thinking, tools, skills, mutually exclusive usage, and 
             tool: "shell",
             command: {
               kind: "command",
-              original: { state: "opaque", reason: "unsupported-protocol" },
+              original: { state: "available", executable: "ls", args: ["-la"] },
               logical: {
-                state: "opaque",
+                state: "available",
+                executable: "ls",
+                args: ["-la"],
                 normalizer: "logical-command/v1",
-                reason: "original-opaque",
-                originalReason: "unsupported-protocol",
+                normalization: "identity",
               },
             },
           },

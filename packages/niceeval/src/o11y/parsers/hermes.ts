@@ -4,7 +4,7 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import type { StreamEvent, Usage, ToolName, JsonValue } from "../../types.ts";
 import type { ParsedTranscript } from "./index.ts";
 import { GENERIC_VERB_ALIASES, normalizeToolName as normalizeShared } from "../tool-names.ts";
-import { notCommandProjection, opaqueCommandProjection } from "../command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../command-projection.ts";
 import { assertNever, coerceArgs, field, lineDecoder, nonEmptyString, unrecognized } from "./shared.ts";
 import { addUsage, normalizeUsage, TokenUsage, transcriptUsage } from "./usage.ts";
 
@@ -85,6 +85,11 @@ function skillName(name: string, input: JsonValue): string | undefined {
   return typeof skill === "string" && skill ? skill : undefined;
 }
 
+function shellCommandInput(input: JsonValue): unknown {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
+  return input.command ?? input.cmd;
+}
+
 export function parseHermesTranscript(raw: string | undefined): ParsedTranscript {
   const events: StreamEvent[] = [];
   const usage: Usage = {};
@@ -127,9 +132,7 @@ export function parseHermesTranscript(raw: string | undefined): ParsedTranscript
           input,
           tool: normalizeShared(name, HERMES_TOOL_ALIASES),
           command:
-            name.toLowerCase() === "terminal"
-              ? opaqueCommandProjection("unsupported-protocol")
-              : notCommandProjection(),
+            name.toLowerCase() === "terminal" ? projectShellCommand(shellCommandInput(input)) : notCommandProjection(),
         },
       });
     }

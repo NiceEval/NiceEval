@@ -1,11 +1,11 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { notCommandProjection, opaqueCommandProjection } from "../o11y/command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../o11y/command-projection.ts";
 import { field, jsonField, nonEmptyString, unrecognized } from "../o11y/parsers/shared.ts";
 import { addUsage } from "../o11y/parsers/usage.ts";
 import { normalizeToolName } from "../o11y/tool-names.ts";
 import type { ToolName } from "../o11y/types.ts";
-import type { StreamEvent, Usage } from "../types.ts";
+import type { JsonValue, StreamEvent, Usage } from "../types.ts";
 
 const Frame = Schema.Struct({
   event: Schema.NonEmptyString,
@@ -59,6 +59,43 @@ const TOOL_ALIASES: Record<string, ToolName> = {
   read_url_content: "web_fetch",
 };
 
+const NATIVE_SKILL_TOOLS = new Set(["skill", "load_skill", "read_skill", "skill_view", "use_skill", "skill_load"]);
+const FILE_READ_SKILL_TOOLS = new Set(["read_file", "read", "view_file"]);
+const SKILL_READ_PATH =
+  /(?:^|\/)(?:\.agents|\.claude|\.codex|\.hermes|\.openclaw|\.omp)\/skills\/([^/]+)\/SKILL\.md$/iu;
+
+function isRecord(value: JsonValue | undefined): value is globalThis.Record<string, JsonValue> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function nativeSkillName(name: string, input: JsonValue | undefined): string | undefined {
+  if (!NATIVE_SKILL_TOOLS.has(name.toLowerCase()) || !isRecord(input)) return undefined;
+  const candidate = input.skill ?? input.name ?? input.Skill ?? input.Name;
+  if (typeof candidate !== "string") return undefined;
+  const trimmed = candidate.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function skillNameFromReadPath(rawPath: string): string | undefined {
+  const normalized = rawPath.trim().replaceAll("\\", "/").replace(/\/+/gu, "/");
+  const match = SKILL_READ_PATH.exec(normalized);
+  const name = match?.[1]?.trim();
+  return name && name !== "." && name !== ".." ? name : undefined;
+}
+
+function fileReadSkillName(name: string, input: JsonValue | undefined): string | undefined {
+  if (!FILE_READ_SKILL_TOOLS.has(name.toLowerCase()) || !isRecord(input)) return undefined;
+  const candidate =
+    input.path ??
+    input.file_path ??
+    input.filePath ??
+    input.Path ??
+    input.AbsolutePath ??
+    input.absolute_path ??
+    input.file;
+  return typeof candidate === "string" ? skillNameFromReadPath(candidate) : undefined;
+}
+
 // @concord-code
 // @concord-implements docs/feature/adapters/library/sdk/agy/README.md
 // @concord-implements docs/feature/adapters/library/sdk/agy/cost.md
@@ -66,6 +103,8 @@ export function parseAntigravityPrint(stdout: string) {
   const events: StreamEvent[] = [];
   const unrecognizedEvents: Record<string, number> = Object.create(null);
   const toolSteps = new Map<string, "active" | "done">();
+  const nativeSkillEvents = new Map<string, StreamEvent>();
+  const fileReadSkills = new Map<string, string>();
   const modelSteps = new Map<string, typeof StepUsage.Type | undefined>();
   let accepted = false;
   let sawDelta = false;
@@ -131,10 +170,19 @@ export function parseAntigravityPrint(stdout: string) {
             break;
           }
           toolSteps.set(stepId, "active");
+          const nativeSkill = nativeSkillName(name, input);
+          if (nativeSkill !== undefined) {
+            const skillEvent: StreamEvent = { type: "skill.loaded", skill: nativeSkill, operationId: stepId };
+            events.push(skillEvent);
+            nativeSkillEvents.set(stepId, skillEvent);
+            break;
+          }
+          const readSkill = fileReadSkillName(name, input);
+          if (readSkill !== undefined) fileReadSkills.set(stepId, readSkill);
           const tool = normalizeToolName(name, TOOL_ALIASES);
           const command =
             tool === "shell"
-              ? opaqueCommandProjection("unsupported-protocol")
+              ? projectShellCommand(isRecord(input) ? (input.CommandLine ?? input.command ?? input.cmd) : undefined)
               : tool === "unknown"
                 ? undefined
                 : notCommandProjection();
@@ -156,6 +204,15 @@ export function parseAntigravityPrint(stdout: string) {
             break;
           }
           toolSteps.set(stepId, "done");
+          const nativeSkillEvent = nativeSkillEvents.get(stepId);
+          if (nativeSkillEvent !== undefined) {
+            nativeSkillEvents.delete(stepId);
+            if (error !== undefined) {
+              const eventIndex = events.indexOf(nativeSkillEvent);
+              if (eventIndex !== -1) events.splice(eventIndex, 1);
+            }
+            break;
+          }
           // Print sometimes returns only a summary. Leave output unavailable to matchers.
           events.push({
             type: "operation.finished",
@@ -163,6 +220,11 @@ export function parseAntigravityPrint(stdout: string) {
             kind: "tool",
             status: error === undefined ? "completed" : "failed",
           });
+          const readSkill = fileReadSkills.get(stepId);
+          fileReadSkills.delete(stepId);
+          if (readSkill !== undefined && error === undefined) {
+            events.push({ type: "skill.loaded", skill: readSkill, operationId: stepId });
+          }
         } else {
           unrecognized(unrecognizedEvents, `step_update:tool:${step.state}`);
         }

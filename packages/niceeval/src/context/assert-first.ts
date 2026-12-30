@@ -112,8 +112,13 @@ import {
   isManagedToolMatch,
   satisfies,
   managedScoreMatchOf,
+  makeAssertionCompactionEvent,
+  makeAssertionContextInjectedEvent,
+  makeAssertionErrorEvent,
+  makeAssertionInputRequestedEvent,
   makeAssertionMessageEvent,
   makeAssertionSkillEvent,
+  makeAssertionSubagentEvent,
   makeAssertionToolEvent,
   toolMatch,
   type BooleanMatch,
@@ -1201,30 +1206,100 @@ function projectEventScope(input: {
       row.event.kind === "tool-start" ? [[row.event.toolOccurrenceId, row.event.tool] as const] : [],
     ),
   );
+  const openSubagentNames = new Map<string, Map<string, string>>();
   const rows: MatcherSourceRow<{ readonly state: "available"; readonly value: EventOccurrenceView }>[] = [];
   let omittedProjection = false;
   let incompleteRelation = false;
   for (const row of projection.events) {
     if (
-      row.event.kind !== "message" &&
-      row.event.kind !== "tool-start" &&
-      row.event.kind !== "tool-finish" &&
-      row.event.kind !== "skill-load"
+      row.event.kind === "thinking-summary" ||
+      (row.event.kind === "input-request" && row.event.state !== "requested")
     ) {
       continue;
     }
     const turnOrdinal = turnIndex.get(row.turnId);
     const sourceTurnPresent = turnOrdinal !== undefined && input.turns[turnOrdinal] !== undefined;
     const eventOrdinal = eventOrdinals.get(row.turnId)?.get(row.eventId) ?? -1;
+    const rawEvent =
+      sourceTurnPresent && eventOrdinal >= 0 ? evaluationSegments.get(row.turnId)?.events[eventOrdinal] : undefined;
     let publicView: EventOccurrenceView | undefined;
     let resolvedSkill: string | undefined;
+    let resolvedContext: { readonly text: string; readonly source?: string | undefined } | undefined;
+    let resolvedCompaction: { readonly reason?: string | undefined } | undefined;
+    let resolvedSubagent: { readonly name: string; readonly state: "started" | "completed" | "failed" } | undefined;
+    let resolvedInputRequest:
+      | { readonly prompt?: string | undefined; readonly action?: string | undefined }
+      | undefined;
+    let resolvedError: { readonly message: string } | undefined;
     if (row.event.kind === "message") {
       publicView = Object.freeze({ type: "message" as const, role: row.event.role, text: row.event.text });
     } else if (row.event.kind === "skill-load") {
-      const rawEvent =
-        sourceTurnPresent && eventOrdinal >= 0 ? evaluationSegments.get(row.turnId)?.events[eventOrdinal] : undefined;
       resolvedSkill = rawEvent?.type === "skill.loaded" ? rawEvent.skill : row.event.code;
       publicView = Object.freeze({ type: "skill.loaded" as const, skill: resolvedSkill });
+    } else if (row.event.kind === "context-injection") {
+      const text = rawEvent?.type === "context.injected" ? rawEvent.text : row.event.summary;
+      const source = rawEvent?.type === "context.injected" ? rawEvent.source : undefined;
+      resolvedContext = { text, source };
+      publicView = Object.freeze({
+        type: "context.injected" as const,
+        text,
+        ...(source === undefined ? {} : { source }),
+      });
+    } else if (row.event.kind === "compaction") {
+      const reason =
+        rawEvent?.type === "compaction"
+          ? rawEvent.reason
+          : row.event.summary === "Context compacted."
+            ? undefined
+            : row.event.summary;
+      resolvedCompaction = { reason };
+      publicView = Object.freeze({
+        type: "compaction" as const,
+        ...(reason === undefined ? {} : { reason }),
+      });
+    } else if (row.event.kind === "subagent") {
+      let sessionSubagents = openSubagentNames.get(row.sessionId);
+      if (sessionSubagents === undefined) {
+        sessionSubagents = new Map();
+        openSubagentNames.set(row.sessionId, sessionSubagents);
+      }
+      let name: string;
+      if (rawEvent?.type === "operation.started" && rawEvent.operation.kind === "subagent") {
+        name = rawEvent.operation.name;
+        sessionSubagents.set(rawEvent.operationId, rawEvent.operation.name);
+      } else if (rawEvent?.type === "operation.finished" && rawEvent.kind === "subagent") {
+        name = sessionSubagents.get(rawEvent.operationId) ?? row.event.label;
+        sessionSubagents.delete(rawEvent.operationId);
+      } else {
+        name = row.event.label;
+      }
+      resolvedSubagent = { name, state: row.event.state };
+      publicView = Object.freeze({
+        type: "subagent" as const,
+        name,
+        state: row.event.state,
+      });
+    } else if (row.event.kind === "input-request") {
+      const prompt =
+        rawEvent?.type === "input.requested"
+          ? (rawEvent.request.prompt ?? rawEvent.request.display)
+          : row.event.promptSummary === "Input requested."
+            ? undefined
+            : row.event.promptSummary;
+      const action = rawEvent?.type === "input.requested" ? rawEvent.request.action : undefined;
+      resolvedInputRequest = { prompt, action };
+      publicView = Object.freeze({
+        type: "input.requested" as const,
+        ...(prompt === undefined ? {} : { prompt }),
+        ...(action === undefined ? {} : { action }),
+      });
+    } else if (row.event.kind === "conversation-error") {
+      const message = rawEvent?.type === "error" ? rawEvent.message : row.event.summary;
+      resolvedError = { message };
+      publicView = Object.freeze({
+        type: "error" as const,
+        message,
+      });
     } else if (row.event.kind === "tool-start") {
       publicView = Object.freeze({
         type: "operation.started" as const,
@@ -1264,6 +1339,44 @@ function projectEventScope(input: {
         turnOrdinal: (turnOrdinal ?? 0) + 1,
         eventOrdinal,
         skill: resolvedSkill ?? row.event.code,
+      });
+    } else if (sourceTurnPresent && eventOrdinal >= 0 && row.event.kind === "context-injection" && resolvedContext) {
+      value = makeAssertionContextInjectedEvent({
+        eventId: row.eventId,
+        turnOrdinal: (turnOrdinal ?? 0) + 1,
+        eventOrdinal,
+        text: resolvedContext.text,
+        source: resolvedContext.source,
+      });
+    } else if (sourceTurnPresent && eventOrdinal >= 0 && row.event.kind === "compaction" && resolvedCompaction) {
+      value = makeAssertionCompactionEvent({
+        eventId: row.eventId,
+        turnOrdinal: (turnOrdinal ?? 0) + 1,
+        eventOrdinal,
+        reason: resolvedCompaction.reason,
+      });
+    } else if (sourceTurnPresent && eventOrdinal >= 0 && row.event.kind === "subagent" && resolvedSubagent) {
+      value = makeAssertionSubagentEvent({
+        eventId: row.eventId,
+        turnOrdinal: (turnOrdinal ?? 0) + 1,
+        eventOrdinal,
+        name: resolvedSubagent.name,
+        state: resolvedSubagent.state,
+      });
+    } else if (sourceTurnPresent && eventOrdinal >= 0 && row.event.kind === "input-request" && resolvedInputRequest) {
+      value = makeAssertionInputRequestedEvent({
+        eventId: row.eventId,
+        turnOrdinal: (turnOrdinal ?? 0) + 1,
+        eventOrdinal,
+        prompt: resolvedInputRequest.prompt,
+        action: resolvedInputRequest.action,
+      });
+    } else if (sourceTurnPresent && eventOrdinal >= 0 && row.event.kind === "conversation-error" && resolvedError) {
+      value = makeAssertionErrorEvent({
+        eventId: row.eventId,
+        turnOrdinal: (turnOrdinal ?? 0) + 1,
+        eventOrdinal,
+        message: resolvedError.message,
       });
     } else if (
       sourceTurnPresent &&

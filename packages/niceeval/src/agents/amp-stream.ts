@@ -1,6 +1,6 @@
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { notCommandProjection, opaqueCommandProjection } from "../o11y/command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../o11y/command-projection.ts";
 import {
   assertNever,
   field,
@@ -111,6 +111,11 @@ function skillName(name: string, input: JsonValue): string | undefined {
   if (name.toLowerCase() !== "skill" || !Predicate.isObject(input) || Array.isArray(input)) return undefined;
   const candidate = input.name ?? input.skill;
   return typeof candidate === "string" && candidate.trim() !== "" ? candidate : undefined;
+}
+
+function shellCommandInput(input: JsonValue): unknown {
+  if (!Predicate.isObject(input) || Array.isArray(input)) return undefined;
+  return input.cmd ?? input.command;
 }
 
 function usageFromAmp(raw: typeof AmpUsageSchema.Type, requests?: number): Usage {
@@ -258,7 +263,7 @@ export function parseAmpStream(stdout: string): ParsedAmpStream {
                   name,
                   input,
                   tool,
-                  command: tool === "shell" ? opaqueCommandProjection("unsupported-protocol") : notCommandProjection(),
+                  command: tool === "shell" ? projectShellCommand(shellCommandInput(input)) : notCommandProjection(),
                 },
               });
               break;

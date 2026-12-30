@@ -76,7 +76,7 @@ export const ConversationItemSchema = Schema.Union([
   Schema.Struct({
     ...ConversationItemBaseFields,
     kind: Schema.Literal("skill-load"),
-    skill: SafeIdentifierSchema,
+    skill: SourceNativeToolNameSchema,
     outcome: Schema.Literals(["loaded", "failed"]),
   }),
   Schema.Struct({

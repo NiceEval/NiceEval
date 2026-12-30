@@ -297,7 +297,12 @@ export type EventOccurrenceView =
       readonly tool: { readonly name: string };
       readonly status: "completed" | "failed" | "rejected" | "cancelled";
     }
-  | { readonly type: "skill.loaded"; readonly skill: string };
+  | { readonly type: "skill.loaded"; readonly skill: string }
+  | { readonly type: "context.injected"; readonly text: string; readonly source?: string }
+  | { readonly type: "compaction"; readonly reason?: string }
+  | { readonly type: "subagent"; readonly name: string; readonly state: "started" | "completed" | "failed" }
+  | { readonly type: "input.requested"; readonly prompt?: string; readonly action?: string }
+  | { readonly type: "error"; readonly message: string };
 
 export type AssertionEvent =
   | {
@@ -325,6 +330,39 @@ export type AssertionEvent =
       readonly position: AssertionEventPosition;
       readonly type: "skill.loaded";
       readonly skill: string;
+    }
+  | {
+      readonly id: AssertionEventIdentity;
+      readonly position: AssertionEventPosition;
+      readonly type: "context.injected";
+      readonly text: string;
+      readonly source?: string;
+    }
+  | {
+      readonly id: AssertionEventIdentity;
+      readonly position: AssertionEventPosition;
+      readonly type: "compaction";
+      readonly reason?: string;
+    }
+  | {
+      readonly id: AssertionEventIdentity;
+      readonly position: AssertionEventPosition;
+      readonly type: "subagent";
+      readonly name: string;
+      readonly state: "started" | "completed" | "failed";
+    }
+  | {
+      readonly id: AssertionEventIdentity;
+      readonly position: AssertionEventPosition;
+      readonly type: "input.requested";
+      readonly prompt?: string;
+      readonly action?: string;
+    }
+  | {
+      readonly id: AssertionEventIdentity;
+      readonly position: AssertionEventPosition;
+      readonly type: "error";
+      readonly message: string;
     };
 
 export type MatchableEvent = AssertionEvent;
@@ -856,6 +894,87 @@ export function makeAssertionSkillEvent(input: {
     position: freezeEventPosition(input.turnOrdinal, input.eventOrdinal),
     type: "skill.loaded" as const,
     skill: input.skill,
+  });
+}
+
+/** @internal Project a raw context-injection event into the closed assertion-event surface. */
+export function makeAssertionContextInjectedEvent(input: {
+  readonly eventId: string;
+  readonly turnOrdinal: number;
+  readonly eventOrdinal: number;
+  readonly text: string;
+  readonly source?: string | undefined;
+}): Extract<AssertionEvent, { readonly type: "context.injected" }> {
+  return Object.freeze({
+    id: input.eventId as AssertionEventIdentity,
+    position: freezeEventPosition(input.turnOrdinal, input.eventOrdinal),
+    type: "context.injected" as const,
+    text: input.text,
+    ...(input.source === undefined ? {} : { source: input.source }),
+  });
+}
+
+/** @internal Project a raw compaction event into the closed assertion-event surface. */
+export function makeAssertionCompactionEvent(input: {
+  readonly eventId: string;
+  readonly turnOrdinal: number;
+  readonly eventOrdinal: number;
+  readonly reason?: string | undefined;
+}): Extract<AssertionEvent, { readonly type: "compaction" }> {
+  return Object.freeze({
+    id: input.eventId as AssertionEventIdentity,
+    position: freezeEventPosition(input.turnOrdinal, input.eventOrdinal),
+    type: "compaction" as const,
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+  });
+}
+
+/** @internal Project a raw subagent event into the closed assertion-event surface. */
+export function makeAssertionSubagentEvent(input: {
+  readonly eventId: string;
+  readonly turnOrdinal: number;
+  readonly eventOrdinal: number;
+  readonly name: string;
+  readonly state: "started" | "completed" | "failed";
+}): Extract<AssertionEvent, { readonly type: "subagent" }> {
+  return Object.freeze({
+    id: input.eventId as AssertionEventIdentity,
+    position: freezeEventPosition(input.turnOrdinal, input.eventOrdinal),
+    type: "subagent" as const,
+    name: input.name,
+    state: input.state,
+  });
+}
+
+/** @internal Project a raw input-request event into the closed assertion-event surface. */
+export function makeAssertionInputRequestedEvent(input: {
+  readonly eventId: string;
+  readonly turnOrdinal: number;
+  readonly eventOrdinal: number;
+  readonly prompt?: string | undefined;
+  readonly action?: string | undefined;
+}): Extract<AssertionEvent, { readonly type: "input.requested" }> {
+  return Object.freeze({
+    id: input.eventId as AssertionEventIdentity,
+    position: freezeEventPosition(input.turnOrdinal, input.eventOrdinal),
+    type: "input.requested" as const,
+    ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
+    ...(input.action === undefined ? {} : { action: input.action }),
+  });
+}
+
+/** @internal Project a raw error event into the closed assertion-event surface. */
+export function makeAssertionErrorEvent(input: {
+  readonly eventId: string;
+  readonly turnOrdinal: number;
+  readonly eventOrdinal: number;
+  readonly message: string;
+}): Extract<AssertionEvent, { readonly type: "error" }> {
+  return Object.freeze({
+    id: input.eventId as AssertionEventIdentity,
+    position: freezeEventPosition(input.turnOrdinal, input.eventOrdinal),
+    type: "error" as const,
+    message: input.message,
   });
 }
 
@@ -2346,7 +2465,7 @@ export function commandMatch(executable: string, options?: CommandMatchOptions):
   });
 }
 
-/** Defines filters for supported message, operation and skill-load events; text and skill filters accept value Matches, while operation filters take tool Matches. */
+/** Defines filters for supported events; string and text fields accept value Matches, while operation filters take tool Matches. */
 export interface EventOptionsByType {
   readonly message: {
     readonly role?: "assistant" | "user" | undefined;
@@ -2355,13 +2474,39 @@ export interface EventOptionsByType {
   readonly "operation.started": { readonly tool?: ToolMatch | undefined };
   readonly "operation.finished": { readonly tool?: ToolMatch | undefined };
   readonly "skill.loaded": { readonly skill?: string | BooleanMatch<string, string, "value"> | undefined };
+  readonly "context.injected": {
+    readonly source?: string | BooleanMatch<string, string, "value"> | undefined;
+    readonly text?: BooleanMatch<string, string, "value"> | undefined;
+  };
+  readonly compaction: {
+    readonly reason?: string | BooleanMatch<string, string, "value"> | undefined;
+  };
+  readonly subagent: {
+    readonly name?: string | BooleanMatch<string, string, "value"> | undefined;
+    readonly state?: "started" | "completed" | "failed" | undefined;
+  };
+  readonly "input.requested": {
+    readonly prompt?: BooleanMatch<string, string, "value"> | undefined;
+    readonly action?: string | BooleanMatch<string, string, "value"> | undefined;
+  };
+  readonly error: {
+    readonly message?: BooleanMatch<string, string, "value"> | undefined;
+  };
 }
 
 type MatchableEventType = keyof EventOptionsByType;
 
 function isMatchableEventType(value: unknown): value is MatchableEventType {
   return (
-    value === "message" || value === "operation.started" || value === "operation.finished" || value === "skill.loaded"
+    value === "message" ||
+    value === "operation.started" ||
+    value === "operation.finished" ||
+    value === "skill.loaded" ||
+    value === "context.injected" ||
+    value === "compaction" ||
+    value === "subagent" ||
+    value === "input.requested" ||
+    value === "error"
   );
 }
 
@@ -2370,6 +2515,76 @@ const skillEventMatches = new WeakSet<object>();
 /** @internal Identifies an EventMatch created specifically for `skill.loaded` events. */
 export function isSkillEventMatch(match: EventMatch): boolean {
   return skillEventMatches.has(match);
+}
+
+function normalizeStringOrValueMatch(
+  raw: unknown,
+  label: string,
+): string | BooleanMatch<string, string, "value"> | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw === "string") {
+    assertNonEmptyString(raw, label);
+    return raw;
+  }
+  assertBooleanMatch(raw, label, "value");
+  return raw as BooleanMatch<string, string, "value">;
+}
+
+function normalizeValueMatch(raw: unknown, label: string): BooleanMatch<string, string, "value"> | undefined {
+  if (raw === undefined) return undefined;
+  assertBooleanMatch(raw, label, "value");
+  return raw as BooleanMatch<string, string, "value">;
+}
+
+function eventMatchName(
+  type: MatchableEventType,
+  fields: readonly (readonly [string, string | BooleanMatch<string, string, "value"> | undefined, boolean?])[],
+): string {
+  const details: string[] = [];
+  for (const [key, value, rawLiteral] of fields) {
+    if (value === undefined) continue;
+    const formatted = typeof value === "string" ? (rawLiteral === true ? value : quoted(value)) : value.name;
+    details.push(`${key}=${formatted}`);
+  }
+  return details.length === 0 ? `eventMatch(${type})` : `eventMatch(${type}, ${details.join(", ")})`;
+}
+
+async function stringFieldResult(
+  event: EventOccurrenceView,
+  eventType: string,
+  field: string,
+  actual: string | undefined,
+  expected: string | BooleanMatch<string, string, "value">,
+): Promise<BooleanMatchEvaluation<unknown>> {
+  const prefix = eventType.replaceAll(".", "-");
+  if (actual === undefined) {
+    return mismatched(
+      createMatchDiagnostic(
+        `${prefix}-${field}-missing`,
+        `${eventType} event has no ${field}`,
+        [],
+        typeof expected === "string" ? quoted(expected) : expected.name,
+        undefined,
+      ),
+    );
+  }
+  if (typeof expected === "string") {
+    return actual === expected
+      ? matched(
+          event,
+          createMatchDiagnostic(`${prefix}-${field}-match`, `${eventType} ${field} matched`, [], expected, actual),
+        )
+      : mismatched(
+          createMatchDiagnostic(
+            `${prefix}-${field}-mismatch`,
+            `${eventType} ${field} did not match`,
+            [],
+            expected,
+            actual,
+          ),
+        );
+  }
+  return evaluateBooleanMatch(expected, actual);
 }
 
 function skillEventResult(
@@ -2439,7 +2654,7 @@ async function toolEventResult(
   return evaluateBooleanMatch(match, occurrence);
 }
 
-/** Matches a supported message or operation event. Use event-specific filters; tool filters belong on operation events. */
+/** Matches a supported first-class stream event. Use event-specific filters; tool filters belong on operation events. */
 export function eventMatch<K extends keyof EventOptionsByType>(
   type: K,
   options?: EventOptionsByType[K],
@@ -2452,32 +2667,21 @@ export function eventMatch<K extends keyof EventOptionsByType>(
     if (role !== undefined && role !== "assistant" && role !== "user") {
       throw new TypeError("eventMatch(message) options.role must be assistant or user");
     }
-    const text = normalized.text;
-    if (text !== undefined) assertBooleanMatch(text, "eventMatch(message) options.text", "value");
+    const text = normalizeValueMatch(normalized.text, "eventMatch(message) options.text");
     const name = "eventMatch(message)";
     return createBooleanMatch("event", name, async (event) => {
       if (event.type !== "message") {
         return mismatched(createMatchDiagnostic("event-type-mismatch", "event type did not match", [], "message"));
       }
-      return messageEventResult(
-        event,
-        role as "assistant" | "user" | undefined,
-        text as BooleanMatch<string, string, "value"> | undefined,
-      ) as Promise<BooleanMatchEvaluation<Extract<EventOccurrenceView, { readonly type: K }>>>;
+      return messageEventResult(event, role as "assistant" | "user" | undefined, text) as Promise<
+        BooleanMatchEvaluation<Extract<EventOccurrenceView, { readonly type: K }>>
+      >;
     }) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
   }
 
   if (type === "skill.loaded") {
     const normalized = assertPlainOptions(options, "eventMatch(skill.loaded) options", ["skill"]);
-    const rawSkill = normalized.skill;
-    let skill: string | BooleanMatch<string, string, "value"> | undefined;
-    if (typeof rawSkill === "string") {
-      assertNonEmptyString(rawSkill, "eventMatch(skill.loaded) options.skill");
-      skill = rawSkill;
-    } else if (rawSkill !== undefined) {
-      assertBooleanMatch(rawSkill, "eventMatch(skill.loaded) options.skill", "value");
-      skill = rawSkill as BooleanMatch<string, string, "value">;
-    }
+    const skill = normalizeStringOrValueMatch(normalized.skill, "eventMatch(skill.loaded) options.skill");
     const name =
       skill === undefined
         ? "eventMatch(skill.loaded)"
@@ -2494,6 +2698,190 @@ export function eventMatch<K extends keyof EventOptionsByType>(
     }) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
     skillEventMatches.add(match);
     return match;
+  }
+
+  if (type === "context.injected") {
+    const normalized = assertPlainOptions(options, "eventMatch(context.injected) options", ["source", "text"]);
+    const source = normalizeStringOrValueMatch(normalized.source, "eventMatch(context.injected) options.source");
+    const text = normalizeValueMatch(normalized.text, "eventMatch(context.injected) options.text");
+    const name = eventMatchName("context.injected", [
+      ["source", source],
+      ["text", text],
+    ]);
+    return createBooleanMatch<
+      EventOccurrenceView,
+      Extract<EventOccurrenceView, { readonly type: "context.injected" }>,
+      "event"
+    >("event", name, async (event) => {
+      if (event.type !== "context.injected") {
+        return mismatched(
+          createMatchDiagnostic("event-type-mismatch", "event type did not match", [], "context.injected"),
+        );
+      }
+      if (source === undefined && text === undefined) {
+        return matched(event, createMatchDiagnostic("event-type-match", "event type matched", [], "context.injected"));
+      }
+      const fields = await evaluateFields([
+        ...(source === undefined
+          ? []
+          : [
+              {
+                label: "source",
+                evaluate: () => stringFieldResult(event, "context.injected", "source", event.source, source),
+              },
+            ]),
+        ...(text === undefined ? [] : [{ label: "text", evaluate: () => evaluateBooleanMatch(text, event.text) }]),
+      ]);
+      return combineConjunction(event, name, fields);
+    }) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
+  }
+
+  if (type === "compaction") {
+    const normalized = assertPlainOptions(options, "eventMatch(compaction) options", ["reason"]);
+    const reason = normalizeStringOrValueMatch(normalized.reason, "eventMatch(compaction) options.reason");
+    const name = eventMatchName("compaction", [["reason", reason]]);
+    return createBooleanMatch<
+      EventOccurrenceView,
+      Extract<EventOccurrenceView, { readonly type: "compaction" }>,
+      "event"
+    >("event", name, async (event) => {
+      if (event.type !== "compaction") {
+        return mismatched(createMatchDiagnostic("event-type-mismatch", "event type did not match", [], "compaction"));
+      }
+      if (reason === undefined) {
+        return matched(event, createMatchDiagnostic("event-type-match", "event type matched", [], "compaction"));
+      }
+      const fields = await evaluateFields([
+        {
+          label: "reason",
+          evaluate: () => stringFieldResult(event, "compaction", "reason", event.reason, reason),
+        },
+      ]);
+      return combineConjunction(event, name, fields);
+    }) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
+  }
+
+  if (type === "subagent") {
+    const normalized = assertPlainOptions(options, "eventMatch(subagent) options", ["name", "state"]);
+    const subagentName = normalizeStringOrValueMatch(normalized.name, "eventMatch(subagent) options.name");
+    const state = normalized.state;
+    if (state !== undefined && state !== "started" && state !== "completed" && state !== "failed") {
+      throw new TypeError("eventMatch(subagent) options.state must be started, completed, or failed");
+    }
+    const name = eventMatchName("subagent", [
+      ["name", subagentName],
+      ["state", state, true],
+    ]);
+    return createBooleanMatch<
+      EventOccurrenceView,
+      Extract<EventOccurrenceView, { readonly type: "subagent" }>,
+      "event"
+    >("event", name, async (event) => {
+      if (event.type !== "subagent") {
+        return mismatched(createMatchDiagnostic("event-type-mismatch", "event type did not match", [], "subagent"));
+      }
+      if (subagentName === undefined && state === undefined) {
+        return matched(event, createMatchDiagnostic("event-type-match", "event type matched", [], "subagent"));
+      }
+      const fields = await evaluateFields([
+        ...(subagentName === undefined
+          ? []
+          : [
+              {
+                label: "name",
+                evaluate: () => stringFieldResult(event, "subagent", "name", event.name, subagentName),
+              },
+            ]),
+        ...(state === undefined
+          ? []
+          : [
+              {
+                label: "state",
+                evaluate: async () =>
+                  event.state === state
+                    ? matched(
+                        event,
+                        createMatchDiagnostic("subagent-state-match", "subagent state matched", [], state, event.state),
+                      )
+                    : mismatched(
+                        createMatchDiagnostic(
+                          "subagent-state-mismatch",
+                          "subagent state did not match",
+                          [],
+                          state,
+                          event.state,
+                        ),
+                      ),
+              },
+            ]),
+      ]);
+      return combineConjunction(event, name, fields);
+    }) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
+  }
+
+  if (type === "input.requested") {
+    const normalized = assertPlainOptions(options, "eventMatch(input.requested) options", ["prompt", "action"]);
+    const prompt = normalizeValueMatch(normalized.prompt, "eventMatch(input.requested) options.prompt");
+    const action = normalizeStringOrValueMatch(normalized.action, "eventMatch(input.requested) options.action");
+    const name = eventMatchName("input.requested", [
+      ["prompt", prompt],
+      ["action", action],
+    ]);
+    return createBooleanMatch<
+      EventOccurrenceView,
+      Extract<EventOccurrenceView, { readonly type: "input.requested" }>,
+      "event"
+    >("event", name, async (event) => {
+      if (event.type !== "input.requested") {
+        return mismatched(
+          createMatchDiagnostic("event-type-mismatch", "event type did not match", [], "input.requested"),
+        );
+      }
+      if (prompt === undefined && action === undefined) {
+        return matched(event, createMatchDiagnostic("event-type-match", "event type matched", [], "input.requested"));
+      }
+      const fields = await evaluateFields([
+        ...(prompt === undefined
+          ? []
+          : [
+              {
+                label: "prompt",
+                evaluate: () => stringFieldResult(event, "input.requested", "prompt", event.prompt, prompt),
+              },
+            ]),
+        ...(action === undefined
+          ? []
+          : [
+              {
+                label: "action",
+                evaluate: () => stringFieldResult(event, "input.requested", "action", event.action, action),
+              },
+            ]),
+      ]);
+      return combineConjunction(event, name, fields);
+    }) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
+  }
+
+  if (type === "error") {
+    const normalized = assertPlainOptions(options, "eventMatch(error) options", ["message"]);
+    const message = normalizeValueMatch(normalized.message, "eventMatch(error) options.message");
+    const name = eventMatchName("error", [["message", message]]);
+    return createBooleanMatch<EventOccurrenceView, Extract<EventOccurrenceView, { readonly type: "error" }>, "event">(
+      "event",
+      name,
+      async (event) => {
+        if (event.type !== "error") {
+          return mismatched(createMatchDiagnostic("event-type-mismatch", "event type did not match", [], "error"));
+        }
+        if (message === undefined) {
+          return matched(event, createMatchDiagnostic("event-type-match", "event type matched", [], "error"));
+        }
+        const fields = await evaluateFields([
+          { label: "message", evaluate: () => evaluateBooleanMatch(message, event.message) },
+        ]);
+        return combineConjunction(event, name, fields);
+      },
+    ) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
   }
 
   const normalized = assertPlainOptions(options, `eventMatch(${type}) options`, ["tool"]);

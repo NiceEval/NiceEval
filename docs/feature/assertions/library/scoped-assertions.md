@@ -31,6 +31,20 @@ eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): Boolean
 省略 `skill` 表示匹配任意 `skill.loaded` 事件；传入字符串按精确名字匹配，传入字符串值 Match 按受管 Match 求值。
 需要次数或顺序时，直接将 `eventMatch("skill.loaded", ...)` 与量词或 `eventOrder` 组合。
 
+`eventMatch(type, options?)` 支持九类事件，可配合 `event`、`notEvent`、`eventOrder`、量词与 `check(eventOccurrences, ...)` 使用。
+其中 `operation.started` 与 `operation.finished` 只覆盖工具操作；子 Agent 生命周期走独立的 `subagent` 事件。
+
+- `message`：可选 `role`（`"assistant" | "user"`）与 `text`（字符串值 Match）。
+- `operation.started` / `operation.finished`：可选 `tool`（`ToolMatch`）。
+- `skill.loaded`：可选 `skill`（字符串或字符串值 Match）。
+- `context.injected`：可选 `source`（字符串或字符串值 Match）与 `text`（字符串值 Match）。
+- `compaction`：可选 `reason`（字符串或字符串值 Match）。
+- `subagent`：可选 `name`（字符串或字符串值 Match）与 `state`（`"started" | "completed" | "failed"`）。
+- `input.requested`：可选 `prompt`（字符串值 Match）与 `action`（字符串或字符串值 Match）。
+- `error`：可选 `message`（字符串值 Match）。
+
+事件省略了可选字段（如 `source`、`reason`、`prompt` 或 `action`）时，约束该字段的 `eventMatch` 返回 `mismatched`。
+
 ```ts
 import {
   commandMatch,

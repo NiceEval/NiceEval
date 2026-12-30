@@ -13,7 +13,7 @@ import type { StreamEvent, Usage, ToolName, JsonValue } from "../../types.ts";
 import type { ParsedTranscript } from "./index.ts";
 import { GENERIC_VERB_ALIASES, normalizeToolName as normalizeShared } from "../tool-names.ts";
 import * as Schema from "effect/Schema";
-import { notCommandProjection, opaqueCommandProjection } from "../command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../command-projection.ts";
 import { assertNever, coerceArgs, field, jsonField, lineDecoder, unrecognized } from "./shared.ts";
 import { addUsage, normalizeUsage, TokenUsage, transcriptUsage } from "./usage.ts";
 
@@ -38,9 +38,11 @@ function normalizeToolName(name: string): ToolName {
   return normalizeShared(name, BUB_TOOL_ALIASES);
 }
 
-/** Bub tape 的 `bash` 是原生 shell action；tape 只保留 source，不能证明 argv。 */
-function commandProjectionForBubTool(name: string) {
-  return name.toLowerCase() === "bash" ? opaqueCommandProjection("unsupported-protocol") : notCommandProjection();
+/** Bub tape 的 `bash` 是原生 shell action；单条静态命令按 POSIX 子集投影，复合或动态脚本闭合为 opaque。 */
+function commandProjectionForBubTool(name: string, input: JsonValue) {
+  if (name.toLowerCase() !== "bash") return notCommandProjection();
+  const raw = isRecord(input) ? (input.cmd ?? input.command) : undefined;
+  return projectShellCommand(raw);
 }
 
 const Content = Schema.Union([
@@ -95,6 +97,46 @@ function extractText(content: typeof Content.Type | undefined): string {
   return content.flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : [])).join("\n");
 }
 
+const NATIVE_SKILL_TOOLS = new Set([
+  "skill",
+  "load_skill",
+  "read_skill",
+  "skill_view",
+  "use_skill",
+  "skill_load",
+  "skill.read",
+  "skill.load",
+  "skills.read",
+  "skills.load",
+]);
+const SKILL_READ_PATH =
+  /(?:^|\/)(?:\.agents|\.claude|\.codex|\.hermes|\.openclaw|\.omp)\/skills\/([^/]+)\/SKILL\.md$/iu;
+
+function isRecord(value: JsonValue | undefined): value is globalThis.Record<string, JsonValue> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function nativeSkillName(name: string, input: JsonValue): string | undefined {
+  if (!NATIVE_SKILL_TOOLS.has(name.toLowerCase()) || !isRecord(input)) return undefined;
+  const candidate = input.skill ?? input.name ?? input.Skill ?? input.Name;
+  if (typeof candidate !== "string") return undefined;
+  const trimmed = candidate.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function skillNameFromReadPath(rawPath: string): string | undefined {
+  const normalized = rawPath.trim().replaceAll("\\", "/").replace(/\/+/gu, "/");
+  const match = SKILL_READ_PATH.exec(normalized);
+  const name = match?.[1]?.trim();
+  return name && name !== "." && name !== ".." ? name : undefined;
+}
+
+function fileReadSkillName(name: string, tool: ToolName, input: JsonValue): string | undefined {
+  if ((tool !== "file_read" && name.toLowerCase() !== "view_file") || !isRecord(input)) return undefined;
+  const candidate = input.path ?? input.file_path ?? input.filePath ?? input.Path ?? input.AbsolutePath ?? input.file;
+  return typeof candidate === "string" ? skillNameFromReadPath(candidate) : undefined;
+}
+
 export function parseBubTranscriptWithFailure(raw: string | undefined): {
   readonly transcript: ParsedTranscript;
   readonly upstreamFailure: { readonly reason: string | undefined; readonly code: string | undefined };
@@ -107,8 +149,20 @@ export function parseBubTranscriptWithFailure(raw: string | undefined): {
   let parseSuccess = true;
   const unrecognizedEvents: Record<string, number> = Object.create(null);
   let lastCallIds: string[] = [];
+  const nativeSkillEvents = new Map<string, StreamEvent>();
+  const fileReadSkills = new Map<string, string>();
 
   const emitCall = (originalName: string, input: JsonValue, callId: string): string => {
+    const nativeSkill = nativeSkillName(originalName, input);
+    if (nativeSkill !== undefined) {
+      const skillEvent: StreamEvent = { type: "skill.loaded", skill: nativeSkill, operationId: callId };
+      events.push(skillEvent);
+      nativeSkillEvents.set(callId, skillEvent);
+      return callId;
+    }
+    const tool = normalizeToolName(originalName);
+    const readSkill = fileReadSkillName(originalName, tool, input);
+    if (readSkill !== undefined) fileReadSkills.set(callId, readSkill);
     events.push({
       type: "operation.started",
       operationId: callId,
@@ -116,14 +170,23 @@ export function parseBubTranscriptWithFailure(raw: string | undefined): {
         kind: "tool",
         name: originalName,
         input,
-        tool: normalizeToolName(originalName),
-        command: commandProjectionForBubTool(originalName),
+        tool,
+        command: commandProjectionForBubTool(originalName, input),
       },
     });
     return callId;
   };
 
   const emitResult = (output: JsonValue, success: boolean, callId: string): void => {
+    const nativeSkillEvent = nativeSkillEvents.get(callId);
+    if (nativeSkillEvent !== undefined) {
+      nativeSkillEvents.delete(callId);
+      if (!success) {
+        const eventIndex = events.indexOf(nativeSkillEvent);
+        if (eventIndex !== -1) events.splice(eventIndex, 1);
+      }
+      return;
+    }
     events.push({
       type: "operation.finished",
       operationId: callId,
@@ -131,6 +194,11 @@ export function parseBubTranscriptWithFailure(raw: string | undefined): {
       output,
       status: success ? "completed" : "failed",
     });
+    const readSkill = fileReadSkills.get(callId);
+    fileReadSkills.delete(callId);
+    if (readSkill !== undefined && success) {
+      events.push({ type: "skill.loaded", skill: readSkill, operationId: callId });
+    }
   };
 
   for (const line of (raw ?? "").split("\n")) {

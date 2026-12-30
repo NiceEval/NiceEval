@@ -1,10 +1,12 @@
 import { redactSensitiveText } from "../../sandbox/redaction.ts";
 import type { StreamEvent } from "../../types.ts";
+import { MAX_SOURCE_NATIVE_TOOL_NAME_BYTES } from "../../record/family/source-receipt/limits.ts";
 import {
   makeSafeText,
   type SafeText,
   makeSafeIdentifier,
   makeSourceNativeToolName,
+  utf8ByteLength,
   type CallId,
   type ItemId,
   type PositiveSafeInteger,
@@ -46,6 +48,55 @@ function safeIdentifier(value: string): SafeIdentifier | undefined {
 
 function sourceNativeToolName(value: string): SourceNativeToolName | undefined {
   return makeSourceNativeToolName(value);
+}
+
+function replaceInvalidSurrogates(value: string): string {
+  let normalized = "";
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        normalized += value[index]! + value[index + 1]!;
+        index += 1;
+      } else {
+        normalized += "\ufffd";
+      }
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      normalized += "\ufffd";
+    } else {
+      normalized += value[index]!;
+    }
+  }
+  return normalized;
+}
+
+function retainUtf8Prefix(value: string, maximumBytes: number): string {
+  if (utf8ByteLength(value) <= maximumBytes) return value;
+  let retained = "";
+  let retainedBytes = 0;
+  for (const scalar of value) {
+    const bytes = utf8ByteLength(scalar);
+    if (retainedBytes + bytes > maximumBytes) break;
+    retained += scalar;
+    retainedBytes += bytes;
+  }
+  return retained;
+}
+
+function normalizeSkillName(
+  value: string,
+  runtime: EventProjectionRuntime,
+  limitations: RunnerCollectionLimitations,
+): SourceNativeToolName | undefined {
+  const redacted = redactSensitiveText(value, runtime.sensitiveValues);
+  if (redacted !== value) limitations.addRedacted("conversation-text");
+  const cleaned = replaceInvalidSurrogates(redacted)
+    .replaceAll("\n", " ")
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F]/gu, "")
+    .trim();
+  const bounded = retainUtf8Prefix(cleaned, MAX_SOURCE_NATIVE_TOOL_NAME_BYTES).trim();
+  return makeSourceNativeToolName(bounded);
 }
 
 function eventCannotBePersisted(
@@ -182,7 +233,7 @@ export function normalizeConversationTurn(
         break;
       }
       case "skill.loaded": {
-        const skill = safeIdentifier(event.skill);
+        const skill = normalizeSkillName(event.skill, runtime, limitations);
         if (skill === undefined) {
           limitations.addUnsupported("conversation-item");
           break;

@@ -173,7 +173,7 @@
   "expect-matchers/matches": "Validates a value using Standard Schema v1. Refinement preserves the original candidate and ignores schema transforms.",
   "expect-matchers/satisfies": "Wraps a named synchronous or asynchronous Boolean predicate as a value Match. Return `{ state: \"unavailable\", reason }` when evidence is unknown rather than returning false.",
   "expect-matchers/defineScoreMatch": "Defines a reusable finite [0,1] measurement, optionally using managed LLM primitives. Apply thresholds through the assertion handle, not inside Match configuration.",
-  "expect-matchers/eventMatch": "Matches a supported message or operation event. Use event-specific filters; tool filters belong on operation events.",
+  "expect-matchers/eventMatch": "Matches a supported first-class stream event. Use event-specific filters; tool filters belong on operation events.",
   "expect-matchers/mapValue": "Project a single value without replacing the original subject's refinement.",
   "expect-matchers/mapEach": "Project each complete item, retaining its material identity and order.",
   "expect-matchers/filterWhere": "Select only definite matches; an unknown selector makes the aggregate unavailable.",

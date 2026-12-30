@@ -4,13 +4,19 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import type { CommandProjection, StreamEvent, Usage, ToolName, JsonValue } from "../../types.ts";
 import type { ParsedTranscript } from "./index.ts";
 import { GENERIC_VERB_ALIASES, normalizeToolName as normalizeShared } from "../tool-names.ts";
-import { notCommandProjection, opaqueCommandProjection } from "../command-projection.ts";
+import {
+  commandProjection,
+  notCommandProjection,
+  opaqueCommandProjection,
+  projectShellCommand,
+} from "../command-projection.ts";
 import { assertNever, coerceArgs, field, lineDecoder, unrecognized } from "./shared.ts";
 import { addUsage, normalizeUsage, TokenUsage, transcriptUsage } from "./usage.ts";
 
 export const CODEX_TOOL_ALIASES: globalThis.Record<string, ToolName> = {
   ...GENERIC_VERB_ALIASES,
   file_change: "file_edit",
+  image_view: "file_read",
   update_plan: "agent_task",
 };
 
@@ -27,6 +33,10 @@ const CommandAction = Schema.Struct({
   command: string,
   name: string,
   path: field(Schema.Union([Schema.String, Schema.Null])),
+});
+const HookPromptFragment = Schema.Struct({
+  hookRunId: string,
+  text: string,
 });
 const itemFields = {
   ...textFields,
@@ -56,6 +66,24 @@ const itemFields = {
   path: json,
   kind: string,
   usage: field(TokenUsage),
+  fragments: field(Schema.Array(HookPromptFragment)),
+  prompt: string,
+  senderThreadId: string,
+  sender_thread_id: string,
+  receiverThreadIds: field(Schema.Array(Schema.String)),
+  receiver_thread_ids: field(Schema.Array(Schema.String)),
+  agentsStates: json,
+  agents_states: json,
+  agentPath: string,
+  agent_path: string,
+  agentThreadId: string,
+  agent_thread_id: string,
+  model: string,
+  revisedPrompt: string,
+  revised_prompt: string,
+  savedPath: string,
+  saved_path: string,
+  failure: json,
 };
 const CompactionItem = Schema.Struct({ type: Schema.Literal("compaction"), ...itemFields });
 const compactionTag = Schema.String.check(Schema.isPattern(/compact|context_truncat/i));
@@ -72,6 +100,11 @@ const Item = Schema.Union([
   Schema.Struct({ type: Schema.Literal("mcp_tool_call"), ...itemFields }),
   Schema.Struct({ type: Schema.Literal("web_search"), ...itemFields }),
   Schema.Struct({ type: Schema.Literals(["file_change", "patch", "file_patch"]), ...itemFields }),
+  Schema.Struct({ type: Schema.Literals(["hook_prompt", "hookPrompt"]), ...itemFields }),
+  Schema.Struct({ type: Schema.Literals(["collab_agent_tool_call", "collabAgentToolCall"]), ...itemFields }),
+  Schema.Struct({ type: Schema.Literals(["sub_agent_activity", "subAgentActivity"]), ...itemFields }),
+  Schema.Struct({ type: Schema.Literals(["image_view", "imageView"]), ...itemFields }),
+  Schema.Struct({ type: Schema.Literals(["image_generation", "imageGeneration"]), ...itemFields }),
   Schema.Struct({ type: Schema.Literal("error"), ...itemFields }),
   Schema.Struct({ type: Schema.Literal("todo_list"), ...itemFields }),
 ]);
@@ -188,10 +221,58 @@ function errorMessage(error: Event["error"]): JsonValue | undefined {
   return error.message;
 }
 
+function projectCodexCommand(raw: unknown): CommandProjection {
+  if (typeof raw === "string") return projectShellCommand(raw);
+  if (Array.isArray(raw) && raw.length > 0 && raw.every((part): part is string => typeof part === "string")) {
+    const [first, second, third] = raw;
+    if (
+      raw.length === 3 &&
+      (((first === "/bin/bash" || first === "bash") && (second === "-lc" || second === "-c")) ||
+        ((first === "/bin/sh" || first === "sh") && second === "-c"))
+    ) {
+      return projectShellCommand(third);
+    }
+    if (first === undefined || first.length === 0) return opaqueCommandProjection("unsupported-protocol");
+    const args = raw.slice(1);
+    if (
+      /^(?:\/(?:usr\/)?bin\/)?(?:sh|bash|zsh|dash|ksh|ash)$/u.test(first) &&
+      args.some((arg) => arg.startsWith("-") && !arg.startsWith("--") && arg.slice(1).includes("c"))
+    ) {
+      return opaqueCommandProjection("compound-shell");
+    }
+    return commandProjection({ state: "available", executable: first, args });
+  }
+  return opaqueCommandProjection("unsupported-protocol");
+}
+
 function commandStatus(status: string | undefined, exit: JsonValue | undefined): "completed" | "failed" | "rejected" {
   if (status === "declined" || status === "rejected") return "rejected";
   if (exit === 0 || (exit === undefined && status !== "failed" && status !== "error")) return "completed";
   return "failed";
+}
+
+// CollabAgentToolCallStatus: "inProgress" | "completed" | "failed" | "interrupted".
+function collabStatus(status: string | undefined): "completed" | "failed" {
+  if (status === "failed" || status === "interrupted" || status === "error") return "failed";
+  return "completed";
+}
+
+function imageGenerationStatus(
+  status: string | undefined,
+  failure: JsonValue | undefined,
+): "completed" | "failed" | "rejected" {
+  if (status === "declined" || status === "rejected") return "rejected";
+  if (
+    failure !== undefined ||
+    status === "failed" ||
+    status === "error" ||
+    status === "incomplete" ||
+    status === "cancelled" ||
+    status === "canceled"
+  ) {
+    return "failed";
+  }
+  return "completed";
 }
 
 const OutputStatus = Schema.Struct({
@@ -304,7 +385,7 @@ export function parseCodexTranscript(raw: string | undefined): ParsedTranscript 
             "command_execution",
             command === undefined ? {} : { command },
             "shell",
-            opaqueCommandProjection("unsupported-protocol"),
+            projectCodexCommand(command),
           );
         }
         if (!completed) return;
@@ -365,11 +446,102 @@ export function parseCodexTranscript(raw: string | undefined): ParsedTranscript 
         });
         return;
       }
+      case "hook_prompt":
+      case "hookPrompt": {
+        if (!completed) return;
+        const text = (item.fragments ?? [])
+          .map((fragment) => fragment.text)
+          .filter(
+            (fragmentText): fragmentText is string =>
+              typeof fragmentText === "string" && fragmentText.trim().length > 0,
+          )
+          .join("\n");
+        if (text) events.push({ type: "context.injected", text, source: "hookPrompt" });
+        return;
+      }
+      case "collab_agent_tool_call":
+      case "collabAgentToolCall": {
+        const callId = baseId || nextSynthId("collab");
+        const name = typeof item.tool === "string" && item.tool ? item.tool : "collab_agent";
+        if (!startedCallIds.has(callId)) {
+          startedCallIds.add(callId);
+          events.push({
+            type: "operation.started",
+            operationId: callId,
+            operation: { kind: "subagent", name },
+          });
+        }
+        if (!completed) return;
+        const output: Record<string, JsonValue> = {};
+        if (typeof item.tool === "string" && item.tool) output.tool = item.tool;
+        if (item.status !== undefined) output.status = item.status;
+        if (item.prompt !== undefined) output.prompt = item.prompt;
+        const senderThreadId = item.senderThreadId ?? item.sender_thread_id;
+        if (senderThreadId !== undefined) output.senderThreadId = senderThreadId;
+        const receiverThreadIds = item.receiverThreadIds ?? item.receiver_thread_ids;
+        if (receiverThreadIds !== undefined) output.receiverThreadIds = [...receiverThreadIds];
+        const agentsStates = item.agentsStates ?? item.agents_states;
+        if (agentsStates !== undefined) output.agentsStates = agentsStates;
+        if (item.model !== undefined) output.model = item.model;
+        events.push({
+          type: "operation.finished",
+          operationId: callId,
+          kind: "subagent",
+          status: collabStatus(item.status),
+          output: Object.keys(output).length > 0 ? output : undefined,
+        });
+        return;
+      }
+      case "sub_agent_activity":
+      case "subAgentActivity":
+        // SubAgentActivityKind ("started" | "interacted" | "interrupted" | "completed") is an
+        // informational display item accompanying collabAgentToolCall; recognize cleanly without
+        // emitting duplicate or cross-turn unpaired subagent operations.
+        return;
+      case "image_view":
+      case "imageView": {
+        const callId = baseId || nextSynthId("image_view");
+        const input: JsonValue = item.path === undefined ? {} : { path: item.path };
+        if (!startedCallIds.has(callId)) {
+          emitCall(callId, "image_view", input, "file_read", notCommandProjection());
+        }
+        if (completed) {
+          emitResult(callId, input, commandStatus(item.status, undefined));
+        }
+        return;
+      }
+      case "image_generation":
+      case "imageGeneration": {
+        const callId = baseId || nextSynthId("image_generation");
+        const revisedPrompt = item.revisedPrompt ?? item.revised_prompt;
+        const savedPath = item.savedPath ?? item.saved_path;
+        const input: Record<string, JsonValue> = {};
+        if (revisedPrompt !== undefined) input.revisedPrompt = revisedPrompt;
+        if (!startedCallIds.has(callId)) {
+          emitCall(callId, "image_generation", input, "unknown", notCommandProjection());
+        }
+        if (!completed) return;
+        const output: Record<string, JsonValue> = {};
+        if (item.status !== undefined) output.status = item.status;
+        if (revisedPrompt !== undefined) output.revisedPrompt = revisedPrompt;
+        if (savedPath !== undefined) output.savedPath = savedPath;
+        if (item.failure !== undefined) output.failure = item.failure;
+        emitResult(
+          callId,
+          Object.keys(output).length > 0 ? output : null,
+          imageGenerationStatus(item.status, item.failure),
+        );
+        return;
+      }
       case "error":
         events.push({ type: "error", message: String(item.message ?? item.text ?? "error") });
         return;
       case "todo_list":
+        return;
       case "compaction":
+        if (!completed) return;
+        events.push({ type: "compaction" });
+        compactions += 1;
         return;
       default:
         return assertNever(item);
@@ -391,11 +563,7 @@ export function parseCodexTranscript(raw: string | undefined): ParsedTranscript 
     const data = decoded.value;
     const reported = data.usage ?? data.payload?.usage ?? data.item?.usage ?? data.turn?.usage ?? data.response?.usage;
     if (reported !== undefined) addUsage(usage, normalizeUsage("codex", reported));
-    if (
-      [data.type, data.item?.type, data.subtype].some(
-        (type) => type !== undefined && /compact|context_truncat/i.test(type),
-      )
-    ) {
+    if ([data.type, data.subtype].some((type) => type !== undefined && /compact|context_truncat/i.test(type))) {
       events.push({ type: "compaction" });
       compactions += 1;
       continue;
@@ -453,12 +621,17 @@ export function parseCodexTranscript(raw: string | undefined): ParsedTranscript 
         const explicit = data.call_id ?? data.id ?? data.tool_call_id;
         const callId = explicit === undefined ? nextSynthId("call") : String(explicit);
         if (explicit === undefined) pendingCallIds.push(callId);
+        const coerced = coerceArgs(args);
+        const rawShellCommand =
+          coerced !== null && typeof coerced === "object" && !Array.isArray(coerced)
+            ? (coerced.command ?? coerced.cmd)
+            : undefined;
         emitCall(
           callId,
           name,
-          coerceArgs(args),
+          coerced,
           normalizeShared(name, CODEX_TOOL_ALIASES),
-          shell ? opaqueCommandProjection("unsupported-protocol") : notCommandProjection(),
+          shell ? projectCodexCommand(rawShellCommand) : notCommandProjection(),
         );
         break;
       }

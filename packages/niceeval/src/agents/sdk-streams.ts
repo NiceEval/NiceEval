@@ -26,16 +26,18 @@ import * as Schema from "effect/Schema";
 import { normalizeToolName } from "../o11y/tool-names.ts";
 import { CODEX_TOOL_ALIASES } from "../o11y/parsers/codex.ts";
 import { CLAUDE_TOOL_ALIASES } from "../o11y/parsers/claude-code.ts";
-import { notCommandProjection, opaqueCommandProjection } from "../o11y/command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../o11y/command-projection.ts";
 
 // ───────────────────────── 通用 SSE 读帧器 ─────────────────────────
 
 export { sseJsonFrames, openSseJsonFrames, SseFrameDecodeError, SseFrameDecoderError } from "./sse-frames.ts";
 export type { SseFrameCursor } from "./sse-frames.ts";
 
-/** Claude Agent SDK 的原生 Bash tool 只交付 shell source，不交付 argv。 */
-function commandProjectionForClaudeSdkTool(name: string): CommandProjection | undefined {
-  return name === "Bash" ? opaqueCommandProjection("unsupported-protocol") : undefined;
+/** Claude Agent SDK 的原生 Bash tool 交付 shell source，按严格单命令投影解析。 */
+function commandProjectionForClaudeSdkTool(name: string, input: unknown): CommandProjection | undefined {
+  if (name !== "Bash") return undefined;
+  const rawCommand = isRecord(input) ? (input.command ?? input.cmd) : undefined;
+  return projectShellCommand(rawCommand);
 }
 
 class SdkEventDecodeError extends Schema.TaggedError<SdkEventDecodeError>()("SdkEventDecodeError", {
@@ -188,7 +190,7 @@ export function createClaudeSdkEventStream(): ClaudeSdkStream {
             } else if (block.type === "thinking" && typeof block.thinking === "string" && block.thinking) {
               events.push({ type: "thinking", text: block.thinking });
             } else if (block.type === "tool_use" && typeof block.id === "string" && typeof block.name === "string") {
-              const command = commandProjectionForClaudeSdkTool(block.name);
+              const command = commandProjectionForClaudeSdkTool(block.name, block.input);
               events.push({
                 type: "operation.started",
                 operationId: block.id,
@@ -565,7 +567,7 @@ export function createCodexThreadEventStream(): CodexThreadStream {
           "command_execution",
           { command: item.command ?? null } as JsonValue,
           "shell",
-          opaqueCommandProjection("unsupported-protocol"),
+          projectShellCommand(item.command),
         );
         if (isCompleted) {
           const exit = item.exit_code ?? item.exitCode;

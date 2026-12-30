@@ -93,8 +93,15 @@ Adapter 为每条 NiceEval Session 启动一个 Codex app-server stdio 连接。
 每次物理 send 临时订阅未来 frame，并只接收同时匹配 native thread ID 与 turn ID 的 item 生命周期。
 终局后的迟到 frame 不进入下一轮 live detail 或行为轨。
 
+除命令、MCP、搜索与文件变更外，Adapter 还归一其余 app-server 结构化 item。
+`hookPrompt` 完成后拼接非空片段并产出 `context.injected`（`source: "hookPrompt"`），`contextCompaction` 产出 `compaction`。
+`collabAgentToolCall` 映射为 `subagent` 操作，信息性的 `subAgentActivity` 识别后安静忽略。
+`imageView` 与 `imageGeneration` 分别映射为非命令工具 `image_view`（`file_read`）与 `image_generation`。
+
 Runner 统一显示 `user:`；Codex Adapter 不从 `userMessage` 提取正文来重复显示。
 命令显示 shell 内容，MCP 显示 server、tool 与参数，搜索和文件变更显示查询词或路径。
+子 Agent 调用、图片查看与生成、Hook 注入与上下文压缩均显示简短活动文案，不暴露原生类型名。
+
 reasoning 存在文本摘要时提取为单行思考概要，缺少摘要时显示 `thinking`；assistant message 提取其实质性阶段自述（commentary）作为活跃进展展示。
 这些 detail 只表示当前活动，不进入 Record 或 timeout error；未知 item 不把原生类型名直接显示给用户。
 

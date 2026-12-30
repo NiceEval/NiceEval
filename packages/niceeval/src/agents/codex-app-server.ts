@@ -69,6 +69,28 @@ function completedTool(label: string, completed: boolean): string {
   return completed ? `tool: ${detail} · completed` : `tool: ${detail}`;
 }
 
+const COLLAB_TOOL_LABELS: Readonly<globalThis.Record<string, string>> = {
+  spawnAgent: "spawn",
+  spawn_agent: "spawn",
+  sendInput: "send input",
+  send_input: "send input",
+  resumeAgent: "resume",
+  resume_agent: "resume",
+  wait: "wait",
+  closeAgent: "close",
+  close_agent: "close",
+  sendMessage: "send message",
+  send_message: "send message",
+  followupTask: "follow-up",
+  followup_task: "follow-up",
+  interruptAgent: "interrupt",
+  interrupt_agent: "interrupt",
+  listAgents: "list",
+  list_agents: "list",
+};
+
+const SUBAGENT_ACTIVITY_KINDS = new Set(["started", "interacted", "interrupted", "completed"]);
+
 /** 选择 app-server v2 的可信字段；统一的脱敏、清理与有界化由 Runner ACTIVE 出口负责。 */
 function appServerProgressDetail(value: unknown): string | undefined {
   const frame = record(value);
@@ -112,6 +134,30 @@ function appServerProgressDetail(value: unknown): string | undefined {
     const path = progressPreview(data.path);
     return completedTool(`image view${path ? `: ${path}` : ""}`, completed);
   }
+  if (type === "imageGeneration" || type === "image_generation") {
+    const detail =
+      progressPreview(data.savedPath ?? data.saved_path) ?? progressPreview(data.revisedPrompt ?? data.revised_prompt);
+    return completedTool(`image generation${detail ? `: ${detail}` : ""}`, completed);
+  }
+  if (type === "collabAgentToolCall" || type === "collab_agent_tool_call") {
+    const action = typeof data.tool === "string" ? COLLAB_TOOL_LABELS[data.tool] : undefined;
+    const prompt = progressPreview(data.prompt);
+    const base = action ? `subagent ${action}` : "subagent";
+    const detail = prompt ? `${base}: ${prompt}` : base;
+    return completed ? `${detail} · completed` : detail;
+  }
+  if (type === "subAgentActivity" || type === "sub_agent_activity") {
+    const kind = typeof data.kind === "string" && SUBAGENT_ACTIVITY_KINDS.has(data.kind) ? data.kind : undefined;
+    const agentPath = progressPreview(data.agentPath ?? data.agent_path);
+    const base = agentPath ? `subagent ${agentPath}` : "subagent";
+    return kind ? `${base} · ${kind}` : base;
+  }
+  if (type === "hookPrompt" || type === "hook_prompt") {
+    return completed ? "hook context injected" : "injecting hook context";
+  }
+  if (type === "contextCompaction" || type === "context_compaction") {
+    return completed ? "context compacted" : "compacting context";
+  }
   if (type === "reasoning") {
     return "thinking";
   }
@@ -139,6 +185,12 @@ function normalizeItem(value: unknown): unknown {
         mcpToolCall: "mcp_tool_call",
         fileChange: "file_change",
         webSearch: "web_search",
+        hookPrompt: "hook_prompt",
+        collabAgentToolCall: "collab_agent_tool_call",
+        subAgentActivity: "sub_agent_activity",
+        imageView: "image_view",
+        imageGeneration: "image_generation",
+        contextCompaction: "context_compaction",
       } as Record<string, string>
     )[item.type] ?? item.type;
   return { ...item, type };

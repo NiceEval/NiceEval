@@ -189,17 +189,51 @@ export function managedToolCallsSidecarOf(value: unknown): ManagedToolCallsSidec
 }
 
 function eventOccurrenceView(event: EventOccurrenceView): EventOccurrenceView {
-  if (event.type === "message") {
-    return Object.freeze({ type: event.type, role: event.role, text: event.text });
+  switch (event.type) {
+    case "message":
+      return Object.freeze({ type: event.type, role: event.role, text: event.text });
+    case "skill.loaded":
+      return Object.freeze({ type: event.type, skill: event.skill });
+    case "operation.started":
+      return Object.freeze({
+        type: event.type,
+        tool: Object.freeze({ name: event.tool.name }),
+      });
+    case "operation.finished":
+      return Object.freeze({
+        type: event.type,
+        tool: Object.freeze({ name: event.tool.name }),
+        status: event.status,
+      });
+    case "context.injected":
+      return Object.freeze({
+        type: event.type,
+        text: event.text,
+        ...(event.source === undefined ? {} : { source: event.source }),
+      });
+    case "compaction":
+      return Object.freeze({
+        type: event.type,
+        ...(event.reason === undefined ? {} : { reason: event.reason }),
+      });
+    case "subagent":
+      return Object.freeze({
+        type: event.type,
+        name: event.name,
+        state: event.state,
+      });
+    case "input.requested":
+      return Object.freeze({
+        type: event.type,
+        ...(event.prompt === undefined ? {} : { prompt: event.prompt }),
+        ...(event.action === undefined ? {} : { action: event.action }),
+      });
+    case "error":
+      return Object.freeze({
+        type: event.type,
+        message: event.message,
+      });
   }
-  if (event.type === "skill.loaded") {
-    return Object.freeze({ type: event.type, skill: event.skill });
-  }
-  return Object.freeze({
-    type: event.type,
-    tool: Object.freeze({ name: event.tool.name }),
-    ...(event.type === "operation.finished" ? { status: event.status } : {}),
-  }) as EventOccurrenceView;
 }
 
 export function freezeManagedEventOccurrences(input: ManagedEventOccurrencesSidecar): ManagedEventOccurrences {

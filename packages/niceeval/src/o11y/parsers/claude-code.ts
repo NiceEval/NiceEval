@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 import type { StreamEvent, Usage, ToolName, JsonValue } from "../../types.ts";
 import type { ParsedTranscript } from "./index.ts";
 import { normalizeToolName as normalizeShared } from "../tool-names.ts";
-import { notCommandProjection, opaqueCommandProjection } from "../command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../command-projection.ts";
 import { assertNever, field, lineDecoder, unrecognized, UnknownPart } from "./shared.ts";
 import { addUsage, normalizeUsage, TokenUsage, transcriptUsage } from "./usage.ts";
 
@@ -98,6 +98,11 @@ function errorMessage(error: JsonValue | undefined): JsonValue | undefined {
   return error.message;
 }
 
+function shellCommandInput(input: JsonValue): unknown {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
+  return input.command ?? input.cmd;
+}
+
 export function parseClaudeCodeTranscript(raw: string | undefined): ParsedTranscript {
   const events: StreamEvent[] = [];
   const usage: Usage = {};
@@ -188,7 +193,7 @@ export function parseClaudeCodeTranscript(raw: string | undefined): ParsedTransc
                   tool: normalizeShared(name, CLAUDE_TOOL_ALIASES),
                   command:
                     name.toLowerCase() === "bash"
-                      ? opaqueCommandProjection("unsupported-protocol")
+                      ? projectShellCommand(shellCommandInput(input))
                       : notCommandProjection(),
                 },
               });

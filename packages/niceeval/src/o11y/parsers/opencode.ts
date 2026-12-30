@@ -4,7 +4,7 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import type { StreamEvent, Usage, ToolName, JsonValue } from "../../types.ts";
 import type { ParsedTranscript } from "./index.ts";
 import { GENERIC_VERB_ALIASES, normalizeToolName as normalizeShared } from "../tool-names.ts";
-import { notCommandProjection, opaqueCommandProjection } from "../command-projection.ts";
+import { notCommandProjection, projectShellCommand } from "../command-projection.ts";
 import { assertNever, field, jsonField, lineDecoder, nonEmptyString, unrecognized, UnknownPart } from "./shared.ts";
 import { addUsage, normalizeUsage, TokenUsage, transcriptUsage } from "./usage.ts";
 
@@ -74,12 +74,17 @@ const OpenCodeEvent = Schema.Union([
 ]);
 const decodeLine = lineDecoder(OpenCodeEvent);
 
-function commandProjectionForOpenCodeTool(name: string) {
+function shellCommandInput(input: JsonValue): unknown {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
+  return input.command ?? input.cmd;
+}
+
+function commandProjectionForOpenCodeTool(name: string, input: JsonValue) {
   switch (name.toLowerCase()) {
     case "bash":
     case "shell":
     case "exec":
-      return opaqueCommandProjection("unsupported-protocol");
+      return projectShellCommand(shellCommandInput(input));
     default:
       return notCommandProjection();
   }
@@ -158,7 +163,7 @@ export function parseOpenCodeTranscript(
     events.push({
       type: "operation.started",
       operationId: callId,
-      operation: { kind: "tool", name, input, tool, command: commandProjectionForOpenCodeTool(name) },
+      operation: { kind: "tool", name, input, tool, command: commandProjectionForOpenCodeTool(name, input) },
     });
     switch (state.status) {
       case "pending":

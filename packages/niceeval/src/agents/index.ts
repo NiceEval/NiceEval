@@ -85,6 +85,7 @@ export {
   normalizeLogicalCommand,
   notCommandProjection,
   opaqueCommandProjection,
+  projectShellCommand,
 } from "../o11y/command-projection.ts";
 export type {
   CommandProjection,
