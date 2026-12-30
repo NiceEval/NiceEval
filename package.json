@@ -35,7 +35,7 @@
   "devDependencies": {
     "@antithesishq/bombadil": "0.8.0",
     "@biomejs/biome": "2.6.8",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "^24.19.2",
     "concurrently": "^10.0.7",
     "effect": "4.1.4",
