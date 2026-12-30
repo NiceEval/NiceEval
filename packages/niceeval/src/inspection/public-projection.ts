@@ -282,30 +282,33 @@ function resolvePublicTimingLabel(
   parent: number | undefined,
   nextSandboxStep: () => number,
 ): string {
-  if (activity.phase === "agent.send") {
-    return formatPublicTurnLabel(activity.label) ?? "Agent turn";
+  const phase = typeof activity.phase === "string" ? activity.phase : "";
+  const label = typeof activity.label === "string" ? activity.label : "";
+
+  if (phase === "agent.send") {
+    return formatPublicTurnLabel(label) ?? "Agent turn";
   }
 
-  if (activity.phase === "sandbox.prepare" && parent !== undefined) {
-    if (SANDBOX_PREPARE_SPECIFIC_LABELS.has(activity.label)) {
-      return PUBLIC_ACTIVITY_LABELS.get(activity.label)!;
+  if (phase === "sandbox.prepare" && parent !== undefined) {
+    if (SANDBOX_PREPARE_SPECIFIC_LABELS.has(label)) {
+      return PUBLIC_ACTIVITY_LABELS.get(label)!;
     }
     return `Sandbox step ${nextSandboxStep()}`;
   }
 
-  const exactLabel = PUBLIC_ACTIVITY_LABELS.get(activity.label);
+  const exactLabel = PUBLIC_ACTIVITY_LABELS.get(label);
   if (exactLabel !== undefined) return exactLabel;
 
-  if (activity.label.startsWith("telemetry.read.")) return "Read telemetry";
-  if (activity.label.startsWith("telemetry.decode.")) return "Decode telemetry";
-  if (activity.label.startsWith("telemetry.map.")) return "Map telemetry";
+  if (label.startsWith("telemetry.read.")) return "Read telemetry";
+  if (label.startsWith("telemetry.decode.")) return "Decode telemetry";
+  if (label.startsWith("telemetry.map.")) return "Map telemetry";
 
-  const exactPhase = PUBLIC_ACTIVITY_LABELS.get(activity.phase);
+  const exactPhase = PUBLIC_ACTIVITY_LABELS.get(phase);
   if (exactPhase !== undefined) return exactPhase;
 
-  if (activity.phase.startsWith("sandbox.prepare.")) return "Prepare sandbox";
-  if (activity.phase.startsWith("agent.install.")) return "Install agent";
-  if (activity.phase.startsWith("agent.ensure.")) return "Verify agent";
+  if (phase.startsWith("sandbox.prepare.")) return "Prepare sandbox";
+  if (phase.startsWith("agent.install.")) return "Install agent";
+  if (phase.startsWith("agent.ensure.")) return "Verify agent";
 
   switch (kind) {
     case "prepare":

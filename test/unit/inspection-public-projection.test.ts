@@ -943,4 +943,30 @@ describe("projectPublicAttempt", () => {
       { numRuns: 30 },
     );
   });
+
+  test("projectPublicTiming tolerates activities with missing or non-string labels", () => {
+    const spans = projectPublicTiming([
+      {
+        activityId: "a1",
+        label: undefined as unknown as string,
+        phase: "agent.send",
+        startOffsetMs: 10,
+        durationMs: 25,
+        outcome: "completed",
+        parentActivityId: null,
+      },
+      {
+        activityId: "a2",
+        label: undefined as unknown as string,
+        phase: "unknown.phase",
+        startOffsetMs: 40,
+        durationMs: 15,
+        outcome: "completed",
+        parentActivityId: null,
+      },
+    ]);
+    expect(spans).toHaveLength(2);
+    expect(spans[0]?.label).toBe("Agent turn");
+    expect(spans[1]?.label).toBe("Run eval");
+  });
 });
