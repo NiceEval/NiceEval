@@ -1374,3 +1374,72 @@ export default rows.map((row) =>
   expect(hits[0]?.suggestion).toContain("equals(...)");
   expect(hits[0]?.suggestion).toContain("jsonMatch(...)");
 });
+
+// @feature docs/feature/lint/README.md#static-rules-determinism
+test("CLI reports taste/dynamic-agent-judge-instructions and boolean-array taste/boolean-collapsed-check", async () => {
+  const judgeHits = await expectMarkedHits(
+    {
+      "evals/agent-judge.eval.ts": `import { defineScoreEval } from "niceeval";
+import { defineJudgeAgent } from "niceeval/expect";
+import { importedReviewer } from "./judges.ts";
+
+const TOP_CONST = "evals/target.eval.ts";
+const localReviewer = defineJudgeAgent({
+  instructions: \`Static base prompt for \${TOP_CONST}\`,
+});
+
+export default defineScoreEval({
+  async test(t) {
+    const turn = await t.send("run");
+    const r1 = localReviewer(turn, {
+      instructions: \`Review reply: \${turn.reply}\`, // hit
+    });
+    r1.judge("ok").score(5);
+    const r2 = importedReviewer(t, {
+      instructions: "Inspect " + turn.reply, // hit
+    });
+    r2.judge("ok").score(5);
+    const r3 = importedReviewer(t, {
+      instructions: \`Inspect \${TOP_CONST}\`,
+      context: { reply: turn.reply },
+    });
+    r3.judge("ok").score(5);
+  },
+});
+`,
+    },
+    "taste/dynamic-agent-judge-instructions",
+  );
+  expect(judgeHits.every((d) => d.severity === "warning" && d.tasteRef === "T-38")).toBe(true);
+  expect(judgeHits[0]?.suggestion).toContain("context");
+
+  const boolArrayHits = await expectMarkedHits(
+    {
+      "evals/shared/scoring.ts": `import { defineScoreMatch } from "niceeval/expect";
+export function processRatio(name: string) {
+  return defineScoreMatch<readonly boolean[]>({
+    name,
+    score(checks) {
+      return checks.filter(Boolean).length / checks.length; // hit
+    },
+  });
+}
+`,
+      "evals/bool-array.eval.ts": `import { defineScoreEval } from "niceeval";
+import { equals, every } from "niceeval/expect";
+import { processRatio } from "./shared/scoring.ts";
+
+export default defineScoreEval({
+  async test(t) {
+    const turn = await t.send("run");
+    t.check([turn.status === "completed", turn.reply.includes("ok")], processRatio("checks")).score(10); // hit
+    t.check([turn.a === 1, turn.b === 2], every(equals(true))).score(5); // hit
+    t.check([true, false], equals([true, false])).score(5);
+  },
+});
+`,
+    },
+    "taste/boolean-collapsed-check",
+  );
+  expect(boolArrayHits.every((d) => d.severity === "warning" && d.tasteRef === "T-9")).toBe(true);
+});

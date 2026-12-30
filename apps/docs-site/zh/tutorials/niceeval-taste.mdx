@@ -63,6 +63,60 @@ t.check(items, countWhere(matches(DoneItem), atLeast(3))).label("至少完成三
 
 Match 本身不带门槛、分值和控制流。同一个 Match 在通过制里可以是门槛，在计分制里可以是 5 分，这些都写在 handle 上，不写进 Match。
 
+### 第一参传观测值，不传算好的布尔
+
+`t.check(subject, match)` 的第一参是真实观测到的值，失败时报告原样展示它。先把比较算成布尔再交给 `equals(true)`，报告里只剩一个 `false`，看不出实际查到了什么。
+
+```ts
+// 不推荐：判据藏进局部布尔，失败时只看到 false
+const hasRead = rows.length === 1 && rows[0][0] === true;
+t.check(hasRead, equals(true));
+
+// 推荐：直接传查询结果，失败时看到真实的行和标签
+t.check(rows, equals([[true]])).label("已读标记为 true");
+t.check(tags, some(equals("Article"))).label("页面带 Article 标签");
+```
+
+主语和期望也不能对调。把硬编码的期望清单当第一参、再把观测值藏进 `satisfies` 闭包，报告展示的是你写的清单，真实观测值反而看不见：
+
+```ts
+// 不推荐：主客倒置，第一参是期望清单
+t.check([...CORE_LINK_TARGETS], satisfies("至少链接三页", (targets) =>
+  targets.filter((page) => linkedPages.has(page)).length >= 3));
+
+// 推荐：第一参是实际链接到的已有页面
+t.check([...linkedExistingPages], hasLength(atLeast(3))).score(10).label("链接到至少三个已有页面");
+```
+
+### 带问号的判断交给 Judge
+
+写断言前先问：这条判据带不带问号？确定性 `t.check` 只守硬事实：无歧义、一两行原语就能读出、没有魔数阈值，例如标签、属性值、实体 ID、改动范围。“相关”“有深度”“结构清不清晰”这类判断带着问号，硬写成确定性检查只会制造假精确：
+
+- **硬编码的主观白名单。** 几十项“相关页面”清单漏列一页，正确的链接就被判错；列进去的页面，牵强的链接也能过。
+- **魔数阈值。** `front.length >= 4` 让四个字的废话通过，三个字的准确答案反而扣分；`nestedChildCount >= 3` 同理。
+- **候选打分排序器。** 用 `score = a * 40 + b * 20` 猜 Agent 建的是哪一页，权重本身就是没人能证明的猜测。
+- **词典正则分类器和树、语法启发式。** 靠关键词表分类、靠几十行统计函数数层级，换一种写法就判错。
+
+确定性层只写无歧义的下限，例如卡片正面非空、至少有一个答案、至少链接三个已有页面。链接是否相关、卡片值不值得复习，直接删掉启发式代码，交给 Judge 或进 Sandbox 的 Agent Judge，选型见[三层裁判怎么选](#三层裁判怎么选)。
+
+尤其不要上面用启发式硬算、下面再让 Agent Judge 评同一件事。两套判据结论矛盾时，读者不知道该信哪个，同一项表现也被计了两次分。
+
+### 一个不变量一条检查
+
+几个互不相关的不变量捆进一个对象做 `equals`，任何一项失败都只显示“对象不相等”，分数也没法分开归因：
+
+```ts
+// 不推荐：三个独立不变量捆成一条
+t.check({ pagePreserved, bogusTags, unexpectedChanges },
+  equals({ pagePreserved: true, bogusTags: [], unexpectedChanges: [] })).score(20);
+
+// 推荐：每个不变量各写一条，门槛和分值分别声明
+t.check(currentPageUuid, equals(originalPageUuid)).gate().label("原页面保留");
+t.check(unexpectedChanges, equals([])).score(10).label("没有越界改动");
+```
+
+同一实体的几个字段共同描述一个状态时，例如同一页面的 `{ title, uuid }`，可以放进一个真实值对象一起比较。要避免的是把不同维度先折成布尔、再捆进一条。像“标签是不是伪造的”这种要判断合理性的项，不用正则去猜，交给 Agent Judge。
+
 被测对象是对话式 Agent 时，读完本页就够了。被测对象提供客服记录、游戏状态这类业务事实时，再读[自定义应用的评估判据](/zh/tutorials/niceeval-taste-application)。
 
 ## Agent 类评估
@@ -163,11 +217,23 @@ export default defineScoreEval({
 
 用量和耗时也有现成的检查。`t.maxTokens(n)` 和 `t.maxCost(usd)` 比较 Adapter 上报的用量，`t.elapsedMs` 是这次运行的墙钟时间，交给 `atMost` 比较即可。不要在评估里自己累计日志、维护模型价格表，也不要把缺失的 token 补成 0。Adapter 没有上报的调用不会出现在 `t.usage` 里，字段存在不代表所有外部调用都被记下了。
 
+### 三层裁判怎么选
+
+先看判据的证据在哪，再选裁判。三层各管一类证据，不混用：
+
+| 证据 | 用什么 | 不要这样写 |
+| --- | --- | --- |
+| 无歧义的确定性事实：工具调用、查询结果、ID、文件改动 | 原生 Match：`t.check`、`calledTool`、`t.sandbox.*` | 交给 Judge 再判断一遍 |
+| 手头已有的紧凑材料：单轮或多轮回复 | `turn.judge` / `turn.grade(..., { context })`，评整段对话用 `t.judge` / `t.grade` | 手动拼 `{ userPrompt, reply }` 再交给 Judge |
+| 要进 Sandbox 查库、查代码才能判断的开放式质量 | 只读的 `defineJudgeAgent`，在打分处直接写 `review.judge(...)` / `review.grade(..., { anchors })` | 写几百行取证、截断脚本拼一个 `extra` 大包交给普通 Judge |
+
+`review.grade` 必须显式提供 `{ anchors }`，漏写时构造即报错。评审调用写在打分处，不要把 `t.grade` 或 `review.grade` 藏进 `reviewXxx(t, ...)` 这样的辅助函数：读题的人要在同一处看到问题、锚点和分值。
+
 ### 要去现场找证据的，交给 Agent Judge
 
 有些判据要看的东西不在回复里，而是散在运行环境里：Agent 改了哪些文件、写的代码怎么组织、命令能不能跑通。
 不要先写脚本把这些内容收集起来、压缩到材料上限再交给 Judge，脚本漏收什么，Judge 就看不见什么。
-被测对象有 Sandbox 时，用 `defineJudgeAgent` 定义一个可共享的评审 Agent，直接调用 `reviewer(t, { instructions, context })` 或 `reviewer(turn, { instructions })` 开一次评审会话，再用 `review.judge(prompt)`（二元）或 `review.grade(prompt)`（连续分）逐题打分。把本次题目的审阅目标与核对范围写进会话级 `instructions`，随系统提示词生效，不需要先调用一轮 `review.chat(...)` 交代背景；传 `turn` 时自动带上本轮回复，不必手动搬运。评审会自己读文件、跑命令，同一会话里后面的题能接着用前面看过的内容。能直接读到的事实仍然用确定性检查；回复这类已经在手上的材料，仍然交给普通 `judge` 或 `grade`，它更便宜、更稳定。
+被测对象有 Sandbox 时，用 `defineJudgeAgent` 定义一个可共享的评审 Agent，直接调用 `reviewer(t, { instructions, context })` 或 `reviewer(turn, { instructions })` 开一次评审会话，再用 `review.judge(prompt)`（二元）或 `review.grade(prompt, { anchors })`（连续分）逐题打分。把本次题目的审阅目标与核对范围写进会话级 `instructions`，随系统提示词生效，不需要先调用一轮 `review.chat(...)` 交代背景；传 `turn` 时自动带上本轮回复，不必手动搬运。评审会自己读文件、跑命令，同一会话里后面的题能接着用前面看过的内容。能直接读到的事实仍然用确定性检查；回复这类已经在手上的材料，仍然交给普通 `judge` 或 `grade`，它更便宜、更稳定。
 
 一个会话里的题逐题处理，题多时判分会很慢，会话还可能撞上 `timeoutMs`（默认 600 秒）。互不依赖的几组题，拆成几个评审者并都写 `concurrent: true`：登记顺序上相邻的 `concurrent` 会话会一起执行。它们共用同一个 Sandbox，彼此看不到对方的结论，也不保证看到对方写入的文件；只有确实不依赖彼此现场的题才这样拆。拆开后每个会话都有自己的开场和取证，花费会多一些。
 
@@ -175,6 +241,53 @@ export default defineScoreEval({
 const reviewDesign = defineJudgeAgent({ instructions: "评审 Experiment 与 Adapter 的设计。", concurrent: true });
 const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与断言。", concurrent: true });
 ```
+
+### 评审要查的服务用 `t.onCleanup` 关闭
+
+Agent Judge 在 `test(t)` 返回之后才执行。被测对象依赖 Sandbox 里的后台服务或数据库进程、评审又要实地只读查询时，不要在 `test(t)` 的 `try/finally` 里停服务，否则评审开始时现场已经没了。用 `t.onCleanup` 登记关闭，它在本 Attempt 的全部判定（含 Agent Judge）完成之后才执行：
+
+```ts
+// 不推荐：test(t) 返回前服务已停，Agent Judge 查不到数据
+const db = await t.sandbox.startCommand("pnpm", ["db:serve"]);
+try {
+  await t.send("把重复的标签合并成一个");
+} finally {
+  await db.kill();
+}
+```
+
+```ts
+// 推荐：服务活到全部判定结束
+const db = await t.sandbox.startCommand("pnpm", ["db:serve"]);
+t.onCleanup(() => db.kill());
+await t.send("把重复的标签合并成一个");
+const review = dbReviewer(t, { instructions: "只读查询数据库，不修改任何数据。" });
+review.judge("重复标签已合并，原有引用都指向保留的标签。").score(10).label("标签合并正确");
+```
+
+### 共享代码只抽读取原语，不抽业务判断
+
+评估代码不追求 DRY，但要干净。共享层只放读取原语：抹平被测系统存储形态、协议的机械差异，把属性、引用或块读成普通对象、数组、字符串或数字。原语里没有业务规则，也不做评判。
+
+`computeOutlineMetrics`、`isValidFlashcard`、`findCandidate` 这类业务判断函数不要抽，不管放在共享层还是 `.eval.ts` 里。它们把判据藏到读题的人看不到的地方；几道题共用一份时，改一道题的标准会牵动其它题。
+
+```ts
+// 不推荐：业务判断函数用魔数猜“大纲好不好”，下面 Agent Judge 又评一遍
+const metrics = computeOutlineMetrics(pageBlocks); // 内部：nestedChildCount >= 3、score = a * 40 + b * 20
+t.check(metrics.isGoodOutline, equals(true)).score(20);
+review.grade("大纲层次是否清晰、分组是否合理。", { anchors: outlineAnchors }).score(20);
+```
+
+```ts
+// 推荐：原语只读出普通数据；硬事实用 Match，带问号的只交给 Agent Judge
+const blocks = await readPageBlocks(db, "读书笔记");
+t.check(blocks, nonEmpty()).gate().label("页面有内容");
+review.grade("大纲层次是否清晰、分组是否合理。", {
+  anchors: { 0: "没有层次", 0.5: "有层次但分组混乱", 1: "层次清晰、分组合理" },
+}).score(40).label("大纲结构");
+```
+
+一道 400 行的评估，通常不是缺一层抽象，而是堆了启发式。保留必要的读取原语，硬事实用 Match，带问号的交给 Agent Judge，正文自然会缩回几十行，打开就能读懂。
 
 ### 题面说用户的话，不透题
 
@@ -201,6 +314,9 @@ const reviewEvals = defineJudgeAgent({ instructions: "评审 Eval 的输入与�
 | 在 `test(t)` 开头跑环境准备、种子脚本、手搓 `pid`/`try finally` 或改源码跑假探针 | 准备与交互混在同一阶段，失去缓存，清理脆弱且测不到真实对象 | 确定性准备进 `sandboxLayer` 声明式动作；后台进程走 `startCommand` + `t.onCleanup`；文件检查用 `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()` |
 | 在配置、Experiment 或评估源码里硬编码 `sandboxCache: { before: "bypass" }` | 每次运行都被迫跳过缓存重做准备，白烧时间和云实例费用 | 排障时临时在 CLI 传 `--sandbox-before-cache bypass`；确需专门测量冷启动时加 `// niceeval-lint-disable-next-line sandbox/cache-bypass -- <原因>` |
 | 手算 `.filter().length` 或手搬 `{ reply: turn.reply, commands }` 给 `t.judge` | 丢失不可判定诊断，重复搬运内部状态 | 集合计数用 `countWhere` / `hasLength`；评本轮直接 `turn.judge("...", { context })` |
+| `const ok = ...; t.check(ok, equals(true))`，或把期望清单当第一参 | 报告只剩 `false` 或你写的清单，看不到真实观测值 | 第一参传观测值：`t.check(rows, equals([[true]]))`、`t.check(tags, some(equals("Article")))` |
+| 把几个无关不变量捆成 `{ a, b, c }` 一起 `equals` | 一项失败就整条失败，分数无法归因 | 每个不变量各写一条 `t.check`，分别设 `.gate()` 或 `.score()` |
+| 把 `t.grade` 藏进 `reviewXxx(t, ...)`，或写取证脚本拼 `extra` 大包给普通 Judge | 问题和分值离开打分处；脚本漏收什么，Judge 就看不见什么 | 回复用 `turn.grade(..., { context })`；现场证据用 `defineJudgeAgent` 在打分处写 `review.grade(..., { anchors })` |
 | 手写 `while (turn.status === "waiting")` 或关键词续答分支 | 把对话编排写进题目，换种问法就断 | 用 `t.user("...")` 与 `t.send(prompt, { user })` 自动续答 |
 | 有状态业务 Agent 用模块级全局单例加 `openApp(t)` | 多条 Attempt 互相污染，清理逻辑散落在每道题 | 用 `defineAgent({ create(ctx), send(input, ctx) })` 与 `agent.defineEval` 按 Attempt 隔离 |
 | 通用内置 Sandbox Agent 套私有 `defineHarnessEval` 壳 | 隐藏 NiceEval 原语，让每套项目各成一套方言 | 直接用 `defineEval` / `defineScoreEval`，共享模块只提供对被测应用的只读薄客户端 |
@@ -266,6 +382,10 @@ Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，�
 - 运行、查看、裁判校准与环境准备都走 NiceEval 原生入口了吗？有没有在下游另写私有运行壳、自定义报表脚本或旁路裁判脚本？
 - 有没有为了给 Judge 准备材料而写取证脚本？要在运行环境里找证据的判据，交给带会话级 `instructions` 的 Agent Judge 了吗？
 - 每项检查都能读成“哪个事实，用哪个 Match 比较”吗？能用现成 Match 组合的，有没有写成手算的布尔值或计数？
+- `t.check` 的第一参都是真实观测值吗？有没有把期望清单当第一参，或把无关不变量捆进一个对象？
+- 确定性检查只守硬事实了吗？带问号的判断有没有用白名单、魔数阈值、打分排序器或正则分类器冒充，或者和 Agent Judge 重复评同一件事？
+- 共享代码只是读取原语吗？有没有抽出 `isValidFlashcard` 这类业务判断函数？
+- Agent Judge 要实地查询的服务，是用 `t.onCleanup` 关闭的吗？
 - 自定义 Match 只在组合器表达不了时才出现吗？它有没有被起一个多余的业务名字？
 - 得分、门槛和前置停流都用对了吗？前置检查用 `await handle.require()` / `await t.require(...)` 了吗？有没有留下悬空断言或给自明断言写复读方法名的 `.label()`？
 - Sandbox 准备、后台进程清理和文件范围检查都交给 `sandboxLayer`、`startCommand`/`t.onCleanup` 和 `t.sandbox.*` 原生断言了吗？

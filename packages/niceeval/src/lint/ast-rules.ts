@@ -32,10 +32,17 @@ import {
 } from "./ast-utils.ts";
 import { compareDiagnostics, ruleMeta, type LintDiagnostic, type LintRuleId } from "./catalog.ts";
 import { lintAnswerInPrompt } from "./answer-in-prompt.ts";
+import { lintDynamicAgentJudgeInstructions } from "./dynamic-agent-judge-instructions.ts";
 import { collectInlineEvalTests, isFunctionNode, type EmitDiagnostic } from "./eval-body.ts";
 import { lintLongSendPrompt } from "./long-send-prompt.ts";
 import { lintMissingChecks } from "./missing-checks.ts";
 import { lintNonInlinePrompt } from "./non-inline-prompt.ts";
+import {
+  BOOLEAN_PREDICATE_METHODS,
+  isBooleanMatcher,
+  lintObservedSubjects,
+  lintScoreMatchBooleanArrayCollapse,
+} from "./observed-subjects.ts";
 import { lintDuplicateLabels } from "./duplicate-labels.ts";
 import { lintSetupSteps } from "./setup-steps.ts";
 import { isSuppressed, parseSuppressions, type SuppressionIndex } from "./suppressions.ts";
@@ -86,7 +93,9 @@ const SANDBOX_EXEC_METHODS = new Set(["runShell", "runShellOrThrow", "runCommand
 const SANDBOX_UNCHECKED_METHODS = new Set(["runShell", "runCommand"]);
 const JUDGE_MATERIAL_METHODS = new Set(["judge", "grade"]);
 const HIDDEN_HELPER_METHODS = new Set(["score", "gate", "judge", "grade"]);
-const BOOLEAN_COLLAPSE_CALL_METHODS = new Set(["some", "every", "includes", "startsWith", "endsWith", "test"]);
+/** Registering methods that take `(subject, match)`; in helpers they count only with a NiceEval Match argument. */
+const HIDDEN_HELPER_SUBJECT_METHODS = new Set(["check", "require"]);
+const NICEEVAL_MATCH_SOURCES = new Set(["niceeval", "niceeval/expect", "niceeval/judge"]);
 const COMPARISON_OPERATORS = new Set(["===", "!==", "==", "!=", "<", "<=", ">", ">=", "in", "instanceof"]);
 
 const USAGE_IDENTIFIER_PATTERN =
@@ -637,18 +646,6 @@ function containsOptionalChainDeep(raw: unknown): boolean {
   return found;
 }
 
-function isBooleanMatcher(raw: unknown): boolean {
-  const node = unwrap(raw);
-  if (node?.type !== "CallExpression") return false;
-  const name = calleeName(node);
-  if (name === "isTrue" || name === "isFalse") return true;
-  if (name === "equals") {
-    const args = callArguments(node);
-    return args.length >= 1 && isBooleanLiteral(args[0]);
-  }
-  return false;
-}
-
 function isCollapsedBooleanExpr(raw: unknown): boolean {
   const node = unwrap(raw);
   if (node === undefined) return false;
@@ -670,7 +667,7 @@ function isCollapsedBooleanExpr(raw: unknown): boolean {
     if (callee?.type === "Identifier" && callee.name === "Boolean") return true;
     if (callee?.type === "MemberExpression") {
       const method = uncomputedMemberProperty(callee);
-      if (method !== undefined && BOOLEAN_COLLAPSE_CALL_METHODS.has(method)) return true;
+      if (method !== undefined && BOOLEAN_PREDICATE_METHODS.has(method)) return true;
     }
   }
   return false;
@@ -1687,7 +1684,21 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       sendState: { seenSend: false },
     };
 
-    const walkHelper = (node: SyntaxNode): void => {
+    const isNiceEvalMatch = (raw: unknown): boolean => {
+      const node = unwrap(raw);
+      if (node === undefined) return false;
+      const fromNiceEval = (name: string | undefined): boolean => {
+        const source = name === undefined ? undefined : imports.get(name)?.source;
+        return source !== undefined && NICEEVAL_MATCH_SOURCES.has(source);
+      };
+      if (node.type === "Identifier") return fromNiceEval(identifierName(node));
+      if (node.type !== "CallExpression") return false;
+      const callee = unwrap(node.callee);
+      if (callee?.type === "Identifier") return fromNiceEval(identifierName(callee));
+      return callee?.type === "MemberExpression" && fromNiceEval(identifierName(callee.object));
+    };
+
+    const walkHelper = (node: SyntaxNode, inAssertionsFactory = false): void => {
       // taste/private-store-access
       if (node.type === "Literal" && typeof node.value === "string" && PRIVATE_STORE_PATH_PATTERN.test(node.value)) {
         emit(
@@ -1737,13 +1748,41 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
               );
             }
           }
+
+          // .check(value, match) / .require(value, match) with a NiceEval Match registers an Assertion here.
+          // Adapter assertions({ app, check }) factories are the sanctioned place to bind Matches, so they are skipped.
+          const args = callArguments(node);
+          if (
+            !inAssertionsFactory &&
+            method !== undefined &&
+            HIDDEN_HELPER_SUBJECT_METHODS.has(method) &&
+            args.length >= 2 &&
+            isNiceEvalMatch(args[1]) &&
+            !reportedChains.has(node)
+          ) {
+            reportedChains.add(node);
+            emit(
+              "taste/hidden-assertion-helper",
+              node.start,
+              `Helper file registers .${method}(value, match) outside an eval entry.`,
+              "Return the observed value from the helper and call t.check(value, match) in each eval's test(t) so reviewers can read all criteria in one file.",
+            );
+          }
         }
       }
 
-      for (const child of childNodes(node)) walkHelper(child);
+      const childInAssertions =
+        inAssertionsFactory || (node.type === "Property" && propertyKeyName(node) === "assertions");
+      for (const child of childNodes(node)) walkHelper(child, childInAssertions);
     };
 
     walkHelper(program);
+    lintScoreMatchBooleanArrayCollapse({
+      program,
+      source: input.source,
+      suppressions,
+      emit: emitAs("taste/boolean-collapsed-check"),
+    });
     return diagnostics.toSorted(compareDiagnostics);
   }
 
@@ -2563,6 +2602,30 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
     evals: inlineTests,
     topLevelConsts: topLevelConstInits,
     emit: emitAs("taste/non-inline-prompt"),
+  });
+
+  lintObservedSubjects({
+    program,
+    source: input.source,
+    line: (offset) => sourcePosition(input.source, offset).line,
+    emitBooleanLocal: emitAs("taste/boolean-collapsed-check"),
+    emitConstantSubject: emitAs("taste/constant-subject"),
+  });
+
+  lintScoreMatchBooleanArrayCollapse({
+    program,
+    source: input.source,
+    suppressions,
+    emit: emitAs("taste/boolean-collapsed-check"),
+  });
+
+  lintDynamicAgentJudgeInstructions({
+    program,
+    source: input.source,
+    suppressions,
+    topLevelConsts: topLevelConstInits,
+    imports,
+    emit: emitAs("taste/dynamic-agent-judge-instructions"),
   });
 
   lintMultiEvalInSingleFile({

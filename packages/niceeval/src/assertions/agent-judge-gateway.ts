@@ -281,7 +281,7 @@ export class AgentJudgeSession {
   register(
     kind: "judge" | "grade",
     key: string,
-    prompt: string,
+    prompt: string | { readonly anchors: GradeAnchorsInput },
     options: { readonly anchors: GradeAnchorsInput } | undefined,
     entryIndex: number,
   ): MeasurementAssertionRegistration {

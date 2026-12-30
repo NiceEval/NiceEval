@@ -34,7 +34,7 @@ Common options:
 
 ## Open a review session in an eval
 
-Call `codeReviewer(t, options?)` or `codeReviewer(turn, options?)` inside `test(t)`, then register binary checks (`review.judge`) or continuous scores (`review.grade`):
+Call `codeReviewer(t, options?)`, `codeReviewer(session, options?)`, or `codeReviewer(turn, options?)` inside `test(t)`, then register binary checks (`review.judge`) or continuous scores (`review.grade`):
 
 ```ts
 import { defineScoreEval } from "niceeval";
@@ -61,7 +61,7 @@ export default defineScoreEval({
 
     review.judge("Duplicated auth logic in legacy routes has been moved into shared middleware.")
       .score(30).label("Duplication removed");
-    review.grade("Quality of edge-case coverage in the new unit tests.", {
+    review.grade({
       anchors: {
         0: "No meaningful edge-case tests added",
         0.5: "Covers the happy path but misses expired or malformed tokens",
@@ -72,7 +72,17 @@ export default defineScoreEval({
 });
 ```
 
-Passing `turn` automatically attaches that turn's reply. Multiple `judge` / `grade` calls on the same `review` session share context in order, so later questions reuse files the reviewer already read. Call `review.chat("...")` when you want to add an extra conversational cue before scoring.
+Passing a target automatically attaches the conversation for that scope so you never have to hand-copy `turn.reply` or assemble `{ userPrompt, reply }`:
+
+- `reviewer(turn)` attaches that turn's `{ input, reply }`;
+- `reviewer(session)` attaches `{ conversation, reply }` across all turns in that session;
+- `reviewer(t)` attaches the primary session's `{ conversation, reply }` once at least one turn has occurred (and injects no empty object when zero turns exist).
+
+Multiple `judge` / `grade` calls on the same `review` session share context in order, so later questions reuse files the reviewer already read.
+
+`review.grade` requires explicit `{ anchors }` and throws at construction without them. When the anchors themselves state the rubric clearly, omit the redundant prompt with `review.grade({ anchors })` (or pass `review.grade(prompt, { anchors })` when an extra prompt helps), matching `defineGrade({ anchors })` and `t.grade`. Write `review.judge` and `review.grade` where points are awarded instead of wrapping them in a `reviewXxx(t, ...)` function, so readers see the question, anchors, and points in one place.
+
+Put static review focus and verification scope in session-level `instructions`. Call `review.chat("...")` only when you truly need an extra cue between two questions. **Never interpolate untrusted runtime dynamic content (such as agent replies, command output, workspace file contents, or query results) into `reviewer(..., { instructions })`**—`instructions` goes into the system prompt, creating a system prompt injection risk. Always pass dynamic clues through `context`, which is isolated as untrusted user data in the opening message.
 
 ## Speed up independent review dimensions in parallel
 
@@ -92,10 +102,48 @@ const reviewDocs = defineJudgeAgent({
 
 Concurrent reviewers share the same Sandbox without seeing each other's conclusions, so do not make one reviewer depend on files written by another.
 
-## When to use Agent Judge vs. plain Judge
+## Pick one of three judging layers
 
-- **Directly readable facts**: use deterministic assertions (`t.sandbox.runCommand`, `t.sandbox.fileChanged`, `calledTool`).
-- **Evidence already in memory** (reply text, structured output): use plain `turn.judge` or `turn.grade`—faster and cheaper.
-- **Evidence scattered across the workspace**: use `defineJudgeAgent`.
+Decide where the evidence lives before choosing a judge:
+
+| Evidence | Use | Avoid |
+| --- | --- | --- |
+| Unambiguous deterministic facts: command results, query results, IDs, file changes | Native Matchers: `t.check`, `t.sandbox.fileChanged`, `calledTool` | Asking a Judge to decide them again |
+| Compact 1–2 page fixed material or single-/multi-turn replies already in hand | `turn.judge` / `turn.grade(..., { context })`, or `t.judge` / `t.grade` for the whole conversation—faster and cheaper | Hand-assembling `{ userPrompt, reply }`, or opening an Agent Judge for a couple pages of fixed text |
+| Open-ended quality requiring repository-wide or graph exploration in the Sandbox | A pure read-only `defineJudgeAgent`, writing `review.judge(...)` / `review.grade({ anchors })` where the points are awarded | Writing hundreds of lines of scraping scripts for a plain Judge, or building a "half scraping/diff script + Agent Judge" hybrid |
+
+A scraping script decides what the Judge can see: miss one directory and the reviewer can only answer "cannot verify"; exceed the material cap and you must truncate first. Use ordinary `turn.grade` / `t.grade` when 1–2 compact pages of fixed material suffice; open a pure Agent Judge only when repository-wide or graph exploration is needed, and do not maintain a second diff or scraping script to stuff into `context`. Do not recompute what the Agent Judge grades with magic thresholds or heuristic functions in the deterministic layer; see [NiceEval Taste](/tutorials/niceeval-taste#hand-judgments-with-a-question-mark-to-judge).
+
+## Close services the reviewer queries with `t.onCleanup`
+
+Agent Judge runs after `test(t)` returns. When the system under test depends on a background service or database process in the Sandbox that the reviewer must query read-only, do not stop it in a `try/finally` inside `test(t)`, or the evidence is gone when the review starts.
+
+Register the shutdown with `t.onCleanup`. It runs after every verdict of the Attempt, including Agent Judge, and before the Sandbox is reclaimed, even when `test(t)` throws:
+
+```ts
+import { defineScoreEval } from "niceeval";
+import { defineJudgeAgent } from "niceeval/expect";
+
+const dbReviewer = defineJudgeAgent({
+  instructions: "Query the database and workspace read-only; do not modify any file or data.",
+});
+
+export default defineScoreEval({
+  description: "Merge duplicate tags",
+  async test(t) {
+    const db = await t.sandbox.startCommand("pnpm", ["db:serve"]);
+    // Do not stop the service in a try/finally inside test(t); register it so it lives until the review ends.
+    t.onCleanup(() => db.kill());
+
+    await t.send("Merge the duplicate tags into one");
+
+    const review = dbReviewer(t, { instructions: "Verify the merged tags and existing references." });
+    review.judge("Duplicate tags are merged and existing references point to the kept tag.")
+      .score(10).label("Tags merged correctly");
+  },
+});
+```
+
+State read-only access in the reviewer's `instructions`: it shares the Sandbox with the system under test, and writes would change what other criteria see.
 
 See [Configure and verify a Judge](/tutorials/verify-judge) and [NiceEval Taste](/tutorials/niceeval-taste) for provider setup and troubleshooting.

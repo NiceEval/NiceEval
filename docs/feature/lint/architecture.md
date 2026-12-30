@@ -16,6 +16,8 @@
 | `src/lint/answer-in-prompt.ts` | 把每次发送的静态题面与同一轮回复的检查对应起来，找出题面已满足的预期 |
 | `src/lint/long-send-prompt.ts` | 按词密度统计 `send()` 静态题面的等效词单位，提醒超过 15 单位（约 15 英文词或 30 个中文字）的题面 |
 | `src/lint/non-inline-prompt.ts` | 检测 `send()` 引用外部导入 prompts 字典或本文件顶层多行/长常量，豁免加载器、fanout 行与复用的极短共享常量 |
+| `src/lint/dynamic-agent-judge-instructions.ts` | 检测 `test(t)` 中调用 Agent Judge 评审会话时向 `instructions` 传入运行期插值或动态表达式 |
+| `src/lint/observed-subjects.ts` | 解析 `.check()` / `.require()` 的对象与 `defineScoreMatch`，找出布尔折叠、布尔数组折叠及顶层静态期望数组 |
 | `src/lint/missing-checks.ts` | 找出不登记任何 Assertion、也没有把 `t` 或 Turn 交给其它代码的 `test(t)` |
 | `src/lint/duplicate-labels.ts` | 按 group 路径与静态 label 找重复检查，排除不会同时执行的分支 |
 | `src/lint/setup-steps.ts` | 去掉 heredoc、引号与注释后，数出准备脚本里的慢步骤 |

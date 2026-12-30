@@ -2898,7 +2898,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       }),
       () => projectConversation([[conversationTurn(matcherTurn)]]),
     );
-    bindScopedJudgeAgentTarget(runtime, handle, () => ({ reply: snapshot.output }));
+    bindScopedJudgeAgentTarget(runtime, handle, () => ({ input: snapshot.input, reply: snapshot.output }));
     scope.latestTurn = handle;
     scope.turnHandles.push(handle);
     turnOwners.set(handle, { scope, turnId: observed.turnId });
@@ -3352,8 +3352,16 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       }),
       () => projectConversation([scope.turns.map(conversationTurn)]),
     );
-    bindScopedJudgeAgentTarget(runtime, sessionHandle, () => ({ reply: session.lastMessage }));
+    bindScopedJudgeAgentTarget(runtime, sessionHandle, () => readSessionJudgeAgentMaterial(scope));
     return sessionHandle;
+  };
+
+  const readSessionJudgeAgentMaterial = (scope: SessionScopeState): Record<string, unknown> | undefined => {
+    if (scope.turnHandles.length === 0) return undefined;
+    return {
+      conversation: scope.turnHandles.map((turn) => ({ input: turn.input, reply: turn.reply })),
+      reply: scope.session.lastMessage,
+    };
   };
 
   const primaryScope: SessionScopeState = {
@@ -3612,7 +3620,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       sessions.filter((scope) => scope.turns.length > 0).map((scope) => scope.turns.map(conversationTurn)),
     ),
   );
-  forwardJudgeAgentTarget(core.context, context);
+  bindScopedJudgeAgentTarget(runtime, context, () => readSessionJudgeAgentMaterial(primaryScope));
   return {
     context: context as AssertFirstTestContext<RuntimeKind>,
     state,

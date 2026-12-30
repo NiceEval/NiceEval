@@ -34,7 +34,7 @@ const codeReviewer = defineJudgeAgent({
 
 ## 在评估用例中开启评审会话
 
-在 `test(t)` 里调用 `codeReviewer(t, options?)` 或 `codeReviewer(turn, options?)` 开启一次评审会话，然后依次登记二元判定（`review.judge`）或连续分（`review.grade`）：
+在 `test(t)` 里调用 `codeReviewer(t, options?)`、`codeReviewer(session, options?)` 或 `codeReviewer(turn, options?)` 开启一次评审会话，然后依次登记二元判定（`review.judge`）或连续分（`review.grade`）：
 
 ```ts
 import { defineScoreEval } from "niceeval";
@@ -60,7 +60,7 @@ export default defineScoreEval({
     });
 
     review.judge("旧路由中的重复鉴权逻辑已经抽离到公共中间件。").score(30).label("重复逻辑已收敛");
-    review.grade("新增单元测试对异常与边界分支的覆盖程度。", {
+    review.grade({
       anchors: {
         0: "没有新增有效边界测试",
         0.5: "覆盖了正常路径，但缺少过期或非法 token 分支",
@@ -71,9 +71,17 @@ export default defineScoreEval({
 });
 ```
 
-传入 `turn` 时，评审会话会自动附带该轮回复，不需要手工搬运 `turn.reply`。同一个 `review` 会话里的多条 `judge` / `grade` 按顺序共享上下文，后面的条目可以直接利用前面读过的文件，省去重复探索。
+传入不同目标时，评审会话会自动附带对应范围的对话上下文，不需要手工搬运 `turn.reply` 或拼 `{ userPrompt, reply }`：
 
-需要在同一会话里先补充一条引导消息再提问时，可以调用 `review.chat("...")`。
+- `reviewer(turn)` 自动带该轮的 `{ input, reply }`；
+- `reviewer(session)` 自动带该会话各轮的 `{ conversation, reply }`；
+- `reviewer(t)` 在主 Session 已有对话时自动带主 Session 的 `{ conversation, reply }`（零轮对话时不注入空对象）。
+
+同一个 `review` 会话里的多条 `judge` / `grade` 按顺序共享上下文，后面的条目可以直接利用前面读过的文件，省去重复探索。
+
+`review.grade` 必须显式提供 `{ anchors }`，漏写时构造即报错；当 `anchors` 已经写清各档含义时，可直接写 `review.grade({ anchors })` 省略冗余 `prompt`（也可以写 `review.grade(prompt, { anchors })` 补充维度说明），与 `defineGrade({ anchors })` / `t.grade` 保持一致。`review.judge` 与 `review.grade` 就写在打分处，不要包进 `reviewXxx(t, ...)` 这样的辅助函数，让读题的人在同一处看到问题、锚点和分值。
+
+静态的评审视角与核对范围写进会话级 `instructions`；只有确实需要在两道题之间补一条引导消息时，才调用 `review.chat("...")`。**严禁把不受信任的运行时动态内容（如被测 Agent 的回复、命令输出、工作区文件内容或查询结果）插值进 `reviewer(..., { instructions })`**——`instructions` 会直接进入系统提示词，插值动态数据存在系统提示词注入风险。运行时动态线索一律放进 `context`，框架会把它作为不可信 user 数据隔离在开场消息里。
 
 ## 并行加速多个独立评审维度
 
@@ -95,10 +103,47 @@ const reviewDocs = defineJudgeAgent({
 
 并发评审会话共享同一台 Sandbox，彼此看不到对方的结论，也不要依赖另一组评审写入任何文件。拆开后会各自执行一轮开场取证，token 开销会略高于单会话。
 
-## 何时用 Agent Judge，何时用普通 Judge
+## 三层裁判怎么选
 
-- **能直接读到的事实**：用 `t.sandbox.runCommand`、`t.sandbox.fileChanged`、`calledTool` 等确定性断言，不用 Judge。
-- **材料已在手上**（例如单轮回复、结构化输出）：用普通 `turn.judge` 或 `turn.grade`，更快、更便宜。
-- **证据散落在真实工作区**：用 `defineJudgeAgent`，避免手写脆弱的脚本截取文件喂给裁判。
+先看判据的证据在哪，再选裁判：
+
+| 证据 | 用什么 | 不要这样写 |
+| --- | --- | --- |
+| 无歧义的确定性事实：命令结果、查询结果、ID、文件改动 | 原生 Match：`t.check`、`t.sandbox.fileChanged`、`calledTool` | 交给 Judge 再判断一遍 |
+| 轻量 1–2 页固定材料或手头已有的单轮/多轮回复 | `turn.judge` / `turn.grade(..., { context })`，评整段对话用 `t.judge` / `t.grade`，更快更便宜 | 手动拼 `{ userPrompt, reply }`，或为了几段固定文本专门开 Agent Judge |
+| 要满仓库或跨图谱探索、查库、查代码的开放式质量 | 纯只读的 `defineJudgeAgent`，在打分处直接写 `review.judge(...)` / `review.grade({ anchors })` | 写几百行取证脚本拼 `extra` 大包喂给普通 Judge，或写「半套 diff/取证脚本 + Agent Judge」混血儿 |
+
+取证脚本决定了 Judge 能看见什么：漏收一个目录，评审就只能判“无法核实”；材料超过上限，又要先截断。只需要看 1–2 页紧凑固定材料时用普通 `turn.grade` / `t.grade` 就够了；真正需要跨仓库或图谱探索时才开纯 Agent Judge，让它自己读文件、跑查询，不再另外养第二套 diff 或抓取脚本。交给 Agent Judge 的事，不要在确定性层再用魔数阈值或启发式函数算一遍，见 [NiceEval Taste](/zh/tutorials/niceeval-taste#带问号的判断交给-judge)。
+
+## 评审要查的服务用 `t.onCleanup` 关闭
+
+Agent Judge 在 `test(t)` 返回之后才执行。被测对象依赖 Sandbox 里的后台服务或数据库进程、评审又要实地只读查询时，不要在 `test(t)` 的 `try/finally` 里停服务，否则评审开始时现场已经没了。
+
+用 `t.onCleanup` 登记关闭。它在本 Attempt 的全部判定（含 Agent Judge）完成之后、Sandbox 回收之前执行，`test(t)` 抛错时也照常执行：
+
+```ts
+import { defineScoreEval } from "niceeval";
+import { defineJudgeAgent } from "niceeval/expect";
+
+const dbReviewer = defineJudgeAgent({
+  instructions: "只读查询数据库与工作区，不修改任何文件或数据。",
+});
+
+export default defineScoreEval({
+  description: "合并重复标签",
+  async test(t) {
+    const db = await t.sandbox.startCommand("pnpm", ["db:serve"]);
+    // 不要用 try/finally 在 test(t) 内停服务；登记到收尾，服务活到评审结束。
+    t.onCleanup(() => db.kill());
+
+    await t.send("把重复的标签合并成一个");
+
+    const review = dbReviewer(t, { instructions: "核对标签合并结果与原有引用。" });
+    review.judge("重复标签已合并，原有引用都指向保留的标签。").score(10).label("标签合并正确");
+  },
+});
+```
+
+评审要在 `instructions` 里写明只读：它和被测对象共用同一台 Sandbox，写入会改变其它判据看到的现场。
 
 配置裁判 Provider 与排查得分异常，见[配置并验证 Judge](/zh/tutorials/verify-judge) 与 [NiceEval Taste](/zh/tutorials/niceeval-taste)。

@@ -245,7 +245,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
           mediaType: "image/png",
           byteLength: pngBytes.byteLength,
           sha256: pngSha256,
-          paths: ["/screenshots/before"],
+          paths: ["/context/screenshots/before"],
           label: "before-render",
         },
         {
@@ -253,7 +253,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
           mediaType: "image/jpeg",
           byteLength: jpegBytes.byteLength,
           sha256: jpegSha256,
-          paths: ["/screenshots/after"],
+          paths: ["/context/screenshots/after"],
           label: "after-render",
         },
       ];
@@ -463,7 +463,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
               mediaType: "image/png",
               byteLength: pngBytes.byteLength,
               sha256: pngSha256,
-              paths: ["/screenshots/before"],
+              paths: ["/context/screenshots/before"],
               label: "before-render",
             },
             {
@@ -472,7 +472,7 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
               mediaType: "image/jpeg",
               byteLength: jpegBytes.byteLength,
               sha256: jpegSha256,
-              paths: ["/screenshots/after"],
+              paths: ["/context/screenshots/after"],
               label: "after-render",
             },
           ]);

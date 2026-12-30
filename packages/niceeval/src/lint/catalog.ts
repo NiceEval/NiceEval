@@ -40,6 +40,7 @@ export type LintRuleId =
   | "experiment/timeout-truncates-eval"
   | "taste/manual-collection-count"
   | "taste/boolean-collapsed-check"
+  | "taste/constant-subject"
   | "taste/redundant-succeeded-label"
   | "taste/wrapped-definition"
   | "taste/loop-registered-assertions"
@@ -52,6 +53,7 @@ export type LintRuleId =
   | "taste/hidden-assertion-helper"
   | "taste/private-store-access"
   | "taste/agent-judge-warmup-chat"
+  | "taste/dynamic-agent-judge-instructions"
   | "taste/long-send-prompt"
   | "taste/non-inline-prompt"
   | "taste/multi-eval-in-single-file";
@@ -247,7 +249,14 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     id: "taste/boolean-collapsed-check",
     defaultSeverity: "warning",
     tasteRef: "T-9",
-    summary: "Pass observed values to structured matchers instead of collapsing comparisons to boolean or 0/1 scores.",
+    summary:
+      "Pass observed values to structured matchers instead of collapsing comparisons to booleans, boolean arrays, or 0/1 scores.",
+  }),
+  Object.freeze({
+    id: "taste/constant-subject",
+    defaultSeverity: "warning",
+    tasteRef: "T-9",
+    summary: "Check an observed collection instead of a static array literal of expected values declared in the file.",
   }),
   Object.freeze({
     id: "taste/redundant-succeeded-label",
@@ -309,7 +318,8 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     id: "taste/hidden-assertion-helper",
     defaultSeverity: "warning",
     tasteRef: "T-26",
-    summary: "Keep .score(), .gate(), .judge(), and .grade() in eval files rather than shared helpers.",
+    summary:
+      "Keep .check(value, match), .require(value, match), .score(), .gate(), .judge(), and .grade() in eval files rather than shared helpers.",
   }),
   Object.freeze({
     id: "taste/private-store-access",
@@ -323,6 +333,12 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     tasteRef: "T-38",
     summary:
       "Pass context via defineJudgeAgent/session instructions instead of calling .chat() warmup turns in test(t).",
+  }),
+  Object.freeze({
+    id: "taste/dynamic-agent-judge-instructions",
+    defaultSeverity: "warning",
+    tasteRef: "T-38",
+    summary: "Keep reviewer(..., { instructions }) static and pass runtime values in context instead.",
   }),
   Object.freeze({
     id: "assertion/answer-in-prompt",

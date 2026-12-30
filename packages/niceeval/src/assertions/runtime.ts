@@ -1153,8 +1153,8 @@ class AssertionsRuntimeImplementation {
     registerJudgeAgentTarget(this.t, (reviewer, options) => this.openAgentJudge(reviewer, options));
   }
 
-  /** @internal Registers a scoped handle (Turn/Session) that supplies automatic opening context to JudgeAgent. */
-  bindScopedJudgeAgentTarget(target: object, readScopeMaterial: () => Record<string, unknown>): void {
+  /** @internal Registers a scoped handle (Turn/Session/Root) that supplies automatic opening context to JudgeAgent. */
+  bindScopedJudgeAgentTarget(target: object, readScopeMaterial: () => Record<string, unknown> | undefined): void {
     registerJudgeAgentTarget(target, (reviewer, options) =>
       this.openAgentJudge(reviewer, options, readScopeMaterial()),
     );
@@ -1220,7 +1220,7 @@ class AssertionsRuntimeImplementation {
     this.agentJudgeReviews.push(owner);
     const registerReviewEntry = (
       kind: "judge" | "grade",
-      prompt: string,
+      prompt: string | { readonly anchors: import("./judge.ts").GradeAnchorsInput },
       options?: { readonly anchors: import("./judge.ts").GradeAnchorsInput },
     ) => {
       this.assertCanRegister();
@@ -1241,9 +1241,18 @@ class AssertionsRuntimeImplementation {
         this.assertCanRegister();
         session.chat(message);
       },
-      judge: (prompt: string) => registerReviewEntry("judge", prompt),
-      grade: (prompt: string, options: { readonly anchors: import("./judge.ts").GradeAnchorsInput }) =>
-        registerReviewEntry("grade", prompt, options),
+      judge: (prompt: string, ...extra: readonly unknown[]) =>
+        registerReviewEntry("judge", prompt, extra.length > 0 ? (extra[0] as never) : undefined),
+      grade: (
+        promptOrOptions: string | { readonly anchors: import("./judge.ts").GradeAnchorsInput },
+        options?: { readonly anchors: import("./judge.ts").GradeAnchorsInput },
+        ...extra: readonly unknown[]
+      ) => {
+        if (extra.length > 0) {
+          throw new TypeError("Agent Judge grade accepts (prompt, { anchors }) or ({ anchors })");
+        }
+        return registerReviewEntry("grade", promptOrOptions, options);
+      },
     }) as unknown as JudgeAgentReview<AssertionEvaluationKind>;
   }
 
@@ -2793,11 +2802,11 @@ export function attachAssertionsAgentJudgeSandbox(
   implementation.attachAgentJudgeSandbox(sandbox, shared, onStart);
 }
 
-/** @internal Binds a scoped Turn or Session handle so JudgeAgent calls receive automatic scope context. */
+/** @internal Binds a scoped Turn, Session, or Root handle so JudgeAgent calls receive automatic scope context. */
 export function bindScopedJudgeAgentTarget(
   runtime: AssertionsRuntime<"pass" | "score">,
   target: object,
-  readScopeMaterial: () => Record<string, unknown>,
+  readScopeMaterial: () => Record<string, unknown> | undefined,
 ): void {
   const implementation = sourceCaptureRuntime(runtime);
   if (implementation === undefined) throw new TypeError("Judge Agent requires a NiceEval AssertionsRuntime");

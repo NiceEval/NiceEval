@@ -63,6 +63,60 @@ Reserve `satisfies` for rules combinators cannot express. It checks only a singl
 
 Matchers themselves carry no gate, points, or control flow. The same Match can be a gate in a pass/fail eval and worth 5 points in a scored eval—those belong on the handle, not inside the Match.
 
+### Pass the observed value, not a precomputed boolean
+
+The first argument of `t.check(subject, match)` is the real observed value, and reports show it verbatim on failure. Folding a comparison into a boolean and checking it with `equals(true)` leaves the report with a bare `false` and hides what was actually found.
+
+```ts
+// Avoid: the rule hides in a local boolean; failure shows only false
+const hasRead = rows.length === 1 && rows[0][0] === true;
+t.check(hasRead, equals(true));
+
+// Prefer: pass the query result; failure shows the real rows and tags
+t.check(rows, equals([[true]])).label("Read flag is true");
+t.check(tags, some(equals("Article"))).label("Page is tagged Article");
+```
+
+Do not swap subject and expectation either. Passing a hard-coded expectation list as the subject and hiding the observed value inside a `satisfies` closure makes the report show your list while the real observation disappears:
+
+```ts
+// Avoid: inverted subject; the first argument is the expectation list
+t.check([...CORE_LINK_TARGETS], satisfies("links at least three pages", (targets) =>
+  targets.filter((page) => linkedPages.has(page)).length >= 3));
+
+// Prefer: the subject is the set of existing pages actually linked
+t.check([...linkedExistingPages], hasLength(atLeast(3))).score(10).label("Links at least three existing pages");
+```
+
+### Hand judgments with a question mark to Judge
+
+Before writing an assertion, ask whether the criterion carries a question mark. Deterministic `t.check` only guards hard facts: unambiguous, readable with one or two primitive calls, and free of magic thresholds, such as tags, property values, entity IDs, and change scope. Judgments like "relevant", "insightful", or "well structured" carry a question mark, and hard-coding them only creates false precision:
+
+- **Hard-coded subjective allowlists.** A list of dozens of "related pages" rejects a correct link the moment one page is missing, and accepts far-fetched links to any page that is listed.
+- **Magic thresholds.** `front.length >= 4` lets a four-character filler pass and penalizes a precise three-character answer; `nestedChildCount >= 3` fails the same way.
+- **Candidate scoring rankers.** Guessing which page the Agent created with `score = a * 40 + b * 20` rests on weights nobody can justify.
+- **Dictionary regex classifiers and tree or grammar heuristics.** Classifying by keyword lists or counting levels with dozens of lines of statistics breaks as soon as the wording changes.
+
+Keep the deterministic layer to unambiguous floors, such as a non-empty card front, at least one answer, or at least three linked existing pages. For whether links are relevant or cards are worth reviewing, delete the heuristic code and hand the judgment to a Judge or an Agent Judge inspecting the Sandbox; see [Pick one of three judging layers](#pick-one-of-three-judging-layers).
+
+Above all, do not compute a heuristic and then ask an Agent Judge to grade the same thing. When the two disagree, readers cannot tell which to trust, and the same behavior is scored twice.
+
+### One invariant per check
+
+Bundling unrelated invariants into one object for `equals` turns any single failure into "objects differ" and makes points impossible to attribute:
+
+```ts
+// Avoid: three independent invariants bundled into one check
+t.check({ pagePreserved, bogusTags, unexpectedChanges },
+  equals({ pagePreserved: true, bogusTags: [], unexpectedChanges: [] })).score(20);
+
+// Prefer: one check per invariant, each with its own gate or points
+t.check(currentPageUuid, equals(originalPageUuid)).gate().label("Original page preserved");
+t.check(unexpectedChanges, equals([])).score(10).label("No out-of-scope changes");
+```
+
+Several fields of the same entity that together describe one state, such as a page's `{ title, uuid }`, can share one real-value object. What to avoid is folding different dimensions into booleans and bundling them. Items that need a judgment of plausibility, such as whether a tag is bogus, should not be guessed with regexes; hand them to an Agent Judge.
+
 For conversational Agents, this page is enough. For applications exposing domain state such as tickets or game worlds, also read [Custom application criteria](/tutorials/niceeval-taste-application).
 
 ## Agent evals
@@ -163,11 +217,23 @@ Two common mistakes choose the wrong kind of evidence:
 
 Usage and duration have built-in checks too. `t.maxTokens(n)` and `t.maxCost(usd)` compare Adapter-reported usage, and `t.elapsedMs` is the run's wall-clock time—compare it with `atMost`. Do not sum logs manually, maintain a model price table inside an eval, or replace missing tokens with `0`. Calls the Adapter never reported will not appear in `t.usage`; the presence of the field does not mean every external call was recorded.
 
+### Pick one of three judging layers
+
+Decide where the evidence lives before choosing a judge. Each layer owns one kind of evidence:
+
+| Evidence | Use | Avoid |
+| --- | --- | --- |
+| Unambiguous deterministic facts: tool calls, query results, IDs, file changes | Native Matchers: `t.check`, `calledTool`, `t.sandbox.*` | Asking a Judge to decide them again |
+| Compact material already in hand: single- or multi-turn replies | `turn.judge` / `turn.grade(..., { context })`, or `t.judge` / `t.grade` for the whole conversation | Hand-assembling `{ userPrompt, reply }` for a Judge |
+| Open-ended quality that requires querying a database or reading code in the Sandbox | A read-only `defineJudgeAgent`, writing `review.judge(...)` / `review.grade(..., { anchors })` where the points are awarded | Writing hundreds of lines of scraping and truncation code to build an `extra` bundle for a plain Judge |
+
+`review.grade` requires explicit `{ anchors }` and throws at construction without them. Write review calls where points are awarded; do not hide `t.grade` or `review.grade` inside a `reviewXxx(t, ...)` function. Readers should see the question, anchors, and points in one place.
+
 ### Use an Agent Judge when evidence lives in the workspace
 
 Some criteria depend on evidence that is not in the reply, but scattered across the runtime environment: which files the Agent changed, how the code is structured, or whether commands pass.
 Do not write a custom script to collect and compress those details to fit a plain Judge's material cap—whatever your script misses, Judge cannot see.
-When the system under test runs in a Sandbox, define a reusable reviewer with `defineJudgeAgent`, start a review session directly with `reviewer(t, { instructions, context })` or `reviewer(turn, { instructions })`, and grade item by item with `review.judge(prompt)` (binary) or `review.grade(prompt)` (continuous score). Put this eval's review goal and verification scope in session-level `instructions` so it takes effect as the system prompt without an extra `review.chat(...)` turn for background; passing `turn` automatically includes that turn's reply so you do not have to copy it manually. The reviewer reads files and runs commands on its own, and later questions in the same session build on what it already inspected. Keep directly readable facts on deterministic checks, and keep already-available material such as replies on ordinary `judge` or `grade`, which are cheaper and more stable.
+When the system under test runs in a Sandbox, define a reusable reviewer with `defineJudgeAgent`, start a review session directly with `reviewer(t, { instructions, context })` or `reviewer(turn, { instructions })`, and grade item by item with `review.judge(prompt)` (binary) or `review.grade(prompt, { anchors })` (continuous score). Put this eval's review goal and verification scope in session-level `instructions` so it takes effect as the system prompt without an extra `review.chat(...)` turn for background; passing `turn` automatically includes that turn's reply so you do not have to copy it manually. The reviewer reads files and runs commands on its own, and later questions in the same session build on what it already inspected. Keep directly readable facts on deterministic checks, and keep already-available material such as replies on ordinary `judge` or `grade`, which are cheaper and more stable.
 
 Questions in a single session are handled sequentially, so a long list of checks can be slow and may hit `timeoutMs` (default 600 seconds). Split independent groups of questions into separate reviewers with `concurrent: true`: adjacent `concurrent` sessions in registration order execute together. They share the same Sandbox, do not see each other's verdicts, and are not guaranteed to see files written by each other—only split checks that truly do not depend on each other's workspace state. Splitting also means each session pays its own startup and evidence-gathering cost.
 
@@ -175,6 +241,53 @@ Questions in a single session are handled sequentially, so a long list of checks
 const reviewDesign = defineJudgeAgent({ instructions: "Review Experiment and Adapter design.", concurrent: true });
 const reviewEvals = defineJudgeAgent({ instructions: "Review Eval inputs and assertions.", concurrent: true });
 ```
+
+### Close services the reviewer queries with `t.onCleanup`
+
+Agent Judge runs after `test(t)` returns. When the system under test depends on a background service or database process in the Sandbox that the reviewer must query read-only, do not stop it in a `try/finally` inside `test(t)`, or the evidence is gone when the review starts. Register the shutdown with `t.onCleanup`, which runs only after every verdict of the Attempt, including Agent Judge, is complete:
+
+```ts
+// Avoid: the service stops before test(t) returns, so Agent Judge sees no data
+const db = await t.sandbox.startCommand("pnpm", ["db:serve"]);
+try {
+  await t.send("Merge the duplicate tags into one");
+} finally {
+  await db.kill();
+}
+```
+
+```ts
+// Prefer: the service stays up until all verdicts finish
+const db = await t.sandbox.startCommand("pnpm", ["db:serve"]);
+t.onCleanup(() => db.kill());
+await t.send("Merge the duplicate tags into one");
+const review = dbReviewer(t, { instructions: "Query the database read-only; do not modify any data." });
+review.judge("Duplicate tags are merged and existing references point to the kept tag.").score(10).label("Tags merged correctly");
+```
+
+### Share read primitives, not business judgments
+
+Eval code does not chase DRY, but it stays clean. Shared code holds only read primitives: they smooth over mechanical differences in the system's storage shapes or protocols and return properties, references, or blocks as plain objects, arrays, strings, or numbers. Primitives contain no business rules and make no judgments.
+
+Do not extract business-judgment functions such as `computeOutlineMetrics`, `isValidFlashcard`, or `findCandidate`, whether in shared code or inside an `.eval.ts`. They hide criteria where readers cannot see them, and when several evals share one, changing one eval's standard silently changes the others.
+
+```ts
+// Avoid: a business-judgment function guesses outline quality with magic numbers, then Agent Judge grades it again
+const metrics = computeOutlineMetrics(pageBlocks); // inside: nestedChildCount >= 3, score = a * 40 + b * 20
+t.check(metrics.isGoodOutline, equals(true)).score(20);
+review.grade("Is the outline hierarchy clear and the grouping sensible?", { anchors: outlineAnchors }).score(20);
+```
+
+```ts
+// Prefer: the primitive only reads plain data; hard facts use Matchers, questions go to Agent Judge alone
+const blocks = await readPageBlocks(db, "Reading notes");
+t.check(blocks, nonEmpty()).gate().label("Page has content");
+review.grade("Is the outline hierarchy clear and the grouping sensible?", {
+  anchors: { 0: "No hierarchy", 0.5: "Hierarchy exists but grouping is muddled", 1: "Clear hierarchy and sensible grouping" },
+}).score(40).label("Outline structure");
+```
+
+A 400-line eval is usually not missing an abstraction; it is carrying heuristics. Keep the necessary read primitives, check hard facts with Matchers, and hand questions to an Agent Judge, and the body naturally shrinks to a few dozen lines that read at a glance.
 
 ### Flat criteria, explicit definitions, native primitives first
 
@@ -189,6 +302,9 @@ A readable eval file makes four things clear in a single file: what is prepared,
 | Extracting one-off `PROMPT` constants or single-line Match wrappers | Adds indirection and hides real inputs or match conditions | Inline directly at `t.send("...")` and `t.notCalledTool({ input: jsonMentionsAnyPath([...]) })` |
 | Running setup/seed scripts, hand-rolled `pid`/`try finally`, or fake probes by mutating source at the top of `test(t)` | Mixes setup with interaction, breaks caching, leaves brittle cleanup, and misses the real target | Put deterministic prep in `sandboxLayer` declarative actions, background processes in `startCommand` + `t.onCleanup`, and file checks in `t.sandbox.noChanges()` / `changedOnlyWithin()` / `unchangedWithin()` |
 | Manual `.filter().length` or copying `{ reply: turn.reply, commands }` into `t.judge` | Loses `unavailable` diagnostics and copies internal state unnecessarily | Use `countWhere` / `hasLength` for collection counts, and `turn.judge("...", { context })` for turn replies |
+| `const ok = ...; t.check(ok, equals(true))`, or an expectation list as the subject | Reports show only `false` or your own list, never the real observation | Pass the observed value: `t.check(rows, equals([[true]]))`, `t.check(tags, some(equals("Article")))` |
+| Bundling unrelated invariants into `{ a, b, c }` for one `equals` | One failure fails the whole entry and points cannot be attributed | One `t.check` per invariant, each with its own `.gate()` or `.score()` |
+| Hiding `t.grade` in `reviewXxx(t, ...)`, or scraping scripts that build an `extra` bundle for a plain Judge | Questions and points leave the scoring site; whatever the script misses, Judge cannot see | Use `turn.grade(..., { context })` for replies and `defineJudgeAgent` with `review.grade(..., { anchors })` at the scoring site for workspace evidence |
 | Hand-rolled `while (turn.status === "waiting")` or keyword reply branches | Hard-codes conversation orchestration into the eval and breaks when phrased differently | Use `t.user("...")` and `t.send(prompt, { user })` for automatic replies |
 | Module-level global singletons + `openApp(t)` for stateful business Agents | Attempts pollute each other and cleanup scatters across evals | Use `defineAgent({ create(ctx), send(input, ctx) })` and `agent.defineEval` for per-Attempt isolation |
 | Wrapping built-in Sandbox Agents in a private `defineHarnessEval` shell | Hides NiceEval primitives and turns each project into its own dialect | Use `defineEval` / `defineScoreEval` directly; keep shared modules to thin read-only clients for the target app |
@@ -251,6 +367,10 @@ Before committing, review the eval body against these questions and verify the a
 - Do execution, inspection, judge calibration, and environment setup all use native NiceEval entry points—without private runner shells, custom report scripts, or bypass judge scripts downstream?
 - Did you avoid writing scraping scripts to prepare material for Judge, delegating workspace evidence checks to an Agent Judge with session-level `instructions`?
 - Does every check read as "which fact, compared with which Match", without replacing composable Matchers with hand-computed booleans or counts?
+- Is the first argument of every `t.check` a real observed value, with no expectation list as the subject and no unrelated invariants bundled into one object?
+- Do deterministic checks only guard hard facts, without allowlists, magic thresholds, scoring rankers, or regex classifiers standing in for judgments with a question mark, and without grading the same thing an Agent Judge already grades?
+- Is shared code limited to read primitives, with no business-judgment functions such as `isValidFlashcard`?
+- Are services that an Agent Judge queries closed through `t.onCleanup`?
 - Does a custom Match appear only when combinators cannot express the rule, without inventing an unnecessary domain name for it?
 - Are scoring, gates, and prerequisite stops used properly—using `await handle.require()` / `await t.require(...)` for prerequisites, with no dangling assertions or redundant `.label()` strings that repeat the method name?
 - Are Sandbox setup, background process cleanup, and file-scope checks delegated to `sandboxLayer`, `startCommand`/`t.onCleanup`, and native `t.sandbox.*` assertions?

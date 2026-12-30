@@ -76,7 +76,8 @@ niceeval lint --help
 | `experiment/duplicate-config` | [T-13](../../taste.md#t-13) | 两个不同 Experiment 规范化后的可执行 AST 完全相同 |
 | `experiment/timeout-truncates-eval` | [T-7](../../taste.md#t-7) | Experiment 的静态 `timeoutMs` 小于其选中 Eval 的静态 `timeoutMs` |
 | `taste/manual-collection-count` | [T-17](../../taste.md#t-17) | `.check(items.filter(...).length, ...)` 或局部 `.filter()` 计数而非 `countWhere` |
-| `taste/boolean-collapsed-check` | [T-9](../../taste.md#t-9) | 把比较或谓词折叠为布尔后配 `equals(true/false)` / `isTrue()` / `isFalse()`，或 `t.score(cond ? 1 : 0)` |
+| `taste/boolean-collapsed-check` | [T-9](../../taste.md#t-9) | 把比较或谓词折叠为布尔（含[局部 `const` 与布尔数组](#先折叠成布尔再检查)）后检查、`defineScoreMatch` 内按 `.filter(Boolean).length / length` 折叠，或 `t.score(cond ? 1 : 0)` |
+| `taste/constant-subject` | [T-9](../../taste.md#t-9) | `.check()` / `.require()` 的对象是本文件顶层[静态字面量数组](#把期望清单当检查对象)或其 `[...展开]`，检查的是期望清单而非观测值 |
 | `taste/redundant-succeeded-label` | [T-23](../../taste.md#t-23) | `*.succeeded()` 链上写复读方法名的 `.label()` |
 | `taste/wrapped-definition` | [T-35](../../taste.md#t-35) | 入口默认导出包在自定义工厂函数里，或向 `defineExperiment(...)` 传入工厂调用；[同一个工厂只报一条](#同一个工厂只报一条) |
 | `taste/loop-registered-assertions` | [T-37](../../taste.md#t-37) | 在 `for...of`、`for` 或 `.forEach()` 遍历静态数组或静态对象的 `Object.entries()` / `Object.keys()` / `Object.values()` 时登记断言或裁判检查 |
@@ -86,9 +87,10 @@ niceeval lint --help
 | `taste/single-item-grade-checklist` | [T-39](../../taste.md#t-39) | `.grade([单项])` 使用仅含一项的数组检查表 |
 | `taste/manual-wall-clock-timing` | [T-9](../../taste.md#t-9) | 在 Eval `test()` 内用 `Date.now()` 或 `performance.now()` 手写耗时计算 |
 | `taste/manual-git-diff-check` | [T-36](../../taste.md#t-36) | 在 Eval `test()` 内通过 `runShell*` / `runCommand*` 执行 `git status` 或 `git diff` |
-| `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()` |
+| `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()`，或以 NiceEval Match 调用 `.check(value, match)` / `.require(value, match)`（[判定范围](#辅助模块里登记检查)） |
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
 | `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
+| `taste/dynamic-agent-judge-instructions` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中调用 `reviewer(target, { instructions })` 时向[系统指令插值或拼接运行期值](#评审会话的动态-instructions) |
 | `taste/long-send-prompt` | [T-27](../../taste.md#t-27) | `send()` 静态题面超过 [15 个等效词单位（约 15 个英文词或 30 个中文字）](#过长的-send-题面)，可能把规格书或实现细节写入单轮请求 |
 | `taste/non-inline-prompt` | [T-26](../../taste.md#t-26) | `send()` 首参（或 `{ text }`）引用外部导入 prompts 字典或本文件顶层多行/长常量，而非[内联题面](#非内联题面) |
 | `taste/multi-eval-in-single-file` | [T-26](../../taste.md#t-26)、[T-35](../../taste.md#t-35) | 单个 Eval 入口文件默认导出[两条以上显式 Eval 声明](#单文件打包多道-eval)的对象或数组字面量 |
@@ -134,6 +136,59 @@ niceeval lint --help
 - 前几轮说过的事实不算：先告诉名字、下一轮再问，考的正是记忆。带 `user` 的发送由模拟用户续答，也不比较。
 
 从题面里提取或选择答案的题，改用 `equals(...)` 检查完整回复，或让题面之外的事实决定答案。
+
+### 先折叠成布尔再检查
+
+`taste/boolean-collapsed-check` 除了直接写在 `.check()` 里的比较，也追踪局部常量、布尔数组和 `defineScoreMatch` 里的布尔数组折叠：
+
+```ts
+const ok = result.exitCode === 0;
+t.check(ok, equals(true)); // 失败时只看到 false
+```
+
+单值形态：`.check(name, match)` 或 `.require(name, match)` 的 match 是 `equals(true)`、`equals(false)`、`isTrue()` 或 `isFalse()`，且 `name` 按词法作用域解析到单标识符 `const`、初始值为以下之一时报告：
+
+- 比较运算（`===`、`<`、`in`、`instanceof` 等）、`!x` 或 `Boolean(x)`；
+- `.some()`、`.every()`、`.includes()`、`.startsWith()`、`.endsWith()`、`.test()` 或 `.has()` 调用；
+- 至少一侧属于以上形态的 `&&` / `||`。
+
+布尔数组形态：以下两类把多项不变量折成 `boolean[]` 的写法同样报告：
+
+- `.check([...], match)` 或 `.require([...], match)`（含先存进局部未变更 `const` 数组）的数组元素不含非布尔字面量，且至少两项且过半属于上述折叠布尔表达式（含局部折叠常量与单表达式布尔辅助函数），或至少一项且配 `every(equals(true))`、`equals([true, ...])` 等布尔数组 match；
+- `defineScoreMatch({ score(v) { ... } })` 中对 `boolean[]` 参数（或未标类型参数）或函数内局部折叠布尔数组执行 `.filter(Boolean).length / length`（含等价真值过滤回调）折叠成比例分。
+
+以下不报告：读取字段（`const done = state.done`）、`await` 得到的事实（`await t.sandbox.pathExists(...)`）、`?? false` 回退（归 `assertion/missing-evidence-coercion`）、纯字面量数组 `[true, false]`、对象/数字/字符串数组、领域对象过滤（如 `refs.filter((r) => r.valid).length / refs.length`），以及被遮蔽或非 `const` 绑定。
+把每项独立不变量的观测值分别交给结构化 match，例如 `t.check(result.exitCode, equals(0))`。
+
+### 评审会话的动态 instructions
+
+`taste/dynamic-agent-judge-instructions` 检查 `test(t)` 内开启 Agent Judge 评审会话的调用 `reviewer(target, { instructions })`（含同文件 `defineJudgeAgent(...)` 与模块导入的评审者）：
+
+- `instructions` 若使用含运行期表达式的模板字符串、运行期 `+` 拼接、条件表达式、函数调用或运行期局部绑定，就会把不可信的被测输出或运行期状态混进系统提示词；
+- 模块顶层 `defineJudgeAgent({ instructions: \`...${evidenceDiscipline}\` })` 不报告，会话调用里仅引用模块顶层常量、导入常量、外层数据集 fanout 参数或本文件静态局部常量的拼接也不报告。
+
+保持 `instructions` 为静态文本，把运行期值放进 `context` 传给评审会话；确需例外时在调用行或 `instructions` 上一行写 `// niceeval-lint-disable-next-line taste/dynamic-agent-judge-instructions -- <原因>`。
+
+### 把期望清单当检查对象
+
+`taste/constant-subject` 检查 `.check(subject, match(...))` 与 `.require(subject, match(...))` 的对象：
+
+- 解析到本文件模块顶层（含 `export const`）、非空且只含字面量、静态对象或其它此类数组展开的 `const` 数组，例如 `const REQUIRED = ["search", "fetch"] as const`；
+- 或展开这类常量得到的数组字面量，例如 `[...REQUIRED]`、`[...REQUIRED, "extra"]`。
+
+这时失败报告里的实际值是期望清单本身，真实观测只藏在 match 的闭包里。
+以下不报告：`test(t)` 内的局部数组（常作观测数据的替身）、不含展开的内联数组字面量、文件里对同名数组调用 `push` / `splice` 等变更方法或写入元素、混入非静态元素的展开，以及 match 不是调用表达式的情形。
+把观测集合作为对象、期望放进 match，例如 `t.check(calledTools, some(equals("search")))` 或 `countWhere(...)`。
+
+### 辅助模块里登记检查
+
+`taste/hidden-assertion-helper` 只检查扫描范围内的非 Eval 辅助与适配器模块（Eval 入口文件内与题目放在一起的局部函数不报告）：
+
+- `.score()`、`.gate()`、`.judge()`、`.grade()` 调用；
+- `.check(value, match)` 与 `.require(value, match)`，且 `match` 是从 `niceeval`、`niceeval/expect` 或 `niceeval/judge` 导入的名字、它的调用，或这些模块命名空间导入上的成员调用。
+
+`schema.check(value, z.string())` 这类第三方同名方法不报告；`defineAdapter` 的 `assertions(...)` 工厂是装配领域断言的指定位置，其中的 `.check(...)` 也不报告。
+辅助模块只返回观测值，由各题的 `test(t)` 登记检查。
 
 ### 过长的 send 题面
 
@@ -223,7 +278,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 48 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 50 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

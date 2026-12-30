@@ -285,14 +285,14 @@ Agent Judge 是一个带工具的评审 agent。它在这条 Attempt 的主 Sand
 
 ### 定义与调用
 
-`defineJudgeAgent` 定义一个可调用的评审 Agent（支持直接传指令字符串）；题目里直接调用 `reviewer(t, options?)` 或 `reviewer(turn, options?)` 开一次评审会话，然后像对话一样逐道提问。传入 `turn` 或 `session` 时会自动带上对应范围的回复作为开场上下文，无需手写 `handoff: turn.reply`。
+`defineJudgeAgent` 定义一个可调用的评审 Agent（支持直接传指令字符串）；题目里直接调用 `reviewer(t, options?)`、`reviewer(session, options?)` 或 `reviewer(turn, options?)` 开一次评审会话，然后像对话一样逐道提问。传入 `t`、`session` 或 `turn` 时会自动带上对应范围的对话作为开场上下文：`turn` 带该轮 `{ input, reply }`，`session` 带该会话各轮 `{ conversation, reply }`，`t` 在主 Session 已有对话时带主 Session 的 `{ conversation, reply }`（零轮对话时不注入空对象），无需手写 `handoff: turn.reply` 或拼 `{ userPrompt, reply }`。
 评分题有两种，和 `defineJudge` / `defineGrade` 一一对应：
 
 - `review.judge(criterion)` 问是或否。作者只写判据陈述，不写“Y 当且仅当”或 anchors；评审提交 `satisfied`，由代码映射为 1 或 0。
-- `review.grade(prompt, { anchors })` 打分。anchors 必填，规则同 `defineGrade`；评审提交 anchors 区间内的 measurement。
+- `review.grade(prompt, { anchors })` 或 `review.grade({ anchors })` 打分。anchors 必填，规则同 `defineGrade`；当 anchors 已经写清各档标准时，可省略冗余 `prompt`，由框架使用中性分档说明；评审提交 anchors 区间内的 measurement。
 
 两者都返回普通的 measurement handle，`.gate()`、`.score()`、`.label()` 照常使用。
-本次会话的开场背景优先通过 `reviewer(t, { instructions, context })` 随系统提示词注入，不必先发一轮 `review.chat(...)`；`review.chat(message)` 留给中间步骤确实需要一轮无评分对话时使用。评审在同一个会话里依次回答，后面的问题能直接用前面看过的现场，不必重读。
+本次会话的静态评审规则与核对视角通过 `reviewer(t, { instructions, context })` 的 `instructions` 随系统提示词注入，不必先发一轮 `review.chat(...)`；`review.chat(message)` 留给中间步骤确实需要一轮无评分对话时使用。**严禁把不受信任的运行时动态内容（被测回复、命令输出、工作区文件内容或查询结果）插值进 `instructions`**，避免系统提示词注入；动态线索与数据一律放进 `context`，作为不可信 user 内容隔离在开场消息里。评审在同一个会话里依次回答，后面的问题能直接用前面看过的现场，不必重读。
 评分 prompt 直接写在调用处，读题的人在一处就能看到每一项问什么、给几分（[T-26](../../taste.md#t-26)）。
 
 ```ts
@@ -338,7 +338,8 @@ interface JudgeAgentSessionOptions {
 
 interface JudgeAgentReview {
   judge(criterion: string): MeasurementHandle;
-  grade(prompt: string, options: { readonly anchors: readonly JudgeAnchor[] }): MeasurementHandle;
+  grade(prompt: string, options: { readonly anchors: GradeAnchorsInput }): MeasurementHandle;
+  grade(options: { readonly anchors: GradeAnchorsInput }): MeasurementHandle;
   chat(message: string): void;
 }
 
@@ -347,7 +348,7 @@ declare function defineJudgeAgent(definition: string | JudgeAgentDefinition): Ju
 ```
 
 - `defineJudgeAgent` 与相关类型从 `niceeval/expect` 导出，`reviewer(target, options?)` 可绑定到官方 root `t`、custom Adapter 的 `t`、Session 与 Turn 上，并自动推导通过制或计分制句柄类型。criterion、prompt 与 anchors 沿用 `defineGrade` 的 rubric 与 anchors 校验，message 为非空文本；执行上限必须为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。
-- `reviewer(target, options?)` 只登记会话，不立即执行；`options.context` 是可选的开场上下文，传 `turn` / `session` 时自动带上对应回复，没有额外上下文时无需传空对象。材料快照规则与 [Judge 材料](#材料与读回) 相同。冻结的是开场材料，Sandbox 是评审执行时的可变现场。
+- `reviewer(target, options?)` 只登记会话，不立即执行；`options.context` 是可选的开场上下文，传 `turn` 自动带上 `{ input, reply }`，传 `session` 或已有对话的主 Session `t` 自动带上 `{ conversation, reply }`（零轮对话时不注入空对象），没有额外上下文时无需传空对象。`options.instructions` 只放静态评审规则，不得插值不受信任的运行时动态内容。材料快照规则与 [Judge 材料](#材料与读回) 相同。冻结的是开场材料，Sandbox 是评审执行时的可变现场。
 - 每个 `judge` 或 `grade` 是一个独立断言 entry；`chat(message)` 不产生 entry，只出现在会话轨迹里。同一会话的评分题与 chat 按调用顺序进入会话。
 - 会话只执行到最后一道评分题为止：最后一道题之后的 `chat` 不发送；没有任何评分题的会话不执行、不发模型请求，也不报错。
 - 只能用在拥有主 Sandbox 的 Attempt：direct agent 或没有 Sandbox 的 Eval 在登记时报 `judge.agent-requires-sandbox`。
@@ -423,7 +424,7 @@ type SubmitEvaluationInput = (
 
 - 不提供只读模式或工具白名单配置。rubric 不是权限边界；需要限制权限时由 Sandbox 隔离配置承担，或改用确定性检查。
 - 工具只得到当前主 Sandbox 的能力，不授予宿主文件或其它 Sandbox 的句柄。Provider 凭据留在宿主受管传输中，不注入 Sandbox。Sandbox 已有的挂载、网络与凭据权限仍由它的配置决定。
-- 不把 Agent Judge 当作 `judge` 与 `grade` 的替代：材料已经齐全的判据继续用它们，更便宜也更稳定。
+- 不把 Agent Judge 当作 `judge` 与 `grade` 的替代：材料已经齐全、只有 1–2 页紧凑固定材料的判据继续用普通 `turn.grade` / `t.grade`，更便宜也更稳定。也不要写「半套取证脚本 + Agent Judge」的混血写法：需要跨仓库或图谱探索时才开纯 Agent Judge，让评审自己取证，不另外维护一套 diff 或抓取脚本传入 `context`。
 
 ### 验收
 

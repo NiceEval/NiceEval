@@ -36,6 +36,7 @@ export interface JudgeAgentReview<Kind extends import("./api.ts").AssertionEvalu
     prompt: string,
     options: { readonly anchors: GradeAnchorsInput },
   ): import("./api.ts").MeasurementAssertionHandle<Kind>;
+  grade(options: { readonly anchors: GradeAnchorsInput }): import("./api.ts").MeasurementAssertionHandle<Kind>;
   chat(message: string): void;
 }
 export interface NormalizedAgentJudge {
@@ -140,17 +141,35 @@ export function defineJudgeAgent(definition: string | JudgeAgentDefinition): Jud
 /** @internal Validates the question and snapshots explicit grade anchors. */
 export function agentJudgeQuestion(
   kind: "judge" | "grade",
-  prompt: string,
+  promptOrOptions: string | { readonly anchors: GradeAnchorsInput },
   options?: { readonly anchors: GradeAnchorsInput },
 ) {
-  const input = options === undefined ? {} : dataObject(options, "Agent Judge question options", ["anchors"]);
-  if (kind === "grade" && input.anchors === undefined) throw new TypeError("Agent Judge grade requires anchors");
-  if (kind === "judge" && options !== undefined) throw new TypeError("Agent Judge judge accepts only a criterion");
-  const question = judgeRubricAndAnchors(prompt, kind === "grade" ? input.anchors : undefined);
+  if (kind === "judge") {
+    if (options !== undefined) throw new TypeError("Agent Judge judge accepts only a criterion");
+    const question = judgeRubricAndAnchors(promptOrOptions, undefined);
+    return { kind, rubric: question.rubric };
+  }
+  let rubricValue: unknown;
+  let rawOptions: unknown;
+  if (typeof promptOrOptions === "string") {
+    rubricValue = promptOrOptions;
+    rawOptions = options;
+  } else if (options !== undefined) {
+    if (Predicate.isObject(promptOrOptions) && !Array.isArray(promptOrOptions)) {
+      throw new TypeError("Agent Judge grade(options) accepts one argument");
+    }
+    throw new TypeError("Judge rubric must be non-empty");
+  } else {
+    rubricValue = undefined;
+    rawOptions = promptOrOptions;
+  }
+  const input = rawOptions === undefined ? {} : dataObject(rawOptions, "Agent Judge question options", ["anchors"]);
+  if (input.anchors === undefined) throw new TypeError("Agent Judge grade requires anchors");
+  const question = judgeRubricAndAnchors(rubricValue, input.anchors);
   // Match config capture sorts object keys; preserve that observable anchor order.
   const anchors = question.anchors.map(({ description, measurement }) => ({
     description,
     measurement: Object.is(measurement, -0) ? 0 : measurement,
   }));
-  return kind === "grade" ? { kind, rubric: question.rubric, anchors } : { kind, rubric: question.rubric };
+  return { kind, rubric: question.rubric, anchors };
 }

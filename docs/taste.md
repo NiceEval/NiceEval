@@ -275,8 +275,14 @@ NiceEval 为每类准备都给了位置：起点进 Provider 模板或快照，R
 
 要看的东西散在 Sandbox 里时，替 Judge 收集材料的脚本决定了它能看见什么：漏收一个目录，评审就只能判“无法核实”；材料超过上限，就要先压缩。判据的一半因此藏进了脚本（[T-33](#t-33)）。
 
-- 好的样子：能直接读到的事实用确定性检查；回复这类现成材料交给 `judge` 或 `grade`；需要探索的开放式判据用 `defineJudgeAgent` 定义评审 Agent，直接调用 `reviewer(t, { instructions, context })` 或 `reviewer(turn, { instructions })` 开一次 [Agent Judge](feature/judge/library.md#agent-judge--在-sandbox-里自己取证再评分) 会话，开场交代随 `instructions` 进入系统提示词，评审自己读文件、跑命令，同一会话里逐题打分。
+- 好的样子：能直接读到的事实用确定性检查；回复这类现成材料交给 `judge` 或 `grade`；需要探索的开放式判据用 `defineJudgeAgent` 定义评审 Agent，直接调用 `reviewer(t, { instructions, context })`、`reviewer(session, { instructions })` 或 `reviewer(turn, { instructions })` 开一次 [Agent Judge](feature/judge/library.md#agent-judge--在-sandbox-里自己取证再评分) 会话，静态核对规则随 `instructions` 进入系统提示词，动态线索放 `context`，评审自己读文件、跑命令，同一会话里逐题打分。
+  - 三层各管一类证据：无歧义的事实用原生 Match；轻量 1–2 页固定材料或单轮/多轮回复用普通 `turn.judge` / `turn.grade(..., { context })` 或 `t.grade(...)`；需要满仓库或图谱探索的开放式判据才开纯只读 `defineJudgeAgent`，不另外维护第二套 diff 或抓取脚本。
+  - `reviewer(t)` / `reviewer(session)` / `reviewer(turn)` 自动携带对应范围的对话（`turn` 带 `{ input, reply }`，`session` 与已有对话的主 Session `t` 带 `{ conversation, reply }`）；`review.judge(...)` / `review.grade(..., { anchors })` 直接写在打分处（[T-37](#t-37)），anchors 本身已经自明时可直接写 `review.grade({ anchors })` 省略冗余 `prompt`。
+  - 评审要实地查询的后台服务或数据库进程用 `t.onCleanup` 登记关闭，它在包括 Agent Judge 在内的全部判定完成后才执行。
 - 坏的样子：顺着 import 遍历源码拼一份 512 KiB 的材料再交给 Judge；每条判据各开一个评审，把同一个仓库重读二十遍；先调一轮 `review.chat(...)` 交代背景浪费一次额外调用；把 verdict、退出码这类事实也交给评审判断。
+  - 写几百行取证、截断脚本拼一个 `extra` 大包喂给普通 Judge，或写「半套取证/diff 脚本 + Agent Judge」混血儿（既自己拼半套 diff 传入 `context`，又开 Agent Judge 进 Sandbox）；把 `t.grade` 藏进 `reviewXxx(t, ...)` 这样的辅助函数；手搬 `{ userPrompt, reply }` 交给 Judge。
+  - 把被测回复、命令输出、仓库文件内容等不受信任的运行时动态内容插值进 `reviewer(..., { instructions })`（造成系统提示词注入风险，动态线索应放 `context`）。
+  - 在 `test(t)` 的 `try/finally` 里停掉服务，Agent Judge 开始时现场已经没了。
 
 ## T-39 判据写成陈述，提问交给模拟用户，不在题目里手写对话分支 {#t-39}
 
@@ -352,3 +358,40 @@ NiceEval 为每类准备都给了位置：起点进 Provider 模板或快照，R
   - 写自定义报告脚本直接读取 `.niceeval/`，或用正则猜断言标签来拼分项汇总与归因表。
   - 把 rubric 抄一份到独立 JSON 或脚本里，直接调用模型接口做旁路裁判校准。
   - 用一个不透明的 `prepare.sh` 或 `start-server.sh` 打包依赖安装、服务启停与清理。
+
+## T-46 检查的主语是观测值 {#t-46}
+
+`t.check(subject, match)` 失败时，报告展示的就是第一参。第一参是一个算好的布尔或一份期望清单，复核者就只能看到 `false` 或作者自己写的值，实际查到了什么无从得知。这是 [T-17](#t-17) 与 [T-9](#t-9) 在单条检查上的延伸。
+
+- 好的样子：直接传查询结果和集合，`t.check(rows, equals([[true]]))`、`t.check(tags, some(equals("Article")))`、`t.check([...linkedExistingPages], hasLength(atLeast(3)))`；组合器确实表达不了时才用 `satisfies`，且第一参仍是观测值。
+- 坏的样子：`const hasRead = rows.length === 1 && rows[0][0] === true` 后再 `t.check(hasRead, equals(true))`；把硬编码的 `[...CORE_LINK_TARGETS]` 当第一参，把真实链接藏进 `satisfies` 闭包。
+
+## T-47 带问号的判断归 Judge，确定性检查只守硬事实 {#t-47}
+
+“相关”“有深度”“结构好不好”这类判断带着问号，没有唯一答案。写成确定性检查，结果看起来精确，实际只是作者当时的猜测：正确答案被判错，凑数答案反而通过。下面再配一个 Agent Judge 评同一件事，同一项表现就被两套互相矛盾的判据各计一次分。这是 [T-27](#t-27) 在判据分层上的延伸。
+
+- 好的样子：
+  - 确定性 `t.check` 只守无歧义、一两行原语就能读出、没有魔数阈值的硬事实：标签、属性值、实体 ID、改动范围，以及字段非空、至少链接三个已有页面这类下限。
+  - 是否相关、是否牵强、结构是否清晰、标签是否伪造交给普通 Judge 或只读 Agent Judge（[T-38](#t-38)），启发式代码直接删掉。
+- 坏的样子：
+  - 手工罗列几十项“相关页面”白名单；用 `front.length >= 4`、`nestedChildCount >= 3` 这类魔数阈值衡量质量。
+  - 用 `score = a * 40 + b * 20` 这样的候选打分排序器猜 Agent 建了哪一页；用词典正则分类，或写几十行树、语法启发式统计函数。
+  - 上面用上百行启发式硬算，下面又让 Agent Judge 对同一件事再评一遍。
+
+## T-48 一个不变量一条检查 {#t-48}
+
+无关的不变量捆进一个对象做 `equals`，任何一项失败都只显示“对象不相等”，门槛和分值也只能一起设，结果无法归因。这是 [T-23](#t-23) 在断言粒度上的延伸。
+
+- 好的样子：每个独立不变量各写一条 `t.check(actualValue, match)`，各自设 `.gate()` 或 `.score()`；同一实体描述同一状态的字段（如同一页面的 `{ title, uuid }`）可以放进一个真实值对象。
+- 坏的样子：`t.check({ pagePreserved, bogusTags, unexpectedChanges }, equals({ pagePreserved: true, bogusTags: [], unexpectedChanges: [] }))`，把原页保留、伪造标签和越界改动三件事合成一个得分点。
+
+## T-49 共享代码只抽读取原语，不抽业务判断 {#t-49}
+
+评估代码不追求 DRY，但要干净。业务判断函数把判据藏到读题的人看不到的地方；几道题共用一份时，改一道题的标准会牵动其它题。这是 [T-26](#t-26) 在共享代码上的划界，与 [T-47](#t-47) 一起让一道题保持短小。
+
+- 好的样子：
+  - 共享的薄客户端只抹平被测系统存储形态与协议的机械差异，例如把多种存储形态的属性、引用或块读成同一种普通对象，不含业务规则或评判逻辑。
+  - 每道 `.eval.ts` 直接调用读取原语，硬事实用 Match，带问号的交给 Judge；一道几百行的评估按这三步改写，通常会缩回几十行。
+- 坏的样子：
+  - 在共享层或 `.eval.ts` 里抽 `computeOutlineMetrics`、`isValidFlashcard`、`findCandidate` 这类业务判断函数。
+  - 为了跨题复用，把几道题的判定逻辑合并进同一个函数，再用参数区分各题差异。
