@@ -84,8 +84,8 @@ MCP（含远程 HTTP server）走 factory 的 `mcpServers` 字段，不写进 `c
 文件原始字节的 SHA-256 进入安装 checkpoint key；manifest 只记项目相对路径和 SHA-256，不保存正文。
 secret 走 env var，不写进配置文件。
 
-Codex Adapter 把 Skills 写到可发现目录并提供稳定发现指引；不能假设存在与 Claude Code Skill Tool 相同的自动加载事件。
-验证 Skill 使用时检查读取行为或 Skill 特有结果。
+Codex Adapter 把 Skills 写到可发现目录并提供稳定发现指引；Codex 没有独立于 shell 的 Skill Tool，但 `commandExecution` 的结构化 `commandActions` 报告成功读取 `.agents/skills/<name>/SKILL.md` 或 `.codex/skills/<name>/SKILL.md` 时，Adapter 会同时产出 `skill.loaded`。
+需要覆盖任意读取方式时，仍可配合 `workspaceAccess` 或检查 Skill 特有结果。
 
 Adapter 为每条 NiceEval Session 启动一个 Codex app-server stdio 连接。
 `thread/start` 返回的原生 thread ID 是唯一 session identity。

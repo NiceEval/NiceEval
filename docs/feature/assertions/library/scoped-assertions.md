@@ -1,6 +1,6 @@
 # Assertions —— scoped methods
 
-本页是 `calledTool`、`notCalledTool`、`usedNoTools`、`toolOrder`、`eventOrder`、`ToolMatch` 与计数的唯一公开契约。其它页面只链接本页，不重复签名、字段或计数规则。
+本页是 `calledTool`、`notCalledTool`、`usedNoTools`、`loadedSkill`、`notLoadedSkill`、`toolOrder`、`eventOrder`、`ToolMatch` 与计数的唯一公开契约。其它页面只链接本页，不重复签名、字段或计数规则。
 
 每一次调用都通过同一 `check` 登记 Boolean Assertion。receiver 在调用处取得 snapshot；随后发生的 Session 或 Turn 不能改写这条 entry。Boolean handle 仍可 `await .require()`，它只等待并控制同一条已登记 Assertion。
 
@@ -12,6 +12,8 @@ calledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kin
 notCalledTool(match: ToolMatch): BooleanAssertionHandle<Kind, void>;
 notCalledTool(name: string, options?: ToolMatchOptions): BooleanAssertionHandle<Kind, void>;
 usedNoTools(): BooleanAssertionHandle<Kind, void>;
+loadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
+notLoadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
 toolOrder(matches: readonly [ToolMatch, ToolMatch, ...ToolMatch[]]): BooleanAssertionHandle<Kind, void>;
 eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): BooleanAssertionHandle<Kind, void>;
 ```
@@ -24,6 +26,10 @@ eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): Boolean
 `calledTool` 只接受正存在或正 occurrence，拒绝 `.exactly(0)`、`.atLeast(0)` 与上界 `.atMost(n)`、`.lessThan(n)`。
 
 证明没有匹配调用用 `notCalledTool(match)`；证明整个工具集合为 exact zero 用 `usedNoTools()`，未知集合不能证明没有发生。
+
+`loadedSkill(skill?)` 与 `notLoadedSkill(skill?)` 分别是 `check(eventOccurrences, eventMatch("skill.loaded", ...))` 及其 `.exactly(0)` 的薄包装。
+省略 `skill` 表示匹配任意 `skill.loaded` 事件；传入字符串按精确名字匹配，传入字符串值 Match 按受管 Match 求值。
+需要次数或顺序时，直接将 `eventMatch("skill.loaded", ...)` 与量词或 `eventOrder` 组合。
 
 ```ts
 import {

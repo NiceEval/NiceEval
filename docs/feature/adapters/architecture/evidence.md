@@ -9,7 +9,7 @@ Adapter 不实现断言，但其数据出处决定判定能否成立。
 | assistant message | `t.check(turn.reply, includes(...) / pattern(...))` | 正断言失败 |
 | Turn data | `t.check(turn.data, equals(...) / matches(...))` | 正断言失败 |
 | 完整 action 生命周期 | 工具正负断言、顺序、失败 | 未声明缺口时负断言假通过；声明后记 unavailable |
-| skill.loaded | 只保留为原始事件与报告事实，当前没有专用作者断言 | 不能伪称工具调用 |
+| skill.loaded | `loadedSkill(...)` / `notLoadedSkill(...)` / `eventMatch("skill.loaded", ...)` | 未声明缺口时 `notLoadedSkill` 假通过；声明后记 unavailable |
 | 完整事件流 | `event(eventMatch(...))` / `notEvent(eventMatch(...))` / receiver 上的 `eventOrder` | 未声明缺口时 notEvent 假通过；声明后记 unavailable |
 | usage 与 Runner estimate | token / cost 上限 | 缺少所需 Usage 或无法形成 cost estimate 时记 unavailable；绝不按零聚合 |
 

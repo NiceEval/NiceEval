@@ -124,7 +124,7 @@ function appServerProgressDetail(value: unknown): string | undefined {
 function eventKey(event: StreamEvent): string | undefined {
   if (event.type === "operation.started" || event.type === "operation.finished")
     return `${event.type}:${event.operationId}`;
-  if (event.type === "skill.loaded" && event.operationId) return `${event.type}:${event.operationId}`;
+  if (event.type === "skill.loaded" && event.operationId) return `${event.type}:${event.operationId}:${event.skill}`;
   return undefined;
 }
 

@@ -22,11 +22,19 @@ const Content = Schema.Union([Schema.String, Schema.Array(TextBlock)]);
 const textFields = { text: field(Content), content: field(Content), summary: field(Schema.Array(TextBlock)) };
 // Codex exec emits a string kind and app-server emits an object tagged by type.
 const changeKind = field(Schema.Union([Schema.String, Schema.Struct({ type: Schema.String })]));
+const CommandAction = Schema.Struct({
+  type: string,
+  command: string,
+  name: string,
+  path: field(Schema.Union([Schema.String, Schema.Null])),
+});
 const itemFields = {
   ...textFields,
   id,
   message: field(Content),
   command: json,
+  commandActions: field(Schema.Array(CommandAction)),
+  command_actions: field(Schema.Array(CommandAction)),
   action: field(Schema.Struct({ command: json })),
   exit_code: json,
   exitCode: json,
@@ -210,6 +218,28 @@ function interpretOutput(
   return { output: parsed, status: "completed" };
 }
 
+function skillNameFromReadPath(rawPath: string): string | undefined {
+  const normalized = rawPath.replaceAll("\\", "/").replace(/\/+/gu, "/");
+  const match = /(?:^|\/)(?:\.agents|\.codex)\/skills\/([^/]+)\/SKILL\.md$/iu.exec(normalized);
+  const name = match?.[1]?.trim();
+  return name && name !== "." && name !== ".." ? name : undefined;
+}
+
+function readSkillNames(item: {
+  readonly commandActions?: readonly (typeof CommandAction.Type)[] | undefined;
+  readonly command_actions?: readonly (typeof CommandAction.Type)[] | undefined;
+}): readonly string[] {
+  const actions = item.commandActions ?? item.command_actions;
+  if (!actions || actions.length === 0) return [];
+  const names = new Set<string>();
+  for (const action of actions) {
+    if (action.type !== "read" || typeof action.path !== "string") continue;
+    const skill = skillNameFromReadPath(action.path);
+    if (skill !== undefined) names.add(skill);
+  }
+  return [...names];
+}
+
 export function parseCodexTranscript(raw: string | undefined): ParsedTranscript {
   const events: StreamEvent[] = [];
   const usage: Usage = {};
@@ -217,6 +247,7 @@ export function parseCodexTranscript(raw: string | undefined): ParsedTranscript 
   let compactions = 0;
   let parseSuccess = true;
   const startedCallIds = new Set<string>();
+  const startedSkillNames = new Map<string, readonly string[]>();
   const pendingCallIds: string[] = [];
   let synth = 0;
   const nextSynthId = (prefix: string): string => `${prefix}_${++synth}`;
@@ -263,6 +294,10 @@ export function parseCodexTranscript(raw: string | undefined): ParsedTranscript 
       case "local_shell_call": {
         const callId = baseId || nextSynthId("cmd");
         const command = item.command ?? item.action?.command;
+        const itemSkills = readSkillNames(item);
+        if (!completed && itemSkills.length > 0) {
+          startedSkillNames.set(callId, itemSkills);
+        }
         if (!completed || !startedCallIds.has(callId)) {
           emitCall(
             callId,
@@ -277,7 +312,15 @@ export function parseCodexTranscript(raw: string | undefined): ParsedTranscript 
         const output = item.aggregated_output ?? item.aggregatedOutput ?? item.output;
         const result =
           output === undefined && exit === undefined ? undefined : { output: output ?? null, exit_code: exit ?? null };
-        emitResult(callId, result, commandStatus(item.status, exit));
+        const status = commandStatus(item.status, exit);
+        emitResult(callId, result, status);
+        const skills = itemSkills.length > 0 ? itemSkills : (startedSkillNames.get(callId) ?? []);
+        startedSkillNames.delete(callId);
+        if (status === "completed") {
+          for (const skill of skills) {
+            events.push({ type: "skill.loaded", skill, operationId: callId });
+          }
+        }
         return;
       }
       case "mcp_tool_call": {

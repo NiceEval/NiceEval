@@ -22,6 +22,8 @@ const REGISTERING_METHODS = new Set([
   "event",
   "notEvent",
   "eventOrder",
+  "loadedSkill",
+  "notLoadedSkill",
   "maxTokens",
   "maxCost",
   "noChanges",

@@ -296,7 +296,8 @@ export type EventOccurrenceView =
       readonly type: "operation.finished";
       readonly tool: { readonly name: string };
       readonly status: "completed" | "failed" | "rejected" | "cancelled";
-    };
+    }
+  | { readonly type: "skill.loaded"; readonly skill: string };
 
 export type AssertionEvent =
   | {
@@ -318,6 +319,12 @@ export type AssertionEvent =
       readonly type: "operation.finished";
       readonly tool: AssertionToolReference;
       readonly status: "completed" | "failed" | "rejected" | "cancelled";
+    }
+  | {
+      readonly id: AssertionEventIdentity;
+      readonly position: AssertionEventPosition;
+      readonly type: "skill.loaded";
+      readonly skill: string;
     };
 
 export type MatchableEvent = AssertionEvent;
@@ -835,6 +842,21 @@ export function makeAssertionToolEvent(
         });
   assertionEventOccurrences.set(event, input.occurrence);
   return event;
+}
+
+/** @internal Project a raw skill-load event into the closed assertion-event surface. */
+export function makeAssertionSkillEvent(input: {
+  readonly eventId: string;
+  readonly turnOrdinal: number;
+  readonly eventOrdinal: number;
+  readonly skill: string;
+}): Extract<AssertionEvent, { readonly type: "skill.loaded" }> {
+  return Object.freeze({
+    id: input.eventId as AssertionEventIdentity,
+    position: freezeEventPosition(input.turnOrdinal, input.eventOrdinal),
+    type: "skill.loaded" as const,
+    skill: input.skill,
+  });
 }
 
 /** @internal Retrieve the correlated occurrence for eventMatch(tool). */
@@ -2324,7 +2346,7 @@ export function commandMatch(executable: string, options?: CommandMatchOptions):
   });
 }
 
-/** Defines filters for supported message and operation events; message text filters are value Matches, while operation filters are tool Matches. */
+/** Defines filters for supported message, operation and skill-load events; text and skill filters accept value Matches, while operation filters take tool Matches. */
 export interface EventOptionsByType {
   readonly message: {
     readonly role?: "assistant" | "user" | undefined;
@@ -2332,12 +2354,44 @@ export interface EventOptionsByType {
   };
   readonly "operation.started": { readonly tool?: ToolMatch | undefined };
   readonly "operation.finished": { readonly tool?: ToolMatch | undefined };
+  readonly "skill.loaded": { readonly skill?: string | BooleanMatch<string, string, "value"> | undefined };
 }
 
 type MatchableEventType = keyof EventOptionsByType;
 
 function isMatchableEventType(value: unknown): value is MatchableEventType {
-  return value === "message" || value === "operation.started" || value === "operation.finished";
+  return (
+    value === "message" || value === "operation.started" || value === "operation.finished" || value === "skill.loaded"
+  );
+}
+
+const skillEventMatches = new WeakSet<object>();
+
+/** @internal Identifies an EventMatch created specifically for `skill.loaded` events. */
+export function isSkillEventMatch(match: EventMatch): boolean {
+  return skillEventMatches.has(match);
+}
+
+function skillEventResult(
+  event: Extract<EventOccurrenceView, { readonly type: "skill.loaded" }>,
+  skill: string | BooleanMatch<string, string, "value"> | undefined,
+  name: string,
+): Promise<BooleanMatchEvaluation<unknown>> {
+  if (skill === undefined) {
+    return Promise.resolve(
+      matched(event, createMatchDiagnostic("event-type-match", "event type matched", [], "skill.loaded")),
+    );
+  }
+  if (typeof skill === "string") {
+    return Promise.resolve(
+      event.skill === skill
+        ? matched(event, createMatchDiagnostic("skill-match", "skill matched", [], skill, event.skill))
+        : mismatched(createMatchDiagnostic("skill-mismatch", "skill did not match", [], skill, event.skill)),
+    );
+  }
+  return evaluateFields([{ label: "skill", evaluate: () => evaluateBooleanMatch(skill, event.skill) }]).then((fields) =>
+    combineConjunction(event, name, fields),
+  );
 }
 
 function messageEventResult(
@@ -2411,6 +2465,35 @@ export function eventMatch<K extends keyof EventOptionsByType>(
         text as BooleanMatch<string, string, "value"> | undefined,
       ) as Promise<BooleanMatchEvaluation<Extract<EventOccurrenceView, { readonly type: K }>>>;
     }) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
+  }
+
+  if (type === "skill.loaded") {
+    const normalized = assertPlainOptions(options, "eventMatch(skill.loaded) options", ["skill"]);
+    const rawSkill = normalized.skill;
+    let skill: string | BooleanMatch<string, string, "value"> | undefined;
+    if (typeof rawSkill === "string") {
+      assertNonEmptyString(rawSkill, "eventMatch(skill.loaded) options.skill");
+      skill = rawSkill;
+    } else if (rawSkill !== undefined) {
+      assertBooleanMatch(rawSkill, "eventMatch(skill.loaded) options.skill", "value");
+      skill = rawSkill as BooleanMatch<string, string, "value">;
+    }
+    const name =
+      skill === undefined
+        ? "eventMatch(skill.loaded)"
+        : typeof skill === "string"
+          ? `eventMatch(skill.loaded, ${quoted(skill)})`
+          : `eventMatch(skill.loaded, skill=${skill.name})`;
+    const match = createBooleanMatch("event", name, async (event) => {
+      if (event.type !== "skill.loaded") {
+        return mismatched(createMatchDiagnostic("event-type-mismatch", "event type did not match", [], "skill.loaded"));
+      }
+      return skillEventResult(event, skill, name) as Promise<
+        BooleanMatchEvaluation<Extract<EventOccurrenceView, { readonly type: K }>>
+      >;
+    }) as EventMatch<Extract<EventOccurrenceView, { readonly type: K }>>;
+    skillEventMatches.add(match);
+    return match;
   }
 
   const normalized = assertPlainOptions(options, `eventMatch(${type}) options`, ["tool"]);

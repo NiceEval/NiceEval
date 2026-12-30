@@ -158,4 +158,13 @@ const reusableAllPassed = and(nonEmpty(), every(equals("passed")));
 const reusedCollectionCheck = check(strings, reusableAllPassed).require();
 expectTypeOf(reusedCollectionCheck).toMatchTypeOf<Promise<readonly string[]>>();
 const requiredScore = requireAssert(1, defineScoreMatch<number>({ name: "score", score: () => 1 }), 0.8);
+const skillLoadedAny = eventMatch("skill.loaded");
+const skillLoadedExact = eventMatch("skill.loaded", { skill: "logseq-cli" });
+const skillLoadedPattern = eventMatch("skill.loaded", { skill: includes("logseq") });
+inOrder([skillLoadedExact, eventMatch("operation.started")]);
+expectTypeOf(skillLoadedAny).toEqualTypeOf(skillLoadedPattern);
+// @ts-expect-error Skill filter only accepts a string or string BooleanMatch.
+eventMatch("skill.loaded", { skill: 42 });
+// @ts-expect-error Skill filter cannot accept a tool-domain Match.
+eventMatch("skill.loaded", { skill: toolMatch("shell") });
 expectTypeOf(requiredScore).toMatchTypeOf<PromiseLike<number>>();

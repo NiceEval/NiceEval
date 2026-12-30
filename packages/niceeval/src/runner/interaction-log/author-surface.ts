@@ -49,6 +49,8 @@ const scopeAssertions = {
   event: "scope-grading",
   notEvent: "scope-grading",
   eventOrder: "scope-grading",
+  loadedSkill: "scope-grading",
+  notLoadedSkill: "scope-grading",
   maxTokens: "scope-grading",
   maxCost: "scope-grading",
 } as const;

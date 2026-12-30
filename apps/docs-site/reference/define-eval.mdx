@@ -444,6 +444,18 @@ event(match: EventMatch | EventOccurrenceMatch): BooleanAssertionHandle<Kind, vo
 notEvent(match: EventMatch): BooleanAssertionHandle<Kind, void>;
 ```
 
+#### `loadedSkill`
+
+```ts
+loadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
+```
+
+#### `notLoadedSkill`
+
+```ts
+notLoadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
+```
+
 #### `elapsedMs`
 
 ```ts
@@ -813,6 +825,18 @@ notEvent(match: EventMatch): BooleanAssertionHandle<Kind, void>;
 
 ```ts
 eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): BooleanAssertionHandle<Kind, void>;
+```
+
+#### `loadedSkill`
+
+```ts
+loadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
+```
+
+#### `notLoadedSkill`
+
+```ts
+notLoadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
 ```
 
 #### `elapsedMs`

@@ -954,6 +954,7 @@ function matcherSubject(entry: MatcherAssertionEntry): "tool" | "event" | "sourc
     if (criterion.kind === "builtin" && criterion.id === "occurrence" && isRecord(criterion.data)) {
       const occurrence = criterion.data.occurrence;
       if (occurrence === "tool" || occurrence === "event") return occurrence;
+      if (occurrence === "skill") return "event";
     }
   }
   if (entry.evaluation.kind === "matcher-current") {

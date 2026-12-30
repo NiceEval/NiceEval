@@ -72,6 +72,8 @@ const ASSERTION_ROOT_METHODS = new Set([
   "grade",
   "calledTool",
   "notCalledTool",
+  "loadedSkill",
+  "notLoadedSkill",
   "maxTokens",
   "maxCost",
   "succeeded",

@@ -30,6 +30,7 @@ import {
   isManagedCollectionMatch,
   isManagedToolMatch,
   isNumericComparisonMatch,
+  isSkillEventMatch,
   looksLikeCollectionMatch,
   type BooleanMatchEvaluation,
   type CollectionMatch,
@@ -190,6 +191,9 @@ export function managedToolCallsSidecarOf(value: unknown): ManagedToolCallsSidec
 function eventOccurrenceView(event: EventOccurrenceView): EventOccurrenceView {
   if (event.type === "message") {
     return Object.freeze({ type: event.type, role: event.role, text: event.text });
+  }
+  if (event.type === "skill.loaded") {
+    return Object.freeze({ type: event.type, skill: event.skill });
   }
   return Object.freeze({
     type: event.type,
@@ -407,10 +411,11 @@ export function collectionMatchRegistration<Subject>(
     const managed = eventSidecar!;
     if (spec.kind === "occurrence") {
       const item = spec.item as EventMatch;
+      const occurrence = isSkillEventMatch(item) ? ("skill" as const) : ("event" as const);
       const query = eventMatcherQuery(item, { matcher: item.name, quantifier: spec.quantifier });
       const captured = captureAssertionSnapshot({
         scope: managed.scope,
-        occurrence: "event",
+        occurrence,
         matcher: item.name,
         quantifier: spec.quantifier,
         candidateCount: managed.rows.length,
@@ -421,7 +426,7 @@ export function collectionMatchRegistration<Subject>(
       return {
         criterion: {
           ...occurrenceCriterion(managed.scope, item.name, spec.quantifier),
-          occurrence: "event" as const,
+          occurrence,
         },
         subject: captured.material,
         coverage: captured.coverage,
@@ -449,7 +454,7 @@ export function collectionMatchRegistration<Subject>(
         terminalEvidence: () => [],
         terminalCriterion: () => ({
           ...occurrenceCriterion(managed.scope, item.name, spec.quantifier),
-          occurrence: "event",
+          occurrence,
         }),
         terminalReceipt: () => undefined,
         evidence: [],

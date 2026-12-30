@@ -104,6 +104,7 @@ import {
   assertManagedEventMatch,
   assertManagedToolMatch,
   evaluateBooleanMatch,
+  eventMatch,
   inOrder,
   collectionMatchSpecOf,
   isManagedCollectionMatch,
@@ -112,6 +113,7 @@ import {
   satisfies,
   managedScoreMatchOf,
   makeAssertionMessageEvent,
+  makeAssertionSkillEvent,
   makeAssertionToolEvent,
   toolMatch,
   type BooleanMatch,
@@ -452,6 +454,8 @@ export interface AssertFirstTurnHandle<Kind extends RuntimeKind> {
   event(match: EventMatch | EventOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   notEvent(match: EventMatch): BooleanAssertionHandle<Kind, void>;
   eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): BooleanAssertionHandle<Kind, void>;
+  loadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
+  notLoadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
   readonly elapsedMs: import("../assertions/match.ts").NumericMaterial;
   maxTokens(max: number): BooleanAssertionHandle<Kind, number>;
   maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
@@ -496,6 +500,8 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind> {
   event(match: EventMatch | EventOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   notEvent(match: EventMatch): BooleanAssertionHandle<Kind, void>;
   eventOrder(matches: readonly [EventMatch, EventMatch, ...EventMatch[]]): BooleanAssertionHandle<Kind, void>;
+  loadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
+  notLoadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
   readonly elapsedMs: import("../assertions/match.ts").NumericMaterial;
   maxTokens(max: number): BooleanAssertionHandle<Kind, number>;
   maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
@@ -634,6 +640,8 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = {
   noFailedActions(): BooleanAssertionHandle<Kind, void>;
   event(match: EventMatch | EventOccurrenceMatch): BooleanAssertionHandle<Kind, void>;
   notEvent(match: EventMatch): BooleanAssertionHandle<Kind, void>;
+  loadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
+  notLoadedSkill(skill?: string | BooleanMatch<string, string, "value">): BooleanAssertionHandle<Kind, void>;
   readonly elapsedMs: import("../assertions/match.ts").NumericMaterial;
   maxTokens(max: number): BooleanAssertionHandle<Kind, number>;
   maxCost(usd: number | string): BooleanAssertionHandle<Kind, string>;
@@ -1106,6 +1114,26 @@ function notEventOccurrenceHandle<Kind extends RuntimeKind>(input: {
   );
 }
 
+function skillLoadMatch(skill: string | BooleanMatch<string, string, "value"> | undefined): EventMatch {
+  return skill === undefined ? eventMatch("skill.loaded") : eventMatch("skill.loaded", { skill });
+}
+
+function loadedSkillHandle<Kind extends RuntimeKind>(input: {
+  readonly runtime: AssertionsRuntime<Kind>;
+  readonly subject: ManagedEventOccurrences;
+  readonly skill?: string | BooleanMatch<string, string, "value"> | undefined;
+}): BooleanAssertionHandle<Kind, void> {
+  return registerCollectionCheck(input.runtime, input.subject, skillLoadMatch(input.skill));
+}
+
+function notLoadedSkillHandle<Kind extends RuntimeKind>(input: {
+  readonly runtime: AssertionsRuntime<Kind>;
+  readonly subject: ManagedEventOccurrences;
+  readonly skill?: string | BooleanMatch<string, string, "value"> | undefined;
+}): BooleanAssertionHandle<Kind, void> {
+  return registerCollectionCheck(input.runtime, input.subject, skillLoadMatch(input.skill).exactly(0));
+}
+
 interface EventScopeSnapshot {
   readonly events: readonly EventOccurrenceView[];
   readonly rows: readonly MatcherSourceRow<{ readonly state: "available"; readonly value: EventOccurrenceView }>[];
@@ -1160,9 +1188,11 @@ function projectEventScope(input: {
     projection.state === "invalid" ? unavailableSourceSnapshot(input.sourceSnapshot) : input.sourceSnapshot;
   const turnIndex = new Map(input.turns.map((turn, index) => [turn.observed.turnId, index]));
   const eventOrdinals = new Map<string, Map<string, number>>();
+  const evaluationSegments = new Map<string, ObservedEvaluationSegment>();
   for (const turn of input.turns) {
     const segment = input.resolveEvaluation(turn.observed);
     if (segment !== undefined) {
+      evaluationSegments.set(turn.observed.turnId, segment);
       eventOrdinals.set(turn.observed.turnId, new Map(segment.items.map((event, index) => [event.eventId, index])));
     }
   }
@@ -1175,21 +1205,36 @@ function projectEventScope(input: {
   let omittedProjection = false;
   let incompleteRelation = false;
   for (const row of projection.events) {
-    if (row.event.kind !== "message" && row.event.kind !== "tool-start" && row.event.kind !== "tool-finish") {
+    if (
+      row.event.kind !== "message" &&
+      row.event.kind !== "tool-start" &&
+      row.event.kind !== "tool-finish" &&
+      row.event.kind !== "skill-load"
+    ) {
       continue;
     }
     const turnOrdinal = turnIndex.get(row.turnId);
     const sourceTurnPresent = turnOrdinal !== undefined && input.turns[turnOrdinal] !== undefined;
     const eventOrdinal = eventOrdinals.get(row.turnId)?.get(row.eventId) ?? -1;
     let publicView: EventOccurrenceView | undefined;
+    let resolvedSkill: string | undefined;
     if (row.event.kind === "message") {
       publicView = Object.freeze({ type: "message" as const, role: row.event.role, text: row.event.text });
+    } else if (row.event.kind === "skill-load") {
+      const rawEvent =
+        sourceTurnPresent && eventOrdinal >= 0 ? evaluationSegments.get(row.turnId)?.events[eventOrdinal] : undefined;
+      resolvedSkill = rawEvent?.type === "skill.loaded" ? rawEvent.skill : row.event.code;
+      publicView = Object.freeze({ type: "skill.loaded" as const, skill: resolvedSkill });
     } else if (row.event.kind === "tool-start") {
       publicView = Object.freeze({
         type: "operation.started" as const,
         tool: Object.freeze({ name: row.event.tool }),
       });
-    } else if (row.event.occurrence.state === "exact" && row.event.outcome !== "cancelled") {
+    } else if (
+      row.event.kind === "tool-finish" &&
+      row.event.occurrence.state === "exact" &&
+      row.event.outcome !== "cancelled"
+    ) {
       const name = toolNames.get(row.event.occurrence.toolOccurrenceId);
       if (name !== undefined) {
         publicView = Object.freeze({
@@ -1213,7 +1258,18 @@ function projectEventScope(input: {
         role: row.event.role,
         text: row.event.text,
       });
-    } else if (sourceTurnPresent && eventOrdinal >= 0 && row.event.kind !== "message") {
+    } else if (sourceTurnPresent && eventOrdinal >= 0 && row.event.kind === "skill-load") {
+      value = makeAssertionSkillEvent({
+        eventId: row.eventId,
+        turnOrdinal: (turnOrdinal ?? 0) + 1,
+        eventOrdinal,
+        skill: resolvedSkill ?? row.event.code,
+      });
+    } else if (
+      sourceTurnPresent &&
+      eventOrdinal >= 0 &&
+      (row.event.kind === "tool-start" || row.event.kind === "tool-finish")
+    ) {
       function eventToolOccurrenceId() {
         if (row.event.kind === "tool-start") return row.event.toolOccurrenceId;
         if (row.event.kind === "tool-finish" && row.event.occurrence.state === "exact")
@@ -2829,6 +2885,22 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       if (extra.length > 0) throw new TypeError("eventOrder() accepts exactly one ordered match list");
       return registerCollectionCheck(runtime as AssertionsRuntime<Kind>, eventOccurrences, inOrder(matches));
     };
+    const loadedSkill = (skill?: string | BooleanMatch<string, string, "value">, ...extra: readonly unknown[]) => {
+      if (extra.length > 0) throw new TypeError("loadedSkill() accepts at most one argument");
+      return loadedSkillHandle({
+        runtime: runtime as AssertionsRuntime<Kind>,
+        subject: eventOccurrences,
+        skill,
+      });
+    };
+    const notLoadedSkill = (skill?: string | BooleanMatch<string, string, "value">, ...extra: readonly unknown[]) => {
+      if (extra.length > 0) throw new TypeError("notLoadedSkill() accepts at most one argument");
+      return notLoadedSkillHandle({
+        runtime: runtime as AssertionsRuntime<Kind>,
+        subject: eventOccurrences,
+        skill,
+      });
+    };
     const { maxTokens, maxCost } = usageBudgetMethods(runtime as AssertionsRuntime<Kind>, readTurnUsage);
     const windowSandbox = createAssertFirstSandbox({
       agent: deps.agent,
@@ -2893,6 +2965,8 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         event,
         notEvent,
         eventOrder,
+        loadedSkill,
+        notLoadedSkill,
         maxTokens,
         maxCost,
       }),
@@ -3104,6 +3178,22 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const eventOrder = (matches: readonly [EventMatch, EventMatch, ...EventMatch[]], ...extra: readonly unknown[]) => {
       if (extra.length > 0) throw new TypeError("eventOrder() accepts exactly one ordered match list");
       return registerCollectionCheck(runtime as AssertionsRuntime<Kind>, sessionEventOccurrences(), inOrder(matches));
+    };
+    const loadedSkill = (skill?: string | BooleanMatch<string, string, "value">, ...extra: readonly unknown[]) => {
+      if (extra.length > 0) throw new TypeError("loadedSkill() accepts at most one argument");
+      return loadedSkillHandle({
+        runtime: runtime as AssertionsRuntime<Kind>,
+        subject: sessionEventOccurrences(),
+        skill,
+      });
+    };
+    const notLoadedSkill = (skill?: string | BooleanMatch<string, string, "value">, ...extra: readonly unknown[]) => {
+      if (extra.length > 0) throw new TypeError("notLoadedSkill() accepts at most one argument");
+      return notLoadedSkillHandle({
+        runtime: runtime as AssertionsRuntime<Kind>,
+        subject: sessionEventOccurrences(),
+        skill,
+      });
     };
     const { maxTokens, maxCost } = usageBudgetMethods(runtime as AssertionsRuntime<Kind>, readSessionUsage);
     let sessionHandle!: AssertFirstSessionHandle<Kind>;
@@ -3347,6 +3437,8 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         event,
         notEvent,
         eventOrder,
+        loadedSkill,
+        notLoadedSkill,
         maxTokens,
         maxCost,
       }),
@@ -3412,6 +3504,22 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
       runtime,
       subject: attemptEventOccurrences(),
       match,
+    });
+  };
+  const rootLoadedSkill = (skill?: string | BooleanMatch<string, string, "value">, ...extra: readonly unknown[]) => {
+    if (extra.length > 0) throw new TypeError("loadedSkill() accepts at most one argument");
+    return loadedSkillHandle({
+      runtime,
+      subject: attemptEventOccurrences(),
+      skill,
+    });
+  };
+  const rootNotLoadedSkill = (skill?: string | BooleanMatch<string, string, "value">, ...extra: readonly unknown[]) => {
+    if (extra.length > 0) throw new TypeError("notLoadedSkill() accepts at most one argument");
+    return notLoadedSkillHandle({
+      runtime,
+      subject: attemptEventOccurrences(),
+      skill,
     });
   };
   const rootFrame = historyFrame();
@@ -3610,6 +3718,8 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     noFailedActions: rootNoFailedActions,
     event: rootEvent,
     notEvent: rootNotEvent,
+    loadedSkill: rootLoadedSkill,
+    notLoadedSkill: rootNotLoadedSkill,
     maxTokens: rootMaxTokens,
     maxCost: rootMaxCost,
   };
