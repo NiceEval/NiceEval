@@ -272,6 +272,7 @@ function chatRequestFor(
   const envelope = {
     model: profile.model,
     max_completion_tokens: profile.protocol.maxOutputTokens,
+    ...(profile.reasoningEffort === undefined ? {} : { reasoning_effort: profile.reasoningEffort }),
     ...(promptCacheKey === undefined ? {} : { prompt_cache_key: promptCacheKey }),
     messages: [
       { role: "system", content: canonical({ instruction: SCORE_MATCH_INSTRUCTION }) },

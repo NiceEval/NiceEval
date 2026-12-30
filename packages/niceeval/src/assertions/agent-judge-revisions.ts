@@ -1,2 +1,2 @@
 /** Code behavior not represented by prompt text or submission schemas. */
-export const AGENT_JUDGE_ALGORITHM_REVISION = 11;
+export const AGENT_JUDGE_ALGORITHM_REVISION = 12;

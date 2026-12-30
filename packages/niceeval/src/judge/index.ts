@@ -9,6 +9,7 @@ export {
   type JudgeProvider,
   type JudgeProviderIdentity,
   type JudgeProviderSettings,
+  type JudgeReasoningEffort,
   type JudgeSelection,
   type TypesafeProviderOptions,
 } from "./provider.ts";

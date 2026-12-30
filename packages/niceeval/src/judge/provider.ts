@@ -36,6 +36,10 @@ export interface JudgeProviderSettings {
   readonly headersEnv?: Readonly<Record<string, string>> | undefined;
 }
 
+export const JUDGE_REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+/** Reasoning effort forwarded as `reasoning_effort` on Chat Completions Judge requests. */
+export type JudgeReasoningEffort = (typeof JUDGE_REASONING_EFFORTS)[number];
+
 /** Configures a managed Chat Completions Judge; image support requires explicit opt-in and a model that supports images and forced tool output. */
 export type ChatJudgeProviderOptions = JudgeProviderSettings &
   JudgeCredentials & {
@@ -43,6 +47,8 @@ export type ChatJudgeProviderOptions = JudgeProviderSettings &
     /** Context tokens for pi coding-agent sessions; omitted values use the built-in model catalog. */
     readonly contextWindow?: number | undefined;
     readonly supportsImages?: boolean | undefined;
+    /** Reasoning effort forwarded as `reasoning_effort` for ordinary and Agent Judge chat requests. */
+    readonly reasoningEffort?: JudgeReasoningEffort | undefined;
   };
 
 /** Configures TypeSafe System One credentials and execution limits; maxOutputTokens is not supported by this protocol. */
@@ -58,6 +64,7 @@ export interface JudgeProviderIdentity {
   readonly maxResponseBytes: number;
   // Identity digest material: omitted capabilities and settings must not add canonical keys.
   readonly supportsImages?: boolean;
+  readonly reasoningEffort?: JudgeReasoningEffort;
   readonly contextWindow?: number;
   readonly headers?: Readonly<Record<string, string>>;
   readonly headersEnv?: Readonly<Record<string, string>>;
@@ -260,6 +267,7 @@ function createProvider(
           "maxOutputTokens",
           "contextWindow",
           "supportsImages",
+          "reasoningEffort",
           "headers",
           "headersEnv",
         ]
@@ -282,6 +290,15 @@ function createProvider(
   const maxResponseBytes = positiveInteger(input.maxResponseBytes, 16_384, `${label}.maxResponseBytes`, 256 * 1024);
   if (input.supportsImages !== undefined && typeof input.supportsImages !== "boolean")
     throw new TypeError(`${label}.supportsImages must be boolean`);
+  let reasoningEffort: JudgeReasoningEffort | undefined;
+  if (input.reasoningEffort !== undefined) {
+    if (
+      typeof input.reasoningEffort !== "string" ||
+      !(JUDGE_REASONING_EFFORTS as readonly string[]).includes(input.reasoningEffort)
+    )
+      throw new TypeError(`${label}.reasoningEffort must be one of ${JUDGE_REASONING_EFFORTS.join(", ")}`);
+    reasoningEffort = input.reasoningEffort as JudgeReasoningEffort;
+  }
   if (input.apiKey !== undefined && input.apiKeyEnv !== undefined)
     throw new TypeError(`${label}.apiKey and apiKeyEnv are mutually exclusive`);
 
@@ -364,6 +381,7 @@ function createProvider(
           ? undefined
           : positiveInteger(input.contextWindow, 1, `${label}.contextWindow`, Number.MAX_SAFE_INTEGER),
       supportsImages: input.supportsImages === true ? true : undefined,
+      reasoningEffort,
     }),
   );
   const value = Object.create(null) as Record<PropertyKey, unknown>;

@@ -1,5 +1,6 @@
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import { JUDGE_REASONING_EFFORTS } from "../judge/provider.ts";
 import { isAuditPrimitive, unitSchema } from "./score-match-schemas.ts";
 import {
   probabilityTolerance,
@@ -242,6 +243,12 @@ function primitiveRequest(operation: ScoreMatchAuditCall["operation"], value: un
   if (
     body.prompt_cache_key !== undefined &&
     (legacy || typeof body.prompt_cache_key !== "string" || !/^[a-f0-9]{64}$/u.test(body.prompt_cache_key))
+  )
+    return undefined;
+  if (
+    body.reasoning_effort !== undefined &&
+    (typeof body.reasoning_effort !== "string" ||
+      !(JUDGE_REASONING_EFFORTS as readonly string[]).includes(body.reasoning_effort))
   )
     return undefined;
   const toolChoice = exact(body.tool_choice, ["type", "function"]);

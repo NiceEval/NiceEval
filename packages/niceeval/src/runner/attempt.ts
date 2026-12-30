@@ -5316,6 +5316,7 @@ export function experimentRunInfo(
             timeoutMs: judge.timeoutMs,
             maxResponseBytes: judge.maxResponseBytes,
             ...(judge.supportsImages === true ? { supportsImages: true } : {}),
+            ...(judge.reasoningEffort === undefined ? {} : { reasoningEffort: judge.reasoningEffort }),
             protocol: { ...judge.protocol },
           },
         }

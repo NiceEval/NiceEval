@@ -59,6 +59,7 @@ export type JudgeConfigIdentity =
       readonly timeoutMs: number;
       readonly maxResponseBytes: number;
       readonly supportsImages?: boolean;
+      readonly reasoningEffort?: ResolvedJudgeConfig["reasoningEffort"];
       /** Present only when the author sets it; a catalog value is audit data. */
       readonly contextWindow?: number;
       /** Names only. A value may be a credential, and a digest of a short secret can be guessed. */
@@ -139,6 +140,9 @@ function orderedConfigIdentity(identity: ConfigIdentity): ConfigIdentity {
             timeoutMs: identity.judgeRuntime.timeoutMs,
             maxResponseBytes: identity.judgeRuntime.maxResponseBytes,
             ...(identity.judgeRuntime.supportsImages === true ? { supportsImages: true } : {}),
+            ...(identity.judgeRuntime.reasoningEffort === undefined
+              ? {}
+              : { reasoningEffort: identity.judgeRuntime.reasoningEffort }),
             ...(identity.judgeRuntime.contextWindow === undefined
               ? {}
               : { contextWindow: identity.judgeRuntime.contextWindow }),
@@ -207,6 +211,7 @@ export function judgeConfigIdentity(judge: ResolvedJudgeConfig | undefined): Jud
         timeoutMs: judge.timeoutMs,
         maxResponseBytes: judge.maxResponseBytes,
         ...(judge.supportsImages === true ? { supportsImages: true } : {}),
+        ...(judge.reasoningEffort === undefined ? {} : { reasoningEffort: judge.reasoningEffort }),
         ...(judge.contextWindow === undefined ? {} : { contextWindow: judge.contextWindow }),
         ...(judge.headers === undefined ? {} : { headers: Object.keys(judge.headers).sort() }),
         ...(judge.headersEnv === undefined ? {} : { headersEnv: judge.headersEnv }),
@@ -334,6 +339,8 @@ function flatten(identity: ConfigIdentity): Map<string, JsonValue> {
     put("judgeRuntime.timeoutMs", identity.judgeRuntime.timeoutMs);
     put("judgeRuntime.maxResponseBytes", identity.judgeRuntime.maxResponseBytes);
     if (identity.judgeRuntime.supportsImages === true) put("judgeRuntime.supportsImages", true);
+    if (identity.judgeRuntime.reasoningEffort !== undefined)
+      put("judgeRuntime.reasoningEffort", identity.judgeRuntime.reasoningEffort);
     if (identity.judgeRuntime.contextWindow !== undefined)
       put("judgeRuntime.contextWindow", identity.judgeRuntime.contextWindow);
     if (identity.judgeRuntime.headers !== undefined) put("judgeRuntime.headers", [...identity.judgeRuntime.headers]);

@@ -72,8 +72,24 @@ type ReviewStep = { readonly message: string; readonly key: string } & (
   | { readonly kind: "judge" }
   | { readonly kind: "grade"; readonly anchors: readonly GradeAnchor[] }
 );
-const stepPrompt = (step: ReviewStep) =>
-  canonical({ kind: step.kind, message: step.message, ...(step.kind === "grade" ? { anchors: step.anchors } : {}) });
+export const stepPrompt = (step: ReviewStep, steps?: readonly ReviewStep[]) =>
+  canonical({
+    kind: step.kind,
+    message: step.message,
+    ...(step.kind === "grade" ? { anchors: step.anchors } : {}),
+    ...(steps !== undefined && steps.length > 1 && steps[0]?.key === step.key
+      ? {
+          reviewPlan: {
+            note: "This review has multiple questions in sequence. Batch your read-only Sandbox inspection commands up front to gather all evidence needed for all questions, then submit only the current question; subsequent questions will arrive in order and should reuse the evidence you already gathered without redundant Sandbox calls.",
+            upcomingQuestions: steps.slice(1).map((next) => ({
+              kind: next.kind,
+              message: next.message,
+              ...(next.kind === "grade" ? { anchors: next.anchors } : {}),
+            })),
+          },
+        }
+      : {}),
+  });
 /** The part of a review's definition that comes from NiceEval and the model instead of the author. */
 export function agentJudgeBehavior(profile: ResolvedJudgeConfig | undefined) {
   return {
@@ -620,7 +636,9 @@ export class AgentJudgeSession {
                   })),
                 ],
               },
-              ...(this.steps[0] === undefined ? [] : [{ role: "user", content: stepPrompt(this.steps[0]) }]),
+              ...(this.steps[0] === undefined
+                ? []
+                : [{ role: "user", content: stepPrompt(this.steps[0], this.steps) }]),
             ],
             tools: agent.agent.state.tools.map((tool) => ({
               type: "function",
@@ -787,7 +805,7 @@ export class AgentJudgeSession {
         this.timingPrompt = this.timingSession?.child("agent-judge.prompt", Number(step.key));
         let timingOutcome: JudgeTimingOutcome = "completed";
         try {
-          await prompt(stepPrompt(step), signal);
+          await prompt(stepPrompt(step, this.steps), signal);
         } catch (cause) {
           timingOutcome = signal.aborted ? "cancelled" : "failed";
           this.failPi(piDefect(cause));

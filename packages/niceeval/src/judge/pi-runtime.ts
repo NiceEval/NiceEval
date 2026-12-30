@@ -122,7 +122,7 @@ export async function createManagedPiSession(input: {
                       : { sessionId, cacheRetention: "short" }),
                   maxRetries: 0,
                   onPayload: async (payload, requestModel) => {
-                    const transformed = (await options?.onPayload?.(payload, requestModel)) ?? payload;
+                    let transformed = (await options?.onPayload?.(payload, requestModel)) ?? payload;
                     // Another review may have received the 400 while this payload was being assembled.
                     if (
                       sentCacheKey !== undefined &&
@@ -131,7 +131,10 @@ export async function createManagedPiSession(input: {
                     ) {
                       sentCacheKey = undefined;
                       const { prompt_cache_key: _omitted, ...rest } = transformed;
-                      return rest;
+                      transformed = rest;
+                    }
+                    if (profile.reasoningEffort !== undefined && Predicate.isObject(transformed)) {
+                      return { ...transformed, reasoning_effort: profile.reasoningEffort };
                     }
                     return transformed;
                   },
@@ -252,15 +255,17 @@ export async function createManagedPiSession(input: {
           id: profile.model,
           name: profile.model,
           api: "openai-completions",
-          reasoning: false,
+          reasoning: profile.reasoningEffort !== undefined,
           input: profile.supportsImages ? ["text", "image"] : ["text"],
           contextWindow,
           maxTokens: profile.protocol.maxOutputTokens,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          ...(profile.reasoningEffort === "none" ? { thinkingLevelMap: { off: "none" } } : {}),
           compat: {
             supportsStore: false,
             supportsDeveloperRole: false,
             maxTokensField: "max_tokens",
+            ...(profile.reasoningEffort === undefined ? {} : { supportsReasoningEffort: true }),
             ...(input.promptCache === undefined
               ? {}
               : { promptCacheKeyMode: "enabled", sendSessionAffinityHeaders: false }),
@@ -270,6 +275,12 @@ export async function createManagedPiSession(input: {
     });
     const model = modelRuntime.getModel("niceeval-managed", profile.model);
     if (model === undefined) throw new Error("Managed pi model is unavailable");
+    const thinkingLevel =
+      profile.reasoningEffort === undefined
+        ? undefined
+        : profile.reasoningEffort === "none"
+          ? ("off" as const)
+          : profile.reasoningEffort;
     const resourceLoader = new sdk.DefaultResourceLoader({
       cwd,
       agentDir: "/niceeval-no-agent-resources",
@@ -289,7 +300,8 @@ export async function createManagedPiSession(input: {
       agentDir: "/niceeval-no-agent-resources",
       modelRuntime,
       model,
-      scopedModels: [{ model }],
+      ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+      scopedModels: [{ model, ...(thinkingLevel === undefined ? {} : { thinkingLevel }) }],
       settingsManager,
       sessionManager,
       resourceLoader,
