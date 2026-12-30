@@ -37,7 +37,7 @@
     "@biomejs/biome": "2.6.8",
     "@playwright/test": "1.65.1",
     "@types/node": "^24.19.2",
-    "concurrently": "^10.0.7",
+    "concurrently": "^10.1.0",
     "effect": "4.1.4",
     "emulate": "0.15.0",
     "execa": "10.2.1",
