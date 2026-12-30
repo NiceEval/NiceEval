@@ -153,6 +153,7 @@ const CellSnapshotSchema = Schema.Struct({
   timingBreakdown: Schema.optionalKey(Schema.NullOr(TimingBreakdownSchema)),
   assertionSummary: Schema.optionalKey(Schema.NullOr(AssertionSummarySchema)),
   diffFileCount: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
+  firstUserPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 
 const RunSnapshotSchema = Schema.Struct({

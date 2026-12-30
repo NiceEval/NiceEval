@@ -12,7 +12,7 @@ import { NiceEvalCurrentRecordAttachments, NiceEvalRecordAttachments } from "../
 import { compareCanonicalIdentity } from "../record/model/identifiers.ts";
 import type { RunExecutionContext } from "../record/model/run-context.ts";
 import type { RunSummary } from "../run/protocol.ts";
-import { archivedAttemptOf, archivedGradingOf } from "./archived.ts";
+import { archivedAttemptOf, archivedConversationOf, archivedGradingOf } from "./archived.ts";
 import { projectAttemptAssertionImageIndex } from "./assertions.ts";
 import { InspectionSha256, decodeBase64Bytes } from "./bytes.ts";
 import { canonicalJsonValue } from "./canonical.ts";
@@ -143,6 +143,7 @@ export function acquireInspectionSource(input: {
   });
 }
 
+const DEFAULT_MAX_FIRST_USER_PROMPT_CHARS = 2_000;
 const DEFAULT_MAX_TOOL_TEXT_CHARS = 2_400;
 const DEFAULT_MAX_DIFF_FILE_BYTES = 16_000;
 const DEFAULT_MAX_INLINED_DIFF_FILES = 18;
@@ -553,6 +554,50 @@ function readResolvedDiffFileCount(resolved: ResolvedInspectionAttempt | undefin
   }
 }
 
+function boundFirstUserPrompt(raw: string, maxChars: number = DEFAULT_MAX_FIRST_USER_PROMPT_CHARS): string | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return null;
+  if (trimmed.length <= maxChars) return trimmed;
+  let cut = maxChars - 1;
+  if (cut > 0) {
+    const code = trimmed.charCodeAt(cut - 1);
+    if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+  }
+  return `${trimmed.slice(0, cut)}…`;
+}
+
+function readResolvedFirstUserPrompt(resolved: ResolvedInspectionAttempt | undefined): string | null {
+  if (resolved === undefined) return null;
+  try {
+    if (archivedAttemptOf(resolved) !== undefined) {
+      const archived = archivedConversationOf(resolved);
+      if (archived === undefined) return null;
+      for (const turn of archived.turns) {
+        for (const item of turn.items) {
+          if (item.kind !== "message" || item.role !== "user") continue;
+          const bounded = boundFirstUserPrompt(item.text);
+          if (bounded !== null) return bounded;
+        }
+      }
+      return null;
+    }
+
+    const attachment = attemptAttachment(resolved, NiceEvalRecordAttachments.agentTurns.family);
+    const read = readInspectionAgentTurns(attachment);
+    if (read.state !== "available") return null;
+    for (const turn of read.value.segments) {
+      for (const item of turn.items) {
+        if (item.kind !== "message" || item.role !== "user") continue;
+        const bounded = boundFirstUserPrompt(item.text);
+        if (bounded !== null) return bounded;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function toIsoTimestamp(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return new Date(value).toISOString();
   if (typeof value === "string" && value.length > 0) return value;
@@ -699,10 +744,11 @@ export function withInspectionReader<A>(
         }
 
         const query: InspectionQuery = {
-          inspect<Kind extends InspectionOperationId>(
+          async inspect<Kind extends InspectionOperationId>(
             operation: InspectionOperationFor<Kind>,
           ): Promise<InspectionSuccessDocumentFor<Kind>> {
-            return runOperation<Kind>(operation);
+            const doc = await runOperation<Kind>(operation);
+            return finalizePublicOutput(doc, redaction, `query:${operation.kind}`);
           },
         };
 
@@ -791,6 +837,7 @@ export function withInspectionReader<A>(
                 timingBreakdown: readResolvedTimingBreakdown(resolvedCellAttempt),
                 assertionSummary: readResolvedAssertionSummary(resolvedCellAttempt),
                 diffFileCount: readResolvedDiffFileCount(resolvedCellAttempt),
+                firstUserPrompt: readResolvedFirstUserPrompt(resolvedCellAttempt),
               };
             }),
           );

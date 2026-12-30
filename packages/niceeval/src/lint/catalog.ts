@@ -353,7 +353,7 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     defaultSeverity: "warning",
     tasteRef: "T-27",
     summary:
-      "Warn when a static t.send() prompt exceeds 15 words/characters, which often signals spec packing or answer leakage.",
+      "Warn when a static t.send() prompt exceeds 15 word-equivalent units (~15 words / ~30 CJK chars), which often signals spec packing or answer leakage.",
   }),
   Object.freeze({
     id: "taste/non-inline-prompt",

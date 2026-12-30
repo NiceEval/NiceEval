@@ -89,7 +89,7 @@ niceeval lint --help
 | `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()` |
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
 | `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
-| `taste/long-send-prompt` | [T-27](../../taste.md#t-27) | `send()` 静态题面超过 [15 字或词](#过长的-send-题面)，可能把规格书或实现细节写入单轮请求 |
+| `taste/long-send-prompt` | [T-27](../../taste.md#t-27) | `send()` 静态题面超过 [15 个等效词单位（约 15 个英文词或 30 个中文字）](#过长的-send-题面)，可能把规格书或实现细节写入单轮请求 |
 | `taste/non-inline-prompt` | [T-26](../../taste.md#t-26) | `send()` 首参（或 `{ text }`）引用外部导入 prompts 字典或本文件顶层多行/长常量，而非[内联题面](#非内联题面) |
 | `taste/multi-eval-in-single-file` | [T-26](../../taste.md#t-26)、[T-35](../../taste.md#t-35) | 单个 Eval 入口文件默认导出[两条以上显式 Eval 声明](#单文件打包多道-eval)的对象或数组字面量 |
 
@@ -140,12 +140,12 @@ niceeval lint --help
 `taste/long-send-prompt` 检查 `test(t)` 中 `send(...)` 的静态题面长度，包括字符串字面量、模板字面量的静态片段、`+` 拼接、单次赋值的顶层或局部 `const` 绑定、静态数组 `.join(...)` 以及 `{ text }` 对象参数。
 动态读取的内容（例如 `loadText(...)`、函数返回值或测试集行属性）不统计，也不报告。
 
-计数按真实用户请求的语义单位汇总，标点与空白不计入：
+计数按真实用户请求的词密度汇总，标点与空白不计入：
 
-- 每个 CJK 字符（汉字、假名、谚文）计为 1；
+- CJK 字符（汉字、假名、谚文）按每 2 字计 1 个词单位向上取整（`Math.ceil(cjk / 2)`）；
 - 去除 CJK 字符后的每个连续字母数字词（允许内部含 `'`、`_`、`-`）计为 1。
 
-总数大于 15 时在 `send(...)` 调用行报 `warning`。
+总数大于 15（约 15 个英文词或 30 个中文字）时在 `send(...)` 调用行报 `warning`。
 把环境约定移到 Sandbox 的 `AGENTS.md` 或配置中，把多轮澄清交给 `t.user()`；若某道题确需较长题面，可在上一行写 `// niceeval-lint-disable-next-line taste/long-send-prompt -- <原因>` 显式抑制。
 
 ### 非内联题面

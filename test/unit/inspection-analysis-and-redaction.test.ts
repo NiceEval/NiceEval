@@ -31,8 +31,10 @@ import type {
   InspectionRunSnapshot,
 } from "../../packages/niceeval/src/inspection/reader-types.ts";
 import {
+  PublicLeakError,
   PublicRedactionError,
   assertNoUnredactedSecrets,
+  assertPublicTextSafe,
   redactPublicText,
   redactPublicValue,
 } from "../../packages/niceeval/src/inspection/redaction.ts";
@@ -895,6 +897,209 @@ describe("hardened public redaction patterns", () => {
     const clean = redactPublicValue({ a: "prefix very-secret-99999", b: ["C:\\Users\\Eve\\secret.txt"] }, { secrets });
     expect(() => assertNoUnredactedSecrets(JSON.stringify(clean), secrets, "bundle")).not.toThrow();
     expect(clean.b[0]).toBe("C:/Users/[user]/secret.txt");
+  });
+
+  test("placeholder option normalizes all built-in and secret placeholders without altering home-path [user] markers", () => {
+    const secrets = [{ key: "MY_CUSTOM_TOKEN", value: "opaque-secret-value-42" }];
+    const input = [
+      "Authorization: Bearer tok_abcdefgh1234",
+      "key=sk-1234567890",
+      "-----BEGIN RSA PRIVATE KEY-----\nMIIEFAKE\n-----END RSA PRIVATE KEY-----",
+      "cf=0123456789abcdef0123456789abcdef.access",
+      "secret=opaque-secret-value-42",
+      "pre=[redacted-existing_secret]",
+      "path=/home/alice/repo /Users/bob/repo C:\\Users\\Carol\\repo",
+    ].join("\n");
+
+    const redacted = redactPublicText(input, { secrets, placeholder: "[REDACTED]" });
+    expect(redacted).toBe(
+      [
+        "Authorization: Bearer [REDACTED]",
+        "key=[REDACTED]",
+        "[REDACTED]",
+        "cf=[REDACTED]",
+        "secret=[REDACTED]",
+        "pre=[REDACTED]",
+        "path=/home/[user]/repo /Users/[user]/repo C:/Users/[user]/repo",
+      ].join("\n"),
+    );
+
+    // Dollar-sign placeholders are treated literally (never expanded as RegExp replacement patterns)
+    expect(redactPublicText("token=sk-1234567890 opaque-secret-value-42", { secrets, placeholder: "$1$&$$" })).toBe(
+      "token=$1$&$$ $1$&$$",
+    );
+
+    // Recursive propagation through redactPublicValue
+    const nested = redactPublicValue(
+      {
+        auth: "Bearer tok_abcdefgh1234",
+        items: ["sk-1234567890", "opaque-secret-value-42", "[redacted-private-key]", "[redacted-cf-access-id]"],
+      },
+      { secrets, placeholder: "[REDACTED]" },
+    );
+    expect(nested).toEqual({
+      auth: "Bearer [REDACTED]",
+      items: ["[REDACTED]", "[REDACTED]", "[REDACTED]", "[REDACTED]"],
+    });
+
+    // Idempotent with custom placeholders including alphanumeric ones
+    for (const placeholder of ["[REDACTED]", "***", "REDACTED_TOKEN"]) {
+      const once = redactPublicText(input, { secrets, placeholder });
+      const twice = redactPublicText(once, { secrets, placeholder });
+      expect(twice).toBe(once);
+    }
+  });
+
+  test("assertPublicTextSafe fails closed on secrets, residual credentials, host home paths, and extra forbidden patterns", () => {
+    const secrets = [{ key: "DEPLOY_SECRET", value: "ultra-secret-deploy-key" }];
+
+    // 1. Explicit secrets throw PublicRedactionError preserving existing code
+    try {
+      assertPublicTextSafe("hello ultra-secret-deploy-key", { secrets, targetLabel: "public-json" });
+      expect.unreachable();
+    } catch (error) {
+      expect(error).toBeInstanceOf(PublicRedactionError);
+      expect((error as PublicRedactionError).code).toBe("unredacted-secret-detected");
+      expect((error as PublicRedactionError).secretKey).toBe("DEPLOY_SECRET");
+      expect((error as PublicRedactionError).targetLabel).toBe("public-json");
+    }
+
+    // 2. Residual credential patterns throw PublicLeakError without echoing leaked value
+    const leakedCredentials: readonly (readonly [string, string])[] = [
+      ["private-key", "-----BEGIN RSA PRIVATE KEY-----\nMIIEFAKE"],
+      ["api-key-prefix", "key is sk-proj-1234567890"],
+      ["api-key-prefix", "key is pk-live-1234567890"],
+      ["github-token", "tok ghp_0123456789abcdef1234"],
+      ["github-token", "tok github_pat_11ABCDEFGH0123456789_xyz"],
+      ["aws-access-key", "aws AKIAIOSFODNN7EXAMPLE"],
+      ["google-api-key", "gcp AIzaSyD1234567890abcdefghij"],
+      ["auth-header", "Authorization: Bearer tok_abcdefgh12345"],
+      ["auth-header", "Authorization: Basic dXNlcjpwYXNz=="],
+      ["cf-access-secret", "CF-Access-Client-Secret: my-cf-secret-123"],
+      ["cf-access-secret", '{"CF-Access-Client-Secret":"my-cf-secret-123"}'],
+      ["cf-access-secret", JSON.stringify({ h: 'CF-Access-Client-Secret: "my-cf-secret-123"' })],
+    ];
+    for (const [expectedName, sample] of leakedCredentials) {
+      try {
+        assertPublicTextSafe(sample, { targetLabel: "export.json" });
+        expect.unreachable(`Expected leak detection for ${expectedName}`);
+      } catch (error) {
+        expect(error).toBeInstanceOf(PublicLeakError);
+        const leakError = error as PublicLeakError;
+        expect(leakError.code).toBe("unredacted-credential-detected");
+        expect(leakError.patternName).toBe(expectedName);
+        expect(leakError.targetLabel).toBe("export.json");
+        expect(leakError.message).toContain("export.json");
+        expect(leakError.message).not.toContain("my-cf-secret-123");
+        expect(leakError.message).not.toContain("AKIAIOSFODNN7EXAMPLE");
+      }
+      // Can be explicitly disabled
+      expect(() => assertPublicTextSafe(sample, { checkCredentialPatterns: false })).not.toThrow();
+    }
+
+    // Properly redacted auth headers and CF Access secrets pass
+    expect(() =>
+      assertPublicTextSafe(
+        [
+          "Authorization: Bearer [redacted]",
+          "Authorization: Basic [REDACTED]",
+          "CF-Access-Client-Secret: [redacted]",
+          '{"CF-Access-Client-Secret":"[REDACTED]"}',
+          "Mentions CF-Access-Client-Secret in documentation prose",
+        ].join("\n"),
+      ),
+    ).not.toThrow();
+
+    // Custom alphanumeric placeholder works when passed to both redactPublicText and assertPublicTextSafe
+    const customMasked = redactPublicText(
+      "Authorization: Bearer tok_abcdefgh12345\nCF-Access-Client-Secret: my-cf-secret-123",
+      { placeholder: "MASKED_SECRET" },
+    );
+    expect(() => assertPublicTextSafe(customMasked, { placeholder: "MASKED_SECRET" })).not.toThrow();
+    expect(() =>
+      assertPublicTextSafe("Authorization: Bearer MASKED_SECRET_EXTRA", { placeholder: "MASKED_SECRET" }),
+    ).toThrow(PublicLeakError);
+
+    // 3. Unredacted Unix and Windows home paths throw PublicLeakError
+    const leakedPaths = [
+      "/Users/alice/code/app.ts",
+      "/home/bob/project/index.ts",
+      "C:/Users/Alice/work/file.ts",
+      "D:\\Users\\Bob\\work\\file.ts",
+      JSON.stringify("C:\\Users\\Alice\\work\\file.ts"),
+    ];
+    for (const sample of leakedPaths) {
+      try {
+        assertPublicTextSafe(sample);
+        expect.unreachable(`Expected home-path leak detection for ${sample}`);
+      } catch (error) {
+        expect(error).toBeInstanceOf(PublicLeakError);
+        expect((error as PublicLeakError).code).toBe("unredacted-home-path-detected");
+      }
+      expect(() => assertPublicTextSafe(sample, { checkHomePaths: false })).not.toThrow();
+    }
+
+    // Redacted [user] home paths pass
+    expect(() =>
+      assertPublicTextSafe(
+        [
+          "/Users/[user]/code/app.ts",
+          "/home/[user]/project/index.ts",
+          "C:/Users/[user]/work/file.ts",
+          "C:\\Users\\[user]\\work\\file.ts",
+          JSON.stringify("C:\\Users\\[user]\\work\\file.ts"),
+        ].join("\n"),
+      ),
+    ).not.toThrow();
+
+    // 4. extraForbiddenPatterns catches matches and remains stateless even with /g flag
+    const statefulPattern = /internal\.acme\.corp/g;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        assertPublicTextSafe("host=api.internal.acme.corp", {
+          extraForbiddenPatterns: [{ name: "corp-domain", pattern: statefulPattern }],
+          targetLabel: "site-data",
+        });
+        expect.unreachable();
+      } catch (error) {
+        expect(error).toBeInstanceOf(PublicLeakError);
+        const leakError = error as PublicLeakError;
+        expect(leakError.code).toBe("forbidden-pattern-detected");
+        expect(leakError.patternName).toBe("corp-domain");
+        expect(leakError.targetLabel).toBe("site-data");
+      }
+    }
+  });
+
+  test("property: redactPublicText output always satisfies assertPublicTextSafe", () => {
+    fc.assert(
+      fc.property(
+        fc.record({
+          user: fc.constantFrom("alice", "bob.dev", "user_1"),
+          secret: fc.stringMatching(/^[A-Za-z0-9]{10,18}$/),
+          placeholder: fc.constantFrom(undefined, "[REDACTED]", "MASKED_VALUE"),
+        }),
+        ({ user, secret, placeholder }) => {
+          const secrets = [{ key: "PROP_SECRET", value: secret }];
+          const raw = [
+            `-----BEGIN RSA PRIVATE KEY-----\n${secret}\n-----END RSA PRIVATE KEY-----`,
+            `Authorization: Bearer tok_${secret}`,
+            `Authorization: Basic dXNlcjpwYXNz==`,
+            `CF-Access-Client-Secret: ${secret}`,
+            `sk-1234567890 pk-1234567890 AKIAIOSFODNN7EXAMPLE AIzaSyD1234567890abcdefghij`,
+            `/home/${user}/repo /Users/${user}/work C:\\Users\\${user}\\code\\a.ts`,
+            `explicit=${secret}`,
+          ].join("\n");
+          const opts = {
+            secrets,
+            ...(placeholder === undefined ? {} : { placeholder }),
+          };
+          const clean = redactPublicText(raw, opts);
+          expect(() => assertPublicTextSafe(clean, opts)).not.toThrow();
+        },
+      ),
+      { numRuns: 30 },
+    );
   });
 });
 

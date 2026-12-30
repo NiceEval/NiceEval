@@ -129,6 +129,8 @@ export interface InspectionCellSnapshot {
   readonly assertionSummary?: InspectionAssertionSummary | null;
   /** Total workspace diff file change count recorded for this cell's Attempt, or `null` when unavailable. */
   readonly diffFileCount?: number | null;
+  /** First non-empty user message text recorded in this cell's Attempt, or `null` when unavailable. */
+  readonly firstUserPrompt?: string | null;
 }
 
 /** Complete snapshot of one Run including persisted Eval metadata and planned cells. */

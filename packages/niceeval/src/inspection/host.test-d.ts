@@ -1,5 +1,11 @@
 import { expectTypeOf } from "vitest";
-import { withInspectionQuery, withInspectionReader } from "./host.ts";
+import {
+  discoverProjectEvals,
+  exportPublicBundle,
+  withInspectionQuery,
+  withInspectionReader,
+  type DiscoveredProjectEval,
+} from "./host.ts";
 import type {
   InspectionExperimentSnapshot,
   InspectionExperimentSnapshotOptions,
@@ -7,6 +13,7 @@ import type {
   InspectionQuery,
   InspectionReader,
   InspectionSuccessDocumentFor,
+  PublicInspectionBundleV1,
 } from "./public.ts";
 
 // @feature docs/feature/inspection/README.md#exact-read-and-comparison
@@ -35,4 +42,9 @@ export function inspectionHostTypes(cwd: string) {
       return reader.readExperimentSnapshot("exp", options);
     }),
   ).toEqualTypeOf<Promise<InspectionExperimentSnapshot>>();
+
+  expectTypeOf(discoverProjectEvals({ cwd, prefix: "pilot" })).toEqualTypeOf<
+    Promise<readonly DiscoveredProjectEval[]>
+  >();
+  expectTypeOf(exportPublicBundle({ cwd })).toEqualTypeOf<Promise<PublicInspectionBundleV1>>();
 }

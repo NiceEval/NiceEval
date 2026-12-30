@@ -123,11 +123,12 @@ async test(t) {
 
 | 对象 | 常用字段 |
 |---|---|
-| `t` | 主 session 的 `reply`、`sessionId`、`events` |
-| session | `reply`、`sessionId`、该 session 的 `events` |
-| turn | `message`、`data`、`status`、`events`、`inputRequests`、`usage` |
+| `t` | 主 session 的 `reply`、`sessionId`、`events`、`turns` |
+| session | `reply`、`sessionId`、该 session 的 `events`、`turns` |
+| turn | `input`、`reply`、`data`、`status`、`events`、`inputRequests`、`usage` |
 
-`t.judge` 与 `t.grade` 默认也读取主 session。`t` 上的断言与用量覆盖本 Attempt 的全部 session。
+`t.turns` 与 `session.turns` 按执行顺序返回已完成 Turn 的只读冻结快照，方便多轮评测读取每轮 `input` 与 `reply`。
+`t.judge` 与 `t.grade` 默认也读取主 session；在显式传入材料的调用上设置 `includeTurns: true` 时，自动附带当前 session 的结构化会话投影作为 Judge 上下文。`t` 上的断言与用量覆盖本 Attempt 的全部 session。
 `turn.status` 为 `completed`、`failed` 或 `waiting`；`turn.usage` 是否存在取决于 Adapter 能否提供。
 
 `turn.inputRequests` 是该 Turn 事件流里全部 `input.requested` 的 request，按事件顺序排列，只读且深冻结。

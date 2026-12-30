@@ -18,7 +18,37 @@ export interface PublicRedactionOptions {
   /** Replace `/home/<user>/`, `/Users/<user>/`, and Windows `<drive>:/Users/<user>/` paths. Defaults to `true`. */
   readonly redactHomePaths?: boolean;
   readonly extraPatterns?: readonly PublicRedactionPattern[];
+  /**
+   * When set, normalize built-in `[redacted]`, `[redacted-key]`, `[redacted-private-key]`,
+   * `[redacted-cf-access-id]`, and `[redacted-<secret>]` placeholders to this string.
+   */
+  readonly placeholder?: string;
 }
+
+/** Named regular-expression check rejected fail-closed by `assertPublicTextSafe`. */
+export interface PublicForbiddenPattern {
+  readonly name: string;
+  readonly pattern: RegExp;
+}
+
+/** Options controlling fail-closed leak verification in `assertPublicTextSafe`. */
+export interface AssertPublicTextSafeOptions {
+  readonly secrets?: readonly PublicRedactionSecret[];
+  /** Reject residual credential patterns (private keys, API keys, auth headers, CF Access). Defaults to `true`. */
+  readonly checkCredentialPatterns?: boolean;
+  /** Reject unredacted Unix (`/Users/...`, `/home/...`) and Windows (`<drive>:/Users/...`) home paths. Defaults to `true`. */
+  readonly checkHomePaths?: boolean;
+  readonly extraForbiddenPatterns?: readonly PublicForbiddenPattern[];
+  readonly targetLabel?: string;
+  /** Custom placeholder accepted in place of `[redacted]` for auth header and Cloudflare Access checks. */
+  readonly placeholder?: string;
+}
+
+/** Machine-readable leak category reported by `PublicLeakError`. */
+export type PublicLeakErrorCode =
+  | "unredacted-credential-detected"
+  | "unredacted-home-path-detected"
+  | "forbidden-pattern-detected";
 
 /** Fail-closed error raised when a configured secret survives public serialization. */
 export class PublicRedactionError extends Error {
@@ -35,6 +65,26 @@ export class PublicRedactionError extends Error {
     );
     this.name = "PublicRedactionError";
     this.secretKey = secretKey;
+    this.targetLabel = targetLabel;
+  }
+}
+
+/** Fail-closed error raised when residual credentials, host home paths, or forbidden patterns survive serialization. */
+export class PublicLeakError extends Error {
+  readonly _tag = "PublicLeakError";
+  readonly code: PublicLeakErrorCode;
+  readonly patternName: string;
+  readonly targetLabel: string | undefined;
+
+  constructor(code: PublicLeakErrorCode, patternName: string, targetLabel?: string) {
+    super(
+      targetLabel === undefined
+        ? `Refusing to deliver public data: detected unredacted ${patternName}.`
+        : `Refusing to deliver ${targetLabel}: detected unredacted ${patternName}.`,
+    );
+    this.name = "PublicLeakError";
+    this.code = code;
+    this.patternName = patternName;
     this.targetLabel = targetLabel;
   }
 }
@@ -121,6 +171,61 @@ const HOME_PATH_PATTERNS: readonly PublicRedactionPattern[] = Object.freeze([
   { pattern: /[A-Za-z]:[\\/]+Users[\\/]+[^\\/\s"'<>]+[\\/]/gi, replacement: "C:/Users/[user]/" },
 ]);
 
+const PLACEHOLDER_NORMALIZE_PATTERN = /\[redacted(?:-[a-z0-9_.-]+)?\]/g;
+
+const STATIC_RESIDUAL_CREDENTIAL_PATTERNS: readonly PublicForbiddenPattern[] = Object.freeze([
+  { name: "private-key", pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
+  { name: "api-key-prefix", pattern: /\b(?:sk|pk)-[A-Za-z0-9_-]{8,}\b/ },
+  {
+    name: "github-token",
+    pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{16,}\b|\bgithub_pat_[A-Za-z0-9_]{16,}\b/,
+  },
+  { name: "aws-access-key", pattern: /\bAKIA[A-Z0-9]{16}\b/ },
+  { name: "google-api-key", pattern: /\bAIza[0-9A-Za-z_-]{20,}\b/ },
+  { name: "slack-token", pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/ },
+  {
+    name: "jwt",
+    pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?![A-Za-z0-9_-])/,
+  },
+  { name: "cf-access-id", pattern: /\b[0-9a-f]{32}\.access\b/i },
+]);
+
+const RESIDUAL_HOME_PATH_PATTERNS: readonly PublicForbiddenPattern[] = Object.freeze([
+  { name: "unix-home-path", pattern: /\/(?:Users|home)\/(?!\[user\]\/)[A-Za-z0-9._-]+\// },
+  {
+    name: "windows-home-path",
+    pattern: /(?<![A-Za-z])[A-Za-z]:[\\/]+Users[\\/]+(?!\[user\][\\/])[^\\/\s"'<>]+[\\/]/i,
+  },
+]);
+
+function escapeRegExpLiteral(literal: string): string {
+  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildAuthHeaderLeakPattern(placeholder: string | undefined): RegExp {
+  const allowed =
+    placeholder !== undefined && placeholder.length > 0
+      ? `\\[redacted\\b|${escapeRegExpLiteral(placeholder)}(?![A-Za-z0-9._~+/=-])`
+      : "\\[redacted\\b";
+  return new RegExp(`\\b(?:Bearer|Basic)\\s+(?!${allowed})[A-Za-z0-9._~+/=-]{8,}`, "i");
+}
+
+function buildCfAccessSecretLeakPattern(placeholder: string | undefined): RegExp {
+  const allowed =
+    placeholder !== undefined && placeholder.length > 0
+      ? `\\[redacted\\b|${escapeRegExpLiteral(placeholder)}(?=$|[\\s"'\`,;}\\\\])`
+      : "\\[redacted\\b";
+  return new RegExp(
+    `\\bCF-Access-Client-Secret(?:\\\\?["']?\\s*[:=]\\s*\\\\?["']?)(?!\\s*(?:${allowed}))[^\\s"'\`,;}\\\\]+`,
+    "i",
+  );
+}
+
+function testStatelessPattern(pattern: RegExp, input: string): boolean {
+  const flags = pattern.flags.replace(/[gy]/g, "");
+  return new RegExp(pattern.source, flags).test(input);
+}
+
 function normalizeSecrets(secrets: readonly PublicRedactionSecret[] | undefined): readonly PublicRedactionSecret[] {
   if (secrets === undefined || secrets.length === 0) return [];
   const seen = new Map<string, string>();
@@ -142,7 +247,15 @@ function applyPattern(input: string, entry: PublicRedactionPattern): string {
 
 /** Redacts credential patterns, host home paths, and explicit secrets from public text. */
 export function redactPublicText(input: string, options?: PublicRedactionOptions): string {
+  const placeholder = options?.placeholder;
   let out = input;
+  if (placeholder !== undefined && placeholder.length > 0) {
+    const authPlaceholder = new RegExp(
+      `\\b(Bearer|Basic)(\\s+)${escapeRegExpLiteral(placeholder)}(?=$|[\\s"'\`,;}\\]])`,
+      "gi",
+    );
+    out = out.replaceAll(authPlaceholder, "$1$2[redacted]");
+  }
   for (const entry of BUILTIN_CREDENTIAL_PATTERNS) {
     out = applyPattern(out, entry);
   }
@@ -158,8 +271,12 @@ export function redactPublicText(input: string, options?: PublicRedactionOptions
   }
   for (const secret of normalizeSecrets(options?.secrets)) {
     if (out.includes(secret.value)) {
-      out = out.replaceAll(secret.value, `[redacted-${secret.key.toLowerCase()}]`);
+      const replacement = placeholder ?? `[redacted-${secret.key.toLowerCase()}]`;
+      out = out.replaceAll(secret.value, () => replacement);
     }
+  }
+  if (placeholder !== undefined) {
+    out = out.replaceAll(PLACEHOLDER_NORMALIZE_PATTERN, () => placeholder);
   }
   return out;
 }
@@ -197,6 +314,47 @@ export function assertNoUnredactedSecrets(
   for (const secret of normalizeSecrets(secrets)) {
     if (serialized.includes(secret.value)) {
       throw new PublicRedactionError(secret.key, targetLabel);
+    }
+  }
+}
+
+/**
+ * Fail-closed gate verifying serialized public output contains no configured secrets,
+ * residual credential patterns, unredacted host home paths, or caller-specified forbidden patterns.
+ */
+export function assertPublicTextSafe(serialized: string, options?: AssertPublicTextSafeOptions): void {
+  const targetLabel = options?.targetLabel;
+  if (options?.secrets !== undefined && options.secrets.length > 0) {
+    assertNoUnredactedSecrets(serialized, options.secrets, targetLabel);
+  }
+
+  if (options?.checkCredentialPatterns !== false) {
+    for (const entry of STATIC_RESIDUAL_CREDENTIAL_PATTERNS) {
+      if (entry.pattern.test(serialized)) {
+        throw new PublicLeakError("unredacted-credential-detected", entry.name, targetLabel);
+      }
+    }
+    if (buildAuthHeaderLeakPattern(options?.placeholder).test(serialized)) {
+      throw new PublicLeakError("unredacted-credential-detected", "auth-header", targetLabel);
+    }
+    if (buildCfAccessSecretLeakPattern(options?.placeholder).test(serialized)) {
+      throw new PublicLeakError("unredacted-credential-detected", "cf-access-secret", targetLabel);
+    }
+  }
+
+  if (options?.checkHomePaths !== false) {
+    for (const entry of RESIDUAL_HOME_PATH_PATTERNS) {
+      if (entry.pattern.test(serialized)) {
+        throw new PublicLeakError("unredacted-home-path-detected", entry.name, targetLabel);
+      }
+    }
+  }
+
+  if (options?.extraForbiddenPatterns !== undefined) {
+    for (const entry of options.extraForbiddenPatterns) {
+      if (testStatelessPattern(entry.pattern, serialized)) {
+        throw new PublicLeakError("forbidden-pattern-detected", entry.name, targetLabel);
+      }
     }
   }
 }

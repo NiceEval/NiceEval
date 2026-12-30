@@ -915,7 +915,7 @@ install -m 0755 "$d/tool" /usr/local/bin/tool\`))
 });
 
 // @feature docs/feature/lint/README.md#static-rules-determinism
-test("long static t.send() prompts warn above 15 words/characters and honor suppressions", async () => {
+test("long static t.send() prompts warn above 15 word-equivalent units and honor suppressions", async () => {
   const cwd = await createTempProject({
     "evals/short.eval.ts": `import { defineEval } from "niceeval";
 import { loadText } from "niceeval/loaders";
@@ -925,12 +925,14 @@ const dynamicPrompt = () => "one two three four five six seven eight nine ten el
 
 export default defineEval({
   async test(t) {
-    // Exactly 15 CJK characters (punctuation ignored)
-    await t.send("查询台北当前天气，温度使用摄氏度。");
+    // Exactly 30 CJK characters (Math.ceil(30 / 2) = 15, punctuation ignored)
+    await t.send("查询台北当前天气，顺便确认明天早晚温差和降雨概率，温度使用摄氏度。");
     // Exactly 15 English words (contractions, hyphens, underscores stay single words)
     await t.send("Don't break user_id or order-item while checking all nine remaining words right here today!");
-    // Mixed CJK (12) + non-CJK words (2) = 14 <= 15
-    await t.send("给 bank_support 接上 NiceEval 做对照，先对齐再动手！");
+    // Mixed CJK (23 -> 12 units) + non-CJK words (1) = 13 <= 15
+    await t.send("帮我建下周周报，目标写休假放松和远程跟进 Atlas 首周数据。");
+    // Mixed CJK (26 -> 13 units) + non-CJK words (2) = 15 <= 15
+    await t.send("给 bank_support 接上 NiceEval 做完整对照实验，先对齐全部核心需求再一起动手实现！");
     // Dynamic inputs must not false-positive
     await t.send(loaded);
     await t.send(dynamicPrompt());
@@ -950,13 +952,13 @@ const TOP_LEVEL_SPEC = [
 
 export default defineEval({
   async test(t) {
-    // 16 CJK chars
-    await t.send("查询台北当前天气，温度请使用摄氏度。"); // hit
+    // 31 CJK chars (Math.ceil(31 / 2) = 16)
+    await t.send("查询台北当前天气，顺便确认明天早晚温差和降雨概率，温度请使用摄氏度。"); // hit
     // 16 English words
     await t.send("Please inspect this repository and write a complete evaluation suite with detailed scoring criteria for release."); // hit
-    // Mixed: 16 CJK + 2 non-CJK = 18
-    await t.send("给 bank_support 接上 NiceEval 做对照实验，先对齐需求再动手"); // hit
-    // Top-level const array join
+    // Mixed: 32 CJK (16 units) + 2 non-CJK = 18
+    await t.send("给 bank_support 接上 NiceEval 做完整对照实验，先对齐全部需求并整理评分细则后再一起动手实现！"); // hit
+    // Top-level const array join (33 CJK chars -> 17 units)
     await t.send(TOP_LEVEL_SPEC); // hit
     // Local const + concatenation
     const localPart = "Please review every module and";
@@ -1004,9 +1006,10 @@ export default rows.map((row) =>
     expectedLines.map((line) => `evals/long.eval.ts:${line}`),
   );
   expect(hits.every((item) => item.severity === "warning" && item.tasteRef === "T-27")).toBe(true);
-  expect(hits[0]?.message).toContain("16 words/characters (limit 15)");
-  expect(hits[1]?.message).toContain("16 words/characters (limit 15)");
-  expect(hits[2]?.message).toContain("18 words/characters (limit 15)");
+  expect(hits[0]?.message).toContain("16 word-equivalent units (limit 15: ~15 words / ~30 CJK chars)");
+  expect(hits[1]?.message).toContain("16 word-equivalent units (limit 15: ~15 words / ~30 CJK chars)");
+  expect(hits[2]?.message).toContain("18 word-equivalent units (limit 15: ~15 words / ~30 CJK chars)");
+  expect(hits[0]?.suggestion).toContain("~15 words / ~30 CJK chars");
   expect(hits[0]?.suggestion).toContain("niceeval-lint-disable-next-line taste/long-send-prompt -- <reason>");
 });
 

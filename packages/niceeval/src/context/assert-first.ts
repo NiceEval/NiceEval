@@ -377,6 +377,7 @@ function judgeWithEvidence<Kind extends RuntimeKind>(
     return undefined;
   const { evidence, ...limits } = options as Readonly<Record<string, unknown>>;
   if ("context" in limits) throw new TypeError("judge() accepts either evidence or context, not both");
+  if ("includeTurns" in limits) throw new TypeError("judge() accepts either evidence or includeTurns, not both");
   return registerMaterialQA(check, select(evidence), rubric, limits) as MeasurementAssertionHandle<Kind>;
 }
 
@@ -474,6 +475,7 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind> {
   readonly reply: string;
   readonly sessionId: string | undefined;
   readonly events: readonly StreamEvent[];
+  readonly turns: readonly AssertFirstTurnHandle<Kind>[];
   readonly usage: EvalUsage;
   readonly toolCalls: ManagedToolCalls<"session">;
   readonly eventOccurrences: ManagedEventOccurrences<"session">;
@@ -502,8 +504,17 @@ export interface AssertFirstSessionHandle<Kind extends RuntimeKind> {
 export type JudgeRubricOptions = Omit<JudgeOptions, "rubric">;
 export type GradeRubricOptions = Omit<GradeOptions, "rubric">;
 
+type IncludeTurnsOptions<Options> = Options & {
+  readonly includeTurns?: boolean | undefined;
+};
+export type ScopedExplicitJudgeRubricOptions = IncludeTurnsOptions<JudgeRubricOptions>;
+export type ScopedExplicitGradeRubricOptions = IncludeTurnsOptions<GradeRubricOptions>;
+export type ScopedExplicitChecklistGradeOptions = IncludeTurnsOptions<ChecklistGradeOptions>;
+export type ScopedExplicitAnchorGradeOptions = IncludeTurnsOptions<AnchorGradeOptions>;
+
 type ScopedOptions<Options> = Options & {
   readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
+  readonly includeTurns?: true | undefined;
 };
 export type ScopedJudgeRubricOptions = ScopedOptions<JudgeRubricOptions>;
 export type ScopedGradeRubricOptions = ScopedOptions<GradeRubricOptions>;
@@ -532,19 +543,35 @@ export interface GradeFunction<Kind extends RuntimeKind> {
 
 /** Without explicit material, judges the conversation of its receiver: this Turn, this Session, or the main Session for `t`. */
 export interface ScopedJudgeFunction<Kind extends RuntimeKind, Context = unknown> extends JudgeFunction<Kind, Context> {
+  (
+    value: AssertionSubject<unknown>,
+    rubric: string,
+    options?: ScopedExplicitJudgeRubricOptions,
+  ): MeasurementAssertionHandle<Kind>;
   (rubric: string, options?: ScopedJudgeRubricOptions): MeasurementAssertionHandle<Kind>;
   (rubric: string, options: JudgeEvidenceOptions<"history" | ToolMatch | EventMatch>): MeasurementAssertionHandle<Kind>;
 }
 
 /** Without explicit material, scores the conversation of its receiver: this Turn, this Session, or the main Session for `t`. */
 export interface ScopedGradeFunction<Kind extends RuntimeKind> extends GradeFunction<Kind> {
+  (
+    value: AssertionSubject<unknown>,
+    rubric: string,
+    options?: ScopedExplicitGradeRubricOptions,
+  ): MeasurementAssertionHandle<Kind>;
+  (value: AssertionSubject<unknown>, options: ScopedExplicitAnchorGradeOptions): MeasurementAssertionHandle<Kind>;
+  (
+    value: AssertionSubject<unknown>,
+    criteria: readonly GradeCriterion[],
+    options?: ScopedExplicitChecklistGradeOptions,
+  ): MeasurementAssertionHandle<Kind>;
   (rubric: string, options?: ScopedGradeRubricOptions): MeasurementAssertionHandle<Kind>;
   (options: ScopedAnchorGradeOptions): MeasurementAssertionHandle<Kind>;
   (criteria: readonly GradeCriterion[], options?: ScopedChecklistGradeOptions): MeasurementAssertionHandle<Kind>;
 }
 
 /**
- * `t` drives the main Session: its reply, events and ID, and the conversation that `judge` and `grade` read by default.
+ * `t` drives the main Session: its reply, events, turns and ID, and the conversation that `judge` and `grade` read by default.
  * Its scoped assertions, `evidence` selections and usage cover every Session of the Attempt.
  */
 export type AssertFirstTestContext<Kind extends RuntimeKind> = {
@@ -553,6 +580,8 @@ export type AssertFirstTestContext<Kind extends RuntimeKind> = {
   readonly sessionId: string | undefined;
   /** The events of the main Session so far. */
   readonly events: readonly StreamEvent[];
+  /** The completed Turns of the main Session so far. */
+  readonly turns: readonly AssertFirstTurnHandle<Kind>[];
   user(definition: UserDefinition): UserHandle<Kind>;
   user(instructions: string, options?: UserOptions): UserHandle<Kind>;
   /** 登记当前 Attempt 后续封存证据需要隐藏的原文。每个值至少 8 个字符，实际发送内容保持原样。 */
@@ -2206,13 +2235,42 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
   const check = core.context.check;
   const judge = core.context.judge;
   const grade = core.context.grade;
-  /** Adds the receiver's conversation as material when the author passes none. */
+  const extractOwnOption = (
+    label: "judge" | "grade",
+    options: Readonly<Record<string, unknown>>,
+    key: "includeTurns" | "context",
+  ): { readonly found: boolean; readonly value: unknown; readonly rest: Readonly<Record<string, unknown>> } => {
+    if (!Object.hasOwn(options, key)) return { found: false, value: undefined, rest: options };
+    const descriptor = Reflect.getOwnPropertyDescriptor(options, key);
+    if (descriptor === undefined || !("value" in descriptor)) {
+      throw new TypeError(`${label}() options.${key} must be a data property`);
+    }
+    const rest: Record<PropertyKey, unknown> = {};
+    for (const ownKey of Reflect.ownKeys(options)) {
+      if (ownKey === key) continue;
+      const own = Reflect.getOwnPropertyDescriptor(options, ownKey);
+      if (own !== undefined) Object.defineProperty(rest, ownKey, own);
+    }
+    return { found: true, value: descriptor.value, rest };
+  };
+  const extractIncludeTurns = (
+    label: "judge" | "grade",
+    options: Readonly<Record<string, unknown>>,
+  ): { readonly includeTurns: boolean | undefined; readonly rest: Readonly<Record<string, unknown>> } => {
+    const extracted = extractOwnOption(label, options, "includeTurns");
+    if (!extracted.found) return { includeTurns: undefined, rest: options };
+    if (extracted.value !== undefined && typeof extracted.value !== "boolean") {
+      throw new TypeError(`${label}() options.includeTurns must be a boolean`);
+    }
+    return { includeTurns: extracted.value, rest: extracted.rest };
+  };
+  /** Adds the receiver's conversation as material when the author passes none or sets `includeTurns: true`. */
   const scopedMaterialArgs = (
     label: "judge" | "grade",
     args: readonly unknown[],
     readConversation: () => unknown,
   ): readonly unknown[] => {
-    const [first, second] = args;
+    const [first, second, third] = args;
     const isOptions = (value: unknown): value is Readonly<Record<string, unknown>> =>
       typeof value === "object" && value !== null && !Array.isArray(value) && managedScoreMatchOf(value) === undefined;
     const isScale = (value: unknown) =>
@@ -2222,14 +2280,46 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     const isScopedAnchors = typeof first === "string" && isOptions(second) && "context" in second;
     const isExplicit = args.length > 2 || (args.length === 2 && isScale(second) && !isScopedAnchors);
     // judge() and grade() report a ready-made Match in either position.
-    if (isExplicit || args.some((value) => managedScoreMatchOf(value) !== undefined)) return args;
+    if (args.some((value) => managedScoreMatchOf(value) !== undefined)) return args;
+    const attachTurns = (subject: unknown): unknown => {
+      runtime.assertAuthoringOpen();
+      assertAssertionSubject(subject, label);
+      if (subject === undefined) throw new TypeError("Judge material cannot contain undefined");
+      const conversation = readConversation();
+      return subject === conversation ? conversation : { conversation, context: subject };
+    };
+    if (isExplicit) {
+      if (args.length > 3) return args;
+      // Anchor-only explicit form: grade(material, { anchors, includeTurns?, ... })
+      if (label === "grade" && isOptions(second) && "anchors" in second) {
+        if (args.length === 3 && third !== undefined) return args;
+        const { includeTurns, rest } = extractIncludeTurns(label, second);
+        if (includeTurns === undefined && rest === second) return args;
+        const subject = includeTurns === true ? attachTurns(first) : first;
+        return [subject, rest];
+      }
+      if (args.length === 3 && isOptions(third)) {
+        const { includeTurns, rest } = extractIncludeTurns(label, third);
+        if (includeTurns === undefined && rest === third) return args;
+        const subject = includeTurns === true ? attachTurns(first) : first;
+        return Reflect.ownKeys(rest).length === 0 ? [subject, second] : [subject, second, rest];
+      }
+      return args;
+    }
     if (!isScale(first)) return [readConversation(), ...args];
     const options = isOptions(first) ? first : second;
     if (options !== undefined && !isOptions(options)) throw new TypeError(`${label}() options must be a plain object`);
-    const { context, ...rest } = options ?? {};
+    const { includeTurns, rest: withoutIncludeTurns } =
+      options === undefined ? { includeTurns: undefined, rest: {} } : extractIncludeTurns(label, options);
+    if (includeTurns === false) {
+      throw new TypeError(
+        `${label}() without explicit material always evaluates the conversation; includeTurns cannot be false`,
+      );
+    }
+    const { value: context, rest } = extractOwnOption(label, withoutIncludeTurns, "context");
     const material = context === undefined ? readConversation() : { conversation: readConversation(), context };
     if (isOptions(first)) return [material, rest];
-    return Object.keys(rest).length === 0 ? [material, first] : [material, first, rest];
+    return Reflect.ownKeys(rest).length === 0 ? [material, first] : [material, first, rest];
   };
   const createScopedJudge = <Kind extends RuntimeKind, S extends AssertionScope>(
     scopedCheck: object,
@@ -2287,6 +2377,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     queuedDrives: number;
     readonly session: RunSession;
     readonly turns: MatcherScopeTurn[];
+    readonly turnHandles: AssertFirstTurnHandle<RuntimeKind>[];
     started: boolean;
     inFlight: number;
     failed: boolean;
@@ -2809,6 +2900,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     );
     bindScopedJudgeAgentTarget(runtime, handle, () => ({ reply: snapshot.output }));
     scope.latestTurn = handle;
+    scope.turnHandles.push(handle);
     turnOwners.set(handle, { scope, turnId: observed.turnId });
     return handle;
   };
@@ -3196,6 +3288,9 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         get events() {
           return Object.freeze([...session.events]);
         },
+        get turns() {
+          return Object.freeze([...scope.turnHandles]) as readonly AssertFirstTurnHandle<Kind>[];
+        },
         get usage() {
           return readSessionUsage();
         },
@@ -3268,6 +3363,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     toolScopeCache: undefined,
     session: manager.primary,
     turns: [],
+    turnHandles: [],
     started: false,
     inFlight: 0,
     failed: false,
@@ -3414,6 +3510,9 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
     get events() {
       return primary.events;
     },
+    get turns() {
+      return primary.turns;
+    },
     get elapsedMs() {
       return core.context.elapsedMs;
     },
@@ -3435,6 +3534,7 @@ export function createAssertFirstEvalContext(deps: AssertFirstContextDeps): {
         toolScopeCache: undefined,
         session: manager.newSession(),
         turns: [],
+        turnHandles: [],
         started: false,
         inFlight: 0,
         failed: false,

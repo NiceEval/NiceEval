@@ -6,7 +6,7 @@ import { childNodes, type SyntaxNode } from "../runner/source-normalization.ts";
 import { callArguments, identifierName, nodesOf, objectProperty, staticString, unwrap } from "./ast-utils.ts";
 import { calledMethod, type EmitDiagnostic, type InlineEvalTest } from "./eval-body.ts";
 
-/** Maximum CJK characters plus non-CJK words allowed before warning about an oversized prompt. */
+/** Maximum word-equivalent units (~15 words / ~30 CJK chars) allowed before warning about an oversized prompt. */
 export const LONG_SEND_PROMPT_LIMIT = 15;
 
 const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
@@ -20,15 +20,18 @@ export interface ExtractedPrompt {
   readonly exact: boolean;
 }
 
-/** Counts CJK characters individually and remaining alphanumeric words as one unit each. */
+/**
+ * Counts prompt length in word-equivalent units: CJK characters are counted at
+ * word density (`Math.ceil(cjkCount / 2)`), plus each remaining alphanumeric word.
+ */
 export function countPromptUnits(text: string): number {
-  let count = 0;
+  let cjkCount = 0;
   const withoutCjk = text.replace(CJK_CHAR, () => {
-    count += 1;
+    cjkCount += 1;
     return " ";
   });
-  count += withoutCjk.match(NON_CJK_WORD)?.length ?? 0;
-  return count;
+  const nonCjkWords = withoutCjk.match(NON_CJK_WORD)?.length ?? 0;
+  return Math.ceil(cjkCount / 2) + nonCjkWords;
 }
 
 export function extractStaticPrompt(raw: unknown, bindings: Bindings, depth = 0): ExtractedPrompt | undefined {
@@ -126,8 +129,9 @@ export function extractStaticPrompt(raw: unknown, bindings: Bindings, depth = 0)
 }
 
 /**
- * Warns when a static prompt passed to `send(...)` exceeds 15 words/characters,
- * which often indicates a packed specification or implementation leakage.
+ * Warns when a static prompt passed to `send(...)` exceeds 15 word-equivalent units
+ * (~15 words / ~30 CJK chars), which often indicates a packed specification or
+ * implementation leakage.
  */
 export function lintLongSendPrompt(input: {
   readonly eval: InlineEvalTest;
@@ -174,12 +178,12 @@ export function lintLongSendPrompt(input: {
     const firstArg = callArguments(call)[0];
     const extracted = extractStaticPrompt(firstArg, bindings);
     if (extracted === undefined) continue;
-    const count = extracted.segments.reduce((sum, segment) => sum + countPromptUnits(segment), 0);
+    const count = countPromptUnits(extracted.segments.join(" "));
     if (count <= LONG_SEND_PROMPT_LIMIT) continue;
     input.emit(
       call.start,
-      `t.send() prompt has ${count} words/characters (limit ${LONG_SEND_PROMPT_LIMIT}), which may pack a specification or leak implementation details into one turn.`,
-      'Keep t.send() close to a short natural user message (~15 words/characters). Move environment conventions to Sandbox AGENTS.md or config, use t.user() for multi-turn clarification, or add "// niceeval-lint-disable-next-line taste/long-send-prompt -- <reason>" if a longer prompt is intentional.',
+      `t.send() prompt has ${count} word-equivalent units (limit ${LONG_SEND_PROMPT_LIMIT}: ~${LONG_SEND_PROMPT_LIMIT} words / ~${LONG_SEND_PROMPT_LIMIT * 2} CJK chars), which may pack a specification or leak implementation details into one turn.`,
+      'Keep t.send() close to a short natural user message (~15 words / ~30 CJK chars). Move environment conventions to Sandbox AGENTS.md or config, use t.user() for multi-turn clarification, or add "// niceeval-lint-disable-next-line taste/long-send-prompt -- <reason>" if a longer prompt is intentional.',
     );
   }
 }
