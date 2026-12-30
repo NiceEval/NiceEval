@@ -11,7 +11,7 @@ const sandbox = defineSandbox({
   create: () =>
     Effect.promise(async () => {
       const provider = await createReadLimitedSandbox();
-      await provider.runShellOrThrow("rm -f fixture/fail-reads");
+      await provider.runShell("rm -f fixture/fail-reads");
       return {
         ...provider,
         async readBytes(path: string) {

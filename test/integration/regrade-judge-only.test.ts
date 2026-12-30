@@ -255,7 +255,14 @@ const KINDS: Record<string, Author> = {
       .label("rubric"),
   "a long checklist": (t) =>
     t
-      .check("text", defineGrade(Array.from({ length: 40 }, (_, index) => ({ point: `p${index}`, weight: index + 1 }))))
+      .check(
+        "text",
+        defineGrade([
+          { point: "p0", weight: 1 },
+          { point: "p1", weight: 2 },
+          ...Array.from({ length: 38 }, (_, index) => ({ point: `p${index + 2}`, weight: index + 3 })),
+        ]),
+      )
       .score(1),
   "a yes or no question": (t) => t.check({ b: 1, a: [null, true] }, defineJudge("Is it fine?")).gate(1),
   "a diagnostic": (t) => t.check("x", defineJudge("Note this", { maxMaterialBytes: 200 })).recordOnly(),

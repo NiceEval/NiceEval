@@ -1,9 +1,9 @@
 import { Effect } from "effect";
-import { defineSandbox, type CustomCaseMaterializeResult, type Sandbox } from "niceeval/sandbox";
+import { defineSandbox, type CustomCaseMaterializeResult, type CustomProviderSandbox } from "niceeval/sandbox";
 
-// Providers supply primitive I/O. NiceEval derives content upload and throwing
-// command helpers when it constructs the Sandbox exposed to an Eval or Agent.
-declare const provider: Omit<Sandbox, "upload" | "runCommandOrThrow" | "runShellOrThrow">;
+// Providers supply primitive I/O. NiceEval derives content upload, default
+// non-zero exit enforcement, and background commands when constructing Sandbox.
+declare const provider: CustomProviderSandbox;
 
 defineSandbox({
   name: "public-custom-provider",

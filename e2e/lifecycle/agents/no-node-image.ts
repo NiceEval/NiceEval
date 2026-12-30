@@ -18,7 +18,7 @@ export const noNodeAgent = defineSandboxAgent({
   send: async (_input, ctx) => {
     if (journal === undefined) throw new Error("NICEEVAL_E2E_NO_NODE_JOURNAL is required");
     // An instance shared by two Attempts would already contain this file.
-    const inside = await ctx.sandbox.runShellOrThrow(
+    const inside = await ctx.sandbox.runShell(
       "set -eu; test ! -e /tmp/used; touch /tmp/used; cat /opt/prepared-token; cat /etc/hostname",
       { signal: ctx.signal },
     );

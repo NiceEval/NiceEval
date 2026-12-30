@@ -23,7 +23,11 @@ const sandboxOperations = {
 
 function transcriptSandbox(
   bin: string,
-  runCommand: Sandbox["runCommand"],
+  runCommand: (
+    cmd: string,
+    args?: readonly string[],
+    opts?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions,
+  ) => Promise<import("../../packages/niceeval/src/sandbox/types.ts").CommandResult>,
   readText: Sandbox["readText"] = unsupported,
 ): Sandbox {
   return {
@@ -31,8 +35,8 @@ function transcriptSandbox(
     sandboxId: "openclaw-fixture",
     workdir: "/workspace",
     otlpHost: null,
-    runShell: async () => ({ stdout: bin, stderr: "", exitCode: 0 }),
-    runCommand,
+    runShell: (async () => ({ stdout: bin, stderr: "", exitCode: 0 as const })) as Sandbox["runShell"],
+    runCommand: runCommand as Sandbox["runCommand"],
     readText,
     upload: unsupported,
     uploadFile: unsupported,

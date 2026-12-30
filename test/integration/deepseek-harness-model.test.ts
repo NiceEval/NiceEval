@@ -25,20 +25,20 @@ function jsonLines(...frames: object[]): string {
 
 function coldStartSandbox(): Sandbox {
   const files = new Map<string, string>();
-  const success = (stdout: string) => ({ stdout, stderr: "", exitCode: 0 });
+  const success = (stdout: string) => ({ stdout, stderr: "", exitCode: 0 as const });
   return {
     sandboxId: "dsh-loopback",
     workdir: "/workspace",
     otlpHost: null,
-    runShell: async (script) => {
+    runShell: (async (script: string) => {
       if (script.startsWith('test -n "$HOME"')) return success("/home/user");
       if (script.includes("command -v 'dsh'")) return success("/bin/dsh");
       return success("");
-    },
+    }) as Sandbox["runShell"],
     async writeText(path, text) {
       files.set(path, text);
     },
-    async runCommand(bin, args = [], options) {
+    runCommand: (async (bin: string, args: readonly string[] = [], options?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions) => {
       expect(bin).toBe("/bin/dsh");
       expect(args).toContain("--json");
       const patchArg = args.indexOf("--patch");
@@ -53,7 +53,7 @@ function coldStartSandbox(): Sandbox {
         body: JSON.stringify({ model: entries[0].config.model }),
       });
       return success(await response.text());
-    },
+    }) as Sandbox["runCommand"],
     startCommand: unsupported,
     startShell: unsupported,
     readText: unsupported,
@@ -289,13 +289,13 @@ test("DeepSeek Harness reports native plugin activation warnings and preserves a
   const compatibilityWarning = 'dsh: disabling profile plugin row "fixture-incompatible": incompatible runtime';
   const bundleWarning = 'dsh: skipping profile bundle "niceeval-dsh-broken-bundle": missing its patch file';
   const activationWarning = "fixture-broken (niceeval-dsh-broken-bundle): failed to import";
-  const sandbox = {
+  const sandbox: Sandbox = {
     ...coldStartSandbox(),
-    runCommand: async () => ({
+    runCommand: (async () => ({
       stdout: jsonLines(opening, final),
       stderr: `${compatibilityWarning}\n${bundleWarning}\ndsh: warning: 1 entry did not activate\n${activationWarning}\nunrelated stderr\n`,
-      exitCode: 0,
-    }),
+      exitCode: 0 as const,
+    })) as Sandbox["runCommand"],
   };
   type Diagnostic = Parameters<ReturnType<typeof sendContext>["diagnostic"]>[0];
   const diagnostics: Diagnostic[] = [];
@@ -324,13 +324,13 @@ test.each([
   const agent = deepSeekHarnessAgent({ apiKey: "fixture-key" });
   if (agent.kind !== "sandbox") throw new Error("Expected a Sandbox Agent");
   const frames = [{ type: "status", phase: "turn_start", turn: 1 }, { type: "text", text: "partial reply" }];
-  const sandbox = {
+  const sandbox: Sandbox = {
     ...coldStartSandbox(),
-    runCommand: async () => ({
+    runCommand: (async () => ({
       stdout: jsonLines(opening, ...frames, ...(terminal === undefined ? [] : [terminal])),
       stderr: "",
       exitCode,
-    }),
+    })) as Sandbox["runCommand"],
   };
   const context = sendContext(sandbox);
   await agent.before?.(sandbox, { ...context, reportInstallation: noop });

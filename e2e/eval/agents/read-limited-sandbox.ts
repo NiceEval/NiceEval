@@ -2,13 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile, access, cp } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { acquireProcessFileLock } from "@niceeval/testkit";
-import type {
-  CommandOptions,
-  CommandResult,
-  CustomProviderSandbox,
-  Sandbox,
-  SuccessfulCommandResult,
-} from "niceeval/sandbox";
+import type { CommandOptions, CommandResult, CustomProviderSandbox } from "niceeval/sandbox";
 
 const MAXIMUM_SINGLE_READ_BYTES = 4_000_000;
 const HOST_LEDGER_LOCK = "/tmp/niceeval-e2e-host-sandbox-ledger.lock";
@@ -75,8 +69,8 @@ function runProcess(
   });
 }
 
-/** The experiments also call the checked command forms on this fixture directly. */
-type ReadLimitedSandbox = CustomProviderSandbox & Pick<Sandbox, "runCommandOrThrow" | "runShellOrThrow">;
+/** The experiments also run commands on this fixture directly. */
+type ReadLimitedSandbox = CustomProviderSandbox;
 
 /** Test-only custom provider whose file API rejects every read over 4,000,000 bytes. */
 export async function createReadLimitedSandbox(workdir = process.cwd()): Promise<ReadLimitedSandbox> {
@@ -109,12 +103,6 @@ export async function createReadLimitedSandbox(workdir = process.cwd()): Promise
     runProcess(workdir, controlledEnv, command, args, options);
   const runShell = (script: string, options: CommandOptions = {}) =>
     runProcess(workdir, controlledEnv, "bash", ["-c", script], options);
-  const orThrow = async (result: Promise<CommandResult>): Promise<SuccessfulCommandResult> => {
-    const settled = await result;
-    if (settled.exitCode !== 0)
-      throw new Error(settled.stderr || settled.stdout || `command exited ${settled.exitCode}`);
-    return { ...settled, exitCode: 0 };
-  };
   const readBytes = async (path: string): Promise<Uint8Array> => {
     const bytes = await readFile(pathIn(workdir, path));
     if (bytes.byteLength > MAXIMUM_SINGLE_READ_BYTES) {
@@ -133,8 +121,6 @@ export async function createReadLimitedSandbox(workdir = process.cwd()): Promise
     otlpHost: "localhost",
     runCommand,
     runShell,
-    runCommandOrThrow: (command, args, options) => orThrow(runCommand(command, args, options)),
-    runShellOrThrow: (script, options) => orThrow(runShell(script, options)),
     readText: (path) => readFile(pathIn(workdir, path), "utf8"),
     writeText: (path, content) => writeBytes(path, Buffer.from(content, "utf8")),
     readBytes,

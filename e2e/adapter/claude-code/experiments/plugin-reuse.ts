@@ -25,7 +25,7 @@ const agent = claudeCodeAgent({
   before: [
     async (sb, context) => {
       context.onCleanup(async (cleanupSandbox) => {
-        await cleanupSandbox.runShellOrThrow(`
+        await cleanupSandbox.runShell(`
           set -eu
           if [ -s ${EMULATE_LOCAL_PID} ]; then
             pid="$(cat ${EMULATE_LOCAL_PID})"
@@ -44,7 +44,7 @@ const agent = claudeCodeAgent({
           rm -f ${EMULATE_LOCAL_PID} ${EMULATE_LOCAL_LOG}
         `);
       });
-      await sb.runShellOrThrow(`
+      await sb.runShell(`
         set -eu
         nohup env \
           EMULATE_API_PATH=${reuseEmulateRoot}/dist/api.js \

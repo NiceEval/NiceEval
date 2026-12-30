@@ -9,7 +9,7 @@ export default defineExperiment({
     evidenceCoverage: completeEvidenceCoverage,
     tracing: { protocol: "http/json" },
     async send(_input, ctx) {
-      await ctx.sandbox.runCommandOrThrow("node", [
+      await ctx.sandbox.runCommand("node", [
         "-e",
         `
         const start = BigInt(Date.now()) * 1000000n;

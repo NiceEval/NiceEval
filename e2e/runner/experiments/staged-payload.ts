@@ -48,7 +48,7 @@ export default defineExperiment({
           if (allocated >= 32 * 1024 * 1024) {
             throw new Error(`staged upload materialized a payload-sized buffer: ${allocated}`);
           }
-          await sandbox.runShellOrThrow(
+          await sandbox.runShell(
             "test $(wc -c < /tmp/staged-payload.bin) = 50331648 && touch /tmp/staged-payload-ready",
           );
         },
