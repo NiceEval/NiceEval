@@ -140,8 +140,6 @@ export const AUTHOR_SURFACE = {
     workdir: "sandbox",
     runCommand: "sandbox",
     runShell: "sandbox",
-    runCommandOrThrow: "sandbox",
-    runShellOrThrow: "sandbox",
     startCommand: "sandbox",
     startShell: "sandbox",
     readText: "sandbox",
@@ -163,7 +161,6 @@ export const AUTHOR_SURFACE = {
   } satisfies Surface<UserHandle<"score">>,
   /** Steps are queued here; the conversation itself is one `agentJudge` interaction. */
   agentJudgeReview: {
-    chat: "agent-judge",
     judge: "agent-judge",
     grade: "agent-judge",
   } satisfies Surface<JudgeAgentReview<"score">>,

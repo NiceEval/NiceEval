@@ -60,22 +60,18 @@ async function withAgent(
     sandboxId: "agy-protocol-fixture",
     workdir: "/workspace",
     otlpHost: null,
-    runShell: async () => protocolResult(["/usr/local/bin/agy"]),
-    runCommandOrThrow: async (bin, args = []) => {
-      if (bin === "mktemp") return { stdout: "/tmp/agy-protocol-home", stderr: "", exitCode: 0 };
+    runShell: (async () => protocolResult(["/usr/local/bin/agy"])) as Sandbox["runShell"],
+    runCommand: (async (bin: string, args: readonly string[] = [], options?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions) => {
+      if (bin === "mktemp") return { stdout: "/tmp/agy-protocol-home", stderr: "", exitCode: 0 as const };
       if (bin === "rm") {
         for (const path of files.keys()) if (path.startsWith(args[2] + "/")) files.delete(path);
-        return { stdout: "", stderr: "", exitCode: 0 };
+        return { stdout: "", stderr: "", exitCode: 0 as const };
       }
-      throw new Error(`Unexpected Sandbox command ${bin}`);
-    },
-    runCommand: async (bin, args = [], options) => {
       if (bin !== "/usr/local/bin/agy") throw new Error(`Unexpected Sandbox command ${bin}`);
       return await run(args, options);
-    },
+    }) as Sandbox["runCommand"],
     pathExists: async (path) => files.has(path),
     writeText: async (path, value) => { files.set(path, value); },
-    runShellOrThrow: unsupported,
     startCommand: unsupported,
     startShell: unsupported,
     readText: unsupported,

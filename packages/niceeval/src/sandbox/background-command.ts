@@ -74,26 +74,32 @@ export function dispatchBackgroundCommand(input: {
       input.onSettled?.();
     }
   })();
-  const wait: BackgroundCommand["wait"] = async (options) => {
+  const waitRaw = async (options?: { readonly signal?: AbortSignal | undefined }): Promise<CommandResult> => {
     const terminal = await waitForCommand(outcome, options?.signal);
     if (terminal.status === "failed") throw terminal.error;
     return terminal.result;
   };
+  const wait = (async (options?: {
+    readonly signal?: AbortSignal | undefined;
+    readonly allowNonZero?: boolean | undefined;
+  }) => {
+    options?.signal?.throwIfAborted();
+    if (options?.allowNonZero === true) {
+      return waitRaw(options);
+    }
+    input.onChecked?.();
+    const result = await waitRaw(options);
+    return successfulCommandResult(
+      result,
+      input.diagnosticSensitiveValues?.() ?? commandSensitiveValues(input.options),
+    );
+  }) as BackgroundCommand["wait"];
   return {
     command: input.command,
     get settled() {
       return settled;
     },
     wait,
-    async waitOrThrow(options) {
-      options?.signal?.throwIfAborted();
-      input.onChecked?.();
-      const result = await wait(options);
-      return successfulCommandResult(
-        result,
-        input.diagnosticSensitiveValues?.() ?? commandSensitiveValues(input.options),
-      );
-    },
     async kill() {
       if (settled && !killController.signal.aborted) return;
       killController.abort(killReason);
@@ -120,10 +126,12 @@ export function backgroundCommandOperations(
     });
   return {
     async startCommand(command, args, options) {
-      return start(command, args, options, (opts) => commands.runCommand(command, args, opts));
+      return start(command, args, options, (opts) =>
+        commands.runCommand(command, args, { ...opts, allowNonZero: true }),
+      );
     },
     async startShell(script, options) {
-      return start(script, undefined, options, (opts) => commands.runShell(script, opts));
+      return start(script, undefined, options, (opts) => commands.runShell(script, { ...opts, allowNonZero: true }));
     },
   };
 }

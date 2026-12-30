@@ -68,10 +68,9 @@ export interface AgentJudgeReviewStart {
 }
 
 type Submitted = NonNullable<AgentJudgeAudit["submission"]>;
-type ReviewStep = { readonly message: string } & (
-  | { readonly kind: "chat" }
-  | { readonly kind: "judge"; readonly key: string }
-  | { readonly kind: "grade"; readonly key: string; readonly anchors: readonly GradeAnchor[] }
+type ReviewStep = { readonly message: string; readonly key: string } & (
+  | { readonly kind: "judge" }
+  | { readonly kind: "grade"; readonly anchors: readonly GradeAnchor[] }
 );
 const stepPrompt = (step: ReviewStep) =>
   canonical({ kind: step.kind, message: step.message, ...(step.kind === "grade" ? { anchors: step.anchors } : {}) });
@@ -237,7 +236,7 @@ export class AgentJudgeSession {
       steps: this.steps.map((step) => ({
         kind: step.kind,
         message: redact?.(step.message) ?? step.message,
-        key: step.kind === "chat" ? null : step.key,
+        key: step.key,
         anchors: step.kind === "grade" ? mapEvidenceText(step.anchors, redact) : null,
       })),
       images: this.images().map((image) =>
@@ -270,12 +269,6 @@ export class AgentJudgeSession {
     this.problem ??= { state, code, message };
     this.abortAgent();
     this.controller?.abort();
-  }
-
-  chat(message: string): void {
-    if (typeof message !== "string" || message.trim() === "")
-      throw new TypeError("Agent Judge chat message must be non-empty");
-    this.steps.push({ kind: "chat", message });
   }
 
   register(
@@ -327,7 +320,7 @@ export class AgentJudgeSession {
     this.cancelledKeys.add(key);
     const keyIndex = this.keys.indexOf(key);
     if (keyIndex >= 0) this.keys.splice(keyIndex, 1);
-    const stepIndex = this.steps.findIndex((step) => step.kind !== "chat" && step.key === key);
+    const stepIndex = this.steps.findIndex((step) => step.key === key);
     if (stepIndex >= 0) this.steps.splice(stepIndex, 1);
     this.stepEntryIndex.delete(key);
     const head = this.keys[0];
@@ -363,7 +356,7 @@ export class AgentJudgeSession {
     const payload: AgentJudgeAudit = {
       trace: { state: "reference", entryIndex: this.entryIndex, digest: agentJudgeDigest(canonical(trace)) },
       criterion: key,
-      prompt: trace.steps.find((step) => step.kind !== "chat" && step.key === key)!.message,
+      prompt: trace.steps.find((step) => step.key === key)!.message,
       submission: this.redactPiEvidence(this.submissions.get(key) ?? null, redact),
       result: mapEvidenceText(this.results.get(key) ?? { state: "interrupted" }, redact),
     };
@@ -779,11 +772,10 @@ export class AgentJudgeSession {
           captureSession();
         }
       });
-      const lastQuestion = this.steps.findLastIndex((step) => step.kind !== "chat");
       for (const [index, step] of this.steps.entries()) {
-        if (index > lastQuestion || signal.aborted || this.closed || this.problem !== undefined) break;
+        if (signal.aborted || this.closed || this.problem !== undefined) break;
         this.currentStep = index + 1;
-        this.currentKey = step.kind === "chat" ? undefined : step.key;
+        this.currentKey = step.key;
         this.currentTurns = 0;
         this.currentFailure = undefined;
         const submitTool = agent.agent.state.tools.find((tool) => tool.name === "submit_evaluation");
@@ -792,10 +784,7 @@ export class AgentJudgeSession {
           submitTool.parameters = (
             step.kind === "judge" ? binaryParameters : gradeParameters
           ) as import("@earendil-works/pi-coding-agent").ToolDefinition["parameters"];
-        this.timingPrompt = this.timingSession?.child(
-          "agent-judge.prompt",
-          step.kind === "chat" ? undefined : Number(step.key),
-        );
+        this.timingPrompt = this.timingSession?.child("agent-judge.prompt", Number(step.key));
         let timingOutcome: JudgeTimingOutcome = "completed";
         try {
           await prompt(stepPrompt(step), signal);
@@ -809,7 +798,7 @@ export class AgentJudgeSession {
           this.timingPrompt = undefined;
         }
         captureSession();
-        if (step.kind !== "chat" && !this.submissions.has(step.key))
+        if (!this.submissions.has(step.key))
           this.results.set(
             step.key,
             this.problem ??

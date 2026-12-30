@@ -37,6 +37,9 @@ export type GradeCriterion =
       readonly weight?: number | undefined;
     };
 
+/** Checklist of at least two independently checked criteria; use defineJudge() or judge() for a single binary criterion. */
+export type GradeChecklist = readonly [GradeCriterion, GradeCriterion, ...GradeCriterion[]];
+
 /** Defines a reusable rubric and resource budgets; explicit anchors must increase strictly and include both 0 and 1. */
 export interface GradeOptions {
   readonly rubric: string;
@@ -146,10 +149,10 @@ function buildChecklistGrade(
 
 /** Defines a reusable score from 0 to 1: a rubric, a checklist, or anchors. Register it with check(). */
 export function defineGrade(rubric: string, options?: Omit<GradeOptions, "rubric">): JudgeDefinition;
-export function defineGrade(criteria: readonly GradeCriterion[], options?: ChecklistGradeOptions): JudgeDefinition;
+export function defineGrade(criteria: GradeChecklist, options?: ChecklistGradeOptions): JudgeDefinition;
 export function defineGrade(options: GradeOptions | AnchorGradeOptions): JudgeDefinition;
 export function defineGrade(
-  rubricOrOptions: string | readonly GradeCriterion[] | GradeOptions | AnchorGradeOptions,
+  rubricOrOptions: string | GradeChecklist | GradeOptions | AnchorGradeOptions,
   maybeOptions?: Omit<GradeOptions, "rubric"> | ChecklistGradeOptions,
   ...extra: readonly unknown[]
 ): JudgeDefinition {

@@ -111,6 +111,7 @@ type GradeCriterion =
       readonly point: string;
       readonly weight?: number;
     };
+type GradeChecklist = readonly [GradeCriterion, GradeCriterion, ...GradeCriterion[]];
 interface GradeOptions {
   readonly rubric: string;
   readonly anchors?: GradeAnchorsInput;
@@ -128,14 +129,16 @@ interface ChecklistGradeOptions {
 }
 type JudgeDefinition = ScoreMatch<unknown>;
 declare function defineGrade(rubric: string, options?: Omit<GradeOptions, "rubric">): JudgeDefinition;
-declare function defineGrade(criteria: readonly GradeCriterion[], options?: ChecklistGradeOptions): JudgeDefinition;
+declare function defineGrade(criteria: GradeChecklist, options?: ChecklistGradeOptions): JudgeDefinition;
 declare function defineGrade(options: GradeOptions | AnchorGradeOptions): JudgeDefinition;
 ```
 
 rubric 非空，长度不设领域上限，能否发送由所选模型的上下文决定。当显式传入 `anchors` 时，可在 `defineGrade({ anchors })`、`t.grade(material, { anchors })` 或 `turn.grade({ anchors })` 中省略 `rubric`，由框架使用中性分档说明。定义没有名字：判据由登记处的 groupPath 与 label 标识，审计也按 entry 读取。
 anchors 默认提供 0 与 1 的描述；显式 anchors 接受规范数组或分数键映射 `{ 0: "…", 0.5: "…", 1: "…" }`，至少 2 项，measurement 严格递增并包含 0 与 1，定义时归一为按 measurement 升序排列的 `GradeAnchor[]`；某些 Provider 协议接纳的等级数更少，见 [TypeSafe 的测量能力](#typesafe-的测量能力)。每项 description 非空。模型可以输出 anchors 之间的连续值；它不是置信度。
 
-当要点彼此独立而不是单维度阶梯时，可以直接传入非空要点数组 `criteria`（字符串默认权重 1，或 `{ point, weight }` 指定正有限权重）。`defineGrade(criteria, options?)`、`t.grade(material, criteria, options?)` 与 `turn.grade(criteria, options?)` 使用受管 `batchClassify`（每批最多 32 项）逐项在 `satisfied` 与 `not-satisfied` 之间分类，在聊天服务与 TypeSafe（`/systemone`）上使用同一套协议，并由代码计算命中权重占总权重的比例作为 `[0, 1]` 测量值；清单模式不接受 `anchors`。选项在定义时有界校验并冻结，未知字段和 accessor 拒绝。
+当要点彼此独立而不是单维度阶梯时，传入至少 2 项的要点数组 `criteria`（字符串默认权重 1，或 `{ point, weight }` 指定正有限权重）。单个二元判据使用 `judge` 或 `defineJudge`，少于 2 项的清单在类型检查与构造期均拒绝。
+
+`defineGrade(criteria, options?)`、`t.grade(material, criteria, options?)` 与 `turn.grade(criteria, options?)` 使用受管 `batchClassify`（每批最多 32 项）逐项分类。代码计算命中权重占总权重的比例作为 `[0, 1]` 测量值。清单模式不接受 `anchors`，选项在定义时有界校验并冻结，未知字段和 accessor 拒绝。
 
 `turn.grade(rubric, { context, anchors })` 用当前轮对话和附加的 `context` 作为材料。`rubric` 与 `anchors` 一起定义评分标准。`context` 只属于材料。会话与根上下文的同形调用遵循相同规则。`t.grade(material, { anchors })` 仍直接评价显式材料。
 
@@ -292,23 +295,21 @@ Agent Judge 是一个带工具的评审 agent。它在这条 Attempt 的主 Sand
 - `review.grade(prompt, { anchors })` 或 `review.grade({ anchors })` 打分。anchors 必填，规则同 `defineGrade`；当 anchors 已经写清各档标准时，可省略冗余 `prompt`，由框架使用中性分档说明；评审提交 anchors 区间内的 measurement。
 
 两者都返回普通的 measurement handle，`.gate()`、`.score()`、`.label()` 照常使用。
-本次会话的静态评审规则与核对视角通过 `reviewer(t, { instructions, context })` 的 `instructions` 随系统提示词注入，不必先发一轮 `review.chat(...)`；`review.chat(message)` 留给中间步骤确实需要一轮无评分对话时使用。**严禁把不受信任的运行时动态内容（被测回复、命令输出、工作区文件内容或查询结果）插值进 `instructions`**，避免系统提示词注入；动态线索与数据一律放进 `context`，作为不可信 user 内容隔离在开场消息里。评审在同一个会话里依次回答，后面的问题能直接用前面看过的现场，不必重读。
+静态评审规则与核对视角写在 `defineJudgeAgent({ instructions })` 中，随系统提示词生效；严禁把不受信任的运行时动态内容插值进 `instructions`，避免系统提示词注入。动态线索与数据通过 `reviewer(target, { context })` 传入，作为不可信 user 内容隔离在开场消息里。评审在同一个会话里依次回答，后面的问题能直接用前面看过的现场，不必重读。
 评分 prompt 直接写在调用处，读题的人在一处就能看到每一项问什么、给几分（[T-26](../../taste.md#t-26)）。
 
 ```ts
 import { defineJudgeAgent } from "niceeval/expect";
 
 const reviewer = defineJudgeAgent({
-  instructions: "你在评审被测 agent 刚在这个仓库里完成的 NiceEval 接入。自己阅读文件、运行命令取证。",
+  instructions: "你在评审被测 agent 刚在这个仓库里完成的 NiceEval 接入。先找到 niceeval.config.ts，读取 Adapter、Experiment 与 Eval 文件，再逐项评分。",
 });
 
 export default defineScoreEval({
   sandbox: /* … */,
   async test(t) {
     const turn = await t.send("把 niceeval 接入这个仓库。");
-    const review = reviewer(turn, {
-      instructions: "先找到 niceeval.config.ts，读取 agent 写的 Adapter、Experiment 与 Eval 文件，再逐项评分。",
-    });
+    const review = reviewer(turn);
     review.judge("NiceEval 装进了适用的现有根工具项目，保留原有包管理器与锁文件归属。")
       .score(3).label("安装融入宿主工具链");
     review.judge("Adapter 在非 2xx、解析错误或连接中断时抛出或映射为失败。")
@@ -332,7 +333,6 @@ interface JudgeAgentDefinition {
 }
 
 interface JudgeAgentSessionOptions {
-  readonly instructions?: string;             // 追加到本次评审会话系统提示词里的开场交代
   readonly context?: JudgeMaterial;           // 附加给本次评审会话的开场结构化上下文
 }
 
@@ -340,17 +340,15 @@ interface JudgeAgentReview {
   judge(criterion: string): MeasurementHandle;
   grade(prompt: string, options: { readonly anchors: GradeAnchorsInput }): MeasurementHandle;
   grade(options: { readonly anchors: GradeAnchorsInput }): MeasurementHandle;
-  chat(message: string): void;
 }
 
 declare function defineJudgeAgent(definition: string | JudgeAgentDefinition): JudgeAgent;
 // reviewer(target: t | session | turn, options?: JudgeAgentSessionOptions): JudgeAgentReview
 ```
 
-- `defineJudgeAgent` 与相关类型从 `niceeval/expect` 导出，`reviewer(target, options?)` 可绑定到官方 root `t`、custom Adapter 的 `t`、Session 与 Turn 上，并自动推导通过制或计分制句柄类型。criterion、prompt 与 anchors 沿用 `defineGrade` 的 rubric 与 anchors 校验，message 为非空文本；执行上限必须为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。
-- `reviewer(target, options?)` 只登记会话，不立即执行；`options.context` 是可选的开场上下文，传 `turn` 自动带上 `{ input, reply }`，传 `session` 或已有对话的主 Session `t` 自动带上 `{ conversation, reply }`（零轮对话时不注入空对象），没有额外上下文时无需传空对象。`options.instructions` 只放静态评审规则，不得插值不受信任的运行时动态内容。材料快照规则与 [Judge 材料](#材料与读回) 相同。冻结的是开场材料，Sandbox 是评审执行时的可变现场。
-- 每个 `judge` 或 `grade` 是一个独立断言 entry；`chat(message)` 不产生 entry，只出现在会话轨迹里。同一会话的评分题与 chat 按调用顺序进入会话。
-- 会话只执行到最后一道评分题为止：最后一道题之后的 `chat` 不发送；没有任何评分题的会话不执行、不发模型请求，也不报错。
+- `defineJudgeAgent` 与相关类型从 `niceeval/expect` 导出，`reviewer(target, options?)` 可绑定到官方 root `t`、custom Adapter 的 `t`、Session 与 Turn 上，并自动推导通过制或计分制句柄类型。criterion、prompt 与 anchors 沿用 `defineGrade` 的 rubric 与 anchors 校验；执行上限必须为正安全整数；未知字段和 accessor 拒绝，定义校验后冻结。
+- `reviewer(target, options?)` 只登记会话，不立即执行。`options` 只接受可选的 `context`，传入 `instructions` 或其它未知键同步抛 `TypeError`。传 `turn` 自动带上 `{ input, reply }`，传 `session` 或已有对话的主 Session `t` 自动带上 `{ conversation, reply }`（零轮对话时不注入空对象）。材料快照规则与 [Judge 材料](#材料与读回) 相同；冻结的是开场材料，Sandbox 是评审执行时的可变现场。
+- 每个 `judge` 或 `grade` 是一个独立断言 entry，同一会话的评分题按调用顺序进入会话；没有任何评分题的会话不执行、不发模型请求，也不报错。
 - 只能用在拥有主 Sandbox 的 Attempt：direct agent 或没有 Sandbox 的 Eval 在登记时报 `judge.agent-requires-sandbox`。
 - 开场材料预算沿用 [预算与生命周期](architecture.md#预算与生命周期) 的默认值。评审会话的审计不设字节上限，完整保存 pi 会话；会话大小已受模型上下文、`maxTurns` 与期限约束，存储大小不能变成评分结果。
 - 只能用在每条 Attempt 独占 Sandbox 的 Eval。评审有完整写权限，可能改动 State 路径或组内共享的现场，所以声明了 State、属于共享 Sandbox 的 Eval Group 或启用 `sandboxReuse` 的配对登记 Agent Judge 时，在规划阶段报 `judge.agent-shared-sandbox`。
@@ -389,7 +387,7 @@ type SubmitEvaluationInput = (
 };
 ```
 
-- 会话按调用顺序处理：`chat` 作为一条 user 消息发出，评审回答后进入下一项；`judge` 或 `grade` 作为一条评分题发出，评审取证后调用 `submit_evaluation` 结束这道题，再进入下一项。
+- 会话按调用顺序处理：每道 `judge` 或 `grade` 作为一条评分题发出，评审取证后调用 `submit_evaluation` 结束这道题，再进入下一项。
 - 提交严格拒绝未知字段，rationale、ref 与 note 为非空文本，整个提交受 `maxResponseBytes` 约束，审计不设字节上限。非法参数作为工具错误留存，模型可在这道题剩余的轮次内修正。
 - 会话很长时，pi coding agent 按它的默认设置自动压缩较早的历史再继续；压缩不占用题目的轮次。压缩后仍放不下，当前与之后的题为 `unavailable`。细则见 [架构：上下文与压缩](architecture.md#上下文与压缩)。
 - 一道题超过 `maxTurns` 仍未提交，这道题为 `unavailable`，会话继续下一项；会话期限耗尽或传输最终失败时，当前与之后的评分题都为 `unavailable`，已提交的题保留各自的 measurement。
@@ -403,7 +401,7 @@ type SubmitEvaluationInput = (
 
 **普通组**：受管 Judge entry（`judge`、`grade`、四个现成裁判等经受管 Provider 调用模型的 entry）之间并发求值；不受管的 Match 与作者 callback 保持既有的顺序执行语义。控制屏障照旧：屏障之前登记的 entry 全部结算后才判断屏障，屏障之后的 entry 在屏障放行前不启动。entry 的 identity、展示顺序、entryIndex、Verdict 折叠与分数分母都按登记顺序，与完成先后无关；一个 entry 的 unavailable 或 errored 是它自己的 settlement，不取消其它 entry。
 
-**Agent Judge 组**：按会话的登记顺序划分批次。默认会话各自成一批，逐个串行执行，后面的评审能看到前面评审写入的内容。登记顺序上相邻、都声明 `concurrent: true` 的会话合成一批并发执行；批与批之间仍串行。并发调度的单位是整个会话：会话内部的 `chat`、`judge`、`grade` 仍在同一个 pi 会话里逐题处理。
+**Agent Judge 组**：按会话的登记顺序划分批次。默认会话各自成一批，逐个串行执行，后面的评审能看到前面评审写入的内容。登记顺序上相邻、都声明 `concurrent: true` 的会话合成一批并发执行；批与批之间仍串行。并发调度的单位是整个会话：会话内部的 `judge` 与 `grade` 仍在同一个 pi 会话里逐题处理。
 
 - 同一批里的会话共享同一个主 Sandbox，相互之间没有先后，也不保证观察到彼此的写入；同时安装依赖、占端口、改文件都可能互相影响。只有确定不依赖彼此现场的会话才声明 `concurrent`。rubric 的不写文件要求只是模型指令，不提供隔离保证。
 - 会话的 `timeoutMs` 从它取得调度位置时起算，排队等待不消耗它；Attempt 的剩余期限始终覆盖排队与执行。把一个会话拆成多个并发会话会得到多份会话期限、多份开场与重复取证，成本相应增加。
@@ -434,7 +432,7 @@ type SubmitEvaluationInput = (
 - direct agent 的 Eval 登记 Agent Judge：登记时报 `judge.agent-requires-sandbox`。
 - 声明 State、共享 Sandbox 的 Eval Group 或 `sandboxReuse` 的配对登记 Agent Judge：规划阶段报 `judge.agent-shared-sandbox`；Agent Judge 挂 `.stop()` 登记报错；普通断言的 stop 屏障不触发 Agent Judge。
 - 并发验收（本地 mock 模型，每次请求固定延迟）：4 个普通受管 Judge 的 `assertions.evaluate` 墙钟约等于一次延迟而非四次；屏障前后的结算顺序正确，`maxConcurrency: 1` 恢复串行墙钟；measurement、Verdict 与串行时逐项相同。两个 `concurrent` 会话墙钟约等于一个会话；与一个默认会话混排时，默认会话仍是批边界。一个并发会话超时只让它自己的题 unavailable，兄弟会话照常结算；Attempt 取消中断全部在途与排队任务，之后零请求、零工具调用。同一 Attempt 的 entryIndex、usage 绑定与展示顺序不随完成先后变化。
-- 一个会话的 chat、judge、judge 按调用顺序在同一个 pi 会话里处理，产生两个 entry、一份共享轨迹；某道题超轮次只有它为 unavailable，后续题照常评分。同一 Attempt 两个会话按登记顺序串行，后者能读到前者写入的文件。登记在它们之后的普通归因断言先执行，结果不含评审活动。
+- 一个会话的多道 `judge` 与 `grade` 按调用顺序在同一个 pi 会话里处理，共享同一份轨迹；某道题超轮次只有它为 unavailable，后续题照常评分。同一 Attempt 两个会话按登记顺序串行，后者能读到前者写入的文件。登记在它们之后的普通归因断言先执行，结果不含评审活动。
 - 使用本地 OpenAI 兼容 HTTP server 脚本化工具往返，运行真实 pi Agent 与真实 Sandbox 工具；只模拟模型服务，不伪造 pi 事件或 Sandbox 结果。不调用付费模型。
 - 确定性边界验收包含预算拒绝零发送、工具截断可见、模型超限不提交、TypeSafe 零发送、取消后零追加动作，以及失败与取消请求的 Judge 用量。
 - 压缩验收：本地 mock 在某轮返回 OpenAI 形式的上下文溢出错误，评审发出 pi 的摘要请求后重发，重发请求含摘要且不含被压缩的早期工具输出，评审照常提交；Judge 用量含摘要请求，`--full` 轨迹显示压缩。压缩后仍溢出时，当前与之后的题为 `unavailable`（`agent-judge-context-overflow`），之前已提交的题保留分数。

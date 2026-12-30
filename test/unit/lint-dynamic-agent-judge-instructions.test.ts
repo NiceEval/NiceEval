@@ -45,7 +45,7 @@ describe("taste/dynamic-agent-judge-instructions", () => {
     expect(meta!.tasteRef).toBe("T-38");
   });
 
-  test("reports runtime template interpolation, string concatenation, conditionals, and dynamic locals in reviewer instructions", async () => {
+  test("reports dynamic interpolation in defineJudgeAgent() and any call-site reviewer(..., { instructions })", async () => {
     const source = `import { defineScoreEval } from "niceeval";
 import { defineJudgeAgent } from "niceeval/expect";
 import { evidenceDiscipline } from "../shared/discipline.ts";
@@ -55,36 +55,54 @@ const localReviewer = defineJudgeAgent({
   instructions: \`You are a code reviewer.\n\${evidenceDiscipline}\`,
 });
 
+function buildDynamicReviewer(topic: string) {
+  return defineJudgeAgent({
+    instructions: \`Review \${topic}\`, // hit
+  });
+}
+
 export default defineScoreEval({
   async test(t) {
     const turn = await t.send("fix the bug");
-    const baselineCommit = (await t.sandbox.runCommandOrThrow("git", ["rev-parse", "HEAD"])).stdout.trim();
+    const baselineCommit = (await t.sandbox.runCommand("git", ["rev-parse", "HEAD"])).stdout.trim();
 
-    const r1 = localReviewer(turn, {
+    const r1 = defineJudgeAgent({
       instructions: \`Review commit \${baselineCommit} and reply \${turn.reply}\`, // hit
-    });
+    })(turn);
     r1.judge("Bug is fixed.").score(5);
 
-    const r2 = codeReviewer(t, {
-      instructions: "Review output: " + turn.reply, // hit
-    });
+    const r2 = defineJudgeAgent("Review output: " + turn.reply)(t); // hit
     r2.judge("Output is sound.").score(5);
 
     const dynamicPrompt = \`Check \${baselineCommit}\`;
-    const r3 = auditAgent(t, {
+    const r3 = defineJudgeAgent({
       instructions: dynamicPrompt, // hit
-    });
+    })(t);
     r3.judge("Audit passes.").score(5);
 
-    const r4 = auditAgent(turn, {
+    const r4 = defineJudgeAgent({
       instructions: turn.status === "completed" ? "Check completed" : "Check partial", // hit
-    });
+    })(turn);
     r4.judge("Status matches.").score(5);
 
-    const r5 = codeReviewer(t, {
+    const r5 = defineJudgeAgent({
       instructions: ["Review", turn.reply].join("\\n"), // hit
-    });
+    })(t);
     r5.judge("Joined check.").score(5);
+
+    // Call-site options.instructions is always reported, even when static or cast with as any.
+    const r6 = localReviewer(turn, {
+      instructions: "Static call-site override", // hit
+    } as any);
+    r6.judge("Call-site static.").score(5);
+
+    const r7 = codeReviewer(t, {
+      instructions: \`Review \${turn.reply}\`, // hit
+    } as never);
+    r7.judge("Call-site dynamic.").score(5);
+
+    void buildDynamicReviewer;
+    void auditAgent;
   },
 });
 `;
@@ -93,9 +111,12 @@ export default defineScoreEval({
     expect(diagnostics.every((d) => d.severity === "warning" && d.tasteRef === "T-38")).toBe(true);
     expect(diagnostics[0]!.suggestion).toContain("context");
     expect(diagnostics[0]!.suggestion).toContain("system prompt");
+    expect(diagnostics.at(-2)!.message).toContain("not supported");
+    expect(diagnostics.at(-2)!.suggestion).toContain("defineJudgeAgent()");
+    expect(diagnostics.at(-2)!.suggestion).toContain("context");
   });
 
-  test("ignores top-level defineJudgeAgent constant templates, static session instructions, static const interpolations, and fanout rows", async () => {
+  test("ignores static defineJudgeAgent() definitions, static interpolations, fanout rows, and context-only reviewer calls", async () => {
     const source = `import { defineScoreEval } from "niceeval";
 import { defineJudgeAgent } from "niceeval/expect";
 import { evidenceDiscipline, TARGET_APP_ENV_PATH } from "../shared/discipline.ts";
@@ -114,32 +135,31 @@ export default Object.fromEntries(
     defineScoreEval({
       async test(t) {
         const turn = await t.send("go");
-        const baselineCommit = (await t.sandbox.runCommandOrThrow("git", ["rev-parse", "HEAD"])).stdout.trim();
+        const baselineCommit = (await t.sandbox.runCommand("git", ["rev-parse", "HEAD"])).stdout.trim();
         const staticIntro = "Static review intro.";
         const composedIntro = \`\${staticIntro} Env: \${TARGET_APP_ENV_PATH}\`;
         const joinedIntro = [staticIntro, "Focus on diff."].join("\\n");
 
         const r1 = localReviewer(turn, {
-          instructions: "Inspect the git diff against baselineCommit in context.",
           context: { baselineCommit },
         });
         r1.judge("Diff is clean.").score(5);
 
-        const r2 = codeReviewer(t, {
+        const r2 = defineJudgeAgent({
           instructions: \`Review \${TARGET_EVAL} for \${row.label}. \${composedIntro}\`,
+        })(t, {
           context: { reply: turn.reply },
         });
         r2.judge("Matches rubric.").score(5);
 
-        const r3 = codeReviewer(t, {
-          instructions: "Part 1. " + "Part 2. " + TARGET_EVAL,
-        });
+        const r3 = defineJudgeAgent("Part 1. " + "Part 2. " + TARGET_EVAL)(t);
         r3.judge("Static concat.").score(5);
 
-        const r4 = codeReviewer(t, {
-          instructions: joinedIntro,
-        });
+        const r4 = defineJudgeAgent({ instructions: joinedIntro })(t);
         r4.judge("Static join.").score(5);
+
+        const r5 = codeReviewer(turn, { context: { baselineCommit } });
+        r5.judge("Context only.").score(5);
 
         const user = t.user(\`Dynamic user prompt with \${baselineCommit}\`);
         void user;
@@ -151,28 +171,29 @@ export default Object.fromEntries(
     expect(await lintOne("evals/clean-judge.eval.ts", source)).toEqual([]);
   });
 
-  test("honours next-line suppression on either the reviewer call line or the instructions property line", async () => {
+  test("honours next-line suppression on defineJudgeAgent and reviewer calls", async () => {
     const source = `import { defineScoreEval } from "niceeval";
+import { defineJudgeAgent } from "niceeval/expect";
 import { codeReviewer } from "../shared/judges.ts";
 
 export default defineScoreEval({
   async test(t) {
     const turn = await t.send("go");
-    const r1 = codeReviewer(t, {
+    const r1 = defineJudgeAgent({
       // niceeval-lint-disable-next-line taste/dynamic-agent-judge-instructions -- reviewed safe ID
       instructions: \`Review \${turn.id}\`,
-    });
+    })(t);
     r1.judge("ok").score(1);
 
     // niceeval-lint-disable-next-line taste/dynamic-agent-judge-instructions -- reviewed call-level suppression
     const r2 = codeReviewer(t, {
-      instructions: \`Review \${turn.id}\`,
-    });
+      instructions: "Legacy call",
+    } as any);
     r2.judge("ok").score(1);
 
-    const r3 = codeReviewer(t, {
+    const r3 = defineJudgeAgent({
       instructions: \`Review \${turn.reply}\`, // hit
-    });
+    })(t);
     r3.judge("ok").score(1);
   },
 });

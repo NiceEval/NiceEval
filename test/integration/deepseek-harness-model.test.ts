@@ -54,8 +54,6 @@ function coldStartSandbox(): Sandbox {
       });
       return success(await response.text());
     },
-    runCommandOrThrow: unsupported,
-    runShellOrThrow: unsupported,
     startCommand: unsupported,
     startShell: unsupported,
     readText: unsupported,
@@ -95,13 +93,13 @@ async function installFixturePlugins(agent: SandboxAgent, home: string) {
     ...coldStartSandbox(),
     copyPath: unsupported,
     putContent: unsupported,
-    runShellOrThrow: async (script, options) => {
+    runShell: (async (script: string, options?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions) => {
       const output = await runShell("/bin/sh", ["-c", script], {
         env: { HOME: home, PATH: `${home}${delimiter}${process.env.PATH}` },
         signal: options?.signal,
       });
-      return { ...output, exitCode: 0 };
-    },
+      return { ...output, exitCode: 0 as const };
+    }) as SandboxCommandTarget["runShell"],
   };
   await installer.install(sandbox, {
     identity: installer.identity,

@@ -621,11 +621,58 @@ The absolute path of the project/workspace root inside the Sandbox (the default 
 #### `runCommand`
 
 ```ts
+runCommand(
+  cmd: string,
+  args?: readonly string[],
+  opts?: CommandOptions & { readonly allowNonZero?: false | undefined },
+): Promise<SuccessfulCommandResult>;
+```
+
+Runs a single command; `args` are passed as separate argv entries and are not interpreted by a shell (no `&&`, pipes, or glob expansion).
+Throws `SandboxCommandExitError` on a non-zero exit by default (with a bounded, redacted stderr/stdout tail and the full `result` attached) and fixes `exitCode` to `0` in its return type; pass `{ allowNonZero: true }` when inspecting or asserting non-zero exit codes.
+
+#### `runCommand`
+
+```ts
+runCommand(
+  cmd: string,
+  args: readonly string[] | undefined,
+  opts: CommandOptions & { readonly allowNonZero: true },
+): Promise<CommandResult>;
+```
+
+Runs a single command; `args` are passed as separate argv entries and are not interpreted by a shell (no `&&`, pipes, or glob expansion).
+Throws `SandboxCommandExitError` on a non-zero exit by default (with a bounded, redacted stderr/stdout tail and the full `result` attached) and fixes `exitCode` to `0` in its return type; pass `{ allowNonZero: true }` when inspecting or asserting non-zero exit codes.
+
+#### `runCommand`
+
+```ts
 runCommand(cmd: string, args?: readonly string[], opts?: CommandOptions): Promise<CommandResult>;
 ```
 
 Runs a single command; `args` are passed as separate argv entries and are not interpreted by a shell (no `&&`, pipes, or glob expansion).
-Prefer it when you only want to run one executable, arguments come from external input, or you are worried about injection.
+Throws `SandboxCommandExitError` on a non-zero exit by default (with a bounded, redacted stderr/stdout tail and the full `result` attached) and fixes `exitCode` to `0` in its return type; pass `{ allowNonZero: true }` when inspecting or asserting non-zero exit codes.
+
+#### `runShell`
+
+```ts
+runShell(
+  script: string,
+  opts?: CommandOptions & { readonly allowNonZero?: false | undefined },
+): Promise<SuccessfulCommandResult>;
+```
+
+Runs a whole script interpreted by a shell (bash), supporting `&&`, pipes, `$()`, redirection, and so on.
+Throws `SandboxCommandExitError` on a non-zero exit by default and fixes `exitCode` to `0` in its return type; pass `{ allowNonZero: true }` when inspecting or asserting non-zero exit codes.
+
+#### `runShell`
+
+```ts
+runShell(script: string, opts: CommandOptions & { readonly allowNonZero: true }): Promise<CommandResult>;
+```
+
+Runs a whole script interpreted by a shell (bash), supporting `&&`, pipes, `$()`, redirection, and so on.
+Throws `SandboxCommandExitError` on a non-zero exit by default and fixes `exitCode` to `0` in its return type; pass `{ allowNonZero: true }` when inspecting or asserting non-zero exit codes.
 
 #### `runShell`
 
@@ -634,26 +681,7 @@ runShell(script: string, opts?: CommandOptions): Promise<CommandResult>;
 ```
 
 Runs a whole script interpreted by a shell (bash), supporting `&&`, pipes, `$()`, redirection, and so on.
-Use it when you need to chain several commands or branch on conditions.
-
-#### `runCommandOrThrow`
-
-```ts
-runCommandOrThrow(cmd: string, args?: readonly string[], opts?: CommandOptions): Promise<SuccessfulCommandResult>;
-```
-
-Runs a single command like `runCommand`, but throws `SandboxCommandExitError` on a non-zero exit. The error message includes
-a bounded, cleaned, and redacted stderr tail; it falls back to stdout when stderr is empty. The full output is kept in the exception's
-`result` field. A successful result's `exitCode` is fixed to `0` in its type.
-
-#### `runShellOrThrow`
-
-```ts
-runShellOrThrow(script: string, opts?: CommandOptions): Promise<SuccessfulCommandResult>;
-```
-
-Runs a shell script like `runShell`, but throws `SandboxCommandExitError` on a non-zero exit. The error summary,
-full output, and successful result semantics are the same as `runCommandOrThrow`.
+Throws `SandboxCommandExitError` on a non-zero exit by default and fixes `exitCode` to `0` in its return type; pass `{ allowNonZero: true }` when inspecting or asserting non-zero exit codes.
 
 #### `readText`
 
@@ -823,18 +851,32 @@ Whether the command has exited or settled after a timeout, cancellation, startup
 #### `wait`
 
 ```ts
-wait(options?: { readonly signal?: AbortSignal }): Promise<CommandResult>;
+wait(options?: {
+  readonly signal?: AbortSignal | undefined;
+  readonly allowNonZero?: false | undefined;
+}): Promise<SuccessfulCommandResult>;
 ```
 
-Waits for the command and returns any exit code. The signal only cancels this wait.
+Waits for the command to succeed, throwing `SandboxCommandExitError` on a non-zero exit by default; pass `{ allowNonZero: true }` to return any exit code. The signal only cancels this wait.
 
-#### `waitOrThrow`
+#### `wait`
 
 ```ts
-waitOrThrow(options?: { readonly signal?: AbortSignal }): Promise<SuccessfulCommandResult>;
+wait(options: { readonly signal?: AbortSignal | undefined; readonly allowNonZero: true }): Promise<CommandResult>;
 ```
 
-Waits for the command to succeed. A non-zero exit throws `SandboxCommandExitError`.
+Waits for the command to succeed, throwing `SandboxCommandExitError` on a non-zero exit by default; pass `{ allowNonZero: true }` to return any exit code. The signal only cancels this wait.
+
+#### `wait`
+
+```ts
+wait(options?: {
+  readonly signal?: AbortSignal | undefined;
+  readonly allowNonZero?: boolean | undefined;
+}): Promise<CommandResult>;
+```
+
+Waits for the command to succeed, throwing `SandboxCommandExitError` on a non-zero exit by default; pass `{ allowNonZero: true }` to return any exit code. The signal only cancels this wait.
 
 #### `kill`
 
@@ -940,6 +982,14 @@ readonly signal?: AbortSignal | undefined;
 
 Cancels this managed command tree. The provider must confirm the command tree has terminated before the Promise settles; when it cannot terminate
 precisely, it should retire the whole Sandbox rather than only closing the transport and leaving processes in the background.
+
+#### `allowNonZero`
+
+```ts
+readonly allowNonZero?: boolean | undefined;
+```
+
+Returns `CommandResult` on a non-zero exit instead of throwing `SandboxCommandExitError`; defaults to `false`. Set to `true` only for probes, best-effort cleanup, or assertions that inspect the exit code.
 
 {/* GENERATED:END sandbox-methods */}
 

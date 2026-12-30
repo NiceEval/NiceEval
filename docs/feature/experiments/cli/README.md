@@ -83,6 +83,21 @@ Assertions/Observability 缺失、partial、损坏或不支持，或 timing 超�
 `--dry` 不建立 Invocation 或 Run。它在一个固定 `PublicationCutoff` 下读取已发布 Attempt；已发布只表示可读，是否可沿用仍由当次 policy 判定。
 与相同目标的 `project.get` 相比，运行选项只能改变执行动作；`--rerun all` 不把 covered 位置改成当前 gap。
 
+### 计划配置告警 {#plan-warnings}
+
+`exp` 在计划阶段检查两类配置风险，并在 `--dry` 与正式运行启动前提示。告警不会阻止执行，也不改变指纹或结果复用资格。
+
+| 告警码 | 触发条件 |
+|---|---|
+| `self-judge` | Experiment 的模型或任一模型角色与生效 Judge 模型相同，包括仅差首个 `provider/` 前缀的同名模型 |
+| `experiment-timeout-shorter-than-eval` | 未传入 `--timeout` 时，Experiment 的 `timeoutMs` 小于所选 Eval 的 `timeoutMs` |
+
+`self-judge` 按 Experiment、被测模型与生效 Judge 模型组合去重，同一组合只输出一次。`experiment-timeout-shorter-than-eval` 为每个受截断的 Experiment 与 Eval 配对输出一条告警。
+
+`--dry` 人读输出逐条打印 `warning (<code>): <message>`。`--dry --json` 在存在告警时输出顶层 `warnings` 数组，没有告警时省略该字段。
+
+正式运行在人读模式下启动前将告警写入 stderr。`--json` 模式不在 `start` 之前输出文本，而是在 `start` 之后输出 `event: "warning"` 记录。
+
 ### 用户库启动错误 {#user-database-startup-error}
 
 普通运行和 `--dry` 都执行 [UserDatabase 预检](../../sandbox/data-model.md#user-database-preflight)。

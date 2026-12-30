@@ -52,8 +52,10 @@ export function normalizeSandboxPaths(sandbox: SandboxProviderBackend, provider:
   const appendLog = sandbox.capabilities.appendLog;
   let normalized!: Sandbox;
   const background = backgroundCommandOperations({
-    runCommand: (command, args, options) => normalized.runCommand(command, args, options),
-    runShell: (script, options) => normalized.runShell(script, options),
+    runCommand: ((command: string, args?: readonly string[], options?: CommandOptions) =>
+      normalized.runCommand(command, args, { ...options, allowNonZero: true })) as Sandbox["runCommand"],
+    runShell: ((script: string, options?: CommandOptions) =>
+      normalized.runShell(script, { ...options, allowNonZero: true })) as Sandbox["runShell"],
   });
   normalized = {
     ...background,
@@ -69,22 +71,20 @@ export function normalizeSandboxPaths(sandbox: SandboxProviderBackend, provider:
     get otlpHost() {
       return sandbox.otlpHost;
     },
-    runCommand: (cmd, args, opts) =>
-      providerCompatibilityPromise(() => sandbox.runCommand(cmd, args, resolveCommandOptions(sandbox.workdir, opts))),
-    runShell: (script, opts) =>
-      providerCompatibilityPromise(() => sandbox.runShell(script, resolveCommandOptions(sandbox.workdir, opts))),
-    runCommandOrThrow: (cmd, args, opts) => {
+    runCommand: ((cmd: string, args?: readonly string[], opts?: CommandOptions) => {
       const resolved = resolveCommandOptions(sandbox.workdir, opts);
-      return providerCompatibilityPromise(async () =>
-        successfulCommandResult(await sandbox.runCommand(cmd, args, resolved), resolved?.sensitiveValues),
-      );
-    },
-    runShellOrThrow: (script, opts) => {
+      return providerCompatibilityPromise(async () => {
+        const result = await sandbox.runCommand(cmd, args, resolved);
+        return resolved?.allowNonZero === true ? result : successfulCommandResult(result, resolved?.sensitiveValues);
+      });
+    }) as Sandbox["runCommand"],
+    runShell: ((script: string, opts?: CommandOptions) => {
       const resolved = resolveCommandOptions(sandbox.workdir, opts);
-      return providerCompatibilityPromise(async () =>
-        successfulCommandResult(await sandbox.runShell(script, resolved), resolved?.sensitiveValues),
-      );
-    },
+      return providerCompatibilityPromise(async () => {
+        const result = await sandbox.runShell(script, resolved);
+        return resolved?.allowNonZero === true ? result : successfulCommandResult(result, resolved?.sensitiveValues);
+      });
+    }) as Sandbox["runShell"],
     readText: (path) => providerCompatibilityPromise(() => sandbox.readText(resolveSandboxPath(sandbox.workdir, path))),
     writeText: (path, content) => {
       const abs = resolveSandboxPath(sandbox.workdir, path);
@@ -236,30 +236,24 @@ export function makeSandboxAuthorFacade(
     get otlpHost() {
       return sandbox.otlpHost;
     },
-    runCommand: (cmd, args, opts) => {
-      const resolved = resolveCommandOptions(sandbox.workdir, opts);
-      return executor.run(providerBoundaryEffect(() => sandbox.runCommand(cmd, args, resolved)));
-    },
-    runShell: (script, opts) => {
-      const resolved = resolveCommandOptions(sandbox.workdir, opts);
-      return executor.run(providerBoundaryEffect(() => sandbox.runShell(script, resolved)));
-    },
-    runCommandOrThrow: (cmd, args, opts) => {
+    runCommand: ((cmd: string, args?: readonly string[], opts?: CommandOptions) => {
       const resolved = resolveCommandOptions(sandbox.workdir, opts);
       return executor.run(
-        providerBoundaryEffect(async () =>
-          successfulCommandResult(await sandbox.runCommand(cmd, args, resolved), resolved?.sensitiveValues),
-        ),
+        providerBoundaryEffect(async () => {
+          const result = await sandbox.runCommand(cmd, args, resolved);
+          return resolved?.allowNonZero === true ? result : successfulCommandResult(result, resolved?.sensitiveValues);
+        }),
       );
-    },
-    runShellOrThrow: (script, opts) => {
+    }) as Sandbox["runCommand"],
+    runShell: ((script: string, opts?: CommandOptions) => {
       const resolved = resolveCommandOptions(sandbox.workdir, opts);
       return executor.run(
-        providerBoundaryEffect(async () =>
-          successfulCommandResult(await sandbox.runShell(script, resolved), resolved?.sensitiveValues),
-        ),
+        providerBoundaryEffect(async () => {
+          const result = await sandbox.runShell(script, resolved);
+          return resolved?.allowNonZero === true ? result : successfulCommandResult(result, resolved?.sensitiveValues);
+        }),
       );
-    },
+    }) as Sandbox["runShell"],
     readText: (path) => {
       const abs = resolveSandboxPath(sandbox.workdir, path);
       return executor.run(withSandboxIoRetry(providerBoundaryEffect(() => sandbox.readText(abs))));

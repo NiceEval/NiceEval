@@ -42,18 +42,17 @@ const ARRAY_MUTATING_METHODS = new Set([
   "copyWithin",
 ]);
 
-/** `equals(true)`, `equals(false)`, `isTrue()` or `isFalse()`. */
+/** `equals(true)` or `equals(false)`. */
 export function isBooleanMatcher(raw: unknown): boolean {
   const node = unwrap(raw);
   if (node?.type !== "CallExpression") return false;
   const name = calleeName(node);
-  if (name === "isTrue" || name === "isFalse") return true;
   if (name !== "equals") return false;
   const first = unwrap(callArguments(node)[0]);
   return first?.type === "Literal" && typeof first.value === "boolean";
 }
 
-/** `every(equals(true))`, `every(isTrue())`, `countWhere(equals(true), ...)`, `equals([true, ...])`, etc. */
+/** `every(equals(true))`, `countWhere(equals(true), ...)`, `equals([true, ...])`, etc. */
 function isBooleanArrayMatcher(raw: unknown): boolean {
   const node = unwrap(raw);
   if (node?.type !== "CallExpression") return false;
@@ -196,6 +195,7 @@ interface Binding {
   readonly name: string;
   /** Only single-identifier `const` declarations keep their initializer. */
   readonly init: SyntaxNode | undefined;
+  readonly typeClass: "boolean-array" | "other" | undefined;
   readonly start: number;
   readonly scope: Scope;
 }
@@ -213,15 +213,22 @@ function resolve(scope: Scope | undefined, name: string): Binding | undefined {
   return undefined;
 }
 
-function declareName(scope: Scope, name: string, start: number, init?: SyntaxNode): void {
-  scope.bindings.set(name, { name, init, start, scope });
+function declareName(
+  scope: Scope,
+  name: string,
+  start: number,
+  init?: SyntaxNode,
+  typeClass?: "boolean-array" | "other",
+): void {
+  scope.bindings.set(name, { name, init, typeClass, start, scope });
 }
 
 function declareVariables(scope: Scope, decl: SyntaxNode): void {
   for (const item of nodesOf(decl.declarations)) {
     const id = unwrap(item.id);
-    if (decl.kind === "const" && id?.type === "Identifier" && typeof id.name === "string") {
-      declareName(scope, id.name, item.start, unwrap(item.init));
+    if (id?.type === "Identifier" && typeof id.name === "string") {
+      const typeClass = classifyBooleanArrayType(id.typeAnnotation);
+      declareName(scope, id.name, item.start, decl.kind === "const" ? unwrap(item.init) : undefined, typeClass);
       continue;
     }
     const names = new Set<string>();
@@ -350,10 +357,115 @@ export function lintObservedSubjects(input: {
     return isStaticArray(binding.init, binding.scope, new Set([...seen, binding])) ? binding : undefined;
   };
 
+  const isBooleanLiteralArray = (arr: SyntaxNode): boolean => {
+    if (arr.type !== "ArrayExpression") return false;
+    const elements = Array.isArray(arr.elements) ? arr.elements : [];
+    return (
+      elements.length > 0 &&
+      elements.every((el) => {
+        const unwrapped = unwrap(el);
+        return unwrapped?.type === "Literal" && typeof unwrapped.value === "boolean";
+      })
+    );
+  };
+
+  const isBooleanArrayLike = (
+    raw: unknown,
+    scope: Scope | undefined,
+    seen: ReadonlySet<Binding> = new Set(),
+  ): boolean => {
+    const node = unwrap(raw);
+    if (node === undefined) return false;
+    if (node.type === "ArrayExpression") {
+      return isBooleanLiteralArray(node) || isCollapsedBooleanArray(node, scope).collapsed;
+    }
+    if (node.type === "Identifier" && typeof node.name === "string") {
+      const binding = resolve(scope, node.name);
+      if (binding === undefined || seen.has(binding)) return false;
+      if (binding.typeClass === "boolean-array") return true;
+      if (binding.typeClass === "other" || binding.init === undefined || mutated.has(node.name)) return false;
+      return isBooleanArrayLike(binding.init, binding.scope, new Set([...seen, binding]));
+    }
+    return false;
+  };
+
+  const resolveTruthyCountTarget = (
+    raw: unknown,
+    scope: Scope | undefined,
+    seen: ReadonlySet<Binding> = new Set(),
+  ): { readonly target: TruthyFilterTarget; readonly scope: Scope | undefined } | undefined => {
+    const node = unwrap(raw);
+    if (node === undefined) return undefined;
+    if (node.type === "Identifier" && typeof node.name === "string") {
+      const binding = resolve(scope, node.name);
+      if (binding?.init === undefined || seen.has(binding)) return undefined;
+      return resolveTruthyCountTarget(binding.init, binding.scope, new Set([...seen, binding]));
+    }
+    if (node.type === "MemberExpression" && uncomputedMemberProperty(node) === "length") {
+      const obj = unwrap(node.object);
+      const direct = extractTruthyFilterTarget(obj);
+      if (direct !== undefined) return { target: direct, scope };
+      if (obj?.type === "Identifier" && typeof obj.name === "string") {
+        const binding = resolve(scope, obj.name);
+        if (binding?.init !== undefined && !seen.has(binding)) {
+          const fromBinding = extractTruthyFilterTarget(binding.init);
+          if (fromBinding !== undefined) return { target: fromBinding, scope: binding.scope };
+        }
+      }
+    }
+    return undefined;
+  };
+
+  const isBooleanArrayRatioExpr = (
+    raw: unknown,
+    scope: Scope | undefined,
+    seen: ReadonlySet<Binding> = new Set(),
+  ): boolean => {
+    const node = unwrap(raw);
+    if (node === undefined) return false;
+    if (node.type === "Identifier" && typeof node.name === "string") {
+      const binding = resolve(scope, node.name);
+      if (binding?.init === undefined || seen.has(binding)) return false;
+      return isBooleanArrayRatioExpr(binding.init, binding.scope, new Set([...seen, binding]));
+    }
+    if (node.type === "ConditionalExpression") {
+      return (
+        isBooleanArrayRatioExpr(node.consequent, scope, seen) || isBooleanArrayRatioExpr(node.alternate, scope, seen)
+      );
+    }
+    if (node.type === "BinaryExpression" && node.operator === "/") {
+      const resolved = resolveTruthyCountTarget(node.left, scope);
+      if (resolved === undefined) return false;
+      const denomNumber = staticNumber(node.right);
+      const positiveDenom = denomNumber !== undefined && denomNumber > 0;
+      if (resolved.target.kind === "array") {
+        return positiveDenom && isBooleanArrayLike(resolved.target.node, resolved.scope);
+      }
+      const matchesDenom = isLengthOfIdentifier(node.right, resolved.target.name) || positiveDenom;
+      if (!matchesDenom) return false;
+      return isBooleanArrayLike({ type: "Identifier", name: resolved.target.name, start: 0, end: 0 }, resolved.scope);
+    }
+    return false;
+  };
+
   const checkCall = (node: SyntaxNode, scope: Scope): void => {
     const callee = unwrap(node.callee);
     if (callee?.type !== "MemberExpression") return;
     const method = uncomputedMemberProperty(callee);
+    if (method === "score") {
+      const args = callArguments(node);
+      if (args.length < 2) return;
+      const opts = unwrap(args[1]);
+      if (opts?.type !== "ObjectExpression" || objectProperty(opts, "weight") === undefined) return;
+      if (isBooleanArrayRatioExpr(args[0], scope)) {
+        input.emitBooleanLocal(
+          node.start,
+          "t.score() folds a boolean array into a ratio via .filter(Boolean).length / length, hiding which invariants failed and their observed values.",
+          "Split each independent invariant into its own .check(actualValue, matcher).score(...) call so failure reports show which invariant failed and its actual observed value.",
+        );
+      }
+      return;
+    }
     if (method !== "check" && method !== "require") return;
     const args = callArguments(node);
     if (args.length < 2) return;
@@ -366,7 +478,7 @@ export function lintObservedSubjects(input: {
       if (binding?.init !== undefined && !isFunctionNode(binding.init) && collapsesToBoolean(binding.init)) {
         input.emitBooleanLocal(
           node.start,
-          `.${method}(${subject.name}, ...) matches local "${subject.name}" (line ${input.line(binding.start)}), which collapses a comparison or predicate into a boolean, against equals(true/false) or isTrue()/isFalse().`,
+          `.${method}(${subject.name}, ...) matches local "${subject.name}" (line ${input.line(binding.start)}), which collapses a comparison or predicate into a boolean, against equals(true/false).`,
           `Pass the value behind "${subject.name}" to a structured matcher (such as equals(), greaterThan(), includes(), some(), or countWhere()) so mismatch diagnostics show the actual observed value.`,
         );
         return;
@@ -427,8 +539,20 @@ export function lintObservedSubjects(input: {
         if (name !== undefined) declareName(fnScope, name, node.start);
       }
       for (const param of nodesOf(node.params)) {
+        const target = param.type === "TSParameterProperty" ? param.parameter : param;
+        const unwrapped = unwrap(target);
+        if (unwrapped?.type === "Identifier" && typeof unwrapped.name === "string") {
+          declareName(
+            fnScope,
+            unwrapped.name,
+            param.start,
+            undefined,
+            classifyBooleanArrayType(unwrapped.typeAnnotation),
+          );
+          continue;
+        }
         const names = new Set<string>();
-        collectBindingNames(param.type === "TSParameterProperty" ? param.parameter : param, names);
+        collectBindingNames(target, names);
         for (const name of names) declareName(fnScope, name, param.start);
       }
       if (syntaxNode(node.body)) {

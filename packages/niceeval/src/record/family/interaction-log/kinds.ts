@@ -8,8 +8,6 @@ export const INTERACTION_CLASSES = {
   simulatedUserReply: "advance",
   runCommand: "advance",
   runShell: "advance",
-  runCommandOrThrow: "advance",
-  runShellOrThrow: "advance",
   writeText: "advance",
   writeBytes: "advance",
   upload: "advance",

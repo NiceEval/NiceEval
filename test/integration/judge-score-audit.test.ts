@@ -596,10 +596,10 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
         evidence: [{ kind: "file", ref: "application.txt", note: "Read application evidence" }],
       });
 
-      if (step.kind === "chat") {
-        send("AUDIT_BEGIN\n" + "Complete audit evidence. ".repeat(12_000) + "\nAUDIT_END");
-      } else if (step.message === "First question" && last.role === "user") {
-        send(null, [call("read", { path: "large.txt" })]);
+      if (step.message === "First question" && last.role === "user") {
+        send("AUDIT_BEGIN\n" + "Complete audit evidence. ".repeat(12_000) + "\nAUDIT_END", [
+          call("read", { path: "large.txt" }),
+        ]);
       } else if (step.message === "First question" && last.role === "tool" && last.content.includes("exceeds 50.0KB limit")) {
         send(null, [call("write", { path: "review.txt", content: "review evidence" })]);
       } else if (step.message === "First question" && last.role === "tool" && last.content.includes("review.txt")) {
@@ -671,7 +671,6 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
               const mat: Record<string, string> = { marker: "ORIGINAL_MATERIAL" };
               const first = reviewer(t, { context: mat });
               mat.marker = "MUTATED_MATERIAL";
-              first.chat("Inspect the application before grading.");
               first.judge("First question").score(2).label("First review");
               first.grade("Second question", {
                 anchors: [
@@ -679,7 +678,6 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
                   { measurement: 1, description: "Full" },
                 ],
               }).score(3).label("Second review");
-              first.chat("TRAILING_CHAT_MUST_NOT_SEND");
               const second = reviewer(turn, { context: { marker: "SECOND_SESSION" } });
               second.judge("Check the preceding review's file").score(1).label("Following session");
               // Ordinary assertion registered last still executes before Agent Judge
@@ -793,10 +791,9 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
     expect(JSON.stringify(diffDoc)).not.toContain("review evidence");
     expect(JSON.stringify(diffDoc)).not.toContain("MUST_NOT_WRITE");
 
-    // Mutated material & trailing chat never sent
+    // Mutated material never sent
     const serializedBodies = JSON.stringify(bodies);
     expect(serializedBodies).not.toContain("MUTATED_MATERIAL");
-    expect(serializedBodies).not.toContain("TRAILING_CHAT_MUST_NOT_SEND");
 
     // Timing hierarchy & isolation from execution trace
     const [timingDoc] = await showJsonDocuments(cwd, [locator, "timing"]);
@@ -810,7 +807,7 @@ describe("Agent Judge audit, pagination, Sandbox isolation, timing, and identity
     expect(ordAct.entryId).toBe(entries[0]!.entryId);
     expect(sessions).toHaveLength(2);
     const prompts = activities.filter((a) => a.label === "agent-judge.prompt");
-    expect(prompts).toHaveLength(4);
+    expect(prompts).toHaveLength(3);
     for (const prompt of prompts) {
       const requests = activities.filter((a) => a.parentActivityId === prompt.activityId && a.label === "judge.request");
       expect(requests.length).toBeGreaterThan(0);

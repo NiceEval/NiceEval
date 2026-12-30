@@ -51,6 +51,7 @@ niceeval lint --help
 | `experiment/mixed-evaluation-kind` | [T-13](../../taste.md#t-13) | `eval-group.ts` 或静态 `evals: [...]` 列表同时选中通过制与计分制 Eval |
 | `sandbox/compose-unsafe-config` | [T-10](../../taste.md#t-10) | Compose 服务声明固定 `container_name`，或在同目录存在 `tests/` / `solution.sh` 时挂载 `.` / `./` |
 | `security/secret-env-in-prompt-or-layer` | [T-10](../../taste.md#t-10) | 将含 `KEY` / `SECRET` / `TOKEN` / `PASSWORD` 的环境变量插值进 `send`、`defineUser`、`writeText` 或 shell 文本 |
+| `taste/boolean-collapsed-check` | [T-9](../../taste.md#t-9) | 把比较或谓词折叠为布尔（含[局部 `const` 与布尔数组](#先折叠成布尔再检查)）后检查、`defineScoreMatch` 或 `t.score()` 按 `.filter(Boolean).length / length` 折叠，或 `t.score(cond ? 1 : 0)` |
 
 ### 警告级规则（`warning`）
 
@@ -65,7 +66,7 @@ niceeval lint --help
 | `assertion/dynamic-score-weight` | [T-7](../../taste.md#t-7) | `.score(w)` 或 `t.score(v, { weight: w })` 的权重由条件表达式或条件变量动态决定 |
 | `assertion/dynamic-grade-criteria` | [T-11](../../taste.md#t-11) | `.judge()` 或 `.grade()` 的判据使用三元条件动态切换 |
 | `eval/no-checks` | [T-13](../../taste.md#t-13) | `test(t)` 里[没有任何检查](#没有任何检查)，跑完就算通过 |
-| `eval/unchecked-sandbox-setup` | [T-8](../../taste.md#t-8) | `test(t)` 中独立调用 `t.sandbox.runShell()` / `runCommand()` 却丢弃退出码 |
+| `eval/unchecked-sandbox-setup` | [T-8](../../taste.md#t-8) | `test(t)` 中调用带 `{ allowNonZero: true }` 的 `runShell()` / `runCommand()` 却丢弃返回值 |
 | `config/judge-missing-context-window` | [T-13](../../taste.md#t-13) | 自定义 `baseUrl` 的 `OpenAIProvider(...)` 未显式声明 `contextWindow` |
 | `config/non-declarative-env-load` | [T-13](../../taste.md#t-13) | `niceeval.config.ts` 顶层调用 `loadEnvFile()` / `process.loadEnvFile()` |
 | `config/hardcoded-remote-url` | [T-13](../../taste.md#t-13) | `niceeval.config.ts` 中 `Remote({ url })` 硬编码非本机地址字面量 |
@@ -76,7 +77,6 @@ niceeval lint --help
 | `experiment/duplicate-config` | [T-13](../../taste.md#t-13) | 两个不同 Experiment 规范化后的可执行 AST 完全相同 |
 | `experiment/timeout-truncates-eval` | [T-7](../../taste.md#t-7) | Experiment 的静态 `timeoutMs` 小于其选中 Eval 的静态 `timeoutMs` |
 | `taste/manual-collection-count` | [T-17](../../taste.md#t-17) | `.check(items.filter(...).length, ...)` 或局部 `.filter()` 计数而非 `countWhere` |
-| `taste/boolean-collapsed-check` | [T-9](../../taste.md#t-9) | 把比较或谓词折叠为布尔（含[局部 `const` 与布尔数组](#先折叠成布尔再检查)）后检查、`defineScoreMatch` 内按 `.filter(Boolean).length / length` 折叠，或 `t.score(cond ? 1 : 0)` |
 | `taste/constant-subject` | [T-9](../../taste.md#t-9) | `.check()` / `.require()` 的对象是本文件顶层[静态字面量数组](#把期望清单当检查对象)或其 `[...展开]`，检查的是期望清单而非观测值 |
 | `taste/redundant-succeeded-label` | [T-23](../../taste.md#t-23) | `*.succeeded()` 链上写复读方法名的 `.label()` |
 | `taste/wrapped-definition` | [T-35](../../taste.md#t-35) | 入口默认导出包在自定义工厂函数里，或向 `defineExperiment(...)` 传入工厂调用；[同一个工厂只报一条](#同一个工厂只报一条) |
@@ -84,13 +84,11 @@ niceeval lint --help
 | `taste/manual-waiting-loop` | [T-39](../../taste.md#t-39) | 手写 `status === "waiting"` 分支或在其中调用 `.respond()`；或回答了同一 `test(t)` 从未用 `requireInputRequest` 断言、也未写明 `{ request, optionId }` 的请求 |
 | `taste/judge-protocol-in-rubric` | [T-39](../../taste.md#t-39) | `.judge()` 含 `Y/N` 协议词或 0-1 口述打分，或无 `anchors` 的 `.grade()` 含 0-1 口述打分 |
 | `taste/judge-truncated-or-filtered-material` | [T-9](../../taste.md#t-9) | 传给 `judge` / `grade` 的材料被 `.slice()` 截断或直接过滤发言与事件集合 |
-| `taste/single-item-grade-checklist` | [T-39](../../taste.md#t-39) | `.grade([单项])` 使用仅含一项的数组检查表 |
 | `taste/manual-wall-clock-timing` | [T-9](../../taste.md#t-9) | 在 Eval `test()` 内用 `Date.now()` 或 `performance.now()` 手写耗时计算 |
 | `taste/manual-git-diff-check` | [T-36](../../taste.md#t-36) | 在 Eval `test()` 内通过 `runShell*` / `runCommand*` 执行 `git status` 或 `git diff` |
 | `taste/hidden-assertion-helper` | [T-26](../../taste.md#t-26) | 非 Eval 辅助模块中调用 `.score()`、`.gate()`、`.judge()` 或 `.grade()`，或以 NiceEval Match 调用 `.check(value, match)` / `.require(value, match)`（[判定范围](#辅助模块里登记检查)） |
 | `taste/private-store-access` | [T-33](../../taste.md#t-33) | 辅助或适配器模块直接访问 `.niceeval/` 私有存储路径 |
-| `taste/agent-judge-warmup-chat` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中对 `defineJudgeAgent` 会话句柄调用 `.chat()` 做额外预热轮次 |
-| `taste/dynamic-agent-judge-instructions` | [T-38](../../taste.md#t-38) | 在 `test(t)` 中调用 `reviewer(target, { instructions })` 时向[系统指令插值或拼接运行期值](#评审会话的动态-instructions) |
+| `taste/dynamic-agent-judge-instructions` | [T-38](../../taste.md#t-38) | `defineJudgeAgent(...)` 构造时向[系统指令插值或拼接动态值](#评审定义的动态-instructions)，或调用 `reviewer(target, { instructions })` 传入不支持的选项 |
 | `taste/long-send-prompt` | [T-27](../../taste.md#t-27) | `send()` 静态题面超过 [15 个等效词单位（约 15 个英文词或 30 个中文字）](#过长的-send-题面)，可能把规格书或实现细节写入单轮请求 |
 | `taste/non-inline-prompt` | [T-26](../../taste.md#t-26) | `send()` 首参（或 `{ text }`）引用外部导入 prompts 字典或本文件顶层多行/长常量，而非[内联题面](#非内联题面) |
 | `taste/multi-eval-in-single-file` | [T-26](../../taste.md#t-26)、[T-35](../../taste.md#t-35) | 单个 Eval 入口文件默认导出[两条以上显式 Eval 声明](#单文件打包多道-eval)的对象或数组字面量 |
@@ -113,7 +111,7 @@ niceeval lint --help
 - `test(t)` 调用 `t.skip()`，或用 `throw` 自己报告问题；
 - `test` 不是就地写出的函数。
 
-`runShellOrThrow()` 一类准备命令不算检查：它失败时 Attempt 是 `errored`，不是 `failed`。
+`runShell()` 一类准备命令不算检查：它失败时 Attempt 是 `errored`，不是 `failed`。
 
 ### 重复的 label
 
@@ -139,35 +137,37 @@ niceeval lint --help
 
 ### 先折叠成布尔再检查
 
-`taste/boolean-collapsed-check` 除了直接写在 `.check()` 里的比较，也追踪局部常量、布尔数组和 `defineScoreMatch` 里的布尔数组折叠：
+`taste/boolean-collapsed-check` 默认为 `error` 级，除了直接写在 `.check()` 里的比较，也追踪局部常量、布尔数组、`defineScoreMatch` 与 `t.score()` 里的布尔数组比例折叠：
 
 ```ts
 const ok = result.exitCode === 0;
 t.check(ok, equals(true)); // 失败时只看到 false
 ```
 
-单值形态：`.check(name, match)` 或 `.require(name, match)` 的 match 是 `equals(true)`、`equals(false)`、`isTrue()` 或 `isFalse()`，且 `name` 按词法作用域解析到单标识符 `const`、初始值为以下之一时报告：
+单值形态：`.check(name, match)` 或 `.require(name, match)` 的 match 是 `equals(true)` 或 `equals(false)`，且 `name` 按词法作用域解析到单标识符 `const`、初始值为以下之一时报告：
 
 - 比较运算（`===`、`<`、`in`、`instanceof` 等）、`!x` 或 `Boolean(x)`；
 - `.some()`、`.every()`、`.includes()`、`.startsWith()`、`.endsWith()`、`.test()` 或 `.has()` 调用；
 - 至少一侧属于以上形态的 `&&` / `||`。
 
-布尔数组形态：以下两类把多项不变量折成 `boolean[]` 的写法同样报告：
+布尔数组形态：以下三类把多项不变量折成 `boolean[]` 的写法同样报告：
 
 - `.check([...], match)` 或 `.require([...], match)`（含先存进局部未变更 `const` 数组）的数组元素不含非布尔字面量，且至少两项且过半属于上述折叠布尔表达式（含局部折叠常量与单表达式布尔辅助函数），或至少一项且配 `every(equals(true))`、`equals([true, ...])` 等布尔数组 match；
-- `defineScoreMatch({ score(v) { ... } })` 中对 `boolean[]` 参数（或未标类型参数）或函数内局部折叠布尔数组执行 `.filter(Boolean).length / length`（含等价真值过滤回调）折叠成比例分。
+- `defineScoreMatch({ score(v) { ... } })` 中对 `boolean[]` 参数（或未标类型参数）或函数内局部折叠布尔数组执行 `.filter(Boolean).length / length`（含等价真值过滤回调）折叠成比例分；
+- `t.score(ratio, { weight })` 将布尔数组或 `boolean[]` 经 `.filter(Boolean).length / length`（含中间常量或空数组三元保护）折算为比例分。
 
-以下不报告：读取字段（`const done = state.done`）、`await` 得到的事实（`await t.sandbox.pathExists(...)`）、`?? false` 回退（归 `assertion/missing-evidence-coercion`）、纯字面量数组 `[true, false]`、对象/数字/字符串数组、领域对象过滤（如 `refs.filter((r) => r.valid).length / refs.length`），以及被遮蔽或非 `const` 绑定。
+以下不报告：读取字段（`const done = state.done`）、`await` 得到的事实（`await t.sandbox.pathExists(...)`）、`?? false` 回退（归 `assertion/missing-evidence-coercion`）、纯字面量数组 `[true, false]` 配 `equals(...)`、对象/数字/字符串数组、领域对象过滤（如 `refs.filter((r) => r.valid).length / refs.length`），以及被遮蔽或非 `const` 绑定。
 把每项独立不变量的观测值分别交给结构化 match，例如 `t.check(result.exitCode, equals(0))`。
 
-### 评审会话的动态 instructions
+### 评审定义的动态 instructions
 
-`taste/dynamic-agent-judge-instructions` 检查 `test(t)` 内开启 Agent Judge 评审会话的调用 `reviewer(target, { instructions })`（含同文件 `defineJudgeAgent(...)` 与模块导入的评审者）：
+`taste/dynamic-agent-judge-instructions` 检查 `defineJudgeAgent(...)` 的构造参数以及 `test(t)` 中的 `reviewer(target, options)` 调用：
 
-- `instructions` 若使用含运行期表达式的模板字符串、运行期 `+` 拼接、条件表达式、函数调用或运行期局部绑定，就会把不可信的被测输出或运行期状态混进系统提示词；
-- 模块顶层 `defineJudgeAgent({ instructions: \`...${evidenceDiscipline}\` })` 不报告，会话调用里仅引用模块顶层常量、导入常量、外层数据集 fanout 参数或本文件静态局部常量的拼接也不报告。
+- `defineJudgeAgent(...)` 的 `instructions`（含字符串简写与对象属性）若使用含运行期表达式的模板字符串、动态 `+` 拼接、条件表达式、函数调用或非静态局部绑定，会把不可信的运行期数据混进系统提示词；
+- 调用 `reviewer(target, { instructions })` 时直接报错，提示移除调用点 `instructions` 并改用 `defineJudgeAgent({ instructions })` 与 `options.context`；
+- `defineJudgeAgent(...)` 仅引用模块顶层静态常量、导入常量、外层数据集 fanout 参数或本作用域静态局部常量的拼接不报告。
 
-保持 `instructions` 为静态文本，把运行期值放进 `context` 传给评审会话；确需例外时在调用行或 `instructions` 上一行写 `// niceeval-lint-disable-next-line taste/dynamic-agent-judge-instructions -- <原因>`。
+保持 `defineJudgeAgent` 的 `instructions` 为静态文本，把运行期值放进 `reviewer(target, { context })`；确需例外时在调用行或 `instructions` 上一行写 `// niceeval-lint-disable-next-line taste/dynamic-agent-judge-instructions -- <原因>`。
 
 ### 把期望清单当检查对象
 
@@ -234,7 +234,7 @@ t.check(ok, equals(true)); // 失败时只看到 false
 
 ### 一段脚本里的慢步骤
 
-`sandbox/multi-step-setup` 检查 `niceeval/sandbox` 的 `shell(...)`，以及直接传给 `.before(...)` 的函数里的 `runShell()` 与 `runShellOrThrow()`。
+`sandbox/multi-step-setup` 检查 `niceeval/sandbox` 的 `shell(...)`，以及直接传给 `.before(...)` 的函数里的 `runShell()`。
 `test(t)` 里的命令不检查。
 
 它只数值得单独缓存的慢步骤，数到两个就报告：
@@ -278,7 +278,7 @@ Compose YAML 支持同语法的 `#` 注释，或在引用 `dockerComposeSandbox(
 无诊断时输出一行摘要，说明扫描文件数与规则数，例如：
 
 ```text
-Lint clean: 18 files scanned, 50 rules checked, 0 errors, 0 warnings.
+Lint clean: 18 files scanned, 48 rules checked, 0 errors, 0 warnings.
 ```
 
 存在诊断时按文件分组显示每条诊断的位置、严重度、规则 ID、说明与修改建议，末尾给出汇总（[T-41](../../taste.md#t-41)）：

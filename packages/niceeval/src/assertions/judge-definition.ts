@@ -159,8 +159,10 @@ export function judgeRubricAndAnchors(
 }
 
 export function normalizeJudgeCriteria(criteriaValue: unknown): readonly NormalizedJudgeCriterion[] {
-  if (!Array.isArray(criteriaValue) || criteriaValue.length === 0) {
-    throw new TypeError("Judge criteria must be a non-empty array");
+  if (!Array.isArray(criteriaValue) || criteriaValue.length < 2) {
+    throw new TypeError(
+      "Judge criteria must contain at least 2 entries; use defineJudge() or judge() for a single binary criterion",
+    );
   }
   const keys = Reflect.ownKeys(criteriaValue);
   if (

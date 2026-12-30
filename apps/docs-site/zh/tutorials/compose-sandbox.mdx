@@ -101,10 +101,10 @@ import { commandSucceeded } from "niceeval/expect";
 export default defineEval({
   description: "修复订单幂等写入并通过 Postgres 集成测试",
   async test(t) {
-    await t.sandbox.runCommandOrThrow("pnpm", ["run", "db:migrate"]);
+    await t.sandbox.runCommand("pnpm", ["run", "db:migrate"]);
     await t.send("修复并发创建订单时的重复扣款问题，并补充集成测试。");
 
-    const result = await t.sandbox.runCommand("pnpm", ["test:integration"]);
+    const result = await t.sandbox.runCommand("pnpm", ["test:integration"], { allowNonZero: true });
     t.check(result, commandSucceeded()).label("集成测试通过");
   },
 });

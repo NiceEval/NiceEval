@@ -233,7 +233,7 @@ Decide where the evidence lives before choosing a judge. Each layer owns one kin
 
 Some criteria depend on evidence that is not in the reply, but scattered across the runtime environment: which files the Agent changed, how the code is structured, or whether commands pass.
 Do not write a custom script to collect and compress those details to fit a plain Judge's material cap—whatever your script misses, Judge cannot see.
-When the system under test runs in a Sandbox, define a reusable reviewer with `defineJudgeAgent`, start a review session directly with `reviewer(t, { instructions, context })` or `reviewer(turn, { instructions })`, and grade item by item with `review.judge(prompt)` (binary) or `review.grade(prompt, { anchors })` (continuous score). Put this eval's review goal and verification scope in session-level `instructions` so it takes effect as the system prompt without an extra `review.chat(...)` turn for background; passing `turn` automatically includes that turn's reply so you do not have to copy it manually. The reviewer reads files and runs commands on its own, and later questions in the same session build on what it already inspected. Keep directly readable facts on deterministic checks, and keep already-available material such as replies on ordinary `judge` or `grade`, which are cheaper and more stable.
+When the system under test runs in a Sandbox, define a reusable reviewer with `defineJudgeAgent({ instructions })`, start a review session directly with `reviewer(t, { context })` or `reviewer(turn)`, and grade item by item with `review.judge(prompt)` (binary) or `review.grade(prompt, { anchors })` (continuous score). Keep static review goals and verification scope in `defineJudgeAgent({ instructions })` and pass dynamic clues via `context`; passing `turn` automatically includes that turn's reply so you do not have to copy it manually. The reviewer reads files and runs commands on its own, and later questions in the same session build on what it already inspected. Keep directly readable facts on deterministic checks, and keep already-available material such as replies on ordinary `judge` or `grade`, which are cheaper and more stable.
 
 Questions in a single session are handled sequentially, so a long list of checks can be slow and may hit `timeoutMs` (default 600 seconds). Split independent groups of questions into separate reviewers with `concurrent: true`: adjacent `concurrent` sessions in registration order execute together. They share the same Sandbox, do not see each other's verdicts, and are not guaranteed to see files written by each other—only split checks that truly do not depend on each other's workspace state. Splitting also means each session pays its own startup and evidence-gathering cost.
 
@@ -261,7 +261,7 @@ try {
 const db = await t.sandbox.startCommand("pnpm", ["db:serve"]);
 t.onCleanup(() => db.kill());
 await t.send("Merge the duplicate tags into one");
-const review = dbReviewer(t, { instructions: "Query the database read-only; do not modify any data." });
+const review = dbReviewer(t);
 review.judge("Duplicate tags are merged and existing references point to the kept tag.").score(10).label("Tags merged correctly");
 ```
 
@@ -365,7 +365,7 @@ Before committing, review the eval body against these questions and verify the a
 - Is every `.eval.ts` and Experiment file expanded directly, with no factory wrappers or array-and-loop rubric tables?
 - Are workspace setup, multi-turn replies, and client cleanup delegated to `sandboxLayer`, `t.user`, and `defineAgent({ create })`?
 - Do execution, inspection, judge calibration, and environment setup all use native NiceEval entry points—without private runner shells, custom report scripts, or bypass judge scripts downstream?
-- Did you avoid writing scraping scripts to prepare material for Judge, delegating workspace evidence checks to an Agent Judge with session-level `instructions`?
+- Did you avoid writing scraping scripts to prepare material for Judge, delegating workspace evidence checks to an Agent Judge defined with `defineJudgeAgent`?
 - Does every check read as "which fact, compared with which Match", without replacing composable Matchers with hand-computed booleans or counts?
 - Is the first argument of every `t.check` a real observed value, with no expectation list as the subject and no unrelated invariants bundled into one object?
 - Do deterministic checks only guard hard facts, without allowlists, magic thresholds, scoring rankers, or regex classifiers standing in for judgments with a question mark, and without grading the same thing an Agent Judge already grades?

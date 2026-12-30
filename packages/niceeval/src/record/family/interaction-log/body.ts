@@ -17,6 +17,7 @@ const CommandOptions = Schema.Struct({
   user: Optional(Schema.String),
   timeoutMs: Optional(Schema.Number),
   stream: Optional(Schema.Boolean),
+  allowNonZero: Optional(Schema.Boolean),
   /**
    * Names with value digests, sorted by name. Values are never stored. A value registered as sensitive has no digest,
    * because the digest of a short secret can be guessed.
@@ -35,7 +36,7 @@ const Argv = Schema.Struct({
 });
 const Script = Schema.Struct({ script: Schema.String, options: CommandOptions });
 const CommandResult = Schema.Struct({
-  /** `exit-error`: an `OrThrow` form rejected with `SandboxCommandExitError` built from this result. */
+  /** `exit-error`: the command rejected with `SandboxCommandExitError` built from this result. */
   outcome: Schema.Literals(["returned", "exit-error"]),
   /** Message of that error; the Runner may have built it with redaction. */
   message: Optional(Schema.String),
@@ -112,9 +113,7 @@ export const INTERACTION_BODY_SCHEMAS = {
     result: Schema.Struct({ message: Message, turn: TurnResult }),
   },
   runCommand: { params: Argv, result: CommandResult },
-  runCommandOrThrow: { params: Argv, result: CommandResult },
   runShell: { params: Script, result: CommandResult },
-  runShellOrThrow: { params: Script, result: CommandResult },
   writeText: { params: Written, result: Nothing },
   writeBytes: { params: Written, result: Nothing },
   upload: { params: Uploaded, result: Nothing },

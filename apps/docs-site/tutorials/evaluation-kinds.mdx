@@ -27,7 +27,7 @@ export default defineEval({
 
     t.check(turn.reply, includes("cause")).label("Explains the failure cause");
 
-    const tests = await t.sandbox.runCommand("pnpm", ["test"]);
+    const tests = await t.sandbox.runCommand("pnpm", ["test"], { allowNonZero: true });
     t.check(tests, commandSucceeded()).label("Tests pass");
   },
 });
@@ -62,7 +62,7 @@ export default defineScoreEval({
 
     t.sandbox.fileChanged("db-gpt/.env").score(1).label("Configure the runtime environment");
 
-    const health = await t.sandbox.runCommand("curl", ["-s", "localhost:5670/health"]);
+    const health = await t.sandbox.runCommand("curl", ["-s", "localhost:5670/health"], { allowNonZero: true });
     t.check(health, commandSucceeded()).score(1).label("Health check reachable");
     t.check(health.stdout, includes("ok")).score(1).label("Health check content correct");
 
@@ -127,7 +127,7 @@ To display a single value, use `t.note(label, value)`. For statistics that only 
 
 ```ts
 await t.check(
-  await t.sandbox.runCommand("pnpm", ["test"]),
+  await t.sandbox.runCommand("pnpm", ["test"], { allowNonZero: true }),
   commandSucceeded(),
 ).label("Project tests pass");
 ```

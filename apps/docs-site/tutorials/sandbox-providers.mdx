@@ -154,10 +154,8 @@ Whichever Provider you use, Adapters and evals get the same `Sandbox` interface.
 
 | Method | Purpose |
 |---|---|
-| `runCommand(cmd, args)` | Run a command |
-| `runCommandOrThrow(cmd, args)` | Run a command and throw on a non-zero exit |
-| `runShell(script)` | Run a shell script |
-| `runShellOrThrow(script)` | Run a shell script and throw on a non-zero exit |
+| `runCommand(cmd, args, opts?)` | Run a command; throws on non-zero exit by default, or pass `{ allowNonZero: true }` to return any exit code |
+| `runShell(script, opts?)` | Run a shell script; throws on non-zero exit by default, or pass `{ allowNonZero: true }` to return any exit code |
 | `readText(path)` / `readBytes(path)` | Read a text or binary file |
 | `writeText(path, content)` / `writeBytes(path, content)` | Write a text or binary file |
 | `pathExists(path)` | Check whether a path exists |
@@ -179,13 +177,13 @@ import { commandSucceeded } from "niceeval/expect";
 
 // Inside test(t)
 const tests = await t.sandbox.startCommand("pnpm", ["test"]);
-await t.sandbox.runCommandOrThrow("pnpm", ["run", "lint"]);
-const result = await tests.wait({ signal: t.signal });
+await t.sandbox.runCommand("pnpm", ["run", "lint"]);
+const result = await tests.wait({ signal: t.signal, allowNonZero: true });
 t.check(result, commandSucceeded()).label("Project tests pass");
 ```
 
-- `wait()` returns a `CommandResult` with the exit code, `stdout`, and `stderr`. Use `wait()` if the command exits with code `1` and its output can still inform the verdict. When the command must succeed, use `waitOrThrow()` to throw a `SandboxCommandExitError` on a nonzero exit. Both methods throw if the command times out, is canceled, or encounters a transport error.
-- A `signal` passed to `wait()` or `waitOrThrow()` cancels only that wait. The command keeps running. To cancel the command with a signal, pass it in the options to `startCommand()` or `startShell()`. You can also call `await tests.kill()` to stop the command and wait for its process tree to exit.
+- `wait()` throws `SandboxCommandExitError` on a non-zero exit by default. Pass `{ allowNonZero: true }` to receive the full `CommandResult` (exit code, `stdout`, and `stderr`) when a non-zero exit should be asserted or inspected. In either mode, `wait()` throws if the command times out, is canceled, or encounters a transport error.
+- A `signal` passed to `wait()` cancels only that wait. The command keeps running. To cancel the command with a signal, pass it in the options to `startCommand()` or `startShell()`. You can also call `await tests.kill()` to stop the command and wait for its process tree to exit.
 - When the Attempt ends, NiceEval stops any background commands still running. This cleanup applies even if NiceEval keeps or reuses the Sandbox.
 
 See [`BackgroundCommand`](/reference/define-agent#backgroundcommand) for the full signatures.
@@ -429,7 +427,7 @@ export default defineSandbox({
 });
 ```
 
-`create` returns an Effect: it succeeds with your instance, or fails with `CustomSandboxMaterializationError`. The instance implements `CustomProviderSandbox`, which covers commands, file transfer, and `stop()`; NiceEval adds `upload`, `runCommandOrThrow`, `runShellOrThrow`, and background commands on top. `targetPlatform` states the operating system and architecture your instances run. `recommendedConcurrency` is the default concurrency when nothing else is set.
+`create` returns an Effect: it succeeds with your instance, or fails with `CustomSandboxMaterializationError`. The instance implements `CustomProviderSandbox`, which covers commands, file transfer, and `stop()`; NiceEval adds `upload`, default non-zero exit enforcement, and background commands on top. `targetPlatform` states the operating system and architecture your instances run. `recommendedConcurrency` is the default concurrency when nothing else is set.
 
 Do not write a Provider SDK's raw logs directly to the host process's `stdout` / `stderr`: use `feedback.progress` for temporary status, `feedback.diagnostic` for problems that should be kept, and throw when the environment cannot be created. That way the terminal's progress panel is not scrambled by logs, and CI has only one ordered output.
 

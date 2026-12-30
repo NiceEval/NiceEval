@@ -78,6 +78,7 @@ export function antigravityInstall(version: string): { install: AgentInstall; in
       const result = await sandbox.runShell(`binary="${agentBin("agy")}"; test -n "$binary" && "$binary" --version`, {
         env: ANTIGRAVITY_VERSION_ENV,
         signal,
+        allowNonZero: true,
       });
       if (result.exitCode === 0 && result.stdout.trim() === version) return;
       throw new SandboxCommandExitError({
@@ -96,7 +97,7 @@ export function antigravityInstall(version: string): { install: AgentInstall; in
     async install(sandbox, { artifact, signal }) {
       const sha256 = ASSETS.get(version);
       if (sha256 === undefined) throw new Error(`No verified Antigravity CLI ${version} release asset is pinned.`);
-      const prepared = await sandbox.runShellOrThrow(
+      const prepared = await sandbox.runShell(
         [
           "set -eu",
           'test -n "$HOME"',
@@ -115,7 +116,7 @@ export function antigravityInstall(version: string): { install: AgentInstall; in
       const stagedBin = `${directory}/antigravity`;
       try {
         await sandbox.putContent(artifact.content, archive);
-        await sandbox.runShellOrThrow(
+        await sandbox.runShell(
           [
             "set -eu",
             `printf '%s  %s\\n' ${shellQuote(sha256)} ${shellQuote(archive)} | sha256sum -c`,
@@ -126,7 +127,7 @@ export function antigravityInstall(version: string): { install: AgentInstall; in
           { signal },
         );
       } finally {
-        await sandbox.runCommand("rm", ["-rf", "--", directory]);
+        await sandbox.runCommand("rm", ["-rf", "--", directory], { allowNonZero: true });
       }
     },
   };

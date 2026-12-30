@@ -116,6 +116,16 @@ export const BeforeCacheDrySummarySchema = Schema.Struct({
   warnings: Schema.Array(BeforeCacheDryWarningSchema),
 });
 
+export const ExpPlanWarningSchema = Schema.Struct({
+  code: Schema.Literals(["self-judge", "experiment-timeout-shorter-than-eval"]),
+  experimentId: Schema.String,
+  evalId: Schema.optional(Schema.String),
+  message: Schema.String,
+});
+
+/** Pre-execution planning warning emitted for configuration risks such as self-judging or truncated timeouts. */
+export type ExpPlanWarning = Schema.Schema.Type<typeof ExpPlanWarningSchema>;
+
 const RegradeBlockedSchema = Schema.Struct({
   code: Schema.String,
   summary: Schema.String,
@@ -207,6 +217,7 @@ export const ExpPlanDocumentSchema = Schema.Struct({
     }),
   ),
   beforeCache: Schema.optional(BeforeCacheDrySummarySchema),
+  warnings: Schema.optional(Schema.Array(ExpPlanWarningSchema)),
 });
 
 /** Describes an exp invocation plan for machine consumers; reading a plan does not execute it or publish Attempt results. */

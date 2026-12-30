@@ -275,13 +275,13 @@ NiceEval 为每类准备都给了位置：起点进 Provider 模板或快照，R
 
 要看的东西散在 Sandbox 里时，替 Judge 收集材料的脚本决定了它能看见什么：漏收一个目录，评审就只能判“无法核实”；材料超过上限，就要先压缩。判据的一半因此藏进了脚本（[T-33](#t-33)）。
 
-- 好的样子：能直接读到的事实用确定性检查；回复这类现成材料交给 `judge` 或 `grade`；需要探索的开放式判据用 `defineJudgeAgent` 定义评审 Agent，直接调用 `reviewer(t, { instructions, context })`、`reviewer(session, { instructions })` 或 `reviewer(turn, { instructions })` 开一次 [Agent Judge](feature/judge/library.md#agent-judge--在-sandbox-里自己取证再评分) 会话，静态核对规则随 `instructions` 进入系统提示词，动态线索放 `context`，评审自己读文件、跑命令，同一会话里逐题打分。
+- 好的样子：能直接读到的事实用确定性检查；回复这类现成材料交给 `judge` 或 `grade`；需要探索的开放式判据用 `defineJudgeAgent({ instructions })` 定义静态核对规则，再直接调用 `reviewer(t, { context })`、`reviewer(session)` 或 `reviewer(turn)` 开一次 [Agent Judge](feature/judge/library.md#agent-judge--在-sandbox-里自己取证再评分) 会话，动态线索放 `context`，评审自己读文件、跑命令，同一会话里逐题打分。
   - 三层各管一类证据：无歧义的事实用原生 Match；轻量 1–2 页固定材料或单轮/多轮回复用普通 `turn.judge` / `turn.grade(..., { context })` 或 `t.grade(...)`；需要满仓库或图谱探索的开放式判据才开纯只读 `defineJudgeAgent`，不另外维护第二套 diff 或抓取脚本。
   - `reviewer(t)` / `reviewer(session)` / `reviewer(turn)` 自动携带对应范围的对话（`turn` 带 `{ input, reply }`，`session` 与已有对话的主 Session `t` 带 `{ conversation, reply }`）；`review.judge(...)` / `review.grade(..., { anchors })` 直接写在打分处（[T-37](#t-37)），anchors 本身已经自明时可直接写 `review.grade({ anchors })` 省略冗余 `prompt`。
   - 评审要实地查询的后台服务或数据库进程用 `t.onCleanup` 登记关闭，它在包括 Agent Judge 在内的全部判定完成后才执行。
-- 坏的样子：顺着 import 遍历源码拼一份 512 KiB 的材料再交给 Judge；每条判据各开一个评审，把同一个仓库重读二十遍；先调一轮 `review.chat(...)` 交代背景浪费一次额外调用；把 verdict、退出码这类事实也交给评审判断。
+- 坏的样子：顺着 import 遍历源码拼一份 512 KiB 的材料再交给 Judge；每条判据各开一个评审，把同一个仓库重读二十遍；把 verdict、退出码这类事实也交给评审判断。
   - 写几百行取证、截断脚本拼一个 `extra` 大包喂给普通 Judge，或写「半套取证/diff 脚本 + Agent Judge」混血儿（既自己拼半套 diff 传入 `context`，又开 Agent Judge 进 Sandbox）；把 `t.grade` 藏进 `reviewXxx(t, ...)` 这样的辅助函数；手搬 `{ userPrompt, reply }` 交给 Judge。
-  - 把被测回复、命令输出、仓库文件内容等不受信任的运行时动态内容插值进 `reviewer(..., { instructions })`（造成系统提示词注入风险，动态线索应放 `context`）。
+  - 在 `defineJudgeAgent({ instructions })` 构造时插值被测回复、命令输出、仓库文件内容等不受信任的运行时动态内容（造成系统提示词注入风险，动态线索应放进 `reviewer(..., { context })`）。
   - 在 `test(t)` 的 `try/finally` 里停掉服务，Agent Judge 开始时现场已经没了。
 
 ## T-39 判据写成陈述，提问交给模拟用户，不在题目里手写对话分支 {#t-39}

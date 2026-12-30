@@ -23,6 +23,7 @@ export default defineEval({
     await t.sandbox.uploadDirectory(new URL("tests/", import.meta.url), "/tests");
     const result = await t.sandbox.runShell("bash /tests/run-tests.sh", {
       user: "root",
+      allowNonZero: true,
     });
     t.check(result, commandSucceeded());
   },

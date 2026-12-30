@@ -41,7 +41,7 @@ import { defineScoreEval } from "niceeval";
 import { commandSucceeded, defineJudgeAgent } from "niceeval/expect";
 
 const codeReviewer = defineJudgeAgent({
-  instructions: "Inspect the Agent's changes in the repository. Do not edit source files.",
+  instructions: "Inspect the Agent's changes in middleware/ and newly added test files. Do not edit source files.",
 });
 
 export default defineScoreEval({
@@ -50,12 +50,11 @@ export default defineScoreEval({
     const turn = await t.send("Extract duplicated auth checks into shared middleware and add unit tests.");
 
     // Keep deterministic outcomes on direct command assertions
-    const tests = await t.sandbox.runCommand("pnpm", ["test"]);
+    const tests = await t.sandbox.runCommand("pnpm", ["test"], { allowNonZero: true });
     await t.check(tests, commandSucceeded()).gate().score(40).label("Tests pass");
 
     // Delegate open-ended workspace inspection to Agent Judge
     const review = codeReviewer(turn, {
-      instructions: "Focus on middleware/ and newly added test files.",
       context: { requirement: "Remove duplicated auth checks and cover expired tokens" },
     });
 
@@ -82,7 +81,7 @@ Multiple `judge` / `grade` calls on the same `review` session share context in o
 
 `review.grade` requires explicit `{ anchors }` and throws at construction without them. When the anchors themselves state the rubric clearly, omit the redundant prompt with `review.grade({ anchors })` (or pass `review.grade(prompt, { anchors })` when an extra prompt helps), matching `defineGrade({ anchors })` and `t.grade`. Write `review.judge` and `review.grade` where points are awarded instead of wrapping them in a `reviewXxx(t, ...)` function, so readers see the question, anchors, and points in one place.
 
-Put static review focus and verification scope in session-level `instructions`. Call `review.chat("...")` only when you truly need an extra cue between two questions. **Never interpolate untrusted runtime dynamic content (such as agent replies, command output, workspace file contents, or query results) into `reviewer(..., { instructions })`**—`instructions` goes into the system prompt, creating a system prompt injection risk. Always pass dynamic clues through `context`, which is isolated as untrusted user data in the opening message.
+Put static review focus and verification scope in `defineJudgeAgent({ instructions })`. **Never interpolate untrusted runtime dynamic content (such as agent replies, command output, workspace file contents, or query results) into `defineJudgeAgent({ instructions })`**—`instructions` goes into the system prompt, creating a system prompt injection risk. Session calls `reviewer(target, { context })` accept only `context`, which is isolated as untrusted user data in the opening message.
 
 ## Speed up independent review dimensions in parallel
 
@@ -125,7 +124,7 @@ import { defineScoreEval } from "niceeval";
 import { defineJudgeAgent } from "niceeval/expect";
 
 const dbReviewer = defineJudgeAgent({
-  instructions: "Query the database and workspace read-only; do not modify any file or data.",
+  instructions: "Query the database and workspace read-only to verify the merged tags and existing references; do not modify any file or data.",
 });
 
 export default defineScoreEval({
@@ -137,7 +136,7 @@ export default defineScoreEval({
 
     await t.send("Merge the duplicate tags into one");
 
-    const review = dbReviewer(t, { instructions: "Verify the merged tags and existing references." });
+    const review = dbReviewer(t);
     review.judge("Duplicate tags are merged and existing references point to the kept tag.")
       .score(10).label("Tags merged correctly");
   },

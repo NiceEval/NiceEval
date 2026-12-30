@@ -63,6 +63,7 @@ async function hermesShell(
     env,
     sensitiveValues: opts?.sensitiveValues,
     stream: opts?.stream,
+    allowNonZero: true,
   });
 }
 
@@ -104,14 +105,14 @@ rows = con.execute(
 for r in rows:
     print(json.dumps(dict(r), default=str))
 `;
-  const res = await sb.runShell(`python3 -c ${shellQuote(script)} ${shellQuote(sessionId)}`);
+  const res = await sb.runShell(`python3 -c ${shellQuote(script)} ${shellQuote(sessionId)}`, { allowNonZero: true });
   if (res.exitCode !== 0 || !res.stdout.trim()) return undefined;
   return res.stdout;
 }
 
 /** Hermes 只扫描其 profile home 下的 skills，不扫描 attempt 工作目录。 */
 async function hermesSkillDir(sb: Sandbox): Promise<string> {
-  const home = await sb.runShell('test -n "$HOME" && printf "%s" "$HOME"');
+  const home = await sb.runShell('test -n "$HOME" && printf "%s" "$HOME"', { allowNonZero: true });
   const path = home.stdout.trim();
   if (home.exitCode !== 0 || !path.startsWith("/")) {
     throw new Error("Hermes skill installation requires an absolute sandbox HOME directory");
@@ -131,9 +132,7 @@ export function hermesAgent(config?: HermesConfig): Agent {
   const probe = defineSandboxCommand(
     { id: "niceeval.agent.probe.hermes", revision: identity.revision, inputs: identity },
     async (sandbox) => {
-      await sandbox.runShellOrThrow(
-        `test -x ${HERMES} && ${HERMES} --version 2>&1 | grep -F -- ${shellQuote(version)}`,
-      );
+      await sandbox.runShell(`test -x ${HERMES} && ${HERMES} --version 2>&1 | grep -F -- ${shellQuote(version)}`);
     },
   );
 
@@ -145,8 +144,8 @@ export function hermesAgent(config?: HermesConfig): Agent {
         identity,
         installMode: "sandbox-network",
         install: async (sandbox) => {
-          await sandbox.runShellOrThrow(`test -x ${UV} || (curl -LsSf https://astral.sh/uv/install.sh | sh)`);
-          await sandbox.runShellOrThrow(`${UV} tool install hermes-agent==${version}`);
+          await sandbox.runShell(`test -x ${UV} || (curl -LsSf https://astral.sh/uv/install.sh | sh)`);
+          await sandbox.runShell(`${UV} tool install hermes-agent==${version}`);
         },
       },
     ],
@@ -235,6 +234,7 @@ export function hermesAgent(config?: HermesConfig): Agent {
                 `r=c.execute("select id from sessions where source=\\"cli\\" order by started_at desc limit 1").fetchone()`,
                 `print(r[0] if r else "")'`,
               ].join("\n"),
+              { allowNonZero: true },
             );
             const id = latest.stdout.trim();
             if (id) sessionId = id;

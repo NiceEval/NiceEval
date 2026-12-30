@@ -249,12 +249,17 @@ describe("Checklist grading and compact score-keyed anchors", () => {
 
     expect(() => defineGrade(["first point", { point: "second point", weight: 2 }])).not.toThrow();
 
-    expect(() => defineGrade([])).toThrow("non-empty array");
-    expect(() => defineGrade(["   "])).toThrow("non-empty");
-    expect(() => defineGrade([{ point: "ok", weight: 0 }])).toThrow("positive finite number");
-    expect(() => defineGrade([{ point: "ok", weight: -1 }])).toThrow("positive finite number");
-    expect(() => defineGrade([{ point: "ok", extra: true } as never])).toThrow("unknown option");
-    expect(() => defineGrade(["ok"], { anchors: { 0: "no", 1: "yes" } } as never)).toThrow("unknown option");
+    expect(() => defineGrade([] as never)).toThrow(
+      "Judge criteria must contain at least 2 entries; use defineJudge() or judge() for a single binary criterion",
+    );
+    expect(() => defineGrade(["only one"] as never)).toThrow(
+      "Judge criteria must contain at least 2 entries; use defineJudge() or judge() for a single binary criterion",
+    );
+    expect(() => defineGrade(["first point", "   "])).toThrow("non-empty");
+    expect(() => defineGrade(["first point", { point: "ok", weight: 0 }])).toThrow("positive finite number");
+    expect(() => defineGrade(["first point", { point: "ok", weight: -1 }])).toThrow("positive finite number");
+    expect(() => defineGrade(["first point", { point: "ok", extra: true } as never])).toThrow("unknown option");
+    expect(() => defineGrade(["ok", "second"], { anchors: { 0: "no", 1: "yes" } } as never)).toThrow("unknown option");
   });
 
   // @feature docs/feature/judge/library.md

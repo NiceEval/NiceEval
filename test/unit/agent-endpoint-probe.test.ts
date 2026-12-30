@@ -18,18 +18,14 @@ function makeProbeSandbox(
     sandboxId: "probe-sandbox",
     workdir: "/workspace",
     otlpHost: null,
-    runCommand: async (bin, args = []) => {
+    runCommand: (async (bin: string, args: readonly string[] = []) => {
       if (bin === "curl") return await onCurl(args);
+      if (bin === "mktemp") return { stdout: "/tmp/niceeval-probe-home", stderr: "", exitCode: 0 as const };
       throw new Error(`Unexpected command: ${bin}`);
-    },
-    runCommandOrThrow: async (bin) => {
-      if (bin === "mktemp") return { stdout: "/tmp/niceeval-probe-home", stderr: "", exitCode: 0 };
-      throw new Error(`Unexpected command: ${bin}`);
-    },
+    }) as Sandbox["runCommand"],
     writeText: async () => {},
     pathExists: async () => false,
     runShell: unsupported,
-    runShellOrThrow: unsupported,
     startCommand: unsupported,
     startShell: unsupported,
     readText: unsupported,

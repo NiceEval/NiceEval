@@ -31,6 +31,7 @@ NiceEval 不要求被测对象实现统一协议。`defineAdapter` 提供原生�
 |---|---|
 | 从零编写 Adapter | [编写 Adapter](library/writing-an-adapter.md) |
 | 编写 Direct / Sandbox Adapter | [Direct](library/direct-agent.md) / [Sandbox](library/sandbox-agent.md) |
+| 用零成本空操作基线检验 Eval 区分度 | [`noopAgent`](library/README.md#noop-agent) |
 | 理解边界、数据流与采集纪律 | [架构](architecture/README.md) |
 | 接入某个 SDK 或 coding agent | [SDK 与 Agent 索引](library/sdk/README.md) |
 | 查看 import、调用与组合示例 | [Library](library/README.md) |

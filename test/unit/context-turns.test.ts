@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { bindDirectAgentEvalContext } from "../../packages/niceeval/src/adapter.ts";
 import type { SealedAttemptAssertions } from "../../packages/niceeval/src/assertions/api.ts";
 import { defineGrade, defineJudge } from "../../packages/niceeval/src/assertions/judge.ts";
-import { equals } from "../../packages/niceeval/src/assertions/match.ts";
+import { defineScoreMatch, equals } from "../../packages/niceeval/src/assertions/match.ts";
 import { createPriorJudgeResults } from "../../packages/niceeval/src/assertions/prior-judge-results.ts";
 import { encodeSealedAssertionEntry } from "../../packages/niceeval/src/assertions/record/attachment.ts";
 import {
@@ -38,22 +38,19 @@ import { startModelEmulator } from "../integration/fixtures/model-emulator.ts";
 const assistant = (text: string): Turn["events"][number] => ({ type: "message", role: "assistant", text });
 
 function makeMemorySandbox(): Sandbox {
-  const exited: CommandResult = { stdout: "", stderr: "", exitCode: 0 };
+  const exited: CommandResult & { readonly exitCode: 0 } = { stdout: "", stderr: "", exitCode: 0 };
   const background = async () => ({
     command: "noop",
     settled: false,
-    wait: async () => exited,
-    waitOrThrow: async () => exited as CommandResult & { exitCode: 0 },
+    wait: (async () => exited) as import("../../packages/niceeval/src/sandbox/types.ts").BackgroundCommand["wait"],
     kill: async () => {},
   });
   return {
     workdir: "/work",
     sandboxId: "memory",
     otlpHost: null,
-    runCommand: async () => exited,
-    runShell: async () => exited,
-    runCommandOrThrow: async () => exited as CommandResult & { exitCode: 0 },
-    runShellOrThrow: async () => exited as CommandResult & { exitCode: 0 },
+    runCommand: (async () => exited) as Sandbox["runCommand"],
+    runShell: (async () => exited) as Sandbox["runShell"],
     startCommand: background,
     startShell: background,
     readText: async () => "",
@@ -585,7 +582,7 @@ describe("judge() and grade() with includeTurns", () => {
     expect(() => t.judge("Check", { includeTurns: false } as never)).toThrow(
       "judge() without explicit material always evaluates the conversation; includeTurns cannot be false",
     );
-    expect(() => t.grade(["Point 1"], { includeTurns: false } as never)).toThrow(
+    expect(() => t.grade(["Point 1", "Point 2"], { includeTurns: false } as never)).toThrow(
       "grade() without explicit material always evaluates the conversation; includeTurns cannot be false",
     );
     expect(() => t.judge({ a: 1 }, "Check", { includeTurns: "yes" as never })).toThrow(
@@ -595,7 +592,7 @@ describe("judge() and grade() with includeTurns", () => {
       enumerable: true,
       get: () => true,
     });
-    expect(() => t.grade({ a: 1 }, ["Point 1"], withGetter as never)).toThrow(
+    expect(() => t.grade({ a: 1 }, ["Point 1", "Point 2"], withGetter as never)).toThrow(
       "grade() options.includeTurns must be a data property",
     );
     const handle = t.check(1, equals(1)).score(1);
@@ -603,7 +600,7 @@ describe("judge() and grade() with includeTurns", () => {
       "grade() cannot use an AssertionHandle as a subject",
     );
     expect(() => t.judge(undefined, "Check", { includeTurns: true })).toThrow("Judge material cannot contain undefined");
-    expect(() => t.grade({ a: 1 }, ["Point 1"], { includeTurns: true, extra: 1 } as never)).toThrow(
+    expect(() => t.grade({ a: 1 }, ["Point 1", "Point 2"], { includeTurns: true, extra: 1 } as never)).toThrow(
       "unknown option extra",
     );
     expect(() =>
@@ -611,6 +608,18 @@ describe("judge() and grade() with includeTurns", () => {
     ).toThrow("grade(material, { anchors, ... }) accepts two arguments");
     expect(() => defineJudge("Check", { includeTurns: true } as never)).toThrow("unknown option includeTurns");
     expect(() => defineGrade("Check", { includeTurns: true } as never)).toThrow("unknown option includeTurns");
+    expect(() => defineGrade(["only one"] as never)).toThrow(
+      "Judge criteria must contain at least 2 entries; use defineJudge() or judge() for a single binary criterion",
+    );
+    expect(() => t.grade(["only one"] as never)).toThrow(
+      "Judge criteria must contain at least 2 entries; use defineJudge() or judge() for a single binary criterion",
+    );
+    expect(() =>
+      t.check(
+        [true, false],
+        defineScoreMatch<readonly boolean[]>({ name: "ratio", score: (v) => v.filter(Boolean).length / v.length }),
+      ),
+    ).toThrow("ScoreMatch subject cannot be a boolean array");
   });
 
   test("preserves t.turns, session.turns, and includeTurns judge inputs identically under replay", async () => {

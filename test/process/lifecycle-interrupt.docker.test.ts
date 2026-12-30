@@ -90,7 +90,7 @@ describe("interrupting a Docker Attempt", () => {
         join(workdir, "agent.ts"),
         agent(
           "lifecycle-docker-interrupt",
-          `await ctx.sandbox.runShellOrThrow("true", { signal: ctx.signal });
+          `await ctx.sandbox.runShell("true", { signal: ctx.signal });
     if (process.env.NICEEVAL_TEST_HOLD !== "1") return { status: "completed", events: [] };
     await writeFile(${JSON.stringify(ready)}, "running");
     await new Promise<void>((resolve) => {
@@ -232,7 +232,7 @@ export default defineEval({
     const first = await t.sandbox.startShell("printf ready; exec sleep 120", { onStdout: () => one.resolve() });
     const second = await t.sandbox.startCommand("bash", ["-c", "printf ready; exec sleep 120"], { onStdout: () => two.resolve() });
     await Promise.all([one.promise, two.promise]);
-    const foreground = await t.sandbox.runCommandOrThrow("printf", ["foreground"]);
+    const foreground = await t.sandbox.runCommand("printf", ["foreground"]);
     assert.equal(foreground.stdout, "foreground");
     assert.equal(first.settled, false);
     assert.equal(second.settled, false);

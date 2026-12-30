@@ -114,6 +114,8 @@ export { mapCodexSpans } from "../o11y/otlp/mappers/codex.ts";
 
 export { uiMessageStreamAgent } from "./ui-message-stream.ts";
 export type { UiMessageStreamAgentOptions, UIMessageLike, UIMessagePartLike } from "./ui-message-stream.ts";
+export { noopAgent } from "./noop.ts";
+export type { NoopAgentOptions } from "./noop.ts";
 
 // 两种 OpenAI 响应形状(不限于 OpenAI 官方,任何声明兼容这两种协议形状的服务都能用)的
 // 官方转换器:整段响应 → Turn,零映射。

@@ -101,15 +101,15 @@ const RUST_VERSION = "1.88.0";
 export const ensureRustToolchain = defineSandboxCommand(
   { id: "toggl-cli/rust-toolchain", revision: "1", inputs: { rust: RUST_VERSION } },
   async (sandbox, context) => {
-    // install 式检查:探真实版本,命中即快速返回。普通 runCommand 允许任意退出码，
-    // 所以未命中的非零结果只是 probe 证据，不是执行异常。
-    const probe = await sandbox.runCommand("/usr/local/cargo/bin/cargo", ["--version"]);
+    // install 式检查:探真实版本,命中即快速返回。显式传 allowNonZero 接受任意退出码，
+    // 所以未命中的非零结果只是探测证据，不是执行异常。
+    const probe = await sandbox.runCommand("/usr/local/cargo/bin/cargo", ["--version"], { allowNonZero: true });
     if (probe.exitCode === 0 && probe.stdout.includes(RUST_VERSION)) return;
 
     context.progress({ message: "installing build deps + rust toolchain", current: 1, total: 1 });
-    // checked 方法对非零退出抛 exit error：它形成 execution diagnostic 与 errored Verdict，归 sandbox.before.experiment。
-    await sandbox.runShellOrThrow(TOOLCHAIN_SCRIPT, { user: "root" });
-    await sandbox.runCommandOrThrow("/usr/local/cargo/bin/cargo", ["--version"]); // 装后复检
+    // 默认调用对非零退出抛 SandboxCommandExitError：它形成 execution diagnostic 与 errored Verdict，归 sandbox.before.experiment。
+    await sandbox.runShell(TOOLCHAIN_SCRIPT, { user: "root" });
+    await sandbox.runCommand("/usr/local/cargo/bin/cargo", ["--version"]); // 装后复检
   },
 );
 
@@ -120,7 +120,7 @@ export const ensureTogglCheckout = defineSandboxCommand(
   async (sandbox, context) => {
     // 真实检查:上一条 Attempt 的 .git 活得过题间 clean(分类账在任意深度排除 .git)。
     // 它已指向 base commit 时不走网络,本地恢复工作树即可。
-    const head = await sandbox.runShell("git rev-parse HEAD");
+    const head = await sandbox.runShell("git rev-parse HEAD", { allowNonZero: true });
     if (head.exitCode === 0 && head.stdout.trim() === BASE_COMMIT) {
       await sandbox.runShell("git reset -q --hard && git clean -qfd");
     } else {
@@ -186,7 +186,7 @@ export default defineEval({
 
     // 断言读的是 agent 归因增量,不是「这个路径存不存在」——后者在共用的 Sandbox 中会被上一题
     // 的残留喂成假阳性。
-    t.check(await t.sandbox.runShell("git diff --quiet -- Cargo.toml"), commandSucceeded());
+    t.check(await t.sandbox.runShell("git diff --quiet -- Cargo.toml", { allowNonZero: true }), commandSucceeded());
     t.check(probe.human.exit, equals(0));
   },
 });
@@ -194,7 +194,7 @@ export default defineEval({
 
 起了后台进程或占了端口的题要自己收尾——题间的 `git reset` 不杀进程。
 收尾跟着取得资源的那条命令走：Eval layer 的 callback before 起进程成功后用 `context.onCleanup()` 登记关闭动作，Runner 在 Agent teardown 之后只按实际登记栈 LIFO 执行。
-agent 自己起的进程不经作者命令取得,在 `test(t)` 末尾收:`await t.sandbox.runShell("pkill -f 'toggl serve' || true")`。
+agent 自己起的进程不经作者命令取得,在 `test(t)` 末尾收:`await t.sandbox.runShell("pkill -f 'toggl serve'", { allowNonZero: true })`。
 
 ## 改之前坏在哪
 

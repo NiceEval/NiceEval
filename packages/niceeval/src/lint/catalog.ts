@@ -47,12 +47,10 @@ export type LintRuleId =
   | "taste/manual-waiting-loop"
   | "taste/judge-protocol-in-rubric"
   | "taste/judge-truncated-or-filtered-material"
-  | "taste/single-item-grade-checklist"
   | "taste/manual-wall-clock-timing"
   | "taste/manual-git-diff-check"
   | "taste/hidden-assertion-helper"
   | "taste/private-store-access"
-  | "taste/agent-judge-warmup-chat"
   | "taste/dynamic-agent-judge-instructions"
   | "taste/long-send-prompt"
   | "taste/non-inline-prompt"
@@ -176,7 +174,7 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     defaultSeverity: "warning",
     tasteRef: "T-8",
     summary:
-      "Check exit codes or use runShellOrThrow()/runCommandOrThrow() instead of discarding runShell/runCommand results.",
+      "Do not discard CommandResult after passing { allowNonZero: true }; omit allowNonZero or assert with commandSucceeded().",
   }),
   Object.freeze({
     id: "config/judge-missing-context-window",
@@ -247,10 +245,10 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
   }),
   Object.freeze({
     id: "taste/boolean-collapsed-check",
-    defaultSeverity: "warning",
+    defaultSeverity: "error",
     tasteRef: "T-9",
     summary:
-      "Pass observed values to structured matchers instead of collapsing comparisons to booleans, boolean arrays, or 0/1 scores.",
+      "Pass observed values to structured matchers instead of collapsing comparisons to booleans, boolean arrays, boolean-array ratios, or 0/1 scores.",
   }),
   Object.freeze({
     id: "taste/constant-subject",
@@ -297,12 +295,6 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     summary: "Avoid .slice() or filtering speeches/messages/events before passing material to judge() or grade().",
   }),
   Object.freeze({
-    id: "taste/single-item-grade-checklist",
-    defaultSeverity: "warning",
-    tasteRef: "T-39",
-    summary: "Use .judge(criterion) instead of a single-item .grade([item]) checklist.",
-  }),
-  Object.freeze({
     id: "taste/manual-wall-clock-timing",
     defaultSeverity: "warning",
     tasteRef: "T-9",
@@ -328,17 +320,11 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
     summary: "Use public niceeval show/view commands instead of reading .niceeval/ files directly in helpers.",
   }),
   Object.freeze({
-    id: "taste/agent-judge-warmup-chat",
-    defaultSeverity: "warning",
-    tasteRef: "T-38",
-    summary:
-      "Pass context via defineJudgeAgent/session instructions instead of calling .chat() warmup turns in test(t).",
-  }),
-  Object.freeze({
     id: "taste/dynamic-agent-judge-instructions",
     defaultSeverity: "warning",
     tasteRef: "T-38",
-    summary: "Keep reviewer(..., { instructions }) static and pass runtime values in context instead.",
+    summary:
+      "Keep defineJudgeAgent() instructions static, do not pass instructions in reviewer() options, and pass runtime values via context.",
   }),
   Object.freeze({
     id: "assertion/answer-in-prompt",

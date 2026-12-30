@@ -38,26 +38,26 @@ async function backendWithTimeouts(timeouts: number, corrupt = false) {
 
 test("a directory upload sends its own archive again after a timeout and expands it once", async () => {
   const { backend, writes } = await backendWithTimeouts(2);
-  const runCommandOrThrow = vi.fn(async () => ({ exitCode: 0 as const, stdout: "", stderr: "" }));
+  const runCommand = vi.fn(async () => ({ exitCode: 0 as const, stdout: "", stderr: "" }));
   await backend.uploadContentDirectory({ entries: [], digest: "empty" } as never, "/work/target", {
-    runCommandOrThrow,
+    runCommand,
   } as never);
   expect(writes).toHaveLength(3);
   expect(new Set(writes).size).toBe(1);
   expect(writes[0]).toMatch(/^\/tmp\/niceeval-upload-.+\.tar$/);
-  expect(runCommandOrThrow).toHaveBeenCalledTimes(1);
+  expect(runCommand).toHaveBeenCalledTimes(1);
 });
 
 test("a directory upload stops after three timeouts without expanding anything", async () => {
   const { backend, writes } = await backendWithTimeouts(3);
-  const runCommandOrThrow = vi.fn();
+  const runCommand = vi.fn();
   await expect(
     backend.uploadContentDirectory({ entries: [], digest: "empty" } as never, "/work/target", {
-      runCommandOrThrow,
+      runCommand,
     } as never),
   ).rejects.toThrow("timed out");
   expect(writes).toHaveLength(3);
-  expect(runCommandOrThrow).not.toHaveBeenCalled();
+  expect(runCommand).not.toHaveBeenCalled();
 });
 
 test("a file write is not sent again after a timeout, because the late write could replace newer content", async () => {

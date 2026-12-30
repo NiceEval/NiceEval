@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { builtinScoreMatchVersion } from "../../assertions/builtin-score-match.ts";
-import { defineGrade, defineJudge } from "../../assertions/judge.ts";
+import { defineGrade, defineJudge, type GradeChecklist } from "../../assertions/judge.ts";
 import { factuality, faithfulness, instructionFollowing, pairwisePreference } from "../../assertions/judge-presets.ts";
 import { defineEvidenceJudge } from "../../assertions/material.ts";
 import type { ScoreMatch } from "../../assertions/match.ts";
@@ -51,7 +51,7 @@ export function restoreBuiltinJudge(name: string, audit: ScoreMatchAuditAny): Re
     }
     case "checklist-judge": {
       const { criteria } = Schema.decodeUnknownSync(Checklist)(definition);
-      return restored(defineGrade(criteria, limits), Math.ceil(criteria.length / batchSize));
+      return restored(defineGrade(criteria as GradeChecklist, limits), Math.ceil(criteria.length / batchSize));
     }
     case "binary-judge":
       return restored(defineJudge(Schema.decodeUnknownSync(Binary)(definition).rubric, limits), 1);

@@ -108,10 +108,12 @@ describe("Judge image labels, agent-judge attempt.assertion.image, and Inspectio
               t.check(turn.reply, includes("ok")).score(1).label("text-only");
               const before = judgeImage({ body: new Uint8Array(${pngLiteral}), mediaType: "image/png", label: "before-render" });
               const after = judgeImage({ body: new Uint8Array(${jpegLiteral}), mediaType: "image/jpeg", label: "after-render" });
-              const reviewer = defineJudgeAgent({ timeoutMs: 10000 });
+              const reviewer = defineJudgeAgent({
+                timeoutMs: 10000,
+                instructions: "Inspect both screenshots.",
+              });
               const review = reviewer(t, {
                 context: { screenshots: { before, after } },
-                instructions: "Inspect both screenshots.",
               });
               review.judge("Check layout").score(2).label("aj-layout");
               review.judge("Check contrast").score(2).label("aj-contrast");

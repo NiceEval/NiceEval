@@ -65,7 +65,7 @@ callback 捕获失败并返回数值不能清除锁存状态。
 | --- | --- | --- |
 | `judge.entry` | `assertions.evaluate` | 一个受管 Judge entry 从准入到封口（含全部原语调用、重试与等待） |
 | `agent-judge.session` | `assertions.evaluate` | 一个评审会话从创建到最后一道题结算 |
-| `agent-judge.prompt` | `agent-judge.session` | 会话里的一道 `chat`、`judge` 或 `grade`，从发出到它结算 |
+| `agent-judge.prompt` | `agent-judge.session` | 会话里的一道 `judge` 或 `grade`，从发出到它结算 |
 | `judge.request` | `judge.entry` 或 `agent-judge.prompt` | 一次实际模型传输尝试，含失败与被取消的尝试 |
 | `sandbox.command` | `agent-judge.prompt` | 评审的一次取证工具执行（bash、read、write、edit） |
 | `agent-judge.compaction` | `agent-judge.prompt` | pi 的一次上下文压缩 |
@@ -260,7 +260,7 @@ Agent Judge 就是一个 pi coding agent 会话：NiceEval 只追加 system prom
 - 上下文上限按 [`contextWindow`](library.md#工厂与类型) 的规则取得：先用显式值，再按模型名查内置模型目录，都没有时传一个不会触发阈值压缩的值，只靠 pi 的溢出恢复。
 - 会话与宿主隔离：settings 与 session 使用内存实现，资源加载关闭全部发现（context files、skills、extensions、prompt templates、MCP），不读写宿主的 pi 配置目录。
 - 内置 `bash`、`read`、`write`、`edit` 通过 pi 的 `BashOperations`、`ReadOperations`、`WriteOperations`、`EditOperations` 接到当前 Attempt 主 Sandbox；其它内置工具不启用。`submit_evaluation` 是 `customTools` 里的自定义工具，参数校验由 NiceEval 负责。
-- 每道 `chat`、`judge` 或 `grade` 是同一个会话上的一次 `prompt()`，后面的题能看到前面的历史。以 `agent_settled` 判断 pi 不会再自动继续。
+- 每道 `judge` 或 `grade` 是同一个会话上的一次 `prompt()`，后面的题能看到前面的历史。以 `agent_settled` 判断 pi 不会再自动继续。
 - 取消与期限用会话的 `abort()`，并终止在途 Sandbox 命令。
 - 工具结果只作为不可信 tool 内容返回，文件、命令输出和模型文字都不能升级成 system 规则。
 - 所选模型的工具能力由实际请求验证，不额外发探测请求。TypeSafe 在创建会话之前拒绝，零发送，结果 unavailable。
@@ -295,7 +295,7 @@ Agent Judge 就是一个 pi coding agent 会话：NiceEval 只追加 system prom
 它复用 Content 分块与摘要机制，不将工具调用写入 其它审计变体的封闭 operation 枚举。
 既有审计 schema、图片捕获与读取解释不变；Agent Judge 的图片开场材料仍走受管图片 Content，不能把 bytes 写进普通 JSON。
 
-一次会话的轨迹（definition、input、chat 消息、generations、tools）只写一份，归属于会话的首个评分题 entry；其余评分题 entry 的审计引用这份轨迹的摘要，只各自保存题型、判据或 prompt 与 anchors、submission 与 result。
+一次会话的轨迹（definition、input、评分题步骤、generations、tools）只写一份，归属于会话的首个评分题 entry；其余评分题 entry 的审计引用这份轨迹的摘要，只各自保存题型、判据或 prompt 与 anchors、submission 与 result。
 读取任一评分题的 detail 都能取到完整轨迹；轨迹缺失或摘要不符时，该题的审计为 invalid。所有序号从 1 连续递增，工具引用使用模型实际 call id。
 
 轨迹不设大小上限，读取不能依赖一次查询装下它：

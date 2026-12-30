@@ -120,7 +120,7 @@ agent 归因之外,最终工作区仍完整可读:`t.sandbox.readText` / `runCom
 
 这条链上每个实际执行的环节都被计时并封入 Attempt-owned Observability 的 timing collection：排队与创建分列、各 owner 的 before 逐条形成时间树，收尾段（Agent 收尾 / cleanup / `stop`）在判定口径之外单独计时。
 
-Sandbox 创建成功后，core 只包装一次返回的中性 `Sandbox`。所有经四个公开 `run*()` 方法发出的调用自动挂到当时的 phase、command 或 turn 下。`sandbox.before.<owner>` 的依赖安装、`agent.install` 的 CLI 安装、Adapter runtime、workspace baseline/diff 与 callback after 的回存命令，都能继续展开到真实 shell。Provider 内部用 `runCommand` 转调 `runShell` 只算最外层公开调用一次，不重复计时。
+Sandbox 创建成功后，core 只包装一次返回的中性 `Sandbox`。所有经 `runCommand`、`runShell`、`startCommand` 与 `startShell` 发出的调用自动挂到当时的 phase、command 或 turn 下。`sandbox.before.<owner>` 的依赖安装、`agent.install` 的 CLI 安装、Adapter runtime、workspace baseline/diff 与 callback after 的回存命令，都能继续展开到真实 shell。Provider 内部用 `runCommand` 转调 `runShell` 只算最外层公开调用一次，不重复计时。
 
 runner 或 Sandbox 知道一段批量工作属于同一个逻辑动作时,在命令外再包一层 `operation` 语义节点。例如 `workspace.diff` 落一次 `export workspace diff` operation,其下是一条涵盖全部区间的批量导出 command 加一次导出文件下载,而不是每个文件各一条 `git show`。
 

@@ -134,7 +134,7 @@ umask 022
 ids=$(openclaw plugins list --json | node -e ${shellQuote(`let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const x=JSON.parse(s);for(const p of x.plugins||[])if(p.origin==="global")console.log(p.id)})`)})
 for id in $ids; do openclaw plugins uninstall --force "$id"; done
 ${installs}`;
-        await sandbox.runShellOrThrow(script, { signal: context.signal });
+        await sandbox.runShell(script, { signal: context.signal });
       },
     },
   };
@@ -219,7 +219,7 @@ export function openClawAgent(config?: OpenClawConfig): Agent {
             // workspace 钉沙箱工作目录,文件工具写到 eval 可见的路径。
             let persistentConfig: globalThis.Record<string, unknown> = {};
             try {
-              const existing = await sb.runShell('cat "$HOME/.openclaw/openclaw.json"');
+              const existing = await sb.runShell('cat "$HOME/.openclaw/openclaw.json"', { allowNonZero: true });
               if (existing.exitCode === 0) persistentConfig = JSON.parse(existing.stdout);
             } catch {
               persistentConfig = {};
@@ -293,6 +293,7 @@ export function openClawAgent(config?: OpenClawConfig): Agent {
             const checkpoint = resumedSessionId
               ? await sb.runCommand("node", [...reader, "checkpoint", ctx.session.take(transcriptCursor) ?? ""], {
                   signal,
+                  allowNonZero: true,
                 })
               : undefined;
 
@@ -318,6 +319,7 @@ export function openClawAgent(config?: OpenClawConfig): Agent {
               sensitiveValues: knownSensitiveValues(apiKey),
               stream: true,
               signal,
+              allowNonZero: true,
             });
 
             const runJson = parseOpenClawRunJson(res.stdout);
@@ -327,7 +329,10 @@ export function openClawAgent(config?: OpenClawConfig): Agent {
             }
             const transcript =
               (checkpoint === undefined || checkpoint.exitCode === 0) && matchesSession
-                ? await sb.runCommand("node", [...reader, "read", checkpoint?.stdout.trim() ?? ""], { signal })
+                ? await sb.runCommand("node", [...reader, "read", checkpoint?.stdout.trim() ?? ""], {
+                    signal,
+                    allowNonZero: true,
+                  })
                 : undefined;
             let raw: string | undefined;
             if (transcript?.exitCode === 0) {

@@ -29,7 +29,7 @@ export interface JudgeAgent {
     options?: import("./api.ts").JudgeAgentSessionOptions,
   ): JudgeAgentReview<Kind>;
 }
-/** Queues conversational messages and independently scored questions in author order. */
+/** Queues independently scored questions in author order. */
 export interface JudgeAgentReview<Kind extends import("./api.ts").AssertionEvaluationKind = "pass" | "score"> {
   judge(criterion: string): import("./api.ts").MeasurementAssertionHandle<Kind>;
   grade(
@@ -37,7 +37,6 @@ export interface JudgeAgentReview<Kind extends import("./api.ts").AssertionEvalu
     options: { readonly anchors: GradeAnchorsInput },
   ): import("./api.ts").MeasurementAssertionHandle<Kind>;
   grade(options: { readonly anchors: GradeAnchorsInput }): import("./api.ts").MeasurementAssertionHandle<Kind>;
-  chat(message: string): void;
 }
 export interface NormalizedAgentJudge {
   readonly concurrent: boolean;

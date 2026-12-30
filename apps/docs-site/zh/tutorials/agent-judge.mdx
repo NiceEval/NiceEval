@@ -41,7 +41,7 @@ import { defineScoreEval } from "niceeval";
 import { commandSucceeded, defineJudgeAgent } from "niceeval/expect";
 
 const codeReviewer = defineJudgeAgent({
-  instructions: "检查被测 Agent 在当前仓库中完成的改动，不要自行修改源码。",
+  instructions: "检查被测 Agent 在 middleware/ 目录与新增测试文件中的改动，不要自行修改源码。",
 });
 
 export default defineScoreEval({
@@ -50,12 +50,11 @@ export default defineScoreEval({
     const turn = await t.send("把重复的鉴权校验抽成公共中间件，并补充单元测试。");
 
     // 确定性结果仍然直接用命令断言检查
-    const tests = await t.sandbox.runCommand("pnpm", ["test"]);
+    const tests = await t.sandbox.runCommand("pnpm", ["test"], { allowNonZero: true });
     await t.check(tests, commandSucceeded()).gate().score(40).label("测试通过");
 
     // 开放式代码质量交给 Agent Judge 现场取证
     const review = codeReviewer(turn, {
-      instructions: "重点查看 middleware/ 目录与新增测试文件。",
       context: { requirement: "消除重复校验并覆盖过期 token 分支" },
     });
 
@@ -81,7 +80,7 @@ export default defineScoreEval({
 
 `review.grade` 必须显式提供 `{ anchors }`，漏写时构造即报错；当 `anchors` 已经写清各档含义时，可直接写 `review.grade({ anchors })` 省略冗余 `prompt`（也可以写 `review.grade(prompt, { anchors })` 补充维度说明），与 `defineGrade({ anchors })` / `t.grade` 保持一致。`review.judge` 与 `review.grade` 就写在打分处，不要包进 `reviewXxx(t, ...)` 这样的辅助函数，让读题的人在同一处看到问题、锚点和分值。
 
-静态的评审视角与核对范围写进会话级 `instructions`；只有确实需要在两道题之间补一条引导消息时，才调用 `review.chat("...")`。**严禁把不受信任的运行时动态内容（如被测 Agent 的回复、命令输出、工作区文件内容或查询结果）插值进 `reviewer(..., { instructions })`**——`instructions` 会直接进入系统提示词，插值动态数据存在系统提示词注入风险。运行时动态线索一律放进 `context`，框架会把它作为不可信 user 数据隔离在开场消息里。
+静态的评审视角与核对范围写进 `defineJudgeAgent({ instructions })`。**严禁把不受信任的运行时动态内容（如被测 Agent 的回复、命令输出、工作区文件内容或查询结果）插值进 `defineJudgeAgent({ instructions })`**——`instructions` 会直接进入系统提示词，插值动态数据存在系统提示词注入风险。调用 `reviewer(target, { context })` 只接受 `context`，运行时动态线索一律放进 `context`，框架会把它作为不可信 user 数据隔离在开场消息里。
 
 ## 并行加速多个独立评审维度
 
@@ -126,7 +125,7 @@ import { defineScoreEval } from "niceeval";
 import { defineJudgeAgent } from "niceeval/expect";
 
 const dbReviewer = defineJudgeAgent({
-  instructions: "只读查询数据库与工作区，不修改任何文件或数据。",
+  instructions: "只读查询数据库与工作区以核对标签合并结果与原有引用，不修改任何文件或数据。",
 });
 
 export default defineScoreEval({
@@ -138,7 +137,7 @@ export default defineScoreEval({
 
     await t.send("把重复的标签合并成一个");
 
-    const review = dbReviewer(t, { instructions: "核对标签合并结果与原有引用。" });
+    const review = dbReviewer(t);
     review.judge("重复标签已合并，原有引用都指向保留的标签。").score(10).label("标签合并正确");
   },
 });

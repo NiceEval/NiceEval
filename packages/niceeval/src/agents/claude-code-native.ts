@@ -100,6 +100,7 @@ function reportClaudeFailure(ctx: SandboxAgentSendContext, frame: RecordValue, f
 async function resolveBin(ctx: SandboxAgentContext): Promise<string> {
   const result = await ctx.sandbox.runShell(
     'if [ -x "$HOME/.local/bin/claude" ]; then printf %s "$HOME/.local/bin/claude"; else command -v claude; fi',
+    { allowNonZero: true },
   );
   const value = result.stdout.trim();
   if (result.exitCode !== 0 || !value) throw new Error(`Claude Code CLI path resolution failed: ${result.stderr}`);

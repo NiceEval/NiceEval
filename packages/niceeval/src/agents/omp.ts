@@ -122,7 +122,7 @@ export function ompAgent(config?: OmpConfig): Agent {
     before: (sb, ctx) =>
       Effect.tryPromise({
         try: async () => {
-          const homeResult = await sb.runShell('test -n "$HOME" && printf "%s" "$HOME"');
+          const homeResult = await sb.runShell('test -n "$HOME" && printf "%s" "$HOME"', { allowNonZero: true });
           const home = homeResult.stdout.trim();
           if (homeResult.exitCode !== 0 || !home.startsWith("/")) {
             throw new Error("OMP setup requires an absolute sandbox HOME directory");
@@ -185,6 +185,7 @@ export function ompAgent(config?: OmpConfig): Agent {
               sensitiveValues: knownSensitiveValues(apiKey),
               stream: true,
               signal,
+              allowNonZero: true,
             }),
           catch: normalizeSendFailure,
         });

@@ -265,6 +265,7 @@ function evidence(
 async function resolveBin(sandbox: SandboxAgentContext["sandbox"]): Promise<string> {
   const result = await sandbox.runShell(
     'if [ -x "$HOME/.local/bin/codex" ]; then printf %s "$HOME/.local/bin/codex"; else command -v codex; fi',
+    { allowNonZero: true },
   );
   const value = result.stdout.trim();
   if (result.exitCode !== 0 || !value) throw new Error(`Codex CLI path resolution failed: ${result.stderr}`);

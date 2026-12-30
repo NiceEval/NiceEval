@@ -866,8 +866,6 @@ export interface AssertionGroupContext {
 
 /** Session-level options for `reviewer(t, options?)`. */
 export interface JudgeAgentSessionOptions {
-  /** Additional session-level instructions appended to the judge agent's system prompt without an extra chat turn. */
-  readonly instructions?: string | undefined;
   /** Additional structured context passed as opening material to the judge agent. */
   readonly context?: import("../judge/image.ts").JudgeMaterial | undefined;
 }

@@ -728,7 +728,7 @@ function legacyCommand(
       },
     },
     async (sandbox) => {
-      await sandbox.runCommandOrThrow(normalizedExecutable, normalizedArgs, normalizedOptions);
+      await sandbox.runCommand(normalizedExecutable, normalizedArgs, normalizedOptions);
     },
     {
       truth: "exact",
@@ -759,7 +759,7 @@ function legacyShell(script: string, options?: SandboxCommandOptions): StableSan
       inputs: { script, options: omitUndefined(normalizedOptions) },
     },
     async (sandbox) => {
-      await sandbox.runShellOrThrow(script, normalizedOptions);
+      await sandbox.runShell(script, normalizedOptions);
     },
     {
       truth: "exact",

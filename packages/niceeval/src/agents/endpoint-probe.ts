@@ -52,7 +52,9 @@ export function probeAgentHttpEndpoint(options: ProbeAgentHttpEndpointOptions): 
             "%{http_code}",
             options.url,
           ],
-          options.sensitiveValues === undefined ? { signal } : { signal, sensitiveValues: options.sensitiveValues },
+          options.sensitiveValues === undefined
+            ? { signal, allowNonZero: true }
+            : { signal, sensitiveValues: options.sensitiveValues, allowNonZero: true },
         );
       } catch (cause) {
         if (isMissingCurlError(cause)) {

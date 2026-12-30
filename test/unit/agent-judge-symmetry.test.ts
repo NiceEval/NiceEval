@@ -11,6 +11,7 @@ import {
   type AssertFirstTestContext,
 } from "../../packages/niceeval/src/context/assert-first.ts";
 import { defineAgent } from "../../packages/niceeval/src/define.ts";
+import { defineScoreMatch, equals } from "../../packages/niceeval/src/assertions/match.ts";
 import { sealAttemptAssertions } from "../../packages/niceeval/src/runner/assertions.ts";
 import { InteractionRecorder } from "../../packages/niceeval/src/runner/interaction-log/recorder.ts";
 import { createSensitiveTextRedactor } from "../../packages/niceeval/src/sandbox/redaction.ts";
@@ -20,22 +21,19 @@ import type { Turn, TurnInput } from "../../packages/niceeval/src/types.ts";
 const assistant = (text: string): Turn["events"][number] => ({ type: "message", role: "assistant", text });
 
 function makeMemorySandbox(): Sandbox {
-  const exited: CommandResult = { stdout: "", stderr: "", exitCode: 0 };
+  const exited: CommandResult & { readonly exitCode: 0 } = { stdout: "", stderr: "", exitCode: 0 };
   const background = async () => ({
     command: "noop",
     settled: false,
-    wait: async () => exited,
-    waitOrThrow: async () => exited as CommandResult & { exitCode: 0 },
+    wait: (async () => exited) as import("../../packages/niceeval/src/sandbox/types.ts").BackgroundCommand["wait"],
     kill: async () => {},
   });
   return {
     workdir: "/work",
     sandboxId: "memory",
     otlpHost: null,
-    runCommand: async () => exited,
-    runShell: async () => exited,
-    runCommandOrThrow: async () => exited as CommandResult & { exitCode: 0 },
-    runShellOrThrow: async () => exited as CommandResult & { exitCode: 0 },
+    runCommand: (async () => exited) as Sandbox["runCommand"],
+    runShell: (async () => exited) as Sandbox["runShell"],
     startCommand: background,
     startShell: background,
     readText: async () => "",
@@ -174,6 +172,16 @@ describe("Agent Judge API symmetry", () => {
     const reviewer = defineJudgeAgent({ instructions: "Review carefully." });
     const review = reviewer(t);
 
+    expect(Object.keys(review).toSorted()).toEqual(["grade", "judge"]);
+    expect("chat" in review).toBe(false);
+    expect(() => reviewer(t, { instructions: "extra" } as never)).toThrow(
+      "JudgeAgent options.instructions is not supported; pass static instructions to defineJudgeAgent() and dynamic values via options.context",
+    );
+    expect(() => reviewer(t, { instructions: undefined } as never)).toThrow(
+      "JudgeAgent options.instructions is not supported; pass static instructions to defineJudgeAgent() and dynamic values via options.context",
+    );
+    expect(() => reviewer(t, { extra: 1 } as never)).toThrow("JudgeAgent options has unknown property extra");
+
     review
       .grade({
         anchors: {
@@ -310,5 +318,29 @@ describe("Agent Judge API symmetry", () => {
         context: { focus: "sec" },
       },
     ]);
+  });
+
+  // @feature docs/feature/assertions/library/README.md
+  test("t.check() rejects boolean array subjects passed to ScoreMatch while allowing BooleanMatch and non-boolean arrays", () => {
+    const { t } = makeHarness();
+    const ratioMatch = defineScoreMatch<readonly boolean[]>({
+      name: "ratio",
+      score: (checks) => checks.filter(Boolean).length / checks.length,
+    });
+    const anyScore = defineScoreMatch<unknown>({
+      name: "any-score",
+      score: () => 1,
+    });
+
+    expect(() => t.check([true, false], ratioMatch)).toThrow(
+      new TypeError(
+        "ScoreMatch subject cannot be a boolean array; register each invariant as its own t.check(observedValue, matcher).score(points) so failures remain attributable",
+      ),
+    );
+    expect(() => t.check([true], ratioMatch)).toThrow("ScoreMatch subject cannot be a boolean array");
+    expect(() => t.check([true, false], equals([true, false])).score(1)).not.toThrow();
+    expect(() => t.check([], anyScore).score(1)).not.toThrow();
+    expect(() => t.check([1, 2], anyScore).score(1)).not.toThrow();
+    expect(() => t.check([true, "label"], anyScore).score(1)).not.toThrow();
   });
 });

@@ -147,7 +147,7 @@ describe("exact read and comparison: runs, overview, matrix, diff, and notes", (
             await ctx.sandbox.writeText("large.txt", "新".repeat(${LARGE_DIFF_REPEATS}) + "\\n");
             await ctx.sandbox.writeText("paged.txt", "新".repeat(${PAGED_DIFF_REPEATS}) + "\\n");
             await ctx.sandbox.writeText("binary.txt", "now text\\n");
-            await ctx.sandbox.runShellOrThrow([
+            await ctx.sandbox.runShell([
               'set -eu',
               'mkdir -p "${EXTRA_DIFF_DIRECTORY}"',
               'cd "${EXTRA_DIFF_DIRECTORY}"',

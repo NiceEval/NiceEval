@@ -89,8 +89,7 @@ const ASSERTION_ROOT_METHODS = new Set([
 const RESULT_USE_METHODS = new Set(["score", "gate", "require", "recordOnly"]);
 const LOOP_ASSERTION_METHODS = new Set(["judge", "grade"]);
 const OBJECT_ITERATION_METHODS = new Set(["entries", "keys", "values"]);
-const SANDBOX_EXEC_METHODS = new Set(["runShell", "runShellOrThrow", "runCommand", "runCommandOrThrow"]);
-const SANDBOX_UNCHECKED_METHODS = new Set(["runShell", "runCommand"]);
+const SANDBOX_EXEC_METHODS = new Set(["runShell", "runCommand"]);
 const JUDGE_MATERIAL_METHODS = new Set(["judge", "grade"]);
 const HIDDEN_HELPER_METHODS = new Set(["score", "gate", "judge", "grade"]);
 /** Registering methods that take `(subject, match)`; in helpers they count only with a NiceEval Match argument. */
@@ -462,9 +461,20 @@ function isSandboxExecCall(callNode: SyntaxNode): { readonly method: string } | 
   return isSandboxReceiver(callee.object) ? { method } : undefined;
 }
 
+function hasAllowNonZeroTrueOption(method: string, args: readonly SyntaxNode[]): boolean {
+  const optionsArg = method === "runShell" ? unwrap(args[1]) : unwrap(args[2]);
+  if (optionsArg?.type !== "ObjectExpression") return false;
+  for (const prop of nodesOf(optionsArg.properties)) {
+    if (propertyKeyName(prop) !== "allowNonZero") continue;
+    const value = unwrap(prop.value);
+    if (value?.type === "Literal" && value.value === true) return true;
+  }
+  return false;
+}
+
 function extractGitDiffCommand(method: string, args: readonly SyntaxNode[]): string | undefined {
   if (args.length === 0) return undefined;
-  if (method === "runCommand" || method === "runCommandOrThrow") {
+  if (method === "runCommand") {
     const cmd = staticString(args[0]);
     if (cmd !== "git") return undefined;
     const argvNode = unwrap(args[1]);
@@ -496,7 +506,7 @@ function extractGitDiffCommand(method: string, args: readonly SyntaxNode[]): str
 
 function extractSetupInTestCommand(method: string, args: readonly SyntaxNode[]): string | undefined {
   if (args.length === 0) return undefined;
-  if (method === "runCommand" || method === "runCommandOrThrow") {
+  if (method === "runCommand") {
     const cmd = staticString(args[0]);
     if (cmd === undefined) return undefined;
     const argvNode = unwrap(args[1]);
@@ -898,57 +908,6 @@ function hasMethodCallInNode(root: SyntaxNode, method: string): boolean {
   return found;
 }
 
-function collectAgentJudgeHandles(
-  testFn: SyntaxNode,
-  contextParam: string | undefined,
-  localJudgeAgentNames: ReadonlySet<string>,
-): ReadonlySet<string> {
-  const handles = new Set<string>();
-  const candidateHandles = new Set<string>();
-  const calledJudgeOrGrade = new Set<string>();
-
-  walkSyntax(testFn, (node) => {
-    if (node.type === "VariableDeclarator") {
-      const name = identifierName(node.id);
-      const init = unwrap(node.init);
-      if (name === undefined || init?.type !== "CallExpression") return;
-      const calleeId = identifierName(init.callee);
-      if (calleeId !== undefined && localJudgeAgentNames.has(calleeId)) {
-        handles.add(name);
-        return;
-      }
-      const args = callArguments(init);
-      const firstArgId = identifierName(args[0]);
-      if (
-        calleeId !== undefined &&
-        firstArgId !== undefined &&
-        (firstArgId === contextParam || firstArgId === "t" || firstArgId === "turn" || firstArgId === "session")
-      ) {
-        if (/reviewer|judge/iu.test(calleeId)) {
-          handles.add(name);
-        } else {
-          candidateHandles.add(name);
-        }
-      }
-    }
-    if (node.type === "CallExpression") {
-      const callee = unwrap(node.callee);
-      if (callee?.type === "MemberExpression") {
-        const method = uncomputedMemberProperty(callee);
-        const objId = identifierName(callee.object);
-        if (objId !== undefined && (method === "judge" || method === "grade")) {
-          calledJudgeOrGrade.add(objId);
-        }
-      }
-    }
-  });
-
-  for (const name of candidateHandles) {
-    if (calledJudgeOrGrade.has(name)) handles.add(name);
-  }
-  return handles;
-}
-
 interface BranchAssertionSummary {
   readonly hasScoredOrGated: boolean;
   readonly hasAnyAssertion: boolean;
@@ -1206,23 +1165,6 @@ function isDynamicLabelExpr(
   return false;
 }
 
-function collectLocalJudgeAgents(program: SyntaxNode): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const stmt of nodesOf(program.body)) {
-    const decl = stmt.type === "ExportNamedDeclaration" && syntaxNode(stmt.declaration) ? stmt.declaration : stmt;
-    if (decl.type === "VariableDeclaration") {
-      for (const item of nodesOf(decl.declarations)) {
-        const name = identifierName(item.id);
-        const init = unwrap(item.init);
-        if (name !== undefined && init?.type === "CallExpression" && calleeName(init) === "defineJudgeAgent") {
-          names.add(name);
-        }
-      }
-    }
-  }
-  return names;
-}
-
 interface WalkContext {
   readonly inScoreEval: boolean;
   readonly inTestFn: boolean;
@@ -1242,7 +1184,6 @@ interface WalkContext {
   readonly definedGuardedTexts: ReadonlySet<string>;
   readonly dynamicWeightVars: ReadonlySet<string>;
   readonly dynamicLabelVars: ReadonlySet<string>;
-  readonly judgeAgentHandles: ReadonlySet<string>;
   readonly testHasSend: boolean;
   /** The test names the request it answers, so a literal answer is a deterministic approval rather than a guess. */
   readonly testAssertsInputRequest: boolean;
@@ -1311,7 +1252,6 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
   const topLevelStaticArrays = new Set<string>();
   const topLevelStaticObjects = new Set<string>();
   const topLevelSecretVars = new Set<string>();
-  const localJudgeAgents = collectLocalJudgeAgents(program);
 
   for (const [local, binding] of imports) {
     if (
@@ -1457,13 +1397,7 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
     if (name === undefined || args.length === 0) return;
 
     let inspectedArg: SyntaxNode | undefined;
-    if (
-      name === "send" ||
-      name === "defineUser" ||
-      name === "shell" ||
-      name === "runShell" ||
-      name === "runShellOrThrow"
-    ) {
+    if (name === "send" || name === "defineUser" || name === "shell" || name === "runShell") {
       inspectedArg = args[0];
     } else if (name === "writeText" && args.length >= 2) {
       inspectedArg = args[1];
@@ -1637,7 +1571,6 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       definedGuardedTexts: new Set(),
       dynamicWeightVars: new Set(),
       dynamicLabelVars: new Set(),
-      judgeAgentHandles: new Set(),
       testHasSend: false,
       testAssertsInputRequest: false,
       sendState: { seenSend: false },
@@ -1678,7 +1611,6 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       definedGuardedTexts: new Set(),
       dynamicWeightVars: new Set(),
       dynamicLabelVars: new Set(),
-      judgeAgentHandles: new Set(),
       testHasSend: false,
       testAssertsInputRequest: false,
       sendState: { seenSend: false },
@@ -1782,6 +1714,14 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
       source: input.source,
       suppressions,
       emit: emitAs("taste/boolean-collapsed-check"),
+    });
+    lintDynamicAgentJudgeInstructions({
+      program,
+      source: input.source,
+      suppressions,
+      topLevelConsts: topLevelConstInits,
+      imports,
+      emit: emitAs("taste/dynamic-agent-judge-instructions"),
     });
     return diagnostics.toSorted(compareDiagnostics);
   }
@@ -2030,7 +1970,6 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
                 localDynamicLabelNames: localDynamicNames,
                 dynamicWeightVars: collectConditionalAssignedVars(prop.value),
                 dynamicLabelVars,
-                judgeAgentHandles: collectAgentJudgeHandles(prop.value, contextParam, localJudgeAgents),
                 testHasSend: hasMethodCallInNode(prop.value, "send"),
                 testAssertsInputRequest: hasMethodCallInNode(prop.value, "requireInputRequest"),
                 sendState: { seenSend: false },
@@ -2092,12 +2031,17 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
           const callee = unwrap(expr.callee);
           if (callee?.type === "MemberExpression") {
             const method = uncomputedMemberProperty(callee);
-            if (method !== undefined && SANDBOX_UNCHECKED_METHODS.has(method) && isSandboxReceiver(callee.object)) {
+            if (
+              method !== undefined &&
+              SANDBOX_EXEC_METHODS.has(method) &&
+              isSandboxReceiver(callee.object) &&
+              hasAllowNonZeroTrueOption(method, nodesOf(expr.arguments))
+            ) {
               emit(
                 "eval/unchecked-sandbox-setup",
                 expr.start,
-                `Bare ${method}() discards its CommandResult and ignores non-zero exit codes.`,
-                `Use ${method}OrThrow(...) for setup commands, or bind the CommandResult and check it with commandSucceeded().`,
+                `Bare ${method}(..., { allowNonZero: true }) opts out of throwing on failure and discards its CommandResult.`,
+                `Omit allowNonZero so ${method}() throws on non-zero exit, or bind the CommandResult and check it with commandSucceeded().`,
               );
             }
           }
@@ -2352,7 +2296,7 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
             emit(
               "taste/boolean-collapsed-check",
               node.start,
-              ".check() collapses a comparison or predicate into a boolean before matching with equals(true/false) or isTrue()/isFalse().",
+              ".check() collapses a comparison or predicate into a boolean before matching with equals(true/false).",
               "Pass the underlying value directly to a structured matcher (such as equals(), greaterThan(), includes(), or some()) so mismatch diagnostics show actual values.",
             );
           }
@@ -2411,7 +2355,7 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
         }
 
         // Rule: taste/judge-protocol-in-rubric, taste/judge-truncated-or-filtered-material,
-        //       taste/single-item-grade-checklist, assertion/dynamic-grade-criteria
+        //       assertion/dynamic-grade-criteria
         if (method !== undefined && JUDGE_MATERIAL_METHODS.has(method) && args.length >= 1) {
           const { material, rubric, options } = extractJudgeRubricAndMaterial(method, args);
 
@@ -2448,23 +2392,6 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
             }
           }
 
-          // taste/single-item-grade-checklist
-          if (method === "grade" && rubric !== undefined) {
-            const unwrappedRubric = unwrap(rubric);
-            if (
-              unwrappedRubric?.type === "ArrayExpression" &&
-              nodesOf(unwrappedRubric.elements).length === 1 &&
-              nodesOf(unwrappedRubric.elements)[0]?.type !== "SpreadElement"
-            ) {
-              emit(
-                "taste/single-item-grade-checklist",
-                rubric.start,
-                ".grade() uses a single-item checklist array.",
-                "Use .judge(criterion) for a single binary criterion, or reserve .grade([...]) for multi-item checklists / anchored scoring.",
-              );
-            }
-          }
-
           // taste/judge-protocol-in-rubric (Y/N in judge, prose 0-1 scale in judge or grade without anchors)
           if ((method === "judge" || method === "grade") && rubric !== undefined) {
             const rubricText = staticOrTemplateText(rubric);
@@ -2490,19 +2417,6 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
                 }
               }
             }
-          }
-        }
-
-        // Rule: taste/agent-judge-warmup-chat
-        if (ctx.inTestFn && method === "chat") {
-          const objId = identifierName(callee.object);
-          if (objId !== undefined && ctx.judgeAgentHandles.has(objId)) {
-            emit(
-              "taste/agent-judge-warmup-chat",
-              node.start,
-              `Warmup ${objId}.chat(...) call adds an extra judge turn inside test(t).`,
-              "Pass background context through defineJudgeAgent({ instructions }) or reviewer(t, { instructions, context }) instead of a warmup .chat() call.",
-            );
           }
         }
 
@@ -2661,7 +2575,6 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
     definedGuardedTexts: new Set(),
     dynamicWeightVars: new Set(),
     dynamicLabelVars: new Set(),
-    judgeAgentHandles: new Set(),
     testHasSend: false,
     testAssertsInputRequest: false,
     sendState: { seenSend: false },

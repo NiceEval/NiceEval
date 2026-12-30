@@ -741,6 +741,7 @@ async function installPluginsFromResetState(
       const sparseFlags = (marketplace.sparse ?? []).map((path) => ` --sparse ${shared.shellQuote(path)}`).join("");
       const add = await sb.runShell(
         `${shared.agentBin("codex")} plugin marketplace add ${shared.shellQuote(marketplace.source)}${refFlag}${sparseFlags}`,
+        { allowNonZero: true },
       );
       if (add.exitCode !== 0) {
         throw new Error(
@@ -761,6 +762,7 @@ ${outputTail(add)}`,
 
     const install = await sb.runShell(
       `${shared.agentBin("codex")} plugin add ${shared.shellQuote(`${plugin.name}@${marketplace.name}`)}`,
+      { allowNonZero: true },
     );
     if (install.exitCode !== 0) {
       throw new Error(
@@ -833,7 +835,7 @@ function codexPluginId(entry: CodexInstalledPlugin): string | undefined {
  */
 async function removeInstalledPlugins(sb: Sandbox, name: string): Promise<void> {
   const listCommand = "codex plugin list --json";
-  const res = await sb.runShell(`${shared.agentBin("codex")} plugin list --json`);
+  const res = await sb.runShell(`${shared.agentBin("codex")} plugin list --json`, { allowNonZero: true });
   const list = res.exitCode === 0 ? codexInstalledPlugins(res.stdout) : undefined;
   if (list === undefined) {
     throw new Error(`Could not read the installed ${"codex"} plugin list (${listCommand}):
@@ -846,7 +848,9 @@ ${outputTail(res)}`);
     if (id && (entry.name ?? id.split("@")[0]) === name) ids.add(id);
   }
   for (const id of ids) {
-    const remove = await sb.runShell(`${shared.agentBin("codex")} plugin remove ${shared.shellQuote(id)}`);
+    const remove = await sb.runShell(`${shared.agentBin("codex")} plugin remove ${shared.shellQuote(id)}`, {
+      allowNonZero: true,
+    });
     if (remove.exitCode !== 0) {
       throw new Error(`Could not remove the same-named installed ${"codex"} plugin "${id}":
 ${outputTail(remove)}
@@ -865,13 +869,16 @@ Installation converges the sandbox to the declaration: a leftover install under 
  * 这里报错——紧随其后的 add 是权威失败面,摘不干净它会带着 codex 的原话失败。
  */
 async function dropRegisteredMarketplace(sb: Sandbox, name: string): Promise<void> {
-  await sb.runShell(`${shared.agentBin("codex")} plugin marketplace remove ${shared.shellQuote(name)}`);
+  await sb.runShell(`${shared.agentBin("codex")} plugin marketplace remove ${shared.shellQuote(name)}`, {
+    allowNonZero: true,
+  });
 }
 
 /** 装完回读版本;取不到不阻断安装(manifest 里 resolvedVersion 省略)。 */
 async function installedVersion(sb: Sandbox, name: string, marketplace: string): Promise<string | undefined> {
   const res = await sb.runShell(
     `${shared.agentBin("codex")} plugin list --json --marketplace ${shared.shellQuote(marketplace)}`,
+    { allowNonZero: true },
   );
   if (res.exitCode !== 0) return undefined;
   const list = codexInstalledPlugins(res.stdout);

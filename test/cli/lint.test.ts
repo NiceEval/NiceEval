@@ -313,8 +313,8 @@ import { and, equals, isDefined, mapValue } from "niceeval/expect";
 
 export default defineEval({
   async test(t) {
-    await t.sandbox.runShellOrThrow("npm install");
-    await t.sandbox.runShell("mkdir -p /tmp/work");
+    await t.sandbox.runShell("npm install");
+    await t.sandbox.runShell("mkdir -p /tmp/work", { allowNonZero: true });
     await t.sandbox.writeText(".env", \`SECRET=\${process.env.OPENAI_API_KEY}\`);
     const turn = await t.send(\`token=\${process.env.SERVICE_TOKEN}\`);
     await t.check(turn.reply, equals("ok"));
@@ -351,10 +351,9 @@ export default defineScoreEval({
     } else {
       t.score(0).label("same label");
     }
-    t.grade({ speeches: turn.speeches.filter((s: any) => s.ok) }, ["single item"]).score(5);
+    t.grade({ speeches: turn.speeches.filter((s: any) => s.ok) }, ["item A", "item B"]).score(5);
     t.judge(turn.reply.slice(0, 200), turn.ok ? "rubric A" : "rubric B").score(5);
-    const review = reviewer(t, { instructions: "inspect" });
-    review.chat("warmup context");
+    const review = reviewer(t);
     review.judge("passes").score(5);
   },
 });
@@ -417,9 +416,7 @@ export const myAdapter = defineAdapter({
   // Only `if (turn.ok)` without else fires; symmetric `same label` if/else does NOT fire
   expect(byRule.get("assertion/conditional-registration")).toBe(1);
   expect(byRule.get("taste/judge-truncated-or-filtered-material")).toBe(2);
-  expect(byRule.get("taste/single-item-grade-checklist")).toBe(1);
   expect(byRule.get("assertion/dynamic-grade-criteria")).toBe(1);
-  expect(byRule.get("taste/agent-judge-warmup-chat")).toBe(1);
   expect(byRule.get("assertion/missing-data-zero-fallback")).toBe(1);
   // Only .niceeval/record.sqlite fires; .niceeval-clone does NOT fire
   expect(byRule.get("taste/private-store-access")).toBe(1);
@@ -720,13 +717,17 @@ function evalFile(body: string, imports = "", definition = "defineEval") {
 }
 
 /** Every line that holds a `hit` comment must be reported, and no other line may be. */
-async function expectMarkedHits(files: Readonly<Record<string, string>>, rule: string) {
+async function expectMarkedHits(
+  files: Readonly<Record<string, string>>,
+  rule: string,
+  expectedSeverity: "warning" | "error" = "warning",
+) {
   const hits = await ruleHits(await createTempProject(files), rule);
   const expected = Object.entries(files).flatMap(([file, source]) =>
     source.split("\n").flatMap((line, index) => (/\/[/*] hit/u.test(line) ? [`${file}:${index + 1}`] : [])),
   );
   expect(hits.map((item) => `${item.file}:${item.line}`).toSorted()).toEqual(expected.toSorted());
-  expect(hits.every((item) => item.severity === "warning")).toBe(true);
+  expect(hits.every((item) => item.severity === expectedSeverity)).toBe(true);
   return hits;
 }
 
@@ -783,7 +784,7 @@ test("an Eval without any check is reported unless other code may add one", asyn
       "evals/empty-pass.eval.ts": marked(`    const turn = await t.send("fix the bug");
     t.note("reply", turn.reply);`),
       "evals/empty-score.eval.ts": marked(`    await t.send("fix the bug");`, "defineScoreEval"),
-      "evals/setup-only.eval.ts": marked(`    await t.sandbox.runShellOrThrow("npm test");`),
+      "evals/setup-only.eval.ts": marked(`    await t.sandbox.runShell("npm test");`),
       "evals/turn.eval.ts": evalFile(`    (await t.send("go")).succeeded();`),
       "evals/events.eval.ts": evalFile(`    const turn = await t.send("go");
     await t.group("safe", () => { turn.noFailedActions(); });`),
@@ -882,7 +883,7 @@ ${body}
       ].join("\\n"),
     }))
     .before(async (sandbox) => {
-      await sandbox.runShellOrThrow(/* hit */ \`git clone https://example.invalid/a.git \\\\
+      await sandbox.runShell(/* hit */ \`git clone https://example.invalid/a.git \\\\
   app
 CI=1 pnpm --dir app install || true; cargo build\`);
     }),
@@ -907,7 +908,7 @@ install -m 0755 "$d/tool" /usr/local/bin/tool\`))
     .before(shell("if command -v apk; then apk add git; else apt-get update && apt-get install -y git; fi")),
   evals: [],
 });`),
-      "evals/in-test.eval.ts": evalFile(`    await t.sandbox.runShellOrThrow("npm ci && npm run build");
+      "evals/in-test.eval.ts": evalFile(`    await t.sandbox.runShell("npm ci && npm run build");
     t.sandbox.noChanges();`),
     },
     "sandbox/multi-step-setup",
@@ -1391,16 +1392,15 @@ const localReviewer = defineJudgeAgent({
 export default defineScoreEval({
   async test(t) {
     const turn = await t.send("run");
-    const r1 = localReviewer(turn, {
+    const r1 = defineJudgeAgent({
       instructions: \`Review reply: \${turn.reply}\`, // hit
-    });
+    })(turn);
     r1.judge("ok").score(5);
     const r2 = importedReviewer(t, {
-      instructions: "Inspect " + turn.reply, // hit
-    });
+      instructions: "Static call-site override", // hit
+    } as any);
     r2.judge("ok").score(5);
-    const r3 = importedReviewer(t, {
-      instructions: \`Inspect \${TOP_CONST}\`,
+    const r3 = localReviewer(t, {
       context: { reply: turn.reply },
     });
     r3.judge("ok").score(5);
@@ -1434,12 +1434,15 @@ export default defineScoreEval({
     const turn = await t.send("run");
     t.check([turn.status === "completed", turn.reply.includes("ok")], processRatio("checks")).score(10); // hit
     t.check([turn.a === 1, turn.b === 2], every(equals(true))).score(5); // hit
+    const checks = [turn.a === 1, turn.b === 2];
+    t.score(checks.filter(Boolean).length / checks.length, { weight: 10 }); // hit
     t.check([true, false], equals([true, false])).score(5);
   },
 });
 `,
     },
     "taste/boolean-collapsed-check",
+    "error",
   );
-  expect(boolArrayHits.every((d) => d.severity === "warning" && d.tasteRef === "T-9")).toBe(true);
+  expect(boolArrayHits.every((d) => d.severity === "error" && d.tasteRef === "T-9")).toBe(true);
 });

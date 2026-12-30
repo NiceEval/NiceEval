@@ -48,7 +48,10 @@ export default defineEval({
   async test(t) {
     await t.sandbox.uploadDirectory(WORKSPACE, "/home/sandbox/workspace"); // ← docker 专属,切 e2b 即坏
     await t.send("在 src/components/Button.tsx 实现 Button,接受 label 和 onClick。");
-    const test = await t.sandbox.runCommand("npm", ["test"], { cwd: "/home/sandbox/workspace" });
+    const test = await t.sandbox.runCommand("npm", ["test"], {
+      cwd: "/home/sandbox/workspace",
+      allowNonZero: true,
+    });
     t.check(test, commandSucceeded());
     t.sandbox.fileChanged("src/components/Button.tsx");
   },
@@ -64,7 +67,7 @@ export default defineEval({
   async test(t) {
     await t.sandbox.uploadDirectory("../workspaces/ts-starter"); // 本地相对 eval 文件;远端默认 workdir
     await t.send("在 src/components/Button.tsx 实现 Button,接受 label 和 onClick。");
-    const test = await t.sandbox.runCommand("npm", ["test"]);    // cwd 默认 workdir
+    const test = await t.sandbox.runCommand("npm", ["test"], { allowNonZero: true }); // cwd 默认 workdir
     t.check(test, commandSucceeded());
     t.sandbox.fileChanged("src/components/Button.tsx");          // diff 路径本来就是 workdir 相对
   },
@@ -375,7 +378,7 @@ const layer = e2bSandbox({ template: "niceeval-agents" })
 
 计划内自变量必须同时进入 `flags`、model、agent、sandbox 配置等 fingerprint 输入；无法配置化的外部可变状态变化后用 `--rerun all` 重跑。
 
-自定义 provider 在 `create` options 上取得绑定到 `sandbox.create` 的 `feedback`。`create` 返回 `CustomProviderSandbox`，只实现原始命令、文件传输与资源方法；`defineSandboxCase` 的 `materialize` 使用相同输入。NiceEval 为 Eval / Agent 构造完整 `Sandbox`，统一提供 `upload`、`runCommandOrThrow` 与 `runShellOrThrow`，provider 不解释 `SandboxContent` 的内部表示：
+自定义 provider 在 `create` options 上取得绑定到 `sandbox.create` 的 `feedback`。`create` 返回 `CustomProviderSandbox`，只实现原始命令、文件传输与资源方法；`defineSandboxCase` 的 `materialize` 使用相同输入。NiceEval 为 Eval / Agent 构造完整 `Sandbox`，统一提供 `upload`、后台命令及默认的非零退出抛错语义，provider 不解释 `SandboxContent` 的内部表示：
 
 ```typescript
 import { Effect } from "effect";

@@ -62,6 +62,7 @@ async function addOpenCodeSkillFrontmatter(sb: Sandbox, names: readonly string[]
         `  cat ${quotedPath} >> \"$tmp\" && mv \"$tmp\" ${quotedPath} || { rm -f \"$tmp\"; exit 1; }`,
         "fi",
       ].join("\n"),
+      { allowNonZero: true },
     );
     if (result.exitCode !== 0) {
       throw new Error(`OpenCode skill ${JSON.stringify(name)} could not receive native frontmatter.`);
@@ -215,7 +216,8 @@ export function openCodeAgent(config?: OpenCodeConfig): Agent {
 
         const sensitiveValues = knownSensitiveValues(apiKey);
         const res = yield* Effect.tryPromise({
-          try: (signal) => sb.runCommand(opencodeBin, args, { env, sensitiveValues, stream: true, signal }),
+          try: (signal) =>
+            sb.runCommand(opencodeBin, args, { env, sensitiveValues, stream: true, signal, allowNonZero: true }),
           catch: normalizeSendFailure,
         });
         let raw = extractOpenCodeJsonl(res.stdout) ?? extractOpenCodeJsonl(`${res.stdout}\n${res.stderr}`);
@@ -234,7 +236,8 @@ export function openCodeAgent(config?: OpenCodeConfig): Agent {
         const sid = sessionId ?? ctx.session.id;
         if (!hasActions && !hasMessages && sid) {
           const exported = yield* Effect.tryPromise({
-            try: (signal) => sb.runCommand(opencodeBin, ["export", sid], { env, sensitiveValues, signal }),
+            try: (signal) =>
+              sb.runCommand(opencodeBin, ["export", sid], { env, sensitiveValues, signal, allowNonZero: true }),
             catch: normalizeSendFailure,
           });
           if (exported.exitCode === 0 && exported.stdout.trim()) {

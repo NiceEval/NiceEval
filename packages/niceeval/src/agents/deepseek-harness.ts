@@ -97,7 +97,7 @@ PATH="$wrapper_dir:$PATH" dsh plugin --profile headless add ${specs} &&
   rm -rf "$DSH_HOME/profiles/headless"
   exit "$status"
 }`;
-        await sandbox.runShellOrThrow(script, { signal: context.signal });
+        await sandbox.runShell(script, { signal: context.signal });
       },
     },
   };
@@ -161,7 +161,7 @@ export function deepSeekHarnessAgent(config?: DeepSeekHarnessConfig): Agent {
     before: (sb, ctx) =>
       Effect.tryPromise({
         try: async () => {
-          const homeResult = await sb.runShell('test -n "$HOME" && printf "%s" "$HOME"');
+          const homeResult = await sb.runShell('test -n "$HOME" && printf "%s" "$HOME"', { allowNonZero: true });
           const home = homeResult.stdout.trim();
           if (homeResult.exitCode !== 0 || !home.startsWith("/")) {
             throw new Error("DeepSeek Harness setup requires an absolute sandbox HOME directory");
@@ -218,6 +218,7 @@ export function deepSeekHarnessAgent(config?: DeepSeekHarnessConfig): Agent {
               sensitiveValues,
               stream: true,
               signal,
+              allowNonZero: true,
             }),
           catch: normalizeSendFailure,
         });

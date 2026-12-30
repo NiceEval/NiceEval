@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { LINT_RULE_IDS, lintProject } from "../../packages/niceeval/src/lint/public.ts";
+import { LINT_RULES, LINT_RULE_IDS, lintProject } from "../../packages/niceeval/src/lint/public.ts";
 
 const tempDirs: string[] = [];
 
@@ -37,9 +37,15 @@ async function lintOne(file: string, source: string, rule: string) {
 
 // @feature docs/feature/lint/README.md#static-rules-determinism
 describe("taste/boolean-collapsed-check on local constants", () => {
+  test("has error defaultSeverity in catalog", () => {
+    const meta = LINT_RULES.find((rule) => rule.id === "taste/boolean-collapsed-check");
+    expect(meta?.defaultSeverity).toBe("error");
+    expect(meta?.tasteRef).toBe("T-9");
+  });
+
   test("reports a local const that collapses a comparison or predicate and is matched against a boolean", async () => {
     const source = `import { defineEval } from "niceeval";
-import { equals, isFalse, isTrue } from "niceeval/expect";
+import { equals } from "niceeval/expect";
 
 export default defineEval({
   async test(t) {
@@ -47,11 +53,11 @@ export default defineEval({
     const ok = turn.exitCode === 0;
     t.check(ok, equals(true)); // hit
     const mentioned = turn.reply.includes("Paris") && turn.reply.length > 0;
-    t.check(mentioned, isTrue()); // hit
+    t.check(mentioned, equals(true)); // hit
     const usedSearch = turn.toolCalls.some((c) => c.name === "search");
     t.check(usedSearch, equals(false)); // hit
     const seen = new Set(turn.files).has("a.ts");
-    t.check(seen, isFalse()); // hit
+    t.check(seen, equals(false)); // hit
     const empty = !turn.reply;
     t.check(empty, equals(false)); // hit
     const matches = /done/u.test(turn.reply);
@@ -66,7 +72,7 @@ export default defineEval({
     const diagnostics = await lintOne("evals/collapsed.eval.ts", source, "taste/boolean-collapsed-check");
     expect(diagnostics.map((d) => d.line)).toEqual(hitLines(source));
     expect(diagnostics[0]!.message).toContain('local "ok" (line 7)');
-    expect(diagnostics.every((d) => d.severity === "warning" && d.tasteRef === "T-9")).toBe(true);
+    expect(diagnostics.every((d) => d.severity === "error" && d.tasteRef === "T-9")).toBe(true);
   });
 
   test("ignores genuine boolean fields, awaited facts, ?? fallbacks, shadowed names, and non-boolean matchers", async () => {
@@ -127,10 +133,10 @@ export default defineEval({
 });
 
 // @feature docs/feature/lint/README.md#static-rules-determinism
-describe("taste/boolean-collapsed-check on boolean arrays and defineScoreMatch", () => {
+describe("taste/boolean-collapsed-check on boolean arrays, t.score ratios, and defineScoreMatch", () => {
   test("reports boolean arrays collapsed from comparisons, predicates, local consts, and local predicate helpers", async () => {
     const source = `import { defineScoreEval } from "niceeval";
-import { countWhere, equals, every, isTrue } from "niceeval/expect";
+import { countWhere, equals, every } from "niceeval/expect";
 import { processRatio } from "../shared/scoring.ts";
 import { receiptAnswerMatches } from "./shared.ts";
 
@@ -142,10 +148,10 @@ export default defineScoreEval({
     t.check([cleanHygiene, keepsCaption], processRatio("hygiene")).score(10); // hit
 
     t.check([turn.status === "completed", turn.reply.includes("done")], every(equals(true))).score(5); // hit
-    await t.require([!turn.error, turn.count > 0], every(isTrue())); // hit
+    await t.require([!turn.error, turn.count > 0], every(equals(true))); // hit
     t.check([turn.a === 1, turn.b === 2], equals([true, true])).score(5); // hit
     t.check([receiptAnswerMatches(turn), turn.status === "completed"], every(equals(true))).score(5); // hit
-    t.check([turn.a === 1, turn.b === 2], countWhere(isTrue(), equals(2))).score(5); // hit
+    t.check([turn.a === 1, turn.b === 2], countWhere(equals(true), equals(2))).score(5); // hit
 
     const isUnchanged = (cur: typeof turn) => cur.id === "1" && cur.status === "completed";
     t.check([isUnchanged(turn), JSON.stringify(turn.after) === JSON.stringify(turn.before)], processRatio("boundary")).score(10); // hit
@@ -157,8 +163,42 @@ export default defineScoreEval({
 `;
     const diagnostics = await lintOne("evals/bool-array.eval.ts", source, "taste/boolean-collapsed-check");
     expect(diagnostics.map((d) => d.line)).toEqual(hitLines(source));
-    expect(diagnostics.every((d) => d.severity === "warning" && d.tasteRef === "T-9")).toBe(true);
+    expect(diagnostics.every((d) => d.severity === "error" && d.tasteRef === "T-9")).toBe(true);
     expect(diagnostics[diagnostics.length - 1]!.message).toContain('local "checks"');
+  });
+
+  test("reports boolean-array ratio expressions passed to t.score(ratio, { weight }) while ignoring domain ratios", async () => {
+    const source = `import { defineScoreEval } from "niceeval";
+
+export default defineScoreEval({
+  async test(t) {
+    const turn = await t.send("go");
+    const checks = [turn.code === 0, turn.reply.includes("ok")];
+    t.score(checks.filter(Boolean).length / checks.length, { weight: 10 }); // hit
+
+    t.score([turn.a === 1, turn.b === 2].filter(Boolean).length / 2, { weight: 5 }); // hit
+
+    const passed = checks.filter((x) => x === true).length;
+    const ratio = passed / checks.length;
+    t.score(ratio, { weight: 8 }); // hit
+
+    const typedChecks: boolean[] = [];
+    typedChecks.push(turn.flagA);
+    typedChecks.push(turn.flagB);
+    t.score(typedChecks.length === 0 ? 1 : typedChecks.filter(Boolean).length / typedChecks.length, { weight: 10 }); // hit
+
+    // Domain ratios must not fire:
+    const refs: { valid: boolean }[] = turn.refs;
+    t.score(refs.filter((r) => r.valid).length / refs.length, { weight: 10 });
+    const values: (string | null)[] = turn.values;
+    t.score(values.filter(Boolean).length / values.length, { weight: 10 });
+    t.score(turn.precision, { weight: 10 });
+  },
+});
+`;
+    const diagnostics = await lintOne("evals/bool-array-score.eval.ts", source, "taste/boolean-collapsed-check");
+    expect(diagnostics.map((d) => d.line)).toEqual(hitLines(source));
+    expect(diagnostics.every((d) => d.severity === "error" && d.tasteRef === "T-9")).toBe(true);
   });
 
   test("ignores literal test arrays, object/string/number arrays, genuine boolean fields, and awaited facts", async () => {

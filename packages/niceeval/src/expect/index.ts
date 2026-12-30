@@ -15,6 +15,7 @@ export type {
   GradeAnchor,
   GradeAnchorScale,
   GradeAnchorsInput,
+  GradeChecklist,
   GradeCriterion,
   GradeOptions,
   JudgeDefinition,

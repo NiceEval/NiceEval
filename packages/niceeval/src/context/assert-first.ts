@@ -129,7 +129,7 @@ import {
   defineJudge,
   type AnchorGradeOptions,
   type ChecklistGradeOptions,
-  type GradeCriterion,
+  type GradeChecklist,
   type GradeOptions,
   type JudgeOptions,
 } from "../assertions/judge.ts";
@@ -536,7 +536,7 @@ export interface GradeFunction<Kind extends RuntimeKind> {
   (value: AssertionSubject<unknown>, options: AnchorGradeOptions): MeasurementAssertionHandle<Kind>;
   (
     value: AssertionSubject<unknown>,
-    criteria: readonly GradeCriterion[],
+    criteria: GradeChecklist,
     options?: ChecklistGradeOptions,
   ): MeasurementAssertionHandle<Kind>;
 }
@@ -562,12 +562,12 @@ export interface ScopedGradeFunction<Kind extends RuntimeKind> extends GradeFunc
   (value: AssertionSubject<unknown>, options: ScopedExplicitAnchorGradeOptions): MeasurementAssertionHandle<Kind>;
   (
     value: AssertionSubject<unknown>,
-    criteria: readonly GradeCriterion[],
+    criteria: GradeChecklist,
     options?: ScopedExplicitChecklistGradeOptions,
   ): MeasurementAssertionHandle<Kind>;
   (rubric: string, options?: ScopedGradeRubricOptions): MeasurementAssertionHandle<Kind>;
   (options: ScopedAnchorGradeOptions): MeasurementAssertionHandle<Kind>;
-  (criteria: readonly GradeCriterion[], options?: ScopedChecklistGradeOptions): MeasurementAssertionHandle<Kind>;
+  (criteria: GradeChecklist, options?: ScopedChecklistGradeOptions): MeasurementAssertionHandle<Kind>;
 }
 
 /**
@@ -1743,22 +1743,14 @@ function createAssertFirstSandbox<Kind extends RuntimeKind>(input: {
       requireCapability();
       return input.sandbox.workdir;
     },
-    runCommand: (cmd, args, options) => {
+    runCommand: ((cmd: string, args?: readonly string[], options?: import("../sandbox/types.ts").CommandOptions) => {
       requireCapability();
       return input.sandbox.runCommand(cmd, args, options);
-    },
-    runShell: (script, options) => {
+    }) as AssertFirstSandbox<Kind>["runCommand"],
+    runShell: ((script: string, options?: import("../sandbox/types.ts").CommandOptions) => {
       requireCapability();
       return input.sandbox.runShell(script, options);
-    },
-    runCommandOrThrow: (cmd, args, options) => {
-      requireCapability();
-      return input.sandbox.runCommandOrThrow(cmd, args, options);
-    },
-    runShellOrThrow: (script, options) => {
-      requireCapability();
-      return input.sandbox.runShellOrThrow(script, options);
-    },
+    }) as AssertFirstSandbox<Kind>["runShell"],
     async startCommand(cmd, args, options) {
       requireCapability("startCommand");
       return input.sandbox.startCommand(cmd, args, options);
@@ -2018,7 +2010,7 @@ export function createAssertFirstCoreContext(deps: AssertFirstCoreContextDeps): 
     if (Array.isArray(scale))
       return checkMaterial(
         subject,
-        defineGrade(scale as readonly GradeCriterion[], options as ChecklistGradeOptions | undefined),
+        defineGrade(scale as unknown as GradeChecklist, options as ChecklistGradeOptions | undefined),
       );
     if (typeof scale !== "string") {
       throw new TypeError("grade() needs a rubric string, a criteria array or { anchors }");

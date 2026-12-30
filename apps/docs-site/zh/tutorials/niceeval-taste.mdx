@@ -233,7 +233,7 @@ export default defineScoreEval({
 
 有些判据要看的东西不在回复里，而是散在运行环境里：Agent 改了哪些文件、写的代码怎么组织、命令能不能跑通。
 不要先写脚本把这些内容收集起来、压缩到材料上限再交给 Judge，脚本漏收什么，Judge 就看不见什么。
-被测对象有 Sandbox 时，用 `defineJudgeAgent` 定义一个可共享的评审 Agent，直接调用 `reviewer(t, { instructions, context })` 或 `reviewer(turn, { instructions })` 开一次评审会话，再用 `review.judge(prompt)`（二元）或 `review.grade(prompt, { anchors })`（连续分）逐题打分。把本次题目的审阅目标与核对范围写进会话级 `instructions`，随系统提示词生效，不需要先调用一轮 `review.chat(...)` 交代背景；传 `turn` 时自动带上本轮回复，不必手动搬运。评审会自己读文件、跑命令，同一会话里后面的题能接着用前面看过的内容。能直接读到的事实仍然用确定性检查；回复这类已经在手上的材料，仍然交给普通 `judge` 或 `grade`，它更便宜、更稳定。
+被测对象有 Sandbox 时，用 `defineJudgeAgent({ instructions })` 定义带静态审阅规则的评审 Agent，直接调用 `reviewer(t, { context })` 或 `reviewer(turn)` 开一次评审会话，再用 `review.judge(prompt)`（二元）或 `review.grade(prompt, { anchors })`（连续分）逐题打分。静态的审阅目标与核对范围写在 `defineJudgeAgent({ instructions })` 中，动态线索通过 `context` 传入；传 `turn` 时自动带上本轮回复，不必手动搬运。评审会自己读文件、跑命令，同一会话里后面的题能接着用前面看过的内容。能直接读到的事实仍然用确定性检查；回复这类已经在手上的材料，仍然交给普通 `judge` 或 `grade`，它更便宜、更稳定。
 
 一个会话里的题逐题处理，题多时判分会很慢，会话还可能撞上 `timeoutMs`（默认 600 秒）。互不依赖的几组题，拆成几个评审者并都写 `concurrent: true`：登记顺序上相邻的 `concurrent` 会话会一起执行。它们共用同一个 Sandbox，彼此看不到对方的结论，也不保证看到对方写入的文件；只有确实不依赖彼此现场的题才这样拆。拆开后每个会话都有自己的开场和取证，花费会多一些。
 
@@ -261,7 +261,7 @@ try {
 const db = await t.sandbox.startCommand("pnpm", ["db:serve"]);
 t.onCleanup(() => db.kill());
 await t.send("把重复的标签合并成一个");
-const review = dbReviewer(t, { instructions: "只读查询数据库，不修改任何数据。" });
+const review = dbReviewer(t);
 review.judge("重复标签已合并，原有引用都指向保留的标签。").score(10).label("标签合并正确");
 ```
 
@@ -380,7 +380,7 @@ Judge 打分这类 0 到 1 的测量值，用 `.gate(minimum)` 设最低分，�
 - 交付前是否运行了 `pnpm exec niceeval lint`，并处理了全部 error 与未说明原因的 warning？
 - 环境准备、多轮续答和客户端清理都交给了 `sandboxLayer`、`t.user` 和 `defineAgent({ create })` 吗？
 - 运行、查看、裁判校准与环境准备都走 NiceEval 原生入口了吗？有没有在下游另写私有运行壳、自定义报表脚本或旁路裁判脚本？
-- 有没有为了给 Judge 准备材料而写取证脚本？要在运行环境里找证据的判据，交给带会话级 `instructions` 的 Agent Judge 了吗？
+- 有没有为了给 Judge 准备材料而写取证脚本？要在运行环境里找证据的判据，交给 `defineJudgeAgent` 定义的 Agent Judge 了吗？
 - 每项检查都能读成“哪个事实，用哪个 Match 比较”吗？能用现成 Match 组合的，有没有写成手算的布尔值或计数？
 - `t.check` 的第一参都是真实观测值吗？有没有把期望清单当第一参，或把无关不变量捆进一个对象？
 - 确定性检查只守硬事实了吗？带问号的判断有没有用白名单、魔数阈值、打分排序器或正则分类器冒充，或者和 Agent Judge 重复评同一件事？

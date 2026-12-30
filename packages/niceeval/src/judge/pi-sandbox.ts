@@ -36,6 +36,7 @@ export function piSandboxTools(
           io(async () => {
             const result = await sandbox.runShell(command, {
               cwd,
+              allowNonZero: true,
               signal: options.signal ? AbortSignal.any([input.signal, options.signal]) : input.signal,
               ...(options.timeout === undefined ? {} : { timeoutMs: options.timeout * 1000 }),
             });
@@ -51,7 +52,7 @@ export function piSandboxTools(
         writeFile,
         mkdir: (dir) =>
           io(async () => {
-            await sandbox.runCommandOrThrow("mkdir", ["-p", dir], { signal: input.signal });
+            await sandbox.runCommand("mkdir", ["-p", dir], { signal: input.signal });
           }),
       },
     }),

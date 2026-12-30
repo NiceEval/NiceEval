@@ -375,11 +375,13 @@ describe("Agent Judge failure modes, compaction, and pi SDK cleanup", () => {
       });
       let calls: unknown[] = [];
       let text: string | null = null;
-      if (step.kind === "chat") text = "Ready.";
-      else if (mode === "turns" && step.message === "First question") calls = [call("read", { path: "application.txt" })];
+      if (mode === "turns" && step.message === "First question") calls = [call("read", { path: "application.txt" })];
       else if (mode === "command-timeout" && step.message === "First question" && last.role === "user") {
         calls = [call("bash", { command: "sleep 10", timeout: 0.1 })];
       } else {
+        if (mode.startsWith("compact-") && step.message === "First question") {
+          text = "Earlier evidence. ".repeat(5000);
+        }
         calls = [submit];
       }
       send(text, calls);
@@ -431,7 +433,6 @@ describe("Agent Judge failure modes, compaction, and pi SDK cleanup", () => {
                 async test(t) {
                   await t.send("Write evidence.");
                   const review = reviewer(t, { context: { mode: ${JSON.stringify(mode)} } });
-                  review.chat(${JSON.stringify(mode.startsWith("compact-") ? "Earlier evidence. ".repeat(5000) : "Inspect.")});
                   review.judge("First question").score(2).label("First review");
                   review.grade("Second question", {
                     anchors: [

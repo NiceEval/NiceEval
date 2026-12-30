@@ -51,7 +51,13 @@ import { ExperimentCliTerminal } from "./terminal.ts";
 import { experimentDisplayLabel, experimentOutputFields } from "../../presentation.ts";
 import { EXP_PLAN_FORMAT, EXP_PLAN_VERSION } from "./plan-protocol.ts";
 import { type EXP_SUBCOMMANDS, rerunCommand } from "./rerun-command.ts";
-export { decodeExpPlanDocument, ExpPlanDocumentSchema, type ExpPlanDocument } from "./plan-protocol.ts";
+export {
+  decodeExpPlanDocument,
+  ExpPlanDocumentSchema,
+  ExpPlanWarningSchema,
+  type ExpPlanDocument,
+  type ExpPlanWarning,
+} from "./plan-protocol.ts";
 
 type ExperimentCliRequirements =
   | CliArguments
@@ -689,7 +695,13 @@ function dryText(
   plan: Parameters<typeof dryRows>[0] &
     Pick<
       ExperimentHostDryPlan,
-      "recoverablePairs" | "groups" | "beforeCache" | "regradePolicy" | "regradeJudgeCalls" | "judgeHeadersNotCompared"
+      | "recoverablePairs"
+      | "groups"
+      | "beforeCache"
+      | "regradePolicy"
+      | "regradeJudgeCalls"
+      | "judgeHeadersNotCompared"
+      | "warnings"
     >,
   shape: {
     readonly totalAttempts: number;
@@ -718,6 +730,9 @@ function dryText(
     for (const warning of plan.beforeCache.warnings) {
       lines.push(`  warning (${warning.code}): ${warning.message}`);
     }
+  }
+  for (const warning of plan.warnings) {
+    lines.push(`  warning (${warning.code}): ${warning.message}`);
   }
   for (const group of plan.groups) {
     for (const { lineage, origin } of group.state) {
@@ -866,7 +881,8 @@ function dryReasonText(reason: string | undefined, summary: string | undefined, 
 }
 
 function dryJson(
-  plan: Parameters<typeof dryRows>[0] & Pick<ExperimentHostDryPlan, "groups" | "beforeCache" | "regradeJudgeCalls">,
+  plan: Parameters<typeof dryRows>[0] &
+    Pick<ExperimentHostDryPlan, "groups" | "beforeCache" | "regradeJudgeCalls" | "warnings">,
   shape: {
     readonly totalAttempts: number;
     readonly evals: number;
@@ -891,6 +907,7 @@ function dryJson(
     })),
     plugins,
     ...(plan.beforeCache === undefined ? {} : { beforeCache: plan.beforeCache }),
+    ...(plan.warnings.length === 0 ? {} : { warnings: plan.warnings }),
   });
 }
 
@@ -1116,6 +1133,12 @@ function runExperiments(input: ExpInput) {
       json: input.values.json === true,
       isTTY: invocation.stderr.isTTY,
     });
+    if (profile === "human" && plan.warnings.length > 0) {
+      yield* write(
+        "stderr",
+        plan.warnings.map((warning) => `warning (${warning.code}): ${warning.message}\n`).join(""),
+      );
+    }
     const renderer =
       profile === "human"
         ? createHumanRenderer({

@@ -16,7 +16,6 @@ import type {
   ManagedProcess,
   ManagedProcessStart,
   SandboxReuseCapability,
-  SuccessfulCommandResult,
 } from "../types.ts";
 import { collectLocalFiles, type CollectedLocalFile } from "./local-files.ts";
 import { shellQuote } from "./shell.ts";
@@ -29,7 +28,6 @@ import {
 } from "./docker-stream.ts";
 import { resolveLocalPath, resolveSandboxPath } from "./paths.ts";
 import { commandLimit, SandboxCommandTimeoutError } from "./deadline.ts";
-import { successfulCommandResult } from "./operations.ts";
 import { retireCommandInstance } from "./background-command.ts";
 import { reportActivity } from "../runner/feedback/sink.ts";
 import { classifyProvisionErrorFallback, type SandboxProvisionErrorKind } from "./errors.ts";
@@ -1282,18 +1280,6 @@ export class DockerSandbox implements SandboxProviderBackend, SandboxReuseCapabi
   }
 
   /** 读容器里的文件。 */
-  async runCommandOrThrow(
-    cmd: string,
-    args: readonly string[] = [],
-    opts: CommandOptions = {},
-  ): Promise<SuccessfulCommandResult> {
-    return successfulCommandResult(await this.runCommand(cmd, args, opts), opts.sensitiveValues);
-  }
-
-  async runShellOrThrow(script: string, opts: CommandOptions = {}): Promise<SuccessfulCommandResult> {
-    return successfulCommandResult(await this.runShell(script, opts), opts.sensitiveValues);
-  }
-
   async readText(path: string): Promise<string> {
     const absPath = resolveSandboxPath(this.workdir, path);
     const result = await this.runCommand("cat", [absPath]);

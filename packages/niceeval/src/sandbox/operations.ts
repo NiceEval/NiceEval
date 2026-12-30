@@ -61,16 +61,16 @@ async function putContentChunks(
   const mergedPath = `${targetPath}.niceeval-merge-${suffix}`;
   let asRoot = false;
   try {
-    await sandbox.runCommandOrThrow("rm", ["-rf", partsDir, mergedPath]);
-    await sandbox.runCommandOrThrow("mkdir", ["-p", partsDir]);
+    await sandbox.runCommand("rm", ["-rf", partsDir, mergedPath]);
+    await sandbox.runCommand("mkdir", ["-p", partsDir]);
   } catch (error) {
     if (!isPermissionDeniedCommand(error)) throw error;
     // A fixture may intentionally create the destination parent as root. Retry only a proven
     // permission denial with root; transport failures and deterministic non-permission exits must
     // retain their original identity and error.
     asRoot = true;
-    await sandbox.runCommandOrThrow("rm", ["-rf", partsDir, mergedPath], { user: "root" });
-    await sandbox.runCommandOrThrow("mkdir", ["-p", partsDir], { user: "root" });
+    await sandbox.runCommand("rm", ["-rf", partsDir, mergedPath], { user: "root" });
+    await sandbox.runCommand("mkdir", ["-p", partsDir], { user: "root" });
   }
   let commandOptions = asRoot ? { user: "root" as const } : undefined;
 
@@ -81,26 +81,28 @@ async function putContentChunks(
       await sandbox.writeBytes(part, chunk);
       index += 1;
     }
-    await sandbox.runCommandOrThrow(
+    await sandbox.runCommand(
       "sh",
       ["-c", 'cat "$1"/part-* > "$2"', "niceeval-put-content", partsDir, mergedPath],
       commandOptions,
     );
     try {
-      await sandbox.runCommandOrThrow("mv", ["-f", mergedPath, targetPath], commandOptions);
+      await sandbox.runCommand("mv", ["-f", mergedPath, targetPath], commandOptions);
     } catch (error) {
       if (asRoot || !isPermissionDeniedCommand(error)) throw error;
       // In a sticky directory (for example /tmp), staging can be user-owned while an existing target
       // is root-owned and cannot be replaced. Escalate only that proven final replacement failure.
       asRoot = true;
       commandOptions = { user: "root" };
-      await sandbox.runCommandOrThrow("mv", ["-f", mergedPath, targetPath], commandOptions);
+      await sandbox.runCommand("mv", ["-f", mergedPath, targetPath], commandOptions);
     }
-    await sandbox.runCommandOrThrow("rm", ["-rf", partsDir], commandOptions);
+    await sandbox.runCommand("rm", ["-rf", partsDir], commandOptions);
   } catch (error) {
     // Cleanup is best effort; never replace the provider error that explains
     // which part failed to transfer.
-    await sandbox.runCommand("rm", ["-rf", partsDir, mergedPath], commandOptions).catch(() => undefined);
+    await sandbox
+      .runCommand("rm", ["-rf", partsDir, mergedPath], { ...commandOptions, allowNonZero: true })
+      .catch(() => undefined);
     throw error;
   }
 }
@@ -112,7 +114,7 @@ function isPermissionDeniedCommand(error: unknown): error is SandboxCommandExitE
   );
 }
 
-/** `run*OrThrow` 的非零退出错误；transport、timeout 与取消错误不会被改写成它。 */
+/** Sandbox 命令非零退出错误；transport、timeout 与取消错误不会被改写成它。 */
 export class SandboxCommandExitError extends Error {
   readonly code = "command-exit";
   readonly result: CommandResult;
@@ -155,14 +157,14 @@ export function successfulCommandResult(
 
 async function ensureContentDirectory(sandbox: SandboxOperations, path: string): Promise<void> {
   try {
-    await sandbox.runCommandOrThrow("mkdir", ["-p", path]);
+    await sandbox.runCommand("mkdir", ["-p", path]);
   } catch (error) {
     if (!isPermissionDeniedCommand(error)) throw error;
 
     // putContent is a host transfer primitive. Prefer the sandbox user so normal
     // workdir fixtures stay editable, but a caller may have prepared the target
     // parent as root immediately before transfer (for example under /tmp).
-    await sandbox.runCommandOrThrow("mkdir", ["-p", path], { user: "root" });
+    await sandbox.runCommand("mkdir", ["-p", path], { user: "root" });
   }
 }
 
@@ -173,12 +175,12 @@ function modeArgument(mode: number): string {
 async function chmodContentPath(sandbox: SandboxOperations, path: string, mode: number): Promise<void> {
   const args = [modeArgument(mode), path] as const;
   try {
-    await sandbox.runCommandOrThrow("chmod", args);
+    await sandbox.runCommand("chmod", args);
   } catch (error) {
     if (!isPermissionDeniedCommand(error)) throw error;
     // Preserve the transfer primitive's narrow escalation rule: retry only a
     // command exit that proves the current Sandbox user lacks permission.
-    await sandbox.runCommandOrThrow("chmod", args, { user: "root" });
+    await sandbox.runCommand("chmod", args, { user: "root" });
   }
 }
 
@@ -187,8 +189,8 @@ async function replaceContentSymlink(sandbox: SandboxOperations, path: string, t
     // Both operations use argv. The immutable manifest already rejected
     // absolute and out-of-root targets; the interpreter must not reparse or
     // interpolate the target through a shell.
-    await sandbox.runCommandOrThrow("rm", ["-rf", path], options);
-    await sandbox.runCommandOrThrow("ln", ["-s", target, path], options);
+    await sandbox.runCommand("rm", ["-rf", path], options);
+    await sandbox.runCommand("ln", ["-s", target, path], options);
   };
   try {
     await replace();
@@ -306,17 +308,17 @@ export function createSandboxCommandTarget(
     get workdir() {
       return sandbox.workdir;
     },
-    runCommand: (command, args, options) => sandbox.runCommand(command, args, options),
-    runShell: (script, options) => sandbox.runShell(script, options),
-    runCommandOrThrow: (command, args, options) => sandbox.runCommandOrThrow(command, args, options),
-    runShellOrThrow: (script, options) => sandbox.runShellOrThrow(script, options),
+    runCommand: ((command: string, args?: readonly string[], options?: import("./types.ts").CommandOptions) =>
+      sandbox.runCommand(command, args, options)) as SandboxOperations["runCommand"],
+    runShell: ((script: string, options?: import("./types.ts").CommandOptions) =>
+      sandbox.runShell(script, options)) as SandboxOperations["runShell"],
     readText: (path) => sandbox.readText(path),
     writeText: (path, content) => sandbox.writeText(path, content),
     readBytes: (path) => sandbox.readBytes(path),
     writeBytes: (path, content) => sandbox.writeBytes(path, content),
     pathExists: (path) => sandbox.pathExists(path),
     copyPath: async (sourcePath, targetPath) => {
-      await sandbox.runCommandOrThrow("cp", ["-R", sourcePath, targetPath]);
+      await sandbox.runCommand("cp", ["-R", sourcePath, targetPath]);
     },
     putContent: (content: RegisteredSandboxContent, targetPath: string) =>
       putSandboxContent(sandbox, content, targetPath),

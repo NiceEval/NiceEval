@@ -197,12 +197,12 @@ export function secretEnvFile(options: SecretEnvFileOptions): StableSandboxComma
       const dir = posix.dirname(targetPath);
       if (dir !== "." && dir !== "/") {
         if (!(await sandbox.pathExists(dir))) {
-          await sandbox.runCommandOrThrow("mkdir", ["-p", dir], { signal: context.signal });
+          await sandbox.runCommand("mkdir", ["-p", dir], { signal: context.signal });
         }
       }
       context.progress({ message: `writing runtime secret env file (${targetPath})` });
       await sandbox.writeText(targetPath, `${lines.join("\n")}\n`);
-      await sandbox.runCommandOrThrow("chmod", [mode, targetPath], { signal: context.signal });
+      await sandbox.runCommand("chmod", [mode, targetPath], { signal: context.signal });
       context.signal.throwIfAborted();
     },
   );

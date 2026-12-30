@@ -506,14 +506,17 @@ export class InstaboxBackend implements SandboxProviderBackend {
       },
       resolveSandboxPath(this.workdir, target),
       {
-        runCommandOrThrow: async (command, args) => successfulCommandResult(await this.runCommand(command, args)),
+        runCommand: (async (command: string, args?: readonly string[], opts?: CommandOptions) => {
+          const result = await this.runCommand(command, args, opts);
+          return opts?.allowNonZero === true ? result : successfulCommandResult(result, opts?.sensitiveValues);
+        }) as SandboxOperations["runCommand"],
       },
     );
   }
   async uploadContentDirectory(
     snapshot: DirectorySnapshot,
     targetPath: string,
-    commands: Pick<SandboxOperations, "runCommandOrThrow">,
+    commands: Pick<SandboxOperations, "runCommand">,
   ): Promise<void> {
     this.assertAvailable();
     const id = randomUUID();
@@ -530,7 +533,7 @@ export class InstaboxBackend implements SandboxProviderBackend {
         entries: snapshot.entries.map((entry) => ({ path: entry.path, kind: entry.kind })),
       }),
     ).toString("base64");
-    await commands.runCommandOrThrow("node", ["-e", expandDirectory, config], { cwd: "/tmp" });
+    await commands.runCommand("node", ["-e", expandDirectory, config], { cwd: "/tmp" });
   }
   async downloadFile(source: string, target: string | URL): Promise<void> {
     this.assertAvailable();

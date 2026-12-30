@@ -188,7 +188,7 @@ function validCommitSha(value: string): string | undefined {
 }
 
 async function commandResult(sandbox: SandboxCommandTarget, args: readonly string[]): Promise<CommandResult> {
-  return sandbox.runCommand("git", args);
+  return sandbox.runCommand("git", args, { allowNonZero: true });
 }
 
 async function resolvedCommit(sandbox: SandboxCommandTarget, mirror: string, ref: string): Promise<string | undefined> {
@@ -224,9 +224,9 @@ async function recreateMirror(
   // The target is a SHA-256-derived child of this private cache root. A damaged mirror is not a
   // user checkout, so replacing it is the documented cache-miss recovery rather than an extra
   // error class.
-  await sandbox.runCommandOrThrow("rm", ["-rf", mirror]);
-  await sandbox.runCommandOrThrow("mkdir", ["-p", CHECKOUT_CACHE_ROOT]);
-  await sandbox.runCommandOrThrow("git", ["clone", "--mirror", "--quiet", repo, mirror]);
+  await sandbox.runCommand("rm", ["-rf", mirror]);
+  await sandbox.runCommand("mkdir", ["-p", CHECKOUT_CACHE_ROOT]);
+  await sandbox.runCommand("git", ["clone", "--mirror", "--quiet", repo, mirror]);
   const commit = await resolvedCommit(sandbox, mirror, ref);
   if (!commit) {
     const failed = await commandResult(sandbox, [`--git-dir=${mirror}`, "rev-parse", "--verify", `${ref}^{commit}`]);
@@ -241,23 +241,15 @@ async function materializeCheckout(
   destination: string,
   commit: string,
 ): Promise<void> {
-  await sandbox.runCommandOrThrow("mkdir", ["-p", destination]);
-  await sandbox.runCommandOrThrow("git", ["-C", destination, "init", "--quiet"]);
+  await sandbox.runCommand("mkdir", ["-p", destination]);
+  await sandbox.runCommand("git", ["-C", destination, "init", "--quiet"]);
   // A prior attempt can have left this worktree at another revision. Removing only our private
   // remote and cleaning the checkout makes the declared commit the complete visible start state.
-  await sandbox.runCommand("git", ["-C", destination, "remote", "remove", "niceeval-mirror"]);
-  await sandbox.runCommandOrThrow("git", ["-C", destination, "remote", "add", "niceeval-mirror", mirror]);
-  await sandbox.runCommandOrThrow("git", ["-C", destination, "clean", "-ffdqx"]);
-  await sandbox.runCommandOrThrow("git", [
-    "-C",
-    destination,
-    "fetch",
-    "--quiet",
-    "--no-tags",
-    "niceeval-mirror",
-    commit,
-  ]);
-  await sandbox.runCommandOrThrow("git", ["-C", destination, "checkout", "--quiet", "--force", "--detach", commit]);
+  await sandbox.runCommand("git", ["-C", destination, "remote", "remove", "niceeval-mirror"], { allowNonZero: true });
+  await sandbox.runCommand("git", ["-C", destination, "remote", "add", "niceeval-mirror", mirror]);
+  await sandbox.runCommand("git", ["-C", destination, "clean", "-ffdqx"]);
+  await sandbox.runCommand("git", ["-C", destination, "fetch", "--quiet", "--no-tags", "niceeval-mirror", commit]);
+  await sandbox.runCommand("git", ["-C", destination, "checkout", "--quiet", "--force", "--detach", commit]);
 }
 
 /**

@@ -156,10 +156,8 @@ NiceEval 没有公开的配置来声明“这道题需要在 Sandbox 里运行 D
 
 | 方法 | 用途 |
 |---|---|
-| `runCommand(cmd, args)` | 运行命令 |
-| `runCommandOrThrow(cmd, args)` | 运行命令，非零退出时抛错 |
-| `runShell(script)` | 运行 shell 脚本 |
-| `runShellOrThrow(script)` | 运行 shell 脚本，非零退出时抛错 |
+| `runCommand(cmd, args, opts?)` | 运行命令；默认非零退出抛错，传 `{ allowNonZero: true }` 返回任意退出码 |
+| `runShell(script, opts?)` | 运行 shell 脚本；默认非零退出抛错，传 `{ allowNonZero: true }` 返回任意退出码 |
 | `readText(path)` / `readBytes(path)` | 读取文本或二进制文件 |
 | `writeText(path, content)` / `writeBytes(path, content)` | 写入文本或二进制文件 |
 | `pathExists(path)` | 检查路径是否存在 |
@@ -181,13 +179,13 @@ import { commandSucceeded } from "niceeval/expect";
 
 // 在 test(t) 内
 const tests = await t.sandbox.startCommand("pnpm", ["test"]);
-await t.sandbox.runCommandOrThrow("pnpm", ["run", "lint"]);
-const result = await tests.wait({ signal: t.signal });
+await t.sandbox.runCommand("pnpm", ["run", "lint"]);
+const result = await tests.wait({ signal: t.signal, allowNonZero: true });
 t.check(result, commandSucceeded()).label("项目测试通过");
 ```
 
-- `wait()` 返回 `CommandResult`，其中包含退出码、`stdout` 和 `stderr`。如果命令退出码为 `1` 时输出仍可用于判分，用 `wait()` 读取结果。要求命令成功时，用 `waitOrThrow()` 在非零退出时抛出 `SandboxCommandExitError`。命令超时、被取消或发生传输错误时，两种等待方法都会抛错。
-- 传给 `wait()` 或 `waitOrThrow()` 的 `signal` 只取消本次等待，命令继续运行。要让 signal 取消命令，把它放在 `startCommand()` 或 `startShell()` 的命令选项里。也可以调用 `await tests.kill()`，它会终止命令并等待进程树退出。
+- `wait()` 默认在非零退出时抛出 `SandboxCommandExitError`。如果命令退出码为 `1` 时输出仍可用于判分，传入 `{ allowNonZero: true }` 读取完整 `CommandResult`（含退出码、`stdout` 和 `stderr`）。命令超时、被取消或发生传输错误时，`wait()` 都会抛错。
+- 传给 `wait()` 的 `signal` 只取消本次等待，命令继续运行。要让 signal 取消命令，把它放在 `startCommand()` 或 `startShell()` 的命令选项里。也可以调用 `await tests.kill()`，它会终止命令并等待进程树退出。
 - Attempt 结束时，NiceEval 会自动终止仍在运行的后台命令。即使 Sandbox 被保留或复用，后台命令也会在 Attempt 收尾时结束。
 
 完整签名见 [`BackgroundCommand`](/zh/reference/define-agent#backgroundcommand)。
@@ -461,7 +459,7 @@ export default defineSandbox({
 });
 ```
 
-`create` 返回一个 Effect：成功时给出你的实例，失败时给出 `CustomSandboxMaterializationError`。实例实现 `CustomProviderSandbox`，包括命令、文件传输和 `stop()`；`upload`、`runCommandOrThrow`、`runShellOrThrow` 和后台命令由 NiceEval 补上。`targetPlatform` 写明实例的操作系统和架构。`recommendedConcurrency` 是没有其它设置时的默认并发数。
+`create` 返回一个 Effect：成功时给出你的实例，失败时给出 `CustomSandboxMaterializationError`。实例实现 `CustomProviderSandbox`，包括命令、文件传输和 `stop()`；`upload`、默认非零抛错策略和后台命令由 NiceEval 补上。`targetPlatform` 写明实例的操作系统和架构。`recommendedConcurrency` 是没有其它设置时的默认并发数。
 
 不要把 Provider SDK 的原始日志直接写到宿主进程的 `stdout` / `stderr`：临时状态用 `feedback.progress`，需要保留的问题用 `feedback.diagnostic`，无法创建环境时抛错。这样终端的进度面板不会被日志打乱，CI 里也只有一份有序的输出。
 

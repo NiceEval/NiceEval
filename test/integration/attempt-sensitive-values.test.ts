@@ -67,7 +67,7 @@ function fixtureSource(secret: string, commandSecret: string) {
       assert.equal(answer.reply, "echo response " + secret + " provider-" + commandSecret + " header-" + commandSecret);
       const printed = await t.sandbox.runCommand("printf", ["%s %s", secret, commandSecret], { sensitiveValues: [commandSecret] });
       assert.equal(printed.stdout, secret + " " + commandSecret);
-      await assert.rejects(t.sandbox.runShellOrThrow("printf '%s' '" + "x".repeat(150) + secret + "' >&2; exit 7"),
+      await assert.rejects(t.sandbox.runShell("printf '%s' '" + "x".repeat(150) + secret + "' >&2; exit 7"),
         (error) => error.message.includes("<redacted>") && !error.message.includes(secret));
       t.diagnostic({ code: "fixture-diagnostic", level: "warning", message: "Diagnostic " + secret + " " + commandSecret,
         data: { nested: { detail: secret } } });

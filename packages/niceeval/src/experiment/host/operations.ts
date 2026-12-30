@@ -40,6 +40,8 @@ import {
   recommendedConcurrencyForPreparedPairs,
 } from "../../runner/sandbox-selection.ts";
 import { resolveRunTimeout } from "../../runner/timeout.ts";
+import { resolveJudge } from "../../runner/judge-config.ts";
+import type { JudgeProvider } from "../../judge/provider.ts";
 import { ExperimentRenameError, planExperimentRename, renameExperiment } from "../../runner/rename-experiment.ts";
 import {
   resolveSandboxBeforeCache,
@@ -66,6 +68,7 @@ import type {
   ExperimentHostDryComparison,
   ExperimentHostDryPlan,
   ExperimentHostDrySlot,
+  ExpPlanWarning,
   RegradeJudgeCalls,
   ExperimentHostOperation,
   ExperimentHostExperimentSummary,
@@ -183,7 +186,111 @@ interface PreparedInvocationState {
   readonly coordinationRoot: string;
   readonly overrides: ExperimentHostRunOverrides;
   readonly shape: ExperimentHostInvocationShape;
+  readonly warnings: readonly ExpPlanWarning[];
   consumed: boolean;
+}
+
+function stripProviderPrefix(model: string): string | undefined {
+  const slash = model.indexOf("/");
+  if (slash <= 0) return undefined;
+  const bare = model.slice(slash + 1);
+  return bare.length > 0 ? bare : undefined;
+}
+
+/** Compare an Agent model and effective Judge model for self-preference bias. */
+export function isSelfJudgeModelMatch(agentModel: string, judgeModel: string): boolean {
+  const left = agentModel.trim().toLowerCase();
+  const right = judgeModel.trim().toLowerCase();
+  if (left.length === 0 || right.length === 0) return false;
+  if (left === right) return true;
+  const leftBare = stripProviderPrefix(left);
+  if (leftBare !== undefined && leftBare === right) return true;
+  const rightBare = stripProviderPrefix(right);
+  if (rightBare !== undefined && rightBare === left) return true;
+  return false;
+}
+
+function declaredExperimentModels(run: Pick<AgentRun, "model" | "models">): readonly string[] {
+  const collected: string[] = [];
+  if (run.model !== undefined && run.model.trim().length > 0) {
+    collected.push(run.model);
+  }
+  if (run.models !== undefined) {
+    for (const role of Object.values(run.models)) {
+      if (role.model !== undefined && role.model.trim().length > 0) {
+        collected.push(role.model);
+      }
+    }
+  }
+  return collected;
+}
+
+/** Detect pre-execution configuration risks across planned Experiment × Eval pairs. */
+export function collectExpPlanWarnings(input: {
+  readonly runs: readonly Pick<
+    AgentRun,
+    "experimentId" | "model" | "models" | "judge" | "timeoutMs" | "timeoutSource" | "selectedEvalIds"
+  >[];
+  readonly evals: readonly Pick<DiscoveredEval, "id" | "judge" | "timeoutMs">[];
+  readonly configJudge: JudgeProvider | undefined;
+  readonly timeoutOverrideMs: number | undefined;
+}): readonly ExpPlanWarning[] {
+  const evalsById = new Map(input.evals.map((definition) => [definition.id, definition]));
+  const warnings: ExpPlanWarning[] = [];
+  const seenSelfJudge = new Set<string>();
+  const seenTimeout = new Set<string>();
+
+  for (const run of input.runs) {
+    const experimentId = run.experimentId;
+    if (experimentId === undefined) continue;
+    const agentModels = declaredExperimentModels(run);
+    const experimentTimeoutMs =
+      input.timeoutOverrideMs === undefined && run.timeoutSource !== "flag" ? run.timeoutMs : undefined;
+
+    for (const evalId of run.selectedEvalIds) {
+      const evalDef = evalsById.get(evalId);
+      if (evalDef === undefined) continue;
+
+      if (agentModels.length > 0) {
+        const judgeModel = resolveJudge(run.judge, evalDef.judge, input.configJudge)?.model;
+        if (judgeModel !== undefined) {
+          const normalizedJudge = judgeModel.trim().toLowerCase();
+          const displayJudge = judgeModel.trim();
+          for (const agentModel of agentModels) {
+            if (!isSelfJudgeModelMatch(agentModel, judgeModel)) continue;
+            const normalizedAgent = agentModel.trim().toLowerCase();
+            const dedupeKey = JSON.stringify([experimentId, normalizedAgent, normalizedJudge]);
+            if (seenSelfJudge.has(dedupeKey)) continue;
+            seenSelfJudge.add(dedupeKey);
+            warnings.push({
+              code: "self-judge",
+              experimentId,
+              message: `Experiment "${experimentId}" uses model "${agentModel.trim()}" while its effective Judge model is "${displayJudge}"; Judge assertions will suffer self-preference bias.`,
+            });
+          }
+        }
+      }
+
+      if (
+        experimentTimeoutMs !== undefined &&
+        evalDef.timeoutMs !== undefined &&
+        experimentTimeoutMs < evalDef.timeoutMs
+      ) {
+        const dedupeKey = JSON.stringify([experimentId, evalDef.id]);
+        if (!seenTimeout.has(dedupeKey)) {
+          seenTimeout.add(dedupeKey);
+          warnings.push({
+            code: "experiment-timeout-shorter-than-eval",
+            experimentId,
+            evalId: evalDef.id,
+            message: `Experiment "${experimentId}" timeoutMs (${experimentTimeoutMs}ms) is shorter than Eval "${evalDef.id}" timeoutMs (${evalDef.timeoutMs}ms) and will truncate it.`,
+          });
+        }
+      }
+    }
+  }
+
+  return warnings;
 }
 
 type PreparedRuns =
@@ -562,6 +669,7 @@ function dryPlan(
   regrade: Pick<ExperimentHostDryPlan, "regradePolicy" | "judgeHeadersNotCompared"> & {
     readonly previews: ReadonlyMap<ExecutionReusePlanSlot, RegradePreview>;
   },
+  warnings: readonly ExpPlanWarning[],
 ): ExperimentHostDryPlan {
   const projected: ExperimentHostDrySlot[] = slots.map((slot) => {
     const evalGroup = evalGroups.get(slot.evalId);
@@ -615,6 +723,7 @@ function dryPlan(
     lockedPairs,
     recoverablePairs,
     ...(beforeCache === undefined ? {} : { beforeCache }),
+    warnings,
   };
 }
 
@@ -758,6 +867,12 @@ export function planInvocation(
         regrade: overrides.regrade,
         keepSandbox: overrides.keepSandbox,
       });
+      const warnings = collectExpPlanWarnings({
+        runs: prepared.runs,
+        evals: prepared.selected.evals,
+        configJudge: config.judgeProvider,
+        timeoutOverrideMs: overrides.timeoutMs,
+      });
       const previewStartedAt = input.preview === true ? yield* Clock.currentTimeMillis : undefined;
       const preview =
         previewStartedAt !== undefined
@@ -856,6 +971,7 @@ export function planInvocation(
                           concurrency: maxConcurrency,
                         }),
                       },
+                      warnings,
                     );
                   }),
               }),
@@ -872,6 +988,7 @@ export function planInvocation(
         coordinationRoot: resolve(input.cwd, input.coordinationRoot ?? ".niceeval"),
         overrides,
         shape,
+        warnings,
         consumed: false,
       });
       const occurrenceAudits = new Map<string, ExperimentHostJsonValue>();
@@ -888,6 +1005,7 @@ export function planInvocation(
         experimentIds: prepared.runs.map((run) => run.experimentId!),
         evalIds: [...uniqueEvalIds],
         pluginAudit: { occurrences: [...occurrenceAudits.values()] },
+        warnings,
         dry: preview,
       };
     }),
@@ -1148,6 +1266,21 @@ export function runInvocation(
                     reusedFailures: current.reusedFailures,
                   });
                   feedbackStarted = true;
+                  if (feedback.profile === "json") {
+                    for (const warning of state.warnings) {
+                      feedback.diagnostic({
+                        key: `plan-warning:${warning.code}:${warning.experimentId}:${warning.evalId ?? ""}:${warning.message}`,
+                        code: warning.code,
+                        severity: "warning",
+                        message: warning.message,
+                        identity: undefined,
+                        data: {
+                          experimentId: warning.experimentId,
+                          ...(warning.evalId === undefined ? {} : { evalId: warning.evalId }),
+                        },
+                      });
+                    }
+                  }
                   for (const diagnostic of sink.takeEarlyDiagnostics()) feedback.diagnostic(diagnostic);
                 }),
             }).pipe(

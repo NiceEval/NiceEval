@@ -135,7 +135,9 @@ async function installRepoSkill(
     for (const name of selected) {
       const src = available.find((s) => s.name === name)!.dir;
       const dest = posix.join(opts.dir, name);
-      const res = await sandbox.runShell(`mkdir -p ${q(opts.dir)} && rm -rf ${q(dest)} && cp -R ${q(src)} ${q(dest)}`);
+      const res = await sandbox.runShell(`mkdir -p ${q(opts.dir)} && rm -rf ${q(dest)} && cp -R ${q(src)} ${q(dest)}`, {
+        allowNonZero: true,
+      });
       if (res.exitCode !== 0) {
         throw new Error(`Could not install skill "${name}" into ${dest}:
 ${tail(res.stdout + res.stderr)}`);
@@ -148,7 +150,7 @@ ${tail(res.stdout + res.stderr)}`);
       skills: selected,
     };
   } finally {
-    await sandbox.runShell(`rm -rf ${q(cloneDir)}`).catch(() => undefined);
+    await sandbox.runShell(`rm -rf ${q(cloneDir)}`, { allowNonZero: true }).catch(() => undefined);
   }
 }
 
@@ -163,7 +165,9 @@ export interface DiscoveredSkill {
  * 否则每个含 `SKILL.md` 的目录是一个 Skill(名字取该目录名),与 `skills` CLI 的默认口径一致。
  */
 async function discoverSkills(sandbox: Sandbox, cloneDir: string, source: string): Promise<DiscoveredSkill[]> {
-  const res = await sandbox.runShell(`find ${q(cloneDir)} -name SKILL.md -not -path '*/.git/*'`);
+  const res = await sandbox.runShell(`find ${q(cloneDir)} -name SKILL.md -not -path '*/.git/*'`, {
+    allowNonZero: true,
+  });
   const paths = res.stdout
     .split("\n")
     .map((l) => l.trim())
@@ -220,7 +224,7 @@ export async function cloneRepo(sandbox: Sandbox, source: string, ref?: string):
     `rm -rf ${q(dir)} && mkdir -p ${q(CLONE_ROOT)} && ` +
     `git clone --quiet ${ref ? "" : "--depth 1 "}${q(url)} ${q(dir)}` +
     (ref ? ` && git -C ${q(dir)} checkout --quiet ${q(ref)}` : "");
-  const res = await sandbox.runShell(script);
+  const res = await sandbox.runShell(script, { allowNonZero: true });
   if (res.exitCode !== 0) {
     throw new Error(
       `Could not fetch repo skill ${source} (ref: ${ref ?? "(default)"}):
@@ -312,5 +316,7 @@ export async function excludeFromDiff(
 ): Promise<void> {
   if (!paths.length) return;
   const lines = paths.map((p) => `printf '%s\\n' ${q(p)} >> .git/info/exclude`).join(" && ");
-  await sandbox.runShell(`test -d .git && mkdir -p .git/info && ${lines}`).catch(() => undefined);
+  await sandbox
+    .runShell(`test -d .git && mkdir -p .git/info && ${lines}`, { allowNonZero: true })
+    .catch(() => undefined);
 }

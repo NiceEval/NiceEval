@@ -110,6 +110,28 @@ export default defineSandboxAgent({
 
 内置 coding agents 见 [SDK 与 Agent 索引](sdk/README.md)，扩展配置见 [配置 Coding Agent 扩展](coding-agent-extensions.md)。
 
+## 零成本空操作 Agent（`noopAgent`） {#noop-agent}
+
+验证 Eval 是否会在零模型调用、零工具调用和零文件改动下误判通过或白拿基础分时，使用内置的 `noopAgent()`：
+
+```ts
+import { defineExperiment } from "niceeval";
+import { noopAgent } from "niceeval/adapter";
+
+export default defineExperiment({
+  adapter: noopAgent(),
+  evals: "*",
+});
+```
+
+`noopAgent(options?)` 接受普通对象选项，并拒绝未知字段、访问器属性、空白 `name`、非法 `kind` 或非字符串 `reply`：
+
+- `name`：Agent 展示名与身份标签，默认 `"noop"`。
+- `kind`：`"sandbox"` 或 `"direct"`，默认 `"sandbox"`。
+- `reply`：每轮固定返回的 assistant 文本，默认 `""`。
+
+`noopAgent` 声明全通道 `completeEvidenceCoverage`。每次 `send()` 不发起模型调用、网络请求、工具调用或文件写入，直接返回 `status: "completed"` 与一条 assistant 消息。`kind: "sandbox"` 模式无需安装 CLI，也不在 Sandbox 内执行命令或写入配置。
+
 ## 递进实现
 
 | 增量 | Adapter 义务 | 解锁的行为 |

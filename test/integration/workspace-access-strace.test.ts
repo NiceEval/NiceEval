@@ -93,7 +93,7 @@ describe.skipIf(!HAS_STRACE)(
             install: { identity: { agent: "strace-agent", version: "1", revision: "1" }, probe: shell("true") },
             evidenceCoverage: completeEvidenceCoverage,
             async send(input, ctx) {
-              const res = await ctx.sandbox.runShell(input.text);
+              const res = await ctx.sandbox.runShell(input.text, { allowNonZero: true });
               return { status: "completed", events: [{ type: "message", role: "assistant", text: res.stdout.trim() || "ok" }] };
             },
           });

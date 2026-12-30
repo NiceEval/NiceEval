@@ -69,9 +69,9 @@ export const AgentJudgeTraceSchema = Schema.Struct({
   criteria: Schema.NonEmptyArray(text),
   steps: Schema.Array(
     Schema.Struct({
-      kind: Schema.Literals(["chat", "judge", "grade"]),
+      kind: Schema.Literals(["judge", "grade"]),
       message: text,
-      key: Schema.NullOr(text),
+      key: text,
       anchors: Schema.NullOr(Schema.Array(Schema.Struct({ measurement: Schema.Finite, description: text }))),
     }),
   ),
@@ -192,13 +192,8 @@ export function readAgentJudgeAudit(
         throw new AgentJudgeAuditValidationError("Agent Judge image mismatch");
     }
     if (
-      canonical(trace.steps.filter((step) => step.kind !== "chat").map((step) => step.key)) !==
-        canonical(trace.criteria) ||
-      trace.steps.some((step) =>
-        step.kind === "chat"
-          ? step.key !== null || step.anchors !== null
-          : step.key === null || (step.kind === "judge" ? step.anchors !== null : step.anchors === null),
-      ) ||
+      canonical(trace.steps.map((step) => step.key)) !== canonical(trace.criteria) ||
+      trace.steps.some((step) => (step.kind === "judge" ? step.anchors !== null : step.anchors === null)) ||
       trace.steps.find((step) => step.key === audit.criterion)?.message !== audit.prompt
     )
       throw new AgentJudgeAuditValidationError("Invalid Agent Judge conversation");

@@ -11,7 +11,7 @@ import { sandboxCreationMetadata } from "./cloud-lifetime.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { CommandResult, CommandOptions, SandboxReuseCapability, SuccessfulCommandResult } from "../types.ts";
+import type { CommandResult, CommandOptions, SandboxReuseCapability } from "../types.ts";
 import { classifyProvisionErrorFallback, isRetryableProvisionError, type SandboxProvisionErrorKind } from "./errors.ts";
 import { classifySandboxIoError } from "./errors.ts";
 import { downloadDirectoryByList } from "./download-directory.ts";
@@ -20,7 +20,6 @@ import { shellQuote } from "./shell.ts";
 import { resolveLocalPath, resolveSandboxPath } from "./paths.ts";
 import { e2bRunIdentityMetadata, type RunIdentity } from "./run-identity.ts";
 import { commandLimit, SandboxCommandTimeoutError } from "./deadline.ts";
-import { successfulCommandResult } from "./operations.ts";
 import { retireCommandInstance } from "./background-command.ts";
 import {
   supportedBackendCapability,
@@ -732,18 +731,6 @@ export class E2BSandbox implements SandboxProviderBackend, SandboxReuseCapabilit
     await handle.kill().catch(() => undefined);
     await handle.disconnect().catch(() => undefined);
     await this.retire().catch(() => undefined);
-  }
-
-  async runCommandOrThrow(
-    cmd: string,
-    args: readonly string[] = [],
-    opts: CommandOptions = {},
-  ): Promise<SuccessfulCommandResult> {
-    return successfulCommandResult(await this.runCommand(cmd, args, opts), opts.sensitiveValues);
-  }
-
-  async runShellOrThrow(script: string, opts: CommandOptions = {}): Promise<SuccessfulCommandResult> {
-    return successfulCommandResult(await this.runShell(script, opts), opts.sensitiveValues);
   }
 
   async readText(path: string): Promise<string> {

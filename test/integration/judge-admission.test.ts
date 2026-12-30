@@ -377,8 +377,7 @@ describe("Judge runtime admission and zero-network rejections", () => {
                 t.check({ huge: "x".repeat(500) }, defineGrade({ rubric: "budget", maxMaterialBytes: 16 })).score(1).label("Ordinary budget");
                 defineJudgeAgent({ maxMaterialBytes: 16 })(t, { context: { huge: "x".repeat(500) } }).judge("Agent budget").score(1).label("Agent budget");
                 defineJudgeAgent({})(t, { context: { evidence: "Large opening. ".repeat(4000) } }).judge("Context budget").score(1).label("Agent context budget");
-                const chatOnly = defineJudgeAgent({})(t, { context: { ok: true } });
-                chatOnly.chat("CHAT_ONLY_MUST_NOT_SEND");
+                defineJudgeAgent({})(t, { context: { ok: true } });
               },
             });
           `,

@@ -73,18 +73,24 @@ function memorySandbox(files: Map<string, Uint8Array>, run: (script: string) => 
   const background = async () => ({
     command: "server",
     settled: false,
-    wait: async () => exited(""),
-    waitOrThrow: async () => orThrow(exited("")),
+    wait: (async (options?: { readonly allowNonZero?: boolean }) =>
+      options?.allowNonZero === true ? exited("") : orThrow(exited(""))) as import("../../packages/niceeval/src/sandbox/types.ts").BackgroundCommand["wait"],
     kill: async () => {},
   });
   const sandbox: Sandbox = {
     workdir: "/work",
     sandboxId: "memory",
     otlpHost: null,
-    runCommand: async (command, args = []) => (await tick(), run([command, ...args].join(" "))),
-    runShell: async (script) => (await tick(), run(script)),
-    runCommandOrThrow: async (command, args = []) => orThrow(await sandbox.runCommand(command, args)),
-    runShellOrThrow: async (script) => orThrow(await sandbox.runShell(script)),
+    runCommand: (async (command: string, args: readonly string[] = [], options?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions) => {
+      await tick();
+      const result = run([command, ...args].join(" "));
+      return options?.allowNonZero === true ? result : orThrow(result);
+    }) as Sandbox["runCommand"],
+    runShell: (async (script: string, options?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions) => {
+      await tick();
+      const result = run(script);
+      return options?.allowNonZero === true ? result : orThrow(result);
+    }) as Sandbox["runShell"],
     startCommand: background,
     startShell: background,
     readText: async (path) => (await tick(), new TextDecoder().decode(read(path))),
@@ -193,7 +199,7 @@ test("command output reads back exactly, whatever it contains", async ({ harness
   ];
   for (const output of outputs) {
     harness.commandResult = () => exited(output, 3, output);
-    await harness.t.sandbox.runShell("print");
+    await harness.t.sandbox.runShell("print", { allowNonZero: true });
   }
   harness.files.set("/work/raw", Uint8Array.from([0, 255, 254, 10, 13]));
   await harness.t.sandbox.readBytes("/work/raw");
@@ -284,7 +290,7 @@ test("Sandbox calls keep their own form, their parameters and the error an autho
     env: { TOKEN: "Bearer s3cret-value", MODE: "fast", ACCOUNT: "registered-before" },
     sensitiveValues: ["s3cret-value"],
   });
-  await sandbox.runShellOrThrow("bad").catch((error: unknown) => expect(error).toBeInstanceOf(SandboxCommandExitError));
+  await sandbox.runShell("bad").catch((error: unknown) => expect(error).toBeInstanceOf(SandboxCommandExitError));
   await sandbox.writeText(`${sandbox.workdir}/a.txt`, "text");
   await sandbox.readText("/work/a.txt");
   await sandbox.pathExists("/work/none");
@@ -296,7 +302,7 @@ test("Sandbox calls keep their own form, their parameters and the error an autho
   const recorded = bodies(log);
   expect(recorded.map((body) => body.kind)).toEqual([
     "runCommand",
-    "runShellOrThrow",
+    "runShell",
     "workdir",
     "writeText",
     "readText",
@@ -393,7 +399,7 @@ const refusals: Record<string, { run(harness: Harness): Promise<unknown>; secret
   "a command result with a missing exit code": {
     run: (harness) => {
       harness.commandResult = () => ({ stdout: "", stderr: "" }) as unknown as CommandResult;
-      return harness.t.sandbox.runShell("lost");
+      return harness.t.sandbox.runShell("lost", { allowNonZero: true });
     },
     expected: { code: "recording-incomplete", detail: "unsupported-value", interactions: [1] },
   },

@@ -13,8 +13,6 @@ const unsupported = () => {
 };
 
 const sandboxOperations = {
-  runCommandOrThrow: unsupported,
-  runShellOrThrow: unsupported,
   startCommand: unsupported,
   startShell: unsupported,
   readBytes: unsupported,
@@ -368,17 +366,16 @@ esac
         sandboxId: "openclaw-plugin",
         workdir: home,
         runCommand: unsupported,
-        runShell: unsupported,
         readText: unsupported,
         copyPath: unsupported,
         putContent: unsupported,
-        runShellOrThrow: async (script, options) => {
+        runShell: (async (script: string, options?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions) => {
           const result = await run("/bin/sh", ["-c", script], {
             env: { HOME: home, PATH: `${home}${delimiter}${process.env.PATH}` },
             signal: options?.signal,
           });
-          return { ...result, exitCode: 0 };
-        },
+          return { ...result, exitCode: 0 as const };
+        }) as SandboxCommandTarget["runShell"],
       };
       await installer.install(sandbox, {
         identity: installer.identity,

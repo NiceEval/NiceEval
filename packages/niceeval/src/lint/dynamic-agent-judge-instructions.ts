@@ -81,6 +81,25 @@ function collectLocalJudgeAgents(program: SyntaxNode): ReadonlySet<string> {
   return names;
 }
 
+function collectStaticTopLevelConsts(
+  topLevelConsts: ReadonlyMap<string, SyntaxNode>,
+  importedNames: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const staticNames = new Set<string>(importedNames);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [name, init] of topLevelConsts) {
+      if (staticNames.has(name)) continue;
+      if (isStaticInstructionExpr(init, undefined, staticNames) || isStaticArrayLiteral(init, undefined, staticNames)) {
+        staticNames.add(name);
+        changed = true;
+      }
+    }
+  }
+  return staticNames;
+}
+
 function collectReassignedNames(root: SyntaxNode): ReadonlySet<string> {
   const reassigned = new Set<string>();
   walkSyntax(root, (node) => {
@@ -145,7 +164,6 @@ function collectTestCallHints(
 function isStaticInstructionExpr(
   raw: unknown,
   scope: LexicalScope | undefined,
-  topLevelConsts: ReadonlyMap<string, SyntaxNode>,
   staticAllowedNames: ReadonlySet<string>,
   seen: ReadonlySet<string> = new Set(),
 ): boolean {
@@ -155,36 +173,32 @@ function isStaticInstructionExpr(
   if (node.type === "Identifier" && typeof node.name === "string") {
     const local = resolveScope(scope, node.name);
     if (local !== undefined) return local.kind === "static";
-    return staticAllowedNames.has(node.name) || topLevelConsts.has(node.name);
+    return staticAllowedNames.has(node.name);
   }
   if (node.type === "TemplateLiteral") {
-    return nodesOf(node.expressions).every((expr) =>
-      isStaticInstructionExpr(expr, scope, topLevelConsts, staticAllowedNames, seen),
-    );
+    return nodesOf(node.expressions).every((expr) => isStaticInstructionExpr(expr, scope, staticAllowedNames, seen));
   }
   if (node.type === "UnaryExpression" && (node.operator === "+" || node.operator === "-")) {
-    return isStaticInstructionExpr(node.argument, scope, topLevelConsts, staticAllowedNames, seen);
+    return isStaticInstructionExpr(node.argument, scope, staticAllowedNames, seen);
   }
   if (
     node.type === "BinaryExpression" &&
     (node.operator === "+" || node.operator === "-" || node.operator === "*" || node.operator === "/")
   ) {
     return (
-      isStaticInstructionExpr(node.left, scope, topLevelConsts, staticAllowedNames, seen) &&
-      isStaticInstructionExpr(node.right, scope, topLevelConsts, staticAllowedNames, seen)
+      isStaticInstructionExpr(node.left, scope, staticAllowedNames, seen) &&
+      isStaticInstructionExpr(node.right, scope, staticAllowedNames, seen)
     );
   }
   if (node.type === "MemberExpression") {
-    if (!isStaticInstructionExpr(node.object, scope, topLevelConsts, staticAllowedNames, seen)) return false;
-    return (
-      node.computed !== true || isStaticInstructionExpr(node.property, scope, topLevelConsts, staticAllowedNames, seen)
-    );
+    if (!isStaticInstructionExpr(node.object, scope, staticAllowedNames, seen)) return false;
+    return node.computed !== true || isStaticInstructionExpr(node.property, scope, staticAllowedNames, seen);
   }
   if (node.type === "ConditionalExpression") {
     return (
-      isStaticInstructionExpr(node.test, scope, topLevelConsts, staticAllowedNames, seen) &&
-      isStaticInstructionExpr(node.consequent, scope, topLevelConsts, staticAllowedNames, seen) &&
-      isStaticInstructionExpr(node.alternate, scope, topLevelConsts, staticAllowedNames, seen)
+      isStaticInstructionExpr(node.test, scope, staticAllowedNames, seen) &&
+      isStaticInstructionExpr(node.consequent, scope, staticAllowedNames, seen) &&
+      isStaticInstructionExpr(node.alternate, scope, staticAllowedNames, seen)
     );
   }
   if (node.type === "CallExpression") {
@@ -192,7 +206,7 @@ function isStaticInstructionExpr(
     if (callee?.type === "MemberExpression" && uncomputedMemberProperty(callee) === "join") {
       const args = callArguments(node);
       if (args.length > 1) return false;
-      if (args.length === 1 && !isStaticInstructionExpr(args[0], scope, topLevelConsts, staticAllowedNames, seen)) {
+      if (args.length === 1 && !isStaticInstructionExpr(args[0], scope, staticAllowedNames, seen)) {
         return false;
       }
       const receiver = unwrap(callee.object);
@@ -202,13 +216,13 @@ function isStaticInstructionExpr(
           (el) =>
             syntaxNode(el) &&
             el.type !== "SpreadElement" &&
-            isStaticInstructionExpr(el, scope, topLevelConsts, staticAllowedNames, seen),
+            isStaticInstructionExpr(el, scope, staticAllowedNames, seen),
         );
       }
       if (receiver?.type === "Identifier" && typeof receiver.name === "string" && !seen.has(receiver.name)) {
         const local = resolveScope(scope, receiver.name);
         if (local !== undefined) return local.kind === "static";
-        return staticAllowedNames.has(receiver.name) || topLevelConsts.has(receiver.name);
+        return staticAllowedNames.has(receiver.name);
       }
     }
   }
@@ -218,24 +232,21 @@ function isStaticInstructionExpr(
 function isStaticArrayLiteral(
   raw: unknown,
   scope: LexicalScope | undefined,
-  topLevelConsts: ReadonlyMap<string, SyntaxNode>,
   staticAllowedNames: ReadonlySet<string>,
 ): boolean {
   const node = unwrap(raw);
   if (node?.type !== "ArrayExpression") return false;
   const elements = Array.isArray(node.elements) ? node.elements : [];
   return elements.every(
-    (el) =>
-      syntaxNode(el) &&
-      el.type !== "SpreadElement" &&
-      isStaticInstructionExpr(el, scope, topLevelConsts, staticAllowedNames),
+    (el) => syntaxNode(el) && el.type !== "SpreadElement" && isStaticInstructionExpr(el, scope, staticAllowedNames),
   );
 }
 
 /**
- * Flags Agent Judge session invocations `reviewer(target, { instructions: ... })` inside `test(t)`
- * whose `instructions` interpolate or compute runtime values instead of keeping system instructions
- * static and passing runtime data through `context`.
+ * Flags:
+ * 1. `defineJudgeAgent(...)` calls whose `instructions` interpolate or compute dynamic values;
+ * 2. Agent Judge session calls `reviewer(target, { instructions: ... })` inside `test(t)`,
+ *    since `options.instructions` is not supported and fails at runtime.
  */
 export function lintDynamicAgentJudgeInstructions(input: {
   readonly program: SyntaxNode;
@@ -247,6 +258,56 @@ export function lintDynamicAgentJudgeInstructions(input: {
 }): void {
   const localJudgeAgents = collectLocalJudgeAgents(input.program);
   const importedNames = new Set<string>(input.imports.keys());
+  const staticTopLevelNames = collectStaticTopLevelConsts(input.topLevelConsts, importedNames);
+  const topLevelReassigned = collectReassignedNames(input.program);
+
+  const checkDefineJudgeAgentCall = (
+    callNode: SyntaxNode,
+    scope: LexicalScope | undefined,
+    staticAllowedNames: ReadonlySet<string>,
+  ): void => {
+    if (calleeName(callNode) !== "defineJudgeAgent") return;
+    const args = callArguments(callNode);
+    if (args.length < 1) return;
+
+    const firstArg = unwrap(args[0]);
+    if (firstArg === undefined) return;
+
+    let instructionExpr: SyntaxNode | undefined;
+    let reportOffset = firstArg.start;
+
+    if (firstArg.type === "ObjectExpression") {
+      const instructionsProp = objectProperty(firstArg, "instructions");
+      if (instructionsProp === undefined || !syntaxNode(instructionsProp.value)) return;
+      instructionExpr = instructionsProp.value;
+      reportOffset = instructionsProp.start;
+    } else if (firstArg.type === "Identifier" && typeof firstArg.name === "string") {
+      const localInit = resolveScope(scope, firstArg.name)?.init ?? input.topLevelConsts.get(firstArg.name);
+      if (localInit?.type === "ObjectExpression") {
+        const instructionsProp = objectProperty(localInit, "instructions");
+        if (instructionsProp === undefined || !syntaxNode(instructionsProp.value)) return;
+        instructionExpr = instructionsProp.value;
+        reportOffset = callNode.start;
+      } else {
+        instructionExpr = firstArg;
+        reportOffset = firstArg.start;
+      }
+    } else {
+      instructionExpr = firstArg;
+      reportOffset = firstArg.start;
+    }
+
+    if (isStaticInstructionExpr(instructionExpr, scope, staticAllowedNames)) return;
+
+    const callLine = sourcePosition(input.source, callNode.start).line;
+    if (isSuppressed(input.suppressions, callLine, "taste/dynamic-agent-judge-instructions")) return;
+
+    input.emit(
+      reportOffset,
+      "defineJudgeAgent() instructions interpolate or compute dynamic values.",
+      "Keep defineJudgeAgent() instructions static and pass runtime values via reviewer(target, { context }) to avoid injecting untrusted data into the judge system prompt.",
+    );
+  };
 
   const inspectTestFn = (testFn: SyntaxNode, outerStaticNames: ReadonlySet<string>): void => {
     const params = nodesOf(testFn.params);
@@ -274,8 +335,8 @@ export function lintDynamicAgentJudgeInstructions(input: {
           }
           if (
             allowStatic &&
-            (isStaticInstructionExpr(init, scope, input.topLevelConsts, staticAllowedNames) ||
-              isStaticArrayLiteral(init, scope, input.topLevelConsts, staticAllowedNames))
+            (isStaticInstructionExpr(init, scope, staticAllowedNames) ||
+              isStaticArrayLiteral(init, scope, staticAllowedNames))
           ) {
             scope.bindings.set(id.name, { kind: "static", init });
             return;
@@ -292,6 +353,10 @@ export function lintDynamicAgentJudgeInstructions(input: {
     };
 
     const checkSessionCall = (callNode: SyntaxNode, scope: LexicalScope, assignedToVar: string | undefined): void => {
+      if (calleeName(callNode) === "defineJudgeAgent") {
+        checkDefineJudgeAgentCall(callNode, scope, staticAllowedNames);
+        return;
+      }
       const args = callArguments(callNode);
       if (args.length < 2) return;
 
@@ -339,16 +404,14 @@ export function lintDynamicAgentJudgeInstructions(input: {
 
       if (!isKnownLocalJudge && !isJudgeReceiver && !isReviewerNamed && !hasEvalTarget) return;
 
-      if (isStaticInstructionExpr(instructionsProp.value, scope, input.topLevelConsts, staticAllowedNames)) return;
-
       const callLine = sourcePosition(input.source, callNode.start).line;
       if (isSuppressed(input.suppressions, callLine, "taste/dynamic-agent-judge-instructions")) return;
 
       const reportOffset = inlineOptions ? instructionsProp.start : callNode.start;
       input.emit(
         reportOffset,
-        "Agent judge session instructions interpolate or compute runtime values inside test(t).",
-        "Keep instructions static and pass runtime values in context to avoid injecting untrusted agent output into the judge system prompt.",
+        "JudgeAgent options.instructions is not supported on reviewer(...) calls and fails at runtime.",
+        "Remove instructions from reviewer(...); pass static instructions to defineJudgeAgent() and dynamic values via options.context.",
       );
     };
 
@@ -433,9 +496,57 @@ export function lintDynamicAgentJudgeInstructions(input: {
     if (syntaxNode(testFn.body)) visit(testFn.body, rootScope);
   };
 
-  const walkOuter = (node: SyntaxNode, outerStaticNames: ReadonlySet<string>): void => {
+  const walkOuter = (node: SyntaxNode, outerStaticNames: ReadonlySet<string>, scope: LexicalScope): void => {
+    if (isFunctionNode(node)) {
+      const fnScope: LexicalScope = { parent: scope, bindings: new Map() };
+      if ((node.type === "FunctionDeclaration" || node.type === "FunctionExpression") && syntaxNode(node.id)) {
+        const name = identifierName(node.id);
+        if (name !== undefined) fnScope.bindings.set(name, { kind: "dynamic", init: undefined });
+      }
+      for (const param of nodesOf(node.params)) {
+        const names = new Set<string>();
+        collectBindingNames(param.type === "TSParameterProperty" ? param.parameter : param, names);
+        for (const name of names) fnScope.bindings.set(name, { kind: "dynamic", init: undefined });
+      }
+      if (syntaxNode(node.body)) walkOuter(node.body, outerStaticNames, fnScope);
+      return;
+    }
+
+    if (node.type === "BlockStatement" || node.type === "StaticBlock") {
+      const blockScope: LexicalScope = { parent: scope, bindings: new Map() };
+      for (const stmt of nodesOf(node.body)) {
+        if (stmt.type === "VariableDeclaration") {
+          const kind = typeof stmt.kind === "string" ? stmt.kind : undefined;
+          for (const item of nodesOf(stmt.declarations)) {
+            const init = unwrap(item.init);
+            if (init !== undefined) walkOuter(init, outerStaticNames, blockScope);
+            const id = unwrap(item.id);
+            if (id?.type === "Identifier" && typeof id.name === "string") {
+              const isStatic =
+                kind === "const" &&
+                !topLevelReassigned.has(id.name) &&
+                init !== undefined &&
+                (isStaticInstructionExpr(init, blockScope, outerStaticNames) ||
+                  isStaticArrayLiteral(init, blockScope, outerStaticNames));
+              blockScope.bindings.set(id.name, { kind: isStatic ? "static" : "dynamic", init });
+            } else {
+              const names = new Set<string>();
+              collectBindingNames(item.id, names);
+              for (const name of names) blockScope.bindings.set(name, { kind: "dynamic", init: undefined });
+            }
+          }
+          continue;
+        }
+        walkOuter(stmt, outerStaticNames, blockScope);
+      }
+      return;
+    }
+
     if (node.type === "CallExpression") {
       const name = calleeName(node);
+      if (name === "defineJudgeAgent") {
+        checkDefineJudgeAgentCall(node, scope, outerStaticNames);
+      }
       if (name !== undefined && EVAL_DEFINITION_CALLEES.has(name)) {
         const args = callArguments(node);
         const configArg = unwrap(args[0]);
@@ -444,10 +555,10 @@ export function lintDynamicAgentJudgeInstructions(input: {
             if (isEvalTestProperty(prop) && syntaxNode(prop.value) && isFunctionNode(prop.value)) {
               inspectTestFn(prop.value, outerStaticNames);
             } else {
-              walkOuter(prop, outerStaticNames);
+              walkOuter(prop, outerStaticNames, scope);
             }
           }
-          for (let i = 1; i < args.length; i++) walkOuter(args[i]!, outerStaticNames);
+          for (let i = 1; i < args.length; i++) walkOuter(args[i]!, outerStaticNames, scope);
           return;
         }
       }
@@ -459,12 +570,12 @@ export function lintDynamicAgentJudgeInstructions(input: {
           const args = callArguments(node);
           const cb = unwrap(args[0]);
           if (cb !== undefined && isFunctionNode(cb)) {
-            if (syntaxNode(callee.object)) walkOuter(callee.object, outerStaticNames);
+            if (syntaxNode(callee.object)) walkOuter(callee.object, outerStaticNames, scope);
             const nextOuter = new Set(outerStaticNames);
             const cbParams = method === "reduce" ? nodesOf(cb.params).slice(1) : nodesOf(cb.params);
             for (const param of cbParams) collectBindingNames(param, nextOuter);
-            if (syntaxNode(cb.body)) walkOuter(cb.body, nextOuter);
-            for (let i = 1; i < args.length; i++) walkOuter(args[i]!, outerStaticNames);
+            if (syntaxNode(cb.body)) walkOuter(cb.body, nextOuter, scope);
+            for (let i = 1; i < args.length; i++) walkOuter(args[i]!, outerStaticNames, scope);
             return;
           }
         }
@@ -472,15 +583,15 @@ export function lintDynamicAgentJudgeInstructions(input: {
     }
 
     if (node.type === "ForOfStatement") {
-      if (syntaxNode(node.right)) walkOuter(node.right, outerStaticNames);
+      if (syntaxNode(node.right)) walkOuter(node.right, outerStaticNames, scope);
       const nextOuter = new Set(outerStaticNames);
       collectBindingNames(node.left, nextOuter);
-      if (syntaxNode(node.body)) walkOuter(node.body, nextOuter);
+      if (syntaxNode(node.body)) walkOuter(node.body, nextOuter, scope);
       return;
     }
 
-    for (const child of childNodes(node)) walkOuter(child, outerStaticNames);
+    for (const child of childNodes(node)) walkOuter(child, outerStaticNames, scope);
   };
 
-  walkOuter(input.program, importedNames);
+  walkOuter(input.program, staticTopLevelNames, { parent: undefined, bindings: new Map() });
 }

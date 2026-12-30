@@ -452,7 +452,7 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
 
             const stateDir = yield* Effect.tryPromise({
               try: async (signal) => {
-                const created = await sandbox.runCommandOrThrow("mktemp", ["-d", "/tmp/niceeval-amp.XXXXXXXX"], {
+                const created = await sandbox.runCommand("mktemp", ["-d", "/tmp/niceeval-amp.XXXXXXXX"], {
                   signal,
                 });
                 return created.stdout.trim();
@@ -549,7 +549,7 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
             attempts.delete(attemptId);
             state.unknownEvents.report((diagnostic) => ctx.diagnostic(diagnostic));
             return Effect.tryPromise({
-              try: (signal) => sandbox.runCommandOrThrow("rm", ["-rf", "--", state.stateDir], { signal }),
+              try: (signal) => sandbox.runCommand("rm", ["-rf", "--", state.stateDir], { signal, allowNonZero: true }),
               catch: (cause) => cause,
             }).pipe(Effect.ignore);
           });
@@ -612,6 +612,7 @@ export function ampAgent(config?: AmpConfig): SandboxAgent {
             try: (signal) =>
               sandbox.runCommand(bin, args, {
                 signal: AbortSignal.any([ctx.signal, signal]),
+                allowNonZero: true,
                 env: {
                   ...agentEnv,
                   XDG_CONFIG_HOME: `${state.stateDir}/config`,

@@ -368,7 +368,7 @@ describe("workspace-access-evidence end-to-end: check, dry, unsupported provider
           install: { identity: { agent: "ws-agent", version: "1", revision: "1" }, probe: shell("true") },
           evidenceCoverage: completeEvidenceCoverage,
           async send(input, ctx) {
-            await ctx.sandbox.runShell(input.text);
+            await ctx.sandbox.runShell(input.text, { allowNonZero: true });
             return { status: "completed", events: [{ type: "message", role: "assistant", text: "done" }] };
           },
         });

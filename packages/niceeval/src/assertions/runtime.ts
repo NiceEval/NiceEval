@@ -225,6 +225,17 @@ export function createScopedAssertionRequire<C>(
 }
 const assertionHandleRegistry = new WeakSet<object>();
 
+function isBooleanArraySubject(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (descriptor === undefined || !("value" in descriptor) || typeof descriptor.value !== "boolean") {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** @internal Shared author-boundary guard for check() and Judge dispatch. */
 export function assertAssertionSubject(value: unknown, operation: "check" | "judge" | "grade"): void {
   if (typeof value === "object" && value !== null && assertionHandleRegistry.has(value)) {
@@ -1166,8 +1177,7 @@ class AssertionsRuntimeImplementation {
     scopeMaterial?: Record<string, unknown>,
   ): JudgeAgentReview<AssertionEvaluationKind> {
     this.assertCanRegister();
-    const baseDefinition = agentJudgeDefinitionOf(reviewer);
-    let definition = baseDefinition;
+    const definition = agentJudgeDefinitionOf(reviewer);
     let context: import("../judge/image.ts").JudgeMaterial | undefined;
     if (options !== undefined) {
       if (typeof options !== "object" || options === null || Array.isArray(options)) {
@@ -1178,19 +1188,14 @@ class AssertionsRuntimeImplementation {
         throw new TypeError("JudgeAgent options must be a plain object");
       }
       for (const key of Reflect.ownKeys(options)) {
-        if (key !== "instructions" && key !== "context") {
+        if (key === "instructions") {
+          throw new TypeError(
+            "JudgeAgent options.instructions is not supported; pass static instructions to defineJudgeAgent() and dynamic values via options.context",
+          );
+        }
+        if (key !== "context") {
           throw new TypeError(`JudgeAgent options has unknown property ${String(key)}`);
         }
-      }
-      if (options.instructions !== undefined) {
-        if (typeof options.instructions !== "string" || options.instructions.trim() === "") {
-          throw new TypeError("JudgeAgent options.instructions must be a non-empty string");
-        }
-        const extra = options.instructions.trim();
-        definition = {
-          ...baseDefinition,
-          instructions: baseDefinition.instructions ? `${baseDefinition.instructions}\n\n${extra}` : extra,
-        };
       }
       context = options.context;
     }
@@ -1237,10 +1242,6 @@ class AssertionsRuntimeImplementation {
       return handle;
     };
     return Object.freeze({
-      chat: (message: string) => {
-        this.assertCanRegister();
-        session.chat(message);
-      },
       judge: (prompt: string, ...extra: readonly unknown[]) =>
         registerReviewEntry("judge", prompt, extra.length > 0 ? (extra[0] as never) : undefined),
       grade: (
@@ -1454,6 +1455,11 @@ class AssertionsRuntimeImplementation {
         interruptedMatcherArtifact: undefined,
       });
       return new BooleanHandle(this, entry);
+    }
+    if (isBooleanArraySubject(value)) {
+      throw new TypeError(
+        "ScoreMatch subject cannot be a boolean array; register each invariant as its own t.check(observedValue, matcher).score(points) so failures remain attributable",
+      );
     }
     const managedScore = managedScoreMatchOf(managed);
     if (managedScore !== undefined) {

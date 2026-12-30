@@ -352,6 +352,14 @@ export interface RegradeJudgeCalls {
   readonly unbounded: readonly { readonly evalId: string; readonly assertions: readonly UnboundedAssertion[] }[];
 }
 
+/** Reports a pre-execution configuration risk detected while planning an Invocation. */
+export interface ExpPlanWarning {
+  readonly code: "self-judge" | "experiment-timeout-shorter-than-eval";
+  readonly experimentId: string;
+  readonly evalId?: string | undefined;
+  readonly message: string;
+}
+
 /** Describes current target reuse and gaps with pinned readbacks; it is a preview of applicability rather than a new Run result. */
 export interface ExperimentHostDryPlan {
   readonly displayNames: ReadonlyMap<string, string>;
@@ -373,6 +381,7 @@ export interface ExperimentHostDryPlan {
   readonly lockedPairs: readonly string[];
   readonly recoverablePairs: readonly string[];
   readonly beforeCache?: BeforeCacheDrySummary | undefined;
+  readonly warnings: readonly ExpPlanWarning[];
 }
 
 /** Returns a ready executable plan or an explicit selection problem; only a ready result may be passed to invocation execution. */
@@ -387,6 +396,7 @@ export type ExperimentHostInvocationPlanResult =
       readonly pluginAudit: {
         readonly occurrences: readonly ExperimentHostJsonValue[];
       };
+      readonly warnings: readonly ExpPlanWarning[];
       readonly dry: ExperimentHostDryPlan | undefined;
     };
 

@@ -107,10 +107,12 @@ describe("Agent Judge redacted audit preserves associations and diagnostics", ()
           import { defineJudgeAgent } from "niceeval/expect";
           export default defineScoreEval({ async test(t) {
             await t.send("go");
-            const reviewer = defineJudgeAgent({ timeoutMs: 5000 });
+            const reviewer = defineJudgeAgent({
+              timeoutMs: 5000,
+              instructions: "Focus on audit evidence.",
+            });
             const review = reviewer(t, {
               context: { fact: "supplied" },
-              instructions: "Focus on audit evidence.",
             });
             review.judge("Inspect first").score(1);
             review.judge("Inspect second").score(1);

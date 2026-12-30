@@ -554,7 +554,7 @@ export default defineEval({
     t.check(resumed.reply, includes("selected:Node.js"));
 
     // Confirm the raw Codex request without shim is rejected by emulate@0.15.0 with 400 unsupported_feature.
-    const stats = await t.sandbox.runShellOrThrow("curl -sf http://emulator:4014/_shim/stats");
+    const stats = await t.sandbox.runShell("curl -sf http://emulator:4014/_shim/stats");
     const parsed = JSON.parse(stats.stdout);
     t.check(parsed.rawRejectStatus, equals(400));
     t.check(parsed.rawRejectCode, equals("unsupported_feature"));

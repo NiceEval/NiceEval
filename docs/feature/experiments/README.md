@@ -213,6 +213,7 @@ key 是会进入 Run 条目的稳定非密字符串，必须匹配 `[a-z0-9][a-z
 `timeoutMs` 始终是单条 Attempt 的 deadline，不能为了延长 Sandbox 存活而提高。
 需要更长 Sandbox 复用寿命时，在 template-bearing factory 的 options 里声明 `lifetimeMs`。
 两个时间的关系见 [Sandbox 复用 · 两种时间](../sandbox/library/reuse.md#两种时间不能混用)。
+未传 `--timeout` 且 Experiment `timeoutMs` 小于所选 Eval 的 `timeoutMs` 时，规划阶段会发出截断告警，见[计划配置告警](cli/README.md#plan-warnings)。
 
 选定 ID 后，CLI、Adapter 与 Run 都使用同一个 `experimentId`。默认值和目录选择见 [Library](library/README.md#实验-id-与目录选择)。
 
