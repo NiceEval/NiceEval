@@ -428,13 +428,13 @@ export async function installPlugins(
       await dropRegisteredMarketplace(sb, marketplace.name);
       const source = marketplace.ref ? await cloneRepo(sb, marketplace.source, marketplace.ref) : marketplace.source;
       const addCommand = `${shared.agentBin("claude")} plugin marketplace add ${shared.shellQuote(source)}`;
-      let add = await sb.runShell(addCommand, { allowNonZero: true });
+      let add = await sb.runShell(addCommand);
       // The native CLI fetches remote marketplace metadata during add. A
       // transient connection failure must not discard an otherwise reusable
       // Sandbox, but every retry starts from the same declared empty state.
       for (let attempt = 1; add.exitCode !== 0 && attempt < 3; attempt += 1) {
         await dropRegisteredMarketplace(sb, marketplace.name);
-        add = await sb.runShell(addCommand, { allowNonZero: true });
+        add = await sb.runShell(addCommand);
       }
       if (add.exitCode !== 0) {
         throw new Error(
@@ -454,9 +454,7 @@ ${outputTail(add)}`,
     }
 
     const id = `${plugin.name}@${marketplace.name}`;
-    const install = await sb.runShell(`${shared.agentBin("claude")} plugin install ${shared.shellQuote(id)}`, {
-      allowNonZero: true,
-    });
+    const install = await sb.runShell(`${shared.agentBin("claude")} plugin install ${shared.shellQuote(id)}`);
     if (install.exitCode !== 0) {
       throw new Error(
         `Could not install ${"claude-code"} plugin "${plugin.name}" (marketplace: ${marketplace.name}):
@@ -509,7 +507,7 @@ function claudeInstalledPlugins(stdout: string): ClaudeInstalledPlugin[] | undef
  */
 async function uninstallPlugins(sb: Sandbox, name: string): Promise<void> {
   const listCommand = "claude plugin list --json";
-  const res = await sb.runShell(`${shared.agentBin("claude")} plugin list --json`, { allowNonZero: true });
+  const res = await sb.runShell(`${shared.agentBin("claude")} plugin list --json`);
   const list = res.exitCode === 0 ? claudeInstalledPlugins(res.stdout) : undefined;
   if (list === undefined) {
     throw new Error(`Could not read the installed ${"claude-code"} plugin list (${listCommand}):
@@ -526,7 +524,6 @@ ${outputTail(res)}`);
     const scopeFlag = target.scope ? ` --scope ${shared.shellQuote(target.scope)}` : "";
     const remove = await sb.runShell(
       `${shared.agentBin("claude")} plugin uninstall ${shared.shellQuote(target.id)}${scopeFlag}`,
-      { allowNonZero: true },
     );
     if (remove.exitCode !== 0) {
       throw new Error(`Could not remove the same-named installed ${"claude-code"} plugin "${target.id}":
@@ -545,14 +542,12 @@ Installation converges the sandbox to the declaration: a leftover install under 
  * 摘除不带 `--scope`,按 CLI 默认摘掉所有 scope 里的声明。
  */
 async function dropRegisteredMarketplace(sb: Sandbox, name: string): Promise<void> {
-  await sb.runShell(`${shared.agentBin("claude")} plugin marketplace remove ${shared.shellQuote(name)}`, {
-    allowNonZero: true,
-  });
+  await sb.runShell(`${shared.agentBin("claude")} plugin marketplace remove ${shared.shellQuote(name)}`);
 }
 
 /** 装完回读版本;取不到不阻断安装(manifest 里 resolvedVersion 省略)。 */
 async function installedVersion(sb: Sandbox, id: string): Promise<string | undefined> {
-  const res = await sb.runShell(`${shared.agentBin("claude")} plugin list --json`, { allowNonZero: true });
+  const res = await sb.runShell(`${shared.agentBin("claude")} plugin list --json`);
   if (res.exitCode !== 0) return undefined;
   return claudeInstalledPlugins(res.stdout)?.find((p) => p.id === id)?.version;
 }

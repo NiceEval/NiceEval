@@ -19,7 +19,7 @@ const adapter = defineSandboxAgent({
     const stallRead = process.env.NICEEVAL_TELEMETRY_SLOW === "1";
     if (stallRead) {
       const fifo = `${toolsPath}/blocked-read`;
-      await ctx.sandbox.runShell(`mkdir -p ${toolsPath} && mkfifo ${fifo}`);
+      await ctx.sandbox.runShellOrThrow(`mkdir -p ${toolsPath} && mkfifo ${fifo}`);
       await ctx.sandbox.writeText(
         `${toolsPath}/node`,
         `#!/bin/sh
@@ -30,9 +30,9 @@ esac
 exec /usr/local/bin/node "$@"
 `,
       );
-      await ctx.sandbox.runShell(`chmod +x ${toolsPath}/node`);
+      await ctx.sandbox.runShellOrThrow(`chmod +x ${toolsPath}/node`);
     }
-    await ctx.sandbox.runCommand("node", [
+    await ctx.sandbox.runCommandOrThrow("node", [
       "-e",
       `
       const start = BigInt(Date.now()) * 1000000n;

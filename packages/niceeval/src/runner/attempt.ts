@@ -3064,7 +3064,7 @@ export async function executeSandboxAction(
           }
           break;
         }
-        await sandbox.runCommand(input.executable, input.args, {
+        await sandbox.runCommandOrThrow(input.executable, input.args, {
           ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
           ...(input.env === undefined ? {} : { env: input.env }),
           ...(input.user === undefined ? {} : { user: input.user }),
@@ -3111,11 +3111,11 @@ export async function executeSandboxAction(
             "checkoutGit requires a normalized full 40- or 64-hex commit id.",
           );
         }
-        await sandbox.runCommand("mkdir", ["-p", input.to]);
-        await sandbox.runCommand("git", ["init", input.to]);
-        await sandbox.runCommand("git", ["-C", input.to, "remote", "add", "origin", repository.href]);
+        await sandbox.runCommandOrThrow("mkdir", ["-p", input.to]);
+        await sandbox.runCommandOrThrow("git", ["init", input.to]);
+        await sandbox.runCommandOrThrow("git", ["-C", input.to, "remote", "add", "origin", repository.href]);
         if (input.sparse !== undefined) {
-          await sandbox.runCommand("git", ["-C", input.to, "sparse-checkout", "init", "--no-cone"]);
+          await sandbox.runCommandOrThrow("git", ["-C", input.to, "sparse-checkout", "init", "--no-cone"]);
           const sparse = [
             ...(input.sparse.include ?? []),
             ...(input.sparse.exclude ?? []).map((pattern) => `!${pattern}`),
@@ -3125,8 +3125,8 @@ export async function executeSandboxAction(
             `${(sparse.length === 0 ? ["/*"] : sparse).join("\n")}\n`,
           );
         }
-        await sandbox.runCommand("git", ["-C", input.to, "fetch", "--depth", "1", "origin", input.ref]);
-        await sandbox.runCommand("git", ["-C", input.to, "checkout", "--detach", "FETCH_HEAD"]);
+        await sandbox.runCommandOrThrow("git", ["-C", input.to, "fetch", "--depth", "1", "origin", input.ref]);
+        await sandbox.runCommandOrThrow("git", ["-C", input.to, "checkout", "--detach", "FETCH_HEAD"]);
         break;
       }
     }
@@ -5241,23 +5241,27 @@ function withCommandTiming(
     get(target, prop, receiver) {
       if (prop === "runCommand") {
         return (cmd: string, args?: readonly string[], opts?: CommandOptions) =>
-          wrap(cmd, args, opts, opts?.allowNonZero !== true, "argv", () => target.runCommand(cmd, args, opts));
+          wrap(cmd, args, opts, false, "argv", () => target.runCommand(cmd, args, opts));
       }
       if (prop === "runShell") {
         return (script: string, opts?: CommandOptions) =>
-          wrap(script, undefined, opts, opts?.allowNonZero !== true, "shell", () => target.runShell(script, opts));
+          wrap(script, undefined, opts, false, "shell", () => target.runShell(script, opts));
+      }
+      if (prop === "runCommandOrThrow") {
+        return (cmd: string, args?: readonly string[], opts?: CommandOptions) =>
+          wrap(cmd, args, opts, true, "argv", () => target.runCommandOrThrow(cmd, args, opts));
+      }
+      if (prop === "runShellOrThrow") {
+        return (script: string, opts?: CommandOptions) =>
+          wrap(script, undefined, opts, true, "shell", () => target.runShellOrThrow(script, opts));
       }
       if (prop === "startCommand") {
         return (command: string, args?: readonly string[], opts?: CommandOptions) =>
-          start(command, args, opts, "argv", (options) =>
-            backgroundSandbox.runCommand(command, args, { ...options, allowNonZero: true }),
-          );
+          start(command, args, opts, "argv", (options) => backgroundSandbox.runCommand(command, args, options));
       }
       if (prop === "startShell") {
         return (script: string, opts?: CommandOptions) =>
-          start(script, undefined, opts, "shell", (options) =>
-            backgroundSandbox.runShell(script, { ...options, allowNonZero: true }),
-          );
+          start(script, undefined, opts, "shell", (options) => backgroundSandbox.runShell(script, options));
       }
       const value = Reflect.get(target, prop, receiver);
       return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;

@@ -294,7 +294,7 @@ function makeInSandboxReceiver(sandbox: Sandbox): Effect.Effect<TraceReceiver, u
               `stable=$((stable+1)); if [ $stable -ge ${quietTicks} ]; then settled=1; break; fi; ` +
               `else stable=0; prev=$s; fi; ` +
               `done; printf '%s %s\\n' "$settled" "$disconnected"`,
-            { signal, allowNonZero: true },
+            { signal },
           ),
         ).pipe(
           Effect.map(({ exitCode, stdout }) => {
@@ -318,7 +318,6 @@ function makeInSandboxReceiver(sandbox: Sandbox): Effect.Effect<TraceReceiver, u
               sandboxPromise(async (signal) => {
                 const result = await sandbox.runCommand("node", ["-e", readSpoolScript, spansPath, String(offset)], {
                   signal,
-                  allowNonZero: true,
                 });
                 if (result.exitCode !== 0) throw new Error(`Telemetry read failed: exit ${result.exitCode}`);
                 const wireBytes = Buffer.byteLength(result.stdout);

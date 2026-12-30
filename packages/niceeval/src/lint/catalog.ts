@@ -171,10 +171,10 @@ export const LINT_RULES: readonly LintRuleMeta[] = Object.freeze([
   }),
   Object.freeze({
     id: "eval/unchecked-sandbox-setup",
-    defaultSeverity: "warning",
+    defaultSeverity: "error",
     tasteRef: "T-8",
     summary:
-      "Do not discard CommandResult after passing { allowNonZero: true }; omit allowNonZero or assert with commandSucceeded().",
+      "Check exit codes or use runShellOrThrow()/runCommandOrThrow() instead of discarding runShell/runCommand results.",
   }),
   Object.freeze({
     id: "config/judge-missing-context-window",

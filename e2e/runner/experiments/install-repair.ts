@@ -10,7 +10,7 @@ const scenario: string = "repaired";
 const repair = async (sandbox: SandboxCommandTarget) => {
   console.error("install-repair-callback-entered");
   if (scenario === "repair-throws" || scenario === "repair-detail") throw new Error("fixture repair failed");
-  if (scenario !== "repair-misses") await sandbox.runShell("touch /tmp/install-repaired");
+  if (scenario !== "repair-misses") await sandbox.runShellOrThrow("touch /tmp/install-repaired");
 };
 const installer: AgentInstaller =
   scenario === "verify-only"
@@ -44,7 +44,7 @@ const installer: AgentInstaller =
                 label: "installation inspection release",
               });
             }
-            await sandbox.runShell("touch /tmp/install-repaired");
+            await sandbox.runShellOrThrow("touch /tmp/install-repaired");
           },
         };
 export default defineExperiment({

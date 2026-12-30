@@ -58,7 +58,7 @@ const UNCHANGED = {
     body: `
       const first = await t.send("write a.txt");
       const other = await t.newSession().send("write b.txt");
-      const printed = await t.sandbox.runShell("printf out; printf err >&2; exit 3", { env: { MODE: "one" }, allowNonZero: true });
+      const printed = await t.sandbox.runShell("printf out; printf err >&2; exit 3", { env: { MODE: "one" } });
       await t.sandbox.writeText("c.txt", "from the author");
       const bytes = await t.sandbox.readBytes("c.txt");
       t.check([first.reply, other.reply, printed.stdout, printed.stderr, printed.exitCode], equals(["did write a.txt", "did write b.txt", "out", "err", 3]));
@@ -78,7 +78,7 @@ const UNCHANGED = {
   failedTurn: { body: `const turn = await t.send("fail", { allowFailed: true }); t.check(turn.status, equals("failed"));` },
   commandError: {
     body: `await t.send("go");
-      try { await t.sandbox.runCommand("sh", ["-c", "printf no; exit 4"]); }
+      try { await t.sandbox.runCommandOrThrow("sh", ["-c", "printf no; exit 4"]); }
       catch (error) { t.check([error.name, error.message], equals("shown in the result")); }`,
   },
   missingFiles: {
@@ -259,7 +259,7 @@ const Step = fc.oneof(
   fc.constantFrom("go", "fail", "write f.txt").map((text) => act(`(await t.send("${text}", { allowFailed: true })).reply`)),
   fc.constantFrom(
     `(await t.newSession().send("go")).reply`,
-    `(await t.sandbox.runShell("cat f.txt", { allowNonZero: true })).exitCode`,
+    `(await t.sandbox.runShell("cat f.txt")).exitCode`,
     `await t.sandbox.writeText("f.txt", "by the author")`,
     `await t.sandbox.pathExists("f.txt")`,
     `...(await Promise.all([t.sandbox.pathExists("f.txt"), t.sandbox.pathExists("g.txt")]))`,

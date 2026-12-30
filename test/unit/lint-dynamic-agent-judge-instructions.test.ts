@@ -64,7 +64,7 @@ function buildDynamicReviewer(topic: string) {
 export default defineScoreEval({
   async test(t) {
     const turn = await t.send("fix the bug");
-    const baselineCommit = (await t.sandbox.runCommand("git", ["rev-parse", "HEAD"])).stdout.trim();
+    const baselineCommit = (await t.sandbox.runCommandOrThrow("git", ["rev-parse", "HEAD"])).stdout.trim();
 
     const r1 = defineJudgeAgent({
       instructions: \`Review commit \${baselineCommit} and reply \${turn.reply}\`, // hit
@@ -135,7 +135,7 @@ export default Object.fromEntries(
     defineScoreEval({
       async test(t) {
         const turn = await t.send("go");
-        const baselineCommit = (await t.sandbox.runCommand("git", ["rev-parse", "HEAD"])).stdout.trim();
+        const baselineCommit = (await t.sandbox.runCommandOrThrow("git", ["rev-parse", "HEAD"])).stdout.trim();
         const staticIntro = "Static review intro.";
         const composedIntro = \`\${staticIntro} Env: \${TARGET_APP_ENV_PATH}\`;
         const joinedIntro = [staticIntro, "Focus on diff."].join("\\n");

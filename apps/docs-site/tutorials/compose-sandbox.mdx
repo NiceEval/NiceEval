@@ -99,10 +99,10 @@ import { commandSucceeded } from "niceeval/expect";
 export default defineEval({
   description: "Fix idempotent order writes and pass Postgres integration tests",
   async test(t) {
-    await t.sandbox.runCommand("pnpm", ["run", "db:migrate"]);
+    await t.sandbox.runCommandOrThrow("pnpm", ["run", "db:migrate"]);
     await t.send("Fix duplicate charges on concurrent order creation and add an integration test.");
 
-    const result = await t.sandbox.runCommand("pnpm", ["test:integration"], { allowNonZero: true });
+    const result = await t.sandbox.runCommand("pnpm", ["test:integration"]);
     t.check(result, commandSucceeded()).label("Integration tests pass");
   },
 });

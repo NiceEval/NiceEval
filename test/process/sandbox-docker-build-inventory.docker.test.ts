@@ -36,7 +36,7 @@ export default defineEval({
   async test(t) {
     if (process.env.NICEEVAL_TEST_HOLD === "1") {
       await writeFile(new URL("../attempt-ready", import.meta.url), "");
-      await t.sandbox.runCommand("sleep", ["120"]);
+      await t.sandbox.runCommandOrThrow("sleep", ["120"]);
     }
   },
 });`,

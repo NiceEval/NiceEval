@@ -43,7 +43,7 @@ async function ensureInstalled(sandbox: Sandbox, cmd: string, args: string[]): P
   }
   const key = installKey(cmd, args);
   if (set.has(key)) return;
-  const res = await sandbox.runCommand(cmd, args, { allowNonZero: true });
+  const res = await sandbox.runCommand(cmd, args);
   if (res.exitCode !== 0) {
     const tail = (res.stdout + res.stderr).trim().split("\n").slice(-12).join("\n");
     throw new Error(`Install failed: ${key}
@@ -82,8 +82,7 @@ async function captureLatestJsonl(
     "walk(process.argv[1]);if(best)process.stdout.write(best.f);";
   try {
     // dir 不加引号以便 shell 展开 ~;受信内部路径(同 writeFile 的约定)。
-    const find = await sandbox.runShell(`node -e '${script}' ${dir}`, { allowNonZero: true });
-    if (find.exitCode !== 0) return undefined;
+    const find = await sandbox.runShell(`node -e '${script}' ${dir}`);
     const path = find.stdout.trim();
     if (!path) return undefined;
     return await sandbox.readText(path);

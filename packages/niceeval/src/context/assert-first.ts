@@ -1743,14 +1743,22 @@ function createAssertFirstSandbox<Kind extends RuntimeKind>(input: {
       requireCapability();
       return input.sandbox.workdir;
     },
-    runCommand: ((cmd: string, args?: readonly string[], options?: import("../sandbox/types.ts").CommandOptions) => {
+    runCommand: (cmd, args, options) => {
       requireCapability();
       return input.sandbox.runCommand(cmd, args, options);
-    }) as AssertFirstSandbox<Kind>["runCommand"],
-    runShell: ((script: string, options?: import("../sandbox/types.ts").CommandOptions) => {
+    },
+    runShell: (script, options) => {
       requireCapability();
       return input.sandbox.runShell(script, options);
-    }) as AssertFirstSandbox<Kind>["runShell"],
+    },
+    runCommandOrThrow: (cmd, args, options) => {
+      requireCapability();
+      return input.sandbox.runCommandOrThrow(cmd, args, options);
+    },
+    runShellOrThrow: (script, options) => {
+      requireCapability();
+      return input.sandbox.runShellOrThrow(script, options);
+    },
     async startCommand(cmd, args, options) {
       requireCapability("startCommand");
       return input.sandbox.startCommand(cmd, args, options);

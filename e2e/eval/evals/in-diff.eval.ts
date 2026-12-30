@@ -16,7 +16,7 @@ export default defineEval({
       if (!rejected) throw new Error("Expected inDiff construction TypeError");
     }
     await t.sandbox.writeText("fixture/content.txt", "unchanged-context-token\nremoved-content-token\n");
-    await t.sandbox.runShell("rm -f fixture/path-token.txt");
+    await t.sandbox.runShellOrThrow("rm -f fixture/path-token.txt");
     await t.send("change");
     t.sandbox.inDiff(/added-content-token/g, { content: "added" }).label("added witness");
     t.sandbox.inDiff(/removed-content-token/y, { content: "removed" }).label("removed witness");

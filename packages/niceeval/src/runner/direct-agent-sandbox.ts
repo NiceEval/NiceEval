@@ -21,8 +21,10 @@ export function createDirectAgentSandbox(): Sandbox {
     workdir: "",
     sandboxId: "direct-agent",
     otlpHost: "127.0.0.1",
-    runCommand: (() => directAgentUnavailable("runCommand")) as Sandbox["runCommand"],
-    runShell: (() => directAgentUnavailable("runShell")) as Sandbox["runShell"],
+    runCommand: () => directAgentUnavailable("runCommand"),
+    runShell: () => directAgentUnavailable("runShell"),
+    runCommandOrThrow: () => directAgentUnavailable("runCommandOrThrow"),
+    runShellOrThrow: () => directAgentUnavailable("runShellOrThrow"),
     startCommand: () => directAgentUnavailable("startCommand"),
     startShell: () => directAgentUnavailable("startShell"),
     readText: () => directAgentUnavailable("readText"),
@@ -56,10 +58,10 @@ export function withEvalLocalPaths(sandbox: Sandbox, baseDir: string): Sandbox {
     get otlpHost() {
       return sandbox.otlpHost;
     },
-    runCommand: ((command: string, args?: readonly string[], options?: import("../sandbox/types.ts").CommandOptions) =>
-      sandbox.runCommand(command, args, options)) as Sandbox["runCommand"],
-    runShell: ((script: string, options?: import("../sandbox/types.ts").CommandOptions) =>
-      sandbox.runShell(script, options)) as Sandbox["runShell"],
+    runCommand: (command, args, options) => sandbox.runCommand(command, args, options),
+    runShell: (script, options) => sandbox.runShell(script, options),
+    runCommandOrThrow: (command, args, options) => sandbox.runCommandOrThrow(command, args, options),
+    runShellOrThrow: (script, options) => sandbox.runShellOrThrow(script, options),
     startCommand: (command, args, options) => sandbox.startCommand(command, args, options),
     startShell: (script, options) => sandbox.startShell(script, options),
     readText: (path) => sandbox.readText(path),

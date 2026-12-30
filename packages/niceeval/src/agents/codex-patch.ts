@@ -50,7 +50,7 @@ test -n "$codex_native" || fail 'native binary for the locked Codex version was 
 
       evalGroup: undefined,
     });
-    await sandbox.runShell(
+    await sandbox.runShellOrThrow(
       `${native}
 login_path=$(bash -lc 'printf "%s" "$PATH"')
 old_ifs=$IFS
@@ -75,7 +75,7 @@ fail 'no existing writable directory on the login PATH can host apply_patch'`,
     },
     async (sandbox, context) => {
       await install.probe(sandbox, context);
-      await sandbox.runShell(
+      await sandbox.runShellOrThrow(
         `${native}
 patch_path=$(bash -lc 'command -v apply_patch') || fail 'apply_patch is missing from the login PATH'
 test -n "$patch_path" || fail 'apply_patch is missing from the login PATH'

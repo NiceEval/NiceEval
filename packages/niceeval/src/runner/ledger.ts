@@ -285,7 +285,7 @@ export async function createChangeLedger(sandbox: Sandbox, opts: LedgerOptions):
   const rootCommands = sandboxSupportsRootCommands(sandbox);
   // 只给 runner 私有 ledger 命令提权，以便读取题目故意设置的受限文件。脚本不 chmod/chown
   // workdir，Agent 命令仍沿标准非 root 身份；不支持提权的 provider 保持既有用户态路径。
-  const commandOptions = { env, user: rootCommands ? ("root" as const) : undefined, allowNonZero: true as const };
+  const commandOptions = { env, user: rootCommands ? ("root" as const) : undefined };
   // Only reuse restores this tree. Per-file metadata capture is extra work for a single-use Attempt.
   const reuseAnchor = opts.retainResetState ? " && git tag niceeval-reuse-anchor" : "";
   const captureMetadata = rootCommands && opts.retainResetState ? ` && ${captureBaselineMetadataScript()}` : "";
@@ -294,7 +294,7 @@ export async function createChangeLedger(sandbox: Sandbox, opts: LedgerOptions):
   if (rootCommands && opts.retainResetState) {
     // Capture before Agent setup/send can mutate the VM. A post-attempt `id` probe would not be a
     // trustworthy boundary when the configured execution identity itself is root.
-    const identity = await sandbox.runShell("command -p id -u", { env, allowNonZero: true });
+    const identity = await sandbox.runShell("command -p id -u", { env });
     ensureCommandSucceeded(identity, "detect sandbox execution identity for reuse", false);
     ordinaryUid = identity.stdout.trim();
   }
@@ -383,11 +383,7 @@ export async function createChangeLedger(sandbox: Sandbox, opts: LedgerOptions):
 
 async function exportAgentWindows(
   sandbox: Sandbox,
-  commandOptions: {
-    readonly env: globalThis.Record<string, string>;
-    readonly user: "root" | undefined;
-    readonly allowNonZero: true;
-  },
+  commandOptions: { readonly env: globalThis.Record<string, string>; readonly user: "root" | undefined },
   exportDir: string,
   rootCommands: boolean,
 ): Promise<DiffArtifact> {

@@ -21,19 +21,22 @@ import type { Turn, TurnInput } from "../../packages/niceeval/src/types.ts";
 const assistant = (text: string): Turn["events"][number] => ({ type: "message", role: "assistant", text });
 
 function makeMemorySandbox(): Sandbox {
-  const exited: CommandResult & { readonly exitCode: 0 } = { stdout: "", stderr: "", exitCode: 0 };
+  const exited: CommandResult = { stdout: "", stderr: "", exitCode: 0 };
   const background = async () => ({
     command: "noop",
     settled: false,
-    wait: (async () => exited) as import("../../packages/niceeval/src/sandbox/types.ts").BackgroundCommand["wait"],
+    wait: async () => exited,
+    waitOrThrow: async () => exited as CommandResult & { exitCode: 0 },
     kill: async () => {},
   });
   return {
     workdir: "/work",
     sandboxId: "memory",
     otlpHost: null,
-    runCommand: (async () => exited) as Sandbox["runCommand"],
-    runShell: (async () => exited) as Sandbox["runShell"],
+    runCommand: async () => exited,
+    runShell: async () => exited,
+    runCommandOrThrow: async () => exited as CommandResult & { exitCode: 0 },
+    runShellOrThrow: async () => exited as CommandResult & { exitCode: 0 },
     startCommand: background,
     startShell: background,
     readText: async () => "",

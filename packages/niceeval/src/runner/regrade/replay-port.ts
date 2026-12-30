@@ -10,7 +10,7 @@ import type { AuthorSandboxOperations } from "../interaction-log/sandbox.ts";
 import type { InteractionPort, OpenInteraction } from "../interaction-log/recorder.ts";
 import type { RecordedInteraction } from "../interaction-log/read.ts";
 import { SandboxCommandExitError } from "../../sandbox/operations.ts";
-import type { CommandResult } from "../../sandbox/types.ts";
+import type { CommandResult, SuccessfulCommandResult } from "../../sandbox/types.ts";
 
 /** Why an execution cannot answer the current source. The codes are the public `RegradeBlockedCode` values. */
 export interface ReplayBlocked {
@@ -53,6 +53,8 @@ const NOUNS: Readonly<Record<InteractionKind, string>> = {
   simulatedUserReply: "simulated user reply",
   runCommand: "command",
   runShell: "command",
+  runCommandOrThrow: "command",
+  runShellOrThrow: "command",
   writeText: "file write",
   writeBytes: "file write",
   upload: "upload",
@@ -263,10 +265,11 @@ export class InteractionReplay implements InteractionPort {
       if (entry === undefined || entry.kind !== kind) return new Promise(() => {});
       return this.answer(entry, () => entry.body.result as InteractionResult<Kind>);
     };
-    const command = async (kind: "runCommand" | "runShell"): Promise<CommandResult> => {
+    const command = async (kind: "runCommand" | "runShell"): Promise<CommandResult> => commandResult(await take(kind));
+    const commandOrThrow = async (kind: "runCommandOrThrow" | "runShellOrThrow"): Promise<SuccessfulCommandResult> => {
       const recorded = await take(kind);
       const result = commandResult(recorded);
-      if (recorded.outcome === "returned") return result;
+      if (recorded.outcome === "returned") return { ...result, exitCode: 0 };
       const error = new SandboxCommandExitError(result);
       if (recorded.message !== undefined) error.message = recorded.message;
       throw error;
@@ -293,8 +296,10 @@ export class InteractionReplay implements InteractionPort {
       get workdir() {
         return workdir();
       },
-      runCommand: (() => command("runCommand")) as AuthorSandboxOperations["runCommand"],
-      runShell: (() => command("runShell")) as AuthorSandboxOperations["runShell"],
+      runCommand: () => command("runCommand"),
+      runShell: () => command("runShell"),
+      runCommandOrThrow: () => commandOrThrow("runCommandOrThrow"),
+      runShellOrThrow: () => commandOrThrow("runShellOrThrow"),
       readText: async (path) => found(path, await take("readText")).text,
       readBytes: async (path) => Buffer.from(found(path, await take("readBytes")).base64, "base64"),
       pathExists: async (path) => {

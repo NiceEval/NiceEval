@@ -130,7 +130,7 @@ You can also run the project's own test, lint, or build scripts directly:
 ```ts
 import { commandSucceeded } from "niceeval/expect";
 
-const result = await t.sandbox.runCommand("npm", ["test"], { allowNonZero: true });
+const result = await t.sandbox.runCommand("npm", ["test"]);
 t.check(result, commandSucceeded());
 ```
 
@@ -157,7 +157,7 @@ export default defineEval({
     await t.send("Fix the changeMonth panel alignment bug. Do not edit test files.");
     await t.sandbox.writeText("src/test/datepicker.test.tsx", hiddenTest);
     await t.sandbox.writeText("tests/run-tests.sh", runTests);
-    t.check(await t.sandbox.runCommand("bash", ["tests/run-tests.sh"], { allowNonZero: true }), commandSucceeded());
+    t.check(await t.sandbox.runCommand("bash", ["tests/run-tests.sh"]), commandSucceeded());
   },
 });
 ```

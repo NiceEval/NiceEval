@@ -52,7 +52,7 @@ export default defineExperiment({
         if (!expectedFailure) throw new Error(`Missing ${mode} outcome: ${String(failure)}`);
         const match = stdout.match(/cancel-ready:(\d+):(\d+)/);
         if (!match) throw new Error(`Command never reached its owned child: ${stdout}`);
-        await ctx.sandbox.runCommand("node", [
+        await ctx.sandbox.runCommandOrThrow("node", [
           "-e",
           `
           const fs = require('node:fs');

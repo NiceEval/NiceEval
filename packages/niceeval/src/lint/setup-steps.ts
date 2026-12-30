@@ -15,7 +15,7 @@ import {
 } from "./ast-utils.ts";
 import { calledMethod, isFunctionNode, type EmitDiagnostic } from "./eval-body.ts";
 
-const SHELL_METHODS = new Set(["runShell"]);
+const SHELL_METHODS = new Set(["runShell", "runShellOrThrow"]);
 
 /** Two slow steps in one script already lose the first one's work when the second fails. */
 const MINIMUM_SLOW_STEPS = 2;

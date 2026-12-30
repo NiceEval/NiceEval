@@ -140,6 +140,8 @@ export const AUTHOR_SURFACE = {
     workdir: "sandbox",
     runCommand: "sandbox",
     runShell: "sandbox",
+    runCommandOrThrow: "sandbox",
+    runShellOrThrow: "sandbox",
     startCommand: "sandbox",
     startShell: "sandbox",
     readText: "sandbox",

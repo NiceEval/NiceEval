@@ -8,7 +8,7 @@ export default defineEval({
   description: "DeepSeek Harness 完成一轮消息并保留可区分输出",
   async test(t) {
     await t.group("原生插件已安装并在首个模型请求中提供工具", async () => {
-      const result = await t.sandbox.runCommand("node", ["--input-type=module", "-e", DSH_PLUGIN_PROBE]);
+      const result = await t.sandbox.runCommandOrThrow("node", ["--input-type=module", "-e", DSH_PLUGIN_PROBE]);
       const observation: {
         installed: boolean;
         reply: string;

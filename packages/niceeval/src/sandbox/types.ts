@@ -104,11 +104,6 @@ export interface CommandOptions {
    * 终止时应退休整个 Sandbox，不能只关闭 transport 后把进程留在后台。
    */
   readonly signal?: AbortSignal | undefined;
-  /**
-   * 非零退出码时是否返回 `CommandResult` 而不抛错；默认 `false`（非零退出直接抛出 `SandboxCommandExitError`）。
-   * 仅在主动探测、best-effort 清理或明确断言失败退出码时设为 `true`。
-   */
-  readonly allowNonZero?: boolean | undefined;
 }
 
 /** A command result known to have exit code zero; this does not establish the semantic correctness of its output. */
@@ -146,31 +141,25 @@ export interface SandboxOperations {
   readonly workdir: string;
   /**
    * 执行单个命令,`args` 作为独立 argv 传递、不经 shell 解释(无 `&&`、管道、通配符展开)。
-   * 默认非零退出抛出 `SandboxCommandExitError`（错误消息附带有界、清理并脱敏的 stderr/stdout 尾部，完整输出保留在 `result` 中），成功结果类型固定 `exitCode: 0`。
-   * 需要自行检查非零退出码（探测、清理或断言失败）时显式传 `{ allowNonZero: true }`。
+   * 只想跑一个可执行文件、参数来自外部输入、担心注入时优先用它。
    */
-  runCommand(
-    cmd: string,
-    args?: readonly string[],
-    opts?: CommandOptions & { readonly allowNonZero?: false | undefined },
-  ): Promise<SuccessfulCommandResult>;
-  runCommand(
-    cmd: string,
-    args: readonly string[] | undefined,
-    opts: CommandOptions & { readonly allowNonZero: true },
-  ): Promise<CommandResult>;
   runCommand(cmd: string, args?: readonly string[], opts?: CommandOptions): Promise<CommandResult>;
   /**
    * 执行一整段脚本,经 shell(bash)解释,支持 `&&`、管道、`$()`、重定向等。
-   * 默认非零退出抛出 `SandboxCommandExitError`，成功结果类型固定 `exitCode: 0`；
-   * 需要自行检查非零退出码时显式传 `{ allowNonZero: true }`。
+   * 需要拼多条命令或做条件判断时用它。
    */
-  runShell(
-    script: string,
-    opts?: CommandOptions & { readonly allowNonZero?: false | undefined },
-  ): Promise<SuccessfulCommandResult>;
-  runShell(script: string, opts: CommandOptions & { readonly allowNonZero: true }): Promise<CommandResult>;
   runShell(script: string, opts?: CommandOptions): Promise<CommandResult>;
+  /**
+   * 像 `runCommand` 一样执行单个命令，但非零退出时抛出 `SandboxCommandExitError`。错误消息附带
+   * 有界、已清理和脱敏的 stderr 尾部；stderr 为空时回退 stdout。完整输出保留在异常的
+   * `result` 字段中。成功结果的 `exitCode` 在类型上固定为 `0`。
+   */
+  runCommandOrThrow(cmd: string, args?: readonly string[], opts?: CommandOptions): Promise<SuccessfulCommandResult>;
+  /**
+   * 像 `runShell` 一样执行 shell 脚本，但非零退出时抛出 `SandboxCommandExitError`。错误摘要、
+   * 完整输出和成功结果的语义与 `runCommandOrThrow` 相同。
+   */
+  runShellOrThrow(script: string, opts?: CommandOptions): Promise<SuccessfulCommandResult>;
   /** 读取 Sandbox 内文件的文本内容(UTF-8)。文件不存在时抛错。 */
   readText(path: string): Promise<string>;
   /** 写入 Sandbox 内一个 UTF-8 文本文件；父目录不存在时自动创建。 */
@@ -207,16 +196,10 @@ export interface BackgroundCommand {
   readonly command: string;
   /** 命令已退出，或已因超时、取消、启动或传输失败结算。 */
   readonly settled: boolean;
-  /** 等待命令成功退出，默认非零退出抛出 SandboxCommandExitError；传 `{ allowNonZero: true }` 返回任意退出码。signal 只取消本次等待。 */
-  wait(options?: {
-    readonly signal?: AbortSignal | undefined;
-    readonly allowNonZero?: false | undefined;
-  }): Promise<SuccessfulCommandResult>;
-  wait(options: { readonly signal?: AbortSignal | undefined; readonly allowNonZero: true }): Promise<CommandResult>;
-  wait(options?: {
-    readonly signal?: AbortSignal | undefined;
-    readonly allowNonZero?: boolean | undefined;
-  }): Promise<CommandResult>;
+  /** 等待命令退出并返回任意退出码。signal 只取消本次等待。 */
+  wait(options?: { readonly signal?: AbortSignal }): Promise<CommandResult>;
+  /** 等待命令成功退出。非零退出抛出 SandboxCommandExitError。 */
+  waitOrThrow(options?: { readonly signal?: AbortSignal }): Promise<SuccessfulCommandResult>;
   /** 取消正在运行的命令，确认终止后返回。 */
   kill(): Promise<void>;
 }
@@ -253,14 +236,11 @@ export interface Sandbox extends SandboxOperations, SandboxTransferOperations, B
   appendLog?(line: string): Promise<void>;
 }
 
-/** Primitive provider I/O; NiceEval adds the derived author-facing operations and default non-zero exit enforcement. */
+/** Primitive provider I/O; NiceEval adds the derived author-facing operations. */
 export type CustomProviderSandbox = Omit<
   Sandbox,
-  "upload" | "runCommand" | "runShell" | keyof BackgroundCommandOperations
-> & {
-  runCommand(cmd: string, args?: readonly string[], opts?: CommandOptions): Promise<CommandResult>;
-  runShell(script: string, opts?: CommandOptions): Promise<CommandResult>;
-};
+  "upload" | "runCommandOrThrow" | "runShellOrThrow" | keyof BackgroundCommandOperations
+>;
 
 /** 复用调度需要的中立寿命确认能力。 */
 export interface SandboxReuseCapability {

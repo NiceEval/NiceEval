@@ -85,7 +85,7 @@ export const beforeCacheAgent = defineSandboxAgent({
       ctx.sandbox.readText(".before-cache/env-token"),
       ctx.sandbox.readText(".env"),
       ctx.sandbox.readText("fixture/input.txt"),
-      ctx.sandbox.runShell("cat /etc/hostname", { signal: ctx.signal }),
+      ctx.sandbox.runShellOrThrow("cat /etc/hostname", { signal: ctx.signal }),
     ]);
 
     await ctx.sandbox.writeText(".before-cache/agent-pollution", `${demand}\n`);

@@ -165,7 +165,7 @@ export function bubAgent(config?: BubConfig): Agent {
   const probe = defineSandboxCommand(
     { id: "niceeval.agent.probe.bub", revision: identity.revision, inputs: identity },
     async (sandbox) => {
-      await sandbox.runShell(
+      await sandbox.runShellOrThrow(
         `test -x ${BUB} && test "$(cat ${marker} 2>/dev/null)" = ${shellQuote(identity.revision)}`,
       );
     },
@@ -183,7 +183,7 @@ export function bubAgent(config?: BubConfig): Agent {
             identity,
             installMode: "sandbox-network",
             install: async (sandbox) => {
-              await sandbox.runShell(`test -x ${UV} || (curl -LsSf https://astral.sh/uv/install.sh | sh)`);
+              await sandbox.runShellOrThrow(`test -x ${UV} || (curl -LsSf https://astral.sh/uv/install.sh | sh)`);
               await sandbox.writeText(
                 BUB_OVERRIDE_FILE,
                 `${[pin.requirement, ...pin.dependencyOverrides].join("\n")}\n`,
@@ -193,10 +193,9 @@ export function bubAgent(config?: BubConfig): Agent {
               for (let attempt = 1; attempt <= 3; attempt += 1) {
                 const result = await sandbox.runShell(
                   `${UV} tool install --reinstall --python 3.12 --prerelease allow ${shellQuote(BUB_CLI_PACKAGE)} --overrides ${BUB_OVERRIDE_FILE} --with ${shellQuote(pin.otelPlugin)}${withPlugins ? ` ${withPlugins}` : ""}`,
-                  { allowNonZero: true },
                 );
                 if (result.exitCode === 0) {
-                  await sandbox.runShell(
+                  await sandbox.runShellOrThrow(
                     `mkdir -p "$(dirname ${marker})" && printf '%s' ${shellQuote(identity.revision)} > ${marker}`,
                   );
                   return;
@@ -316,7 +315,7 @@ ${last}`);
               if (ctx.model) env.BUB_MODEL = `openai:${ctx.model}`;
               const res = await sb.runShell(
                 `${BUB} --workspace ${shellQuote(workspace)} run ${shared.shellQuote(input.text)} --session-id ${shellQuote(sessionId)}`,
-                { env, sensitiveValues: knownSensitiveValues(apiKey), stream: true, allowNonZero: true },
+                { env, sensitiveValues: knownSensitiveValues(apiKey), stream: true },
               );
 
               const tape = await sb.readText(path).catch(() => undefined);

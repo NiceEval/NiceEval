@@ -120,7 +120,7 @@ describe("interaction logs read back from the store", () => {
       evals: {
         "whole.eval.ts": evalFile(`
           ${user("You like blue")}
-          const printed = await t.sandbox.runShell("printf '\\\\000\\\\033[31mcommand-output-%s\\\\033[0m' marker; printf broken >&2; exit 3", { allowNonZero: true });
+          const printed = await t.sandbox.runShell("printf '\\\\000\\\\033[31mcommand-output-%s\\\\033[0m' marker; printf broken >&2; exit 3");
           t.check(printed.exitCode, equals(3));
           defineJudgeAgent({ timeoutMs: 10_000 })(t, { context: { fact: "supplied" } }).judge("Inspect").gate(1);
         `),

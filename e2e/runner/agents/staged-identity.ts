@@ -32,7 +32,7 @@ export function stagedIdentityExperiment(identity: AgentIdentity, marker: string
           },
           async install(sandbox, { artifact }) {
             await sandbox.putContent(artifact.content, artifact.targetPath);
-            await sandbox.runShell(
+            await sandbox.runShellOrThrow(
               `test "$(cat /tmp/identity-payload)" = '${marker}' && touch /tmp/identity-installed`,
             );
           },

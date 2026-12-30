@@ -83,7 +83,7 @@ function sandboxShellEffect(
   sandbox: Pick<SandboxCommandTarget, "runShell">,
   script: string,
 ): Effect.Effect<Awaited<ReturnType<SandboxCommandTarget["runShell"]>>, unknown> {
-  return promiseEffect((signal) => sandbox.runShell(script, { signal, allowNonZero: true }));
+  return promiseEffect((signal) => sandbox.runShell(script, { signal }));
 }
 
 function processExited(child: ChildProcess): boolean {

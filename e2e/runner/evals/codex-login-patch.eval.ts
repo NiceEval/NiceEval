@@ -2,9 +2,9 @@ import { strictEqual, match } from "node:assert";
 import { defineEval } from "niceeval";
 export default defineEval({
   async test(t) {
-    const found = await t.sandbox.runCommand("bash", ["-lc", "command -v apply_patch"]);
+    const found = await t.sandbox.runCommandOrThrow("bash", ["-lc", "command -v apply_patch"]);
     match(found.stdout.trim(), /^\//u);
-    const applied = await t.sandbox.runCommand("bash", [
+    const applied = await t.sandbox.runCommandOrThrow("bash", [
       "-lc",
       "apply_patch <<'PATCH'\n*** Begin Patch\n*** Add File: patch-proof.txt\n+native Codex patch\n*** End Patch\nPATCH",
     ]);

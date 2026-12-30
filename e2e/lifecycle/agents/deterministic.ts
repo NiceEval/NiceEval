@@ -44,7 +44,7 @@ export const quickAgent = defineSandboxAgent({
   evidenceCoverage,
   ensure,
   send: async (_input, ctx) => {
-    await ctx.sandbox.runShell('test "$(id -u)" != 0 && printf "%s" "lifecycle-fixture-ok"', {
+    await ctx.sandbox.runShellOrThrow('test "$(id -u)" != 0 && printf "%s" "lifecycle-fixture-ok"', {
       signal: ctx.signal,
     });
     return {
@@ -61,7 +61,7 @@ export const hangingAgent = defineSandboxAgent({
   send: async (_input, ctx) => {
     const attempt = ctx.attempt?.index;
     if (attempt === 0) {
-      await ctx.sandbox.runShell(
+      await ctx.sandbox.runShellOrThrow(
         ["set -eu", `printf '%s' first > ${FIRST_REUSE_MARKER}`, `printf '%s' dirty > ${WORKDIR_MARKER}`].join("\n"),
         { signal: ctx.signal },
       );
@@ -71,7 +71,7 @@ export const hangingAgent = defineSandboxAgent({
       };
     }
     if (attempt === 1) {
-      await ctx.sandbox.runShell(
+      await ctx.sandbox.runShellOrThrow(
         [
           "set -eu",
           `test -f ${FIRST_REUSE_MARKER}`,

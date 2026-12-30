@@ -54,7 +54,7 @@ async function readMarketplaceNames(
   | { readonly state: "parsed"; readonly names: readonly string[] }
   | { readonly state: "unavailable"; readonly tail: string }
 > {
-  const res = await sb.runShell(listCommand, { allowNonZero: true });
+  const res = await sb.runShell(listCommand);
   const names = res.exitCode === 0 ? marketplaceNamesFromList(res.stdout) : undefined;
   if (names !== undefined) return { state: "parsed", names };
   return {

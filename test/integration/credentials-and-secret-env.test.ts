@@ -99,14 +99,14 @@ export default defineEval({
     }),
   ),
   async test(t) {
-    const mode = await t.sandbox.runShell("stat -c %a ./.secrets/app.env 2>/dev/null || stat -f %Lp ./.secrets/app.env");
+    const mode = await t.sandbox.runShellOrThrow("stat -c %a ./.secrets/app.env 2>/dev/null || stat -f %Lp ./.secrets/app.env");
     t.check(mode.stdout.trim(), equals("600"));
-    const parsedHeaders = await t.sandbox.runShell(
+    const parsedHeaders = await t.sandbox.runShellOrThrow(
       ". ./.secrets/app.env && export EXTRA_HEADERS && node -e 'console.log(JSON.stringify(Object.keys(JSON.parse(process.env.EXTRA_HEADERS)).sort()))'",
     );
     t.check(parsedHeaders.stdout.trim(), equals('["X-Gateway-Id","X-Gateway-Secret"]'));
     // Echo secrets into command stdout so we verify automatic redaction across Invocation + secretEnvFile.
-    const leaked = await t.sandbox.runShell(
+    const leaked = await t.sandbox.runShellOrThrow(
       ". ./.secrets/app.env && printf '%s %s %s' \\"$API_KEY\\" \\"$EXTRA_HEADERS\\" " + ${JSON.stringify(invocationSecret)},
     );
     t.check(leaked.exitCode, equals(0));

@@ -273,7 +273,6 @@ export async function detectSandboxPlatform(sandbox: SandboxOperations): Promise
       // musl 的 ldd 把版本写在 stderr;两条流都看,认不出就留空,由调用方决定要不要 libc。
       "if command -v ldd >/dev/null 2>&1; then ldd --version 2>&1 | head -1; else printf '\\n'; fi",
     ].join("\n"),
-    { allowNonZero: true },
   );
   if (probe.exitCode !== 0) {
     throw new Error(

@@ -122,7 +122,7 @@ t.check(result.stdout.trim(), pattern(/ok/));
 ```ts
 import { commandSucceeded } from "niceeval/expect";
 
-const result = await t.sandbox.runCommand("npm", ["test"], { allowNonZero: true });
+const result = await t.sandbox.runCommand("npm", ["test"]);
 t.check(result, commandSucceeded());
 ```
 
@@ -149,7 +149,7 @@ export default defineEval({
     await t.send("修复 changeMonth 面板错位问题。不要改测试文件。");
     await t.sandbox.writeText("src/test/datepicker.test.tsx", hiddenTest);
     await t.sandbox.writeText("tests/run-tests.sh", runTests);
-    t.check(await t.sandbox.runCommand("bash", ["tests/run-tests.sh"], { allowNonZero: true }), commandSucceeded());
+    t.check(await t.sandbox.runCommand("bash", ["tests/run-tests.sh"]), commandSucceeded());
   },
 });
 ```

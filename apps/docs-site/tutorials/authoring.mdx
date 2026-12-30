@@ -235,7 +235,7 @@ export default defineEval({
     const fixture = await createFixtureRepo("pr-review/close-outdated");
     t.onCleanup(() => fixture.destroy());
 
-    await t.sandbox.runCommand("git", ["clone", fixture.repoUrl, "workspace"]);
+    await t.sandbox.runCommandOrThrow("git", ["clone", fixture.repoUrl, "workspace"]);
     await t.send("Close the outdated pull requests.");
     // Assert which pull requests are closed
   },

@@ -109,7 +109,7 @@ export function recordSandboxInteractions(
       return Object.values(commandOptions?.env ?? {}).filter((value) => !sensitive(value));
     });
 
-  type CommandKind = "runCommand" | "runShell";
+  type CommandKind = "runCommand" | "runShell" | "runCommandOrThrow" | "runShellOrThrow";
   const command = async <Result extends CommandResult>(
     open: OpenInteraction<CommandKind>,
     commandOptions: CommandOptions | undefined,
@@ -188,18 +188,30 @@ export function recordSandboxInteractions(
       recorder.begin("workdir", () => ({})).complete(() => ({ path }));
       return path;
     },
-    runCommand: ((name: string, args?: readonly string[], commandOptions?: CommandOptions) =>
+    runCommand: (name, args, commandOptions) =>
       command(
         begin("runCommand", () => argv(name, args, commandOptions), commandOptions),
         commandOptions,
         () => sandbox.runCommand(name, args, commandOptions),
-      )) as AuthorSandboxOperations["runCommand"],
-    runShell: ((script: string, commandOptions?: CommandOptions) =>
+      ),
+    runShell: (script, commandOptions) =>
       command(
         begin("runShell", () => ({ script, options: commandParams(commandOptions) }), commandOptions),
         commandOptions,
         () => sandbox.runShell(script, commandOptions),
-      )) as AuthorSandboxOperations["runShell"],
+      ),
+    runCommandOrThrow: (name, args, commandOptions) =>
+      command(
+        begin("runCommandOrThrow", () => argv(name, args, commandOptions), commandOptions),
+        commandOptions,
+        () => sandbox.runCommandOrThrow(name, args, commandOptions),
+      ),
+    runShellOrThrow: (script, commandOptions) =>
+      command(
+        begin("runShellOrThrow", () => ({ script, options: commandParams(commandOptions) }), commandOptions),
+        commandOptions,
+        () => sandbox.runShellOrThrow(script, commandOptions),
+      ),
     readText: (path) => {
       const open = recorder.begin("readText", () => ({ path }));
       return readFile(
@@ -329,19 +341,8 @@ function encodeCommandOptions(
   options: CommandOptions = {},
   sensitive: (value: string) => boolean,
 ): InteractionParams<"runCommand">["options"] {
-  const {
-    cwd,
-    user,
-    timeoutMs,
-    stream,
-    allowNonZero,
-    env,
-    sensitiveValues,
-    onStdout,
-    onStderr,
-    signal,
-    ...unregistered
-  } = options as Required<CommandOptions>;
+  const { cwd, user, timeoutMs, stream, env, sensitiveValues, onStdout, onStderr, signal, ...unregistered } =
+    options as Required<CommandOptions>;
   // Callbacks and a foreign signal block the whole log where the command starts.
   // A digest of a short secret can be guessed, so `sensitiveValues` leave no trace.
   void [onStdout, onStderr, signal, sensitiveValues];
@@ -353,7 +354,6 @@ function encodeCommandOptions(
     ...(user === undefined ? {} : { user }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...(stream === undefined ? {} : { stream }),
-    ...(allowNonZero === undefined ? {} : { allowNonZero }),
     env: Object.entries(env ?? {})
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
       .map(([name, value]) =>

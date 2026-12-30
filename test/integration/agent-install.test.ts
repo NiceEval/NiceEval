@@ -103,6 +103,8 @@ function fakeSandbox() {
     workdir: "/workspace",
     runCommand: unsupported,
     runShell: unsupported,
+    runCommandOrThrow: unsupported,
+    runShellOrThrow: unsupported,
     readText: unsupported,
     writeText: unsupported,
     readBytes: unsupported,

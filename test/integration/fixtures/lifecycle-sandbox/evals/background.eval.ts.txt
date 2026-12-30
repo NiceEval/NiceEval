@@ -27,7 +27,7 @@ export default defineEval({
       },
     });
     await Promise.all([firstEntered.promise, secondEntered.promise]);
-    assert.equal((await t.sandbox.runCommand(probe, ["active"])).stdout, "one,two");
+    assert.equal((await t.sandbox.runCommandOrThrow(probe, ["active"])).stdout, "one,two");
     if (mode !== "handles") {
       harness().entered(evalId);
       if (mode === "throw") throw new Error("Test ended with an error");
@@ -51,18 +51,18 @@ export default defineEval({
 
     const ordered = reverse ? [[second, "two"], [first, "one"]] as const : [[first, "one"], [second, "two"]] as const;
     for (const [handle, label] of ordered) {
-      const awaited = handle.wait({ allowNonZero: true });
-      await t.sandbox.runCommand(probe, ["release", label]);
+      const awaited = handle.wait();
+      await t.sandbox.runCommandOrThrow(probe, ["release", label]);
       const result = await awaited;
       assert.equal(result.stdout, label);
       assert.equal(result.exitCode, code);
       assert.equal(result.command, handle.command);
-      assert.strictEqual(result, await handle.wait({ allowNonZero: true }));
+      assert.strictEqual(result, await handle.wait());
       assert.equal(handle.settled, true);
       await handle.kill();
     }
     for (let index = 0; index < 2; index++) {
-      await assert.rejects(second.wait(), (error: Error & { result?: { exitCode: number } }) =>
+      await assert.rejects(second.waitOrThrow(), (error: Error & { result?: { exitCode: number } }) =>
         error.name === "SandboxCommandExitError" && error.result?.exitCode === code);
     }
 
@@ -88,7 +88,7 @@ export default defineEval({
     const token = "raw-test-token";
     const redacted = await t.sandbox.startCommand(probe, ["exit", token], { sensitiveValues: [token] });
     assert.equal(redacted.command, `${probe} exit <redacted>`);
-    assert.equal((await redacted.wait()).stdout, token);
+    assert.equal((await redacted.waitOrThrow()).stdout, token);
     t.check(true, equals(true));
   },
 });

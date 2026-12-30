@@ -646,7 +646,7 @@ callback 开始时当前主物理 Sandbox 的 Provider-native ID。portable call
 
 before 缓存可以在第一个 opaque callback 之前 rebase 主实例；callback 开始后，本 Attempt 不再 capture 或 rebase，因此该 callback 登记的 cleanup 与 standalone after 看到同一 ID。复用池继续租借同一物理实例时 ID 保持不变，实例退休或替换后允许变化。callback 取得的宿主辅助资源不属于 NiceEval 管理的 Case 拓扑，不进入 fingerprint、共享 capture 或 Record，并必须由作者登记 cleanup。
 
-同名方法与 `t.sandbox`、完整 `Sandbox` 的语义完全相同。`runCommand()` / `runShell()` 默认对非零退出抛出 `SandboxCommandExitError`；需要读取非零退出码时显式传 `{ allowNonZero: true }`。
+同名方法与 `t.sandbox`、完整 `Sandbox` 的语义完全相同。`runCommand()` / `runShell()` 返回任意 exit code；checked 调用显式使用 `runCommandOrThrow()` / `runShellOrThrow()`。
 
 timeout、cancel 与 transport failure 始终 reject。完整签名只在[操作 Sandbox](operations.md)定义，不在 layer 再造一套 `SerializableCommandOptions`。
 
@@ -742,8 +742,8 @@ const lockfile = sandboxContent.file(new URL("../../pnpm-lock.yaml", import.meta
 sandboxLayer()
   // 未锁定 apt index/package 是网络与时间相关操作，因此保留为 opaque barrier。
   .before(async (sandbox) => {
-    await sandbox.runCommand("apt-get", ["update"], { user: "root" });
-    await sandbox.runCommand("apt-get", ["install", "-y", "git"], { user: "root" });
+    await sandbox.runCommandOrThrow("apt-get", ["update"], { user: "root" });
+    await sandbox.runCommandOrThrow("apt-get", ["install", "-y", "git"], { user: "root" });
   })
   .before(shell({
     id: "install-dependencies",

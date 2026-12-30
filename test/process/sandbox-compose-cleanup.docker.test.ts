@@ -60,9 +60,9 @@ import { defineEval } from "niceeval";
 
 export default defineEval({
   async test(t) {
-    await t.sandbox.runCommand("true");
+    await t.sandbox.runCommandOrThrow("true");
     await writeFile(new URL("../attempt-ready", import.meta.url), "");
-    await t.sandbox.runCommand("sleep", ["120"]);
+    await t.sandbox.runCommandOrThrow("sleep", ["120"]);
   },
 });
 `;

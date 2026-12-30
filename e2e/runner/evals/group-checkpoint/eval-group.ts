@@ -8,7 +8,7 @@ export default defineEvalGroup({
   evals: [first, timedOut],
   onUnavailable: "stop-group",
   sandbox: sandboxLayer().after(async (sandbox, context) => {
-    const saved = await sandbox.runShell("sleep 0.1; cat /tmp/group-checkpoint-state", {
+    const saved = await sandbox.runShellOrThrow("sleep 0.1; cat /tmp/group-checkpoint-state", {
       signal: context.signal,
     });
     await writeFile("group-checkpoint-saved.txt", saved.stdout);

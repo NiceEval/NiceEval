@@ -29,9 +29,7 @@ export default defineEval({
       });
       t.sandbox.fileDeleted("fixture/delete-me.txt");
       t.sandbox.notInDiff(/forbidden-diff-token/, { content: "both" });
-      const probe = await t.sandbox.runShell("test -f fixture/changed.txt && test ! -e fixture/delete-me.txt", {
-        allowNonZero: true,
-      });
+      const probe = await t.sandbox.runShell("test -f fixture/changed.txt && test ! -e fixture/delete-me.txt");
       await t.check(probe, commandSucceeded()).require();
     });
   },

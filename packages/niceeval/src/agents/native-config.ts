@@ -284,7 +284,7 @@ function sandboxIo<Value>(run: (signal: AbortSignal) => Promise<Value>): Effect.
 }
 
 function cleanupTemporaryUpload(sb: Sandbox, tmp: string): Effect.Effect<void> {
-  return sandboxIo((signal) => sb.runShell(`rm -f ${tmp}`, { signal, allowNonZero: true })).pipe(
+  return sandboxIo((signal) => sb.runShell(`rm -f ${tmp}`, { signal })).pipe(
     // Cleanup must not replace the upload error that explains the user-visible failure.
     Effect.catch(() => Effect.void),
     Effect.asVoid,
@@ -315,9 +315,7 @@ export function uploadNativeConfigFileEffect(
   destPath: string,
 ): Effect.Effect<void, unknown> {
   return withTemporaryUpload(sb, cfg, (tmp) =>
-    sandboxIo((signal) =>
-      sb.runShell(`mkdir -p $(dirname ${destPath}) && mv ${tmp} ${destPath}`, { signal, allowNonZero: true }),
-    ).pipe(
+    sandboxIo((signal) => sb.runShell(`mkdir -p $(dirname ${destPath}) && mv ${tmp} ${destPath}`, { signal })).pipe(
       Effect.flatMap((res) =>
         res.exitCode === 0
           ? Effect.void
@@ -344,7 +342,6 @@ export function appendNativeConfigFileEffect(
     sandboxIo((signal) =>
       sb.runShell(`printf '\\n' >> ${destPath} && cat ${tmp} >> ${destPath} && printf '\\n' >> ${destPath}`, {
         signal,
-        allowNonZero: true,
       }),
     ).pipe(
       Effect.flatMap((res) =>

@@ -50,7 +50,7 @@ export default defineScoreEval({
     const turn = await t.send("Extract duplicated auth checks into shared middleware and add unit tests.");
 
     // Keep deterministic outcomes on direct command assertions
-    const tests = await t.sandbox.runCommand("pnpm", ["test"], { allowNonZero: true });
+    const tests = await t.sandbox.runCommand("pnpm", ["test"]);
     await t.check(tests, commandSucceeded()).gate().score(40).label("Tests pass");
 
     // Delegate open-ended workspace inspection to Agent Judge

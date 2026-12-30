@@ -76,37 +76,41 @@ async function withAmpAgent(
     sandboxId: "amp-protocol-fixture",
     workdir: "/workspace",
     otlpHost: null,
-    runShell: (async (script: string) => {
+    runShell: async (script) => {
       if (script.includes("command -v") && script.includes("amp")) {
-        return { stdout: "/usr/local/bin/amp\n", stderr: "", exitCode: 0 as const };
+        return { stdout: "/usr/local/bin/amp\n", stderr: "", exitCode: 0 };
       }
       if (script.includes("cat > ")) {
         const match = script.match(/cat > (\S+) <<'([^']+)'\n([\s\S]*?)\n\2\n/);
         if (match?.[1] && match[3] !== undefined) {
           files.set(match[1], match[3]);
         }
-        return { stdout: "", stderr: "", exitCode: 0 as const };
+        return { stdout: "", stderr: "", exitCode: 0 };
       }
-      return { stdout: "", stderr: "", exitCode: 0 as const };
-    }) as Sandbox["runShell"],
-    runCommand: (async (bin: string, args: readonly string[] = [], options?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions) => {
-      if (bin === "mktemp") return { stdout: "/tmp/amp-protocol-state\n", stderr: "", exitCode: 0 as const };
+      return { stdout: "", stderr: "", exitCode: 0 };
+    },
+    runCommandOrThrow: async (bin, args = []) => {
+      if (bin === "mktemp") return { stdout: "/tmp/amp-protocol-state\n", stderr: "", exitCode: 0 };
       if (bin === "rm") {
         const target = args[2];
         if (target) {
           removedDirs.push(target);
           for (const path of files.keys()) if (path.startsWith(`${target}/`)) files.delete(path);
         }
-        return { stdout: "", stderr: "", exitCode: 0 as const };
+        return { stdout: "", stderr: "", exitCode: 0 };
       }
+      throw new Error(`Unexpected Sandbox command ${bin}`);
+    },
+    runCommand: async (bin, args = [], options) => {
       if (bin === "curl") return await run([bin, ...args], options);
       if (bin !== "/usr/local/bin/amp") throw new Error(`Unexpected Sandbox command ${bin}`);
       return await run(args, options);
-    }) as Sandbox["runCommand"],
+    },
     pathExists: async (path) => files.has(path),
     writeText: async (path, value) => {
       files.set(path, value);
     },
+    runShellOrThrow: unsupported,
     startCommand: unsupported,
     startShell: unsupported,
     readText: unsupported,

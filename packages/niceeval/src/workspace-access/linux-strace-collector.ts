@@ -544,7 +544,7 @@ for (const item of items) {
 }
 process.stdout.write(JSON.stringify(out));
 ' ${JSON.stringify(payload)}`;
-  const res = await sandbox.runShell(script, { allowNonZero: true });
+  const res = await sandbox.runShell(script);
   if (res.exitCode === 0 && res.stdout.trim().length > 0) {
     const parsed = JSON.parse(res.stdout) as Record<string, string | null>;
     for (const [k, v] of Object.entries(parsed)) result.set(k, v);
@@ -571,7 +571,6 @@ strace -f -qq -e trace=openat -o /dev/null -- true
 mkdir -p ${JSON.stringify(traceDir)}
 chmod 777 ${JSON.stringify(traceDir)}
 realpath ${JSON.stringify(workdir)}`,
-    { allowNonZero: true },
   );
   if (probe.exitCode !== 0) {
     throw new Error(`strace workspace access collector unavailable: ${probe.stderr || probe.stdout}`);
@@ -616,14 +615,22 @@ realpath ${JSON.stringify(workdir)}`,
     get otlpHost() {
       return sandbox.otlpHost;
     },
-    runCommand: ((cmd: string, args?: readonly string[], opts?: CommandOptions) => {
+    runCommand(cmd: string, args?: readonly string[], opts?: CommandOptions) {
       const logPath = nextLog(opts?.cwd);
       return sandbox.runCommand("strace", straceArgsFor(logPath, cmd, args), opts);
-    }) as Sandbox["runCommand"],
-    runShell: ((script: string, opts?: CommandOptions) => {
+    },
+    runShell(script: string, opts?: CommandOptions) {
       const logPath = nextLog(opts?.cwd);
       return sandbox.runCommand("strace", straceArgsFor(logPath, "bash", ["-c", script]), opts);
-    }) as Sandbox["runShell"],
+    },
+    runCommandOrThrow(cmd: string, args?: readonly string[], opts?: CommandOptions) {
+      const logPath = nextLog(opts?.cwd);
+      return sandbox.runCommandOrThrow("strace", straceArgsFor(logPath, cmd, args), opts);
+    },
+    runShellOrThrow(script: string, opts?: CommandOptions) {
+      const logPath = nextLog(opts?.cwd);
+      return sandbox.runCommandOrThrow("strace", straceArgsFor(logPath, "bash", ["-c", script]), opts);
+    },
     startCommand(cmd: string, args?: readonly string[], opts?: CommandOptions) {
       const logPath = nextLog(opts?.cwd);
       return sandbox.startCommand("strace", straceArgsFor(logPath, cmd, args), opts);
@@ -768,7 +775,7 @@ realpath ${JSON.stringify(workdir)}`,
         }
         return folded;
       } finally {
-        await sandbox.runShell(`rm -rf ${JSON.stringify(traceDir)}`, { allowNonZero: true }).catch(() => {});
+        await sandbox.runShell(`rm -rf ${JSON.stringify(traceDir)}`).catch(() => {});
       }
     },
   };

@@ -50,7 +50,7 @@ export default defineScoreEval({
     const turn = await t.send("把重复的鉴权校验抽成公共中间件，并补充单元测试。");
 
     // 确定性结果仍然直接用命令断言检查
-    const tests = await t.sandbox.runCommand("pnpm", ["test"], { allowNonZero: true });
+    const tests = await t.sandbox.runCommand("pnpm", ["test"]);
     await t.check(tests, commandSucceeded()).gate().score(40).label("测试通过");
 
     // 开放式代码质量交给 Agent Judge 现场取证

@@ -146,7 +146,7 @@ export function antigravityAgent(config?: AntigravityConfig): SandboxAgent {
           }
           yield* Effect.tryPromise({
             try: async (signal) => {
-              const created = await sandbox.runCommand("mktemp", ["-d", "/tmp/niceeval-agy.XXXXXXXX"], {
+              const created = await sandbox.runCommandOrThrow("mktemp", ["-d", "/tmp/niceeval-agy.XXXXXXXX"], {
                 signal,
               });
               const home = created.stdout.trim();
@@ -182,7 +182,7 @@ export function antigravityAgent(config?: AntigravityConfig): SandboxAgent {
         attempts.delete(attemptId);
         state.unknownEvents.report((diagnostic) => ctx.diagnostic(diagnostic));
         yield* Effect.tryPromise({
-          try: (signal) => sandbox.runCommand("rm", ["-rf", "--", state.home], { signal }),
+          try: (signal) => sandbox.runCommandOrThrow("rm", ["-rf", "--", state.home], { signal }),
           catch: (cause) => cause,
         });
       }),
@@ -218,7 +218,6 @@ export function antigravityAgent(config?: AntigravityConfig): SandboxAgent {
           try: (signal) =>
             sandbox.runCommand(bin, args, {
               signal: AbortSignal.any([ctx.signal, signal]),
-              allowNonZero: true,
               env: {
                 ...ANTIGRAVITY_VERSION_ENV,
                 HOME: state.home,

@@ -12,28 +12,19 @@ interface SandboxOperations {
   runCommand(
     command: string,
     args?: readonly string[],
-    options?: CommandOptions & { readonly allowNonZero?: false },
-  ): Promise<SuccessfulCommandResult>;
-  runCommand(
-    command: string,
-    args: readonly string[] | undefined,
-    options: CommandOptions & { readonly allowNonZero: true },
+    options?: CommandOptions,
   ): Promise<CommandResult>;
-  runCommand(
+  runShell(script: string, options?: CommandOptions): Promise<CommandResult>;
+
+  runCommandOrThrow(
     command: string,
     args?: readonly string[],
     options?: CommandOptions,
-  ): Promise<CommandResult>;
-
-  runShell(
-    script: string,
-    options?: CommandOptions & { readonly allowNonZero?: false },
   ): Promise<SuccessfulCommandResult>;
-  runShell(
+  runShellOrThrow(
     script: string,
-    options: CommandOptions & { readonly allowNonZero: true },
-  ): Promise<CommandResult>;
-  runShell(script: string, options?: CommandOptions): Promise<CommandResult>;
+    options?: CommandOptions,
+  ): Promise<SuccessfulCommandResult>;
 
   readText(path: string): Promise<string>;
   writeText(path: string, content: string): Promise<void>;
@@ -66,25 +57,23 @@ interface CommandOptions {
   readonly signal?: AbortSignal;
   readonly onStdout?: (chunk: string) => void | Promise<void>;
   readonly onStderr?: (chunk: string) => void | Promise<void>;
-  /** 非零退出码时返回 CommandResult 而不抛错；默认 false（非零直接抛出 SandboxCommandExitError）。 */
-  readonly allowNonZero?: boolean;
 }
 ```
 
-`runCommand()` 把 argv 原样交给进程，不经 shell；`runShell()` 才解释管道、重定向与 `&&`。两者默认要求零退出，成功返回 `SuccessfulCommandResult`，非零退出直接抛出携带完整 `CommandResult` 的 `SandboxCommandExitError`。
+`runCommand()` 把 argv 原样交给进程，不经 shell；`runShell()` 才解释管道、重定向与 `&&`。两者都返回任意 `exitCode`，非零不是 Promise failure，也不自动产生断言。
 
-需要读取非零退出码时显式传入 `{ allowNonZero: true }`，返回任意 `exitCode` 的 `CommandResult`，非零退出不产生 Promise rejection。timeout、取消与 transport failure 在两种模式下都会 reject。
+作者确实要求命令成功时使用名字写明策略的 `runCommandOrThrow()` / `runShellOrThrow()`。它们仅把非零退出转成携带完整 `CommandResult` 的 command-exit error；timeout、取消、transport failure 在四个方法上都会 reject。
 
-`allowNonZero` 同时是命令证据的解释边界。Record 只保存公开调用事实 `checked` 与退出结果：默认调用的非零退出记为 `checked: true`，由消费层显示为 `failed`；传入 `{ allowNonZero: true }` 的非零退出记为 `checked: false`，由消费层显示为尚未解释的 `observed`。调用方拿到 `CommandResult` 后再决定继续、重试或抛出，不会反向改写已结束的命令节点；Attempt error 与命令退出事实各自保留权威语义。
+方法名同时是命令证据的解释边界。Record 只保存公开调用事实 `checked` 与退出结果：普通方法的非零（`checked: false`）由消费层显示为尚未解释的 `observed`，不能标成失败；checked 方法的非零（`checked: true`）才显示为 `failed`。调用方拿到普通结果后再决定继续、重试或抛出，不会反向改写已经结束的命令节点；Attempt error 与命令退出事实分别保留各自的权威语义。
 
-因此安装、构建与前置校验直接调用 `runCommand()` / `runShell()`。探测、best-effort cleanup、“目标不存在即已收敛”的删除动作，以及交给 `commandSucceeded()` 等断言评估退出码的命令，都显式传 `{ allowNonZero: true }`。不要通过 `|| true` 抹掉原始退出码，也不另设退出码白名单让 Runner 猜调用方业务语义。
+因此 探测、best-effort cleanup 与“目标不存在即已收敛”的删除动作使用普通方法。确实要求零退出的安装、构建与验证使用 checked 方法。不要通过 `|| true` 抹掉原始退出码，也不另设退出码白名单让 Runner 猜调用方业务语义。
 
-`SandboxCommandExitError` 的默认 message 除 exit code 外，还附带经过控制字符清洗与长度收口的 stderr 尾部；stderr 为空时才回落 stdout。Fixture 或构建的直接死因因此无需展开 execution 就可见。完整、未截断的 stdout 与 stderr 仍保存在 error 携带的 `CommandResult` 与命令证据中。
+command-exit error 的默认 message 除 exit code 外，还要带经过控制字符清洗与长度收口的 stderr 尾部；stderr 为空时才回落 stdout。fixture/build 的直接死因因此无需下钻 execution 就可见。完整、未截断的 stdout/stderr 仍只保存在 error 携带的 `CommandResult` 与命令证据中。
 
-探测与自定义失败检查显式传 `{ allowNonZero: true }`：
+没有 `tryCommand()` / `tryShell()`：如果普通方法叫 `runCommand`，它就不应暗含“必须成功”；checked 语义只放在 `OrThrow` 后缀上。同一段 探测 因此直写：
 
 ```ts
-const probe = await sandbox.runCommand("git", ["--version"], { allowNonZero: true });
+const probe = await sandbox.runCommand("git", ["--version"]);
 if (probe.exitCode !== 0) {
   throw new EvalFatalError(`git probe failed: ${probe.stderr}`);
 }
@@ -141,18 +130,8 @@ interface BackgroundCommand {
   readonly command: string;
   /** 命令已结束（正常退出、timeout、取消或终止）时为 true。 */
   readonly settled: boolean;
-  wait(options?: {
-    readonly signal?: AbortSignal;
-    readonly allowNonZero?: false;
-  }): Promise<SuccessfulCommandResult>;
-  wait(options: {
-    readonly signal?: AbortSignal;
-    readonly allowNonZero: true;
-  }): Promise<CommandResult>;
-  wait(options?: {
-    readonly signal?: AbortSignal;
-    readonly allowNonZero?: boolean;
-  }): Promise<CommandResult>;
+  wait(options?: { readonly signal?: AbortSignal }): Promise<CommandResult>;
+  waitOrThrow(options?: { readonly signal?: AbortSignal }): Promise<SuccessfulCommandResult>;
   kill(): Promise<void>;
 }
 ```
@@ -160,10 +139,10 @@ interface BackgroundCommand {
 `startCommand()` 与 `startShell()` 和对应的前台方法执行同一条受管命令：argv 与 shell 的区分、`cwd`、`env`、`user`、敏感值脱敏、流式回调、`timeoutMs` 与命令树终止协议都相同，Provider 不需要另一套后台机制。命令交给受管命令路径后即返回句柄，不等待 Provider 确认进程已启动；启动失败（例如 transport 不可用）与其它失败一样在 `wait()` 上 reject。Provider 的命令接口只给出最终结果，没有可信的启动确认，所以契约不承诺“返回时已在运行”。
 
 - `timeoutMs` 从启动时开始计时；启动时传入的 `signal` 与外层 signal 合并，触发时按命令树终止协议结束这条命令。
-- `wait()` 默认把非零退出转成 `SandboxCommandExitError` 并返回 `SuccessfulCommandResult`；传 `{ allowNonZero: true }` 时返回任意退出码的 `CommandResult`。timeout、取消、终止与 transport failure 在两种模式下都 reject。`wait()` 可以重复调用，结果相同；`signal` 只放弃这一次等待，不结束命令。
+- `wait()` 返回任意退出码的 `CommandResult`，`waitOrThrow()` 把非零退出转成 command-exit error；timeout、取消、终止与 transport failure 在两者上都 reject。两者可以重复调用，结果相同。`wait()` 的 `signal` 只放弃这一次等待，不结束命令。
 - `kill()` 按命令树终止协议结束命令，确认终止后才返回；对已结束的命令立即返回。被 `kill()` 结束的命令，`wait()` 以取消 reject。
 - 从未被等待的句柄失败时不产生未处理的 Promise rejection；命令事实照常进入 Attempt 证据。
-- Record 中后台命令与前台命令记为同一种命令节点，区间从启动到结束。`checked` 语义取决于调用方是否以默认模式调用 `wait()`：只传 `{ allowNonZero: true }` 等待或从未等待时记为 `checked: false`。
+- Record 中后台命令与前台命令记为同一种命令节点，区间从启动到结束。checked 语义取决于调用方是否通过 `waitOrThrow()` 等待：只用 `wait()` 或从未等待时记为 `checked: false`。
 
 同一 Sandbox 允许多条命令同时在途，包括多条后台命令与前台命令；它们共享文件系统与进程空间，NiceEval 不提供相互隔离。
 

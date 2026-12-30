@@ -36,7 +36,7 @@ const agent = claudeCodeAgent({
       // 先登记收尾，再启动进程：启动后的 readiness 若失败，agent teardown 仍会杀掉它；
       // attempt 的 Sandbox resource-group finalizer 是 interruption / 强制销毁的最后兜底。
       context.onCleanup(async (cleanupSandbox) => {
-        await cleanupSandbox.runShell(`
+        await cleanupSandbox.runShellOrThrow(`
           set -eu
           if [ -s ${MCP_HTTP_PID} ]; then
             pid="$(cat ${MCP_HTTP_PID})"
@@ -55,7 +55,7 @@ const agent = claudeCodeAgent({
           rm -f ${MCP_HTTP_PID} ${MCP_HTTP_LOG}
         `);
       });
-      await sb.runShell(`
+      await sb.runShellOrThrow(`
         set -eu
         nohup env PORT=${MCP_HTTP_PORT} node ${MCP_FIXTURE_ENTRY} streamableHttp >${MCP_HTTP_LOG} 2>&1 &
         echo "$!" >${MCP_HTTP_PID}

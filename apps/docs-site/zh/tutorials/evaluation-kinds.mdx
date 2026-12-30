@@ -27,7 +27,7 @@ export default defineEval({
 
     t.check(turn.reply, includes("原因")).label("说明失败原因");
 
-    const tests = await t.sandbox.runCommand("pnpm", ["test"], { allowNonZero: true });
+    const tests = await t.sandbox.runCommand("pnpm", ["test"]);
     t.check(tests, commandSucceeded()).label("测试通过");
   },
 });
@@ -62,7 +62,7 @@ export default defineScoreEval({
 
     t.sandbox.fileChanged("db-gpt/.env").score(1).label("配置运行环境");
 
-    const health = await t.sandbox.runCommand("curl", ["-s", "localhost:5670/health"], { allowNonZero: true });
+    const health = await t.sandbox.runCommand("curl", ["-s", "localhost:5670/health"]);
     t.check(health, commandSucceeded()).score(1).label("健康检查可达");
     t.check(health.stdout, includes("ok")).score(1).label("健康检查内容正确");
 
@@ -127,7 +127,7 @@ t.check(quantile(intervalsMs, 0.9), atMost(3000)).gate();
 
 ```ts
 await t.check(
-  await t.sandbox.runCommand("pnpm", ["test"], { allowNonZero: true }),
+  await t.sandbox.runCommand("pnpm", ["test"]),
   commandSucceeded(),
 ).label("项目测试通过");
 ```

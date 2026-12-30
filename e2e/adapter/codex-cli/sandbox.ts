@@ -259,7 +259,7 @@ export const sandbox = dockerComposeSandbox({
   // Every experiment config selects the same fixture-owned tool catalog.
   await sb.writeText("/tmp/niceeval-codex-model-catalog.json", JSON.stringify(modelCatalog));
   await sb.writeText(STDIO_MCP_ENTRY, STDIO_MCP_SERVER_SOURCE);
-  await sb.runShell(OFFLINE_FIXTURES_SETUP);
+  await sb.runShellOrThrow(OFFLINE_FIXTURES_SETUP);
 });
 
 // plugin-reuse 使用 sandboxReuse: true（需 provider 实现 ensureLifetime）；dockerComposeSandbox 暂未
@@ -276,7 +276,7 @@ export const reuseSandbox = dockerSandbox({
 }).before(async (sb) => {
   await sb.writeText("/tmp/niceeval-codex-model-catalog.json", JSON.stringify(modelCatalog));
   await sb.writeText("/tmp/niceeval-e2e-local-responses.mjs", LOCAL_REUSE_RESPONSES_SOURCE);
-  await sb.runShell(
+  await sb.runShellOrThrow(
     [
       OFFLINE_FIXTURES_SETUP,
       "nohup node /tmp/niceeval-e2e-local-responses.mjs >/tmp/niceeval-local-responses.log 2>&1 </dev/null &",

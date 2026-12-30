@@ -51,6 +51,7 @@ niceeval lint --help
 | `experiment/mixed-evaluation-kind` | [T-13](../../taste.md#t-13) | `eval-group.ts` 或静态 `evals: [...]` 列表同时选中通过制与计分制 Eval |
 | `sandbox/compose-unsafe-config` | [T-10](../../taste.md#t-10) | Compose 服务声明固定 `container_name`，或在同目录存在 `tests/` / `solution.sh` 时挂载 `.` / `./` |
 | `security/secret-env-in-prompt-or-layer` | [T-10](../../taste.md#t-10) | 将含 `KEY` / `SECRET` / `TOKEN` / `PASSWORD` 的环境变量插值进 `send`、`defineUser`、`writeText` 或 shell 文本 |
+| `eval/unchecked-sandbox-setup` | [T-8](../../taste.md#t-8) | `test(t)` 中独立调用 `t.sandbox.runShell()` / `runCommand()` 却丢弃退出码 |
 | `taste/boolean-collapsed-check` | [T-9](../../taste.md#t-9) | 把比较或谓词折叠为布尔（含[局部 `const` 与布尔数组](#先折叠成布尔再检查)）后检查、`defineScoreMatch` 或 `t.score()` 按 `.filter(Boolean).length / length` 折叠，或 `t.score(cond ? 1 : 0)` |
 
 ### 警告级规则（`warning`）
@@ -66,7 +67,6 @@ niceeval lint --help
 | `assertion/dynamic-score-weight` | [T-7](../../taste.md#t-7) | `.score(w)` 或 `t.score(v, { weight: w })` 的权重由条件表达式或条件变量动态决定 |
 | `assertion/dynamic-grade-criteria` | [T-11](../../taste.md#t-11) | `.judge()` 或 `.grade()` 的判据使用三元条件动态切换 |
 | `eval/no-checks` | [T-13](../../taste.md#t-13) | `test(t)` 里[没有任何检查](#没有任何检查)，跑完就算通过 |
-| `eval/unchecked-sandbox-setup` | [T-8](../../taste.md#t-8) | `test(t)` 中调用带 `{ allowNonZero: true }` 的 `runShell()` / `runCommand()` 却丢弃返回值 |
 | `config/judge-missing-context-window` | [T-13](../../taste.md#t-13) | 自定义 `baseUrl` 的 `OpenAIProvider(...)` 未显式声明 `contextWindow` |
 | `config/non-declarative-env-load` | [T-13](../../taste.md#t-13) | `niceeval.config.ts` 顶层调用 `loadEnvFile()` / `process.loadEnvFile()` |
 | `config/hardcoded-remote-url` | [T-13](../../taste.md#t-13) | `niceeval.config.ts` 中 `Remote({ url })` 硬编码非本机地址字面量 |
@@ -111,7 +111,7 @@ niceeval lint --help
 - `test(t)` 调用 `t.skip()`，或用 `throw` 自己报告问题；
 - `test` 不是就地写出的函数。
 
-`runShell()` 一类准备命令不算检查：它失败时 Attempt 是 `errored`，不是 `failed`。
+`runShellOrThrow()` 一类准备命令不算检查：它失败时 Attempt 是 `errored`，不是 `failed`。
 
 ### 重复的 label
 
@@ -234,7 +234,7 @@ t.check(ok, equals(true)); // 失败时只看到 false
 
 ### 一段脚本里的慢步骤
 
-`sandbox/multi-step-setup` 检查 `niceeval/sandbox` 的 `shell(...)`，以及直接传给 `.before(...)` 的函数里的 `runShell()`。
+`sandbox/multi-step-setup` 检查 `niceeval/sandbox` 的 `shell(...)`，以及直接传给 `.before(...)` 的函数里的 `runShell()` 与 `runShellOrThrow()`。
 `test(t)` 里的命令不检查。
 
 它只数值得单独缓存的慢步骤，数到两个就报告：

@@ -1,7 +1,7 @@
 import { defineEval } from "niceeval";
 export default defineEval({
   async test(t) {
-    await t.sandbox.runShell("rm -f fixture/binary.bin fixture/oversized.txt");
+    await t.sandbox.runShellOrThrow("rm -f fixture/binary.bin fixture/oversized.txt");
     await t.send("binary");
     t.sandbox
       .inDiff(/absent-content-token/, { content: "added" })

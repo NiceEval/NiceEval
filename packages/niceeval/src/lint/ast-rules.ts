@@ -89,7 +89,8 @@ const ASSERTION_ROOT_METHODS = new Set([
 const RESULT_USE_METHODS = new Set(["score", "gate", "require", "recordOnly"]);
 const LOOP_ASSERTION_METHODS = new Set(["judge", "grade"]);
 const OBJECT_ITERATION_METHODS = new Set(["entries", "keys", "values"]);
-const SANDBOX_EXEC_METHODS = new Set(["runShell", "runCommand"]);
+const SANDBOX_EXEC_METHODS = new Set(["runShell", "runShellOrThrow", "runCommand", "runCommandOrThrow"]);
+const SANDBOX_UNCHECKED_METHODS = new Set(["runShell", "runCommand"]);
 const JUDGE_MATERIAL_METHODS = new Set(["judge", "grade"]);
 const HIDDEN_HELPER_METHODS = new Set(["score", "gate", "judge", "grade"]);
 /** Registering methods that take `(subject, match)`; in helpers they count only with a NiceEval Match argument. */
@@ -461,20 +462,9 @@ function isSandboxExecCall(callNode: SyntaxNode): { readonly method: string } | 
   return isSandboxReceiver(callee.object) ? { method } : undefined;
 }
 
-function hasAllowNonZeroTrueOption(method: string, args: readonly SyntaxNode[]): boolean {
-  const optionsArg = method === "runShell" ? unwrap(args[1]) : unwrap(args[2]);
-  if (optionsArg?.type !== "ObjectExpression") return false;
-  for (const prop of nodesOf(optionsArg.properties)) {
-    if (propertyKeyName(prop) !== "allowNonZero") continue;
-    const value = unwrap(prop.value);
-    if (value?.type === "Literal" && value.value === true) return true;
-  }
-  return false;
-}
-
 function extractGitDiffCommand(method: string, args: readonly SyntaxNode[]): string | undefined {
   if (args.length === 0) return undefined;
-  if (method === "runCommand") {
+  if (method === "runCommand" || method === "runCommandOrThrow") {
     const cmd = staticString(args[0]);
     if (cmd !== "git") return undefined;
     const argvNode = unwrap(args[1]);
@@ -506,7 +496,7 @@ function extractGitDiffCommand(method: string, args: readonly SyntaxNode[]): str
 
 function extractSetupInTestCommand(method: string, args: readonly SyntaxNode[]): string | undefined {
   if (args.length === 0) return undefined;
-  if (method === "runCommand") {
+  if (method === "runCommand" || method === "runCommandOrThrow") {
     const cmd = staticString(args[0]);
     if (cmd === undefined) return undefined;
     const argvNode = unwrap(args[1]);
@@ -2031,17 +2021,12 @@ export function lintSourceFile(input: LintSourceInput): readonly LintDiagnostic[
           const callee = unwrap(expr.callee);
           if (callee?.type === "MemberExpression") {
             const method = uncomputedMemberProperty(callee);
-            if (
-              method !== undefined &&
-              SANDBOX_EXEC_METHODS.has(method) &&
-              isSandboxReceiver(callee.object) &&
-              hasAllowNonZeroTrueOption(method, nodesOf(expr.arguments))
-            ) {
+            if (method !== undefined && SANDBOX_UNCHECKED_METHODS.has(method) && isSandboxReceiver(callee.object)) {
               emit(
                 "eval/unchecked-sandbox-setup",
                 expr.start,
-                `Bare ${method}(..., { allowNonZero: true }) opts out of throwing on failure and discards its CommandResult.`,
-                `Omit allowNonZero so ${method}() throws on non-zero exit, or bind the CommandResult and check it with commandSucceeded().`,
+                `Bare ${method}() discards its CommandResult and ignores non-zero exit codes.`,
+                `Use ${method}OrThrow(...) for setup commands, or bind the CommandResult and check it with commandSucceeded().`,
               );
             }
           }

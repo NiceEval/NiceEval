@@ -13,6 +13,8 @@ const unsupported = () => {
 };
 
 const sandboxOperations = {
+  runCommandOrThrow: unsupported,
+  runShellOrThrow: unsupported,
   startCommand: unsupported,
   startShell: unsupported,
   readBytes: unsupported,
@@ -23,11 +25,7 @@ const sandboxOperations = {
 
 function transcriptSandbox(
   bin: string,
-  runCommand: (
-    cmd: string,
-    args?: readonly string[],
-    opts?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions,
-  ) => Promise<import("../../packages/niceeval/src/sandbox/types.ts").CommandResult>,
+  runCommand: Sandbox["runCommand"],
   readText: Sandbox["readText"] = unsupported,
 ): Sandbox {
   return {
@@ -35,8 +33,8 @@ function transcriptSandbox(
     sandboxId: "openclaw-fixture",
     workdir: "/workspace",
     otlpHost: null,
-    runShell: (async () => ({ stdout: bin, stderr: "", exitCode: 0 as const })) as Sandbox["runShell"],
-    runCommand: runCommand as Sandbox["runCommand"],
+    runShell: async () => ({ stdout: bin, stderr: "", exitCode: 0 }),
+    runCommand,
     readText,
     upload: unsupported,
     uploadFile: unsupported,
@@ -370,16 +368,17 @@ esac
         sandboxId: "openclaw-plugin",
         workdir: home,
         runCommand: unsupported,
+        runShell: unsupported,
         readText: unsupported,
         copyPath: unsupported,
         putContent: unsupported,
-        runShell: (async (script: string, options?: import("../../packages/niceeval/src/sandbox/types.ts").CommandOptions) => {
+        runShellOrThrow: async (script, options) => {
           const result = await run("/bin/sh", ["-c", script], {
             env: { HOME: home, PATH: `${home}${delimiter}${process.env.PATH}` },
             signal: options?.signal,
           });
-          return { ...result, exitCode: 0 as const };
-        }) as SandboxCommandTarget["runShell"],
+          return { ...result, exitCode: 0 };
+        },
       };
       await installer.install(sandbox, {
         identity: installer.identity,

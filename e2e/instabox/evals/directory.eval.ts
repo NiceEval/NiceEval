@@ -9,12 +9,12 @@ export default defineEval({
     if ((await t.sandbox.readText("action-target/data.txt")).trim() !== "directory action payload")
       throw new Error("Directory action lost its payload");
     const directory = sandboxContent.directory(new URL("../fixtures/tree/", import.meta.url));
-    await t.sandbox.runCommand("true", ["directory-upload-start"]);
+    await t.sandbox.runCommandOrThrow("true", ["directory-upload-start"]);
     const startedAt = performance.now();
     await t.sandbox.upload(directory, "archive-target");
     const elapsed = performance.now() - startedAt;
-    await t.sandbox.runCommand("true", ["directory-upload-end", String(Math.round(elapsed))]);
-    const mode = await t.sandbox.runCommand("stat", ["-c", "%a", "archive-target/nested/run.sh"]);
+    await t.sandbox.runCommandOrThrow("true", ["directory-upload-end", String(Math.round(elapsed))]);
+    const mode = await t.sandbox.runCommandOrThrow("stat", ["-c", "%a", "archive-target/nested/run.sh"]);
     if (mode.stdout.trim() !== "751") throw new Error(`Executable mode was not preserved: ${mode.stdout}`);
     const data = await t.sandbox.readBytes("archive-target/nested/file-19.bin");
     if (Buffer.from(data).toString("hex") !== "00ff130a") throw new Error("Directory bytes changed");
