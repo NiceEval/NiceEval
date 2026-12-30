@@ -305,6 +305,7 @@
   "test-context/reply": "The last assistant reply of the main Session.",
   "test-context/sessionId": "The main Session's ID, when the Adapter reported one.",
   "test-context/events": "The main Session's events so far.",
+  "test-context/turns": "The main Session's completed Turns so far.",
   "test-context/eventOccurrences": "",
   "test-context/newSession": "",
   "test-context/signal": "",
