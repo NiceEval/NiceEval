@@ -1,6 +1,6 @@
 {
   "$source": "models.dev",
-  "$asOf": 1798688608501,
+  "$asOf": 1798775405125,
   "$modelRequest": 0,
   "$note": "per-1M-token USD prices; vendored snapshot from models.dev with LiteLLM first-party fallbacks. contextWindows: positive safe-integer token limits from models.dev limit.context (first-party provider precedence), falling back to LiteLLM max_input_tokens (never max_tokens).",
   "prices": {
@@ -414,7 +414,7 @@
     },
     "Kimi-K3.1-Pro-US": {
       "in": 1.8,
-      "out": 8.1,
+      "out": 6.5,
       "cacheRead": 0.18
     },
     "Kloker": {
@@ -1681,6 +1681,11 @@
       "out": 11.25,
       "cacheRead": 0.225
     },
+    "accounts/fireworks/routers/kimi-k3p1-pro-flex": {
+      "in": 1,
+      "out": 5,
+      "cacheRead": 0.1
+    },
     "accounts/fireworks/routers/kimi-k3p1-pro-spot": {
       "in": 1,
       "out": 5,
@@ -1700,6 +1705,21 @@
       "in": 1.25,
       "out": 6.25,
       "cacheRead": 0.125
+    },
+    "accounts/fireworks/routers/kimi-k3p2-flash-flex": {
+      "in": 0.15,
+      "out": 0.6,
+      "cacheRead": 0
+    },
+    "accounts/fireworks/routers/kimi-k3p2-flash-spot": {
+      "in": 0.15,
+      "out": 0.6,
+      "cacheRead": 0.003
+    },
+    "accounts/fireworks/routers/kimi-k3p2-flash-us": {
+      "in": 0.375,
+      "out": 1.5,
+      "cacheRead": 0.0075
     },
     "accounts/fireworks/routers/kimi-latest": {
       "in": 2,
@@ -2121,12 +2141,6 @@
       "out": 3.3,
       "cacheRead": 0.033,
       "cacheWrite": 1.375
-    },
-    "amazon-ergo-1.0-value": {
-      "in": 0.6,
-      "out": 1.8,
-      "cacheRead": 0.018,
-      "cacheWrite": 0.6
     },
     "amazon-fmr/ergo": {
       "in": 1,
@@ -4003,6 +4017,11 @@
       "in": 0.08,
       "out": 0
     },
+    "bienenelfe-1.1": {
+      "in": 0.161,
+      "out": 0.589,
+      "cacheRead": 0.08
+    },
     "brick-v1-beta": {
       "in": 0.11,
       "out": 0.22
@@ -4087,6 +4106,12 @@
       "in": 0.45,
       "out": 2.24,
       "cacheRead": 0.09
+    },
+    "bytedance/doubao-seed-2.1-pro": {
+      "in": 1.2,
+      "out": 6,
+      "cacheRead": 0.24,
+      "cacheWrite": 0.0035
     },
     "bytedance/doubao-seed-character": {
       "in": 0.15,
@@ -6022,13 +6047,13 @@
       "cacheRead": 0.006
     },
     "deepseek-ai/DeepSeek-V4.1-Flash-1214-fast": {
-      "in": 0.48,
-      "out": 1.92,
-      "cacheRead": 0.0096
+      "in": 0.6,
+      "out": 2.4,
+      "cacheRead": 0.012
     },
     "deepseek-ai/DeepSeek-V4.1-Flash-1214-spot": {
-      "in": 0.075,
-      "out": 0.3,
+      "in": 0.09,
+      "out": 0.36,
       "cacheRead": 0.0015
     },
     "deepseek-ai/DeepSeek-V4.1-Flash-1214:peft:262144": {
@@ -6217,6 +6242,11 @@
       "in": 0.3,
       "out": 1.2,
       "cacheRead": 0.007
+    },
+    "deepseek-v4-1-flash-1214-abliterated": {
+      "in": 0.1806,
+      "out": 0.6667,
+      "cacheRead": 0.0222
     },
     "deepseek-v4-1-flash-1214-fast": {
       "in": 0.3611,
@@ -6447,14 +6477,21 @@
       "cacheRead": 0.11215
     },
     "deepseek-v4.1-flash-abliterated": {
-      "in": 0.3,
-      "out": 1.2,
-      "cacheRead": 0.03
+      "in": 0.29,
+      "out": 0.99,
+      "cacheRead": 0.029,
+      "cacheWrite": 0.29
     },
     "deepseek-v4.1-flash-abliterated-latest": {
       "in": 0.25,
       "out": 0.65,
       "cacheRead": 0.002
+    },
+    "deepseek-v4.1-flash-abliterated-value": {
+      "in": 0.0938,
+      "out": 0.375,
+      "cacheRead": 0.003,
+      "cacheWrite": 0.0938
     },
     "deepseek-v4.1-flash-cyber": {
       "in": 0.3,
@@ -6472,10 +6509,10 @@
       "cacheRead": 0.002393
     },
     "deepseek-v4.1-flash-fast": {
-      "in": 0.45,
-      "out": 1.8,
-      "cacheRead": 0.009,
-      "cacheWrite": 0.45
+      "in": 0.325,
+      "out": 1.3,
+      "cacheRead": 0.0065,
+      "cacheWrite": 0.325
     },
     "deepseek-v4.1-flash-flex": {
       "in": 0.0975,
@@ -6509,8 +6546,8 @@
     },
     "deepseek-v4.1-flash-value": {
       "in": 0.005,
-      "out": 0.57,
-      "cacheRead": 0.003,
+      "out": 0.22,
+      "cacheRead": 0.00225,
       "cacheWrite": 0.005
     },
     "deepseek-v4.1-flash:1017": {
@@ -7118,8 +7155,8 @@
       "cacheRead": 0.01575
     },
     "ergo": {
-      "in": 1.024,
-      "out": 3.072,
+      "in": 1.031,
+      "out": 3.091,
       "cacheRead": 0.031
     },
     "ergo-1-0": {
@@ -7421,6 +7458,11 @@
       "in": 2,
       "out": 10,
       "cacheRead": 0.2
+    },
+    "fireworks/kimi-k3.2-flash": {
+      "in": 0.3,
+      "out": 1.2,
+      "cacheRead": 0.006
     },
     "fireworks/minimax-m3.1-flash": {
       "in": 0.15,
@@ -7902,6 +7944,11 @@
       "cacheRead": 0.22,
       "cacheWrite": 4.4
     },
+    "gemini-4-helium": {
+      "in": 0.98,
+      "out": 4.9,
+      "cacheRead": 0.049
+    },
     "gemini-4-hydrogen": {
       "in": 1.5,
       "out": 7.5,
@@ -8022,9 +8069,9 @@
       "cacheRead": 0
     },
     "gemini-robotics-er-2-preview": {
-      "in": 1,
-      "out": 5,
-      "cacheRead": 0.1
+      "in": 2,
+      "out": 10,
+      "cacheRead": 0.2
     },
     "gemini-robotics-er-2-streaming-preview": {
       "in": 1,
@@ -8769,6 +8816,12 @@
       "cacheRead": 0.2,
       "cacheWrite": 5
     },
+    "global.moonshotai.kimi-k3.2-flash": {
+      "in": 0.36,
+      "out": 1.44,
+      "cacheRead": 0.0072,
+      "cacheWrite": 0.54
+    },
     "global.openai.gpt-5.6-luna": {
       "in": 0.2,
       "out": 1.2,
@@ -8960,10 +9013,10 @@
       "cacheWrite": 0.08333
     },
     "google-vertex/gemini-3.6-flash": {
-      "in": 0.75,
-      "out": 3.75,
-      "cacheRead": 0.075,
-      "cacheWrite": 0.083335
+      "in": 1.5,
+      "out": 7.5,
+      "cacheRead": 0.15,
+      "cacheWrite": 0.16667
     },
     "google-vertex/gemini-3.7-flash": {
       "in": 0.75,
@@ -9346,9 +9399,9 @@
       "cacheRead": 0.00864
     },
     "google/gemma-4-26b-a4b-it:thinking": {
-      "in": 0.046,
-      "out": 0.167,
-      "cacheRead": 0.023
+      "in": 0.06375,
+      "out": 0.19125,
+      "cacheRead": 0.031875
     },
     "google/gemma-4-31B-it": {
       "in": 0.280375,
@@ -10702,6 +10755,11 @@
       "out": 6,
       "cacheRead": 0.5
     },
+    "grok-5-beta": {
+      "in": 1,
+      "out": 3,
+      "cacheRead": 0.1
+    },
     "grok-build-0.1": {
       "in": 1,
       "out": 2,
@@ -10771,7 +10829,7 @@
       "out": 1.2
     },
     "heabsy/cyberheabsy": {
-      "in": 1.5,
+      "in": 1.50003,
       "out": 4.5,
       "cacheRead": 0.275
     },
@@ -10941,11 +10999,6 @@
       "out": 0.6248,
       "cacheRead": 0.03905
     },
-    "hy3-202608": {
-      "in": 0.149716,
-      "out": 0.598865,
-      "cacheRead": 0.037429
-    },
     "hy4": {
       "in": 0.417,
       "out": 1.2505,
@@ -11078,11 +11131,6 @@
       "cacheRead": 0.015
     },
     "inclusionai/ling-3.0-flash-vl": {
-      "in": 0.075,
-      "out": 0.22,
-      "cacheRead": 0.015
-    },
-    "inclusionai/ling-3.0-flash:thinking": {
       "in": 0.075,
       "out": 0.22,
       "cacheRead": 0.015
@@ -12127,8 +12175,9 @@
       "out": 0.72
     },
     "meta-llama/llama-3.1-8b-instruct": {
-      "in": 0.02,
-      "out": 0.04
+      "in": 0.05,
+      "out": 0.08,
+      "cacheRead": 0.025
     },
     "meta-llama/llama-3.2-3b": {
       "in": 0.15825,
@@ -12746,7 +12795,7 @@
     "mistral-code-agent-latest": {
       "in": 0.4,
       "out": 2,
-      "cacheRead": 0.2
+      "cacheRead": 0.04
     },
     "mistral-code-fim-latest": {
       "in": 0.3,
@@ -12970,11 +13019,6 @@
       "in": 0.1,
       "out": 0.3
     },
-    "mistral/codestral": {
-      "in": 0.3,
-      "out": 0.9,
-      "cacheRead": 0.03
-    },
     "mistral/codestral-2508": {
       "in": 0.3,
       "out": 0.9
@@ -13156,14 +13200,14 @@
       "out": 0.93
     },
     "mistralai/NemoChonk-Flash-422B-A24B-Preview": {
+      "in": 0.21,
+      "out": 0.6,
+      "cacheRead": 0.025
+    },
+    "mistralai/NemoChonk-Nano-95B-A7B-Preview": {
       "in": 0.105,
       "out": 0.3,
       "cacheRead": 0.0125
-    },
-    "mistralai/NemoChonk-Nano-95B-A7B-Preview": {
-      "in": 0.0525,
-      "out": 0.15,
-      "cacheRead": 0.00625
     },
     "mistralai/codestral-2508": {
       "in": 0.3174,
@@ -13172,8 +13216,8 @@
     },
     "mistralai/devstral-2-123b-instruct-2512": {
       "in": 0.4,
-      "out": 1.4,
-      "cacheRead": 0.2
+      "out": 2,
+      "cacheRead": 0.04
     },
     "mistralai/devstral-small-2505": {
       "in": 0.06,
@@ -13713,14 +13757,14 @@
       "cacheRead": 0.06
     },
     "mrfakename/deepseek-v4.1-flash-1214-abliterated": {
-      "in": 0.315,
-      "out": 1.26,
-      "cacheRead": 0.0315
+      "in": 0.1575,
+      "out": 0.63,
+      "cacheRead": 0.0105
     },
     "mrfakename/deepseek-v4.1-flash-1214-abliterated:thinking": {
-      "in": 0.315,
-      "out": 1.26,
-      "cacheRead": 0.0315
+      "in": 0.1575,
+      "out": 0.63,
+      "cacheRead": 0.0105
     },
     "multi-qa-mpnet-base-dot-v1": {
       "in": 0.009,
@@ -13936,8 +13980,8 @@
       "out": 0.15
     },
     "nemotron-3.5-lightning-30b-a3b": {
-      "in": 0.061,
-      "out": 0.246,
+      "in": 0.062,
+      "out": 0.247,
       "cacheRead": 0.031
     },
     "nemotron-3.5-super": {
@@ -15334,9 +15378,9 @@
       "cacheRead": 0.15
     },
     "openai/gpt-5.4-nano": {
-      "in": 0.2116,
-      "out": 1.3225,
-      "cacheRead": 0.02116
+      "in": 0.2,
+      "out": 1.25,
+      "cacheRead": 0.02
     },
     "openai/gpt-5.4-pro": {
       "in": 31.74,
@@ -15871,13 +15915,13 @@
     },
     "orion-plus-27.1": {
       "in": 0.056,
-      "out": 0.334,
+      "out": 0.336,
       "cacheRead": 0.003
     },
     "orion-pro": {
-      "in": 0.148,
-      "out": 1.536,
-      "cacheRead": 0.036
+      "in": 0.149,
+      "out": 1.546,
+      "cacheRead": 0.037
     },
     "ornith-ai/Ornith-1.5-35B-A3B": {
       "in": 0.1,
@@ -16051,8 +16095,8 @@
       "out": 0.5
     },
     "phonellm-mini-alpha-2": {
-      "in": 0.0011,
-      "out": 0.0011
+      "in": 0.06,
+      "out": 0.24
     },
     "pixtral-12b-2409": {
       "in": 0.285,
@@ -16859,7 +16903,7 @@
     "qwen/qwen3.8-27b-fable": {
       "in": 0.25,
       "out": 1.5,
-      "cacheRead": 0.18
+      "cacheRead": 0.125
     },
     "qwen/qwen3.8-27b-fast": {
       "in": 0.45,
@@ -16884,7 +16928,7 @@
     "qwen/qwen3.8-27b-queen": {
       "in": 0.25,
       "out": 1.5,
-      "cacheRead": 0.18
+      "cacheRead": 0.125
     },
     "qwen/qwen3.8-27b-synthia": {
       "in": 0.1,
@@ -16967,6 +17011,11 @@
       "in": 0.12,
       "out": 0.72,
       "cacheRead": 0.006
+    },
+    "qwen/qwen4-35b-a3b-fp8-abliterated": {
+      "in": 0.147,
+      "out": 0.8925,
+      "cacheRead": 0.0105
     },
     "qwen/qwen4-35b-a3b-uncensored": {
       "in": 0.1,
@@ -17056,7 +17105,7 @@
     },
     "qwen3-30b-a3b-instruct-2507": {
       "in": 0.103,
-      "out": 0.307,
+      "out": 0.309,
       "cacheRead": 0.103
     },
     "qwen3-30b-a3b-thinking-2507": {
@@ -17518,6 +17567,12 @@
       "out": 0.3333,
       "cacheRead": 0.0181
     },
+    "qwen4-35b-a3b-value": {
+      "in": 0.03,
+      "out": 0.18,
+      "cacheRead": 0.0015,
+      "cacheWrite": 0.03
+    },
     "qwen4-35b-fast": {
       "in": 0.06,
       "out": 0.36,
@@ -17747,6 +17802,11 @@
       "out": 0.5,
       "cacheRead": 0.03
     },
+    "runware/glm-5.4": {
+      "in": 1.4,
+      "out": 4.4,
+      "cacheRead": 0.18
+    },
     "runware/kimi-k3.1-pro": {
       "in": 2,
       "out": 10,
@@ -17832,6 +17892,10 @@
     },
     "scaledown/summarize": {
       "in": 0.04,
+      "out": 0
+    },
+    "scaledown/toolcall": {
+      "in": 0.05,
       "out": 0
     },
     "scaledown/toolcall-fast": {
@@ -19140,6 +19204,12 @@
       "cacheRead": 0.22,
       "cacheWrite": 5.5
     },
+    "us.moonshotai.kimi-k3.2-flash": {
+      "in": 0.396,
+      "out": 1.584,
+      "cacheRead": 0.00792,
+      "cacheWrite": 0.594
+    },
     "us.openai.gpt-5.4": {
       "in": 2.75,
       "out": 16.5,
@@ -19400,6 +19470,174 @@
       "in": 4,
       "out": 20,
       "cacheRead": 0.2
+    },
+    "vertex/claude-haiku-4-5": {
+      "in": 1,
+      "out": 5,
+      "cacheRead": 0.1,
+      "cacheWrite": 1.25
+    },
+    "vertex/claude-haiku-4-5@europe-west1": {
+      "in": 1.1,
+      "out": 5.5,
+      "cacheRead": 0.11,
+      "cacheWrite": 1.375
+    },
+    "vertex/claude-haiku-4-5@us-east5": {
+      "in": 1.1,
+      "out": 5.5,
+      "cacheRead": 0.11,
+      "cacheWrite": 1.375
+    },
+    "vertex/claude-haiku-5-5@eu": {
+      "in": 0.11,
+      "out": 0.55,
+      "cacheRead": 0.02,
+      "cacheWrite": 0.14
+    },
+    "vertex/claude-opus-4-5": {
+      "in": 5,
+      "out": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25
+    },
+    "vertex/claude-opus-4-5@europe-west1": {
+      "in": 5.5,
+      "out": 27.5,
+      "cacheRead": 0.55,
+      "cacheWrite": 6.875
+    },
+    "vertex/claude-opus-4-5@us-east5": {
+      "in": 5.5,
+      "out": 27.5,
+      "cacheRead": 0.55,
+      "cacheWrite": 6.875
+    },
+    "vertex/claude-opus-4-6": {
+      "in": 5,
+      "out": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25
+    },
+    "vertex/claude-opus-4-7": {
+      "in": 5,
+      "out": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25
+    },
+    "vertex/claude-opus-4-7@eu": {
+      "in": 5.5,
+      "out": 27.5,
+      "cacheRead": 0.55,
+      "cacheWrite": 6.875
+    },
+    "vertex/claude-opus-4-8": {
+      "in": 5,
+      "out": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25
+    },
+    "vertex/claude-opus-4-8@eu": {
+      "in": 5.5,
+      "out": 27.5,
+      "cacheRead": 0.55,
+      "cacheWrite": 6.875
+    },
+    "vertex/claude-opus-5": {
+      "in": 5,
+      "out": 25,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25
+    },
+    "vertex/claude-opus-5-5": {
+      "in": 4,
+      "out": 20,
+      "cacheRead": 0.2,
+      "cacheWrite": 5
+    },
+    "vertex/claude-opus-5-5@eu": {
+      "in": 4.4,
+      "out": 22,
+      "cacheRead": 0.22,
+      "cacheWrite": 5.5
+    },
+    "vertex/claude-opus-5-5@us": {
+      "in": 4.4,
+      "out": 22,
+      "cacheRead": 0.22,
+      "cacheWrite": 5.5
+    },
+    "vertex/claude-opus-5-6": {
+      "in": 4,
+      "out": 20,
+      "cacheRead": 0.2,
+      "cacheWrite": 5
+    },
+    "vertex/claude-opus-5@eu": {
+      "in": 5.5,
+      "out": 27.5,
+      "cacheRead": 0.55,
+      "cacheWrite": 6.875
+    },
+    "vertex/claude-sonnet-4-6": {
+      "in": 3,
+      "out": 15,
+      "cacheRead": 0.3,
+      "cacheWrite": 3.75
+    },
+    "vertex/claude-sonnet-4-6@europe-west1": {
+      "in": 3.3,
+      "out": 16.5,
+      "cacheRead": 0.33,
+      "cacheWrite": 4.125
+    },
+    "vertex/claude-sonnet-4-6@us-east5": {
+      "in": 3.3,
+      "out": 16.5,
+      "cacheRead": 0.33,
+      "cacheWrite": 4.125
+    },
+    "vertex/claude-sonnet-5": {
+      "in": 2,
+      "out": 10,
+      "cacheRead": 0.2,
+      "cacheWrite": 2.5
+    },
+    "vertex/claude-sonnet-5-5": {
+      "in": 2,
+      "out": 10,
+      "cacheRead": 0.1,
+      "cacheWrite": 2.5
+    },
+    "vertex/claude-sonnet-5-5@eu": {
+      "in": 2.2,
+      "out": 11,
+      "cacheRead": 0.11,
+      "cacheWrite": 2.75
+    },
+    "vertex/claude-sonnet-5-5@us": {
+      "in": 2.2,
+      "out": 11,
+      "cacheRead": 0.11,
+      "cacheWrite": 2.75
+    },
+    "vertex/claude-sonnet-5-6": {
+      "in": 2,
+      "out": 10,
+      "cacheRead": 0.1,
+      "cacheWrite": 2.5
+    },
+    "vertex/claude-sonnet-5@eu": {
+      "in": 2.2,
+      "out": 11,
+      "cacheRead": 0.22,
+      "cacheWrite": 2.75
+    },
+    "vertex/claude-sonnet-5@us": {
+      "in": 2.2,
+      "out": 11,
+      "cacheRead": 0.22,
+      "cacheWrite": 2.75
     },
     "vispark/vision-large": {
       "in": 7.37,
@@ -20092,9 +20330,14 @@
       "cacheRead": 0.156
     },
     "z-ai/glm-5.4-uncensored": {
-      "in": 0.4,
-      "out": 1.2,
-      "cacheRead": 0.07
+      "in": 1.98,
+      "out": 5.5,
+      "cacheRead": 0.33
+    },
+    "z-ai/glm-5.4:tee": {
+      "in": 1.4,
+      "out": 4.4,
+      "cacheRead": 0.25998
     },
     "z-ai/glm-5.4:thinking": {
       "in": 1.4,
@@ -20709,9 +20952,9 @@
       "cacheRead": 0.025
     },
     "~glm-latest": {
-      "in": 1.19,
-      "out": 3.74,
-      "cacheRead": 0.221
+      "in": 0.7,
+      "out": 2.2,
+      "cacheRead": 0.15
     },
     "~google/gemini-carbon-latest": {
       "in": 4,
@@ -20771,7 +21014,7 @@
     "~grok-latest": {
       "in": 2,
       "out": 6,
-      "cacheRead": 0.2,
+      "cacheRead": 0.5,
       "cacheWrite": 1.99998
     },
     "~kimi-latest": {
@@ -20781,10 +21024,9 @@
       "cacheWrite": 5.5
     },
     "~kimi-pro-latest": {
-      "in": 1.837,
-      "out": 9.611,
-      "cacheRead": 0.184,
-      "cacheWrite": 1.837
+      "in": 1,
+      "out": 5,
+      "cacheRead": 0.1
     },
     "~moonshotai/kimi-latest": {
       "in": 3,
@@ -21508,10 +21750,14 @@
     "accounts/fireworks/routers/kimi-k3-spot": 1048576,
     "accounts/fireworks/routers/kimi-k3-us": 1048576,
     "accounts/fireworks/routers/kimi-k3-us-spot": 1048576,
+    "accounts/fireworks/routers/kimi-k3p1-pro-flex": 1048576,
     "accounts/fireworks/routers/kimi-k3p1-pro-spot": 1048576,
     "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast": 1048576,
     "accounts/fireworks/routers/kimi-k3p1-pro-us": 1048576,
     "accounts/fireworks/routers/kimi-k3p1-pro-us-spot": 1048576,
+    "accounts/fireworks/routers/kimi-k3p2-flash-flex": 1048573,
+    "accounts/fireworks/routers/kimi-k3p2-flash-spot": 1048573,
+    "accounts/fireworks/routers/kimi-k3p2-flash-us": 1048573,
     "accounts/fireworks/routers/kimi-latest": 1048576,
     "accounts/fireworks/routers/minimax-latest": 512000,
     "accounts/fireworks/routers/minimax-m3p1-flash-spot": 1048576,
@@ -22299,6 +22545,7 @@
     "amazon-bedrock/global.anthropic.claude-sonnet-5-6": 1000000,
     "amazon-bedrock/global.moonshotai.kimi-k3": 1048576,
     "amazon-bedrock/global.moonshotai.kimi-k3.1": 1048576,
+    "amazon-bedrock/global.moonshotai.kimi-k3.2-flash": 1048576,
     "amazon-bedrock/global.openai.gpt-5.6-luna": 1050000,
     "amazon-bedrock/global.openai.gpt-5.6-sol": 1050000,
     "amazon-bedrock/global.openai.gpt-5.6-terra": 1050000,
@@ -22421,6 +22668,7 @@
     "amazon-bedrock/us.mistral.pixtral-large-2502-v1:0": 131072,
     "amazon-bedrock/us.moonshotai.kimi-k3": 1048576,
     "amazon-bedrock/us.moonshotai.kimi-k3.1": 1048576,
+    "amazon-bedrock/us.moonshotai.kimi-k3.2-flash": 1048576,
     "amazon-bedrock/us.openai.gpt-5.4": 1050000,
     "amazon-bedrock/us.openai.gpt-5.5": 1050000,
     "amazon-bedrock/us.openai.gpt-5.6-luna": 1050000,
@@ -22451,7 +22699,6 @@
     "amazon-ergo": 1048576,
     "amazon-ergo-1-0": 1048568,
     "amazon-ergo-1.0": 1048576,
-    "amazon-ergo-1.0-value": 1048576,
     "amazon-fmr/ergo": 1048576,
     "amazon-nova/nova-lite-v1": 300000,
     "amazon-nova/nova-micro-v1": 128000,
@@ -22725,9 +22972,19 @@
     "apac.anthropic.claude-sonnet-5-5": 1000000,
     "apertus-70b": 30000,
     "apertus-ai/Apertus-v1.5-8B": 131072,
+    "apiko/claude-fable-5-2": 1000000,
+    "apiko/claude-haiku-5-5": 1000000,
     "apiko/claude-opus-5-5": 1000000,
+    "apiko/claude-opus-5-6": 1000000,
     "apiko/claude-sonnet-5-5": 1000000,
+    "apiko/claude-sonnet-5-6": 1000000,
     "apiko/deepseek-v4-pro": 1000000,
+    "apiko/deepseek-v4.1-flash-1214": 1000000,
+    "apiko/gemini-4-helium": 1048576,
+    "apiko/gemini-4-neon": 1048576,
+    "apiko/gpt-6.2-sol": 1050000,
+    "apiko/gpt-6.3-astra": 1050000,
+    "apiko/grok-4.7": 500000,
     "arc-sage-1.0": 1000000,
     "arc-swift-1.0": 1000000,
     "arcee-trinity-large-thinking": 128000,
@@ -24628,6 +24885,7 @@
     "bge-multilingual-gemma2": 8191,
     "bge-reranker-v2-m3": 8192,
     "bge_multilingual_gemma2": 8000,
+    "bienenelfe-1.1": 262144,
     "big-pickle": 200000,
     "bigmodel/glm-5.3": 1000000,
     "bigmodel/glm-5.3-flash": 1000000,
@@ -24701,6 +24959,7 @@
     "bytedance/doubao-seed-2.0-lite": 262144,
     "bytedance/doubao-seed-2.0-mini": 262144,
     "bytedance/doubao-seed-2.0-pro": 262144,
+    "bytedance/doubao-seed-2.1-pro": 256000,
     "bytedance/doubao-seed-character": 128000,
     "bytedance/doubao-seed-code": 256000,
     "bytedance/glm-5.2": 1024000,
@@ -25544,15 +25803,17 @@
     "consensusprotocol/gpt-oss-20b": 128000,
     "consensusprotocol/qwen3.8-27b": 262000,
     "consensusprotocol/qwen4-35b-a3b": 1048576,
-    "coralbricks/amazon-ergo-1.0-value": 1048576,
     "coralbricks/deepseek-v4.1-flash": 1048576,
     "coralbricks/deepseek-v4.1-flash-abliterated": 1048576,
+    "coralbricks/deepseek-v4.1-flash-abliterated-value": 1048576,
     "coralbricks/deepseek-v4.1-flash-fast": 1048576,
     "coralbricks/deepseek-v4.1-flash-fast-fp4": 1048576,
     "coralbricks/deepseek-v4.1-flash-value": 1048576,
     "coralbricks/glm-5.3": 1048576,
     "coralbricks/glm-5.3-fast": 1048576,
     "coralbricks/glm-5.3-fp4": 1048576,
+    "coralbricks/qwen4-35b-a3b": 1048576,
+    "coralbricks/qwen4-35b-a3b-value": 1048576,
     "coreweave/MiniMaxAI/MiniMax-M3": 262144,
     "coreweave/Qwen/Qwen3.6-35B-A3B": 262144,
     "coreweave/Qwen/Qwen3.8-27B": 262144,
@@ -25580,6 +25841,7 @@
     "coreweave/zai-org/GLM-5.3": 1048576,
     "coreweave/zai-org/GLM-5.3-Flash": 1048576,
     "cortecs/Llama-3.3-70B-Instruct-FP8-Dynamic": 128000,
+    "cortecs/bienenelfe-1.1": 262144,
     "cortecs/claude-4-5-sonnet": 200000,
     "cortecs/claude-4-6-sonnet": 1000000,
     "cortecs/claude-haiku-4-5": 200000,
@@ -26015,19 +26277,77 @@
     "databricks/databricks-qwen3-next-80b-a3b-instruct": 262144,
     "databricks/databricks-qwen35-122b-a10b": 262144,
     "databricks/system.ai.amazon-ergo-1-0": 868928,
+    "databricks/system.ai.bge-large-en": 512,
+    "databricks/system.ai.claude-fable-5": 1000000,
+    "databricks/system.ai.claude-fable-5-1": 1000000,
     "databricks/system.ai.claude-fable-5-1-pre-efs-zdr": 1000000,
     "databricks/system.ai.claude-fable-5-2": 1000000,
     "databricks/system.ai.claude-fable-5-2-pre-efs-zdr": 1000000,
+    "databricks/system.ai.claude-haiku-4-5": 200000,
+    "databricks/system.ai.claude-haiku-5-5": 1000000,
+    "databricks/system.ai.claude-opus-4-1": 200000,
+    "databricks/system.ai.claude-opus-4-5": 200000,
+    "databricks/system.ai.claude-opus-4-6": 1000000,
+    "databricks/system.ai.claude-opus-4-7": 1000000,
+    "databricks/system.ai.claude-opus-4-8": 1000000,
+    "databricks/system.ai.claude-opus-5": 1000000,
+    "databricks/system.ai.claude-opus-5-5": 1000000,
     "databricks/system.ai.claude-opus-5-6": 1000000,
+    "databricks/system.ai.claude-sonnet-4-5": 200000,
+    "databricks/system.ai.claude-sonnet-4-6": 1000000,
+    "databricks/system.ai.claude-sonnet-5": 1000000,
+    "databricks/system.ai.claude-sonnet-5-5": 1000000,
     "databricks/system.ai.claude-sonnet-5-6": 1000000,
+    "databricks/system.ai.databricks-gemini-3-1-flash-image": 131072,
+    "databricks/system.ai.databricks-gemini-3-pro-image": 65536,
+    "databricks/system.ai.databricks-gemini-4-argon": 1048576,
+    "databricks/system.ai.databricks-gemini-nano-banana-2-1": 131072,
+    "databricks/system.ai.deepseek-v4-1-flash-1017": 1000000,
+    "databricks/system.ai.deepseek-v4-1-flash-1017-fast": 1048576,
+    "databricks/system.ai.deepseek-v4-1-flash-1214": 1000000,
+    "databricks/system.ai.deepseek-v4-1-flash-1214-fast": 1048576,
+    "databricks/system.ai.gemini-3-1-flash-lite": 1048576,
+    "databricks/system.ai.gemini-3-1-pro": 1048576,
+    "databricks/system.ai.gemini-3-5-flash": 1048576,
+    "databricks/system.ai.gemini-3-5-flash-lite": 1048576,
+    "databricks/system.ai.gemini-3-7-flash": 1048576,
+    "databricks/system.ai.gemini-3-8-flash": 1048576,
+    "databricks/system.ai.gemini-3-flash": 1048576,
     "databricks/system.ai.gemini-4-carbon": 1048576,
     "databricks/system.ai.gemini-4-hydrogen": 1048576,
     "databricks/system.ai.gemini-4-neon": 1048576,
     "databricks/system.ai.gemini-helium": 1048576,
+    "databricks/system.ai.gemma-3-12b": 128000,
+    "databricks/system.ai.glm-5-2": 1000000,
+    "databricks/system.ai.glm-5-3": 1048576,
+    "databricks/system.ai.glm-5-3-flash": 1048576,
+    "databricks/system.ai.glm-5-4": 1048576,
+    "databricks/system.ai.gpt-5-1": 272000,
+    "databricks/system.ai.gpt-5-2": 272000,
+    "databricks/system.ai.gpt-5-4": 922000,
+    "databricks/system.ai.gpt-5-4-mini": 272000,
+    "databricks/system.ai.gpt-5-4-nano": 272000,
+    "databricks/system.ai.gpt-5-6-luna": 922000,
+    "databricks/system.ai.gpt-5-6-sol": 922000,
+    "databricks/system.ai.gpt-5-6-terra": 922000,
+    "databricks/system.ai.gpt-6-1-terra": 922000,
     "databricks/system.ai.gpt-6-2-astra": 1050000,
     "databricks/system.ai.gpt-6-2-sol": 1050000,
     "databricks/system.ai.gpt-6-3-astra": 1050000,
+    "databricks/system.ai.gpt-6-astra": 922000,
+    "databricks/system.ai.gpt-oss-120b": 131072,
+    "databricks/system.ai.gpt-oss-20b": 131072,
+    "databricks/system.ai.grok-4-6": 500000,
+    "databricks/system.ai.grok-4-7": 500000,
+    "databricks/system.ai.gte-large-en": 8192,
     "databricks/system.ai.kimi-k3": 1048576,
+    "databricks/system.ai.kimi-k3-1-pro": 1048576,
+    "databricks/system.ai.kimi-k3-1-pro-fast": 1048576,
+    "databricks/system.ai.llama-4-maverick": 128000,
+    "databricks/system.ai.meta-llama-3-1-8b-instruct": 128000,
+    "databricks/system.ai.meta-llama-3-3-70b-instruct": 128000,
+    "databricks/system.ai.qwen3-embedding-0-6b": 32768,
+    "databricks/system.ai.qwen35-122b-a10b": 262144,
     "davinci-002": 16384,
     "daybreak-blue-latest": 922000,
     "daybreak-red-latest": 272000,
@@ -26305,6 +26625,7 @@
     "deepseek-v4-1-flash-1017-ultrafast": 1000000,
     "deepseek-v4-1-flash-1017-uncensored": 1000000,
     "deepseek-v4-1-flash-1214": 1000000,
+    "deepseek-v4-1-flash-1214-abliterated": 1000000,
     "deepseek-v4-1-flash-1214-fast": 1000000,
     "deepseek-v4-1-flash-1214-unrestricted": 1000000,
     "deepseek-v4-1-flash-260910": 1000000,
@@ -26355,6 +26676,7 @@
     "deepseek-v4.1-flash-552b": 1048576,
     "deepseek-v4.1-flash-abliterated": 1048576,
     "deepseek-v4.1-flash-abliterated-latest": 1048576,
+    "deepseek-v4.1-flash-abliterated-value": 1048576,
     "deepseek-v4.1-flash-cyber": 1040000,
     "deepseek-v4.1-flash-cyber-latest": 1040000,
     "deepseek-v4.1-flash-economy": 1000000,
@@ -26434,6 +26756,7 @@
     "deepseek/deepseek-v4.1-flash-1214-ultrafast": 1048576,
     "deepseek/deepseek-v4.1-flash-1214-uncensored": 1048576,
     "deepseek/deepseek-v4.1-flash-1214-uncensored:thinking": 1048576,
+    "deepseek/deepseek-v4.1-flash-1214:free": 1000000,
     "deepseek/deepseek-v4.1-flash-1214:tee": 1048576,
     "deepseek/deepseek-v4.1-flash-1214:thinking": 1048576,
     "deepseek/deepseek-v4.1-flash-abliterated-fast": 262144,
@@ -26677,8 +27000,6 @@
     "edenai/command-r-08-2024": 128000,
     "edenai/command-r-plus-08-2024": 128000,
     "edenai/command-r7b-12-2024": 132000,
-    "edenai/deep-research-max-preview-04-2026": 1048576,
-    "edenai/deep-research-preview-04-2026": 1048576,
     "edenai/deepseek-chat": 131072,
     "edenai/deepseek-r1": 128000,
     "edenai/deepseek-r1-0528": 164000,
@@ -26729,7 +27050,6 @@
     "edenai/glm-5.2": 1048576,
     "edenai/glm-5.3": 1048576,
     "edenai/glm-5.3-flash": 1048576,
-    "edenai/glm-5.3-flashx": 1048576,
     "edenai/glm-5.3-flashx-legal": 1048576,
     "edenai/glm-5.4": 1048576,
     "edenai/glm-5v-turbo": 202752,
@@ -26794,10 +27114,8 @@
     "edenai/kimi-k2.5": 262144,
     "edenai/kimi-k2.6": 1000000,
     "edenai/kimi-k2.7-code": 1000000,
-    "edenai/kimi-k2.7-code-highspeed": 262144,
     "edenai/kimi-k3": 1048576,
     "edenai/kimi-k3.1-pro": 1048576,
-    "edenai/kimi-k3.1-pro-highspeed": 1048576,
     "edenai/kimi-k3.2-flash": 1048576,
     "edenai/llama-3.1-70b-instruct": 128000,
     "edenai/llama-3.1-8b-instruct": 128000,
@@ -26814,7 +27132,6 @@
     "edenai/minimax-m3": 1048576,
     "edenai/minimax-m3.1-flash": 1048576,
     "edenai/minimax-m4": 1048576,
-    "edenai/minimax-m4-highspeed": 1000000,
     "edenai/ministral-14b": 32768,
     "edenai/ministral-14b-2512": 262144,
     "edenai/ministral-3b-2512": 131072,
@@ -26845,7 +27162,6 @@
     "edenai/nova-micro": 128000,
     "edenai/nova-pro": 300000,
     "edenai/palmyra-vision-7b": 4096,
-    "edenai/phi-4": 16384,
     "edenai/phonellm-mini-alpha-2": 262140,
     "edenai/pixtral-large-2502": 128000,
     "edenai/qwen-max": 32768,
@@ -27291,10 +27607,14 @@
     "fireworks-ai/accounts/fireworks/routers/kimi-k3-spot": 1048576,
     "fireworks-ai/accounts/fireworks/routers/kimi-k3-us": 1048576,
     "fireworks-ai/accounts/fireworks/routers/kimi-k3-us-spot": 1048576,
+    "fireworks-ai/accounts/fireworks/routers/kimi-k3p1-pro-flex": 1048576,
     "fireworks-ai/accounts/fireworks/routers/kimi-k3p1-pro-spot": 1048576,
     "fireworks-ai/accounts/fireworks/routers/kimi-k3p1-pro-ultrafast": 1048576,
     "fireworks-ai/accounts/fireworks/routers/kimi-k3p1-pro-us": 1048576,
     "fireworks-ai/accounts/fireworks/routers/kimi-k3p1-pro-us-spot": 1048576,
+    "fireworks-ai/accounts/fireworks/routers/kimi-k3p2-flash-flex": 1048573,
+    "fireworks-ai/accounts/fireworks/routers/kimi-k3p2-flash-spot": 1048573,
+    "fireworks-ai/accounts/fireworks/routers/kimi-k3p2-flash-us": 1048573,
     "fireworks-ai/accounts/fireworks/routers/kimi-latest": 1048576,
     "fireworks-ai/accounts/fireworks/routers/minimax-latest": 512000,
     "fireworks-ai/accounts/fireworks/routers/minimax-m3p1-flash-spot": 1048576,
@@ -27319,6 +27639,7 @@
     "fireworks/kimi-k3": 1040384,
     "fireworks/kimi-k3-fast": 1040384,
     "fireworks/kimi-k3.1-pro": 1040384,
+    "fireworks/kimi-k3.2-flash": 1048571,
     "fireworks/minimax-m3.1-flash": 1040384,
     "fireworks/minimax-m4": 1040384,
     "fireworks/muse-spark-open": 1048576,
@@ -27670,10 +27991,13 @@
     "fireworks_ai/accounts/fireworks/routers/kimi-k3-spot": 1048576,
     "fireworks_ai/accounts/fireworks/routers/kimi-k3-us": 1048576,
     "fireworks_ai/accounts/fireworks/routers/kimi-k3-us-spot": 1048576,
+    "fireworks_ai/accounts/fireworks/routers/kimi-k3p1-pro-flex": 1048576,
     "fireworks_ai/accounts/fireworks/routers/kimi-k3p1-pro-spot": 1048576,
     "fireworks_ai/accounts/fireworks/routers/kimi-k3p1-pro-ultrafast": 1048576,
     "fireworks_ai/accounts/fireworks/routers/kimi-k3p1-pro-us": 1048576,
     "fireworks_ai/accounts/fireworks/routers/kimi-k3p1-pro-us-spot": 1048576,
+    "fireworks_ai/accounts/fireworks/routers/kimi-k3p2-flash-flex": 1048576,
+    "fireworks_ai/accounts/fireworks/routers/kimi-k3p2-flash-spot": 1048576,
     "fireworks_ai/accounts/fireworks/routers/kimi-k3p2-flash-us": 1048576,
     "fireworks_ai/accounts/fireworks/routers/kimi-latest": 1048576,
     "fireworks_ai/accounts/fireworks/routers/minimax-latest": 512000,
@@ -27905,6 +28229,7 @@
     "gemini-4-argon@eu": 1048576,
     "gemini-4-carbon": 1048576,
     "gemini-4-carbon@eu": 1048576,
+    "gemini-4-helium": 1048576,
     "gemini-4-hydrogen": 1048576,
     "gemini-4-hydrogen@eu": 1048576,
     "gemini-4-hydrogen@us": 1048576,
@@ -28319,6 +28644,7 @@
     "global.cohere.embed-v4:0": 128000,
     "global.moonshotai.kimi-k3": 1048576,
     "global.moonshotai.kimi-k3.1": 1048576,
+    "global.moonshotai.kimi-k3.2-flash": 1048576,
     "global.openai.gpt-5.4": 922000,
     "global.openai.gpt-5.5": 922000,
     "global.openai.gpt-5.6-cyber": 922000,
@@ -29304,7 +29630,6 @@
     "hy-mt3-plus": 8192,
     "hy-mt3-pro": 8192,
     "hy3": 256000,
-    "hy3-202608": 256000,
     "hy3-free": 190000,
     "hy3-preview-free": 256000,
     "hy4": 1000000,
@@ -29470,7 +29795,6 @@
     "inclusionai/ling-3.0-flash-fin": 256000,
     "inclusionai/ling-3.0-flash-sante": 256000,
     "inclusionai/ling-3.0-flash-vl": 256000,
-    "inclusionai/ling-3.0-flash:thinking": 262144,
     "inclusionai/ling-3.1-flash": 262144,
     "inclusionai/ling-3.1-flash-1019": 1000000,
     "inclusionai/ling-3.2-air": 262144,
@@ -29542,9 +29866,15 @@
     "infer/infer/grok-4.5:low-cost": 199999,
     "infer/infer/grok-4.6:low-cost": 199999,
     "infer/infer/grok-4.7:low-cost": 199999,
+    "inferall/anthropic/claude-haiku-5-5": 1000000,
+    "inferall/anthropic/claude-opus-5-6": 1000000,
+    "inferall/anthropic/claude-sonnet-5-6": 1000000,
+    "inferall/gemini/gemini-4-hydrogen": 1048576,
     "inferall/nvidia/nemotron-3-ultra-550b-a55b": 1000000,
     "inferall/nvidia/nemotron-3.5-lightning-30b-a3b": 262144,
     "inferall/nvidia/nemotron-3.5-super-vl-120b-a12b": 1048576,
+    "inferall/openai/gpt-6-luna": 1050000,
+    "inferall/openai/gpt-6.2-sol": 1050000,
     "inference-coop/greenpt/deepseek-v4.1-flash": 1000000,
     "inference-coop/greenpt/glm-5.3": 1000000,
     "inference-coop/greenpt/glm-5.3-flash": 1000000,
@@ -29839,6 +30169,7 @@
     "kenari/claude-sonnet-5-5": 1000000,
     "kenari/deepseek-v4-1-flash-1017": 1000000,
     "kenari/deepseek-v4-1-flash-1214": 1000000,
+    "kenari/deepseek-v4-1-flash-1214-abliterated": 1000000,
     "kenari/deepseek-v4-1-flash-1214-fast": 1000000,
     "kenari/deepseek-v4-flash-0731": 1000000,
     "kenari/deepseek-v4-pro-0813": 1000000,
@@ -29961,7 +30292,7 @@
     "kilo/cohere/command-r-08-2024": 128000,
     "kilo/cohere/command-r-plus-08-2024": 128000,
     "kilo/cohere/command-r7b-12-2024": 128000,
-    "kilo/deepseek/deepseek-chat": 163840,
+    "kilo/deepseek/deepseek-chat": 128000,
     "kilo/deepseek/deepseek-chat-v3-0324": 163840,
     "kilo/deepseek/deepseek-chat-v3.1": 163840,
     "kilo/deepseek/deepseek-r1": 128000,
@@ -30072,7 +30403,6 @@
     "kilo/meta/muse-spark-1.3": 1048576,
     "kilo/meta/muse-spark-open": 1048576,
     "kilo/meta/muse-wonder": 1048576,
-    "kilo/microsoft/phi-4": 16384,
     "kilo/minimax/minimax-m2.1": 204800,
     "kilo/minimax/minimax-m2.5": 65536,
     "kilo/minimax/minimax-m2.7": 196608,
@@ -30364,6 +30694,7 @@
     "kilo/z-ai/glm-5.3-prime": 1000000,
     "kilo/z-ai/glm-5.3:tee": 1048576,
     "kilo/z-ai/glm-5.4": 1048576,
+    "kilo/z-ai/glm-5.4:tee": 262144,
     "kilo/z-ai/glm-5v-turbo": 200000,
     "kilo/~anthropic/claude-fable-latest": 1000000,
     "kilo/~anthropic/claude-haiku-latest": 1000000,
@@ -30762,6 +31093,7 @@
     "llmgateway-providers/alibaba/qwen3.5-122b-a10b": 262144,
     "llmgateway-providers/alibaba/qwen3.5-27b": 262144,
     "llmgateway-providers/alibaba/qwen3.5-35b-a3b": 262144,
+    "llmgateway-providers/alibaba/qwen3.6-27b": 229376,
     "llmgateway-providers/alibaba/qwen3.6-35b-a3b": 262144,
     "llmgateway-providers/alibaba/qwen3.6-flash": 983616,
     "llmgateway-providers/alibaba/qwen3.6-plus": 983616,
@@ -30984,6 +31316,7 @@
     "llmgateway-providers/fireworks/kimi-k3": 1040384,
     "llmgateway-providers/fireworks/kimi-k3-fast": 1040384,
     "llmgateway-providers/fireworks/kimi-k3.1-pro": 1040384,
+    "llmgateway-providers/fireworks/kimi-k3.2-flash": 1048571,
     "llmgateway-providers/fireworks/minimax-m3.1-flash": 1040384,
     "llmgateway-providers/fireworks/minimax-m4": 1040384,
     "llmgateway-providers/fireworks/muse-spark-open": 1048576,
@@ -31202,6 +31535,7 @@
     "llmgateway-providers/runware/glm-5.2": 1024000,
     "llmgateway-providers/runware/glm-5.3": 1000000,
     "llmgateway-providers/runware/glm-5.3-flash": 1000000,
+    "llmgateway-providers/runware/glm-5.4": 1000000,
     "llmgateway-providers/runware/kimi-k3.1-pro": 950000,
     "llmgateway-providers/sakana/fugu-max": 1000000,
     "llmgateway-providers/sakana/fugu-ultra": 1000000,
@@ -31540,7 +31874,7 @@
     "llmgateway/qwen3.5-27b": 262144,
     "llmgateway/qwen3.5-35b-a3b": 262144,
     "llmgateway/qwen3.5-9b": 262144,
-    "llmgateway/qwen3.6-27b": 16384,
+    "llmgateway/qwen3.6-27b": 229376,
     "llmgateway/qwen3.6-35b-a3b": 262144,
     "llmgateway/qwen3.6-flash": 983616,
     "llmgateway/qwen3.6-plus": 983616,
@@ -32235,7 +32569,6 @@
     "mistral.pixtral-large-2502-v1:0": 131072,
     "mistral.voxtral-mini-3b-2507": 32768,
     "mistral.voxtral-small-24b-2507": 32768,
-    "mistral/codestral": 128000,
     "mistral/codestral-2508": 256000,
     "mistral/codestral-embed": 8192,
     "mistral/codestral-embed-2505": 8192,
@@ -32419,6 +32752,7 @@
     "modelscope/deepseek-ai/DeepSeek-V4.1-Flash-1214": 1048576,
     "modular/MiniMaxAI/MiniMax-M3.1-Flash": 1048553,
     "modular/deepseek/deepseek-v4.1-flash-1017": 1048576,
+    "modular/deepseek/deepseek-v4.1-flash-1214": 1048576,
     "modular/google/gemma-4-31b-it": 262144,
     "modular/meta-models/Muse-Glimmer-30B": 131072,
     "modular/minimax/minimax-m3": 1048576,
@@ -32483,7 +32817,7 @@
     "moonshotai/kimi-k2.5:thinking": 256000,
     "moonshotai/kimi-k2.6": 262144,
     "moonshotai/kimi-k2.6:thinking": 256000,
-    "moonshotai/kimi-k2.7-code": 262144,
+    "moonshotai/kimi-k2.7-code": 256000,
     "moonshotai/kimi-k2.7-code-highspeed": 262144,
     "moonshotai/kimi-k2.8-preview": 1048576,
     "moonshotai/kimi-k3": 1048576,
@@ -32750,6 +33084,7 @@
     "nano-gpt/bytedance-seed/seed-2-1-turbo": 262144,
     "nano-gpt/bytedance-seed/seed-2.0-code": 62000,
     "nano-gpt/bytedance-seed/seed-2.0-lite": 262144,
+    "nano-gpt/bytedance/doubao-seed-2.1-pro": 256000,
     "nano-gpt/bytedance/doubao-seed-character": 128000,
     "nano-gpt/claw-high": 1048576,
     "nano-gpt/claw-low": 1048576,
@@ -32870,9 +33205,6 @@
     "nano-gpt/huihui-ai/Llama-3.3-70B-Instruct-abliterated": 32768,
     "nano-gpt/hyperresearch/ousia-1": 128000,
     "nano-gpt/ibm-granite/granite-4.2-8b": 131072,
-    "nano-gpt/inclusionai/ling-3.0-flash": 262144,
-    "nano-gpt/inclusionai/ling-3.0-flash-vl": 262144,
-    "nano-gpt/inclusionai/ling-3.0-flash:thinking": 262144,
     "nano-gpt/inclusionai/ling-3.1-flash": 262144,
     "nano-gpt/inclusionai/ling-3.2-air": 262144,
     "nano-gpt/inclusionai/ling-3.2-flash": 262144,
@@ -32945,7 +33277,6 @@
     "nano-gpt/mistralai/mistral-small-4-119b-2603": 262144,
     "nano-gpt/mistralai/mistral-small-4-119b-2603:thinking": 262144,
     "nano-gpt/mlabonne/NeuralDaredevil-8B-abliterated": 8192,
-    "nano-gpt/moonshotai/Kimi-K2-Instruct-0905": 262144,
     "nano-gpt/moonshotai/kimi-k2.5": 256000,
     "nano-gpt/moonshotai/kimi-k2.5:thinking": 256000,
     "nano-gpt/moonshotai/kimi-k2.6": 256000,
@@ -33134,6 +33465,7 @@
     "nano-gpt/qwen/qwen3.8-omni-flash": 991808,
     "nano-gpt/qwen/qwen4-35b-a3b": 262144,
     "nano-gpt/qwen/qwen4-35b-a3b-abliterated": 524288,
+    "nano-gpt/qwen/qwen4-35b-a3b-fp8-abliterated": 1048576,
     "nano-gpt/qwen/qwen4-35b-a3b-uncensored": 262144,
     "nano-gpt/qwen/qwen4-max": 1000000,
     "nano-gpt/qwen/qwen4-max:thinking": 1000000,
@@ -33157,7 +33489,6 @@
     "nano-gpt/stepfun/step-5-preview": 1048576,
     "nano-gpt/synth-2.5-flash": 30000,
     "nano-gpt/synth-2.5-pro": 30000,
-    "nano-gpt/tencent/hy3": 262144,
     "nano-gpt/tencent/hy4": 1048576,
     "nano-gpt/tencent/hy4-flash": 1000000,
     "nano-gpt/tencent/hy4.1-flash": 1048576,
@@ -33336,6 +33667,7 @@
     "nebius/deepseek-ai/DeepSeek-V4.1-Flash-1017": 1048576,
     "nebius/deepseek-ai/DeepSeek-V4.1-Flash-1017-fast": 1048576,
     "nebius/deepseek-ai/DeepSeek-V4.1-Flash-1214": 1048576,
+    "nebius/deepseek-ai/DeepSeek-V4.1-Flash-1214-fast": 1048576,
     "nebius/google/gemma-3-27b-it": 110000,
     "nebius/intfloat/e5-mistral-7b-instruct": 32768,
     "nebius/meta-llama/Llama-3.3-70B-Instruct": 131072,
@@ -34094,6 +34426,7 @@
     "ollama-cloud/kimi-k2.7-code": 262144,
     "ollama-cloud/kimi-k3": 1048576,
     "ollama-cloud/kimi-k3.1-pro": 1048576,
+    "ollama-cloud/kimi-k3.2-flash": 1048576,
     "ollama-cloud/mimo-v2.6-flash": 1048576,
     "ollama-cloud/mimo-v2.6-pro": 1048576,
     "ollama-cloud/minimax-m2.7": 196608,
@@ -34819,13 +35152,11 @@
     "openrouter/meta/muse-spark-1.3": 1048576,
     "openrouter/meta/muse-spark-open": 1048576,
     "openrouter/meta/muse-wonder": 1048576,
-    "openrouter/microsoft/phi-4": 16384,
     "openrouter/minimax/minimax-m2.5": 65536,
     "openrouter/minimax/minimax-m2.7": 196608,
     "openrouter/minimax/minimax-m3": 1048576,
     "openrouter/minimax/minimax-m3.1-flash": 1048576,
     "openrouter/minimax/minimax-m4": 1048576,
-    "openrouter/mistralai/codestral-2508": 256000,
     "openrouter/mistralai/ministral-14b-2512": 262144,
     "openrouter/mistralai/ministral-3b-2512": 131072,
     "openrouter/mistralai/ministral-8b-2512": 262144,
@@ -35054,6 +35385,7 @@
     "openrouter/z-ai/glm-5.3:free": 1048576,
     "openrouter/z-ai/glm-5.3:tee": 1048576,
     "openrouter/z-ai/glm-5.4": 1048576,
+    "openrouter/z-ai/glm-5.4:tee": 262144,
     "openrouter/z-ai/glm-5v-turbo": 202752,
     "openrouter/~anthropic/claude-fable-latest": 1000000,
     "openrouter/~anthropic/claude-haiku-latest": 1000000,
@@ -35081,7 +35413,7 @@
     "openrouter/~z-ai/glm-flash-latest": 1048576,
     "openrouter/~z-ai/glm-flash-latest:tee": 1048576,
     "openrouter/~z-ai/glm-latest": 1048576,
-    "openrouter/~z-ai/glm-latest:tee": 1048576,
+    "openrouter/~z-ai/glm-latest:tee": 262144,
     "openuncensored/deepseek-rsi": 1048576,
     "openuncensored/deepseek-rsi:thinking": 1048576,
     "openuncensored/deepseek-v4.1-flash-1214-uncensored": 1048576,
@@ -35527,8 +35859,11 @@
     "perplexity_orchestrator/openai/gpt-6.2-astra": 872000,
     "perplexity_orchestrator/openai/gpt-6.2-sol": 872000,
     "perplexity_orchestrator/perplexity/deepseek-v4-pro-0813": 1048576,
+    "perplexity_orchestrator/perplexity/deepseek-v4.1-flash": 262144,
+    "perplexity_orchestrator/perplexity/deepseek-v4.1-flash-1214": 1048576,
     "perplexity_orchestrator/perplexity/glm-5.3": 1000000,
     "perplexity_orchestrator/perplexity/glm-5.3-flash": 1000000,
+    "perplexity_orchestrator/perplexity/hydra-1-flash": 1048576,
     "perplexity_orchestrator/perplexity/kimi-k3": 1048576,
     "perplexity_orchestrator/xai/grok-4.5": 500000,
     "perplexity_orchestrator/xai/grok-4.6": 500000,
@@ -36130,6 +36465,7 @@
     "qwen/qwen4-35b-a3b": 1000000,
     "qwen/qwen4-35b-a3b-abliterated": 524288,
     "qwen/qwen4-35b-a3b-fast": 1048576,
+    "qwen/qwen4-35b-a3b-fp8-abliterated": 1048576,
     "qwen/qwen4-35b-a3b-uncensored": 262144,
     "qwen/qwen4-35b-a3b:tee": 262144,
     "qwen/qwen4-max": 1000000,
@@ -36261,6 +36597,7 @@
     "qwen4-35b": 1048560,
     "qwen4-35b-a3b": 1000000,
     "qwen4-35b-a3b-uncensored": 1048576,
+    "qwen4-35b-a3b-value": 1048576,
     "qwen4-35b-fast": 1048560,
     "qwen4-35b-flex": 1048560,
     "qwen4-max": 1000000,
@@ -36682,6 +37019,34 @@
     "requesty/seed-2.0-code": 256000,
     "requesty/seed-2.0-pro": 256000,
     "requesty/step-5-preview": 1048576,
+    "requesty/vertex/claude-haiku-4-5": 200000,
+    "requesty/vertex/claude-haiku-4-5@europe-west1": 200000,
+    "requesty/vertex/claude-haiku-4-5@us-east5": 200000,
+    "requesty/vertex/claude-haiku-5-5@eu": 1000000,
+    "requesty/vertex/claude-opus-4-5": 200000,
+    "requesty/vertex/claude-opus-4-5@europe-west1": 200000,
+    "requesty/vertex/claude-opus-4-5@us-east5": 200000,
+    "requesty/vertex/claude-opus-4-6": 1000000,
+    "requesty/vertex/claude-opus-4-7": 1000000,
+    "requesty/vertex/claude-opus-4-7@eu": 1000000,
+    "requesty/vertex/claude-opus-4-8": 1000000,
+    "requesty/vertex/claude-opus-4-8@eu": 1000000,
+    "requesty/vertex/claude-opus-5": 1000000,
+    "requesty/vertex/claude-opus-5-5": 1000000,
+    "requesty/vertex/claude-opus-5-5@eu": 1000000,
+    "requesty/vertex/claude-opus-5-5@us": 1000000,
+    "requesty/vertex/claude-opus-5-6": 1000000,
+    "requesty/vertex/claude-opus-5@eu": 1000000,
+    "requesty/vertex/claude-sonnet-4-6": 1000000,
+    "requesty/vertex/claude-sonnet-4-6@europe-west1": 1000000,
+    "requesty/vertex/claude-sonnet-4-6@us-east5": 1000000,
+    "requesty/vertex/claude-sonnet-5": 1000000,
+    "requesty/vertex/claude-sonnet-5-5": 1000000,
+    "requesty/vertex/claude-sonnet-5-5@eu": 1000000,
+    "requesty/vertex/claude-sonnet-5-5@us": 1000000,
+    "requesty/vertex/claude-sonnet-5-6": 1000000,
+    "requesty/vertex/claude-sonnet-5@eu": 1000000,
+    "requesty/vertex/claude-sonnet-5@us": 1000000,
     "rerank-english-v3.0": 4096,
     "rerank-multilingual-v3.0": 4096,
     "rerank-v3.5": 4096,
@@ -36765,6 +37130,7 @@
     "runware/glm-5.2": 1024000,
     "runware/glm-5.3": 1000000,
     "runware/glm-5.3-flash": 1000000,
+    "runware/glm-5.4": 1000000,
     "runware/kimi-k3.1-pro": 950000,
     "runwayml/runway": 256,
     "runwayml/runway-gen-4-turbo": 256,
@@ -36816,6 +37182,7 @@
     "sandbase/alibaba/qwen3.7-plus": 1000000,
     "sandbase/deepseek/deepseek-v4-flash": 1000000,
     "sandbase/deepseek/deepseek-v4-pro": 1000000,
+    "sandbase/deepseek/deepseek-v4.1-flash-1214:free": 1000000,
     "sandbase/moonshotai/kimi-k3": 1048576,
     "sandbase/openai/gpt-5.6-luna": 1050000,
     "sandbase/openai/gpt-5.6-sol": 1050000,
@@ -37550,6 +37917,7 @@
     "tencent-token-plan-intl/kimi-k2.8-preview": 1048576,
     "tencent-token-plan-intl/kimi-k3": 1048576,
     "tencent-token-plan-intl/kimi-k3.1-pro": 1048576,
+    "tencent-token-plan-intl/kimi-k3.2-flash": 1048576,
     "tencent-token-plan-intl/mimo-v2.6-flash": 1048576,
     "tencent-token-plan-intl/minimax-m3": 1048576,
     "tencent-token-plan-intl/minimax-m3.1-flash": 1000000,
@@ -37568,13 +37936,13 @@
     "tencent-token-plan/glm-5.3-flash": 1000000,
     "tencent-token-plan/glm-5.4": 1000000,
     "tencent-token-plan/hy3": 256000,
-    "tencent-token-plan/hy3-202608": 256000,
     "tencent-token-plan/hy4": 1048576,
     "tencent-token-plan/hy4-flash": 1048576,
     "tencent-token-plan/kimi-k2.7-code": 262144,
     "tencent-token-plan/kimi-k2.8-preview": 1048576,
     "tencent-token-plan/kimi-k3": 1048576,
     "tencent-token-plan/kimi-k3.1-pro": 1048576,
+    "tencent-token-plan/kimi-k3.2-flash": 1048576,
     "tencent-token-plan/mimo-v2.6-flash": 1048576,
     "tencent-token-plan/minimax-m-3-0": 1048576,
     "tencent-token-plan/minimax-m3": 1048576,
@@ -37933,6 +38301,7 @@
     "together_ai/moonshotai/Kimi-K2.7-Code": 262144,
     "together_ai/moonshotai/Kimi-K3": 1048576,
     "together_ai/moonshotai/Kimi-K3.1-Pro": 1048576,
+    "together_ai/moonshotai/Kimi-K3.1-Pro-spot": 1048576,
     "together_ai/nvidia/NVIDIA-Nemotron-3.5-Super-VL": 262144,
     "together_ai/nvidia/NVIDIA-Nemotron-Nano-9B-v2": 131072,
     "together_ai/nvidia/nemotron-3-ultra-550b-a55b": 512288,
@@ -38204,12 +38573,10 @@
     "trustedrouter/mistralai/mistral-large-4": 1048576,
     "trustedrouter/mistralai/mistral-small-2603": 262144,
     "trustedrouter/mistralai/mistral-small-3.1-24b-instruct": 128000,
-    "trustedrouter/moonshotai/kimi-k2-0905": 262144,
-    "trustedrouter/moonshotai/kimi-k2-instruct": 131072,
     "trustedrouter/moonshotai/kimi-k2.5": 262144,
     "trustedrouter/moonshotai/kimi-k2.6": 262144,
     "trustedrouter/moonshotai/kimi-k2.7-code": 262144,
-    "trustedrouter/moonshotai/kimi-k2.7-code-highspeed": 262144,
+    "trustedrouter/moonshotai/kimi-k2.7-code-highspeed": 1024000,
     "trustedrouter/moonshotai/kimi-k2.8-preview": 1048576,
     "trustedrouter/moonshotai/kimi-k3": 1048576,
     "trustedrouter/moonshotai/kimi-k3-fast": 1048576,
@@ -38305,9 +38672,7 @@
     "trustedrouter/sao10k/l3-lunaris-8b": 8192,
     "trustedrouter/stepfun/step-3.5-flash": 262144,
     "trustedrouter/stepfun/step-3.5-flash-2603": 262144,
-    "trustedrouter/stepfun/step-3.7-flash": 262144,
     "trustedrouter/stepfun/step-5": 1048576,
-    "trustedrouter/stepfun/step-5-preview": 1000000,
     "trustedrouter/subquadratic/subq-savant-1.4": 4000000,
     "trustedrouter/subquadratic/subq-savant-1.5": 4000000,
     "trustedrouter/synth": 1000000,
@@ -38349,8 +38714,6 @@
     "trustedrouter/z-ai/glm-5.3-flashx-legal": 1048576,
     "trustedrouter/z-ai/glm-5.4": 1048576,
     "trustedrouter/z-ai/glm-5v-turbo": 202752,
-    "trustedrouter/zai-org/glm-4.5-air": 131072,
-    "trustedrouter/zai-org/glm-4.6": 204800,
     "trustedrouter/zai-org/glm-4.7": 204800,
     "trustedrouter/zai-org/glm-5": 202800,
     "trustedrouter/zdr": 1000000,
@@ -38533,6 +38896,7 @@
     "us.mistral.pixtral-large-2502-v1:0": 131072,
     "us.moonshotai.kimi-k3": 1048576,
     "us.moonshotai.kimi-k3.1": 1048576,
+    "us.moonshotai.kimi-k3.2-flash": 1048576,
     "us.openai.gpt-5.4": 1050000,
     "us.openai.gpt-5.5": 1050000,
     "us.openai.gpt-5.6-cyber": 922000,
@@ -38894,7 +39258,6 @@
     "vercel/minimax/minimax-m3": 1000000,
     "vercel/minimax/minimax-m3.1-flash": 1000000,
     "vercel/minimax/minimax-m4": 1048576,
-    "vercel/mistral/codestral": 128000,
     "vercel/mistral/codestral-embed": 8192,
     "vercel/mistral/ministral-14b": 262144,
     "vercel/mistral/ministral-3b": 131072,
@@ -39208,6 +39571,34 @@
     "vertex-openai/muse-ember-1.1": 1048576,
     "vertex-openai/muse-spark-1.3": 1048576,
     "vertex-openai/muse-wonder-1.0": 1048576,
+    "vertex/claude-haiku-4-5": 200000,
+    "vertex/claude-haiku-4-5@europe-west1": 200000,
+    "vertex/claude-haiku-4-5@us-east5": 200000,
+    "vertex/claude-haiku-5-5@eu": 1000000,
+    "vertex/claude-opus-4-5": 200000,
+    "vertex/claude-opus-4-5@europe-west1": 200000,
+    "vertex/claude-opus-4-5@us-east5": 200000,
+    "vertex/claude-opus-4-6": 1000000,
+    "vertex/claude-opus-4-7": 1000000,
+    "vertex/claude-opus-4-7@eu": 1000000,
+    "vertex/claude-opus-4-8": 1000000,
+    "vertex/claude-opus-4-8@eu": 1000000,
+    "vertex/claude-opus-5": 1000000,
+    "vertex/claude-opus-5-5": 1000000,
+    "vertex/claude-opus-5-5@eu": 1000000,
+    "vertex/claude-opus-5-5@us": 1000000,
+    "vertex/claude-opus-5-6": 1000000,
+    "vertex/claude-opus-5@eu": 1000000,
+    "vertex/claude-sonnet-4-6": 1000000,
+    "vertex/claude-sonnet-4-6@europe-west1": 1000000,
+    "vertex/claude-sonnet-4-6@us-east5": 1000000,
+    "vertex/claude-sonnet-5": 1000000,
+    "vertex/claude-sonnet-5-5": 1000000,
+    "vertex/claude-sonnet-5-5@eu": 1000000,
+    "vertex/claude-sonnet-5-5@us": 1000000,
+    "vertex/claude-sonnet-5-6": 1000000,
+    "vertex/claude-sonnet-5@eu": 1000000,
+    "vertex/claude-sonnet-5@us": 1000000,
     "vertex_ai/claude-3-5-haiku": 200000,
     "vertex_ai/claude-3-5-haiku@20241022": 200000,
     "vertex_ai/claude-3-5-sonnet": 200000,
@@ -39714,6 +40105,7 @@
     "xai/grok-4.6-latest": 500000,
     "xai/grok-4.7": 500000,
     "xai/grok-4.7-latest": 500000,
+    "xai/grok-5-beta": 576000,
     "xai/grok-build-0.1": 256000,
     "xai/grok-build-latest": 500000,
     "xai/grok-code-fast": 256000,
@@ -39837,6 +40229,7 @@
     "z-ai/glm-5.4": 1000000,
     "z-ai/glm-5.4-abliterated": 1048576,
     "z-ai/glm-5.4-uncensored": 1048576,
+    "z-ai/glm-5.4:tee": 262144,
     "z-ai/glm-5.4:thinking": 1048576,
     "z-ai/glm-5:thinking": 200000,
     "z-ai/glm-5v-turbo": 202752,
