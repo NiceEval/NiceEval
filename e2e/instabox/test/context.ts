@@ -13,8 +13,15 @@ export const context = createE2EContext({
   commands: { niceeval: [resolve("node_modules/.bin/niceeval")] },
 });
 // Real Provider boundary only: prove cleanup without consulting product storage.
-export async function verifyMachinesAbsent(receipt: string): Promise<void> {
-  const ids = (await readFile(receipt, "utf8")).trim().split("\n");
+export async function verifyMachinesAbsent(receipt: string): Promise<number> {
+  let content: string;
+  try {
+    content = await readFile(receipt, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw error;
+  }
+  const ids = content.trim().split("\n").filter(Boolean);
   for (const id of ids) {
     const url = `https://api.instabox.sh/v1/machines/${encodeURIComponent(id)}`;
     const headers = { "X-API-Key": process.env.INSTABOX_API_KEY! };
@@ -30,4 +37,5 @@ export async function verifyMachinesAbsent(receipt: string): Promise<void> {
     console.info(`Machine ${id}: provider cleanup HTTP ${status}`);
     expect(status, "Machine must already be deleted when the CLI settles").toBe(404);
   }
+  return ids.length;
 }

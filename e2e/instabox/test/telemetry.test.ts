@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { access } from "node:fs/promises";
 import { expect, test } from "vitest";
 import { context, verifyMachinesAbsent } from "./context.ts";
 
@@ -15,14 +14,9 @@ test.concurrent("remote telemetry fits the collection budget and preserves every
       },
       timeoutMs: 180_000,
     });
-    if (
-      await access(machines).then(
-        () => true,
-        () => false,
-      )
-    )
-      await verifyMachinesAbsent(machines);
+    const verifiedMachines = await verifyMachinesAbsent(machines);
     expect(result.exitCode, result.diagnostic()).toBe(0);
+    expect(verifiedMachines, result.diagnostic()).toBeGreaterThan(0);
     expect(result.expEvalEvents()).toEqual([expect.objectContaining({ verdict: "passed" })]);
     const locator = result.expEvalEvents()[0]!.locator!;
     const execution = await niceeval.run(["show", locator, "execution", "--json"]);

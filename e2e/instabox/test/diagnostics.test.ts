@@ -15,8 +15,9 @@ test.concurrent("retired commands explain the SSH failure and delivered bytes", 
       },
     });
     console.info(result.diagnostic());
-    await verifyMachinesAbsent(join(paths.projectRoot, "machines.txt"));
-    expect(await readFile(receipt, "utf8").catch(() => result.diagnostic())).toBe("client-destroyed\n");
+    const verifiedMachines = await verifyMachinesAbsent(join(paths.projectRoot, "machines.txt"));
     expect(result.exitCode, result.diagnostic()).toBe(0);
+    expect(verifiedMachines, result.diagnostic()).toBeGreaterThan(0);
+    expect(await readFile(receipt, "utf8").catch(() => result.diagnostic())).toBe("client-destroyed\n");
   });
 });

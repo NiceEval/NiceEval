@@ -20,8 +20,9 @@ test.concurrent.each(["delayed", "absent", "conflict"])(
         },
         timeoutMs: 210_000,
       });
-      await verifyMachinesAbsent(machines);
+      const verifiedMachines = await verifyMachinesAbsent(machines);
       expect(result.exitCode, result.diagnostic()).toBe(0);
+      expect(verifiedMachines, result.diagnostic()).toBeGreaterThan(0);
       expect(result.expEvalEvents()).toEqual([expect.objectContaining({ verdict: "passed" })]);
       const locator = result.expEvalEvents()[0]!.locator!;
       const execution = await niceeval.run(["show", locator, "execution", "--json"]);

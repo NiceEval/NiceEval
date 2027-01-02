@@ -26,7 +26,7 @@ test.concurrent.each(["success", "fail", "wrong-machine", "rejected"])(
       });
       if (log !== undefined) console.info("Instabox connection evidence:\n" + log);
       const evidence = log === undefined ? diagnostic : `${diagnostic}\n--- connections ---\n${log}`;
-      await verifyMachinesAbsent(machines);
+      const verifiedMachines = await verifyMachinesAbsent(machines);
       if (refresh === "success") {
         expect(result.exitCode, evidence).toBe(0);
       } else {
@@ -36,6 +36,7 @@ test.concurrent.each(["success", "fail", "wrong-machine", "rejected"])(
           evidence,
         ).toEqual(["eval.run"]);
       }
+      expect(verifiedMachines, evidence).toBeGreaterThan(0);
       expect(log, diagnostic).toBeDefined();
       const connectionLog = log!;
       expect(connectionLog, evidence).toContain("client-destroyed");

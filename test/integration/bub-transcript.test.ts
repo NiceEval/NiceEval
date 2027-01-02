@@ -5,7 +5,10 @@ import { beforeAll, expect, test } from "vitest";
 import {
   createJudgeProject,
   HOST_SANDBOX_SOURCE,
+  narrowInspectionSuccess,
   planAndRunExperiment,
+  readAssertionsList,
+  showJsonDocuments,
 } from "./fixtures/judge-harness/harness.ts";
 
 const tapePath = fileURLToPath(new URL("../../e2e/adapter/bub/fixtures/bub-0.6.1.tape.jsonl", import.meta.url));
@@ -75,9 +78,98 @@ async function observeTurns(): Promise<unknown> {
   }
 }
 
+async function observeSkillLoad(): Promise<{
+  readonly verdict: string | null;
+  readonly assertionResults: readonly string[];
+}> {
+  const skillTape = [
+    { id: 1, kind: "anchor", payload: { name: "session/start", state: { owner: "human" } } },
+    {
+      id: 2,
+      kind: "event",
+      payload: { name: "loop.start", data: { model: "openai:fixture", prompt: "Load review" } },
+    },
+    {
+      id: 3,
+      kind: "tool_call",
+      payload: {
+        calls: [{ id: "call_skill", name: "skill", arguments: JSON.stringify({ name: "review" }) }],
+        content: "",
+      },
+    },
+    { id: 4, kind: "tool_result", payload: { results: ["MAGIC-WORD: pineapple-37"] } },
+    { id: 5, kind: "message", payload: { role: "assistant", content: "pineapple-37" } },
+    {
+      id: 6,
+      kind: "event",
+      payload: { name: "run", data: { status: "ok", usage: { input_tokens: 10, output_tokens: 4 } } },
+    },
+    { id: 7, kind: "event", payload: { name: "loop.finish", data: { status: "ok", steps: 1 } } },
+  ]
+    .map((entry) => JSON.stringify(entry))
+    .join("\n");
+  const cwd = await createJudgeProject("niceeval-bub-skill-", {
+    sandbox: HOST_SANDBOX_SOURCE.replace(
+      'runShell: (script, options) => run("bash", ["-c", script], options),',
+      `runShell: async (script, options) => {
+          if (script.startsWith("test -x ")) return { exitCode: 0, stdout: "", stderr: "" };
+          if (options?.env?.BUB_MODEL === "openai:fixture") return { exitCode: 0, stdout: "", stderr: "" };
+          return run("bash", ["-c", script], options);
+        },`,
+    ).replace(
+      'readText: (path) => readFile(at(path), "utf8"),',
+      `readText: async (path) => {
+          if (!path.endsWith(".jsonl")) return readFile(at(path), "utf8");
+          return ${JSON.stringify(skillTape)};
+        },`,
+    ),
+    experiments: {
+      "bub.ts": `
+        import { defineExperiment } from "niceeval";
+        import { bubAgent } from "niceeval/adapter";
+        import sandbox from "../sandbox.ts";
+        export default defineExperiment({
+          adapter: bubAgent({ apiKey: "fixture-key", baseUrl: "https://fixture.invalid/v1" }),
+          sandbox, model: "fixture", evals: ["skill"], attempts: 1,
+        });
+      `,
+    },
+    evals: {
+      "skill.eval.ts": `
+        import { defineEval } from "niceeval";
+        import { includes } from "niceeval/expect";
+        export default defineEval({ async test(t) {
+          const turn = await t.send("Load review skill.");
+          await turn.succeeded().require();
+          t.check(turn.reply, includes("pineapple-37"));
+          turn.loadedSkill("review");
+          turn.notCalledTool("skill");
+        }});
+      `,
+    },
+  });
+  try {
+    const res = await planAndRunExperiment(cwd, "bub", { rerun: "all" });
+    if (res.status !== "ready") throw new Error(`Expected ready run, got ${res.status}`);
+    const slot = res.run?.slots[0];
+    if (slot?.publication.state !== "published") throw new Error("Expected published slot");
+    const [doc] = await showJsonDocuments(cwd, [slot.publication.attemptLocator]);
+    const attempt = narrowInspectionSuccess(doc!, "attempt.get");
+    if (!attempt.success) throw new Error(attempt.reason);
+    const assertions = await readAssertionsList(cwd, slot.publication.attemptLocator);
+    return {
+      verdict: attempt.value.attempt.verdict,
+      assertionResults: assertions.map((item) => item.entry.decision.result),
+    };
+  } finally {
+    await rm(cwd, { force: true, recursive: true });
+  }
+}
+
 let observation: unknown;
+let skillObservation: { readonly verdict: string | null; readonly assertionResults: readonly string[] };
 beforeAll(async () => {
-  observation = await observeTurns();
+  [observation, skillObservation] = await Promise.all([observeTurns(), observeSkillLoad()]);
 }, 15_000);
 
 // @feature docs/feature/adapters/README.md#protocol-normalization
@@ -99,5 +191,13 @@ test("Bub assigns native tools and Republic usage to the Turn that produced them
       total: { state: "exact", value: 16 },
       calls: [],
     },
+  });
+});
+
+// @feature docs/feature/adapters/README.md#protocol-normalization
+test("Bub projects native skill tool calls as skill.loaded rather than a generic tool call", () => {
+  expect(skillObservation).toEqual({
+    verdict: "passed",
+    assertionResults: ["matched", "matched", "matched", "matched"],
   });
 });

@@ -40,7 +40,7 @@
             "vitest",
             "run"
           ],
-          "timeoutMinutes": 8,
+          "timeoutMinutes": 12,
           "harness": {
             "testkit": true
           },

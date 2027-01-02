@@ -20,8 +20,9 @@ test.concurrent("directory upload records one expansion and preserves bytes and 
         NICEEVAL_ARCHIVE_RECEIPT: transfers,
       },
     });
-    await verifyMachinesAbsent(machines);
+    const verifiedMachines = await verifyMachinesAbsent(machines);
     expect(result.exitCode, result.diagnostic()).toBe(0);
+    expect(verifiedMachines, result.diagnostic()).toBeGreaterThan(0);
     const transferLog = await readFile(transfers, "utf8");
     expect(transferLog.match(/^archive-put$/gm)).toHaveLength(3);
     expect(transferLog.match(/^archive-get$/gm)).toHaveLength(1);

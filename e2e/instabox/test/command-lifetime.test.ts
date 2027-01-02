@@ -17,8 +17,9 @@ test.concurrent.each([false, true])(
           NICEEVAL_TRANSPORT_FAULT_RECEIPT: join(paths.projectRoot, "fault.txt"),
         },
       });
-      await verifyMachinesAbsent(machines);
+      const verifiedMachines = await verifyMachinesAbsent(machines);
       expect(result.exitCode, result.diagnostic()).toBe(0);
+      expect(verifiedMachines, result.diagnostic()).toBeGreaterThan(0);
       expect(result.expEvalEvents()).toEqual([expect.objectContaining({ verdict: "passed" })]);
       if (disconnect) expect(await readFile(join(paths.projectRoot, "fault.txt"), "utf8")).toBe("client-destroyed\n");
     });

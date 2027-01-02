@@ -1,5 +1,5 @@
 import { defineEval } from "niceeval";
-import { includes, jsonMatch, toolMatch } from "niceeval/expect";
+import { includes } from "niceeval/expect";
 import { REPLY_DIRECTIVE, SKIP_BUILD_NOTE } from "../shared.ts";
 const MAGIC_WORD = "pineapple-37";
 export default defineEval({
@@ -12,6 +12,6 @@ export default defineEval({
     );
     await turn.succeeded().require();
     t.check(turn.reply, includes(MAGIC_WORD));
-    turn.calledTool(toolMatch("skill", { input: jsonMatch({ name: "review" }), status: "completed" }));
+    turn.loadedSkill("review");
   },
 });
