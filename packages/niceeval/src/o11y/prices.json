@@ -1,6 +1,6 @@
 {
   "$source": "models.dev",
-  "$asOf": 1798775405125,
+  "$asOf": 1798860684710,
   "$modelRequest": 0,
   "$note": "per-1M-token USD prices; vendored snapshot from models.dev with LiteLLM first-party fallbacks. contextWindows: positive safe-integer token limits from models.dev limit.context (first-party provider precedence), falling back to LiteLLM max_input_tokens (never max_tokens).",
   "prices": {
@@ -1709,7 +1709,7 @@
     "accounts/fireworks/routers/kimi-k3p2-flash-flex": {
       "in": 0.15,
       "out": 0.6,
-      "cacheRead": 0
+      "cacheRead": 0.003
     },
     "accounts/fireworks/routers/kimi-k3p2-flash-spot": {
       "in": 0.15,
@@ -4052,6 +4052,11 @@
       "in": 0.1058,
       "out": 0.4232
     },
+    "bytedance-seed/seed-2.1-turbo": {
+      "in": 0.525,
+      "out": 2.625,
+      "cacheRead": 0.525
+    },
     "bytedance/deepseek-v4-flash-0731": {
       "in": 0.44,
       "out": 1.32,
@@ -5359,9 +5364,9 @@
       "out": 0.76
     },
     "corvex-ai/deepseek-v4.1-flash-1017": {
-      "in": 0.076,
-      "out": 0.285,
-      "cacheRead": 0.001425
+      "in": 0.285,
+      "out": 1.14,
+      "cacheRead": 0.0095
     },
     "coze-2-2-turbo-261215": {
       "in": 0.44689,
@@ -5372,6 +5377,10 @@
       "in": 0.099,
       "out": 0.594,
       "cacheRead": 0.0099
+    },
+    "daily-co/phonellm-mini-alpha-2": {
+      "in": 0.060005,
+      "out": 0.24
     },
     "databricks-claude-fable-5": {
       "in": 10,
@@ -6482,6 +6491,12 @@
       "cacheRead": 0.029,
       "cacheWrite": 0.29
     },
+    "deepseek-v4.1-flash-abliterated-fast": {
+      "in": 0.6,
+      "out": 1.99,
+      "cacheRead": 0.06,
+      "cacheWrite": 0.6
+    },
     "deepseek-v4.1-flash-abliterated-latest": {
       "in": 0.25,
       "out": 0.65,
@@ -6509,10 +6524,10 @@
       "cacheRead": 0.002393
     },
     "deepseek-v4.1-flash-fast": {
-      "in": 0.325,
-      "out": 1.3,
-      "cacheRead": 0.0065,
-      "cacheWrite": 0.325
+      "in": 0.22,
+      "out": 0.9,
+      "cacheRead": 0.0045,
+      "cacheWrite": 0.22
     },
     "deepseek-v4.1-flash-flex": {
       "in": 0.0975,
@@ -6545,10 +6560,10 @@
       "cacheRead": 0.005
     },
     "deepseek-v4.1-flash-value": {
-      "in": 0.005,
-      "out": 0.22,
-      "cacheRead": 0.00225,
-      "cacheWrite": 0.005
+      "in": 0.0037,
+      "out": 0.1615,
+      "cacheRead": 0.00165,
+      "cacheWrite": 0.0037
     },
     "deepseek-v4.1-flash:1017": {
       "in": 0.15,
@@ -6725,6 +6740,11 @@
       "in": 0.14,
       "out": 0.28,
       "cacheRead": 0.028
+    },
+    "deepseek/deepseek-v4-flash-vision": {
+      "in": 0.462,
+      "out": 1.386,
+      "cacheRead": 0.0147
     },
     "deepseek/deepseek-v4-flash-vision-exp": {
       "in": 0.15,
@@ -7155,8 +7175,8 @@
       "cacheRead": 0.01575
     },
     "ergo": {
-      "in": 1.031,
-      "out": 3.091,
+      "in": 1.032,
+      "out": 3.095,
       "cacheRead": 0.031
     },
     "ergo-1-0": {
@@ -7889,9 +7909,9 @@
       "cacheRead": 0.15
     },
     "gemini-3.7-flash@eu": {
-      "in": 0.825,
-      "out": 4.125,
-      "cacheRead": 0.0825
+      "in": 1.65,
+      "out": 8.25,
+      "cacheRead": 0.165
     },
     "gemini-3.8-flash": {
       "in": 1.5,
@@ -7904,9 +7924,9 @@
       "cacheRead": 0.15
     },
     "gemini-3.8-flash@eu": {
-      "in": 0.825,
-      "out": 4.125,
-      "cacheRead": 0.0825
+      "in": 1.65,
+      "out": 8.25,
+      "cacheRead": 0.165
     },
     "gemini-4-argon": {
       "in": 4,
@@ -8074,8 +8094,8 @@
       "cacheRead": 0.2
     },
     "gemini-robotics-er-2-streaming-preview": {
-      "in": 1,
-      "out": 5
+      "in": 2,
+      "out": 10
     },
     "gemini/gemini-3.1-pro-preview": {
       "in": 2,
@@ -8647,10 +8667,22 @@
       "in": 1.4,
       "out": 4.4
     },
+    "glm-5.4-abliterated-value": {
+      "in": 0.4,
+      "out": 1.26,
+      "cacheRead": 0.074,
+      "cacheWrite": 0.4
+    },
     "glm-5.4-economy": {
       "in": 1.1,
       "out": 3.6,
       "cacheRead": 0.24
+    },
+    "glm-5.4-value": {
+      "in": 0.28,
+      "out": 0.88,
+      "cacheRead": 0.052,
+      "cacheWrite": 0.28
     },
     "glm-5.4@eu": {
       "in": 1.54,
@@ -8933,16 +8965,16 @@
       "cacheWrite": 0.08333
     },
     "google-ai-studio/gemini-3.6-flash": {
-      "in": 0.75,
-      "out": 3.75,
-      "cacheRead": 0.075,
-      "cacheWrite": 0.083335
+      "in": 1.5,
+      "out": 7.5,
+      "cacheRead": 0.15,
+      "cacheWrite": 0.16667
     },
     "google-ai-studio/gemini-3.8-flash": {
-      "in": 0.75,
-      "out": 3.75,
-      "cacheRead": 0.075,
-      "cacheWrite": 0.083335
+      "in": 1.5,
+      "out": 7.5,
+      "cacheRead": 0.15,
+      "cacheWrite": 0.16667
     },
     "google-ai-studio/gemini-4-carbon": {
       "in": 4,
@@ -9019,16 +9051,16 @@
       "cacheWrite": 0.16667
     },
     "google-vertex/gemini-3.7-flash": {
-      "in": 0.75,
-      "out": 3.75,
-      "cacheRead": 0.075,
-      "cacheWrite": 0.083335
+      "in": 1.5,
+      "out": 7.5,
+      "cacheRead": 0.15,
+      "cacheWrite": 0.16667
     },
     "google-vertex/gemini-3.8-flash": {
-      "in": 0.75,
-      "out": 3.75,
-      "cacheRead": 0.075,
-      "cacheWrite": 0.083335
+      "in": 1.5,
+      "out": 7.5,
+      "cacheRead": 0.15,
+      "cacheWrite": 0.16667
     },
     "google-vertex/gemini-4-argon": {
       "in": 4,
@@ -9378,6 +9410,11 @@
       "out": 0.146,
       "cacheRead": 0.0108
     },
+    "google/gemma-4-26b-a4b": {
+      "in": 0.0945,
+      "out": 0.357,
+      "cacheRead": 0.0945
+    },
     "google/gemma-4-26b-a4b-it": {
       "in": 0.1587,
       "out": 0.6348,
@@ -9399,17 +9436,13 @@
       "cacheRead": 0.00864
     },
     "google/gemma-4-26b-a4b-it:thinking": {
-      "in": 0.06375,
-      "out": 0.19125,
-      "cacheRead": 0.031875
+      "in": 0.024,
+      "out": 0.086,
+      "cacheRead": 0.012
     },
     "google/gemma-4-31B-it": {
       "in": 0.280375,
       "out": 0.56075
-    },
-    "google/gemma-4-31B-it-Ultra": {
-      "in": 0.27,
-      "out": 0.76
     },
     "google/gemma-4-31B-it-turbo": {
       "in": 0.09,
@@ -9420,6 +9453,11 @@
       "in": 0.095,
       "out": 0.29,
       "cacheRead": 0.05605
+    },
+    "google/gemma-4-31b": {
+      "in": 0.105,
+      "out": 0.357,
+      "cacheRead": 0.105
     },
     "google/gemma-4-31b-it": {
       "in": 0.14,
@@ -9972,22 +10010,22 @@
       "cacheRead": 0.5
     },
     "gpt-5.6-sol@apac": {
-      "in": 4.4,
-      "out": 22,
-      "cacheRead": 0.44,
-      "cacheWrite": 5.5
+      "in": 6,
+      "out": 36,
+      "cacheRead": 0.6,
+      "cacheWrite": 7.5
     },
     "gpt-5.6-sol@eu": {
-      "in": 4.4,
-      "out": 22,
-      "cacheRead": 0.44,
-      "cacheWrite": 5.5
+      "in": 5.5,
+      "out": 33,
+      "cacheRead": 0.55,
+      "cacheWrite": 6.875
     },
     "gpt-5.6-sol@us": {
-      "in": 4,
-      "out": 20,
-      "cacheRead": 0.4,
-      "cacheWrite": 5
+      "in": 5,
+      "out": 30,
+      "cacheRead": 0.5,
+      "cacheWrite": 6.25
     },
     "gpt-5.6-terra": {
       "in": 2,
@@ -10420,23 +10458,6 @@
     "green-r-raw": {
       "in": 0.399,
       "out": 1.083
-    },
-    "greenference/glm-5.3-flash": {
-      "in": 0.07,
-      "out": 0.245,
-      "cacheRead": 0.014
-    },
-    "greenference/qwen3-14b": {
-      "in": 0.0608,
-      "out": 0.1824
-    },
-    "greenference/qwen3-30b-a3b": {
-      "in": 0.076,
-      "out": 0.228
-    },
-    "greenference/qwen3.6-27b": {
-      "in": 0.12,
-      "out": 1.08
     },
     "greenpt/deepseek-v4.1-flash": {
       "in": 0.364,
@@ -11030,6 +11051,10 @@
       "cacheRead": 2
     },
     "ibm-granite-micro": {
+      "in": 0.017,
+      "out": 0.112
+    },
+    "ibm-granite/granite-4.0-h-micro": {
       "in": 0.017,
       "out": 0.112
     },
@@ -12028,11 +12053,6 @@
       "out": 3.33,
       "cacheRead": 0.33
     },
-    "lyber/hy4.1-flash-abliterated": {
-      "in": 0.05,
-      "out": 0.2,
-      "cacheRead": 0.002
-    },
     "lyber/kimi-k3.1-pro-abliterated": {
       "in": 4,
       "out": 15,
@@ -12186,6 +12206,11 @@
     "meta-llama/llama-3.2-3b-instruct": {
       "in": 0.05,
       "out": 0.33
+    },
+    "meta-llama/llama-3.3-70b": {
+      "in": 0.105,
+      "out": 0.336,
+      "cacheRead": 0.105
     },
     "meta-llama/llama-3.3-70b-instruct": {
       "in": 0.59,
@@ -12395,10 +12420,6 @@
       "in": 4,
       "out": 20,
       "cacheRead": 0.2
-    },
-    "microsoft/phi-4": {
-      "in": 0.07,
-      "out": 0.14
     },
     "microsoft/wizardlm-2-8x22b": {
       "in": 0.493,
@@ -13019,6 +13040,11 @@
       "in": 0.1,
       "out": 0.3
     },
+    "mistral/codestral": {
+      "in": 0.315,
+      "out": 0.945,
+      "cacheRead": 0.0315
+    },
     "mistral/codestral-2508": {
       "in": 0.3,
       "out": 0.9
@@ -13060,9 +13086,9 @@
       "out": 5
     },
     "mistral/ministral-14b": {
-      "in": 0.2,
-      "out": 0.2,
-      "cacheRead": 0.02
+      "in": 0.21,
+      "out": 0.21,
+      "cacheRead": 0.021
     },
     "mistral/ministral-14b-2512": {
       "in": 0.2,
@@ -13124,9 +13150,9 @@
       "out": 7.5
     },
     "mistral/mistral-medium-3.5": {
-      "in": 1.5,
-      "out": 7.5,
-      "cacheRead": 0.15
+      "in": 1.575,
+      "out": 7.875,
+      "cacheRead": 1.575
     },
     "mistral/mistral-medium-latest": {
       "in": 0.4,
@@ -13148,6 +13174,11 @@
     "mistral/mistral-small-2603": {
       "in": 0.15,
       "out": 0.6
+    },
+    "mistral/mistral-small-4": {
+      "in": 0.1575,
+      "out": 0.63,
+      "cacheRead": 0.0158
     },
     "mistral/mistral-small-latest": {
       "in": 0.15,
@@ -13504,6 +13535,11 @@
       "in": 4,
       "out": 15,
       "cacheRead": 0.8
+    },
+    "moonshotai/Kimi-K3.2-Flash": {
+      "in": 0.3,
+      "out": 1.2,
+      "cacheRead": 0.006
     },
     "moonshotai/kimi-k2-0905": {
       "in": 0.6,
@@ -14353,9 +14389,9 @@
       "cacheRead": 0.12
     },
     "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16": {
-      "in": 0.3,
-      "out": 1.2,
-      "cacheRead": 0.06
+      "in": 0.25,
+      "out": 2,
+      "cacheRead": 0.1
     },
     "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4": {
       "in": 0.5,
@@ -14374,9 +14410,9 @@
       "cacheRead": 0.03
     },
     "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16": {
-      "in": 0.025,
-      "out": 0.1,
-      "cacheRead": 0.005
+      "in": 0.05,
+      "out": 0.16,
+      "cacheRead": 0.01
     },
     "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16:peft:262144": {
       "in": 0.184,
@@ -14446,6 +14482,11 @@
       "in": 0.075,
       "out": 0.4,
       "cacheRead": 0.0375
+    },
+    "nvidia/nemotron-3-ultra": {
+      "in": 0.2625,
+      "out": 2.1,
+      "cacheRead": 0.105
     },
     "nvidia/nemotron-3-ultra-550b-a55b": {
       "in": 0.6,
@@ -15636,10 +15677,6 @@
       "out": 0.5,
       "cacheRead": 0.042
     },
-    "openai/gpt-oss-120b-Ultra": {
-      "in": 0.2,
-      "out": 0.95
-    },
     "openai/gpt-oss-120b-maas": {
       "in": 0.09,
       "out": 0.36
@@ -15793,11 +15830,6 @@
       "in": 0.9,
       "out": 3.6
     },
-    "openuncensored/kimi-k3.1-pro-uncensored": {
-      "in": 3.375,
-      "out": 6.75,
-      "cacheRead": 0.3375
-    },
     "openuncensored/muse-glimmer-1.5-30b-uncensored": {
       "in": 0.225,
       "out": 0.9,
@@ -15920,7 +15952,7 @@
     },
     "orion-pro": {
       "in": 0.149,
-      "out": 1.546,
+      "out": 1.547,
       "cacheRead": 0.037
     },
     "ornith-ai/Ornith-1.5-35B-A3B": {
@@ -16611,6 +16643,11 @@
       "out": 1,
       "cacheRead": 0.1
     },
+    "qwen/qwen3-coder-30b": {
+      "in": 0.15,
+      "out": 0.6,
+      "cacheRead": 0.15
+    },
     "qwen/qwen3-coder-30b-a3b-instruct": {
       "in": 0.15,
       "out": 0.6
@@ -16662,6 +16699,11 @@
       "in": 0.15,
       "out": 1.5
     },
+    "qwen/qwen3-vl-235b": {
+      "in": 0.21,
+      "out": 0.924,
+      "cacheRead": 0.1155
+    },
     "qwen/qwen3-vl-235b-a22b-instruct": {
       "in": 0.21,
       "out": 1.9,
@@ -16707,8 +16749,8 @@
       "cacheRead": 0.2
     },
     "qwen/qwen3.5-27b": {
-      "in": 0.26,
-      "out": 2.6
+      "in": 0.195,
+      "out": 1.56
     },
     "qwen/qwen3.5-27b:tee": {
       "in": 0.225,
@@ -17562,6 +17604,30 @@
       "out": 0.7068,
       "cacheRead": 0.00589
     },
+    "qwen4-35b-a3b-abliterated": {
+      "in": 0.04,
+      "out": 0.15,
+      "cacheRead": 0.005,
+      "cacheWrite": 0.04
+    },
+    "qwen4-35b-a3b-abliterated-fast": {
+      "in": 0.07,
+      "out": 0.2625,
+      "cacheRead": 0.00875,
+      "cacheWrite": 0.07
+    },
+    "qwen4-35b-a3b-abliterated-value": {
+      "in": 0.03,
+      "out": 0.1125,
+      "cacheRead": 0.00375,
+      "cacheWrite": 0.03
+    },
+    "qwen4-35b-a3b-fast": {
+      "in": 0.105,
+      "out": 0.63,
+      "cacheRead": 0.005,
+      "cacheWrite": 0.105
+    },
     "qwen4-35b-a3b-uncensored": {
       "in": 0.1806,
       "out": 0.3333,
@@ -17737,6 +17803,11 @@
       "in": 0.2,
       "out": 0.6,
       "cacheRead": 0.02
+    },
+    "river/river-1-base": {
+      "in": 0.5,
+      "out": 2.5,
+      "cacheRead": 0.05
     },
     "rosedale-1": {
       "in": 1.78,
@@ -18365,6 +18436,10 @@
       "in": 0.1,
       "out": 0.2,
       "cacheRead": 0.05
+    },
+    "synth-2.6-flash-r": {
+      "in": 0.03,
+      "out": 0.1
     },
     "system.ai.claude-fable-5-2": {
       "in": 8,
@@ -19471,174 +19546,6 @@
       "out": 20,
       "cacheRead": 0.2
     },
-    "vertex/claude-haiku-4-5": {
-      "in": 1,
-      "out": 5,
-      "cacheRead": 0.1,
-      "cacheWrite": 1.25
-    },
-    "vertex/claude-haiku-4-5@europe-west1": {
-      "in": 1.1,
-      "out": 5.5,
-      "cacheRead": 0.11,
-      "cacheWrite": 1.375
-    },
-    "vertex/claude-haiku-4-5@us-east5": {
-      "in": 1.1,
-      "out": 5.5,
-      "cacheRead": 0.11,
-      "cacheWrite": 1.375
-    },
-    "vertex/claude-haiku-5-5@eu": {
-      "in": 0.11,
-      "out": 0.55,
-      "cacheRead": 0.02,
-      "cacheWrite": 0.14
-    },
-    "vertex/claude-opus-4-5": {
-      "in": 5,
-      "out": 25,
-      "cacheRead": 0.5,
-      "cacheWrite": 6.25
-    },
-    "vertex/claude-opus-4-5@europe-west1": {
-      "in": 5.5,
-      "out": 27.5,
-      "cacheRead": 0.55,
-      "cacheWrite": 6.875
-    },
-    "vertex/claude-opus-4-5@us-east5": {
-      "in": 5.5,
-      "out": 27.5,
-      "cacheRead": 0.55,
-      "cacheWrite": 6.875
-    },
-    "vertex/claude-opus-4-6": {
-      "in": 5,
-      "out": 25,
-      "cacheRead": 0.5,
-      "cacheWrite": 6.25
-    },
-    "vertex/claude-opus-4-7": {
-      "in": 5,
-      "out": 25,
-      "cacheRead": 0.5,
-      "cacheWrite": 6.25
-    },
-    "vertex/claude-opus-4-7@eu": {
-      "in": 5.5,
-      "out": 27.5,
-      "cacheRead": 0.55,
-      "cacheWrite": 6.875
-    },
-    "vertex/claude-opus-4-8": {
-      "in": 5,
-      "out": 25,
-      "cacheRead": 0.5,
-      "cacheWrite": 6.25
-    },
-    "vertex/claude-opus-4-8@eu": {
-      "in": 5.5,
-      "out": 27.5,
-      "cacheRead": 0.55,
-      "cacheWrite": 6.875
-    },
-    "vertex/claude-opus-5": {
-      "in": 5,
-      "out": 25,
-      "cacheRead": 0.5,
-      "cacheWrite": 6.25
-    },
-    "vertex/claude-opus-5-5": {
-      "in": 4,
-      "out": 20,
-      "cacheRead": 0.2,
-      "cacheWrite": 5
-    },
-    "vertex/claude-opus-5-5@eu": {
-      "in": 4.4,
-      "out": 22,
-      "cacheRead": 0.22,
-      "cacheWrite": 5.5
-    },
-    "vertex/claude-opus-5-5@us": {
-      "in": 4.4,
-      "out": 22,
-      "cacheRead": 0.22,
-      "cacheWrite": 5.5
-    },
-    "vertex/claude-opus-5-6": {
-      "in": 4,
-      "out": 20,
-      "cacheRead": 0.2,
-      "cacheWrite": 5
-    },
-    "vertex/claude-opus-5@eu": {
-      "in": 5.5,
-      "out": 27.5,
-      "cacheRead": 0.55,
-      "cacheWrite": 6.875
-    },
-    "vertex/claude-sonnet-4-6": {
-      "in": 3,
-      "out": 15,
-      "cacheRead": 0.3,
-      "cacheWrite": 3.75
-    },
-    "vertex/claude-sonnet-4-6@europe-west1": {
-      "in": 3.3,
-      "out": 16.5,
-      "cacheRead": 0.33,
-      "cacheWrite": 4.125
-    },
-    "vertex/claude-sonnet-4-6@us-east5": {
-      "in": 3.3,
-      "out": 16.5,
-      "cacheRead": 0.33,
-      "cacheWrite": 4.125
-    },
-    "vertex/claude-sonnet-5": {
-      "in": 2,
-      "out": 10,
-      "cacheRead": 0.2,
-      "cacheWrite": 2.5
-    },
-    "vertex/claude-sonnet-5-5": {
-      "in": 2,
-      "out": 10,
-      "cacheRead": 0.1,
-      "cacheWrite": 2.5
-    },
-    "vertex/claude-sonnet-5-5@eu": {
-      "in": 2.2,
-      "out": 11,
-      "cacheRead": 0.11,
-      "cacheWrite": 2.75
-    },
-    "vertex/claude-sonnet-5-5@us": {
-      "in": 2.2,
-      "out": 11,
-      "cacheRead": 0.11,
-      "cacheWrite": 2.75
-    },
-    "vertex/claude-sonnet-5-6": {
-      "in": 2,
-      "out": 10,
-      "cacheRead": 0.1,
-      "cacheWrite": 2.5
-    },
-    "vertex/claude-sonnet-5@eu": {
-      "in": 2.2,
-      "out": 11,
-      "cacheRead": 0.22,
-      "cacheWrite": 2.75
-    },
-    "vertex/claude-sonnet-5@us": {
-      "in": 2.2,
-      "out": 11,
-      "cacheRead": 0.22,
-      "cacheWrite": 2.75
-    },
     "vispark/vision-large": {
       "in": 7.37,
       "out": 22.11
@@ -20254,9 +20161,9 @@
       "cacheRead": 0.21
     },
     "z-ai/glm-5.3-flash": {
-      "in": 0.12,
-      "out": 0.4,
-      "cacheRead": 0.024
+      "in": 0.15,
+      "out": 0.5,
+      "cacheRead": 0.03
     },
     "z-ai/glm-5.3-flash-abliterated": {
       "in": 0.242,
@@ -20952,9 +20859,9 @@
       "cacheRead": 0.025
     },
     "~glm-latest": {
-      "in": 0.7,
-      "out": 2.2,
-      "cacheRead": 0.15
+      "in": 1.19,
+      "out": 3.74,
+      "cacheRead": 0.221
     },
     "~google/gemini-carbon-latest": {
       "in": 4,
@@ -21024,9 +20931,10 @@
       "cacheWrite": 5.5
     },
     "~kimi-pro-latest": {
-      "in": 1,
-      "out": 5,
-      "cacheRead": 0.1
+      "in": 1.837,
+      "out": 9.611,
+      "cacheRead": 0.184,
+      "cacheWrite": 1.837
     },
     "~moonshotai/kimi-latest": {
       "in": 3,
@@ -21094,9 +21002,9 @@
       "cacheRead": 0.26
     },
     "~z-ai/glm-latest:tee": {
-      "in": 1.8,
-      "out": 5.75,
-      "cacheRead": 0.45
+      "in": 1.4,
+      "out": 4.4,
+      "cacheRead": 0.25998
     }
   },
   "contextWindows": {
@@ -21287,7 +21195,6 @@
     "DeepSeek-V4-Flash-0423": 1048576,
     "DeepSeek-V4-Flash-0731": 1000000,
     "DeepSeek-V4-Flash-0731-Fast": 1048576,
-    "DeepSeek-V4-Flash-Vision-Exp": 1000000,
     "DeepSeek-V4-Pro": 1000000,
     "DeepSeek-V4-Pro-0813": 1000000,
     "DeepSeek-V4-flash": 1000000,
@@ -21335,8 +21242,8 @@
     "Gemma-4-31B-StyleTune": 262144,
     "Gryphe/MythoMax-L2-13b": 4096,
     "Hy3": 202752,
-    "Hy4-flash": 1048320,
     "Hy4-preview": 1048576,
+    "Hy4.1-flash": 1048320,
     "Intel/Qwen3-Coder-480B-A35B-Instruct-int4-mixed-ar": 106000,
     "KBLab/kb-whisper-large": 448,
     "Kimi-K2.5": 262144,
@@ -22752,11 +22659,10 @@
     "amd-tokenlab/Qwen3.8-27B": 262144,
     "amd-tokenlab/Qwen4-35B-A3B": 1048576,
     "amd/DeepSeek-V4-Flash": 1048576,
-    "amd/DeepSeek-V4-Flash-Vision-Exp": 1000000,
     "amd/DeepSeek-V4.1-Flash": 1048576,
     "amd/GLM-5.3-Flash": 262144,
     "amd/Gemma-4-31B-IT": 262144,
-    "amd/Hy4-flash": 1048320,
+    "amd/Hy4.1-flash": 1048320,
     "amd/MiMo-V2.6-Flash": 1048576,
     "amd/MiniCPM-V-4.7-1B": 262144,
     "amd/MiniCPM-V-4.7-35B-A3B": 262144,
@@ -24947,6 +24853,7 @@
     "bytedance-seed/seed-2.0-code": 62000,
     "bytedance-seed/seed-2.0-lite": 262144,
     "bytedance-seed/seed-2.0-mini": 262144,
+    "bytedance-seed/seed-2.1-turbo": 262144,
     "bytedance/deepseek-v4-flash-0731": 1048576,
     "bytedance/deepseek-v4-pro": 1048576,
     "bytedance/dola-seed-2.0-code": 256000,
@@ -25805,6 +25712,7 @@
     "consensusprotocol/qwen4-35b-a3b": 1048576,
     "coralbricks/deepseek-v4.1-flash": 1048576,
     "coralbricks/deepseek-v4.1-flash-abliterated": 1048576,
+    "coralbricks/deepseek-v4.1-flash-abliterated-fast": 1048576,
     "coralbricks/deepseek-v4.1-flash-abliterated-value": 1048576,
     "coralbricks/deepseek-v4.1-flash-fast": 1048576,
     "coralbricks/deepseek-v4.1-flash-fast-fp4": 1048576,
@@ -25812,7 +25720,13 @@
     "coralbricks/glm-5.3": 1048576,
     "coralbricks/glm-5.3-fast": 1048576,
     "coralbricks/glm-5.3-fp4": 1048576,
+    "coralbricks/glm-5.4-abliterated-value": 1048576,
+    "coralbricks/glm-5.4-value": 1048576,
     "coralbricks/qwen4-35b-a3b": 1048576,
+    "coralbricks/qwen4-35b-a3b-abliterated": 1048576,
+    "coralbricks/qwen4-35b-a3b-abliterated-fast": 1048576,
+    "coralbricks/qwen4-35b-a3b-abliterated-value": 1048576,
+    "coralbricks/qwen4-35b-a3b-fast": 1048576,
     "coralbricks/qwen4-35b-a3b-value": 1048576,
     "coreweave/MiniMaxAI/MiniMax-M3": 262144,
     "coreweave/Qwen/Qwen3.6-35B-A3B": 262144,
@@ -25912,6 +25826,7 @@
     "cortecs/kimi-k2.7-code": 262144,
     "cortecs/kimi-k3": 1048576,
     "cortecs/kimi-k3.1-pro": 1048576,
+    "cortecs/kimi-k3.2-flash": 1048576,
     "cortecs/kolibri-1": 262144,
     "cortecs/llama-3.3-70b-instruct": 131000,
     "cortecs/minimax-m2": 400000,
@@ -26054,6 +25969,7 @@
     "cysuo/glm-5.2": 1000000,
     "cysuo/glm-5.3": 1000000,
     "cysuo/glm-5.3-flash": 1000000,
+    "daily-co/phonellm-mini-alpha-2": 262140,
     "daoxe/claude-haiku-4-5-20251001": 200000,
     "daoxe/claude-opus-4-8": 1000000,
     "daoxe/claude-sonnet-4-6": 1000000,
@@ -26675,6 +26591,7 @@
     "deepseek-v4.1-flash-1214@eu": 1048576,
     "deepseek-v4.1-flash-552b": 1048576,
     "deepseek-v4.1-flash-abliterated": 1048576,
+    "deepseek-v4.1-flash-abliterated-fast": 1048576,
     "deepseek-v4.1-flash-abliterated-latest": 1048576,
     "deepseek-v4.1-flash-abliterated-value": 1048576,
     "deepseek-v4.1-flash-cyber": 1040000,
@@ -26729,6 +26646,7 @@
     "deepseek/deepseek-v4-flash-0731:thinking": 1048576,
     "deepseek/deepseek-v4-flash-fast": 1000000,
     "deepseek/deepseek-v4-flash-latest": 1048576,
+    "deepseek/deepseek-v4-flash-vision": 1000000,
     "deepseek/deepseek-v4-flash-vision-exp": 1048576,
     "deepseek/deepseek-v4-flash:thinking": 1048576,
     "deepseek/deepseek-v4-pro": 1048576,
@@ -27060,17 +26978,17 @@
     "edenai/gpt-4o-2024-08-06": 128000,
     "edenai/gpt-4o-2024-11-20": 128000,
     "edenai/gpt-4o-mini": 128000,
-    "edenai/gpt-5": 272000,
-    "edenai/gpt-5-mini": 272000,
-    "edenai/gpt-5-nano": 272000,
-    "edenai/gpt-5-pro": 272000,
+    "edenai/gpt-5": 400000,
+    "edenai/gpt-5-mini": 400000,
+    "edenai/gpt-5-nano": 400000,
+    "edenai/gpt-5-pro": 400000,
     "edenai/gpt-5-search-api": 272000,
     "edenai/gpt-5.1": 400000,
-    "edenai/gpt-5.1-codex": 272000,
-    "edenai/gpt-5.1-codex-max": 272000,
-    "edenai/gpt-5.1-codex-mini": 272000,
+    "edenai/gpt-5.1-codex": 400000,
+    "edenai/gpt-5.1-codex-max": 400000,
+    "edenai/gpt-5.1-codex-mini": 400000,
     "edenai/gpt-5.2": 400000,
-    "edenai/gpt-5.2-codex": 272000,
+    "edenai/gpt-5.2-codex": 400000,
     "edenai/gpt-5.2-pro": 400000,
     "edenai/gpt-5.3-codex": 400000,
     "edenai/gpt-5.4": 1050000,
@@ -28610,7 +28528,9 @@
     "glm-5.3@eu": 1048576,
     "glm-5.3@us": 1048576,
     "glm-5.4": 1000000,
+    "glm-5.4-abliterated-value": 1048576,
     "glm-5.4-economy": 1000000,
+    "glm-5.4-value": 1048576,
     "glm-5.4@eu": 1000000,
     "glm-5v-turbo": 202752,
     "glm-flash-latest": 1000000,
@@ -28953,7 +28873,7 @@
     "google/gemini-flash-latest": 1048576,
     "google/gemini-flash-lite-latest": 1048576,
     "google/gemini-helium": 1048576,
-    "google/gemini-nano-banana-2.1": 65536,
+    "google/gemini-nano-banana-2.1": 131072,
     "google/gemini-nano-banana-3": 131072,
     "google/gemini-omni-1.1-flash": 131072,
     "google/gemini-omni-1.2-flash": 131072,
@@ -28970,6 +28890,7 @@
     "google/gemma-4-12b-it": 8192,
     "google/gemma-4-26B-A4B-it": 262144,
     "google/gemma-4-26B-A4B-it-TEE": 262144,
+    "google/gemma-4-26b-a4b": 262142,
     "google/gemma-4-26b-a4b-it": 262144,
     "google/gemma-4-26b-a4b-it-cybersecurity": 262144,
     "google/gemma-4-26b-a4b-it-maas": 262144,
@@ -28977,7 +28898,6 @@
     "google/gemma-4-26b-a4b-it:tee": 262144,
     "google/gemma-4-26b-a4b-it:thinking": 262144,
     "google/gemma-4-31B-it": 262144,
-    "google/gemma-4-31B-it-Ultra": 131072,
     "google/gemma-4-31B-it-turbo": 262144,
     "google/gemma-4-31B-turbo-TEE": 131072,
     "google/gemma-4-31b": 262144,
@@ -29224,10 +29144,6 @@
     "green-l-raw": 128000,
     "green-r": 131072,
     "green-r-raw": 131072,
-    "greenference/glm-5.3-flash": 1048576,
-    "greenference/qwen3-14b": 16384,
-    "greenference/qwen3-30b-a3b": 8192,
-    "greenference/qwen3.6-27b": 16384,
     "greenpt/deepseek-v4-flash-0731": 1000000,
     "greenpt/deepseek-v4.1-flash": 1000000,
     "greenpt/deepseek-v4.1-flash-1017": 1000000,
@@ -29584,7 +29500,6 @@
     "huggingface/meta-models/Muse-Glimmer-1.5-30B": 1048576,
     "huggingface/meta-models/Muse-Glimmer-30B": 131072,
     "huggingface/meta-models/Muse-Spark-Open-816B-A42B": 1048576,
-    "huggingface/microsoft/phi-4": 16384,
     "huggingface/mistralai/Mistral-Large-4-1T-A52B": 1048576,
     "huggingface/mistralai/NemoChonk-Flash-422B-A24B-Preview": 1048576,
     "huggingface/mistralai/NemoChonk-Nano-95B-A7B-Preview": 1048576,
@@ -29693,6 +29608,7 @@
     "hyperbolic/step-5-preview": 1000000,
     "hyperresearch/ousia-1": 128000,
     "ibm-granite-micro": 131000,
+    "ibm-granite/granite-4.0-h-micro": 131000,
     "ibm-granite/granite-4.2-8b": 131072,
     "ibm/granite-4-h-small": 131072,
     "iceman-contributor-free": 1048576,
@@ -30292,7 +30208,7 @@
     "kilo/cohere/command-r-08-2024": 128000,
     "kilo/cohere/command-r-plus-08-2024": 128000,
     "kilo/cohere/command-r7b-12-2024": 128000,
-    "kilo/deepseek/deepseek-chat": 128000,
+    "kilo/deepseek/deepseek-chat": 163840,
     "kilo/deepseek/deepseek-chat-v3-0324": 163840,
     "kilo/deepseek/deepseek-chat-v3.1": 163840,
     "kilo/deepseek/deepseek-r1": 128000,
@@ -30342,7 +30258,7 @@
     "kilo/google/gemini-4-neon": 1048576,
     "kilo/google/gemini-4-neon-fast": 1048576,
     "kilo/google/gemini-helium": 1048576,
-    "kilo/google/gemini-nano-banana-2.1": 65536,
+    "kilo/google/gemini-nano-banana-2.1": 131072,
     "kilo/google/gemini-nano-banana-3": 131072,
     "kilo/google/gemini-omni-1.1-flash": 131072,
     "kilo/google/gemini-omni-1.2-flash": 131072,
@@ -30446,6 +30362,7 @@
     "kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": 256000,
     "kilo/nvidia/nemotron-3-super-120b-a12b": 256000,
     "kilo/nvidia/nemotron-3-ultra-550b-a55b": 262144,
+    "kilo/nvidia/nemotron-3-ultra-550b-a55b:free": 1000000,
     "kilo/nvidia/nemotron-3.5-lightning": 262144,
     "kilo/nvidia/nemotron-3.5-lightning:free": 1000000,
     "kilo/nvidia/nemotron-3.5-super-vl": 1048576,
@@ -30602,7 +30519,7 @@
     "kilo/qwen/qwen3.8-max-prime": 1000000,
     "kilo/qwen/qwen3.8-omni-flash": 1000000,
     "kilo/qwen/qwen4-35b-a3b": 1048576,
-    "kilo/qwen/qwen4-35b-a3b:tee": 262144,
+    "kilo/qwen/qwen4-35b-a3b:tee": 1048576,
     "kilo/qwen/qwen4-max": 1000000,
     "kilo/radixark/daisyrose-27b": 262144,
     "kilo/recursive/flint-v1.1": 262144,
@@ -30614,6 +30531,7 @@
     "kilo/relace/relace-apply-3": 256000,
     "kilo/relace/relace-search": 256000,
     "kilo/ricursiveai/ripple-65b-preview": 131072,
+    "kilo/river/river-1-base": 1048576,
     "kilo/sakana/fugu-max": 1000000,
     "kilo/sakana/fugu-ultra": 1000000,
     "kilo/sakana/fugu-ultra-v2": 1000000,
@@ -30722,7 +30640,7 @@
     "kilo/~z-ai/glm-flash-latest": 1048576,
     "kilo/~z-ai/glm-flash-latest:tee": 1048576,
     "kilo/~z-ai/glm-latest": 1048576,
-    "kilo/~z-ai/glm-latest:tee": 1048576,
+    "kilo/~z-ai/glm-latest:tee": 262144,
     "kimchi/deepseek-v4-flash-0731": 1000000,
     "kimchi/deepseek-v4.1-flash": 1000000,
     "kimchi/deepseek-v4.1-flash-1017": 1000000,
@@ -30857,9 +30775,11 @@
     "kunavo/claude-opus-4-8": 1000000,
     "kunavo/claude-opus-5": 1000000,
     "kunavo/claude-opus-5-5": 1000000,
+    "kunavo/claude-opus-5-6": 1000000,
     "kunavo/claude-sonnet-4-6": 1000000,
     "kunavo/claude-sonnet-5": 1000000,
     "kunavo/claude-sonnet-5-5": 1000000,
+    "kunavo/claude-sonnet-5-6": 1000000,
     "kunavo/gpt-5-5": 1050000,
     "kunavo/gpt-5-6-sol": 1050000,
     "kunavo/gpt-5-6-terra": 1050000,
@@ -30867,6 +30787,7 @@
     "kunavo/gpt-6-1-terra": 1050000,
     "kunavo/gpt-6-2-astra": 1050000,
     "kunavo/gpt-6-2-sol": 1050000,
+    "kunavo/gpt-6-3-astra": 1050000,
     "kunavo/gpt-6-astra": 1050000,
     "kunavo/gpt-6-luna": 1050000,
     "kunavo/gpt-6-sol": 1050000,
@@ -31362,10 +31283,6 @@
     "llmgateway-providers/google-vertex/gemini-4-hydrogen": 1048576,
     "llmgateway-providers/google-vertex/gemini-4-neon": 1048576,
     "llmgateway-providers/google-vertex/gemini-helium": 1048576,
-    "llmgateway-providers/greenference/glm-5.3-flash": 1048576,
-    "llmgateway-providers/greenference/qwen3-14b": 16384,
-    "llmgateway-providers/greenference/qwen3-30b-a3b": 8192,
-    "llmgateway-providers/greenference/qwen3.6-27b": 16384,
     "llmgateway-providers/groq/gpt-oss-120b": 131072,
     "llmgateway-providers/groq/gpt-oss-20b": 131072,
     "llmgateway-providers/hetzner/glm-5.3": 1048576,
@@ -31863,8 +31780,6 @@
     "llmgateway/qwen-max": 32768,
     "llmgateway/qwen-plus": 1000000,
     "llmgateway/qwen-plus-latest": 1000000,
-    "llmgateway/qwen3-14b": 16384,
-    "llmgateway/qwen3-30b-a3b": 8192,
     "llmgateway/qwen3-32b": 32768,
     "llmgateway/qwen3-coder-flash": 997952,
     "llmgateway/qwen3-vl-235b-a22b-instruct": 262144,
@@ -32006,7 +31921,6 @@
     "lyber/deepseek-v4.1-flash-1214-abliterated": 1048576,
     "lyber/deepseek-v4.1-flash-1214-abliterated:thinking": 1048576,
     "lyber/ergo-abliterated": 1048576,
-    "lyber/hy4.1-flash-abliterated": 1048576,
     "lyber/kimi-k3.1-pro-abliterated": 1048576,
     "lyceum/deepseek/deepseek-v4-flash-0731": 1048576,
     "lyceum/deepseek/deepseek-v4.1-flash": 1048576,
@@ -32323,6 +32237,7 @@
     "meta-llama/llama-3.1-8b-instruct": 131072,
     "meta-llama/llama-3.2-3b": 128000,
     "meta-llama/llama-3.2-3b-instruct": 131072,
+    "meta-llama/llama-3.3-70b": 128000,
     "meta-llama/llama-3.3-70b-instruct": 131072,
     "meta-llama/llama-4-maverick": 524288,
     "meta-llama/llama-4-maverick-17b-128e-instruct-fp8": 131072,
@@ -32386,7 +32301,6 @@
     "meta_llama/Llama-4-Scout-17B-16E-Instruct-FP8": 10000000,
     "microsoft/mai-image-2.6": 32000,
     "microsoft/mai-image-2.6-flash": 32000,
-    "microsoft/phi-4": 16384,
     "microsoft/wizardlm-2-8x22b": 65536,
     "mimo-v2-6-flash": 1048576,
     "mimo-v2-6-pro": 1048576,
@@ -32569,6 +32483,7 @@
     "mistral.pixtral-large-2502-v1:0": 131072,
     "mistral.voxtral-mini-3b-2507": 32768,
     "mistral.voxtral-small-24b-2507": 32768,
+    "mistral/codestral": 128000,
     "mistral/codestral-2508": 256000,
     "mistral/codestral-embed": 8192,
     "mistral/codestral-embed-2505": 8192,
@@ -32627,6 +32542,7 @@
     "mistral/mistral-small": 262144,
     "mistral/mistral-small-2506": 128000,
     "mistral/mistral-small-2603": 262144,
+    "mistral/mistral-small-4": 256000,
     "mistral/mistral-small-latest": 262144,
     "mistral/mistral-tiny": 32000,
     "mistral/mistral-vibe-cli-fast": 262144,
@@ -32810,6 +32726,7 @@
     "moonshotai/Kimi-K3.1-Pro": 1048576,
     "moonshotai/Kimi-K3.1-Pro-TEE": 1048576,
     "moonshotai/Kimi-K3.1-Pro:peft:262144": 262144,
+    "moonshotai/Kimi-K3.2-Flash": 1048576,
     "moonshotai/kimi-k2-0905": 262144,
     "moonshotai/kimi-k2-instruct": 131072,
     "moonshotai/kimi-k2-thinking": 262144,
@@ -33092,6 +33009,7 @@
     "nano-gpt/cohere/command-r-plus-08-2024": 128000,
     "nano-gpt/coralbricks/deepseek-v4.1-flash-abliterated": 1048576,
     "nano-gpt/creekside/qwen4-35b-a3b-uncensored": 1048576,
+    "nano-gpt/daily-co/phonellm-mini-alpha-2": 262140,
     "nano-gpt/dealignai/deepseek-v4.1-flash-1214-uncensored": 262144,
     "nano-gpt/dealignai/deepseek-v4.1-flash-1214-uncensored:thinking": 262144,
     "nano-gpt/deepseek-ai/DeepSeek-R1-0528": 163840,
@@ -33204,6 +33122,7 @@
     "nano-gpt/huihui-ai/DeepSeek-R1-Distill-Qwen-32B-abliterated": 16384,
     "nano-gpt/huihui-ai/Llama-3.3-70B-Instruct-abliterated": 32768,
     "nano-gpt/hyperresearch/ousia-1": 128000,
+    "nano-gpt/ibm-granite/granite-4.0-h-micro": 131000,
     "nano-gpt/ibm-granite/granite-4.2-8b": 131072,
     "nano-gpt/inclusionai/ling-3.1-flash": 262144,
     "nano-gpt/inclusionai/ling-3.2-air": 262144,
@@ -33224,7 +33143,6 @@
     "nano-gpt/lyber/deepseek-v4.1-flash-1214-abliterated": 1048576,
     "nano-gpt/lyber/deepseek-v4.1-flash-1214-abliterated:thinking": 1048576,
     "nano-gpt/lyber/ergo-abliterated": 1048576,
-    "nano-gpt/lyber/hy4.1-flash-abliterated": 1048576,
     "nano-gpt/lyber/kimi-k3.1-pro-abliterated": 1048576,
     "nano-gpt/meganova-ai/manta-flash-1.0": 16384,
     "nano-gpt/meganova-ai/manta-mini-1.0": 8192,
@@ -33282,7 +33200,6 @@
     "nano-gpt/moonshotai/kimi-k2.6": 256000,
     "nano-gpt/moonshotai/kimi-k2.6:thinking": 256000,
     "nano-gpt/moonshotai/kimi-k2.7-code": 262144,
-    "nano-gpt/moonshotai/kimi-k2.7-code-highspeed": 262144,
     "nano-gpt/moonshotai/kimi-k3": 1048576,
     "nano-gpt/moonshotai/kimi-k3.1-pro": 1048576,
     "nano-gpt/moonshotai/kimi-k3.1-pro-highspeed": 1048576,
@@ -33300,7 +33217,6 @@
     "nano-gpt/nodecode/cyber-v1": 1048576,
     "nano-gpt/nothingiisreal/L3.1-70B-Celeste-V0.1-BF16": 32768,
     "nano-gpt/nvidia/Llama-3.1-Nemotron-70B-Instruct-HF": 16384,
-    "nano-gpt/nvidia/nemotron-3-nano-30b-a3b": 262144,
     "nano-gpt/nvidia/nemotron-3-super-120b-a12b": 262144,
     "nano-gpt/nvidia/nemotron-3-super-120b-a12b:thinking": 262144,
     "nano-gpt/nvidia/nemotron-3-ultra-550b-a55b": 1000000,
@@ -33357,7 +33273,7 @@
     "nano-gpt/openai/gpt-luna-latest": 1050000,
     "nano-gpt/openai/gpt-oss-120b": 128000,
     "nano-gpt/openai/gpt-oss-20b": 131072,
-    "nano-gpt/openai/gpt-oss-safeguard-20b": 131072,
+    "nano-gpt/openai/gpt-oss-safeguard-20b": 128000,
     "nano-gpt/openai/gpt-sol-latest": 922000,
     "nano-gpt/openai/gpt-terra-latest": 1050000,
     "nano-gpt/openai/o1": 200000,
@@ -33367,7 +33283,6 @@
     "nano-gpt/openuncensored/deepseek-v4.1-flash-1214-uncensored:thinking": 1048576,
     "nano-gpt/openuncensored/inkling-2-mini-uncensored": 262144,
     "nano-gpt/openuncensored/inkling-2-small-uncensored": 262144,
-    "nano-gpt/openuncensored/kimi-k3.1-pro-uncensored": 1048576,
     "nano-gpt/openuncensored/muse-glimmer-1.5-30b-uncensored": 262144,
     "nano-gpt/openuncensored/nemochonk-nano-95b-a7b-uncensored": 262144,
     "nano-gpt/orca/orcacyber-ergo-1.0": 1048064,
@@ -33476,6 +33391,7 @@
     "nano-gpt/reka/reka-flash-3": 65536,
     "nano-gpt/relace/relace-apply-3": 256000,
     "nano-gpt/relace/relace-search": 256000,
+    "nano-gpt/river/river-1-base": 1048576,
     "nano-gpt/routerhub/gemma-4-26b-uncensored": 262144,
     "nano-gpt/routerhub/glm-5.3-flash-uncensored-roleplay": 524288,
     "nano-gpt/routerhub/qwen4-abliterated": 1000000,
@@ -33489,6 +33405,7 @@
     "nano-gpt/stepfun/step-5-preview": 1048576,
     "nano-gpt/synth-2.5-flash": 30000,
     "nano-gpt/synth-2.5-pro": 30000,
+    "nano-gpt/synth-2.6-flash-r": 128000,
     "nano-gpt/tencent/hy4": 1048576,
     "nano-gpt/tencent/hy4-flash": 1000000,
     "nano-gpt/tencent/hy4.1-flash": 1048576,
@@ -33681,6 +33598,7 @@
     "nebius/moonshotai/Kimi-K2.7-Code": 262144,
     "nebius/moonshotai/Kimi-K3": 1024000,
     "nebius/moonshotai/Kimi-K3.1-Pro": 1048576,
+    "nebius/moonshotai/Kimi-K3.2-Flash": 1048576,
     "nebius/nvidia/Cosmos3-Super-Reasoner": 262144,
     "nebius/nvidia/Llama-3.1-Nemotron-Ultra-253B-v1": 128000,
     "nebius/nvidia/Llama-3.3-Nemotron-Super-49B-v1": 131072,
@@ -34144,6 +34062,7 @@
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free": 256000,
     "nvidia/nemotron-3-super-120b-a12b": 256000,
     "nvidia/nemotron-3-super-120b-a12b:thinking": 262144,
+    "nvidia/nemotron-3-ultra": 262144,
     "nvidia/nemotron-3-ultra-550b-a55b": 1000000,
     "nvidia/nemotron-3-ultra-550b-a55b:free": 1000000,
     "nvidia/nemotron-3-ultra-550b-a55b:thinking": 1000000,
@@ -34688,7 +34607,6 @@
     "openai/gpt-luna-latest": 1050000,
     "openai/gpt-oss-120b": 131072,
     "openai/gpt-oss-120b-TEE": 131072,
-    "openai/gpt-oss-120b-Ultra": 131072,
     "openai/gpt-oss-120b-maas": 131072,
     "openai/gpt-oss-120b:peft:131072": 131072,
     "openai/gpt-oss-120b:tee": 131072,
@@ -35322,6 +35240,7 @@
     "openrouter/relace/relace-apply-3": 256000,
     "openrouter/relace/relace-search": 256000,
     "openrouter/ricursiveai/ripple-65b-preview": 131072,
+    "openrouter/river/river-1-base": 1048576,
     "openrouter/sakana/fugu-max": 1000000,
     "openrouter/sakana/fugu-ultra": 1000000,
     "openrouter/sakana/fugu-ultra-v2": 1000000,
@@ -35420,7 +35339,6 @@
     "openuncensored/deepseek-v4.1-flash-1214-uncensored:thinking": 1048576,
     "openuncensored/inkling-2-mini-uncensored": 262144,
     "openuncensored/inkling-2-small-uncensored": 262144,
-    "openuncensored/kimi-k3.1-pro-uncensored": 1048576,
     "openuncensored/muse-glimmer-1.5-30b-uncensored": 262144,
     "openuncensored/nemochonk-nano-95b-a7b-uncensored": 262144,
     "opper/claude-fable-5": 1000000,
@@ -36397,6 +36315,7 @@
     "qwen/qwen3-max-preview": 256000,
     "qwen/qwen3-next-80b-a3b-instruct": 65536,
     "qwen/qwen3-next-80b-a3b-thinking": 65536,
+    "qwen/qwen3-vl-235b": 131072,
     "qwen/qwen3-vl-235b-a22b-instruct": 262144,
     "qwen/qwen3-vl-235b-a22b-thinking": 131072,
     "qwen/qwen3-vl-30b-a3b-instruct": 262144,
@@ -36467,7 +36386,7 @@
     "qwen/qwen4-35b-a3b-fast": 1048576,
     "qwen/qwen4-35b-a3b-fp8-abliterated": 1048576,
     "qwen/qwen4-35b-a3b-uncensored": 262144,
-    "qwen/qwen4-35b-a3b:tee": 262144,
+    "qwen/qwen4-35b-a3b:tee": 1048576,
     "qwen/qwen4-max": 1000000,
     "qwen/qwen4-max:thinking": 1000000,
     "qwen/qwq-32b": 32768,
@@ -36596,6 +36515,10 @@
     "qwen3guard-gen-8b": 32000,
     "qwen4-35b": 1048560,
     "qwen4-35b-a3b": 1000000,
+    "qwen4-35b-a3b-abliterated": 1048576,
+    "qwen4-35b-a3b-abliterated-fast": 1048576,
+    "qwen4-35b-a3b-abliterated-value": 1048576,
+    "qwen4-35b-a3b-fast": 1048576,
     "qwen4-35b-a3b-uncensored": 1048576,
     "qwen4-35b-a3b-value": 1048576,
     "qwen4-35b-fast": 1048560,
@@ -37019,34 +36942,6 @@
     "requesty/seed-2.0-code": 256000,
     "requesty/seed-2.0-pro": 256000,
     "requesty/step-5-preview": 1048576,
-    "requesty/vertex/claude-haiku-4-5": 200000,
-    "requesty/vertex/claude-haiku-4-5@europe-west1": 200000,
-    "requesty/vertex/claude-haiku-4-5@us-east5": 200000,
-    "requesty/vertex/claude-haiku-5-5@eu": 1000000,
-    "requesty/vertex/claude-opus-4-5": 200000,
-    "requesty/vertex/claude-opus-4-5@europe-west1": 200000,
-    "requesty/vertex/claude-opus-4-5@us-east5": 200000,
-    "requesty/vertex/claude-opus-4-6": 1000000,
-    "requesty/vertex/claude-opus-4-7": 1000000,
-    "requesty/vertex/claude-opus-4-7@eu": 1000000,
-    "requesty/vertex/claude-opus-4-8": 1000000,
-    "requesty/vertex/claude-opus-4-8@eu": 1000000,
-    "requesty/vertex/claude-opus-5": 1000000,
-    "requesty/vertex/claude-opus-5-5": 1000000,
-    "requesty/vertex/claude-opus-5-5@eu": 1000000,
-    "requesty/vertex/claude-opus-5-5@us": 1000000,
-    "requesty/vertex/claude-opus-5-6": 1000000,
-    "requesty/vertex/claude-opus-5@eu": 1000000,
-    "requesty/vertex/claude-sonnet-4-6": 1000000,
-    "requesty/vertex/claude-sonnet-4-6@europe-west1": 1000000,
-    "requesty/vertex/claude-sonnet-4-6@us-east5": 1000000,
-    "requesty/vertex/claude-sonnet-5": 1000000,
-    "requesty/vertex/claude-sonnet-5-5": 1000000,
-    "requesty/vertex/claude-sonnet-5-5@eu": 1000000,
-    "requesty/vertex/claude-sonnet-5-5@us": 1000000,
-    "requesty/vertex/claude-sonnet-5-6": 1000000,
-    "requesty/vertex/claude-sonnet-5@eu": 1000000,
-    "requesty/vertex/claude-sonnet-5@us": 1000000,
     "rerank-english-v3.0": 4096,
     "rerank-multilingual-v3.0": 4096,
     "rerank-v3.5": 4096,
@@ -37088,6 +36983,7 @@
     "ricursive-ai/Ripple-65B-Preview": 131072,
     "ricursiveai/ripple-65b-preview": 131072,
     "ring-2.6-1t-free": 262000,
+    "river/river-1-base": 1048576,
     "rosedale-1": 1048576,
     "route-llm": 128000,
     "routerhub/gemma-4-26b-uncensored": 262144,
@@ -37629,24 +37525,79 @@
     "spacexai/grok-tts": 60000,
     "sparrow/auto": 262144,
     "sparrowcodes/anthropic/claude-fable-5.1": 1000000,
+    "sparrowcodes/anthropic/claude-fable-5.2": 1000000,
     "sparrowcodes/anthropic/claude-haiku-5.5": 1000000,
     "sparrowcodes/anthropic/claude-opus-5.5": 1000000,
+    "sparrowcodes/anthropic/claude-opus-5.6": 1000000,
     "sparrowcodes/anthropic/claude-sonnet-5.5": 1000000,
+    "sparrowcodes/anthropic/claude-sonnet-5.6": 1000000,
+    "sparrowcodes/bytedance-seed/seed-2.0-mini": 262144,
+    "sparrowcodes/bytedance-seed/seed-2.1-turbo": 262144,
+    "sparrowcodes/cohere/command-a-plus": 128000,
+    "sparrowcodes/deepseek/deepseek-r1": 163840,
+    "sparrowcodes/deepseek/deepseek-v3.2": 128000,
+    "sparrowcodes/deepseek/deepseek-v4-flash": 1000000,
+    "sparrowcodes/deepseek/deepseek-v4-flash-vision": 1000000,
+    "sparrowcodes/deepseek/deepseek-v4-pro": 1000000,
     "sparrowcodes/deepseek/deepseek-v4.1-flash": 1000000,
     "sparrowcodes/google/gemini-3.1-flash-lite": 1048576,
+    "sparrowcodes/google/gemini-3.1-pro": 1048576,
     "sparrowcodes/google/gemini-3.5-flash-lite": 1048576,
     "sparrowcodes/google/gemini-3.8-flash": 1048576,
     "sparrowcodes/google/gemini-4-argon": 1048576,
+    "sparrowcodes/google/gemini-4-carbon": 1048576,
+    "sparrowcodes/google/gemma-4-26b-a4b": 262142,
+    "sparrowcodes/google/gemma-4-31b": 262144,
+    "sparrowcodes/meta-llama/llama-3.3-70b": 128000,
+    "sparrowcodes/meta-llama/llama-4-maverick": 524288,
+    "sparrowcodes/meta/muse-ember": 1048576,
+    "sparrowcodes/meta/muse-spark-1.3": 1048576,
+    "sparrowcodes/meta/muse-wonder": 1048576,
+    "sparrowcodes/minimax/minimax-m3": 524288,
+    "sparrowcodes/minimax/minimax-m3.1-flash": 1000000,
+    "sparrowcodes/minimax/minimax-m4": 1000000,
+    "sparrowcodes/mistral/codestral": 128000,
+    "sparrowcodes/mistral/ministral-14b": 262144,
+    "sparrowcodes/mistral/mistral-large-4": 1048576,
+    "sparrowcodes/mistral/mistral-medium-3.5": 262144,
+    "sparrowcodes/mistral/mistral-small-4": 256000,
+    "sparrowcodes/moonshotai/kimi-k2.7-code": 262144,
+    "sparrowcodes/moonshotai/kimi-k3": 262144,
+    "sparrowcodes/moonshotai/kimi-k3.1-pro": 1048576,
+    "sparrowcodes/nvidia/nemotron-3-ultra": 262144,
+    "sparrowcodes/nvidia/nemotron-3.5-lightning": 262144,
+    "sparrowcodes/nvidia/nemotron-3.5-super-vl": 1048576,
     "sparrowcodes/openai/gpt-6-astra": 1050000,
     "sparrowcodes/openai/gpt-6-luna": 1050000,
     "sparrowcodes/openai/gpt-6.1-sol": 1050000,
     "sparrowcodes/openai/gpt-6.1-terra": 1050000,
+    "sparrowcodes/openai/gpt-6.2-sol": 1050000,
+    "sparrowcodes/openai/gpt-6.3-astra": 1050000,
+    "sparrowcodes/openai/gpt-oss-120b": 131072,
+    "sparrowcodes/openai/gpt-oss-20b": 131072,
+    "sparrowcodes/qwen/qwen3-coder-30b": 262144,
+    "sparrowcodes/qwen/qwen3-coder-next": 262144,
+    "sparrowcodes/qwen/qwen3-vl-235b": 131072,
+    "sparrowcodes/qwen/qwen3.5-397b-a17b": 262144,
     "sparrowcodes/qwen/qwen3.7-flash": 1000000,
+    "sparrowcodes/qwen/qwen3.7-max": 1000000,
     "sparrowcodes/qwen/qwen3.7-plus": 1000000,
+    "sparrowcodes/qwen/qwen3.8-2.4t-a95b": 262144,
+    "sparrowcodes/qwen/qwen3.8-27b": 262144,
+    "sparrowcodes/qwen/qwen3.8-flash": 1000000,
+    "sparrowcodes/qwen/qwen3.8-max": 1000000,
+    "sparrowcodes/qwen/qwen3.8-max-prime": 1000000,
+    "sparrowcodes/qwen/qwen3.8-omni-flash": 1000000,
+    "sparrowcodes/qwen/qwen4-35b-a3b": 500000,
+    "sparrowcodes/qwen/qwen4-max": 1000000,
     "sparrowcodes/sparrow/auto": 262144,
+    "sparrowcodes/stepfun/step-5": 1000000,
+    "sparrowcodes/tencent/hy4": 1048576,
+    "sparrowcodes/tencent/hy4-flash": 1048576,
+    "sparrowcodes/x-ai/grok-4.3": 1000000,
+    "sparrowcodes/x-ai/grok-4.7": 500000,
     "sparrowcodes/xiaomi/mimo-v2.6-flash": 1048576,
-    "sparrowcodes/z-ai/glm-4.7-flash": 202752,
-    "sparrowcodes/z-ai/glm-5.3-flash": 1000000,
+    "sparrowcodes/xiaomi/mimo-v2.6-pro": 1048576,
     "speakleash/Bielik-11B-v3.0-Instruct": 32000,
     "stability.sd3-5-large-v1:0": 77,
     "stability.sd3-large-v1:0": 77,
@@ -37855,6 +37806,7 @@
     "swiss-ai/Apertus-v1.5-70B": 100000,
     "synth-2.5-flash": 30000,
     "synth-2.5-pro": 30000,
+    "synth-2.6-flash-r": 128000,
     "synthetic/hf:Amazon-FMR/Ergo": 524288,
     "synthetic/hf:Qwen/Qwen3.8-27B": 262144,
     "synthetic/hf:deepseek-ai/DeepSeek-V4.1-Flash-1214": 524288,
@@ -37897,6 +37849,8 @@
     "teamorouter/gpt-6.1-sol": 1050000,
     "teamorouter/kimi-k3.1-pro": 1048576,
     "teamorouter/qwen3.8-max": 1000000,
+    "teapot-router/claude-fable-5": 1000000,
+    "teapot-router/claude-fable-5-2": 1000000,
     "teapot-router/claude-haiku-4-5": 200000,
     "teapot-router/claude-opus-5": 1000000,
     "teapot-router/claude-opus-5-5": 1000000,
@@ -37904,6 +37858,10 @@
     "teapot-router/claude-sonnet-5-5": 1000000,
     "teapot-router/gpt-6-astra": 1050000,
     "teapot-router/gpt-6.1-sol": 1050000,
+    "teapot-router/gpt-6.1-terra": 1050000,
+    "teapot-router/gpt-6.2-astra": 1050000,
+    "teapot-router/gpt-6.2-sol": 1050000,
+    "teapot-router/gpt-6.3-astra": 1050000,
     "tencent-coding-plan/tc-code-latest": 131072,
     "tencent-token-plan-intl/deepseek-v4.1-flash-1214": 1000000,
     "tencent-token-plan-intl/deepseek/deepseek-flash": 1000000,
@@ -38135,7 +38093,12 @@
     "thedrummer/skyfall-36b-v2": 32768,
     "thedrummer/unslopnemo-12b": 32768,
     "therouter/anthropic/claude-haiku-4.5": 200000,
+    "therouter/anthropic/claude-opus-4.6": 1000000,
+    "therouter/anthropic/claude-opus-4.7": 1000000,
+    "therouter/anthropic/claude-sonnet-4.6": 1000000,
     "therouter/openai/gpt-4o-mini": 128000,
+    "therouter/openai/gpt-5.4": 1000000,
+    "therouter/openai/gpt-5.5": 1000000,
     "thinkingmachines/Inkling": 1048576,
     "thinkingmachines/Inkling-2-Mini": 1048576,
     "thinkingmachines/Inkling-2-Mini-Base": 524288,
@@ -38576,7 +38539,7 @@
     "trustedrouter/moonshotai/kimi-k2.5": 262144,
     "trustedrouter/moonshotai/kimi-k2.6": 262144,
     "trustedrouter/moonshotai/kimi-k2.7-code": 262144,
-    "trustedrouter/moonshotai/kimi-k2.7-code-highspeed": 1024000,
+    "trustedrouter/moonshotai/kimi-k2.7-code-highspeed": 262144,
     "trustedrouter/moonshotai/kimi-k2.8-preview": 1048576,
     "trustedrouter/moonshotai/kimi-k3": 1048576,
     "trustedrouter/moonshotai/kimi-k3-fast": 1048576,
@@ -39371,6 +39334,7 @@
     "vercel/recursive/flint-v1.1": 262144,
     "vercel/reflection/beam": 1048576,
     "vercel/reflection/beam-contributor": 1048576,
+    "vercel/river/river-1-base": 1048576,
     "vercel/sakana/fugu-max": 1000000,
     "vercel/sakana/fugu-ultra": 1000000,
     "vercel/sakana/fugu-ultra-v2": 1000000,
@@ -39571,34 +39535,6 @@
     "vertex-openai/muse-ember-1.1": 1048576,
     "vertex-openai/muse-spark-1.3": 1048576,
     "vertex-openai/muse-wonder-1.0": 1048576,
-    "vertex/claude-haiku-4-5": 200000,
-    "vertex/claude-haiku-4-5@europe-west1": 200000,
-    "vertex/claude-haiku-4-5@us-east5": 200000,
-    "vertex/claude-haiku-5-5@eu": 1000000,
-    "vertex/claude-opus-4-5": 200000,
-    "vertex/claude-opus-4-5@europe-west1": 200000,
-    "vertex/claude-opus-4-5@us-east5": 200000,
-    "vertex/claude-opus-4-6": 1000000,
-    "vertex/claude-opus-4-7": 1000000,
-    "vertex/claude-opus-4-7@eu": 1000000,
-    "vertex/claude-opus-4-8": 1000000,
-    "vertex/claude-opus-4-8@eu": 1000000,
-    "vertex/claude-opus-5": 1000000,
-    "vertex/claude-opus-5-5": 1000000,
-    "vertex/claude-opus-5-5@eu": 1000000,
-    "vertex/claude-opus-5-5@us": 1000000,
-    "vertex/claude-opus-5-6": 1000000,
-    "vertex/claude-opus-5@eu": 1000000,
-    "vertex/claude-sonnet-4-6": 1000000,
-    "vertex/claude-sonnet-4-6@europe-west1": 1000000,
-    "vertex/claude-sonnet-4-6@us-east5": 1000000,
-    "vertex/claude-sonnet-5": 1000000,
-    "vertex/claude-sonnet-5-5": 1000000,
-    "vertex/claude-sonnet-5-5@eu": 1000000,
-    "vertex/claude-sonnet-5-5@us": 1000000,
-    "vertex/claude-sonnet-5-6": 1000000,
-    "vertex/claude-sonnet-5@eu": 1000000,
-    "vertex/claude-sonnet-5@us": 1000000,
     "vertex_ai/claude-3-5-haiku": 200000,
     "vertex_ai/claude-3-5-haiku@20241022": 200000,
     "vertex_ai/claude-3-5-sonnet": 200000,
@@ -40536,7 +40472,7 @@
     "~z-ai/glm-flash-latest": 1048576,
     "~z-ai/glm-flash-latest:tee": 1048576,
     "~z-ai/glm-latest": 1048576,
-    "~z-ai/glm-latest:tee": 1048576
+    "~z-ai/glm-latest:tee": 262144
   },
   "$contextSources": {
     "modelsDev": "https://models.dev/api.json",
